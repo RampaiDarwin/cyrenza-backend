@@ -1,0 +1,35 @@
+id: coverage_gap_analysis
+name: Coverage Gap Analysis
+guidance: >-
+  Systematic mapping of exposures to coverage. Exposure Inventory is
+  exhaustive — missing exposures is the primary failure mode.
+  Prioritisation ranks gaps by loss-magnitude × likelihood.
+sections:
+  - heading: Executive Summary
+    min_words: 260
+    required: true
+    guidance: Number of gaps identified, highest-severity, recommended priority fills.
+  - heading: Methodology
+    min_words: 240
+    required: true
+    guidance: Exposure identification, coverage mapping, gap definition, consulting inputs.
+  - heading: Exposure Inventory
+    min_words: 420
+    required: true
+    guidance: Enumerated exposures by category — property, liability, cyber, employment, etc.
+  - heading: In-Force Coverage Map
+    min_words: 360
+    required: true
+    guidance: Each in-force policy mapped to exposures it covers; limits and retentions.
+  - heading: Identified Gaps (Ranked)
+    min_words: 380
+    required: true
+    guidance: Each gap — exposure, uncovered amount, likely loss magnitude, probability.
+  - heading: Fill Options and Cost Estimates
+    min_words: 320
+    required: true
+    guidance: Per gap — fill options (extend existing, new coverage, self-insurance); costs.
+  - heading: Prioritisation and Recommendation
+    min_words: 240
+    required: true
+    guidance: Ranked fills by severity × cost; recommended sequence; decision deadline.

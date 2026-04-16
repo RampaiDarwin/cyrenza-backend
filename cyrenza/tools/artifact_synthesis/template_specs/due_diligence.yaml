@@ -1,0 +1,47 @@
+id: due_diligence
+name: Due Diligence Report
+guidance: >-
+  This is a diligence report. Each finding must have severity (high/med/low),
+  deal-impact implication, and remediation path. Findings Matrix must be a
+  single consolidated table cross-referencing issues to remediation.
+sections:
+  - heading: Executive Summary
+    min_words: 200
+    required: true
+    guidance: Diligence scope, top findings, deal-breakers or confirmatories, recommendation.
+  - heading: Scope & Methodology
+    min_words: 250
+    required: true
+    guidance: What was diligenced, what was excluded, tools and advisors used, limitations.
+  - heading: Commercial Diligence
+    min_words: 500
+    required: true
+    guidance: Market, customers, contracts, pipeline. Evidence-heavy.
+  - heading: Financial Diligence
+    min_words: 600
+    required: true
+    guidance: Quality of earnings, revenue recognition, working capital, debt-like items, forecasts.
+  - heading: Legal & Regulatory
+    min_words: 400
+    required: true
+    guidance: Corporate structure, litigation, IP, regulatory posture, material contracts.
+  - heading: Operational & Technology
+    min_words: 400
+    required: true
+    guidance: Operations maturity, tech stack, key dependencies, cyber posture.
+  - heading: Management & Organization
+    min_words: 300
+    required: true
+    guidance: Team assessment, retention risk, succession, culture read.
+  - heading: Findings Matrix
+    min_words: 300
+    required: true
+    guidance: "Consolidated issues table: finding / severity / impact / remediation / accept-or-reopen."
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Proceed / Proceed with adjustments / Pause / Walk — with conditions.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Evidence log, comparable benchmarks, data room index mapping.

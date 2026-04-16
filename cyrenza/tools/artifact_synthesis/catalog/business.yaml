@@ -1,0 +1,385 @@
+# Business Operations document catalog — 15 types.
+# See legal.yaml for field definitions.
+
+industry: business
+description: >
+  Business operations documents cover process, risk, HR, compliance,
+  procurement, and resilience. Register is procedural-precise. Many
+  types are control documents — used to evidence compliance during
+  audit.
+
+sub_domains:
+  - process            # SOPs, process documentation
+  - risk               # vendor risk, incident response, BCP, DPIA
+  - hr                 # HR policy, talent review, performance review
+  - procurement        # procurement analysis, RFP responses
+  - compliance         # compliance memos, vendor management policy
+  - change             # change plans
+
+document_types:
+  - id: operational_review
+    name: Operational Review
+    status: existing
+    default_audience: executive
+    distinct_shape: >
+      Period operations review: KPIs, process health, capacity, issues,
+      actions. Cross-functional.
+    typical_sections:
+      - Executive Summary
+      - KPI Review
+      - Process Health
+      - Capacity and Utilisation
+      - Issues and Incidents
+      - Key Initiatives Status
+      - Customer and Quality Metrics
+      - Actions and Decisions Needed
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.apqc.org/
+    notes: >
+      Existing template — reference baseline.
+
+  - id: process_documentation
+    name: Process Documentation
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Narrative process description with roles, steps, controls. Not an
+      execution SOP — that's the next template.
+    typical_sections:
+      - Process Purpose and Scope
+      - Roles and Responsibilities
+      - Process Overview and Flow
+      - Inputs
+      - Process Steps (Detailed)
+      - Outputs
+      - Controls and Handoffs
+      - Exception Handling
+      - Metrics and KPIs
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.apqc.org/
+    notes: >
+      Pairs with `standard_operating_procedure` — process_documentation
+      is the design; SOP is the execution guide.
+
+  - id: standard_operating_procedure
+    name: Standard Operating Procedure (SOP)
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Step-by-step execution guide. Directly actionable; formatted for
+      compliance and training use.
+    typical_sections:
+      - Purpose
+      - Scope and Applicability
+      - Roles and Responsibilities
+      - Definitions and Acronyms
+      - Required Materials or Systems
+      - Procedure (Numbered Steps)
+      - Quality Checks
+      - Records and Retention
+      - References and Related Documents
+      - Revision History
+    length_band: "1800-3500 words"
+    sources:
+      - https://blog.invgate.com/sop-examples
+      - https://www.techtarget.com/searchbusinessanalytics/definition/standard-operating-procedure-SOP
+      - https://www.smartsheet.com/standard-operating-procedures
+    notes: >
+      Numbered steps with imperative verbs — "Click", "Enter", "Review".
+
+  - id: vendor_risk_assessment
+    name: Vendor Risk Assessment
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Risk scoring of a vendor across data, security, operational,
+      financial dimensions. Feeds vendor onboarding decision.
+    typical_sections:
+      - Vendor Summary
+      - Risk Rating and Recommendation
+      - Data and Privacy Risk
+      - Information Security Risk
+      - Operational Risk
+      - Financial Risk
+      - Regulatory and Compliance Risk
+      - Concentration and Substitution Risk
+      - Required Controls
+      - Ongoing Monitoring Plan
+    length_band: "2500-4500 words"
+    sources:
+      - https://safetyculture.com/checklists/vendor-risk-assessment
+      - https://cynomi.com/blog/vendor-risk-assessment-template/
+      - https://www.cisa.gov/sites/default/files/publications/ICTSCRMTF_Vendor-SCRM-Template_508.pdf
+    notes: >
+      Risk rating is mandatory (High/Medium/Low per dimension).
+
+  - id: vendor_management_policy
+    name: Vendor Management Policy
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Policy document covering vendor lifecycle: onboarding, monitoring,
+      offboarding, escalation. Not a specific vendor assessment.
+    typical_sections:
+      - Policy Purpose and Scope
+      - Definitions
+      - Vendor Classification Framework
+      - Onboarding and Due Diligence
+      - Contracting Requirements
+      - Ongoing Monitoring
+      - Incident and Issue Escalation
+      - Offboarding and Transition
+      - Roles and Responsibilities
+      - Policy Enforcement and Exceptions
+    length_band: "2500-4500 words"
+    sources:
+      - https://secureframe.com/blog/vendor-management-policy
+    notes: >
+      Policy-style — "shall" and "must" language.
+
+  - id: change_plan
+    name: Change Plan
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Structured change request plan: description, impact, risk,
+      rollback, communications.
+    typical_sections:
+      - Change Summary
+      - Change Description
+      - Justification
+      - Impact Analysis
+      - Risk Assessment
+      - Rollback Plan
+      - Testing and Validation
+      - Communications Plan
+      - Approval and Schedule
+      - Post-Implementation Review
+    length_band: "1800-3500 words"
+    sources:
+      - https://www.itil-docs.com/
+    notes: >
+      ITIL-aligned change management template.
+
+  - id: hr_policy
+    name: HR Policy
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Formal HR policy document. Policy statement, scope,
+      responsibilities, procedure, enforcement.
+    typical_sections:
+      - Policy Statement
+      - Purpose and Scope
+      - Applicability
+      - Definitions
+      - Policy Details
+      - Procedures
+      - Roles and Responsibilities
+      - Exceptions and Escalations
+      - Enforcement and Discipline
+      - Revision History
+    length_band: "2000-4000 words"
+    sources:
+      - https://www.shrm.org/
+    notes: >
+      Policy-style; legal review typically required prior to adoption.
+
+  - id: compliance_memo
+    name: Compliance Memo
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Memo on compliance status for a specific rule or regulation.
+      Focus on applicability, gap, and remediation.
+    typical_sections:
+      - Executive Summary
+      - Applicable Rule or Regulation
+      - Applicability Analysis
+      - Current Compliance Posture
+      - Gap Identification
+      - Remediation Plan
+      - Monitoring and Reporting
+      - Certification Requirements
+    length_band: "2200-4000 words"
+    sources:
+      - https://www.acc.com/resource-library
+    notes: >
+      Distinct from `regulatory_compliance_memo` (legal) — business/ops
+      framing, less citation-dense.
+
+  - id: procurement_analysis
+    name: Procurement Analysis
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Spend analysis with supplier base, savings opportunity, and
+      category strategy.
+    typical_sections:
+      - Executive Summary and Savings Potential
+      - Methodology and Data
+      - Spend Baseline (by Category, by Supplier)
+      - Supplier Base Analysis
+      - Savings Opportunities (Ranked)
+      - Category Strategy
+      - Implementation Roadmap
+      - Risks and Dependencies
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.apqc.org/
+    notes: >
+      Spend data is tabular; narrative analyses concentration and
+      opportunity.
+
+  - id: talent_review
+    name: Talent Review
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      People review: 9-box, succession, key risks, development
+      actions. Senior-leader audience.
+    typical_sections:
+      - Executive Summary
+      - Population Scope
+      - 9-Box Grid Analysis
+      - High-Potential Review
+      - Succession Readiness
+      - Critical Role Risk
+      - Diversity and Inclusion View
+      - Development Actions
+      - Retention Watchlist
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.shrm.org/
+      - https://www.gartner.com/en/human-resources
+    notes: >
+      Contains individual-level information — privacy considerations in
+      rendering.
+
+  - id: performance_review_document
+    name: Performance Review Document
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Individual annual review: objectives, outcomes, competencies,
+      development, rating.
+    typical_sections:
+      - Employee and Review Period
+      - Role Summary
+      - Objectives and Results
+      - Competency Assessment
+      - Behavioural Feedback
+      - Development Plan
+      - Overall Rating
+      - Compensation Considerations
+      - Signatures and Acknowledgements
+    length_band: "1500-3000 words"
+    sources:
+      - https://www.shrm.org/
+    notes: >
+      Shorter than typical internal_peer floor — override needed
+      (1500). Legal-sensitive — house style injects required
+      disclaimers.
+
+  - id: rfp_response
+    name: RFP Response
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Response to a procurement RFP. Structured around RFP questions;
+      commercial document.
+    typical_sections:
+      - Cover Letter
+      - Executive Summary
+      - Company Overview
+      - Proposed Solution and Approach
+      - Implementation Plan and Timeline
+      - Pricing and Commercial Terms
+      - Service Levels and Support
+      - References and Case Studies
+      - Risk Management and Compliance
+      - Assumptions and Exceptions
+    length_band: "3500-6500 words"
+    sources:
+      - https://www.rfpverse.com/
+    notes: >
+      Every RFP question must be addressed — findings needs a
+      questions-and-answers bucket.
+
+  - id: incident_response_plan
+    name: Incident Response Plan
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Cyber or operational incident response plan. Structured around
+      detect / contain / eradicate / recover / review lifecycle.
+    typical_sections:
+      - Executive Summary
+      - Incident Classification Framework
+      - Roles and Responsibilities
+      - Detection and Identification
+      - Containment Procedures
+      - Eradication and Recovery
+      - Communications (Internal / External / Regulatory)
+      - Evidence Preservation
+      - Post-Incident Review
+      - Plan Testing and Maintenance
+    length_band: "2800-5000 words"
+    sources:
+      - https://www.cisa.gov/
+      - https://csrc.nist.gov/publications/detail/sp/800-61/rev-2/final
+    notes: >
+      NIST SP 800-61 aligned.
+
+  - id: dpia
+    name: Data Protection Impact Assessment (DPIA)
+    status: new
+    default_audience: regulator
+    distinct_shape: >
+      GDPR Article 35-style DPIA. Nature, necessity, risks, controls.
+      Written for regulator review.
+    typical_sections:
+      - Summary and Outcome
+      - Nature of the Processing
+      - Scope of the Processing
+      - Context of the Processing
+      - Purposes of the Processing
+      - Necessity and Proportionality Assessment
+      - Risks to Individuals
+      - Mitigations and Controls
+      - Residual Risks
+      - DPO Advice and Sign-off
+    length_band: "2800-5000 words"
+    sources:
+      - https://gdpr.eu/data-protection-impact-assessment-template/
+      - https://ico.org.uk/for-organisations/guide-to-data-protection/
+    notes: >
+      GDPR Article 35 compliant structure. Residual risks must be
+      explicit.
+
+  - id: business_continuity_plan
+    name: Business Continuity Plan
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      BCP: impact analysis, recovery strategies, plans, testing.
+      Cross-functional resilience document.
+    typical_sections:
+      - Executive Summary
+      - Scope and Assumptions
+      - Business Impact Analysis
+      - Recovery Time and Point Objectives (by Process)
+      - Recovery Strategies
+      - Activation and Escalation
+      - Recovery Plans by Function
+      - Crisis Communications
+      - Testing and Exercise Schedule
+      - Plan Maintenance
+    length_band: "3000-5500 words"
+    sources:
+      - https://www.ready.gov/business/emergency-plans
+    notes: >
+      Pairs with `incident_response_plan` — BCP is strategic; IRP is
+      tactical.

@@ -1,0 +1,39 @@
+id: argus_cash_flow_summary
+name: ARGUS Cash Flow Summary
+guidance: >-
+  Written companion to an ARGUS DCF run — usually accompanied by an
+  XLSX export. Key Inputs section explicit about every material
+  assumption. Returns sections present unlevered AND levered.
+sections:
+  - heading: Model Run Summary
+    min_words: 240
+    required: true
+    guidance: Model version, run date, hold period, headline returns, cover-page metrics.
+  - heading: Key Inputs and Assumptions
+    min_words: 320
+    required: true
+    guidance: Market rent growth, vacancy, TI/LC, capex, mark-to-market timing, exit cap.
+  - heading: NOI Trajectory by Year
+    min_words: 280
+    required: true
+    guidance: Year-by-year NOI build; revenue sources, expense growth, net effect.
+  - heading: Capital Events (Capex, Tenant Improvements)
+    min_words: 260
+    required: true
+    guidance: Capex schedule by year; TI/LC by major lease event; financing implications.
+  - heading: Debt Schedule
+    min_words: 260
+    required: true
+    guidance: Loan terms, amortisation, cash-sweep, refi assumptions, rate assumptions.
+  - heading: Unlevered Returns
+    min_words: 240
+    required: true
+    guidance: Unlevered IRR, equity multiple, average yield; year-by-year yield.
+  - heading: Levered Returns
+    min_words: 240
+    required: true
+    guidance: Levered IRR, equity multiple, cash-on-cash; year-by-year distributions.
+  - heading: Sensitivity Grid
+    min_words: 200
+    required: true
+    guidance: Sensitivity on exit cap × rent growth × rate; quick-look at return bands.

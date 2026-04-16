@@ -1,0 +1,253 @@
+"""
+Background sync engine — checks for due connector syncs and executes them.
+Follows the exact same pattern as scheduler/runner.py: infinite async loop,
+distributed Redis lock, croniter for next-run computation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from datetime import datetime, timezone
+
+import structlog
+
+from cyrenza.config import get_settings
+from cyrenza.exceptions import ConnectorError
+
+logger = structlog.get_logger(__name__)
+
+# In-memory lock fallback for single-instance dev mode
+_inmem_locks: set[str] = set()
+
+
+async def sync_engine_loop(interval: int = 300) -> None:
+    """Check for due connector syncs every `interval` seconds.
+
+    Started in app.py lifespan alongside the scheduler.
+    """
+    logger.info("sync_engine_started", interval=interval)
+
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            await _check_and_sync()
+        except asyncio.CancelledError:
+            logger.info("sync_engine_stopped")
+            break
+        except Exception as e:
+            logger.error("sync_engine_error", error=str(e)[:300])
+
+
+async def _check_and_sync() -> None:
+    """Find due connector syncs and execute them."""
+    from sqlalchemy import select, and_
+    from cyrenza.db import _session_factory, get_redis
+    from cyrenza.models import ConnectorConfigRow
+
+    if not _session_factory:
+        return
+
+    now = datetime.now(timezone.utc)
+
+    async with _session_factory() as session:
+        stmt = select(ConnectorConfigRow).where(and_(
+            ConnectorConfigRow.is_active == True,  # noqa: E712
+            ConnectorConfigRow.sync_schedule.isnot(None),
+            ConnectorConfigRow.next_sync_at <= now,
+        ))
+        result = await session.execute(stmt)
+        due_connectors = result.scalars().all()
+
+    if not due_connectors:
+        return
+
+    logger.info("sync_engine_due_connectors", count=len(due_connectors))
+
+    for config_row in due_connectors:
+        if not await _acquire_sync_lock(config_row.id):
+            continue
+        try:
+            asyncio.create_task(_execute_connector_sync(config_row.id))
+        except Exception as e:
+            logger.error(
+                "sync_engine_task_spawn_failed",
+                connector_id=config_row.id,
+                error=str(e)[:200],
+            )
+            await _release_sync_lock(config_row.id)
+
+
+async def _execute_connector_sync(connector_id: str) -> None:
+    """Execute a single connector sync. Runs as a background task."""
+    from cyrenza.db import _session_factory, get_redis, set_current_tenant
+    from cyrenza.models import ConnectorConfigRow, ConnectorSyncLogRow
+    from cyrenza.connectors.registry import get_connector_registry
+    from cyrenza.connectors.crypto import decrypt_credentials
+
+    settings = get_settings()
+    started_at = datetime.now(timezone.utc)
+    start_mono = time.monotonic()
+
+    if not _session_factory:
+        return
+
+    try:
+        async with _session_factory() as session:
+            config_row = await session.get(ConnectorConfigRow, connector_id)
+            if not config_row or not config_row.is_active:
+                return
+
+            # Set tenant context for RLS
+            set_current_tenant(config_row.tenant_id)
+
+            # Instantiate the connector
+            registry = get_connector_registry()
+            connector = registry.instantiate(config_row.connector_type)
+            if not connector:
+                logger.error(
+                    "sync_engine_unknown_connector",
+                    type=config_row.connector_type,
+                    connector_id=connector_id,
+                )
+                return
+
+            # Decrypt credentials
+            credentials = {}
+            if config_row.credentials_encrypted:
+                credentials = decrypt_credentials(
+                    config_row.credentials_encrypted,
+                    settings.connector_encryption_key,
+                )
+
+            # Build context
+            from cyrenza.connectors.base import ConnectorContext, SyncOptions
+            ctx = ConnectorContext(
+                tenant_id=config_row.tenant_id,
+                workspace_id=config_row.workspace_id,
+                user_id=config_row.created_by,
+                db=session,
+                redis=get_redis(),
+                encryption_key=settings.connector_encryption_key,
+            )
+
+            # Execute sync
+            options = SyncOptions(
+                full_sync=config_row.config.get("full_sync", False),
+                resource_ids=config_row.config.get("resource_ids"),
+            )
+
+            sync_result = await connector.sync(ctx, options)
+
+            # Update config row
+            completed_at = datetime.now(timezone.utc)
+            duration_ms = (time.monotonic() - start_mono) * 1000
+
+            config_row.last_sync_at = completed_at
+            config_row.last_sync_status = sync_result.status
+            config_row.sync_count = (config_row.sync_count or 0) + 1
+            config_row.next_sync_at = _compute_next_sync(config_row.sync_schedule)
+
+            # Log sync result
+            log_row = ConnectorSyncLogRow(
+                connector_id=connector_id,
+                tenant_id=config_row.tenant_id,
+                status=sync_result.status,
+                started_at=started_at,
+                completed_at=completed_at,
+                duration_ms=round(duration_ms, 1),
+                files_synced=sync_result.files_synced,
+                files_failed=sync_result.files_failed,
+                total_bytes=sync_result.total_bytes,
+                error="; ".join(sync_result.errors[:5]) if sync_result.errors else None,
+                metadata_=sync_result.source_metadata,
+            )
+            session.add(log_row)
+            await session.commit()
+
+            logger.info(
+                "sync_engine_completed",
+                connector_id=connector_id,
+                type=config_row.connector_type,
+                status=sync_result.status,
+                files_synced=sync_result.files_synced,
+                duration_ms=round(duration_ms, 1),
+            )
+
+    except Exception as e:
+        logger.error(
+            "sync_engine_sync_failed",
+            connector_id=connector_id,
+            error=str(e)[:300],
+        )
+        # Try to log failure
+        try:
+            async with _session_factory() as session:
+                config_row = await session.get(ConnectorConfigRow, connector_id)
+                if config_row:
+                    config_row.last_sync_status = "failed"
+                    config_row.next_sync_at = _compute_next_sync(config_row.sync_schedule)
+
+                log_row = ConnectorSyncLogRow(
+                    connector_id=connector_id,
+                    tenant_id=config_row.tenant_id if config_row else "",
+                    status="failed",
+                    started_at=started_at,
+                    completed_at=datetime.now(timezone.utc),
+                    duration_ms=round((time.monotonic() - start_mono) * 1000, 1),
+                    error=str(e)[:2000],
+                )
+                session.add(log_row)
+                await session.commit()
+        except Exception:
+            pass  # Best-effort error logging
+    finally:
+        await _release_sync_lock(connector_id)
+
+
+def _compute_next_sync(cron_expression: str | None) -> datetime | None:
+    """Compute the next sync time from a cron expression."""
+    if not cron_expression:
+        return None
+    try:
+        from croniter import croniter
+        now = datetime.now(timezone.utc)
+        cron = croniter(cron_expression, now)
+        return cron.get_next(datetime).replace(tzinfo=timezone.utc)
+    except Exception:
+        # Fallback: 6 hours from now
+        from datetime import timedelta
+        return datetime.now(timezone.utc) + timedelta(hours=6)
+
+
+# ---------------------------------------------------------------------------
+# Distributed lock (Redis + in-memory fallback)
+# ---------------------------------------------------------------------------
+
+
+async def _acquire_sync_lock(connector_id: str, ttl: int = 600) -> bool:
+    """Acquire a distributed lock for a connector sync. Returns True if acquired."""
+    lock_key = f"connector:lock:{connector_id}"
+    try:
+        from cyrenza.db import get_redis
+        redis = get_redis()
+        acquired = await redis.set(lock_key, "1", nx=True, ex=ttl)
+        return bool(acquired)
+    except Exception:
+        # Single-instance fallback
+        if connector_id in _inmem_locks:
+            return False
+        _inmem_locks.add(connector_id)
+        return True
+
+
+async def _release_sync_lock(connector_id: str) -> None:
+    """Release the distributed lock for a connector sync."""
+    lock_key = f"connector:lock:{connector_id}"
+    try:
+        from cyrenza.db import get_redis
+        redis = get_redis()
+        await redis.delete(lock_key)
+    except Exception:
+        pass
+    _inmem_locks.discard(connector_id)

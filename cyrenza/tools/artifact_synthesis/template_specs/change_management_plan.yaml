@@ -1,0 +1,44 @@
+id: change_management_plan
+name: Change Management Plan
+guidance: >-
+  People-side plan — distinct from programme plan. ADKAR or Kotter
+  framework referenced explicitly. Training plan names specific
+  audiences, curricula, and completion thresholds. Resistance Management
+  is proactive.
+sections:
+  - heading: Executive Summary
+    min_words: 280
+    required: true
+    guidance: Headline change, readiness posture, top risks, critical success factors.
+  - heading: Change Impact Assessment
+    min_words: 340
+    required: true
+    guidance: Who is affected, how deeply, by what aspect; hot-spot matrix.
+  - heading: Stakeholder Readiness
+    min_words: 340
+    required: true
+    guidance: Per-group readiness on awareness, desire, knowledge, ability, reinforcement.
+  - heading: Communications Plan
+    min_words: 380
+    required: true
+    guidance: Audience × stage × channel matrix; key messages; spokespeople.
+  - heading: Training Plan
+    min_words: 360
+    required: true
+    guidance: Per-audience curriculum, delivery mode, completion metrics, certification.
+  - heading: Resistance Management
+    min_words: 280
+    required: true
+    guidance: Anticipated resistance, drivers, response patterns, escalation.
+  - heading: Sponsorship and Governance
+    min_words: 240
+    required: true
+    guidance: Sponsor network, active sponsorship definition, escalation path.
+  - heading: Success Metrics
+    min_words: 260
+    required: true
+    guidance: Adoption, utilisation, proficiency, business outcome metrics.
+  - heading: Risk Register
+    min_words: 240
+    required: true
+    guidance: Change-specific risks with probability, impact, owner, mitigation.

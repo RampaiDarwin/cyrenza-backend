@@ -1,0 +1,44 @@
+id: process_documentation
+name: Process Documentation
+guidance: >-
+  Narrative process description — NOT an execution SOP. Reader is a
+  process owner or designer. Must describe the process from end to end
+  including inputs, outputs, roles, and controls. Pairs with
+  standard_operating_procedure (which is the action-level guide).
+sections:
+  - heading: Process Purpose and Scope
+    min_words: 220
+    required: true
+    guidance: Why the process exists, what it achieves, where it starts and ends, what is out of scope.
+  - heading: Roles and Responsibilities
+    min_words: 300
+    required: true
+    guidance: Each role named, responsibilities enumerated, handoffs explicit.
+  - heading: Process Overview and Flow
+    min_words: 350
+    required: true
+    guidance: End-to-end narrative with a process flow description; swim-lane structure when multiple roles.
+  - heading: Inputs
+    min_words: 180
+    required: true
+    guidance: Each input — source, format, quality gates, dependencies.
+  - heading: Process Steps (Detailed)
+    min_words: 700
+    required: true
+    guidance: Numbered steps with decision points; branching paths explicit.
+  - heading: Outputs
+    min_words: 180
+    required: true
+    guidance: Each output — destination, format, downstream consumers, SLAs.
+  - heading: Controls and Handoffs
+    min_words: 280
+    required: true
+    guidance: Approval gates, segregation of duties, dual controls, evidence requirements.
+  - heading: Exception Handling
+    min_words: 220
+    required: true
+    guidance: Known exception paths, escalation, owners, target resolution times.
+  - heading: Metrics and KPIs
+    min_words: 220
+    required: true
+    guidance: Volume, throughput, cycle-time, quality, cost; how each is measured.

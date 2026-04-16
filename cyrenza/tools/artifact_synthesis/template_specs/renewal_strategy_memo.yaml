@@ -1,0 +1,40 @@
+id: renewal_strategy_memo
+name: Renewal Strategy Memo
+guidance: >-
+  Broker memo to client on renewal approach. Options table is mandatory
+  — 3+ options with different deductible/limit/carrier combinations.
+  Market Conditions section is specific (hardening, softening, by-line
+  dynamics).
+sections:
+  - heading: Executive Summary and Recommendation
+    min_words: 260
+    required: true
+    guidance: Recommended program, premium delta vs expiring, key coverage changes.
+  - heading: Current Program Overview
+    min_words: 260
+    required: true
+    guidance: Expiring structure, premium, limits, retentions, carriers.
+  - heading: Loss History
+    min_words: 300
+    required: true
+    guidance: Multi-year losses, frequency, severity, trends, large-loss narrative.
+  - heading: Market Conditions
+    min_words: 300
+    required: true
+    guidance: Market direction by line, carrier appetite, capacity dynamics.
+  - heading: Renewal Options (Tabular)
+    min_words: 340
+    required: true
+    guidance: 3+ options — structure, limits, deductibles, premium, carriers, pros/cons.
+  - heading: Deductible and Limit Trade-offs
+    min_words: 240
+    required: true
+    guidance: Analysis of retention economics; likely-loss exposure per option.
+  - heading: Ancillary Coverage Recommendations
+    min_words: 220
+    required: true
+    guidance: Cyber, E&O, umbrella, D&O — gaps or upgrade opportunities.
+  - heading: Implementation Timeline
+    min_words: 200
+    required: true
+    guidance: Decision dates, binding deadline, quote turnaround, client-action items.

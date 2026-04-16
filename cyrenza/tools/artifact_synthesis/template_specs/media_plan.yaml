@@ -1,0 +1,44 @@
+id: media_plan
+name: Media Plan
+guidance: >-
+  Heavy-tables document. Channel allocation must be specific (dollar
+  amounts per channel, not percentages alone). Measurement section names
+  attribution approach — MMM, MTA, or holdout. Optimisation section is
+  proactive, not reactive.
+sections:
+  - heading: Plan Summary
+    min_words: 200
+    required: true
+    guidance: Total budget, period, top-level objectives, headline strategy.
+  - heading: Target Audience
+    min_words: 240
+    required: true
+    guidance: Addressable audience definition, size, platform availability.
+  - heading: Channel Strategy
+    min_words: 280
+    required: true
+    guidance: Role of each channel (awareness / consideration / conversion), adjacency plays.
+  - heading: Channel Allocation (Tabular)
+    min_words: 340
+    required: true
+    guidance: Channel, spend, share, rationale; includes working + non-working split.
+  - heading: Flighting and Cadence
+    min_words: 260
+    required: true
+    guidance: Pulse, burst, always-on; key-moment alignment; dark periods.
+  - heading: Reach and Frequency Projections
+    min_words: 240
+    required: true
+    guidance: Expected reach %, frequency distribution, efficient-frequency threshold.
+  - heading: KPIs by Channel
+    min_words: 240
+    required: true
+    guidance: Channel KPIs, benchmark comparators, definition of success.
+  - heading: Budget and Pacing
+    min_words: 220
+    required: true
+    guidance: Monthly pacing, reallocation rules, reserve.
+  - heading: Measurement and Optimisation
+    min_words: 200
+    required: true
+    guidance: Attribution model, learning agenda, optimisation cadence, exit criteria.

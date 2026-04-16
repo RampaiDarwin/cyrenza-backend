@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cyrenza.com/schemas/export/v1",
+  "title": "Cyrenza User Data Export — v1",
+  "description": "Schema for the export_metadata.json + manifest.json files emitted by generate_user_export. Companion to docs/vault/export_format_v1.md.",
+  "type": "object",
+  "definitions": {
+    "export_metadata": {
+      "type": "object",
+      "required": ["user_id", "tenant_id", "exported_at", "format_version"],
+      "properties": {
+        "user_id": {"type": "string"},
+        "tenant_id": {"type": "string"},
+        "exported_at": {"type": "string", "format": "date-time"},
+        "format_version": {"type": "string", "enum": ["1.0"]}
+      },
+      "additionalProperties": true
+    },
+    "file_manifest_entry": {
+      "type": "object",
+      "required": ["file_id", "filename", "included"],
+      "properties": {
+        "file_id": {"type": "string"},
+        "filename": {"type": "string"},
+        "included": {"type": "boolean"},
+        "size_bytes": {"type": "integer"},
+        "reason": {
+          "type": "string",
+          "enum": ["binary_cap_exceeded", "read_failed", "no_storage_path"]
+        }
+      },
+      "additionalProperties": true
+    },
+    "artifact_manifest_entry": {
+      "type": "object",
+      "required": ["artifact_id", "included"],
+      "properties": {
+        "artifact_id": {"type": "string"},
+        "title": {"type": "string"},
+        "included": {"type": "boolean"},
+        "size_bytes": {"type": "integer"},
+        "reason": {
+          "type": "string",
+          "enum": ["binary_cap_exceeded", "read_failed", "no_storage_path"]
+        }
+      },
+      "additionalProperties": true
+    },
+    "manifest": {
+      "type": "object",
+      "required": ["format_version", "binary_cap_bytes", "included_bytes_total", "files", "artifacts"],
+      "properties": {
+        "format_version": {"type": "string", "enum": ["1.0"]},
+        "binary_cap_bytes": {"type": "integer"},
+        "included_bytes_total": {"type": "integer"},
+        "files": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/file_manifest_entry"}
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/artifact_manifest_entry"}
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  "properties": {
+    "export_metadata": {"$ref": "#/definitions/export_metadata"},
+    "manifest": {"$ref": "#/definitions/manifest"}
+  }
+}

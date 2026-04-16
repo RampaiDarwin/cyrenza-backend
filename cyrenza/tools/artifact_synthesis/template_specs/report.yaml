@@ -1,0 +1,38 @@
+# Generic cross-domain report template — last-resort fallback.
+# Loaded by templates.py at import time. Stage 1 migration of _REPORT.
+id: report
+name: Report
+guidance: ""  # No per-type guidance for generic templates.
+sections:
+  - heading: Executive Summary
+    min_words: 150
+    required: true
+    guidance: One thesis sentence, top 3 findings, primary recommendation, key risk.
+  - heading: Context & Objectives
+    min_words: 200
+    required: true
+    guidance: Why this analysis exists, scope, what a good answer looks like.
+  - heading: Methodology & Data Sources
+    min_words: 150
+    required: true
+    guidance: What was analyzed, what was excluded, confidence levels, limitations.
+  - heading: Detailed Findings
+    min_words: 800
+    required: true
+    guidance: The substance. Use subheadings, tables, and quantified evidence.
+  - heading: Implications
+    min_words: 250
+    required: true
+    guidance: What the findings mean for decisions on the table.
+  - heading: Recommendations
+    min_words: 300
+    required: true
+    guidance: Prioritized actions with rationale, owners, and timing.
+  - heading: Risks & Caveats
+    min_words: 200
+    required: true
+    guidance: What could invalidate the analysis; under what conditions it breaks.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Data tables, assumption register, source citations, detailed derivations.

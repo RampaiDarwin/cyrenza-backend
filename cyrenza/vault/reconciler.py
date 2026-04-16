@@ -1,0 +1,226 @@
+"""Vault reconciler — Phase 7 remediation B2 + B4 + M5.
+
+Periodic background job that reconciles Postgres and storage. Runs on a
+15-minute cadence from ``cyrenza.scheduler.runner``. The reconciler is
+idempotent and fail-safe: individual step failures are logged but don't
+block other steps.
+
+Sweeps performed (each returns a count):
+
+* :func:`sweep_orphan_pending_rows` — hard-delete ``VaultFileRow`` rows
+  stuck at ``status='pending'`` for longer than ``max_age_minutes``
+  (default 60). Implies the upload crashed between B2 Step 1 and Step
+  3; the blob may or may not exist. Step's cost is tiny (one indexed
+  scan + delete).
+* :func:`sweep_expired_purge_locks` — drop ``gdpr_purge_locks`` rows
+  where ``lease_expires_at < now()``. Recovers from a purge process
+  that crashed without releasing its lock. Implements B4's safety
+  valve.
+
+Future sweeps added in later tranches (placeholders documented here so
+the module shape is known in advance):
+
+* Tranche 2 H3 — ``sweep_orphan_vectors`` (Weaviate chunks without a
+  live ``VaultFileRow``).
+* Tranche 2 M5 — ``sweep_orphan_blobs`` (storage objects without a
+  ``VaultFileRow``; requires list_prefix backend support).
+
+Every sweep is tenant-agnostic: the reconciler runs with a single
+shared session and scans globally. This keeps scheduler overhead
+constant regardless of tenant count.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+import structlog
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cyrenza.models import GdprPurgeLockRow, VaultFileRow
+
+logger = structlog.get_logger(__name__)
+
+
+@dataclass
+class ReconcilerReport:
+    """Aggregated result of a single reconciler run."""
+
+    pending_rows_deleted: int = 0
+    expired_locks_deleted: int = 0
+    orphan_vector_sources_deleted: int = 0
+    errors: list[str] = field(default_factory=list)
+
+    def as_log_fields(self) -> dict:
+        return {
+            "pending_rows_deleted": self.pending_rows_deleted,
+            "expired_locks_deleted": self.expired_locks_deleted,
+            "orphan_vector_sources_deleted": self.orphan_vector_sources_deleted,
+            "errors": len(self.errors),
+        }
+
+
+async def sweep_orphan_pending_rows(
+    db: AsyncSession, *, max_age_minutes: int = 60,
+) -> int:
+    """Hard-delete ``VaultFileRow`` rows stuck at ``status='pending'``
+    for longer than *max_age_minutes*.
+
+    Any row inserted in B2 Step 1 but not flipped to ``'ready'`` in
+    Step 3 is either (a) genuinely orphaned (caller crashed or timed
+    out between steps) or (b) in-progress (caller is still uploading a
+    very large file). The age gate is conservative enough that (b) is
+    impossible by the time the sweep runs — 60 minutes is far longer
+    than any realistic single-file upload.
+
+    Returns the number of rows deleted.
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
+    # ``synchronize_session=False`` tells SQLAlchemy to execute the
+    # DELETE at the DB level without evaluating the predicate in
+    # Python. Critical here because SQLite drops tzinfo on write, so
+    # the in-Python comparison ``row.created_at < aware_cutoff`` would
+    # raise TypeError; pushing the compare to the DB sidesteps the
+    # issue on every backend.
+    stmt = delete(VaultFileRow).where(
+        VaultFileRow.status == "pending",
+        VaultFileRow.created_at < cutoff,
+    ).execution_options(synchronize_session=False)
+    result = await db.execute(stmt)
+    await db.commit()
+    deleted = int(result.rowcount or 0)
+    if deleted:
+        logger.info(
+            "vault_reconciler_orphan_pending_swept",
+            deleted=deleted, cutoff_minutes=max_age_minutes,
+        )
+    return deleted
+
+
+async def sweep_expired_purge_locks(db: AsyncSession) -> int:
+    """Drop GDPR purge locks whose lease has expired.
+
+    The acquire path sets ``lease_expires_at = now() + lease_seconds``;
+    if the purge process crashes mid-way the row lingers. This sweep
+    prevents a stuck lock from blocking all future uploads for the
+    target user forever.
+
+    Returns the number of expired locks removed.
+    """
+    now = datetime.now(timezone.utc)
+    # See sweep_orphan_pending_rows for rationale on synchronize_session=False.
+    stmt = delete(GdprPurgeLockRow).where(
+        GdprPurgeLockRow.lease_expires_at < now,
+    ).execution_options(synchronize_session=False)
+    result = await db.execute(stmt)
+    await db.commit()
+    deleted = int(result.rowcount or 0)
+    if deleted:
+        logger.info(
+            "vault_reconciler_expired_locks_swept",
+            deleted=deleted,
+        )
+    return deleted
+
+
+async def sweep_orphan_vectors(
+    db: AsyncSession, tenant_id: str,
+) -> int:
+    """Phase 7 H3: delete Weaviate chunks whose ``source_id`` no
+    longer maps to a live ``VaultFileRow``.
+
+    Runs per-tenant because the Weaviate listing is O(chunks) per
+    tenant and we don't want a global sweep hammering the cluster.
+    Safe on transient failure: any chunk we failed to delete this
+    round gets retried on the next cadence.
+
+    Returns the number of distinct source_ids whose chunks were
+    deleted (not the chunk count — one ``delete_by_source`` call may
+    remove many).
+    """
+    from cyrenza.rag.vector_store import get_vector_store
+
+    store = await get_vector_store()
+    vec_sources = await store.list_source_ids(tenant_id)
+    if not vec_sources:
+        return 0
+
+    stmt = select(VaultFileRow.id).where(
+        VaultFileRow.tenant_id == tenant_id,
+        VaultFileRow.deleted_at.is_(None),
+    )
+    live_ids = {row[0] for row in (await db.execute(stmt)).all()}
+
+    orphan_sources = vec_sources - live_ids
+    deleted = 0
+    for source_id in orphan_sources:
+        try:
+            await store.delete_by_source(source_id, tenant_id)
+            deleted += 1
+        except Exception as e:
+            logger.warning(
+                "vault_reconciler_vector_delete_failed",
+                tenant_id=tenant_id, source_id=source_id,
+                error=str(e)[:200],
+            )
+    if deleted:
+        logger.info(
+            "vault_reconciler_orphan_vectors_swept",
+            tenant_id=tenant_id, sources_deleted=deleted,
+        )
+    return deleted
+
+
+async def run_reconciler(
+    db: AsyncSession,
+    *,
+    pending_max_age_minutes: int = 60,
+    sweep_vectors_for_tenants: list[str] | None = None,
+) -> ReconcilerReport:
+    """Execute every sweep once and return a consolidated report.
+
+    Individual sweep failures are logged and captured in
+    ``report.errors`` but do not interrupt subsequent sweeps — the
+    reconciler should make forward progress even when a single
+    component is sick.
+
+    The orphan-vector sweep (Phase 7 H3) is tenant-scoped; pass a
+    list of tenant_ids to reconcile or ``None`` to skip that sweep.
+    Scheduler caller pulls every active tenant; tests pass an
+    explicit short list.
+    """
+    report = ReconcilerReport()
+
+    try:
+        report.pending_rows_deleted = await sweep_orphan_pending_rows(
+            db, max_age_minutes=pending_max_age_minutes,
+        )
+    except Exception as e:
+        msg = f"sweep_orphan_pending_rows failed: {e}"
+        report.errors.append(msg)
+        logger.warning("vault_reconciler_step_failed", step="pending", error=str(e))
+
+    try:
+        report.expired_locks_deleted = await sweep_expired_purge_locks(db)
+    except Exception as e:
+        msg = f"sweep_expired_purge_locks failed: {e}"
+        report.errors.append(msg)
+        logger.warning("vault_reconciler_step_failed", step="locks", error=str(e))
+
+    if sweep_vectors_for_tenants:
+        for tenant_id in sweep_vectors_for_tenants:
+            try:
+                n = await sweep_orphan_vectors(db, tenant_id)
+                report.orphan_vector_sources_deleted += n
+            except Exception as e:
+                msg = f"sweep_orphan_vectors[{tenant_id}] failed: {e}"
+                report.errors.append(msg)
+                logger.warning(
+                    "vault_reconciler_step_failed",
+                    step="vectors", tenant_id=tenant_id, error=str(e),
+                )
+
+    logger.info("vault_reconciler_run_complete", **report.as_log_fields())
+    return report

@@ -1,0 +1,526 @@
+# Cyrenza Backend v4 — Build Spec
+
+## What Cyrenza Is
+
+Enterprise AI platform. 80 specialist agents across 8 industries (Legal, Finance, Insurance, Commercial Real Estate, Residential Real Estate, Consulting, Marketing, Business Operations) plus 1 system-level reviewer agent. Each industry agent has domain expertise, access to tools, and produces professional deliverables. Multi-tenant. Streaming SSE. Deployed to GCP Cloud Run.
+
+Go-to-market is vertical-by-vertical: sell one industry's 10 agents to a firm, then expand into adjacent verticals. One platform, per-vertical adoption.
+
+## Architecture
+
+ONE service. ONE process. No microservices. No inter-service HTTP calls.
+
+`app.py` is a thin shell (~500 lines): lifespan, middleware, router mounting. All endpoint logic lives in `routers/` — 23 modules, each owning its own route group.
+
+```
+cyrenza/
+├── app.py                          # FastAPI shell: lifespan, middleware, mount routers
+├── app_deps.py                     # Shared FastAPI dependencies (auth, session)
+├── app_utils.py                    # Shared endpoint helpers (quota check, folder resolve)
+├── config.py                       # All settings from .env via pydantic-settings
+├── models.py                       # ORM models + Pydantic API models
+├── db.py                           # Postgres (asyncpg) + Redis (aioredis)
+├── exceptions.py                   # CyrenzaError, RateLimitError
+├── feature_flags.py                # Per-tenant flag resolver (TenantFeatureFlagRow + cache)
+│
+├── routers/                        # 23 route modules, each owns its endpoint group
+│   ├── health.py                   # GET /health, GET /metrics — dependency health
+│   ├── auth.py                     # /v1/auth/* — JWT, signup, refresh, invitations
+│   ├── chat.py                     # /v1/chat/completions — SSE streaming entry point
+│   ├── conversations.py            # /v1/conversations/* — list, detail, archive
+│   ├── agents.py                   # /v1/agents/* — list (filtered by tenant industries)
+│   ├── users.py                    # /v1/users/* — profile, preferences, password
+│   ├── workspaces.py               # /v1/workspaces/* — CRUD, members, settings
+│   ├── vault.py                    # /v1/vault/* — files, folders, upload, download, trash
+│   ├── artifacts.py                # /v1/artifacts/* — download, preview, provenance
+│   ├── billing.py                  # /v1/billing/* — usage summary
+│   ├── org.py                      # /v1/org/* — invitations, users, settings, industries
+│   ├── api_keys.py                 # /v1/api-keys/* — create/revoke
+│   ├── admin.py                    # /v1/admin/* — tenant mgmt, quotas, reindex, feature flags
+│   ├── schedules.py                # /v1/schedules/* — cron-style agent runs
+│   ├── webhooks.py                 # /v1/webhooks/* — registration + delivery
+│   ├── workflows.py                # /v1/workflows/* — save, run, revisions, edit capture
+│   ├── templates.py                # /v1/templates/* — artifact output templates
+│   ├── gdpr.py                     # /v1/gdpr/* — data export, data purge
+│   ├── connectors.py               # /v1/connectors/* + /v1/adapters/* — integrations
+│   ├── eval.py                     # /v1/admin/eval/* — agent evaluation leaderboard
+│   ├── firm_knowledge.py           # /v1/admin/firm-knowledge/* — settings + prompt overrides
+│   └── watchers.py                 # /v1/watchers/* — user-facing watcher CRUD
+│
+├── connectors/                     # External data source integrations (Data In)
+│   ├── base.py                     # BaseConnector protocol, ConnectorContext, SyncResult
+│   ├── registry.py                 # ConnectorRegistry singleton, available types
+│   ├── crypto.py                   # Fernet credential encryption at rest
+│   ├── oauth.py                    # Shared OAuth2 authorization code flow
+│   ├── sync_engine.py              # Background sync loop (checks every 5min)
+│   ├── finance/quickbooks.py       # Intuit QBO → trial balance, P&L, balance sheet
+│   ├── legal/clio.py               # Clio → matter documents
+│   ├── marketing/google_analytics.py  # GA4 → traffic, conversions, top pages
+│   ├── marketing/hubspot.py        # HubSpot → contacts, deals, companies
+│   ├── business/bamboohr.py        # BambooHR → employee directory, time-off
+│   └── mcp_bridge.py               # MCP Server (Custom) → any MCP-compatible system
+│
+├── adapters/                       # Output adapters (Data Out)
+│   ├── base.py                     # BaseAdapter protocol, PushResult
+│   ├── registry.py                 # AdapterRegistry singleton
+│   ├── google_sheets.py            # Push table data → Google Sheets
+│   └── slack.py                    # Post summary + file → Slack channel
+│
+├── pipeline/                       # The agentic loop (NO orchestration engine)
+│   ├── stream.py                   # Agentic loop — stream LLM, call tools, loop
+│   ├── prompt.py                   # Assemble system prompt from agent spec
+│   ├── events.py                   # SSE event dataclasses (Anthropic content-block model)
+│   ├── context.py                  # Context compilation: multi-source fetch, token budget
+│   │                               #   packing, PII redaction, provenance tracking
+│   └── tool_routing.py             # Loop-detection guardrails (vault_fetch_file ceiling)
+│
+├── agents/                         # Routing + registry + YAML specs
+│   ├── registry.py                 # Load YAMLs at startup, lookup by ID
+│   ├── router.py                   # Route message → agent (embed + cosine similarity)
+│   ├── spec.py                     # AgentSpec pydantic model (strict, no overlapping fields)
+│   ├── routing_pre_and_post.py     # Input sanitisation + attachment hints + embedding health
+│   ├── routing_confidence.py       # Routing confidence tier classification
+│   ├── routing_audit.py            # Routing decision audit trail
+│   └── definitions/                # 81 YAML files: 80 industry + 1 _system
+│       ├── legal/                  # 10 agents
+│       ├── finance/                # 10 agents
+│       ├── insurance/              # 10 agents
+│       ├── commercial_real_estate/ # 10 agents
+│       ├── residential_real_estate/  # 10 agents
+│       ├── consulting/             # 10 agents
+│       ├── marketing/              # 10 agents
+│       ├── business/               # 10 agents
+│       └── _system/                # System-level agents (reviewer)
+│
+├── llm/
+│   ├── registry.py                 # Model registry, tier system, fallback chains
+│   └── providers.py                # Anthropic/OpenAI/Google streaming providers
+│
+├── tools/
+│   ├── base.py                     # BaseTool protocol, ToolResult, ToolContext
+│   ├── registry.py                 # Register, lookup, execute
+│   ├── web_search.py               # Parallel AI (primary) + Serper (fallback)
+│   ├── calculator.py               # AST-validated safe math eval
+│   ├── vault_fetch_file.py         # Read one file from vault by ID
+│   ├── vault_fetch_chunks.py       # Query-scoped top-K chunks from one file
+│   ├── vault_fetch_folder.py       # Fan-out read across a folder
+│   ├── vault_search.py             # Search vault by content (RAG) + filename fallback
+│   ├── vault_analyze_folder.py     # Batch-process wrapper for folders
+│   ├── rag_query.py                # Semantic vector search
+│   ├── create_artifact.py          # Generate DOCX/XLSX/PDF/HTML — synthesis + review + store
+│   ├── document_extract.py         # Single-document extraction (text + tables)
+│   ├── delegate_agent.py           # Agent-to-agent delegation (depth-capped)
+│   ├── artifact_preview.py         # Artifact preview generation
+│   ├── artifact_integrity.py       # Post-render bytes/words integrity gate
+│   ├── chart_generator.py          # Chart/visualization generation
+│   ├── pptx_builder.py             # PowerPoint low-level builder
+│   ├── remember.py                 # Agent-facing memory save
+│   ├── create_watcher.py           # Agent-facing watcher setup
+│   ├── tool_audit.py               # ToolInvocationAuditRow writer (fire-and-forget)
+│   ├── artifact_renderers/         # One file per format (docx, pdf, pptx, xlsx, ...)
+│   ├── artifact_synthesis/         # Dedicated synthesis pass with reviewer + PROV citations
+│   │   ├── engine.py               # Synthesis orchestrator + retry with tier escalation
+│   │   ├── prompts.py              # SYSTEM_PROMPT (PROV-only) + per-type user prompts
+│   │   ├── quality_gate.py         # PROV coverage gate + word floor + heading match
+│   │   ├── provenance.py           # [PROV:chunk_id:source_file_id:page] parser + replacer
+│   │   ├── reviewer.py             # Editorial reviewer agent — runs on every artifact
+│   │   ├── templates.py            # Section-template registry per artifact_type
+│   │   ├── template_specs/         # YAML per-type section lists
+│   │   └── synthesizer.py          # Model dispatch + retry + escalation
+│   └── batch/                      # IDP-level bulk document processing (4-phase)
+│       ├── batch_process.py        # Orchestrator: plan → extract → xlsx → cross-intel
+│       ├── models.py               # 4-role model, DocumentResult, CrossDocumentIntelligence
+│       ├── prompts.py              # All LLM prompts for batch pipeline
+│       ├── planner.py              # Phase 1: classify docs + generate extraction schemas
+│       ├── extractor.py            # Phase 2: parallel extraction with agent-driven analysis
+│       ├── synthesizer.py          # Phase 3a: XLSX generation (target docs only)
+│       └── cross_intel.py          # Phase 3b: statistical + comparative + insight layers
+│
+├── vault/
+│   ├── storage.py                  # GCS/S3/local file upload/download
+│   ├── reader.py                   # Read file content (PDF/DOCX/XLSX/CSV/etc.)
+│   ├── resolver.py                 # Resolve file references (by name, ID, folder)
+│   ├── folders.py                  # Folder tree + fan-out resolution
+│   ├── acl.py                      # Vault ACL filter (apply_vault_acl)
+│   ├── byte_budget.py              # Per-tenant daily embedding budget enforcement
+│   ├── queries.py                  # Reusable SELECT builders
+│   ├── reconciler.py               # Vault/RAG state reconciler
+│   ├── safename.py                 # Filename sanitisation
+│   ├── signed_urls.py              # Short-TTL signed download URLs
+│   ├── ingestion_task.py           # Background RAG ingestion + store_and_ingest helper
+│   └── models.py                   # FileUploadResult pydantic model
+│
+├── rag/
+│   ├── embeddings.py               # OpenAI text-embedding-3-small
+│   ├── vector_store.py             # Weaviate client with tenant isolation
+│   ├── ingestion.py                # Chunk documents → embed → store
+│   ├── query.py                    # Semantic search, return chunks + provenance
+│   ├── rerank.py                   # Cross-encoder reranking
+│   ├── reindex.py                  # Workspace/tenant reindexing
+│   ├── budget.py                   # Per-tenant embedding budget accounting
+│   └── hyde.py                     # Hypothetical document embeddings (opt-in)
+│
+├── memory/
+│   ├── store.py                    # Save memories (entity, decision, preference, correction)
+│   ├── recall.py                   # Recall memories by relevance + scope filter
+│   ├── correction_detector.py      # Haiku classifier — user corrections → scoped memory
+│   ├── consolidation.py            # Nightly: 10+ memories about one entity → profile record
+│   └── profile.py                  # Weekly user-profile synthesis
+│
+├── knowledge/                      # Firm-knowledge moat (Tranche 8 Loop A)
+│   ├── ingest.py                   # Auto-index every artifact into tenant RAG (default ON)
+│   ├── retrieval.py                # source_type=firm_generated retrieval with weight boost
+│   └── policies.py                 # Tenant settings resolver (retention, discoverability)
+│
+├── learning/                       # Edit-clustering → prompt refinement (per-tenant opt-in)
+│   ├── edit_clustering.py          # TF-IDF cosine clustering of WorkflowOutputEditRow
+│   ├── prompt_refiner.py           # Cluster → prompt-override candidate
+│   ├── refinement.py               # Tranche 8 Loop B tenant-wide refinement pipeline
+│   ├── shadow_tester.py            # A/B test revisions before promote
+│   ├── routing_tuner.py            # Aggregate routing overrides → learned threshold deltas
+│   ├── overrides.py                # Load live per-tenant prompt overrides at prompt time
+│   └── validators.py               # Cluster quality validators
+│
+├── eval/                           # Offline evaluation harness (Tranche 9A — runs weekly)
+│   ├── judges.py                   # Opus-tier judge prompts + scoring helpers
+│   ├── runner.py                   # Dataset loader + per-prompt executor
+│   ├── reports.py                  # Leaderboard + regression assembly
+│   └── datasets/                   # Per-agent YAML prompt files
+│
+├── watchers/                       # Proactive agents (Tranche 9B)
+│   ├── engine.py                   # Per-minute tick: fire due watchers
+│   ├── config.py                   # Pydantic discriminated union for watcher configs
+│   ├── topic_change.py             # Topic-change watcher (rag_query + web_search diff)
+│   ├── document_event.py           # Connector-sync event hooks
+│   ├── deadline.py                 # Deadline-alert watcher
+│   ├── deadline_extraction.py      # Haiku classifier on ingested docs (opt-in per tenant)
+│   ├── market_data.py              # Finance/CRE market-data polling
+│   └── notification.py             # Firing delivery: email / Slack / notification panel
+│
+├── auth/
+│   ├── middleware.py               # JWT + API key auth, rate limiting, tenant extraction
+│   └── models.py                   # LoginRequest, SignupRequest, TokenResponse
+│
+├── security/
+│   ├── audit.py                    # Security event logging
+│   ├── rls.py                      # Row-level security policies (PostgreSQL)
+│   ├── prompt_guard.py             # Prompt injection detection
+│   ├── file_validation.py          # Upload file validation + sanitization
+│   ├── validators.py               # Input validators
+│   ├── data_export.py              # GDPR data export
+│   └── data_purge.py               # GDPR data purge
+│
+├── observability/
+│   ├── metrics.py                  # Prometheus metrics
+│   ├── tracing.py                  # OpenTelemetry tracing
+│   └── circuit_breaker.py          # Provider circuit breaker
+│
+├── billing/
+│   └── usage.py                    # Record token usage, Stripe metering
+│
+├── scheduler/
+│   └── runner.py                   # Cron-style scheduled agent runs + cleanup jobs
+│                                   # (purges, eval suite Sundays 2am, watcher tick, learning
+│                                   #  runners, tool-audit sweep, byte-ledger sweep)
+│
+├── webhooks/
+│   └── dispatch.py                 # Webhook delivery with HMAC signing
+│
+├── workspaces/
+│   └── (workspace helpers and member-resolution utilities)
+│
+└── rollout/
+    └── phase7.py                   # Tenant-flag bootstrap helpers
+```
+
+## Tests
+
+118 test files covering every module. Organised by concern; run `pytest` for the default suite.
+
+Key coverage areas:
+
+* **Pipeline + streaming** — `test_pipeline.py`, `test_title_and_continuation_fixes.py`, `test_events.py`, `test_prompt.py`
+* **Agent routing** — `test_routing.py`, `test_routing_quality.py`, `test_routing_determinism.py`, `test_routing_adversarial.py`, `test_routing_ambiguity.py`, `test_routing_multilingual.py`, `test_routing_tenant_isolation.py`
+* **Vault** — `test_vault.py`, `test_vault_resolver.py`, `test_vault_fetch_v2.py`, `test_vault_analyze_folder.py`, `test_vault_retention.py`, `test_vault_signed_urls.py`
+* **Artifacts + synthesis** — `test_artifacts.py`, `test_artifact_synthesis.py`, `test_artifact_integrity.py`, `test_artifact_renderers.py`, `test_artifact_e2e_workload.py`, `test_artifact_attribution.py`
+* **Tranche 8 firm knowledge** — `test_tranche8_firm_knowledge.py`
+* **Tranche 9 eval harness** — `test_tranche9_eval.py`
+* **Tranche 9 watchers** — `test_tranche9_watchers.py`
+* **Tranche 10 reviewer + provenance** — `test_tranche10_reviewer.py`, `test_tranche10_provenance.py`
+* **Workflows** — `test_workflows.py`, `test_workflow_pipeline.py`
+* **Auth / security / observability** — `test_auth.py`, `test_security.py`, `test_observability.py`
+* **API endpoints** — `test_api_*.py` (health, chat, conversations, agents, users, vault, org)
+* **Dormant-flag CI gate** — `test_no_dormant_flags.py` (the tripwire for shipping rules)
+
+## Core Principles
+
+1. **If it doesn't run, it doesn't exist.** No stubs. No scaffolding. No `_future/` directories.
+2. **One way to do each thing.** One prompt field. One citation format (`[PROV:...]`). One routing strategy. One tool system.
+3. **Tests exercise the user flow.** `send_message() → assert response.has_artifact`. Not just data model validation.
+4. **The visible response IS the work product.** Thinking block is for brief planning only (max 3 sentences). All analysis, tables, numbers, reasoning go in the visible text.
+5. **Tools are self-contained.** Each tool file has everything it needs. No delegation to other modules. Under 300 lines each. Exceptions: `batch/` is 7 files (inherently multi-phase), `artifact_synthesis/` is a subpackage (prompt + engine + quality gate + reviewer + PROV parser).
+6. **New features land default-on.** See [`CONTRIBUTING.md`](CONTRIBUTING.md) "How We Ship" — every `bool = False` setting requires an allowlist entry; the CI gate `tests/test_no_dormant_flags.py` enforces it.
+
+## SSE Event Protocol (Anthropic Content-Block Model)
+
+9 event types:
+- `message_start` — stream begins, includes agent metadata
+- `content_block_start` — new block: `thinking`, `text`, `tool_use`, or `artifact`
+- `content_block_delta` — incremental update: `thinking_delta`, `text_delta`, `artifact_content_delta`
+- `content_block_stop` — block finished, includes metadata (tool duration, success, result_preview)
+- `message_delta` — stop reason + usage + citations
+- `message_stop` — always last
+- `ping` — keepalive during slow operations
+- `error` — fatal stream error
+- `safety_warning` — PII / faithfulness warning
+
+Text streams DURING tool use, not after. No Phase 2. One pass.
+
+## The Agentic Loop (pipeline/stream.py)
+
+```
+for round in range(MAX_ROUNDS):
+    stream LLM(messages, config)    # tools always in config
+    for each chunk:
+        thinking → yield thinking SSE
+        text → yield text SSE (ALWAYS, not suppressed)
+        tool_start → yield tool_use SSE
+        tool_done → execute tool, yield stop SSE
+
+    if no tools called → done
+
+    append assistant message + tool results
+    loop
+```
+
+Tools handle their own complexity. No artifact streaming inline. No batch progress tracking inline. No persistence inline. A runtime audit compares `output_tokens_delivered` against `total_thinking_tokens`; when visible < thinking, one retry fires asking the model to expand the visible response.
+
+## Workflows System (routers/workflows.py)
+
+Saved, parameterized procedures users can re-run. A workflow captures institutional knowledge from a successful conversation turn and makes it repeatable:
+
+- **Save from conversation** — capture a (user, assistant) message pair
+- **Four knowledge slots** — golden examples, reference docs, house rules, output template
+- **Immutable revisions** — spec changes create new revisions, full audit trail
+- **Run execution** — constructs synthetic ChatRequest, invokes pipeline, records results
+- **Output edit capture** — tracks user edits to workflow outputs (edit-as-feedback data consumed by `learning/edit_clustering.py`)
+
+`ExecutionPlanRow` and `PhaseLogRow` are preserved for historical replay of conversations that ran before the orchestration engine was removed in April 2026.
+
+## Artifact Synthesis Pipeline (tools/artifact_synthesis/)
+
+Every `create_artifact` call runs through the same pass:
+
+1. **Spec** — caller's `findings` + `narrative` + `artifact_type` + `audience` → `ArtifactSpec`
+2. **Synthesize** — prompted LLM call (default: `claude-opus-4-6`). SYSTEM_PROMPT rule #2 requires every numeric claim carry a `[PROV:chunk_id:source_file_id:page]` marker.
+3. **Quality gate** — heading match + word-count floor + narrative-ratio + PROV coverage ≥ 80%. Retry once at escalated tier on failure.
+4. **Reviewer agent (always on)** — `system-reviewer` reads the output, returns `{passed, issues}`. Major/blocking issues trigger one more synthesis retry with patch addendum.
+5. **Render** — format-specific renderer (`artifact_renderers/{docx,pdf,...}.py`) produces bytes with PROV markers replaced by `[1]` / `[^p1]` / `<sup>[1]</sup>` per format.
+6. **Integrity gate** — `artifact_integrity.verify_artifact_produced` rejects tiny or empty output.
+7. **Store + index** — artifact bytes → vault storage; artifact text → firm-knowledge RAG index (default ON per tenant).
+
+No feature flags gate any step above. PROV is the only citation format; the reviewer runs unconditionally; firm-knowledge ingest runs unconditionally per tenant.
+
+## Agent YAML Schema (agents/spec.py)
+
+Strict. No overlapping fields.
+
+```yaml
+agent_id: contract-review
+name: Contract Review Agent
+industry: legal
+archetype: review
+
+system_prompt: |
+  You are the Cyrenza Contract Review Agent...
+
+tools:
+  - web_search
+  - rag_query
+  - vault_fetch_file
+  - vault_fetch_chunks
+  - vault_fetch_folder
+  - vault_search
+  - create_artifact
+  - document_extract
+  - batch_process
+
+tool_usage_guidance: |
+  - vault_search → vault_fetch_chunks → analyze → create_artifact
+  - Use document_extract for PDFs and scans
+  - Use batch_process for 10+ documents
+
+objectives:
+  - Review contracts with comprehensive risk identification
+  - Produce work product suitable for client review
+
+few_shot_examples:
+  - user: "Review this NDA"
+    response: "I'll analyze this NDA across 9 standard dimensions..."
+```
+
+No `prompts.system`. No `behavior_preset`. No `behavioral_profile`. No `workflow_hints` (merged into `tool_usage_guidance`). No `non_objectives` as a separate list (put them in `system_prompt`).
+
+## LLM Model Tier System (llm/registry.py)
+
+Agents reference capability tiers, not model IDs. Tiers resolve to concrete models:
+
+| Tier | Model | Use case |
+|------|-------|----------|
+| basic | gpt-5.4-nano | Classification, routing, cheap operations |
+| standard | claude-haiku-4.5 | Batch insight synthesis, background tasks |
+| advanced | claude-sonnet-4.6 | Primary agent model, extraction, analysis |
+| expert | claude-opus-4.6 | Complex reasoning, high-stakes analysis |
+| frontier | claude-opus-4.6 | Highest capability tasks |
+
+Special models:
+- **Routing:** gemini-2.5-flash (fast agent classification)
+- **Long context (>100K tokens):** gemini-2.5-pro (1M context window)
+- **Background tasks:** claude-haiku-4.5 (correction detector, deadline extractor, summary digests)
+- **Legacy (backward compat):** claude-sonnet-4, claude-opus-4, gpt-4.1 family, gpt-4o
+
+Fallback chains: anthropic → openai → google (automatic on provider failure).
+
+## Batch Processing System (tools/batch/)
+
+IDP-level (Intelligent Document Processing) bulk analysis. 4-phase pipeline:
+
+1. **Plan** — Classify documents into 4 roles (target, reference, context, linking) + generate extraction schemas
+2. **Extract** — Parallel extraction with agent-driven analysis (semaphore=25, model tier escalation on retry)
+3. **Synthesize** — XLSX spreadsheet generation (target documents only)
+4. **Cross-Document Intelligence** — 3 layers: statistical (no LLM), comparative (no LLM), insight (1 LLM call)
+
+Key: the calling agent's `system_prompt` IS the extraction intelligence. The batch extractor activates the agent's full analytical framework (e.g., 9-dimension contract review) per document.
+
+Only target documents appear in results/XLSX. Reference, context, and linking documents inform extraction but are not standalone results.
+
+## API Surface (23 router modules, 80+ endpoints)
+
+| Group | Router | Purpose |
+|-------|--------|---------|
+| Health | health.py | Dependency health, Prometheus metrics |
+| Auth | auth.py | JWT + refresh token rotation, signup, invitations |
+| Chat | chat.py | SSE streaming or sync response |
+| Conversations | conversations.py | List, detail, archive |
+| Agents | agents.py | List (filtered by tenant industries) |
+| Users | users.py | Profile, preferences, password, self-delete |
+| Workspaces | workspaces.py | CRUD, members, settings |
+| Vault | vault.py | Files, folders, trash, versioning, access control, signed URLs |
+| Artifacts | artifacts.py | Download, preview, provenance |
+| Billing | billing.py | Usage summary |
+| Org | org.py | Invitations, users, settings, industries, activity log |
+| API Keys | api_keys.py | Create/revoke |
+| Admin | admin.py | Tenant mgmt, quotas, agent health, reindex, feature flags |
+| Schedules | schedules.py | Cron-style agent runs |
+| Webhooks | webhooks.py | Webhook registration |
+| Workflows | workflows.py | Save, run, patch, archive, run history, edit capture |
+| Templates | templates.py | Artifact output templates |
+| GDPR | gdpr.py | Data export, data purge |
+| Connectors | connectors.py | External data source integrations + adapter push |
+| Eval | eval.py | Admin leaderboard + regression flags |
+| Firm Knowledge | firm_knowledge.py | Admin settings + prompt-override approval queue |
+| Watchers | watchers.py | User-facing watcher CRUD + ack |
+
+## Database (models.py)
+
+All tables have `tenant_id` for multi-tenant isolation. Indexes on common query patterns. Key tables:
+
+- Identity / tenancy — TenantRow, UserRow, WorkspaceRow, WorkspaceMemberRow, InvitationRow, ActivityLogRow
+- Conversation — ConversationRow, MessageRow, VaultFileRow, ArtifactRow
+- Billing — UsageEventRow, TenantQuotaRow, ApiKeyRow
+- Memory + knowledge — MemoryRow, PendingIngestionRow
+- Scheduling — ScheduledRunRow, WebhookRow
+- Workflows + orchestration history — WorkflowRow, WorkflowRevisionRow, WorkflowRunRow, WorkflowOutputEditRow, ExecutionPlanRow, PhaseLogRow (historical)
+- Synthesis / artifacts — ArtifactTemplateRow, FirmHouseStyleRow, `artifact_provenance` (PROV marker records)
+- Connectors — ConnectorConfigRow, ConnectorSyncLogRow
+- Tranche 8 firm knowledge — TenantPromptOverrideRow
+- Tranche 9 — agent_eval_runs, agent_watchers, watcher_firings
+- Feature flags — TenantFeatureFlagRow (per-tenant resolver rows)
+
+## Integration Framework (connectors/ + adapters/)
+
+Three-layer architecture for external system integration:
+
+- **Connectors (Data In)** — Pull data from external systems into Vault + RAG. Agents never see connectors; they see Vault files. 6 built-in connectors: QuickBooks, Clio, Google Analytics, HubSpot, BambooHR, MCP Bridge.
+- **Output Adapters (Data Out)** — Push artifacts to external systems. Stateless, user-initiated or workflow-triggered. 2 built-in: Google Sheets, Slack.
+- **MCP Bridge** — Lets enterprise customers connect any MCP-compatible server as a data source.
+
+Sync modes: manual (user-triggered), scheduled (cron via sync engine), webhook (external push).
+Credentials encrypted at rest via Fernet symmetric encryption.
+Background sync engine checks for due syncs every 5 minutes (configurable).
+OAuth2 flows with CSRF-safe state tokens stored in Redis.
+
+## Security (security/)
+
+- **RLS** — Row-level security policies applied to PostgreSQL tables at startup
+- **Audit logging** — Security events (file access, permission changes) logged to ActivityLogRow
+- **Prompt guard** — Prompt injection detection on user inputs
+- **File validation** — Upload sanitization (type, size, content checks)
+- **GDPR** — Data export + purge endpoints with full cascade
+
+## Observability (observability/)
+
+- **Prometheus metrics** — exposed at `/metrics` when `metrics_enabled=true`
+- **OpenTelemetry tracing** — OTLP export, FastAPI auto-instrumentation
+- **Circuit breaker** — per-provider circuit breaker for LLM calls
+- **Structured logging** — structlog with JSON output in production, console in dev
+
+## Ports
+
+- v4 service: **8000** (single service)
+- PostgreSQL: **5432**
+- Redis: **6379**
+- Weaviate: **8080**
+
+## Dev Credentials
+
+- Dev login: `dev@cyrenza.com` / `CyrenzaDev2026!`
+
+## LLM Providers
+
+- Primary: Anthropic (Claude Sonnet 4.6, Claude Opus 4.6, Claude Haiku 4.5)
+- Secondary: OpenAI (GPT-5.4, GPT-5.4 Mini, GPT-5.4 Nano, o3, o4-mini)
+- Tertiary: Google (Gemini 2.5 Pro, Gemini 2.5 Flash, Gemini 2.5 Flash Lite)
+- Routing: Gemini 2.5 Flash (fast agent classification)
+- Embeddings: OpenAI text-embedding-3-small
+
+## Python
+
+- 3.11+
+- Async everywhere (asyncpg, aiohttp, aioredis)
+- Ruff for lint + format (line length 100)
+- Pydantic v2 for models
+- pytest + pytest-asyncio for tests
+
+## The Test That Must Pass Before Anything Else
+
+```python
+async def test_cma_produces_artifact():
+    """The Sea Point CMA test — the benchmark for 'does Cyrenza work?'"""
+    response = await send_message(
+        tenant_id="dev-tenant-001",
+        message=(
+            "I've just signed a mandate for a 3-bedroom apartment in Sea Point, "
+            "Cape Town — 95sqm, 2 bathrooms, one parking bay, 8th floor with "
+            "partial sea view, built 2012, levies R4,200/month. Produce a "
+            "Comparative Market Analysis with adjusted price recommendation."
+        ),
+        vault_files=["sea_point_comparable_sales.csv", "sea_point_6_comps.csv"],
+        model="claude-sonnet-4-20250514",
+    )
+
+    # The response must contain substantive analysis, not thin narration
+    assert len(response.text) > 2000, "Response too thin"
+    assert "listing price" in response.text.lower()
+    assert any(term in response.text.lower() for term in ["r/sqm", "per square", "price per"])
+
+    # An artifact must be generated
+    assert response.has_artifact, "No CMA artifact generated"
+    assert response.artifact.format in ("docx", "pdf")
+    assert response.artifact.size_bytes > 1000
+
+    # Thinking must be SHORT (not longer than the response)
+    assert len(response.thinking) < len(response.text), "Thinking longer than response"
+```
+
+If this test passes, Cyrenza works. Build toward this test.

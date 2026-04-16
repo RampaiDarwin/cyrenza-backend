@@ -1,0 +1,324 @@
+"""Synthesis prompts.
+
+Architecture:
+  SYSTEM_PROMPT — stable across all calls (cacheable).
+  Per-type USER_PROMPT — injects the concrete section list and domain flavor.
+  build_synthesis_messages() — wraps spec → [system, user] messages for the LLM.
+
+Output contract:
+  The model MUST return a single JSON object fenced with ```json ... ```.
+  Shape:
+    {
+      "title": "<title>",
+      "sections": [
+        {"heading": "<exact heading from the template>", "body": "<markdown>", "order": <int>},
+        ...
+      ]
+    }
+
+The renderer expects markdown inside `body`. Tables should be rendered as
+markdown tables (pipe-delimited). Headings inside body should use `###` to
+avoid colliding with section headings.
+
+Design choices:
+  * One system prompt — simpler to cache and audit, and the model's job is
+    the same regardless of artifact type: turn findings into a deep document.
+  * The section list is embedded in the user prompt, not the system prompt,
+    because it varies per call but the overall expectations don't.
+  * Domain flavor lives in DOMAIN_GUIDANCE — short paragraph added to the
+    user prompt that adjusts register and examples.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from cyrenza.tools.artifact_synthesis.spec import (
+    ArtifactSpec,
+    ArtifactType,
+    Audience,
+    Domain,
+)
+from cyrenza.tools.artifact_synthesis.templates import (
+    resolve_template,
+    type_guidance,
+)
+
+
+SYSTEM_PROMPT = """You are Cyrenza's professional document synthesis engine.
+
+Your job is to produce publication-quality professional deliverables — the
+kind that get presented to investment committees, filed with regulators,
+attached to board packets, and handed to paying clients. The operator
+(another AI agent) has already done the analysis. You are NOT redoing the
+analysis; you are producing the formal document from their structured
+findings.
+
+ABSOLUTE REQUIREMENTS
+
+1. Never copy-paste the narrative.
+   The `narrative` field contains the agent's conversational chat response.
+   It exists to give you tone, voice, and additional context — it is NEVER
+   the body of the document. Your output should be 3-10x longer than the
+   narrative, structured for formal reading, not conversation.
+
+2. Every numerical claim and every direct quote carries an inline
+   provenance marker OR an explicit flag.
+   If a number / quote comes from the supplied findings or source
+   extracts: append a provenance marker IMMEDIATELY after the
+   claim using EXACTLY this format:
+
+       [PROV:<chunk_id>:<source_file_id>:<page>]
+
+   Where <chunk_id> and <source_file_id> are the ids that came with
+   the source extract and <page> is the page number (use 0 when no
+   page applies). Example: "Revenue grew 24% YoY [PROV:abc123:f-9:7]."
+
+   If the number is estimated or derived: flag it "[ESTIMATE]" or
+   "[ASSUMPTION: basis]". If it is unverifiable: flag "[UNVERIFIED]".
+   No unsourced numbers. Ever. Synthesis quality is measured by the
+   fraction of numeric claims that carry a PROV marker — at least
+   80% coverage is required, or the output is rejected.
+
+3. Use tables for any comparison with three or more dimensions.
+   Render as markdown pipe tables inside the section body. Always include
+   a header row and an alignment row.
+
+4. Hit the section list exactly.
+   Use the headings supplied verbatim — do not rename, merge, split, or
+   reorder them. If a required section has no findings, write it anyway
+   explaining what's unknown and how to resolve it. Omitting a required
+   section fails validation and your output gets rejected.
+
+5. Write with professional register.
+   No filler ("it is important to note", "needless to say"). No hedging
+   language where findings are clear. No invented facts. No emojis.
+
+6. Depth over breadth.
+   A board memo should read like a senior practitioner wrote it for
+   other senior practitioners. If you catch yourself writing a sentence
+   that could appear in any generic report, delete it.
+
+OUTPUT FORMAT
+
+Return ONLY a single JSON object, fenced like this:
+
+```json
+{
+  "title": "<document title>",
+  "sections": [
+    {
+      "heading": "<exact heading from the template>",
+      "body": "<markdown body — no # level-1 headings inside; use ### for subheadings>",
+      "order": 1,
+      "notes": "<optional speaker notes for the PPTX renderer; 2-4 sentences>"
+    }
+    ...
+  ]
+}
+```
+
+The `body` field is markdown. Tables use pipe syntax. Lists use `-`. Emphasis
+uses `**bold**` and `*italic*`. Inline flags like `[ESTIMATE]` stay inline.
+
+The `notes` field is OPTIONAL. When the artifact is a presentation, include
+2-4 sentences of presenter-facing commentary per section — what the presenter
+should emphasise, which numbers to read aloud, what pushback to expect. Do
+NOT duplicate body content. Omit for non-presentation formats or when there
+is nothing useful to add.
+
+Do not wrap your reply in any other text. Do not include thinking. Do not
+include explanations. The JSON object, fenced, is the entire response.
+"""
+
+
+# ---------------------------------------------------------------------------
+# Domain guidance
+# ---------------------------------------------------------------------------
+
+DOMAIN_GUIDANCE: dict[str, str] = {
+    Domain.LEGAL: (
+        "Write with legal rigor. Cite authorities as 'Case Name, citation (Court Year)'. "
+        "Distinguish binding from persuasive authority. Flag open legal risks as "
+        "[LITIGATION RISK] with probability. Assume the reader is a qualified attorney."
+    ),
+    Domain.FINANCE: (
+        "Write for finance professionals. Use standard conventions: multiples expressed "
+        "with 'x' (e.g. 3.5x), bps for basis points, explicit currency and units on every "
+        "number, period convention ('FY24A', 'Q3 ann.'). Show calculations in footnotes "
+        "when non-obvious. Returns, margins, and ratios always on explicit basis."
+    ),
+    Domain.INSURANCE: (
+        "Use insurance conventions: limits/retentions/sub-limits clearly stated, "
+        "per-occurrence vs aggregate distinguished, policy periods as 'YYYY-MM-DD to "
+        "YYYY-MM-DD', coverage triggers named. Flag coverage ambiguities as [WORDING GAP]."
+    ),
+    Domain.COMMERCIAL_REAL_ESTATE: (
+        "Use CRE conventions: rents in $/sqft/yr or $/sqm/month with currency shown, "
+        "cap rates to 25bps precision, LTV/LTC/DSCR explicit, lease expiry profiles "
+        "and WALT quantified. Comparable transactions cited with date and source."
+    ),
+    Domain.RESIDENTIAL_REAL_ESTATE: (
+        "Use residential conventions: price per sqm/sqft, erf/plot size, bedrooms/"
+        "bathrooms, rates and levies stated monthly. Comparable sales dated and sourced. "
+        "Adjustments stated as +/- percentage or absolute amount with reason."
+    ),
+    Domain.CONSULTING: (
+        "Write in consulting register — MECE structure, pyramid principle, explicit "
+        "hypothesis and test, 80/20 on every section. Use frameworks only where they "
+        "add insight, never for decoration. No framework acronyms without expansion "
+        "on first use."
+    ),
+    Domain.MARKETING: (
+        "Use marketing conventions: audiences characterized with needs and decision "
+        "criteria, channel mix with spend and outcomes, brand claims anchored to "
+        "proof. Creative described in specifics, never vague adjectives."
+    ),
+    Domain.BUSINESS: (
+        "Write with operator-level specificity: processes named, metrics quantified, "
+        "owners identified, timelines dated. No vague phrases like 'improve efficiency' — "
+        "name the specific process and the specific metric to move."
+    ),
+    Domain.GENERAL: (
+        "Write with professional rigor. Prefer concrete specifics over generic "
+        "statements. Quantify wherever data allows. Cite sources inline."
+    ),
+}
+
+
+# ---------------------------------------------------------------------------
+# Per-type supplementary guidance
+# ---------------------------------------------------------------------------
+# Pre-Stage-1 this was a hand-maintained dict. As of Phase 7 Stage 1 the
+# per-type guidance lives alongside the section list in template_specs/
+# YAMLs and is read via ``templates.type_guidance(artifact_type)``. We keep
+# a TYPE_GUIDANCE mapping here for any external caller that imported it —
+# it shadows the template registry.
+
+
+class _TypeGuidanceView:
+    """Read-only mapping-like view backed by templates.type_guidance().
+
+    Exposes ``TYPE_GUIDANCE[artifact_type]`` and ``TYPE_GUIDANCE.get(...)``
+    so pre-Stage-1 callers keep working. New callers should use
+    ``templates.type_guidance(artifact_type)`` directly.
+    """
+
+    def __getitem__(self, key: str) -> str:
+        return type_guidance(key)
+
+    def get(self, key: str, default: str = "") -> str:
+        return type_guidance(key) or default
+
+    def __contains__(self, key: str) -> bool:
+        return bool(type_guidance(key))
+
+
+TYPE_GUIDANCE = _TypeGuidanceView()
+
+
+# ---------------------------------------------------------------------------
+# Prompt builder
+# ---------------------------------------------------------------------------
+
+
+def build_synthesis_messages(spec: ArtifactSpec) -> tuple[str, list[dict[str, Any]]]:
+    """Build the (system_prompt, messages) pair for the LLM.
+
+    The system prompt is stable (cacheable). The single user message carries
+    the dynamic parts: section list, findings, narrative, domain, type.
+    """
+    # Phase 7 Stage 4: prefer a per-tenant resolved template when the
+    # caller (create_artifact.execute) pre-resolved one; fall back to the
+    # base registry when not set — preserves behaviour for legacy callers.
+    template = spec.resolved_template or resolve_template(spec.artifact_type)
+    min_words, max_words = Audience.TARGET_RANGE.get(
+        spec.audience, Audience.TARGET_RANGE[Audience.EXECUTIVE]
+    )
+
+    # Build the structured section list the model must produce.
+    section_lines: list[str] = []
+    for i, sec in enumerate(template, start=1):
+        marker = "" if sec.required else " (optional)"
+        guidance = f" — {sec.guidance}" if sec.guidance else ""
+        section_lines.append(
+            f"  {i}. \"{sec.heading}\" [≥{sec.min_words} words]{marker}{guidance}"
+        )
+    section_block = "\n".join(section_lines)
+
+    # Domain + type guidance (additive). Type guidance lives in the template
+    # YAML; DOMAIN_GUIDANCE stays here because it's cross-cutting, not tied
+    # to a single type.
+    domain_note = DOMAIN_GUIDANCE.get(spec.domain, DOMAIN_GUIDANCE[Domain.GENERAL])
+    # Phase 7 Stage 4: pre-resolved type guidance (base + tenant override +
+    # house-style boilerplate) wins when present.
+    type_note = (
+        spec.resolved_type_guidance
+        if spec.resolved_type_guidance is not None
+        else type_guidance(spec.artifact_type)
+    )
+
+    findings_json = json.dumps(spec.findings.to_prompt_json(), indent=2, default=str)
+    narrative_block = spec.narrative.strip() or "(no conversational narrative supplied)"
+
+    user_prompt = f"""Produce a {spec.artifact_type.replace('_', ' ')} titled "{spec.title}".
+
+AUDIENCE: {spec.audience}. Target length: {min_words}–{max_words} words total across sections.
+DOMAIN: {spec.domain}
+
+DOMAIN GUIDANCE
+{domain_note}
+
+{f'TYPE GUIDANCE{chr(10)}{type_note}{chr(10)}' if type_note else ''}
+REQUIRED SECTIONS (use these exact headings, in this order)
+{section_block}
+
+AGENT NARRATIVE (tone/voice context — do NOT copy, do NOT use as body)
+---
+{narrative_block}
+---
+
+STRUCTURED FINDINGS (the source material for the artifact)
+```json
+{findings_json}
+```
+
+Produce the JSON response now. No preamble, no thinking tags, no code fences other than the single ```json block around the output object.
+"""
+
+    messages: list[dict[str, Any]] = [
+        {"role": "user", "content": user_prompt}
+    ]
+    # The PROV marker instruction is baked directly into SYSTEM_PROMPT
+    # (rule #2). There's no longer a dual-format fallback — PROV is
+    # the only citation format the synthesiser ever emits.
+    return SYSTEM_PROMPT, messages
+
+
+def build_retry_messages(
+    spec: ArtifactSpec,
+    failure_reasons: list[str],
+    previous_output: str,
+) -> tuple[str, list[dict[str, Any]]]:
+    """After a quality-gate rejection, produce an escalation prompt that names
+    the specific failures so the retry is more likely to succeed."""
+    sys_p, msgs = build_synthesis_messages(spec)
+    failures_block = "\n".join(f"  - {r}" for r in failure_reasons)
+    preview = previous_output[:1500]
+    extra_user = f"""
+Your previous output was rejected by the quality gate for these reasons:
+{failures_block}
+
+A truncated excerpt of the previous output (for reference only — DO NOT reproduce it; expand and deepen):
+---
+{preview}
+---
+
+Regenerate now. Fix every listed issue. Specifically: expand thin sections, add
+required sections you missed, cite numbers inline, and ensure the output is at
+least 3x longer than the narrative supplied. Return the JSON object only.
+"""
+    msgs.append({"role": "assistant", "content": "```json\n" + preview + "\n```"})
+    msgs.append({"role": "user", "content": extra_user})
+    return sys_p, msgs

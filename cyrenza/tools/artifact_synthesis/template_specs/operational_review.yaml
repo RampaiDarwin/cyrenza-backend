@@ -1,0 +1,40 @@
+id: operational_review
+name: Operational Review
+guidance: >-
+  "Ops review. Improvement Opportunities section shows a table with
+  columns: Opportunity / Impact ($ or % or time saved) / Effort /
+  Payback / Owner / Quick-win vs Strategic. Rank ordered by impact/
+  effort ratio."
+sections:
+  - heading: Executive Summary
+    min_words: 180
+    required: true
+    guidance: State of ops, top improvement levers, recommended priorities.
+  - heading: Scope & Baseline
+    min_words: 250
+    required: true
+    guidance: What was reviewed; baseline KPIs and benchmarks.
+  - heading: Process Assessment
+    min_words: 500
+    required: true
+    guidance: Value stream analysis, waste categories (TIMWOODS), bottlenecks.
+  - heading: Performance Analysis
+    min_words: 400
+    required: true
+    guidance: KPI trends, variance to target, root causes.
+  - heading: Improvement Opportunities
+    min_words: 500
+    required: true
+    guidance: Ranked opportunities with estimated impact, effort, payback.
+  - heading: Implementation Roadmap
+    min_words: 300
+    required: true
+    guidance: Quick wins vs. strategic programs; phasing; owners.
+  - heading: Governance & Measurement
+    min_words: 200
+    required: true
+    guidance: Operating rhythm, dashboards, escalation.
+  - heading: Appendix
+    min_words: 250
+    required: true
+    guidance: Process maps, data tables, benchmark references.

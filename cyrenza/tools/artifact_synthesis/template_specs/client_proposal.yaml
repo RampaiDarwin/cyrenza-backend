@@ -1,0 +1,44 @@
+id: client_proposal
+name: Client Proposal
+guidance: >-
+  Commercial engagement proposal. Investment section must include an
+  explicit fee structure (not "to be discussed"). Workstreams section
+  names specific deliverables per workstream. References require named
+  clients with permissions.
+sections:
+  - heading: Executive Summary
+    min_words: 260
+    required: true
+    guidance: Understanding of client need, proposed approach, expected value, commercial shape.
+  - heading: Client Context and Objectives
+    min_words: 280
+    required: true
+    guidance: Client situation as we understand it, explicit objectives we're commissioned against.
+  - heading: Scope of Work
+    min_words: 320
+    required: true
+    guidance: In-scope activities, out-of-scope, boundaries, assumptions.
+  - heading: Approach and Methodology
+    min_words: 380
+    required: true
+    guidance: Method used, why, phases, quality approach, client interaction model.
+  - heading: Workstreams and Deliverables
+    min_words: 360
+    required: true
+    guidance: Each workstream — objective, activities, deliverables, dependencies.
+  - heading: Timeline and Milestones
+    min_words: 280
+    required: true
+    guidance: Phase timing, key decisions, critical path.
+  - heading: Team and Credentials
+    min_words: 280
+    required: true
+    guidance: Core team, senior advisors, credentials relevant to the scope.
+  - heading: Investment and Commercial Terms
+    min_words: 320
+    required: true
+    guidance: Fee structure, expenses, payment schedule, change-request handling, IP.
+  - heading: Next Steps and References
+    min_words: 240
+    required: true
+    guidance: Decision process, proposed start date, 2-3 client references.

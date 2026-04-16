@@ -1,0 +1,213 @@
+"""Auth endpoints — login, signup, token refresh, accept invite."""
+
+import uuid
+from datetime import datetime, timezone, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from cyrenza.app_deps import get_session, get_redis, settings
+from cyrenza.app_utils import check_rate_limit
+from cyrenza.auth.models import LoginRequest, SignupRequest, TokenResponse, RefreshRequest
+
+router = APIRouter(tags=["auth"])
+
+
+@router.post("/auth/login", response_model=TokenResponse)
+async def login(body: LoginRequest, session=Depends(get_session)):
+    from sqlalchemy import select
+    from cyrenza.models import UserRow
+    from cyrenza.auth.middleware import create_token, create_refresh_token
+    import bcrypt
+
+    await check_rate_limit(f"login:{body.email}", max_requests=5, window_seconds=60)
+
+    stmt = select(UserRow).where(UserRow.email == body.email)
+    result = await session.execute(stmt)
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(401, "Invalid email or password")
+
+    if not bcrypt.checkpw(body.password.encode(), user.password_hash.encode()):
+        raise HTTPException(401, "Invalid email or password")
+
+    if user.status != "active":
+        raise HTTPException(403, "Account is not active")
+
+    user.last_login_at = datetime.now(timezone.utc)
+    await session.commit()
+
+    token = create_token(
+        user_id=user.id,
+        tenant_id=user.tenant_id,
+        email=user.email,
+        role=user.role,
+    )
+    refresh = await create_refresh_token(
+        user_id=user.id,
+        tenant_id=user.tenant_id,
+        redis=get_redis(),
+    )
+    return TokenResponse(
+        access_token=token,
+        refresh_token=refresh,
+        expires_in=settings.jwt_expiry_seconds,
+        user_id=user.id,
+        tenant_id=user.tenant_id,
+    )
+
+
+@router.post("/auth/signup", response_model=TokenResponse, status_code=201)
+async def signup(body: SignupRequest, session=Depends(get_session)):
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+    from cyrenza.models import UserRow, TenantRow, WorkspaceRow
+    from cyrenza.auth.middleware import create_token, create_refresh_token
+    import bcrypt
+
+    await check_rate_limit(f"signup:{body.email}", max_requests=3, window_seconds=60)
+
+    try:
+        tenant_id = str(uuid.uuid4())
+        tenant = TenantRow(
+            id=tenant_id,
+            name=body.tenant_name or f"{body.first_name or body.email.split('@')[0]}'s Organization",
+            slug=f"org-{tenant_id[:8]}",
+            enabled_industries=body.industries or [],
+        )
+        session.add(tenant)
+
+        user_id = str(uuid.uuid4())
+        password_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt()).decode()
+        user = UserRow(
+            id=user_id,
+            tenant_id=tenant_id,
+            email=body.email,
+            username=body.email.split("@")[0],
+            password_hash=password_hash,
+            role="admin",
+            status="active",
+            email_verified=False,
+            profile={"first_name": body.first_name, "last_name": body.last_name},
+        )
+        session.add(user)
+
+        workspace_id = str(uuid.uuid4())
+        workspace = WorkspaceRow(
+            id=workspace_id,
+            tenant_id=tenant_id,
+            name="Default Workspace",
+            slug="default",
+            owner_id=user_id,
+            is_personal=True,
+        )
+        session.add(workspace)
+
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(400, "Unable to create account. Please check your details and try again.")
+
+    token = create_token(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        email=body.email,
+        role="admin",
+    )
+    refresh = await create_refresh_token(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        redis=get_redis(),
+    )
+    return TokenResponse(
+        access_token=token,
+        refresh_token=refresh,
+        expires_in=settings.jwt_expiry_seconds,
+        user_id=user_id,
+        tenant_id=tenant_id,
+    )
+
+
+@router.post("/auth/refresh", response_model=TokenResponse)
+async def refresh_token(
+    body: RefreshRequest,
+    session=Depends(get_session),
+):
+    from cyrenza.auth.middleware import create_token, create_refresh_token, validate_refresh_token
+
+    payload = await validate_refresh_token(body.refresh_token, get_redis())
+
+    user_id = payload.get("sub")
+    tenant_id = payload.get("tenant_id")
+    if not user_id or not tenant_id:
+        raise HTTPException(401, "Invalid refresh token")
+
+    from cyrenza.models import UserRow
+    user = await session.get(UserRow, user_id)
+    if not user or user.status != "active":
+        raise HTTPException(401, "User not found or inactive")
+
+    token = create_token(
+        user_id=user.id,
+        tenant_id=user.tenant_id,
+        email=user.email,
+        role=user.role,
+    )
+    refresh = await create_refresh_token(
+        user_id=user.id,
+        tenant_id=user.tenant_id,
+        redis=get_redis(),
+    )
+    return TokenResponse(
+        access_token=token,
+        refresh_token=refresh,
+        expires_in=settings.jwt_expiry_seconds,
+        user_id=user.id,
+        tenant_id=user.tenant_id,
+    )
+
+
+@router.post("/auth/accept-invite", status_code=201)
+async def accept_invite(
+    body: __import__("cyrenza.auth.models", fromlist=["AcceptInviteRequest"]).AcceptInviteRequest,
+    session=Depends(get_session),
+):
+    from sqlalchemy import select
+    from cyrenza.models import InvitationRow, UserRow, WorkspaceRow
+    from cyrenza.auth.middleware import create_token, create_refresh_token
+    import bcrypt
+
+    stmt = select(InvitationRow).where(InvitationRow.token == body.token, InvitationRow.status == "pending")
+    result = await session.execute(stmt)
+    inv = result.scalar_one_or_none()
+    if not inv:
+        raise HTTPException(400, "Invalid or expired invitation")
+    if inv.expires_at < datetime.now(timezone.utc):
+        inv.status = "expired"
+        await session.commit()
+        raise HTTPException(400, "Invitation has expired")
+
+    user_id = str(uuid.uuid4())
+    password_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt()).decode()
+    user = UserRow(
+        id=user_id, tenant_id=inv.tenant_id, email=inv.email,
+        username=inv.email.split("@")[0], password_hash=password_hash,
+        role=inv.role, status="active",
+        profile={"first_name": body.first_name, "last_name": body.last_name},
+    )
+    session.add(user)
+
+    ws = WorkspaceRow(
+        tenant_id=inv.tenant_id, name=f"{body.first_name or inv.email.split('@')[0]}'s Workspace",
+        slug=f"personal-{user_id[:8]}", owner_id=user_id, is_personal=True,
+    )
+    session.add(ws)
+
+    inv.status = "accepted"
+    inv.accepted_at = datetime.now(timezone.utc)
+    await session.commit()
+
+    token = create_token(user_id=user_id, tenant_id=inv.tenant_id, email=inv.email, role=inv.role)
+    refresh = await create_refresh_token(user_id=user_id, tenant_id=inv.tenant_id, redis=get_redis())
+    return TokenResponse(access_token=token, refresh_token=refresh, expires_in=settings.jwt_expiry_seconds,
+                         user_id=user_id, tenant_id=inv.tenant_id)

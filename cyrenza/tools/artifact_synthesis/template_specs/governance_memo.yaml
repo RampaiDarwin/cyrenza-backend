@@ -1,0 +1,40 @@
+id: governance_memo
+name: Governance Memo
+guidance: >-
+  Board-addressed memo on fiduciary duty, corporate governance, or
+  board-level compliance. Proposed Resolution Language must be drafted
+  in board-resolution voice ("RESOLVED, that..."). Fiduciary Duty
+  Analysis cites specific duty standards.
+sections:
+  - heading: Matter Before the Board
+    min_words: 260
+    required: true
+    guidance: The specific matter, decision requested, decision deadline, committee history.
+  - heading: Background
+    min_words: 320
+    required: true
+    guidance: Matter background, prior board consideration, external context.
+  - heading: Fiduciary Duty Analysis
+    min_words: 440
+    required: true
+    guidance: Duty of care, loyalty, good faith applied to these facts; business judgment rule.
+  - heading: Applicable Law
+    min_words: 360
+    required: true
+    guidance: Statutes, case law, regulatory requirements; state-of-incorporation specifics.
+  - heading: Risk Assessment
+    min_words: 320
+    required: true
+    guidance: Liability exposure, reputational risk, regulatory risk under each option.
+  - heading: Recommended Action
+    min_words: 300
+    required: true
+    guidance: Specific board action recommended with rationale; conditions or contingencies.
+  - heading: Proposed Resolution Language
+    min_words: 260
+    required: true
+    guidance: Board-resolution voice ("RESOLVED, that..."); complete and adoption-ready.
+  - heading: Documentation Requirements
+    min_words: 220
+    required: true
+    guidance: Meeting minutes requirements, disclosure obligations, record-keeping.

@@ -1,0 +1,36 @@
+id: policy_analysis
+name: Policy Analysis
+guidance: >-
+  Insurance policy analysis. Claim Scenarios section walks through
+  3-5 concrete scenarios end-to-end, showing policy response and net
+  outcome. Gap Analysis is not decorative — name the specific uncovered
+  exposure with loss magnitude.
+sections:
+  - heading: Coverage Summary
+    min_words: 200
+    required: true
+    guidance: Policy type, named insureds, period, limits, retentions, key endorsements.
+  - heading: Exposures Mapped
+    min_words: 400
+    required: true
+    guidance: Which exposures are covered, excluded, ambiguously covered.
+  - heading: Terms & Conditions Analysis
+    min_words: 500
+    required: true
+    guidance: Material conditions, warranties, co-insurance, sub-limits, aggregation.
+  - heading: Gap Analysis
+    min_words: 300
+    required: true
+    guidance: Coverage gaps versus risk profile or prior year.
+  - heading: Claim Scenarios
+    min_words: 400
+    required: true
+    guidance: Walk-through of 3-5 likely claim scenarios and how the policy responds.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Renew / Re-market / Restructure / Decline — with reasoning.
+  - heading: Appendix
+    min_words: 250
+    required: true
+    guidance: Clause-by-clause index, wording comparisons, peer policy references.

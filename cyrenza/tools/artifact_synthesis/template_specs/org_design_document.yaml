@@ -1,0 +1,47 @@
+id: org_design_document
+name: Organisational Design Document
+guidance: >-
+  Design-principles-first document. Structure Options section must show
+  at least two distinct org-structure options with explicit trade-offs —
+  recommending one as default. Role Definitions are tabular.
+sections:
+  - heading: Executive Summary
+    min_words: 280
+    required: true
+    guidance: Recommended structure, trade-offs accepted, expected impact, transition approach.
+  - heading: Design Principles
+    min_words: 320
+    required: true
+    guidance: 5-7 principles the design must satisfy; how they'll be tested.
+  - heading: Current State Structure
+    min_words: 340
+    required: true
+    guidance: Current org — layers, spans, roles, pain points, what works.
+  - heading: Target State Options
+    min_words: 440
+    required: true
+    guidance: 2-3 options considered; trade-offs; which principles each satisfies.
+  - heading: Recommended Structure
+    min_words: 380
+    required: true
+    guidance: Recommended option in detail — structure diagram described, rationale.
+  - heading: Role Definitions
+    min_words: 320
+    required: true
+    guidance: Named roles — purpose, accountabilities, decisions, interfaces.
+  - heading: Spans and Layers
+    min_words: 240
+    required: true
+    guidance: Spans of control by layer; layer count rationale; exceptions.
+  - heading: Transition Plan
+    min_words: 280
+    required: true
+    guidance: Sequencing of changes; interim states; risks of go-live.
+  - heading: Talent Implications
+    min_words: 260
+    required: true
+    guidance: New roles, redundancies, selection approach, capability gaps.
+  - heading: Change Risks
+    min_words: 220
+    required: true
+    guidance: Change-management risks; mitigations; early warning indicators.

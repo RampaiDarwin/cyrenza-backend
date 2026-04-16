@@ -1,0 +1,39 @@
+id: discovery_plan
+name: Discovery Plan
+guidance: >-
+  Operational plan for document/data discovery. Lists-heavy — sources,
+  custodians, search terms. Privilege Review Protocol is a named
+  workflow, not aspirational. Timeline integrates with case schedule.
+sections:
+  - heading: Case Overview
+    min_words: 220
+    required: true
+    guidance: Case context, claims, key legal issues driving discovery scope.
+  - heading: Discovery Scope
+    min_words: 280
+    required: true
+    guidance: Time period, subject matter, document types, locations covered and excluded.
+  - heading: Data Sources and Custodians
+    min_words: 380
+    required: true
+    guidance: Each data source, each custodian, data types, expected volume.
+  - heading: Search Terms and Filters
+    min_words: 340
+    required: true
+    guidance: Search term list, Boolean construction, iteration approach, date filters.
+  - heading: Privilege Review Protocol
+    min_words: 340
+    required: true
+    guidance: Identification of privileged content, review workflow, clawback provisions.
+  - heading: Production Format
+    min_words: 220
+    required: true
+    guidance: Format (native / TIFF / PDF), metadata fields, load files, Bates ranges.
+  - heading: Timeline and Milestones
+    min_words: 240
+    required: true
+    guidance: Collection, processing, review, production timeline; court deadlines.
+  - heading: Cost Estimate
+    min_words: 220
+    required: true
+    guidance: Vendor costs, attorney review costs, contingencies, decision points.

@@ -1,0 +1,39 @@
+id: pcap_statement
+name: PCAP Statement
+guidance: >-
+  Partner capital account statement — heavily tabular. Most "content"
+  lives in tables; narrative is minimal. Performance Metrics must be
+  computed per ILPA conventions.
+sections:
+  - heading: Partner and Fund Identification
+    min_words: 160
+    required: true
+    guidance: Partner name, fund, reporting period, GP, statement-as-of date.
+  - heading: Capital Commitment Summary
+    min_words: 200
+    required: true
+    guidance: Total commitment, called-to-date, unfunded, distributions-to-date.
+  - heading: Capital Account Rollforward
+    min_words: 280
+    required: true
+    guidance: Beginning balance, contributions, distributions, P&L allocation, ending balance.
+  - heading: Current Period Activity (Calls, Distributions, Allocations)
+    min_words: 280
+    required: true
+    guidance: Per-transaction date, amount, type; allocation of profits/losses.
+  - heading: Performance Metrics (IRR, TVPI, DPI, RVPI)
+    min_words: 240
+    required: true
+    guidance: Per-partner metrics per ILPA convention; gross and net.
+  - heading: Fee and Expense Detail
+    min_words: 260
+    required: true
+    guidance: Management fees, partnership expenses, organisational expenses, other charges.
+  - heading: Schedule of Investments (Summary)
+    min_words: 240
+    required: true
+    guidance: Per-investment cost, fair value, realised, unrealised; ownership %.
+  - heading: Footnotes
+    min_words: 180
+    required: true
+    guidance: Valuation methodology, fee computation, reclassifications, comparative period.

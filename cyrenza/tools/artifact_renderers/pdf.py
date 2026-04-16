@@ -1,0 +1,34 @@
+"""PDF renderer (Tranche 7, extended Tranche 10).
+
+Tranche 10 — pre-processes ``[PROV:...]`` markers into compact
+``[N]`` superscripts and appends a ``Sources`` section before
+delegating to the legacy ``_create_pdf`` builder. True clickable
+PDF anchors ship in a follow-up; the current implementation gives
+the citation list inline + at the end of the document.
+"""
+
+from __future__ import annotations
+
+from cyrenza.tools.artifact_renderers import RenderSpec, register
+from cyrenza.tools.artifact_renderers._provenance_text import (
+    apply_provenance_text_pass,
+)
+
+
+class PdfRenderer:
+    @property
+    def format(self) -> str:
+        return "pdf"
+
+    def render(self, spec: RenderSpec) -> bytes:
+        from cyrenza.tools.create_artifact import _create_pdf
+        rendered_content = apply_provenance_text_pass(spec.content or "")
+        return _create_pdf(
+            spec.title, rendered_content, spec.sections,
+            branding=spec.branding, charts=spec.charts,
+            agent_name=spec.agent_name,
+            professional_format=spec.professional_format,
+        )
+
+
+register(PdfRenderer())

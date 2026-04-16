@@ -1,0 +1,24 @@
+id: brief
+name: Brief
+guidance: ""
+sections:
+  - heading: Bottom Line
+    min_words: 100
+    required: true
+    guidance: One paragraph — decision and why. No preamble.
+  - heading: Key Facts
+    min_words: 250
+    required: true
+    guidance: Numbered list of the decision-relevant facts, each sourced.
+  - heading: Analysis
+    min_words: 400
+    required: true
+    guidance: Tight argument linking facts to the bottom line.
+  - heading: Decision Options
+    min_words: 250
+    required: true
+    guidance: Options considered, pros/cons, recommended option.
+  - heading: Next Steps
+    min_words: 150
+    required: true
+    guidance: Specific actions, owners, dates.

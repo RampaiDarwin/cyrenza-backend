@@ -1,0 +1,39 @@
+id: pricing_strategy_memo
+name: Pricing Strategy Memo
+guidance: >-
+  Tiered pricing analysis. Table with at least 3 price tiers × DOM
+  projection × net proceeds is mandatory. Recommended Strategy must
+  name one tier as the recommendation (not "consider either X or Y").
+sections:
+  - heading: Executive Summary and Recommendation
+    min_words: 220
+    required: true
+    guidance: Recommended list price, acceptance range, expected DOM, net-proceeds range.
+  - heading: Market Context
+    min_words: 260
+    required: true
+    guidance: Absorption, buyer pool, rate environment, inventory movement.
+  - heading: Comparable Sales Summary
+    min_words: 320
+    required: true
+    guidance: Comps used, spread of implied values, how subject fits.
+  - heading: Pricing Tier Analysis (Table)
+    min_words: 360
+    required: true
+    guidance: 3 tiers minimum; for each — list price, appeal, DOM, negotiation room.
+  - heading: DOM Projections per Tier
+    min_words: 220
+    required: true
+    guidance: Expected DOM per tier, with rationale; risk of each.
+  - heading: Net Proceeds per Tier
+    min_words: 240
+    required: true
+    guidance: Net after commission, bond early-settlement, taxes; delta vs asking.
+  - heading: Negotiation Room Considerations
+    min_words: 200
+    required: true
+    guidance: Anchoring effect of list, reduction triggers, offer-rejection thresholds.
+  - heading: Recommended Strategy
+    min_words: 180
+    required: true
+    guidance: The recommendation, conditions under which to reduce, when to pull.

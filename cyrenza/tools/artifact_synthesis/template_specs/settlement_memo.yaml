@@ -1,0 +1,40 @@
+id: settlement_memo
+name: Settlement Memo
+guidance: >-
+  Client-facing analysis weighing continued litigation vs settlement.
+  Must include a quantified Settlement Range — dollar amounts or
+  specific terms framework, not "reasonable range". Recommended
+  Strategy takes a clear position.
+sections:
+  - heading: Executive Summary and Recommendation
+    min_words: 280
+    required: true
+    guidance: Current posture, recommended action, expected outcome range, decision needed.
+  - heading: Current Posture
+    min_words: 280
+    required: true
+    guidance: Where the case is, recent developments, pending motions, next scheduled events.
+  - heading: Strengths of Our Position
+    min_words: 340
+    required: true
+    guidance: Legal, factual, equitable strengths; supporting evidence.
+  - heading: Weaknesses and Risks
+    min_words: 340
+    required: true
+    guidance: Adverse law, factual weaknesses, witness risk, litigation-cost exposure.
+  - heading: Opposing Position
+    min_words: 280
+    required: true
+    guidance: Their likely theory, best arguments, expected demands.
+  - heading: Settlement Range Analysis
+    min_words: 340
+    required: true
+    guidance: Quantified range — floor, central, ceiling; per risk-adjusted probability.
+  - heading: Recommended Strategy
+    min_words: 240
+    required: true
+    guidance: Settle / litigate / mediate; terms to propose; BATNA; escalation triggers.
+  - heading: Next Steps
+    min_words: 200
+    required: true
+    guidance: Near-term actions, owners, decision points.

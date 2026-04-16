@@ -1,0 +1,40 @@
+id: loss_run_analysis
+name: Loss Run Analysis
+guidance: >-
+  Multi-year claims analysis. 5-year lookback is standard. Frequency
+  and severity trends must be quantified with explicit comparison
+  basis. Large-Loss Review names each large loss ≥ threshold with
+  cause analysis.
+sections:
+  - heading: Period and Scope
+    min_words: 200
+    required: true
+    guidance: Period covered, lines included, normalisation applied, development applied.
+  - heading: Frequency Analysis
+    min_words: 320
+    required: true
+    guidance: Claim count by year, frequency per exposure unit, trend vs industry.
+  - heading: Severity Analysis
+    min_words: 320
+    required: true
+    guidance: Average and median severity, severity by cause, trend.
+  - heading: Loss Development
+    min_words: 300
+    required: true
+    guidance: Development patterns, IBNR, ultimate vs paid, maturity effects.
+  - heading: Large Loss Review
+    min_words: 320
+    required: true
+    guidance: Each large loss ≥ threshold — facts, cause, recovery, lessons.
+  - heading: Benchmarking
+    min_words: 240
+    required: true
+    guidance: Comparison to industry / peer benchmarks; client position.
+  - heading: Pricing Implications
+    min_words: 240
+    required: true
+    guidance: Loss ratio implications, pricing action required, retention considerations.
+  - heading: Recommendations
+    min_words: 200
+    required: true
+    guidance: Risk-management recommendations, coverage changes, pricing action.

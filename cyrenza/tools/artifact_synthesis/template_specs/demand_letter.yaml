@@ -1,0 +1,35 @@
+id: demand_letter
+name: Demand Letter
+guidance: >-
+  Pre-litigation instrument, not analysis. Every section is
+  purposeful. Statement of Facts is neutral and verifiable. Demand and
+  Deadline are specific. Consequences are credible, not bluff.
+sections:
+  - heading: Header and Introduction
+    min_words: 200
+    required: true
+    guidance: Date, recipient, subject line, introductory statement of representation.
+  - heading: Statement of Facts
+    min_words: 280
+    required: true
+    guidance: Neutral factual recitation, chronological, verifiable.
+  - heading: Legal Basis for Demand
+    min_words: 280
+    required: true
+    guidance: Legal theory, statutes or case law supporting the demand.
+  - heading: Specific Demand
+    min_words: 200
+    required: true
+    guidance: Specific action or sum demanded; no ambiguity.
+  - heading: Deadline for Response
+    min_words: 180
+    required: true
+    guidance: Specific response date; how to respond; contact.
+  - heading: Consequences of Non-Compliance
+    min_words: 220
+    required: true
+    guidance: Credible escalation — litigation, regulatory complaint, publication.
+  - heading: Closing and Contact
+    min_words: 180
+    required: true
+    guidance: Closing, signature block, attorney contact, file reference.

@@ -1,0 +1,325 @@
+# Marketing document catalog — 13 types.
+# See legal.yaml for field definitions.
+
+industry: marketing
+description: >
+  Marketing documents span strategy (positioning, brand, segmentation),
+  planning (campaign, media, content), and execution (briefs,
+  performance reports). Register is strategic-concise; briefs are
+  intentionally short.
+
+sub_domains:
+  - strategy           # positioning, brand, segmentation, growth model
+  - planning           # campaign, media, content, launch
+  - briefing           # creative brief, messaging architecture
+  - measurement        # performance report, SEO audit
+  - customer           # customer journey map
+
+document_types:
+  - id: positioning_doc
+    name: Positioning Document
+    status: existing
+    default_audience: executive
+    distinct_shape: >
+      Strategic brand positioning: target, frame of reference, point of
+      difference, and reasons to believe. Short, dense strategic doc.
+    typical_sections:
+      - Positioning Statement
+      - Target Audience
+      - Frame of Reference
+      - Point of Difference
+      - Reasons to Believe
+      - Brand Personality and Voice
+      - Positioning Territory Map
+      - Implications for Marketing
+    length_band: "1800-3500 words"
+    sources:
+      - https://www.interbrand.com/
+    notes: >
+      Positioning Statement is one sentence — must be bolded and
+      standalone.
+
+  - id: brand_strategy_document
+    name: Brand Strategy Document
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Broader than positioning — brand purpose, architecture, visual and
+      verbal systems.
+    typical_sections:
+      - Brand Purpose and Vision
+      - Brand Positioning
+      - Brand Personality
+      - Brand Architecture
+      - Messaging Framework
+      - Visual Identity Principles
+      - Verbal Identity Principles
+      - Brand Guidelines Summary
+      - Brand Measurement
+    length_band: "2800-5000 words"
+    sources:
+      - https://www.interbrand.com/
+    notes: >
+      Replaces the incorrect `brand_strategy → generic report` mapping
+      identified in the Q2 audit.
+
+  - id: campaign_plan
+    name: Campaign Plan
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Campaign blueprint: objectives, audience, insight, strategy,
+      channel mix, budget, KPIs.
+    typical_sections:
+      - Campaign Objectives
+      - Target Audience
+      - Consumer Insight
+      - Campaign Strategy and Idea
+      - Channel Mix
+      - Creative Approach
+      - Media and Budget Allocation
+      - Timeline and Flighting
+      - KPIs and Measurement Plan
+      - Risks and Contingencies
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.meltwater.com/en/blog/marketing-campaign-brief-template
+      - https://functionfox.com/marketing-brief-vs-creative-brief/
+    notes: >
+      Distinct from `creative_brief` — this is planning-level; brief is
+      creative-team input.
+
+  - id: messaging_architecture
+    name: Messaging Architecture
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Structured framework: master message, pillar messages, audience-
+      specific messages, proof points.
+    typical_sections:
+      - Master Narrative
+      - Messaging Pillars
+      - Audience Segmentation
+      - Audience-Specific Messages
+      - Proof Points by Pillar
+      - Tone and Voice by Audience
+      - Do Not Say List
+      - Activation Guidance
+    length_band: "2000-3500 words"
+    sources:
+      - https://www.siegelgale.com/
+    notes: >
+      Messaging by audience is tabular.
+
+  - id: customer_journey_map
+    name: Customer Journey Map
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Stages × actions × thinking × feeling × opportunities matrix.
+      Heavy visual; narrative is commentary on moments of truth.
+    typical_sections:
+      - Journey Scope and Persona
+      - Stages of the Journey
+      - Actions by Stage
+      - Thinking and Information Needs
+      - Feelings and Emotional Arc
+      - Channels and Touchpoints
+      - Pain Points and Moments of Truth
+      - Opportunities by Stage
+      - Prioritised Interventions
+    length_band: "2500-4200 words"
+    sources:
+      - https://www.forrester.com/
+    notes: >
+      Journey matrix is tabular — findings should include a stage-by-
+      element table.
+
+  - id: creative_brief
+    name: Creative Brief
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      1-page input to creative team. Short by design. Single-minded
+      proposition is the anchor.
+    typical_sections:
+      - Project Summary
+      - Objective
+      - Audience and Insight
+      - Single-Minded Proposition
+      - Tone and Manner
+      - Mandatories
+      - Formats and Deliverables
+      - Timeline and Approval
+    length_band: "500-1200 words"
+    sources:
+      - https://asana.com/resources/how-write-creative-brief-examples-template
+      - https://blog.hubspot.com/marketing/creative-brief
+      - https://functionfox.com/marketing-brief-vs-creative-brief/
+    notes: >
+      Shortest marketing template. Intentionally concise — needs
+      min_words override (500).
+
+  - id: media_plan
+    name: Media Plan
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Channel allocation and flighting plan. Heavy tables — reach,
+      frequency, CPM, KPIs by channel.
+    typical_sections:
+      - Plan Summary
+      - Target Audience
+      - Channel Strategy
+      - Channel Allocation (Tabular)
+      - Flighting and Cadence
+      - Reach and Frequency Projections
+      - KPIs by Channel
+      - Budget and Pacing
+      - Measurement and Optimisation
+    length_band: "2000-3500 words"
+    sources:
+      - https://www.mediatool.com/
+    notes: >
+      Tabular content dominates.
+
+  - id: performance_report
+    name: Performance Report
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Post-campaign or period report. Pacing vs plan, CPA/ROAS, channel
+      comparison, optimisation recommendations.
+    typical_sections:
+      - Executive Summary
+      - Period and Scope
+      - Headline Performance vs Plan
+      - Channel-by-Channel Performance
+      - Creative Performance
+      - Audience Performance
+      - Optimisations Made
+      - Recommendations for Next Period
+    length_band: "2200-4000 words"
+    sources:
+      - https://www.datarails.com/
+    notes: >
+      Pairs with `campaign_plan` as the closing deliverable.
+
+  - id: segmentation_study
+    name: Segmentation Study
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Audience segmentation research product. Segments with size,
+      behaviour, value, and targeting priority.
+    typical_sections:
+      - Executive Summary
+      - Methodology and Data
+      - Segmentation Schema
+      - Segment Profiles (One per Segment)
+      - Segment Sizing and Value
+      - Needs and Purchase Behaviour
+      - Targeting Priority
+      - Activation Implications
+    length_band: "2800-5000 words"
+    sources:
+      - https://www.forrester.com/
+    notes: >
+      One sub-section per segment — template must allow parameterised
+      section generation from findings.
+
+  - id: growth_model
+    name: Growth Model
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Levered growth math: funnel, drivers, scenarios, unit economics.
+      Heavy on formulas and sensitivity.
+    typical_sections:
+      - Executive Summary
+      - Growth Equation
+      - Funnel and Conversion Analysis
+      - Unit Economics (LTV, CAC, Payback)
+      - Channel Contribution
+      - Growth Levers (Ranked)
+      - Scenarios (Base/Bear/Bull)
+      - Sensitivity Analysis
+      - Investment and Expected Return
+    length_band: "2800-5000 words"
+    sources:
+      - https://www.reforge.com/
+    notes: >
+      Unit economics table is mandatory.
+
+  - id: content_strategy
+    name: Content Strategy
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Audience, topics, formats, channels, cadence, measurement.
+      Lifecycle framework around content.
+    typical_sections:
+      - Strategy Summary
+      - Audience and Personas
+      - Content Pillars and Topics
+      - Formats
+      - Channels and Distribution
+      - Publication Cadence
+      - SEO and Discovery Strategy
+      - Measurement Framework
+      - Resourcing and Operations
+    length_band: "2500-4500 words"
+    sources:
+      - https://contentmarketinginstitute.com/
+    notes: >
+      Closely related to `editorial_calendar` which is intentionally
+      not a separate template (covered as a table inside this doc).
+
+  - id: seo_audit
+    name: SEO Audit
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Technical, on-page, off-page, and content audit with prioritised
+      recommendations.
+    typical_sections:
+      - Executive Summary
+      - Technical SEO Audit
+      - On-Page SEO Audit
+      - Content Audit
+      - Off-Page and Backlink Audit
+      - Competitor Comparison
+      - Search Intent Gap Analysis
+      - Prioritised Recommendations
+      - Implementation Roadmap
+    length_band: "2500-4500 words"
+    sources:
+      - https://moz.com/learn/seo
+      - https://ahrefs.com/blog/
+    notes: >
+      Heavy on tables.
+
+  - id: launch_plan
+    name: Launch Plan
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      GTM plan for a product launch: positioning, launch tiers,
+      communications, pricing, readiness.
+    typical_sections:
+      - Launch Summary
+      - Launch Tier Classification
+      - Positioning Recap
+      - Target Audience and Personas
+      - Key Messages and Proof Points
+      - Launch Phases and Timeline
+      - Channel Plan by Phase
+      - Sales and Enablement Readiness
+      - Pricing and Commercial Terms
+      - Measurement and Success Criteria
+      - Risks and Mitigations
+    length_band: "3000-5500 words"
+    sources:
+      - https://www.productplan.com/learn/product-launch/
+    notes: >
+      Launch tier (T1/T2/T3) drives scope — mandatory early section.

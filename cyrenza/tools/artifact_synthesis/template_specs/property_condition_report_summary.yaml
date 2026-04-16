@@ -1,0 +1,43 @@
+id: property_condition_report_summary
+name: Property Condition Report Summary
+guidance: >-
+  ASTM E2018 aligned digest. Each system section must conclude with a
+  condition rating and a capex recommendation. Immediate Repairs are
+  safety/functional critical; Capex Schedule is strategic.
+sections:
+  - heading: Executive Summary
+    min_words: 260
+    required: true
+    guidance: Overall condition rating, top issues, total capex estimate (immediate and 10-year).
+  - heading: Site and Building Overview
+    min_words: 260
+    required: true
+    guidance: Site, building envelope, vintage, code-era, major renovations.
+  - heading: Structural and Envelope
+    min_words: 280
+    required: true
+    guidance: Structure, roof, cladding, windows; condition rating; recommendations.
+  - heading: Mechanical, Electrical, Plumbing
+    min_words: 340
+    required: true
+    guidance: HVAC, electrical, plumbing — age, capacity, remaining life, upgrade needs.
+  - heading: Life Safety and ADA
+    min_words: 240
+    required: true
+    guidance: Fire-life-safety, accessibility compliance, code-upgrade exposure.
+  - heading: Environmental Considerations
+    min_words: 240
+    required: true
+    guidance: Asbestos, lead, mould, radon, hazmat; Phase I findings if available.
+  - heading: Deferred Maintenance Summary
+    min_words: 240
+    required: true
+    guidance: Quantified deferred maintenance; cost-to-cure; urgency ranking.
+  - heading: Immediate Repairs (Table)
+    min_words: 200
+    required: true
+    guidance: Each — item, location, cost, urgency, consequence of delay.
+  - heading: Capex Schedule (5-10 Year)
+    min_words: 240
+    required: true
+    guidance: Year-by-year capex; strategic replacement vs reactive; budget envelope.

@@ -1,0 +1,1003 @@
+"""
+Prometheus metrics for Cyrenza.
+Non-invasive: import and increment at call sites. No-op if disabled.
+"""
+
+from __future__ import annotations
+
+import structlog
+
+from cyrenza.config import get_settings
+
+logger = structlog.get_logger(__name__)
+
+# ---------------------------------------------------------------------------
+# Metric definitions (created once at module load)
+# ---------------------------------------------------------------------------
+
+try:
+    from prometheus_client import Counter, Histogram, Gauge, CollectorRegistry, REGISTRY
+
+    _REGISTRY = REGISTRY
+
+    # --- Request-level ---
+    REQUESTS_TOTAL = Counter(
+        "cyrenza_requests_total",
+        "Total HTTP requests processed",
+        ["method", "endpoint", "status"],
+        registry=_REGISTRY,
+    )
+
+    # --- Pipeline-level ---
+    PIPELINE_DURATION = Histogram(
+        "cyrenza_pipeline_duration_seconds",
+        "End-to-end pipeline latency",
+        ["agent_id"],
+        buckets=[0.5, 1, 2, 5, 10, 30, 60, 120, 300],
+        registry=_REGISTRY,
+    )
+
+    ACTIVE_STREAMS = Gauge(
+        "cyrenza_active_streams",
+        "Currently active SSE streams",
+        registry=_REGISTRY,
+    )
+
+    # Phase 4 — event-loop lag gauge. A small background task samples the
+    # loop every second; lag above p95 > 100ms signals the loop is starving
+    # (too many blocking sync calls, too few workers, or too much tool I/O).
+    EVENT_LOOP_LAG = Gauge(
+        "cyrenza_event_loop_lag_seconds",
+        "Observed deviation between scheduled and actual asyncio sleep wake-up",
+        registry=_REGISTRY,
+    )
+
+    # Phase 5 — memory consolidation telemetry. Incremented each time the
+    # nightly job merges an entity cluster into a single consolidated
+    # profile. Failures are tracked separately so ops can alert on a
+    # spike without the raw count triggering.
+    MEMORY_CONSOLIDATIONS_TOTAL = Counter(
+        "cyrenza_memory_consolidations_total",
+        "Memory-consolidation successes per tenant",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+    MEMORY_CONSOLIDATION_FAILURES_TOTAL = Counter(
+        "cyrenza_memory_consolidation_failures_total",
+        "Memory-consolidation failures per tenant",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+
+    # -----------------------------------------------------------------
+    # Master-plan named metrics — Item 3 finishing work.
+    # Thin aliases over existing signals so ops dashboards can key on the
+    # names the original plan specified.
+    # -----------------------------------------------------------------
+
+    ARTIFACT_SYNTHESIS_LATENCY = Histogram(
+        "artifact_synthesis_latency_seconds",
+        "Wall-clock latency of the artifact synthesis LLM pass",
+        ["artifact_type", "audience"],
+        buckets=[1, 5, 10, 20, 30, 45, 60, 90, 120, 180, 300],
+        registry=_REGISTRY,
+    )
+
+    ARTIFACT_QUALITY_SCORE = Histogram(
+        "artifact_quality_score",
+        "Quality-gate score assigned to synthesised artifacts (0-1)",
+        ["artifact_type"],
+        buckets=[0.0, 0.3, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 1.0],
+        registry=_REGISTRY,
+    )
+
+    ARTIFACT_WORD_COUNT = Histogram(
+        "artifact_word_count",
+        "Total word count across all sections of a synthesised artifact",
+        ["artifact_type", "audience"],
+        buckets=[500, 1000, 2000, 3000, 5000, 8000, 12000, 20000],
+        registry=_REGISTRY,
+    )
+
+    ARTIFACT_SYNTHESIS_RETRIES_TOTAL = Counter(
+        "artifact_synthesis_retries_total",
+        "Artifact syntheses that required a second-pass retry to pass the gate",
+        ["artifact_type"],
+        registry=_REGISTRY,
+    )
+
+    LEARNING_EDITS_CLUSTERED_TOTAL = Counter(
+        "learning_edits_clustered_total",
+        "Workflow edits that fell into a cluster large enough to trigger refinement",
+        ["tenant_id", "edit_type"],
+        registry=_REGISTRY,
+    )
+
+    # --- Tool-level ---
+    TOOL_DURATION = Histogram(
+        "cyrenza_tool_duration_seconds",
+        "Tool execution latency",
+        ["tool_name", "success"],
+        buckets=[0.1, 0.5, 1, 2, 5, 10, 30],
+        registry=_REGISTRY,
+    )
+
+    TOOL_CALLS_TOTAL = Counter(
+        "cyrenza_tool_calls_total",
+        "Total tool invocations",
+        ["tool_name", "success"],
+        registry=_REGISTRY,
+    )
+
+    # --- LLM provider-level ---
+    LLM_TOKENS_TOTAL = Counter(
+        "cyrenza_llm_tokens_total",
+        "Total LLM tokens consumed",
+        ["model_id", "token_type"],
+        registry=_REGISTRY,
+    )
+
+    PROVIDER_FALLBACK_TOTAL = Counter(
+        "cyrenza_provider_fallback_total",
+        "Provider fallback events",
+        ["from_provider", "to_provider"],
+        registry=_REGISTRY,
+    )
+
+    PROVIDER_ERRORS_TOTAL = Counter(
+        "cyrenza_provider_errors_total",
+        "Provider errors (before fallback)",
+        ["provider"],
+        registry=_REGISTRY,
+    )
+
+    # --- Circuit breaker ---
+    CIRCUIT_BREAKER_STATE = Gauge(
+        "cyrenza_circuit_breaker_state",
+        "Circuit breaker state (0=closed, 1=open, 2=half-open)",
+        ["name"],
+        registry=_REGISTRY,
+    )
+
+    # --- Agent routing ---
+    # Main decision telemetry
+    ROUTING_DECISIONS_TOTAL = Counter(
+        "cyrenza_routing_decisions_total",
+        "Routing decisions by source, confidence tier, and industry",
+        ["source", "confidence_tier", "industry"],
+        registry=_REGISTRY,
+    )
+
+    ROUTING_LATENCY = Histogram(
+        "cyrenza_routing_latency_seconds",
+        "Time to resolve an agent",
+        ["source"],
+        buckets=[0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5],
+        registry=_REGISTRY,
+    )
+
+    ROUTING_CONFIDENCE = Histogram(
+        "cyrenza_routing_confidence",
+        "Raw cosine similarity distribution (for calibration)",
+        ["source"],
+        buckets=[0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
+        registry=_REGISTRY,
+    )
+
+    # Health / degradation signals
+    ROUTING_EMBEDDINGS_READY = Gauge(
+        "cyrenza_routing_embeddings_ready",
+        "1 if agent embedding matrix is loaded and ready, 0 otherwise",
+        registry=_REGISTRY,
+    )
+
+    ROUTING_FALLBACKS_TOTAL = Counter(
+        "cyrenza_routing_fallbacks_total",
+        "Routing fallbacks by reason",
+        # embedding_down | llm_down | llm_timeout | llm_rate_limited |
+        # llm_membership_reject | llm_parse_error | low_confidence |
+        # no_candidates | empty_message
+        ["reason"],
+        registry=_REGISTRY,
+    )
+
+    ROUTING_MISCONFIG_TOTAL = Counter(
+        "cyrenza_routing_misconfig_total",
+        "Tenant has no enabled agents -- misconfiguration",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+
+    # Cache + cost signals
+    ROUTING_EMBEDDING_CACHE_TOTAL = Counter(
+        "cyrenza_routing_embedding_cache_total",
+        "Query embedding cache hits/misses",
+        ["result"],  # hit | miss
+        registry=_REGISTRY,
+    )
+
+    ROUTING_LLM_CALLS_TOTAL = Counter(
+        "cyrenza_routing_llm_calls_total",
+        "LLM tiebreak invocations by outcome",
+        ["outcome"],  # accepted | rejected_membership | rejected_parse | timeout | rate_limited | circuit_open
+        registry=_REGISTRY,
+    )
+
+    ROUTING_AMBIGUOUS_TOTAL = Counter(
+        "cyrenza_routing_ambiguous_total",
+        "Queries whose top candidates were within the tight margin",
+        registry=_REGISTRY,
+    )
+
+    # --- Workflow engine (orchestration) ---
+    # Phase wall-clock timeouts (B3)
+    WORKFLOW_PHASE_TIMEOUTS_TOTAL = Counter(
+        "cyrenza_workflow_phase_timeouts_total",
+        "Phase executions that hit the wall-clock timeout",
+        ["phase_type"],
+        registry=_REGISTRY,
+    )
+
+    # DAG validation failures (B2)
+    WORKFLOW_VALIDATION_FAILURES_TOTAL = Counter(
+        "cyrenza_workflow_validation_failures_total",
+        "Plans rejected by validate_dag() before execution",
+        ["reason"],  # dag_invalid | cycle | dangling_dep
+        registry=_REGISTRY,
+    )
+
+    # Sub-workflow recursion depth blocks (I1)
+    WORKFLOW_RECURSION_BLOCKS_TOTAL = Counter(
+        "cyrenza_workflow_recursion_blocks_total",
+        "Sub-workflow invocations blocked by depth limit",
+        ["reason"],  # max_depth
+        registry=_REGISTRY,
+    )
+
+    # Global loop expansion blocks (I2)
+    WORKFLOW_LOOP_EXPANSION_BLOCKS_TOTAL = Counter(
+        "cyrenza_workflow_loop_expansion_blocks_total",
+        "Plans rejected for exceeding the global expanded-phases cap",
+        ["reason"],  # max_phases
+        registry=_REGISTRY,
+    )
+
+    # Context compaction events (I3)
+    WORKFLOW_CONTEXT_COMPACTIONS_TOTAL = Counter(
+        "cyrenza_workflow_context_compactions_total",
+        "Phase context compaction events (older phases truncated for budget)",
+        registry=_REGISTRY,
+    )
+
+    # Verifier cache hits/misses (I4)
+    WORKFLOW_VERIFIER_CACHE_TOTAL = Counter(
+        "cyrenza_workflow_verifier_cache_total",
+        "Verifier cache hits and misses",
+        ["result"],  # hit | miss
+        registry=_REGISTRY,
+    )
+
+    # --- Tranche 6 — tool observability + routing + artifact integrity ---
+    TOOL_INVOCATIONS_TOTAL = Counter(
+        "cyrenza_tool_invocations_total",
+        "Total tool invocations (create_artifact / vault_* / rag_query / batch_process / vault_analyze_folder)",
+        ["tool_name", "tenant_id", "outcome"],
+        registry=_REGISTRY,
+    )
+    TOOL_INVOCATION_DURATION = Histogram(
+        "cyrenza_tool_invocation_duration_seconds",
+        "Per-tool wall-clock duration",
+        ["tool_name", "tenant_id"],
+        buckets=[0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60],
+        registry=_REGISTRY,
+    )
+    ARTIFACT_INTEGRITY_GATE_TRIGGERED_TOTAL = Counter(
+        "cyrenza_artifact_integrity_gate_triggered_total",
+        "Times the Tranche 6 artifact integrity gate rejected a result "
+        "(empty_output / empty_synthesis_output / missing_fields)",
+        ["reason"],
+        registry=_REGISTRY,
+    )
+    BATCH_ROUTING_REDIRECTED_TOTAL = Counter(
+        "cyrenza_batch_routing_redirected_total",
+        "Times the Phase C routing guardrails redirected a call "
+        "(fan-out overflow, loop ceiling, soft nudge, meta-tool dispatch)",
+        ["from_tool", "to_tool", "agent_id"],
+        registry=_REGISTRY,
+    )
+    VAULT_SEARCH_MATCH_TYPE_TOTAL = Counter(
+        "cyrenza_vault_search_match_type_total",
+        "vault_search result match-type distribution",
+        ["match_type"],  # filename | semantic | hybrid
+        registry=_REGISTRY,
+    )
+
+    # Compliance with the "visible > thinking" contract. Distribution
+    # of (visible_tokens / thinking_tokens) per response + a counter
+    # tallying contract violations so we can alert.
+    THINKING_VISIBLE_RATIO = Histogram(
+        "cyrenza_thinking_visible_ratio",
+        "Ratio of visible output tokens to thinking tokens per response",
+        ["agent_id"],
+        buckets=[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 5.0, 10.0],
+        registry=_REGISTRY,
+    )
+    THINKING_VISIBLE_VIOLATIONS_TOTAL = Counter(
+        "cyrenza_thinking_visible_violations_total",
+        "Responses where visible_tokens <= thinking_tokens (contract violation)",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+
+    # ---------------------------------------------------------------
+    # Tranche 7 metrics.
+    # ---------------------------------------------------------------
+    DELEGATION_DEPTH_EXCEEDED_TOTAL = Counter(
+        "cyrenza_delegation_depth_exceeded_total",
+        "Number of delegate_to_agent calls refused because the "
+        "delegation chain exceeded the configured max depth",
+        ["from_agent", "to_agent", "tenant_id"],
+        registry=_REGISTRY,
+    )
+    THINKING_VISIBLE_RETRIES_TOTAL = Counter(
+        "cyrenza_thinking_visible_retries_total",
+        "Number of times the stream layer re-invoked the LLM because "
+        "the first response violated the visible>thinking contract",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+    EMBEDDING_BUDGET_ACCOUNTING_SKIPPED_TOTAL = Counter(
+        "cyrenza_embedding_budget_accounting_skipped_total",
+        "Times the embedding-budget ledger write was skipped because "
+        "the database was unavailable (fail-open path)",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+    SIGNED_URL_ISSUED_TOTAL = Counter(
+        "cyrenza_signed_url_issued_total",
+        "Signed download URLs issued via the /v1/vault/files/"
+        "{file_id}/signed-url endpoint",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+
+    # ---------------------------------------------------------------
+    # Tranche 8 metrics — Firm Knowledge Moat.
+    # ---------------------------------------------------------------
+    FIRM_KNOWLEDGE_ARTIFACTS_INDEXED_TOTAL = Counter(
+        "cyrenza_firm_knowledge_artifacts_indexed_total",
+        "Artifacts auto-indexed into the tenant's firm-knowledge RAG "
+        "corpus. Quality label reflects user interaction (high / "
+        "medium / low).",
+        ["tenant_id", "quality"],
+        registry=_REGISTRY,
+    )
+    FIRM_KNOWLEDGE_RETRIEVAL_HITS_TOTAL = Counter(
+        "cyrenza_firm_knowledge_retrieval_hits_total",
+        "RAG queries that surfaced at least one firm-generated chunk. "
+        "``boost_applied`` is True whenever the boost multiplier was "
+        "applied to any returned hit.",
+        ["tenant_id", "boost_applied"],
+        registry=_REGISTRY,
+    )
+    EDIT_CLUSTERS_CREATED_TOTAL = Counter(
+        "cyrenza_edit_clusters_created_total",
+        "Workflow edit clusters turned into TenantPromptOverrideRow "
+        "candidates by the Tranche 8 refinement pipeline.",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+    PROMPT_OVERRIDES_ACTIVE = Gauge(
+        "cyrenza_prompt_overrides_active",
+        "Current count of ``status='live'`` TenantPromptOverrideRow "
+        "entries that reached this prompt build.",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+    CORRECTION_MEMORIES_SAVED_TOTAL = Counter(
+        "cyrenza_correction_memories_saved_total",
+        "User correction memories persisted by the Loop C pipeline. "
+        "``scope`` reflects the detection's chosen scope.",
+        ["tenant_id", "scope"],
+        registry=_REGISTRY,
+    )
+
+    # ---------------------------------------------------------------
+    # Tranche 9 metrics — Proof of Quality + Proactive Agents.
+    # ---------------------------------------------------------------
+    AGENT_EVAL_SCORE = Gauge(
+        "cyrenza_agent_eval_score",
+        "Per-dimension judge score for the most recent eval run. "
+        "Gauge so dashboards can chart the latest snapshot alongside "
+        "Prometheus counters.",
+        ["agent_id", "dimension"],
+        registry=_REGISTRY,
+    )
+    AGENT_EVAL_REGRESSION_TOTAL = Counter(
+        "cyrenza_agent_eval_regression_total",
+        "Eval runs flagged as regressing ≥ N stdevs below the "
+        "rolling 8-week baseline.",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+    WATCHER_FIRED_TOTAL = Counter(
+        "cyrenza_watcher_fired_total",
+        "Watcher firings by type + severity.",
+        ["tenant_id", "watcher_type", "severity"],
+        registry=_REGISTRY,
+    )
+    DEADLINE_EXTRACTED_TOTAL = Counter(
+        "cyrenza_deadline_extracted_total",
+        "Deadlines extracted from ingested documents (Tranche 9 9B).",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+    NOTIFICATION_DISPATCHED_TOTAL = Counter(
+        "cyrenza_notification_dispatched_total",
+        "Watcher notifications dispatched. ``channel`` is "
+        "firing_row / email / slack.",
+        ["tenant_id", "severity", "channel"],
+        registry=_REGISTRY,
+    )
+
+    # ---------------------------------------------------------------
+    # Tranche 10 metrics — Professional-Grade Deliverables.
+    # ---------------------------------------------------------------
+    ARTIFACT_REVIEWER_PASSED_TOTAL = Counter(
+        "cyrenza_artifact_reviewer_passed_total",
+        "Reviewer agent verdicts. ``passed`` is the JSON verdict; "
+        "``parse_failed`` is True when the verdict was unparseable.",
+        ["passed", "parse_failed"],
+        registry=_REGISTRY,
+    )
+    ARTIFACT_REVIEWER_ISSUES_TOTAL = Counter(
+        "cyrenza_artifact_reviewer_issues_by_severity_total",
+        "Issues raised by the reviewer agent, broken down by "
+        "severity (minor / major / blocking).",
+        ["severity"],
+        registry=_REGISTRY,
+    )
+    ARTIFACT_REVIEWER_RETRIES_TOTAL = Counter(
+        "cyrenza_artifact_reviewer_retries_total",
+        "Times the reviewer's verdict triggered a synthesis retry "
+        "(blocking-or-major issue with retry budget remaining).",
+        registry=_REGISTRY,
+    )
+    ARTIFACT_PROVENANCE_RECORDS_TOTAL = Counter(
+        "cyrenza_artifact_provenance_records_total",
+        "Total provenance records persisted across all artifacts. "
+        "Use rate() to chart provenance density per tenant.",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+    ARTIFACT_PROVENANCE_COVERAGE_GATED_TOTAL = Counter(
+        "cyrenza_artifact_provenance_coverage_gated_total",
+        "Synthesis runs blocked by the provenance-coverage quality "
+        "gate (Tranche 10 10B).",
+        registry=_REGISTRY,
+    )
+
+    # ---------------------------------------------------------------
+    # Continuation hygiene — text dedup between continuation rounds.
+    # ---------------------------------------------------------------
+    CONTINUATION_JOIN_TRIM_TOTAL = Counter(
+        "cyrenza_continuation_join_trim_total",
+        "Times the stream layer trimmed duplicated text or a "
+        "preamble between continuation rounds. ``kind`` is "
+        "preamble | overlap.",
+        ["agent_id", "kind"],
+        registry=_REGISTRY,
+    )
+
+    _METRICS_AVAILABLE = True
+
+except ImportError:
+    _METRICS_AVAILABLE = False
+    logger.debug("prometheus_client not installed — metrics disabled")
+
+
+# ---------------------------------------------------------------------------
+# Convenience helpers (safe to call even if prometheus_client missing)
+# ---------------------------------------------------------------------------
+
+def record_request(method: str, endpoint: str, status: int) -> None:
+    if _METRICS_AVAILABLE:
+        REQUESTS_TOTAL.labels(method=method, endpoint=endpoint, status=str(status)).inc()
+
+
+def record_pipeline_duration(agent_id: str, duration_seconds: float) -> None:
+    if _METRICS_AVAILABLE:
+        PIPELINE_DURATION.labels(agent_id=agent_id).observe(duration_seconds)
+
+
+def stream_started() -> None:
+    if _METRICS_AVAILABLE:
+        ACTIVE_STREAMS.inc()
+
+
+def stream_ended() -> None:
+    if _METRICS_AVAILABLE:
+        ACTIVE_STREAMS.dec()
+
+
+def record_tool_call(tool_name: str, success: bool, duration_seconds: float) -> None:
+    if _METRICS_AVAILABLE:
+        s = "true" if success else "false"
+        TOOL_DURATION.labels(tool_name=tool_name, success=s).observe(duration_seconds)
+        TOOL_CALLS_TOTAL.labels(tool_name=tool_name, success=s).inc()
+
+
+# Phase 4 — compatibility alias. The spec calls out
+# `sse_tool_execution_seconds{tool_name, success}` as a canonical metric
+# name. The recording is the same; this alias gives the caller that name
+# without duplicating observations.
+def record_sse_tool_execution(tool_name: str, success: bool, duration_seconds: float) -> None:
+    """Alias for record_tool_call — satisfies `sse_tool_execution_seconds`
+    in the Phase 4 spec. Prefer record_tool_call in new code."""
+    record_tool_call(tool_name=tool_name, success=success, duration_seconds=duration_seconds)
+
+
+# -------------------------------------------------------------------
+# Master-plan metric recorders — Item 3 finishing work.
+# Wrap the new metrics in safe helpers so call sites are one-liners
+# and the whole thing degrades to no-op when prometheus_client isn't
+# installed (mirrors the pattern used by record_tool_call etc.).
+# -------------------------------------------------------------------
+
+
+def record_artifact_synthesis_result(
+    *,
+    artifact_type: str,
+    audience: str,
+    latency_seconds: float,
+    quality_score: float,
+    word_count: int,
+    retried: bool,
+) -> None:
+    """One-shot helper called by the synthesis engine when a result is
+    returned (successful or retried-then-successful)."""
+    if not _METRICS_AVAILABLE:
+        return
+    atype = (artifact_type or "unknown").lower()
+    aud = (audience or "unknown").lower()
+    ARTIFACT_SYNTHESIS_LATENCY.labels(
+        artifact_type=atype, audience=aud,
+    ).observe(max(0.0, latency_seconds))
+    ARTIFACT_QUALITY_SCORE.labels(artifact_type=atype).observe(
+        max(0.0, min(1.0, quality_score))
+    )
+    ARTIFACT_WORD_COUNT.labels(
+        artifact_type=atype, audience=aud,
+    ).observe(max(0, word_count))
+    if retried:
+        ARTIFACT_SYNTHESIS_RETRIES_TOTAL.labels(artifact_type=atype).inc()
+
+
+def record_learning_edits_clustered(tenant_id: str, edit_type: str, count: int = 1) -> None:
+    if _METRICS_AVAILABLE:
+        LEARNING_EDITS_CLUSTERED_TOTAL.labels(
+            tenant_id=tenant_id or "unknown",
+            edit_type=(edit_type or "unknown").lower(),
+        ).inc(max(0, count))
+
+
+# Phase 5 — memory consolidation helpers.
+def record_memory_consolidation(tenant_id: str) -> None:
+    if _METRICS_AVAILABLE:
+        MEMORY_CONSOLIDATIONS_TOTAL.labels(tenant_id=tenant_id or "unknown").inc()
+
+
+def record_memory_consolidation_failure(tenant_id: str) -> None:
+    if _METRICS_AVAILABLE:
+        MEMORY_CONSOLIDATION_FAILURES_TOTAL.labels(tenant_id=tenant_id or "unknown").inc()
+
+
+# Phase 4 — event-loop lag observability helpers.
+def observe_event_loop_lag(seconds: float) -> None:
+    """Update the event-loop lag gauge."""
+    if _METRICS_AVAILABLE:
+        EVENT_LOOP_LAG.set(max(0.0, seconds))
+
+
+async def event_loop_lag_sampler(interval: float = 1.0) -> None:
+    """Continuously sample event-loop lag. Intended to be launched as an
+    asyncio task from the app lifespan; runs until cancelled.
+
+    Reports the deviation between an expected 1-second sleep and the actual
+    wall-clock time the loop took to resume the coroutine. Positive
+    readings mean the loop was blocked during the sleep.
+    """
+    import asyncio
+    import time
+
+    while True:
+        start = time.monotonic()
+        try:
+            await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            return
+        elapsed = time.monotonic() - start
+        lag = elapsed - interval
+        observe_event_loop_lag(lag)
+
+
+def record_tokens(model_id: str, input_tokens: int, output_tokens: int) -> None:
+    if _METRICS_AVAILABLE:
+        LLM_TOKENS_TOTAL.labels(model_id=model_id, token_type="input").inc(input_tokens)
+        LLM_TOKENS_TOTAL.labels(model_id=model_id, token_type="output").inc(output_tokens)
+
+
+def record_provider_fallback(from_provider: str, to_provider: str) -> None:
+    if _METRICS_AVAILABLE:
+        PROVIDER_FALLBACK_TOTAL.labels(
+            from_provider=from_provider, to_provider=to_provider,
+        ).inc()
+
+
+def record_provider_error(provider: str) -> None:
+    if _METRICS_AVAILABLE:
+        PROVIDER_ERRORS_TOTAL.labels(provider=provider).inc()
+
+
+def set_circuit_breaker_state(name: str, state: int) -> None:
+    """0=closed, 1=open, 2=half-open."""
+    if _METRICS_AVAILABLE:
+        CIRCUIT_BREAKER_STATE.labels(name=name).set(state)
+
+
+# ---------------------------------------------------------------------------
+# Agent routing recorders
+# ---------------------------------------------------------------------------
+
+def record_routing_decision(
+    source: str,
+    confidence: float,
+    industry: str,
+    latency_seconds: float,
+) -> None:
+    """Record a routing decision.
+
+    `source` should be one of: explicit, continuation, embedding, llm,
+    workspace_default, fallback.
+
+    Confidence tier is derived from raw cosine: high >= 0.65, medium >= 0.45,
+    low otherwise. Explicit / continuation decisions always report 'high'.
+    """
+    if not _METRICS_AVAILABLE:
+        return
+    if source in ("explicit", "continuation"):
+        tier = "high"
+    elif confidence >= 0.65:
+        tier = "high"
+    elif confidence >= 0.45:
+        tier = "medium"
+    else:
+        tier = "low"
+    ROUTING_DECISIONS_TOTAL.labels(
+        source=source, confidence_tier=tier, industry=industry,
+    ).inc()
+    ROUTING_LATENCY.labels(source=source).observe(latency_seconds)
+    ROUTING_CONFIDENCE.labels(source=source).observe(confidence)
+
+
+def record_routing_fallback(reason: str) -> None:
+    if _METRICS_AVAILABLE:
+        ROUTING_FALLBACKS_TOTAL.labels(reason=reason).inc()
+
+
+def record_routing_misconfig(tenant_id: str) -> None:
+    if _METRICS_AVAILABLE:
+        ROUTING_MISCONFIG_TOTAL.labels(tenant_id=tenant_id).inc()
+
+
+def record_routing_embedding_cache(hit: bool) -> None:
+    if _METRICS_AVAILABLE:
+        ROUTING_EMBEDDING_CACHE_TOTAL.labels(result="hit" if hit else "miss").inc()
+
+
+def record_routing_llm_outcome(outcome: str) -> None:
+    """outcome: accepted | rejected_membership | rejected_parse | timeout | rate_limited | circuit_open"""
+    if _METRICS_AVAILABLE:
+        ROUTING_LLM_CALLS_TOTAL.labels(outcome=outcome).inc()
+
+
+def record_routing_ambiguous() -> None:
+    if _METRICS_AVAILABLE:
+        ROUTING_AMBIGUOUS_TOTAL.inc()
+
+
+def set_routing_embeddings_ready(ready: bool) -> None:
+    if _METRICS_AVAILABLE:
+        ROUTING_EMBEDDINGS_READY.set(1 if ready else 0)
+
+
+# ---------------------------------------------------------------------------
+# Tranche 6 — tool / artifact / routing recorders
+# ---------------------------------------------------------------------------
+
+def record_tool_invocation(
+    *, tool_name: str, tenant_id: str, outcome: str, duration_seconds: float,
+) -> None:
+    """Observe a tool call. Outcome values mirror
+    :mod:`cyrenza.tools.tool_audit` (``ok`` / ``soft_fail`` / ``hard_fail``
+    / ``redirected_to_batch``). Tenant label is kept short — labels with
+    high cardinality hit Prometheus limits, so emit only the tenant slug."""
+    if _METRICS_AVAILABLE:
+        TOOL_INVOCATIONS_TOTAL.labels(
+            tool_name=tool_name or "unknown",
+            tenant_id=(tenant_id or "unknown")[:36],
+            outcome=outcome or "unknown",
+        ).inc()
+        TOOL_INVOCATION_DURATION.labels(
+            tool_name=tool_name or "unknown",
+            tenant_id=(tenant_id or "unknown")[:36],
+        ).observe(max(0.0, float(duration_seconds)))
+
+
+def record_artifact_integrity_gate(reason: str) -> None:
+    """Fired when :func:`verify_artifact_produced` rejects or the
+    stream-layer defensive check rewrites a success into a warning."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_INTEGRITY_GATE_TRIGGERED_TOTAL.labels(
+            reason=reason or "unknown",
+        ).inc()
+
+
+def record_batch_routing_redirected(
+    *, from_tool: str, to_tool: str, agent_id: str | None,
+) -> None:
+    """Fired by the Phase C guardrails: fan-out overflow, soft nudge,
+    hard ceiling, or meta-tool dispatch."""
+    if _METRICS_AVAILABLE:
+        BATCH_ROUTING_REDIRECTED_TOTAL.labels(
+            from_tool=from_tool or "unknown",
+            to_tool=to_tool or "batch_process",
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_vault_search_match_type(match_type: str) -> None:
+    """Observe a vault_search hit's match_type (filename | semantic | hybrid)."""
+    if _METRICS_AVAILABLE:
+        VAULT_SEARCH_MATCH_TYPE_TOTAL.labels(
+            match_type=match_type or "unknown",
+        ).inc()
+
+
+def record_thinking_visible_ratio(
+    *, agent_id: str, ratio: float, violated: bool,
+) -> None:
+    """Observe the visible/thinking ratio for a completed response.
+    ``violated`` is True when visible_tokens <= thinking_tokens, the
+    "visible > thinking" contract violation case."""
+    if _METRICS_AVAILABLE:
+        THINKING_VISIBLE_RATIO.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).observe(max(0.0, float(ratio)))
+        if violated:
+            THINKING_VISIBLE_VIOLATIONS_TOTAL.labels(
+                agent_id=(agent_id or "unknown")[:100],
+            ).inc()
+
+
+# ---------------------------------------------------------------------------
+# Tranche 7 recorders.
+# ---------------------------------------------------------------------------
+
+def record_delegation_depth_exceeded(
+    *, from_agent: str | None, to_agent: str, tenant_id: str,
+) -> None:
+    """Called from ``delegate_to_agent`` when the chain is already at
+    the configured ceiling. Also writes a ``tool_invocation_audit``
+    row (see :mod:`cyrenza.tools.tool_audit`)."""
+    if _METRICS_AVAILABLE:
+        DELEGATION_DEPTH_EXCEEDED_TOTAL.labels(
+            from_agent=(from_agent or "unknown")[:100],
+            to_agent=(to_agent or "unknown")[:100],
+            tenant_id=(tenant_id or "unknown")[:100],
+        ).inc()
+
+
+def record_thinking_visible_retry(*, agent_id: str) -> None:
+    """Stream-layer hard gate fires a retry when the initial visible
+    block violates the contract."""
+    if _METRICS_AVAILABLE:
+        THINKING_VISIBLE_RETRIES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_embedding_budget_accounting_skipped(*, tenant_id: str) -> None:
+    """Ledger write was skipped because the DB was unavailable."""
+    if _METRICS_AVAILABLE:
+        EMBEDDING_BUDGET_ACCOUNTING_SKIPPED_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+        ).inc()
+
+
+def record_signed_url_issued(*, tenant_id: str) -> None:
+    """Signed download URL was successfully issued."""
+    if _METRICS_AVAILABLE:
+        SIGNED_URL_ISSUED_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+        ).inc()
+
+
+# ---------------------------------------------------------------------------
+# Tranche 8 recorders — Firm Knowledge Moat.
+# ---------------------------------------------------------------------------
+
+def record_firm_knowledge_artifact_indexed(
+    *, tenant_id: str, quality: str,
+) -> None:
+    """Loop A — Tranche 8. Fired when an artifact is auto-indexed
+    into the tenant's firm-knowledge corpus."""
+    if _METRICS_AVAILABLE:
+        FIRM_KNOWLEDGE_ARTIFACTS_INDEXED_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+            quality=(quality or "high")[:20],
+        ).inc()
+
+
+def record_firm_knowledge_retrieval_hit(
+    *, tenant_id: str, boost_applied: bool,
+) -> None:
+    """Loop A — Tranche 8. Fired once per rag_query call that
+    surfaced at least one firm-generated hit."""
+    if _METRICS_AVAILABLE:
+        FIRM_KNOWLEDGE_RETRIEVAL_HITS_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+            boost_applied="true" if boost_applied else "false",
+        ).inc()
+
+
+def record_edit_cluster_created(*, tenant_id: str) -> None:
+    """Loop B — Tranche 8. Fired when the refinement pipeline
+    persists a new TenantPromptOverrideRow candidate."""
+    if _METRICS_AVAILABLE:
+        EDIT_CLUSTERS_CREATED_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+        ).inc()
+
+
+def record_prompt_overrides_active(
+    *, tenant_id: str, count: int,
+) -> None:
+    """Loop B — Tranche 8. Gauge reflecting the live override count
+    that reached this prompt build."""
+    if _METRICS_AVAILABLE:
+        PROMPT_OVERRIDES_ACTIVE.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+        ).set(max(0, int(count)))
+
+
+def record_correction_memory_saved(
+    *, tenant_id: str, scope: str,
+) -> None:
+    """Loop C — Tranche 8. Fired when :func:`store_correction`
+    persists a user_correction memory."""
+    if _METRICS_AVAILABLE:
+        CORRECTION_MEMORIES_SAVED_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+            scope=(scope or "workspace")[:20],
+        ).inc()
+
+
+# ---------------------------------------------------------------------------
+# Tranche 9 recorders — Proof + Proactive.
+# ---------------------------------------------------------------------------
+
+def record_agent_eval_score(
+    *, agent_id: str, dimension: str, score: float,
+) -> None:
+    """Set the latest eval-dimension gauge for an agent. Overwrites
+    any prior value."""
+    if _METRICS_AVAILABLE:
+        AGENT_EVAL_SCORE.labels(
+            agent_id=(agent_id or "unknown")[:100],
+            dimension=(dimension or "unknown")[:32],
+        ).set(max(0.0, min(10.0, float(score))))
+
+
+def record_agent_eval_regression(*, agent_id: str) -> None:
+    """One tick per regression-flagged eval row."""
+    if _METRICS_AVAILABLE:
+        AGENT_EVAL_REGRESSION_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_watcher_fired(
+    *, tenant_id: str, watcher_type: str, severity: str,
+) -> None:
+    """One tick per :class:`WatcherFiringRow` written."""
+    if _METRICS_AVAILABLE:
+        WATCHER_FIRED_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+            watcher_type=(watcher_type or "unknown")[:32],
+            severity=(severity or "normal")[:16],
+        ).inc()
+
+
+def record_deadline_extracted(*, tenant_id: str) -> None:
+    """One tick per deadline pulled out of an ingested document."""
+    if _METRICS_AVAILABLE:
+        DEADLINE_EXTRACTED_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+        ).inc()
+
+
+def record_notification_dispatched(
+    *, tenant_id: str, severity: str, channel: str,
+) -> None:
+    """One tick per notification attempt (fire-row write, email send,
+    slack post). Used to verify amplification channels are firing."""
+    if _METRICS_AVAILABLE:
+        NOTIFICATION_DISPATCHED_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+            severity=(severity or "normal")[:16],
+            channel=(channel or "firing_row")[:20],
+        ).inc()
+
+
+# ---------------------------------------------------------------------------
+# Tranche 10 recorders — Pro-Grade Deliverables.
+# ---------------------------------------------------------------------------
+
+def record_artifact_reviewer_passed(
+    *, passed: bool, parse_failed: bool = False,
+) -> None:
+    """Reviewer verdict outcome — one tick per call."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_REVIEWER_PASSED_TOTAL.labels(
+            passed="true" if passed else "false",
+            parse_failed="true" if parse_failed else "false",
+        ).inc()
+
+
+def record_artifact_reviewer_issues(*, severity: str) -> None:
+    """One tick per issue raised by the reviewer."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_REVIEWER_ISSUES_TOTAL.labels(
+            severity=(severity or "minor")[:16],
+        ).inc()
+
+
+def record_artifact_reviewer_retry() -> None:
+    """One tick per synthesis retry triggered by a failing review."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_REVIEWER_RETRIES_TOTAL.inc()
+
+
+def record_artifact_provenance_records(
+    *, tenant_id: str, count: int,
+) -> None:
+    """Bump the provenance-records counter by ``count`` for one
+    artifact ingest."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_PROVENANCE_RECORDS_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+        ).inc(max(0, int(count)))
+
+
+def record_artifact_provenance_coverage_gated() -> None:
+    """One tick per synthesis run blocked by the provenance gate."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_PROVENANCE_COVERAGE_GATED_TOTAL.inc()
+
+
+def record_continuation_join_trim(
+    *, agent_id: str, preamble_chars: int = 0, overlap_chars: int = 0,
+) -> None:
+    """One tick per kind of trim applied by the continuation join helper."""
+    if not _METRICS_AVAILABLE:
+        return
+    label = (agent_id or "unknown")[:100]
+    if preamble_chars:
+        CONTINUATION_JOIN_TRIM_TOTAL.labels(
+            agent_id=label, kind="preamble",
+        ).inc()
+    if overlap_chars:
+        CONTINUATION_JOIN_TRIM_TOTAL.labels(
+            agent_id=label, kind="overlap",
+        ).inc()

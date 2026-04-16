@@ -1,0 +1,51 @@
+id: launch_plan
+name: Launch Plan
+guidance: >-
+  GTM plan for a product launch. Launch Tier classification (T1/T2/T3)
+  drives scope — must be set early. Sales and enablement readiness
+  section names specific artefacts produced (decks, battlecards, FAQs).
+sections:
+  - heading: Launch Summary
+    min_words: 240
+    required: true
+    guidance: Product, launch date, tier, top-line objective, headline positioning.
+  - heading: Launch Tier Classification
+    min_words: 220
+    required: true
+    guidance: Tier assigned, criteria, investment implications, trade-offs.
+  - heading: Positioning Recap
+    min_words: 260
+    required: true
+    guidance: Category, target, point of difference, reason to believe.
+  - heading: Target Audience and Personas
+    min_words: 280
+    required: true
+    guidance: Primary and secondary personas, what they need to know, adoption barriers.
+  - heading: Key Messages and Proof Points
+    min_words: 300
+    required: true
+    guidance: Primary message + 3 pillar messages + proof per pillar.
+  - heading: Launch Phases and Timeline
+    min_words: 320
+    required: true
+    guidance: Pre-launch, launch week, post-launch; workstreams by phase.
+  - heading: Channel Plan by Phase
+    min_words: 300
+    required: true
+    guidance: Owned / earned / paid per phase; key moments and tentpoles.
+  - heading: Sales and Enablement Readiness
+    min_words: 280
+    required: true
+    guidance: Artefacts produced, training cadence, certification, field enablement.
+  - heading: Pricing and Commercial Terms
+    min_words: 240
+    required: true
+    guidance: Pricing model, discount envelope, packaging, launch offers.
+  - heading: Measurement and Success Criteria
+    min_words: 260
+    required: true
+    guidance: Leading and lagging metrics; targets for 30 / 60 / 90 days.
+  - heading: Risks and Mitigations
+    min_words: 220
+    required: true
+    guidance: Launch-specific risks — demand, supply, competitive, PR; mitigation per risk.

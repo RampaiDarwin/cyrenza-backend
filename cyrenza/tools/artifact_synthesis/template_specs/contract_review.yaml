@@ -1,0 +1,43 @@
+id: contract_review
+name: Contract Review
+guidance: >-
+  Organize the Risk Register as a table with columns: Clause / Issue /
+  Severity / Business Impact / Suggested Redline / Fallback Position.
+  Market Comparison anchors to realistic benchmarks for the deal type.
+sections:
+  - heading: Executive Summary
+    min_words: 180
+    required: true
+    guidance: Document type, parties, top 3 risks, recommended action.
+  - heading: Transaction Summary
+    min_words: 250
+    required: true
+    guidance: Parties, effective date, term, scope, commercial terms.
+  - heading: Commercial Terms Analysis
+    min_words: 400
+    required: true
+    guidance: Price, payment, volume commitments, exclusivity, pricing mechanics.
+  - heading: Key Legal Provisions
+    min_words: 600
+    required: true
+    guidance: IP, confidentiality, indemnity, limitation of liability, termination, assignment, governing law.
+  - heading: Risk Register
+    min_words: 400
+    required: true
+    guidance: "Per-clause risk list: issue / severity / impact / suggested redline."
+  - heading: Market Comparison
+    min_words: 250
+    required: true
+    guidance: How key terms compare to market/benchmark deals of similar type.
+  - heading: Negotiation Strategy
+    min_words: 300
+    required: true
+    guidance: Must-have, nice-to-have, give-ups; BATNA; sequencing.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Execute as-is / Redline and return / Renegotiate / Decline — with reasoning.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Full clause index with cross-references, glossary, fallback positions.

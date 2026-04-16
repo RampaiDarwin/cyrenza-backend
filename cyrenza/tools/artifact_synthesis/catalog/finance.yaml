@@ -1,0 +1,425 @@
+# Finance document catalog — 17 types.
+#
+# Covers corporate finance, investment banking, private equity / VC,
+# FP&A, treasury, and audit. See legal.yaml for field definitions.
+
+industry: finance
+description: >
+  Finance documents are numbers-heavy, tabular, and citation-dense. The
+  dominant register is quantitative-analytical. Most documents support a
+  capital allocation, credit, or valuation decision.
+
+sub_domains:
+  - investment_banking  # pitch books, CIMs, fairness opinions
+  - private_capital     # LP reports, PCAP, fund strategy
+  - credit              # credit analysis, treasury
+  - fpa                 # FP&A plans, forecasts, flash reports
+  - audit               # audit memos
+
+document_types:
+  - id: investment_memo
+    name: Investment Memo (IC)
+    status: existing
+    default_audience: board
+    distinct_shape: >
+      IC memo used for capital allocation decisions. Must include a
+      sensitivity table and explicit base/bear/bull returns.
+    typical_sections:
+      - Executive Summary and Recommendation
+      - Investment Thesis
+      - Company Overview
+      - Market and Competition
+      - Financial Analysis
+      - Valuation and Returns
+      - Sensitivity Analysis
+      - Risks and Mitigants
+      - Key Terms and Structure
+    length_band: "4500-8000 words"
+    sources:
+      - https://mergersandinquisitions.com/investment-memo/
+    notes: >
+      Existing template — reference quality benchmark.
+
+  - id: due_diligence
+    name: Due Diligence Report
+    status: existing
+    default_audience: executive
+    distinct_shape: >
+      Multi-workstream findings report across commercial, financial, legal,
+      operational, and tax diligence. Comprehensive; typically the longest
+      deal document.
+    typical_sections:
+      - Executive Summary
+      - Transaction Overview
+      - Commercial Diligence
+      - Financial Diligence
+      - Operational Diligence
+      - Legal Diligence Summary
+      - Tax Diligence
+      - Management and Organisation
+      - Key Findings and Red Flags
+      - Recommendation
+    length_band: "5000-10000 words"
+    sources:
+      - https://mergersandinquisitions.com/due-diligence-report/
+    notes: >
+      Each diligence sub-section should have its own findings bucket in
+      the Findings dataclass (use `extras`).
+
+  - id: credit_analysis
+    name: Credit Analysis
+    status: existing
+    default_audience: regulator
+    distinct_shape: >
+      Counterparty or borrower credit memo with stress tests. Structured
+      around the 5 Cs (Character, Capacity, Capital, Collateral, Conditions).
+    typical_sections:
+      - Credit Summary and Recommendation
+      - Borrower Overview
+      - Financial Analysis
+      - Cash Flow and Debt Service Coverage
+      - Collateral Analysis
+      - Industry and Market Conditions
+      - Stress Testing
+      - Covenants and Structure
+      - Risk Rating Justification
+    length_band: "3500-6000 words"
+    sources:
+      - https://www.moodys.com/researchandratings/
+    notes: >
+      Risk rating justification must map to a standard scale
+      (Moody's/S&P/Fitch equivalent).
+
+  - id: valuation
+    name: Valuation
+    status: existing
+    default_audience: board
+    distinct_shape: >
+      Reconciliation of DCF, trading comps, and precedent transactions.
+      Every method produces a range; reconciled into a football field.
+    typical_sections:
+      - Valuation Summary (Football Field)
+      - Methodology Overview
+      - Discounted Cash Flow Analysis
+      - Trading Comparables
+      - Precedent Transactions
+      - Sum-of-the-Parts (if applicable)
+      - LBO Analysis (if applicable)
+      - Sensitivity Analysis
+      - Conclusion and Recommendation
+    length_band: "3000-5500 words"
+    sources:
+      - https://www.wallstreetprep.com/knowledge/valuation-methods/
+    notes: >
+      Football field visualisation is expected — chart bucket in findings.
+
+  - id: pitch_book
+    name: Pitch Book (IB)
+    status: new
+    default_audience: board
+    distinct_shape: >
+      IB marketing document presented to win/advance a mandate. Heavy on
+      credentials, market context, and strategic recommendation.
+    typical_sections:
+      - Situation Overview
+      - Our Bank's Credentials
+      - Market and Industry Landscape
+      - Company Analysis
+      - Preliminary Valuation
+      - Strategic Alternatives
+      - Transaction Comparables
+      - Suggested Process and Timeline
+      - Appendix
+    length_band: "4000-7000 words"
+    sources:
+      - https://ibinterviewquestions.com/blog/pitch-book-structure-sections
+      - https://www.wallstreetprep.com/knowledge/investment-banking-pitchbook/
+      - https://mergersandinquisitions.com/investment-banking-pitch-books/
+    notes: >
+      Sub-variants (sell-side vs. buy-side vs. capital raise vs.
+      restructuring) are rendered via per-tenant overrides rather than
+      separate base templates.
+
+  - id: confidential_information_memorandum
+    name: Confidential Information Memorandum (CIM)
+    status: new
+    default_audience: board
+    distinct_shape: >
+      Sell-side marketing document — 50+ pages. Comprehensive company
+      overview produced by the sell-side advisor.
+    typical_sections:
+      - Executive Summary
+      - Investment Highlights
+      - Company Overview
+      - Products and Services
+      - Market Opportunity
+      - Customer and Revenue Profile
+      - Operations
+      - Management Team
+      - Historical Financial Performance
+      - Financial Projections
+      - Transaction Overview
+    length_band: "7000-14000 words"
+    sources:
+      - https://mergersandinquisitions.com/investment-banking/deliverables/
+    notes: >
+      Longest template in the catalog. Audience word-range needs a custom
+      extension for this type (supra board default).
+
+  - id: fairness_opinion
+    name: Fairness Opinion
+    status: new
+    default_audience: board
+    distinct_shape: >
+      Legal opinion document, not an analysis. Rigid boilerplate
+      structure. Reader is the board relying on it for fiduciary cover.
+    typical_sections:
+      - Opening and Addressee
+      - Background of the Transaction
+      - Scope of Engagement and Procedures
+      - Information Reviewed
+      - Assumptions and Limitations
+      - Valuation Analyses Performed
+      - Opinion Paragraph
+      - Qualifications and Disclaimers
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.wallstreetprep.com/knowledge/fairness-opinions-whats-dont-really-tell-much/
+    notes: >
+      Opinion Paragraph language is highly stylised — must be explicit
+      ("fair, from a financial point of view"). Boilerplate-heavy;
+      FirmHouseStyleRow supplies firm-specific disclaimer text.
+
+  - id: quarterly_earnings_analysis
+    name: Quarterly Earnings Analysis
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Period-over-period performance analysis for public (or PE-portfolio)
+      companies. Focus on variance vs. plan and vs. consensus.
+    typical_sections:
+      - Executive Summary
+      - Quarter Highlights
+      - Revenue Analysis (by segment/geo)
+      - Margin and Profitability
+      - Cash Flow and Balance Sheet
+      - Guidance and Outlook
+      - Key Drivers and Variances
+      - Risks and Watch Items
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.sec.gov/Archives/edgar/data/
+    notes: >
+      QoQ and YoY comparisons are required — findings should include
+      prior-period comparables in tables.
+
+  - id: lp_letter
+    name: LP Letter (GP Narrative)
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      GP narrative to LPs accompanying the quarterly package. Story
+      behind the numbers — market colour, portfolio highlights, outlook.
+    typical_sections:
+      - GP Commentary
+      - Market Environment
+      - Portfolio Construction Update
+      - Notable Portfolio Developments
+      - New Investments and Exits
+      - Performance Summary
+      - Fundraising and Capital Activity
+      - Outlook
+    length_band: "1800-3500 words"
+    sources:
+      - https://carta.com/learn/private-funds/management/portfolio-management/investor-reporting/
+      - https://ilpa.org/industry-guidance/templates-standards-model-documents/updated-ilpa-templates-hub/ilpa-reporting-template/
+    notes: >
+      Register is more personal than other finance docs — first-person
+      plural, less formal.
+
+  - id: pcap_statement
+    name: PCAP Statement
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Partner capital account statement — highly tabular. Narrative is
+      minimal; document is essentially standardised tables.
+    typical_sections:
+      - Partner and Fund Identification
+      - Capital Commitment Summary
+      - Capital Account Rollforward
+      - Current Period Activity (Calls, Distributions, Allocations)
+      - Performance Metrics (IRR, TVPI, DPI, RVPI)
+      - Fee and Expense Detail
+      - Schedule of Investments (Summary)
+      - Footnotes
+    length_band: "1200-2400 words"
+    sources:
+      - https://qubit.capital/blog/pcap-statement-private-equity
+      - https://ilpa.org/wp-content/uploads/2015/07/ILPA-Best-Practices-Reporting.pdf
+    notes: >
+      Shortest finance template. Most "words" are in tables; length band
+      reflects narrative only.
+
+  - id: fund_strategy_memo
+    name: Fund Strategy Memo
+    status: new
+    default_audience: board
+    distinct_shape: >
+      Investment strategy document for a fund raising or re-upping. Sets
+      the thesis, universe, and differentiation.
+    typical_sections:
+      - Investment Thesis
+      - Market Opportunity
+      - Investable Universe
+      - Sourcing and Differentiation
+      - Investment Process
+      - Team and Track Record
+      - Portfolio Construction and Pacing
+      - Risk Management
+      - Fund Structure and Terms
+    length_band: "3500-6000 words"
+    sources:
+      - https://www.institutionalinvestor.com/
+    notes: >
+      Often attached to a PPM; this template is the strategy narrative,
+      not the legal document.
+
+  - id: cost_breakdown_analysis
+    name: Cost Breakdown Analysis
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Structured cost tree with driver analysis and benchmark comparison.
+      Purpose is to identify savings opportunities — not a generic memo.
+    typical_sections:
+      - Executive Summary and Savings Potential
+      - Scope and Methodology
+      - Cost Baseline and Segmentation
+      - Cost Driver Analysis
+      - Benchmark Comparison
+      - Savings Opportunities (Ranked)
+      - Implementation Approach
+      - Risks and Dependencies
+    length_band: "2500-4500 words"
+    sources:
+      - https://corporatefinanceinstitute.com/resources/fpa/
+    notes: >
+      Replaces the incorrect `cost_analysis → investment_memo` mapping
+      identified in the Q2 audit.
+
+  - id: fpa_plan
+    name: FP&A Annual Plan
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Driver-based annual operating plan. Structured around revenue
+      drivers, cost drivers, cash, and scenarios.
+    typical_sections:
+      - Executive Summary
+      - Planning Assumptions
+      - Revenue Plan (by segment/product)
+      - Cost Plan (by function)
+      - Headcount Plan
+      - Cash and Balance Sheet
+      - Capital Expenditures
+      - Scenarios (Base/Bear/Bull)
+      - Sensitivities
+      - Key Risks
+    length_band: "3500-6500 words"
+    sources:
+      - https://planful.com/blog/4-reports-every-fpa-team-should-be-using/
+      - https://www.onestream.com/blog/fpa-reports/
+    notes: >
+      Scenario modelling is the defining feature — not optional.
+
+  - id: forecast_model_narrative
+    name: Forecast Model Narrative
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Written companion to a financial model. Explains assumptions,
+      methodology, and output ranges. Not the model itself.
+    typical_sections:
+      - Purpose and Scope
+      - Model Structure
+      - Key Assumptions
+      - Revenue Methodology
+      - Cost Methodology
+      - Base Case Output
+      - Scenarios and Sensitivities
+      - Key Risks
+      - Change Log
+    length_band: "2000-3500 words"
+    sources:
+      - https://corporatefinanceinstitute.com/resources/financial-modeling/
+    notes: >
+      Typically accompanies a XLSX artifact as a second file.
+
+  - id: treasury_review
+    name: Treasury Review
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Liquidity and capital structure review. Focus is cash, debt,
+      covenants, counterparty, and FX exposure.
+    typical_sections:
+      - Executive Summary
+      - Liquidity Position
+      - Debt Schedule and Maturities
+      - Covenant Compliance
+      - Counterparty Risk
+      - Foreign Exchange Exposure
+      - Interest Rate Exposure
+      - Cash Flow Forecast
+      - Recommendations
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.treasurers.org/
+    notes: >
+      Counterparty risk section should list actual names — findings needs
+      a counterparty bucket.
+
+  - id: audit_memo
+    name: Audit Memo
+    status: new
+    default_audience: regulator
+    distinct_shape: >
+      PCAOB-style audit workpaper or memo on a specific audit issue.
+      Rigid sections: scope, procedures, findings, management response.
+    typical_sections:
+      - Audit Area and Scope
+      - Audit Procedures Performed
+      - Findings and Observations
+      - Classification and Significance
+      - Root Cause Analysis
+      - Management Response
+      - Recommendations
+      - Follow-Up Actions
+    length_band: "2500-4000 words"
+    sources:
+      - https://pcaobus.org/oversight/standards/auditing-standards/details/AS3101
+    notes: >
+      Findings must be classified (significant deficiency / material
+      weakness / observation).
+
+  - id: flash_report
+    name: Flash Report
+    status: new
+    default_audience: executive
+    distinct_shape: >
+      Weekly one-pager of top KPIs. Shortest finance template. Mostly a
+      table with commentary callouts.
+    typical_sections:
+      - Period and Scope
+      - Top Line KPIs
+      - Variance vs Plan
+      - Variance vs Prior Week
+      - Notable Items
+      - Watch Items
+    length_band: "600-1400 words"
+    sources:
+      - https://www.datarails.com/4-types-of-performance-reporting-for-fpa/
+    notes: >
+      Length band is far below the executive audience floor — this type
+      needs a custom min_words override (600).

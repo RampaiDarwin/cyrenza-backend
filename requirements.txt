@@ -1,0 +1,84 @@
+# Core
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+python-multipart>=0.0.12
+
+# Database
+sqlalchemy[asyncio]>=2.0.35
+asyncpg>=0.30.0
+alembic>=1.14.0
+
+# Redis
+redis[hiredis]>=5.2.0
+
+# LLM
+anthropic>=0.40.0
+openai>=1.55.0
+google-genai>=1.0.0
+
+# Auth
+PyJWT>=2.9.0
+bcrypt>=4.2.0
+
+# Config
+pydantic>=2.10.0
+pydantic-settings>=2.6.0
+
+# YAML
+pyyaml>=6.0.2
+
+# HTTP client
+httpx>=0.28.0
+
+# Async file I/O
+aiofiles>=24.1.0
+
+# Caching
+cachetools>=5.5.0
+
+# Cron scheduling
+croniter>=2.0.0
+
+# Numeric
+numpy>=1.26.0
+
+# Document generation
+python-docx>=1.1.2
+python-pptx>=1.0.2
+openpyxl>=3.1.5
+reportlab>=4.2.0
+matplotlib>=3.10.0
+Pillow>=11.0.0
+
+# Document parsing
+PyMuPDF>=1.24.0
+pdfplumber>=0.11.0
+
+# Prometheus metrics
+prometheus_client>=0.21.0
+
+# Vector store
+weaviate-client>=4.9.0
+
+# Cloud storage (optional — install what you need)
+# google-cloud-storage>=2.18.0
+# boto3>=1.35.0
+
+# Billing (optional)
+# stripe>=11.0.0
+
+# Observability
+structlog>=24.4.0
+opentelemetry-api>=1.27.0
+opentelemetry-sdk>=1.27.0
+opentelemetry-instrumentation-fastapi>=0.48b0
+opentelemetry-instrumentation-sqlalchemy>=0.48b0
+opentelemetry-instrumentation-httpx>=0.48b0
+opentelemetry-exporter-otlp-proto-grpc>=1.27.0
+
+# Dev
+pytest>=8.3.0
+pytest-asyncio>=0.24.0
+aiosqlite>=0.20.0
+pytest-cov>=6.0.0
+ruff>=0.8.0

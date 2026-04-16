@@ -1,0 +1,28 @@
+id: memo
+name: Memo
+guidance: ""
+sections:
+  - heading: Summary
+    min_words: 120
+    required: true
+    guidance: Single-paragraph distillation — decision, rationale, ask.
+  - heading: Background
+    min_words: 180
+    required: true
+    guidance: Minimum context the reader needs. Assume domain literacy.
+  - heading: Analysis
+    min_words: 600
+    required: true
+    guidance: Core argument with evidence. Subheadings for distinct threads.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: What to do, under what conditions, who owns the next step.
+  - heading: Open Questions
+    min_words: 120
+    required: false
+    guidance: What's unresolved. Flag as [RESOLVE] items with owners.
+  - heading: References
+    min_words: 100
+    required: false
+    guidance: Cited sources with pointers.

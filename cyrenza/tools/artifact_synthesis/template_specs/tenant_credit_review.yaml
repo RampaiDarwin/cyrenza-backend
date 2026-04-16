@@ -1,0 +1,39 @@
+id: tenant_credit_review
+name: Tenant Credit Review
+guidance: >-
+  Credit analysis of a commercial tenant. Lease-covenant strength
+  matters as much as financial health. Stress Scenarios model tenant
+  default and its cashflow impact on the asset.
+sections:
+  - heading: Tenant Summary and Rating
+    min_words: 220
+    required: true
+    guidance: Tenant name, NAICS/industry, credit rating (public or internal), recommendation.
+  - heading: Business Overview
+    min_words: 280
+    required: true
+    guidance: Business model, size, geography, competitive position, ownership.
+  - heading: Financial Analysis
+    min_words: 340
+    required: true
+    guidance: Revenue, margin, cash flow, leverage, coverage metrics, trend.
+  - heading: Lease Covenant Strength
+    min_words: 260
+    required: true
+    guidance: Guarantor, parent backing, credit-enhancements, lease-specific covenants.
+  - heading: Guarantor Analysis
+    min_words: 220
+    required: true
+    guidance: Guarantor financial strength, coverage vs obligation, enforceability.
+  - heading: Industry and Market Context
+    min_words: 240
+    required: true
+    guidance: Industry outlook, cyclicality, disruption, competitive position.
+  - heading: Stress Scenarios
+    min_words: 260
+    required: true
+    guidance: Tenant-default scenario, re-tenanting economics, downtime impact.
+  - heading: Recommendation
+    min_words: 180
+    required: true
+    guidance: Accept / accept with conditions / decline; required credit enhancements.

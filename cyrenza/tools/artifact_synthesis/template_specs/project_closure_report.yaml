@@ -1,0 +1,40 @@
+id: project_closure_report
+name: Project Closure Report
+guidance: >-
+  End-of-engagement deliverable. Benefits tracking compares to
+  proposal-stage projections — variances must be explained. Lessons
+  Learned names specific things to repeat and specific things to avoid;
+  no generic "communication was important".
+sections:
+  - heading: Executive Summary
+    min_words: 260
+    required: true
+    guidance: Engagement outcome, benefits realised, critical lessons, handover status.
+  - heading: Objectives and Success Criteria
+    min_words: 240
+    required: true
+    guidance: Original objectives, success criteria at kickoff, evaluation against them.
+  - heading: Delivered vs Planned
+    min_words: 340
+    required: true
+    guidance: Scope delivered vs scope planned; variances; reasons.
+  - heading: Benefits Realised (vs Projected)
+    min_words: 340
+    required: true
+    guidance: Projected benefits vs realised; measurement methodology; leading indicators.
+  - heading: Variances and Explanations
+    min_words: 280
+    required: true
+    guidance: Schedule, cost, scope, quality variances with explanations.
+  - heading: Lessons Learned
+    min_words: 320
+    required: true
+    guidance: Specific repeat / avoid / improve items with supporting observations.
+  - heading: Open Items and Handover
+    min_words: 240
+    required: true
+    guidance: Open risks, pending actions, handover owners, sustainment plan.
+  - heading: Acknowledgements
+    min_words: 160
+    required: false
+    guidance: Team, client counterparts, partners; specific contributions.

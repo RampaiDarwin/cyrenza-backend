@@ -1,0 +1,62 @@
+name: Nightly Workload Benchmark
+
+# Runs the real-synthesis artifact quality benchmark against live
+# Anthropic. Not wired into per-PR CI — this is a standalone nightly
+# that tells us when synthesis quality drifts.
+
+on:
+  schedule:
+    # 03:17 UTC — off-peak for Anthropic, plus off-round-minute per best
+    # practice so every CI in the world isn't hitting the API on :00.
+    - cron: "17 3 * * *"
+  workflow_dispatch: {}  # manual trigger from the Actions tab
+
+jobs:
+  workload:
+    name: Artifact synthesis workload
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+
+      - name: Run workload benchmark
+        env:
+          CYRENZA_RUN_WORKLOAD_TESTS: "1"
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_NIGHTLY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY_NIGHTLY }}
+          # Don't require Weaviate — synthesis doesn't need it and we don't
+          # want to pay for a Weaviate instance just to run the benchmark.
+          REQUIRE_WEAVIATE_AT_STARTUP: "false"
+        run: |
+          pytest tests/test_artifact_e2e_workload.py -v --tb=short 2>&1 | tee workload-output.log
+
+      - name: Upload benchmark log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workload-output
+          path: workload-output.log
+          retention-days: 30
+
+      - name: Notify on failure
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            // Leave a summary on the workflow run so failures are visible
+            // without clicking into the log.
+            core.summary
+              .addHeading("Workload benchmark failed", 2)
+              .addRaw("Artifact synthesis quality regressed below SLO. ")
+              .addRaw("Check the uploaded `workload-output` artifact for per-artifact breakdowns.")
+              .write();

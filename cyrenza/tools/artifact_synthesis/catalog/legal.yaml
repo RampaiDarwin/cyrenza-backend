@@ -1,0 +1,410 @@
+# Legal document catalog — 16 types.
+#
+# Stage 0 output of Phase 7. This file is the authoritative source for Stage 2
+# (template authoring). Each entry describes a distinct document class that
+# lawyers produce in practice, with enough structural detail for a template
+# author to write a SectionSpec tuple without further research.
+#
+# Fields:
+#   id              — kebab-case artifact_type string (matches TEMPLATES key)
+#   name            — human label
+#   status          — "existing" | "new"
+#   default_audience — primary reader (executive | board | client | internal_peer | regulator)
+#   distinct_shape  — one sentence: what makes this NOT a generic report
+#   typical_sections — ordered list of section headings a professional expects
+#   length_band     — target word count (for Audience-range calibration)
+#   sources         — URL list supporting the structure
+#   notes           — ambiguities, variants, related types
+
+industry: legal
+description: >
+  Legal documents span objective analysis (memos, research briefs), persuasive
+  advocacy (motions, legal briefs), transactional drafting (policies, terms of
+  service), and client communications (opinion letters, demand letters). The
+  dominant register is formal, precise, and citation-heavy.
+
+sub_domains:
+  - litigation         # motions, briefs, discovery, depositions, settlement
+  - corporate          # contract review, opinion letters, governance
+  - regulatory         # compliance memos, privacy policy, ToS
+  - research           # objective memos, persuasive research briefs
+
+document_types:
+  - id: contract_review
+    name: Contract Review
+    status: existing
+    default_audience: client
+    distinct_shape: >
+      Structured redline with per-clause risk ratings (high/med/low), not a
+      narrative analysis. Reader is a business owner or counsel deciding
+      whether to sign.
+    typical_sections:
+      - Executive Summary
+      - Key Terms
+      - Risk Analysis
+      - Recommended Changes
+      - Negotiation Leverage
+      - Market Standard Comparison
+      - Open Issues
+      - Appendix — Full Clause-by-Clause
+    length_band: "2400-4200 words"
+    sources:
+      - https://pro.bloomberglaw.com/insights/litigation/master-the-legal-memo-format/
+    notes: >
+      Sub-domain: corporate. The 9-dimension review used by Cyrenza's contract
+      agent maps cleanly to this structure.
+
+  - id: case_memo
+    name: Case Memo (IRAC)
+    status: existing
+    default_audience: internal_peer
+    distinct_shape: >
+      Objective legal analysis using IRAC (Issue, Rule, Application, Conclusion).
+      Internal memo — not persuasive, written to inform a supervising attorney.
+    typical_sections:
+      - Question Presented
+      - Brief Answer
+      - Statement of Facts
+      - Discussion (IRAC)
+      - Conclusion
+      - Authorities Cited
+      - Open Questions
+    length_band: "1600-3000 words"
+    sources:
+      - https://www.law.cuny.edu/academics/academic-resources-support/legal-writing-center/student-resources/drafting-a-law-office-memorandum/
+    notes: >
+      Distinct from `legal_brief` (persuasive) and `case_law_research_brief`
+      (research-focused). IRAC is mandatory for the Discussion section.
+
+  - id: legal_research_memo
+    name: Legal Research Memo
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Objective research product addressing a specific legal question. Not
+      tied to a single case fact pattern. Reader is an attorney deciding
+      strategy on a legal question.
+    typical_sections:
+      - Question Presented
+      - Summary of Conclusions
+      - Applicable Law
+      - Analysis
+      - Circuit/Jurisdictional Split
+      - Open Issues
+      - Recommendation
+    length_band: "2000-3600 words"
+    sources:
+      - https://www.nlrg.com/legal-content/research-samples
+    notes: >
+      Often a precursor to `litigation_strategy_memo` or `opinion_letter`.
+
+  - id: demand_letter
+    name: Demand Letter
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Short, forceful pre-litigation communication to an adverse party. Not
+      an analysis document — it's an instrument. Every section exists for a
+      legal reason (preserving claims, triggering deadlines, establishing
+      good faith).
+    typical_sections:
+      - Header and Introduction
+      - Statement of Facts
+      - Legal Basis for Demand
+      - Specific Demand
+      - Deadline for Response
+      - Consequences of Non-Compliance
+      - Closing and Contact
+    length_band: "800-1600 words"
+    sources:
+      - https://libguides.tru.ca/c.php?g=731321&p=5253489
+      - https://www.nolo.com/legal-encyclopedia/free-books/small-claims-book/chapter6-4.html
+    notes: >
+      Length is shorter than typical Audience floors — this type requires a
+      custom min_words override (800) rather than the default client floor.
+
+  - id: opinion_letter
+    name: Opinion Letter
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Formal attorney opinion on a specific legal question, reliable by the
+      addressee. Rigid structure with explicit assumptions and
+      qualifications — carries professional liability.
+    typical_sections:
+      - Addressee and Date
+      - Scope of Opinion
+      - Documents and Facts Relied Upon
+      - Assumptions
+      - Opinion
+      - Qualifications and Limitations
+      - Reliance Parties
+    length_band: "1800-3200 words"
+    sources:
+      - https://www.americanbar.org/groups/business_law/resources/business-lawyer/
+    notes: >
+      Must include explicit Assumptions and Qualifications sections — this is
+      where malpractice risk is managed. Boilerplate-heavy.
+
+  - id: motion
+    name: Motion
+    status: new
+    default_audience: regulator
+    distinct_shape: >
+      Court-filed document requesting a ruling. Jurisdiction-specific caption
+      and formatting. Persuasive but bounded — argues a specific procedural
+      or substantive point.
+    typical_sections:
+      - Caption
+      - Introduction and Relief Requested
+      - Statement of Facts
+      - Legal Standard
+      - Argument
+      - Conclusion and Prayer for Relief
+      - Certificate of Service
+    length_band: "2000-5000 words"
+    sources:
+      - https://www.uscourts.gov/court-records/electronic-filing-cmecf
+    notes: >
+      Caption and Certificate of Service are jurisdictional — handled via
+      FirmHouseStyleRow.boilerplate_disclaimers when available.
+
+  - id: legal_brief
+    name: Legal Brief
+    status: new
+    default_audience: regulator
+    distinct_shape: >
+      Persuasive court-filed argument with point-headings. Substantially
+      longer than a motion; organised around argument structure, not
+      procedural request.
+    typical_sections:
+      - Caption
+      - Statement of the Case
+      - Statement of Facts
+      - Summary of Argument
+      - Standard of Review
+      - Argument (Point-Headings)
+      - Conclusion
+      - Certificate of Compliance and Service
+    length_band: "4000-8000 words"
+    sources:
+      - https://www.supremecourt.gov/casehand/rules_new.pdf
+    notes: >
+      Point-headings are persuasive full-sentence assertions, not neutral
+      labels. Template guidance must enforce this.
+
+  - id: discovery_plan
+    name: Discovery Plan
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Operational plan for document/data discovery in litigation. Reader is
+      the case team executing the plan. Heavy on lists, timelines, and
+      privilege considerations.
+    typical_sections:
+      - Case Overview
+      - Discovery Scope
+      - Data Sources and Custodians
+      - Search Terms and Filters
+      - Privilege Review Protocol
+      - Production Format
+      - Timeline and Milestones
+      - Cost Estimate
+    length_band: "1800-3500 words"
+    sources:
+      - https://www.fjc.gov/content/managing-discovery-electronic-information
+    notes: >
+      Often accompanied by separate data-mapping exhibits not rendered here.
+
+  - id: deposition_outline
+    name: Deposition Outline
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Topic-by-topic outline for examining a witness. Not prose — it's
+      structured question lists with exhibit references. Reader is the
+      examining attorney.
+    typical_sections:
+      - Witness Background
+      - Case Context for Witness
+      - Topic 1 — Key Facts
+      - Topic 2 — Documents
+      - Topic 3 — Communications
+      - Topic 4 — Damages/Prejudice
+      - Impeachment Topics
+      - Exhibit List
+    length_band: "1500-3000 words"
+    sources:
+      - https://www.nacdl.org/Publications/Magazine
+    notes: >
+      Topic sections are parameterised — the generator must create N "Topic"
+      sections based on the case facts in findings.
+
+  - id: settlement_memo
+    name: Settlement Memo
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Client-facing analysis of settlement posture with recommendation.
+      Weighs continued litigation vs. settlement with specific ranges.
+    typical_sections:
+      - Executive Summary and Recommendation
+      - Current Posture
+      - Strengths of Our Position
+      - Weaknesses and Risks
+      - Opposing Position
+      - Settlement Range Analysis
+      - Recommended Strategy
+      - Next Steps
+    length_band: "2000-3500 words"
+    sources:
+      - https://www.americanbar.org/groups/litigation/
+    notes: >
+      Must include an explicit numeric settlement range — either dollar
+      amount or terms framework.
+
+  - id: privacy_policy
+    name: Privacy Policy
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Consumer-facing compliance document. Rigid structure driven by
+      regulations (GDPR, CCPA, etc.). Not analytical — it's a disclosure.
+    typical_sections:
+      - Information We Collect
+      - How We Use Your Information
+      - Information Sharing and Disclosure
+      - Your Rights and Choices
+      - Data Retention
+      - International Transfers
+      - Security
+      - Children's Privacy
+      - Changes to This Policy
+      - Contact Information
+    length_band: "1500-3000 words"
+    sources:
+      - https://gdpr.eu/privacy-notice/
+      - https://oag.ca.gov/privacy/ccpa
+    notes: >
+      Must enumerate data categories collected — findings should supply
+      these as a list of dicts.
+
+  - id: terms_of_service
+    name: Terms of Service
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Consumer-facing contract of adhesion. 12-section standard structure.
+      Enforceability depends on specific clauses (arbitration, limitation of
+      liability, class action waiver).
+    typical_sections:
+      - Acceptance of Terms
+      - Description of Service
+      - User Accounts
+      - Acceptable Use
+      - Intellectual Property
+      - User Content
+      - Payments and Refunds
+      - Termination
+      - Disclaimers
+      - Limitation of Liability
+      - Dispute Resolution and Arbitration
+      - Governing Law and Miscellaneous
+    length_band: "2500-5000 words"
+    sources:
+      - https://www.americanbar.org/groups/business_law/
+    notes: >
+      Jurisdiction-specific enforceability concerns — FirmHouseStyleRow
+      can override the arbitration and governing-law sections.
+
+  - id: regulatory_compliance_memo
+    name: Regulatory Compliance Memo
+    status: new
+    default_audience: regulator
+    distinct_shape: >
+      Structured around specific regulations. Cites rule, applies to facts,
+      identifies exposure, proposes remediation. Written for the compliance
+      team or external regulator.
+    typical_sections:
+      - Executive Summary
+      - Applicable Regulation
+      - Rule Text and Agency Guidance
+      - Application to Client Facts
+      - Compliance Gap Analysis
+      - Enforcement Risk Assessment
+      - Remediation Plan
+      - Monitoring and Reporting
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.sec.gov/about/ogc.htm
+    notes: >
+      Citation discipline is strict — every rule reference must name the
+      agency, rule number, and year.
+
+  - id: governance_memo
+    name: Governance Memo
+    status: new
+    default_audience: board
+    distinct_shape: >
+      Board-addressed memo on fiduciary duty, corporate governance, or
+      board-level compliance. Includes recommended board resolution language.
+    typical_sections:
+      - Matter Before the Board
+      - Background
+      - Fiduciary Duty Analysis
+      - Applicable Law
+      - Risk Assessment
+      - Recommended Action
+      - Proposed Resolution Language
+      - Documentation Requirements
+    length_band: "2800-5000 words"
+    sources:
+      - https://corporategovernance.law.harvard.edu/
+    notes: >
+      Recommended Resolution must be drafted in board-resolution voice
+      ("RESOLVED, that ...").
+
+  - id: litigation_strategy_memo
+    name: Litigation Strategy Memo
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Strategic planning document for prosecuting or defending a case.
+      Weighs theory of case against costs, risks, and alternatives.
+    typical_sections:
+      - Executive Summary
+      - Case Overview
+      - Theory of the Case
+      - Key Legal Issues
+      - Risk Assessment
+      - Cost and Duration Estimate
+      - Alternative Dispute Resolution Options
+      - Recommended Path Forward
+      - Milestone Schedule
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.americanbar.org/groups/litigation/
+    notes: >
+      Cost estimates must be ranged (best/expected/worst case).
+
+  - id: case_law_research_brief
+    name: Case Law Research Brief
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Research product focused on case law synthesis. More persuasive than
+      `legal_research_memo` — typically feeds into a brief or motion.
+    typical_sections:
+      - Research Question
+      - Controlling Authority
+      - Persuasive Authority
+      - Favorable Cases (Analysis)
+      - Adverse Cases (Distinguish or Address)
+      - Trend Analysis
+      - Strategic Recommendations
+    length_band: "2200-4000 words"
+    sources:
+      - https://guides.ll.georgetown.edu/legalresearch
+    notes: >
+      Each "Favorable" or "Adverse" case entry should have holding, facts,
+      and application to our case.

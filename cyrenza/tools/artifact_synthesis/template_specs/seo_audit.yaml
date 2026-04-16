@@ -1,0 +1,44 @@
+id: seo_audit
+name: SEO Audit
+guidance: >-
+  Technical findings in tables where appropriate. Prioritised
+  Recommendations section ranks by impact × ease. Implementation
+  Roadmap phases — quick wins first, then strategic plays. Competitor
+  comparison is specific to 3-5 named competitors.
+sections:
+  - heading: Executive Summary
+    min_words: 280
+    required: true
+    guidance: Health score, top 3 issues, expected impact of fixing, priority horizon.
+  - heading: Technical SEO Audit
+    min_words: 380
+    required: true
+    guidance: Crawl, indexation, site-speed, mobile, schema, canonicalisation issues.
+  - heading: On-Page SEO Audit
+    min_words: 340
+    required: true
+    guidance: Title / meta / headings / content quality / keyword alignment / internal linking.
+  - heading: Content Audit
+    min_words: 320
+    required: true
+    guidance: Page inventory, performance buckets (keep / update / merge / remove).
+  - heading: Off-Page and Backlink Audit
+    min_words: 280
+    required: true
+    guidance: Backlink profile, toxic links, authority trend, competitor delta.
+  - heading: Competitor Comparison
+    min_words: 300
+    required: true
+    guidance: Named competitors — authority, content volume, technical posture, opportunity gaps.
+  - heading: Search Intent Gap Analysis
+    min_words: 280
+    required: true
+    guidance: Topic clusters missing in current content; demand size; match to funnel.
+  - heading: Prioritised Recommendations
+    min_words: 300
+    required: true
+    guidance: Ranked list — impact, effort, dependency, owner.
+  - heading: Implementation Roadmap
+    min_words: 220
+    required: true
+    guidance: Quick wins (0-30d), strategic (30-90d), foundational (90d+).

@@ -1,0 +1,44 @@
+id: fund_strategy_memo
+name: Fund Strategy Memo
+guidance: >-
+  Investment strategy document for fund raising or re-upping. Thesis
+  supported by specific market data. Track Record section is named
+  deals with realised returns. Fund Structure and Terms references
+  specific legal mechanics.
+sections:
+  - heading: Investment Thesis
+    min_words: 380
+    required: true
+    guidance: Why this strategy now; inefficiency exploited; expected return shape.
+  - heading: Market Opportunity
+    min_words: 380
+    required: true
+    guidance: Addressable market, supply of deals, competitive landscape for capital.
+  - heading: Investable Universe
+    min_words: 340
+    required: true
+    guidance: Target criteria — sector, stage, size, geography; funnel math.
+  - heading: Sourcing and Differentiation
+    min_words: 340
+    required: true
+    guidance: Sourcing channels, proprietary network, value-add to portfolio.
+  - heading: Investment Process
+    min_words: 320
+    required: true
+    guidance: Pipeline, diligence, decision rights, structuring, post-investment model.
+  - heading: Team and Track Record
+    min_words: 400
+    required: true
+    guidance: Senior team, experience, realised performance on prior funds with named deals.
+  - heading: Portfolio Construction and Pacing
+    min_words: 280
+    required: true
+    guidance: Target fund size, investment count, check size, reserves, concentration limits.
+  - heading: Risk Management
+    min_words: 260
+    required: true
+    guidance: Diversification, downside protection, monitoring framework, exit discipline.
+  - heading: Fund Structure and Terms
+    min_words: 300
+    required: true
+    guidance: Fund size, term, commitment period, fees, carry, waterfall, preferred return.

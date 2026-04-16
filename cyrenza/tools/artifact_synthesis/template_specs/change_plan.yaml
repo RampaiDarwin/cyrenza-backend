@@ -1,0 +1,48 @@
+id: change_plan
+name: Change Plan
+guidance: >-
+  ITIL-aligned change request. Rollback plan is not decorative — it must
+  be executable within the maintenance window. Testing and Validation
+  section must cover both pre-change (in non-prod) and post-change
+  acceptance criteria.
+sections:
+  - heading: Change Summary
+    min_words: 140
+    required: true
+    guidance: One-paragraph change title, scope, classification (standard / normal / emergency).
+  - heading: Change Description
+    min_words: 240
+    required: true
+    guidance: What changes; technical + business framing; in-scope components listed.
+  - heading: Justification
+    min_words: 180
+    required: true
+    guidance: Why now, expected benefit, cost of NOT changing.
+  - heading: Impact Analysis
+    min_words: 280
+    required: true
+    guidance: Systems, teams, customers affected; downtime estimate; dependencies.
+  - heading: Risk Assessment
+    min_words: 260
+    required: true
+    guidance: Top 3-5 risks, probability, impact, mitigation.
+  - heading: Rollback Plan
+    min_words: 260
+    required: true
+    guidance: Step-by-step rollback; trigger conditions; owner; time budget.
+  - heading: Testing and Validation
+    min_words: 240
+    required: true
+    guidance: Pre-change test evidence; post-change success criteria with measurable thresholds.
+  - heading: Communications Plan
+    min_words: 200
+    required: true
+    guidance: Audience, timing, channel, message draft, post-change confirmation.
+  - heading: Approval and Schedule
+    min_words: 160
+    required: true
+    guidance: CAB approvals required, window, freeze-period conflicts.
+  - heading: Post-Implementation Review
+    min_words: 160
+    required: true
+    guidance: Review cadence, metrics to confirm, learnings capture.

@@ -1,0 +1,308 @@
+"""LLM invocation for artifact synthesis.
+
+Wraps the existing provider stream() interface to produce a single
+non-streaming completion (we collect text_delta events, concatenate, then
+parse the fenced JSON).
+
+Design:
+  * Uses the EXPERT tier by default — artifacts are high stakes and we
+    accept higher cost for better structure and depth. Configurable via
+    settings.artifact_synthesis_model if an operator wants to override.
+  * Falls back through the standard provider chain on failure. Synthesis
+    is expensive — a transient Opus outage should not blow up the pipeline.
+  * Parses the fenced JSON tolerantly: strips surrounding prose, handles
+    escaped newlines in `body` fields, and surfaces parse errors as
+    SynthesizerError so the engine can retry.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass
+from typing import Any
+
+import structlog
+
+from cyrenza.config import get_settings
+from cyrenza.llm.registry import (
+    MODELS,
+    get_fallback_models,
+    get_model,
+    resolve_model,
+)
+from cyrenza.llm.providers import (
+    BlockDelta,
+    MessageEnd,
+    get_provider,
+)
+from cyrenza.tools.artifact_synthesis.spec import (
+    ArtifactSpec,
+    SynthesisResult,
+    SynthesizedSection,
+)
+
+logger = structlog.get_logger(__name__)
+
+
+class SynthesizerError(RuntimeError):
+    """Raised when synthesis cannot produce a usable structured result."""
+
+
+@dataclass
+class _LLMResponse:
+    raw_text: str
+    model_used: str
+    input_tokens: int
+    output_tokens: int
+    latency_ms: float
+
+
+async def synthesize(
+    spec: ArtifactSpec,
+    system_prompt: str,
+    messages: list[dict[str, Any]],
+    *,
+    max_output_tokens: int | None = None,
+    model_override: str | None = None,
+) -> SynthesisResult:
+    """Run the synthesis LLM call and parse the JSON output.
+
+    Raises SynthesizerError if the LLM completely fails or returns unparseable
+    output (after exhausting fallbacks).
+
+    ``model_override`` lets the engine force a specific model (e.g. an
+    escalated tier on retry). ``None`` falls back to the configured
+    ``settings.artifact_synthesis_model``.
+    """
+    settings = get_settings()
+    primary_id = (
+        model_override
+        or settings.artifact_synthesis_model
+        or "claude-opus-4-6"
+    )
+    primary = get_model(primary_id)
+    fallbacks = get_fallback_models(primary.provider)
+    models_to_try = [primary] + fallbacks
+
+    out_cap = max_output_tokens or settings.artifact_synthesis_max_tokens
+    # Ensure we never ask for more than the model supports.
+    errors: list[str] = []
+    last_raw: str = ""
+    last_model: str = ""
+    last_usage_in = 0
+    last_usage_out = 0
+    last_latency = 0.0
+
+    for model in models_to_try:
+        try:
+            response = await _complete_once(
+                model=model,
+                system_prompt=system_prompt,
+                messages=messages,
+                max_tokens=min(out_cap, model.max_output_tokens),
+            )
+            last_raw = response.raw_text
+            last_model = response.model_used
+            last_usage_in = response.input_tokens
+            last_usage_out = response.output_tokens
+            last_latency = response.latency_ms
+
+            parsed = _parse_synthesis_json(response.raw_text)
+            sections = _to_sections(parsed)
+            title = parsed.get("title") or spec.title
+
+            return SynthesisResult(
+                title=title,
+                sections=sections,
+                model_used=response.model_used,
+                input_tokens=response.input_tokens,
+                output_tokens=response.output_tokens,
+                latency_ms=response.latency_ms,
+                quality_score=0.0,  # populated by quality gate downstream
+            )
+        except SynthesizerError as e:
+            # Parse error — the raw text exists but was malformed. Don't try
+            # more models for parse errors: they're model-independent.
+            errors.append(f"{model.model_id}: parse error: {e}")
+            logger.warning(
+                "artifact_synthesis_parse_error",
+                model=model.model_id,
+                error=str(e),
+                raw_preview=last_raw[:400],
+            )
+            raise SynthesizerError(
+                f"Failed to parse synthesis output from {model.model_id}: {e}"
+            ) from e
+        except Exception as e:
+            errors.append(f"{model.model_id}: {type(e).__name__}: {e}")
+            logger.warning(
+                "artifact_synthesis_provider_failed",
+                model=model.model_id,
+                provider=model.provider,
+                error=str(e),
+            )
+            continue
+
+    raise SynthesizerError(
+        f"All synthesis providers failed. Last error chain: {'; '.join(errors)}"
+    )
+
+
+async def _complete_once(
+    *,
+    model,
+    system_prompt: str,
+    messages: list[dict[str, Any]],
+    max_tokens: int,
+) -> _LLMResponse:
+    """Single non-streaming completion. Consumes the provider's streaming
+    interface and concatenates text deltas."""
+    provider = get_provider(model.provider)
+    text_parts: list[str] = []
+    input_tokens = 0
+    output_tokens = 0
+    started = time.monotonic()
+
+    # No tools — synthesis is pure text-in text-out. Moderate temp for
+    # structured writing; higher temps produce more creative but less
+    # faithful documents.
+    event_iter = provider.stream(
+        model=model,
+        system_prompt=system_prompt,
+        messages=messages,
+        tools=None,
+        temperature=0.4,
+        max_tokens=max_tokens,
+    )
+
+    async for event in event_iter:
+        if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
+            text_parts.append(event.text)
+        elif isinstance(event, MessageEnd):
+            input_tokens = event.input_tokens
+            output_tokens = event.output_tokens
+
+    latency_ms = (time.monotonic() - started) * 1000
+    raw = "".join(text_parts).strip()
+    if not raw:
+        raise SynthesizerError(f"Empty response from {model.model_id}")
+
+    return _LLMResponse(
+        raw_text=raw,
+        model_used=model.model_id,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        latency_ms=latency_ms,
+    )
+
+
+# ---------------------------------------------------------------------------
+# JSON parsing
+# ---------------------------------------------------------------------------
+
+
+_FENCE_RE = re.compile(
+    r"```(?:json)?\s*\n?(?P<body>\{.*?\})\s*\n?```",
+    re.DOTALL,
+)
+
+
+def _parse_synthesis_json(raw: str) -> dict[str, Any]:
+    """Extract and parse the JSON object from the model response.
+
+    Tolerant of:
+      * surrounding prose (we find the fenced block or the first balanced `{...}`)
+      * ```json or bare ``` fences
+      * raw JSON with no fence at all
+      * trailing commas (we strip them before parsing)
+    """
+    # Try fenced block first — most reliable.
+    m = _FENCE_RE.search(raw)
+    if m:
+        candidate = m.group("body")
+    else:
+        candidate = _extract_first_json_object(raw)
+        if candidate is None:
+            raise SynthesizerError("No JSON object found in synthesis output")
+
+    # Strip trailing commas that models sometimes emit.
+    cleaned = re.sub(r",(\s*[}\]])", r"\1", candidate)
+
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError as e:
+        raise SynthesizerError(f"Invalid JSON: {e}") from e
+
+    if not isinstance(data, dict):
+        raise SynthesizerError("Parsed JSON is not an object")
+    if "sections" not in data or not isinstance(data["sections"], list):
+        raise SynthesizerError("JSON missing 'sections' array")
+    if not data["sections"]:
+        raise SynthesizerError("'sections' array is empty")
+
+    return data
+
+
+def _extract_first_json_object(raw: str) -> str | None:
+    """Find the first balanced {...} block in the raw text. Returns the
+    substring or None if none found. Tolerates quotes and escapes inside
+    strings."""
+    start = raw.find("{")
+    if start < 0:
+        return None
+
+    depth = 0
+    in_string = False
+    escape = False
+    for i in range(start, len(raw)):
+        ch = raw[i]
+        if in_string:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+            continue
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return raw[start : i + 1]
+    return None
+
+
+def _to_sections(parsed: dict[str, Any]) -> list[SynthesizedSection]:
+    """Convert parsed sections list to SynthesizedSection objects, preserving
+    model-supplied order, filling in missing `order` fields from position.
+
+    The Phase 3 `notes` field is optional on each entry; when present it
+    carries speaker-notes text for the PPTX renderer.
+    """
+    raw_sections = parsed.get("sections") or []
+    sections: list[SynthesizedSection] = []
+    for i, entry in enumerate(raw_sections, start=1):
+        if not isinstance(entry, dict):
+            continue
+        heading = str(entry.get("heading") or entry.get("title") or "").strip()
+        body = str(entry.get("body") or entry.get("content") or "").strip()
+        if not heading or not body:
+            continue
+        try:
+            order = int(entry.get("order") or i)
+        except (TypeError, ValueError):
+            order = i
+        notes = str(entry.get("notes") or "").strip()
+        sections.append(
+            SynthesizedSection(heading=heading, body=body, order=order, notes=notes)
+        )
+
+    if not sections:
+        raise SynthesizerError("No valid sections in parsed output")
+    return sections

@@ -1,0 +1,119 @@
+"""User profile endpoints — me, update, change password, delete account."""
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import delete, select
+
+from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_utils import log_activity
+
+router = APIRouter(tags=["users"])
+
+
+@router.get("/users/me")
+async def get_current_user_profile(
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    from cyrenza.models import UserRow
+    user = await session.get(UserRow, auth.user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+    return {
+        "user_id": user.id,
+        "tenant_id": user.tenant_id,
+        "email": user.email,
+        "username": user.username,
+        "status": user.status,
+        "role": user.role,
+        "profile": user.profile,
+        "preferences": user.preferences,
+        "email_verified": user.email_verified,
+        "created_at": user.created_at,
+    }
+
+
+@router.put("/users/me")
+async def update_current_user(
+    request: Request,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    from cyrenza.models import UserRow
+    body = await request.json()
+
+    user = await session.get(UserRow, auth.user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+
+    allowed = {"username", "profile", "preferences"}
+    for key in allowed:
+        if key in body:
+            setattr(user, key, body[key])
+
+    await session.commit()
+    return {"status": "updated"}
+
+
+@router.post("/users/me/change-password")
+async def change_password(
+    request: Request,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    import bcrypt
+    from cyrenza.models import UserRow
+    body = await request.json()
+    current_password = body.get("current_password", "")
+    new_password = body.get("new_password", "")
+
+    if not current_password or not new_password:
+        raise HTTPException(400, "Current and new passwords are required")
+    if len(new_password) < 8:
+        raise HTTPException(400, "New password must be at least 8 characters")
+
+    user = await session.get(UserRow, auth.user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+
+    if not bcrypt.checkpw(current_password.encode(), user.password_hash.encode()):
+        raise HTTPException(401, "Current password is incorrect")
+
+    user.password_hash = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
+    await session.commit()
+    return {"status": "password_changed"}
+
+
+@router.post("/users/me/delete-account")
+async def delete_own_account(
+    request: Request,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    import bcrypt
+    from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
+    body = await request.json()
+    password = body.get("password", "")
+
+    if not password:
+        raise HTTPException(400, "Password confirmation required")
+
+    user = await session.get(UserRow, auth.user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+    if user.role == "owner":
+        raise HTTPException(400, "Organization owner cannot self-delete. Transfer ownership first.")
+    if not bcrypt.checkpw(password.encode(), user.password_hash.encode()):
+        raise HTTPException(401, "Password is incorrect")
+
+    user.status = "deactivated"
+    tenant_ws = select(WorkspaceRow.id).where(WorkspaceRow.tenant_id == auth.tenant_id)
+    await session.execute(
+        delete(WorkspaceMemberRow).where(
+            WorkspaceMemberRow.user_id == user.id,
+            WorkspaceMemberRow.workspace_id.in_(tenant_ws),
+        )
+    )
+    await session.commit()
+
+    await log_activity(auth, "user.self_deleted", "user", auth.user_id, db=session)
+    return {"status": "account_deactivated"}

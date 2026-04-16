@@ -1,0 +1,44 @@
+id: positioning_doc
+name: Positioning Document
+guidance: >-
+  "Classic positioning document: For [target] who [need], [brand] is the
+  [frame of reference] that [point of difference] because [reason to
+  believe]. Messaging Architecture must show the cascade from primary
+  claim to pillars to variants."
+sections:
+  - heading: Positioning Summary
+    min_words: 180
+    required: true
+    guidance: Target, frame of reference, point of difference, reason to believe — in one paragraph.
+  - heading: Target Audience
+    min_words: 300
+    required: true
+    guidance: Primary and secondary segments, needs, decision criteria.
+  - heading: Frame of Reference & Competitive Set
+    min_words: 300
+    required: true
+    guidance: Category definition and who you compete with.
+  - heading: Point of Difference
+    min_words: 350
+    required: true
+    guidance: Your unique, defensible, relevant value claim.
+  - heading: Reason to Believe
+    min_words: 300
+    required: true
+    guidance: Proof — product truths, data, third-party validation.
+  - heading: Brand Essence & Personality
+    min_words: 250
+    required: true
+    guidance: Character, tone, values; how the brand shows up.
+  - heading: Messaging Architecture
+    min_words: 400
+    required: true
+    guidance: Primary message, supporting pillars, per-audience variants.
+  - heading: Activation Guidance
+    min_words: 250
+    required: true
+    guidance: How to apply this in campaigns, product, hiring.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Research evidence, insight inventory, competitor teardowns.

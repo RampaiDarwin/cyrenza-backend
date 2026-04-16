@@ -1,0 +1,44 @@
+id: offering_memorandum
+name: Offering Memorandum (OM)
+guidance: >-
+  Multi-section CRE sale marketing document. Investment Highlights are
+  front-loaded (buyer decision criteria). Financials include in-place
+  AND proforma. Disclaimer section is boilerplate from
+  FirmHouseStyleRow when available.
+sections:
+  - heading: Executive Summary
+    min_words: 320
+    required: true
+    guidance: Asset, offer structure, price guidance, investment highlights.
+  - heading: Investment Highlights
+    min_words: 340
+    required: true
+    guidance: 5-7 highlights ordered by buyer-decision weight; each quantified.
+  - heading: Property Description
+    min_words: 360
+    required: true
+    guidance: Site, improvements, tenancy, amenities, parking, access, legal.
+  - heading: Location and Submarket
+    min_words: 320
+    required: true
+    guidance: Address, neighbourhood, demand drivers, transport, competitive nodes.
+  - heading: Market Overview
+    min_words: 320
+    required: true
+    guidance: Market fundamentals, rent trends, cap-rate trends, recent transactions.
+  - heading: Tenancy and Rent Roll
+    min_words: 320
+    required: true
+    guidance: Rent roll table, tenant credit, WALT, rollover profile.
+  - heading: Financial Performance and Proforma
+    min_words: 400
+    required: true
+    guidance: Historical P&L, in-place NOI, proforma NOI, stabilised NOI, growth assumptions.
+  - heading: Deal Structure and Process
+    min_words: 260
+    required: true
+    guidance: Offer process, deposit, timing, broker contact, data-room access.
+  - heading: Disclaimers
+    min_words: 220
+    required: true
+    guidance: No-guarantee language, reliance, confidentiality, legal statements.

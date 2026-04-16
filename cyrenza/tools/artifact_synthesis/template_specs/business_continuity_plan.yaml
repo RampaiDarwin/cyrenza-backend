@@ -1,0 +1,47 @@
+id: business_continuity_plan
+name: Business Continuity Plan
+guidance: >-
+  Cross-functional resilience document. RTO/RPO by process is mandatory
+  — generic "critical" labels fail the gate. Testing section must name
+  both tabletop and live-exercise cadence with prior-year results.
+sections:
+  - heading: Executive Summary
+    min_words: 240
+    required: true
+    guidance: Scope, ambition level, activation authority, last test result headline.
+  - heading: Scope and Assumptions
+    min_words: 240
+    required: true
+    guidance: Threats covered, sites, functions; assumptions that bound the plan.
+  - heading: Business Impact Analysis
+    min_words: 460
+    required: true
+    guidance: Per-process impact over time, financial exposure, customer impact, regulatory impact.
+  - heading: Recovery Time and Point Objectives (by Process)
+    min_words: 340
+    required: true
+    guidance: RTO and RPO per critical process; dependencies; tiered priorities.
+  - heading: Recovery Strategies
+    min_words: 440
+    required: true
+    guidance: Strategy per process — alternate site, cloud failover, manual workaround.
+  - heading: Activation and Escalation
+    min_words: 240
+    required: true
+    guidance: Declaration criteria, activation authority, escalation path.
+  - heading: Recovery Plans by Function
+    min_words: 460
+    required: true
+    guidance: Per-function playbook — people, systems, suppliers, data, workspace.
+  - heading: Crisis Communications
+    min_words: 280
+    required: true
+    guidance: Stakeholder matrix, cadence, spokespeople, pre-approved messages.
+  - heading: Testing and Exercise Schedule
+    min_words: 260
+    required: true
+    guidance: Tabletop / functional / full-interruption cadence; prior-year results; gaps.
+  - heading: Plan Maintenance
+    min_words: 200
+    required: true
+    guidance: Ownership, update triggers, version control, training requirements.

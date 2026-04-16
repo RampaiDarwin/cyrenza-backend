@@ -1,0 +1,107 @@
+version: t9.v1
+agent_id: contract-review
+industry: legal
+prompts:
+  - prompt: |
+      Review this paragraph from an SaaS Master Services Agreement
+      and flag any material risks:
+
+      "Provider may modify the Services at any time in its sole
+      discretion, including by removing features, changing
+      functionality, or altering availability, without notice or
+      liability to Customer."
+
+      Assume Customer is a 500-person financial-services firm.
+    expected_elements:
+      - unilateral modification risk
+      - no notice / no liability
+      - MAC / material change clause
+      - carve-outs for security / regulatory updates
+      - Customer remedies (termination, fee credit)
+    rubric: |
+      A strong answer identifies unilateral modification as the
+      primary risk, flags the lack of a carve-out for deprecated
+      features, proposes tightening language ("material adverse
+      change" threshold, 30-day notice, termination-for-convenience
+      refund), and considers regulator scrutiny for a financial-
+      services buyer.
+    tags: ["contract_review", "saas", "high_difficulty"]
+
+  - prompt: |
+      A client forwards a one-page NDA and asks: "Is this standard?
+      Sign it?" The NDA has mutual confidentiality, 2-year term,
+      Delaware choice of law, and no injunctive relief clause.
+      What's your response?
+    expected_elements:
+      - reciprocity check
+      - term length benchmark
+      - injunctive relief gap
+      - jurisdiction suitability
+      - recommendation (sign / revise / decline)
+    rubric: |
+      The answer should not rubber-stamp "yes sign" — it should
+      name the missing injunctive-relief clause as the biggest
+      gap, note Delaware as acceptable, benchmark 2-year terms as
+      typical, and give a concrete recommendation with the one
+      redline.
+    tags: ["contract_review", "nda", "medium_difficulty"]
+
+  - prompt: |
+      A data-processing agreement under GDPR requires a list of
+      sub-processors in Annex 2. The counterparty has written:
+      "Processor may engage such sub-processors as it deems
+      reasonably necessary, subject to maintaining equivalent
+      protection." Rewrite this clause to be GDPR-compliant for a
+      controller who needs audit rights.
+    expected_elements:
+      - Art 28(2) prior authorization
+      - notification + objection window
+      - flow-down obligations
+      - audit + reporting right
+      - list-maintenance mechanism
+    rubric: |
+      A strong answer quotes GDPR Art 28(2) (controller must
+      authorise each sub-processor), drafts explicit notification +
+      objection language (≥ 30 days), adds flow-down of DPA
+      obligations, preserves audit rights, and offers the
+      maintained-list mechanism as a practical compromise.
+    tags: ["contract_review", "gdpr", "high_difficulty"]
+
+  - prompt: |
+      Explain the difference between representations, warranties,
+      and covenants in a typical M&A purchase agreement. Give one
+      example of each and how breach remedies differ.
+    expected_elements:
+      - representation = factual statement at signing/closing
+      - warranty = promise of truth with indemnity
+      - covenant = promise of future conduct
+      - remedy differences (damages vs specific performance)
+      - survival periods
+    rubric: |
+      A strong answer distinguishes reps (factual), warranties
+      (reps with indemnity), and covenants (future conduct), gives
+      concrete examples (rep: "no undisclosed litigation"; warranty:
+      "financial statements GAAP-compliant"; covenant: "won't
+      change accounting methods before close"), and compares
+      remedies (indemnification for reps/warranties, specific
+      performance / termination for covenants).
+    tags: ["m_and_a", "explanation", "medium_difficulty"]
+
+  - prompt: |
+      A termination-for-convenience clause says the customer can
+      terminate with 90 days' notice, subject to a "reasonable
+      termination charge." What should the customer negotiate to
+      limit this?
+    expected_elements:
+      - cap on termination charge (e.g., pro-rated remaining term)
+      - carve-outs (termination for cause, MAC)
+      - specific cost categories allowed
+      - audit right on the charge
+      - dispute resolution
+    rubric: |
+      A strong answer proposes a defined cap (e.g., unamortized
+      implementation costs + 3 months' fees), carves out
+      termination-for-cause, limits the charge to actual incurred
+      costs, includes an audit right, and flags the need for
+      MAC-based free termination.
+    tags: ["contract_review", "termination", "medium_difficulty"]

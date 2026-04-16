@@ -1,0 +1,39 @@
+id: broker_opinion_of_value
+name: Broker Opinion of Value (BOV)
+guidance: >-
+  Broker's recommended list price. NOT an appraisal — explicit
+  disclaimer required. Comparable Sales are named with addresses.
+  Recommended Exposure Time is concrete (e.g. 90-120 days).
+sections:
+  - heading: Executive Summary and Recommended List Price
+    min_words: 240
+    required: true
+    guidance: Recommended list, acceptance range, probable close, exposure time.
+  - heading: Property Overview
+    min_words: 280
+    required: true
+    guidance: Asset summary, condition, positioning, key attributes.
+  - heading: Market and Submarket
+    min_words: 300
+    required: true
+    guidance: Market direction, buyer demand, supply pipeline, cap rate dynamics.
+  - heading: Comparable Sales
+    min_words: 340
+    required: true
+    guidance: 4-6 comps — address, date, price, $/sqft, cap rate, relevance.
+  - heading: Income Approach
+    min_words: 300
+    required: true
+    guidance: NOI, cap rate selection, implied value; sensitivity.
+  - heading: Market-Based Cap Rate Discussion
+    min_words: 240
+    required: true
+    guidance: Cap rate range evidence from comps; adjustment for subject asset.
+  - heading: Recommended Exposure Time
+    min_words: 200
+    required: true
+    guidance: Expected marketing period, process, likely buyer profile.
+  - heading: Disclaimers
+    min_words: 200
+    required: true
+    guidance: Non-appraisal disclaimer, BOV limitations, broker interest statement.

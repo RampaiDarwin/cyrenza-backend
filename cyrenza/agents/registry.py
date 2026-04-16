@@ -1,0 +1,292 @@
+"""
+Load agent YAML definitions at startup. Lookup by ID, industry, archetype.
+"""
+
+from __future__ import annotations
+
+import logging
+
+import structlog
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+logger = structlog.get_logger(__name__)
+
+# Archetype defaults
+ARCHETYPE_DEFAULTS: dict[str, dict[str, Any]] = {
+    "research":     {"temperature": 0.2,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 10_000},
+    "analysis":     {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 15_000},
+    "drafting":     {"temperature": 0.4,  "max_tokens": 16384, "thinking": True,  "thinking_budget": 10_000},
+    "review":       {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 15_000},
+    "intelligence": {"temperature": 0.2,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
+    "planning":     {"temperature": 0.3,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
+    "valuation":    {"temperature": 0.1,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 15_000},
+    "advisory":     {"temperature": 0.3,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 10_000},
+    "risk_analyst": {"temperature": 0.1,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
+    "underwriting": {"temperature": 0.1,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
+    "analyst":      {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
+    "compliance":   {"temperature": 0.1,  "max_tokens": 12000, "thinking": True,  "thinking_budget": 10_000},
+    "investigator": {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
+    "workflow":     {"temperature": 0.1,  "max_tokens": 12000, "thinking": False},
+    "qa":           {"temperature": 0.1,  "max_tokens": 12000, "thinking": False},
+    "operations":   {"temperature": 0.15, "max_tokens": 14000, "thinking": False},
+    "support":      {"temperature": 0.2,  "max_tokens": 12000, "thinking": False},
+    "hybrid":       {"temperature": 0.2,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 10_000},
+}
+
+
+@dataclass
+class LoadedAgent:
+    agent_id: str
+    name: str
+    description: str
+    version: str
+    industry: str
+    archetype: str
+    status: str
+    tools: list[dict[str, Any]]
+    spec: dict[str, Any]
+    source_path: str
+    routing_profile: str = ""
+
+    @property
+    def temperature(self) -> float:
+        model = self.spec.get("model") or {}
+        if "temperature" in model:
+            return model["temperature"]
+        return ARCHETYPE_DEFAULTS.get(self.archetype, {}).get("temperature", 0.2)
+
+    @property
+    def max_tokens(self) -> int:
+        model = self.spec.get("model") or {}
+        if "max_tokens" in model:
+            return model["max_tokens"]
+        return ARCHETYPE_DEFAULTS.get(self.archetype, {}).get("max_tokens", 16000)
+
+
+class AgentRegistry:
+    """Thread-safe agent registry. Loaded once at startup."""
+
+    def __init__(self, definitions_path: str):
+        self._path = definitions_path
+        self._agents: dict[str, LoadedAgent] = {}
+        self._by_industry: dict[str, list[LoadedAgent]] = {}
+
+    def load(self) -> None:
+        """Scan definitions directory for YAML files and load them."""
+        base = Path(self._path)
+        if not base.exists():
+            logger.warning(f"Agent definitions path does not exist: {base}")
+            return
+
+        yaml_files: list[Path] = []
+
+        # Support both flat and industry-nested structures
+        for ext in ("*.yaml", "*.yml"):
+            yaml_files.extend(base.rglob(ext))
+
+        loaded = 0
+        errors = 0
+
+        for filepath in sorted(yaml_files):
+            try:
+                agent = _load_agent_file(filepath)
+                if not agent:
+                    continue
+                if agent.status != "active":
+                    continue
+
+                # Detect duplicate agent_id
+                if agent.agent_id in self._agents:
+                    existing = self._agents[agent.agent_id]
+                    logger.error(
+                        f"Duplicate agent_id '{agent.agent_id}': "
+                        f"{filepath} conflicts with {existing.source_path}. Skipping."
+                    )
+                    errors += 1
+                    continue
+
+                self._agents[agent.agent_id] = agent
+                self._by_industry.setdefault(agent.industry, []).append(agent)
+                loaded += 1
+            except Exception as e:
+                logger.error(f"Failed to load {filepath}: {e}")
+                errors += 1
+
+        logger.info(f"Agent registry: {loaded} loaded, {errors} errors from {len(yaml_files)} files")
+
+    def get(self, agent_id: str) -> LoadedAgent | None:
+        return self._agents.get(agent_id)
+
+    def get_by_industry(self, industry: str) -> list[LoadedAgent]:
+        return self._by_industry.get(industry, [])
+
+    def list_all(self) -> list[LoadedAgent]:
+        return list(self._agents.values())
+
+    def get_for_tenant(
+        self,
+        enabled_industries: list[str],
+        disabled_agents: list[str] | None = None,
+    ) -> list[LoadedAgent]:
+        """Return only agents from the tenant's enabled verticals, excluding disabled agents.
+
+        Tranche 10: agents whose ``industry`` starts with ``_`` are
+        treated as INTERNAL (e.g. ``_system/reviewer.yaml``). They
+        are never returned by this function regardless of the
+        tenant's ``enabled_industries`` setting — internal agents
+        are invoked by code, not by routing.
+        """
+        if not enabled_industries:
+            agents = self.list_all()
+        else:
+            agents = []
+            for industry in enabled_industries:
+                agents.extend(self.get_by_industry(industry))
+
+        if disabled_agents:
+            agents = [a for a in agents if a.agent_id not in disabled_agents]
+
+        # Internal-industry filter — applies regardless of tenant config.
+        agents = [a for a in agents if not (a.industry or "").startswith("_")]
+
+        return agents
+
+    @property
+    def count(self) -> int:
+        return len(self._agents)
+
+    @property
+    def industries(self) -> list[str]:
+        return sorted(self._by_industry.keys())
+
+    def reload(self) -> tuple[int, int]:
+        """
+        Reload all agent YAMLs from disk atomically.
+
+        Builds a brand-new registry from scratch and swaps it in all at
+        once so no request can see a half-loaded state. This is called
+        by the admin `/v1/admin/reload-agents` endpoint and is the ONLY
+        safe way to pick up YAML changes without a process restart.
+
+        Callers should also recompute agent embeddings after reload; the
+        routing_version hash derived from the new YAMLs will differ, and
+        the old embedding matrix becomes stale.
+
+        Returns:
+          (loaded_count, error_count) for the new registry.
+        """
+        new_agents: dict[str, LoadedAgent] = {}
+        new_by_industry: dict[str, list[LoadedAgent]] = {}
+
+        base = Path(self._path)
+        if not base.exists():
+            logger.warning(f"Agent definitions path does not exist: {base}")
+            return (0, 0)
+
+        yaml_files: list[Path] = []
+        for ext in ("*.yaml", "*.yml"):
+            yaml_files.extend(base.rglob(ext))
+
+        loaded = 0
+        errors = 0
+        for filepath in sorted(yaml_files):
+            try:
+                agent = _load_agent_file(filepath)
+                if not agent or agent.status != "active":
+                    continue
+                if agent.agent_id in new_agents:
+                    existing = new_agents[agent.agent_id]
+                    logger.error(
+                        f"Duplicate agent_id during reload: '{agent.agent_id}' "
+                        f"({filepath} vs {existing.source_path}). Skipping."
+                    )
+                    errors += 1
+                    continue
+                new_agents[agent.agent_id] = agent
+                new_by_industry.setdefault(agent.industry, []).append(agent)
+                loaded += 1
+            except Exception as e:
+                logger.error(f"Failed to reload {filepath}: {e}")
+                errors += 1
+
+        # Atomic swap: replace the mappings in a single statement each.
+        # Any routing request that reads self._agents or self._by_industry
+        # sees either the old or new state, never a torn mix.
+        self._agents = new_agents
+        self._by_industry = new_by_industry
+
+        logger.info(
+            "agent_registry_reloaded",
+            loaded=loaded,
+            errors=errors,
+            total_files=len(yaml_files),
+        )
+        return (loaded, errors)
+
+
+def _load_agent_file(filepath: Path) -> LoadedAgent | None:
+    """Parse a single agent YAML file and validate against AgentSpec."""
+    with open(filepath, "r") as f:
+        spec = yaml.safe_load(f)
+
+    if not spec or not isinstance(spec, dict):
+        return None
+
+    agent_id = spec.get("agent_id")
+    if not agent_id:
+        return None
+
+    # Validate against AgentSpec (strict schema) — reject if invalid
+    from cyrenza.agents.spec import AgentSpec
+    try:
+        AgentSpec(**spec)
+    except Exception as e:
+        logger.error(f"Agent '{agent_id}' REJECTED — failed validation: {e}")
+        return None
+
+    # Normalize tools list
+    tools_raw = spec.get("tools") or []
+    tools: list[dict[str, Any]] = []
+    for t in tools_raw:
+        if isinstance(t, str):
+            tools.append({"tool_id": t})
+        elif isinstance(t, dict):
+            tools.append(t)
+
+    # Merge archetype defaults into model config (YAML values take priority)
+    archetype = spec.get("archetype", "hybrid")
+    arch_defaults = ARCHETYPE_DEFAULTS.get(archetype, {})
+    model_cfg = spec.get("model") or {}
+    if isinstance(model_cfg, dict):
+        for key in ("temperature", "max_tokens", "thinking", "thinking_budget"):
+            if key not in model_cfg and key in arch_defaults:
+                model_cfg[key] = arch_defaults[key]
+        spec["model"] = model_cfg
+
+    return LoadedAgent(
+        agent_id=agent_id,
+        name=spec.get("name", agent_id),
+        description=spec.get("description", ""),
+        version=spec.get("version", "1.0.0"),
+        industry=spec.get("industry", "general"),
+        archetype=archetype,
+        status=spec.get("status", "active"),
+        tools=tools,
+        spec=spec,
+        source_path=str(filepath),
+        routing_profile=spec.get("routing_profile", ""),
+    )
+
+
+# Module-level singleton
+_registry: AgentRegistry | None = None
+
+
+def get_registry() -> AgentRegistry:
+    assert _registry is not None, "Agent registry not initialized"
+    return _registry

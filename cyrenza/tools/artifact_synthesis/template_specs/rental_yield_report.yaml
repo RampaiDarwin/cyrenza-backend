@@ -1,0 +1,39 @@
+id: rental_yield_report
+name: Rental Yield Report
+guidance: >-
+  Investor-retail audience. Gross / net yield and cash-on-cash are all
+  required — no single-metric summary. Expense budget must be itemised
+  and sourced; comparable rents cited with addresses and dates.
+sections:
+  - heading: Property and Acquisition Summary
+    min_words: 220
+    required: true
+    guidance: Property, purchase price, transaction costs, financing structure.
+  - heading: Rental Market Context
+    min_words: 280
+    required: true
+    guidance: Submarket demand, vacancy, rent trajectory, seasonal considerations.
+  - heading: Projected Rent and Comparables
+    min_words: 360
+    required: true
+    guidance: Rent range, recommended asking, comp set with addresses and dates.
+  - heading: Operating Expense Budget
+    min_words: 340
+    required: true
+    guidance: Line-by-line expenses — rates, levies, insurance, maintenance, vacancy reserve, management.
+  - heading: Gross and Net Yield Calculation
+    min_words: 260
+    required: true
+    guidance: Gross yield, net yield, methodology, sensitivity to rent / vacancy.
+  - heading: Cash-on-Cash Return
+    min_words: 240
+    required: true
+    guidance: Year-1 and stabilised; leveraged returns; debt-service assumptions.
+  - heading: Break-Even Analysis
+    min_words: 200
+    required: true
+    guidance: Occupancy break-even, rent break-even, time-to-cash-flow-positive.
+  - heading: Risks and Assumptions
+    min_words: 220
+    required: true
+    guidance: Rate exposure, vacancy risk, capex surprises, regulatory changes.

@@ -1,0 +1,40 @@
+id: target_state_design
+name: Target State Design (TO-BE)
+guidance: >-
+  Design-phase deliverable — pairs with ``current_state_assessment`` and
+  ``gap_analysis``. Design Principles lead. Target flows must be
+  concrete (named roles, systems), not vague ("optimised,
+  streamlined").
+sections:
+  - heading: Executive Summary
+    min_words: 260
+    required: true
+    guidance: Target ambition, expected performance, operating-model shift, transition approach.
+  - heading: Design Principles
+    min_words: 320
+    required: true
+    guidance: Principles guiding the design; how trade-offs were resolved.
+  - heading: Target Process Flows (TO-BE)
+    min_words: 480
+    required: true
+    guidance: Key target flows — steps, actors, systems, handoffs, controls.
+  - heading: Target Operating Model
+    min_words: 380
+    required: true
+    guidance: Structure, roles, decision rights, governance, interactions with ecosystem.
+  - heading: Target Technology Architecture
+    min_words: 340
+    required: true
+    guidance: Target system landscape, integrations, data model, sunset candidates.
+  - heading: Target Performance Metrics
+    min_words: 240
+    required: true
+    guidance: Target KPIs with specific values; comparison to current baseline.
+  - heading: Transition Considerations
+    min_words: 280
+    required: true
+    guidance: Interim states, workarounds, critical dependencies, risks to target fidelity.
+  - heading: Success Criteria
+    min_words: 200
+    required: true
+    guidance: How the organisation will know target state is achieved; validation approach.

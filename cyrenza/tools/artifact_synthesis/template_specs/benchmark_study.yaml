@@ -1,0 +1,39 @@
+id: benchmark_study
+name: Benchmark Study
+guidance: >-
+  Heavy on data; narrative is commentary. Peer Set section must name
+  peers and justify inclusion. Quartile Analysis must compare the
+  client to named peers, not "the benchmark".
+sections:
+  - heading: Executive Summary and Key Findings
+    min_words: 300
+    required: true
+    guidance: Peer set headline, top-quartile gaps, priority areas to close.
+  - heading: Methodology and Peer Set
+    min_words: 300
+    required: true
+    guidance: Peer selection criteria, data sources, normalisation approach, limitations.
+  - heading: Metric Universe
+    min_words: 280
+    required: true
+    guidance: Metrics measured; rationale per metric; scoring convention.
+  - heading: Quartile Analysis (by Metric)
+    min_words: 500
+    required: true
+    guidance: Per-metric — client position, top-quartile benchmark, gap, direction.
+  - heading: Gap Diagnosis
+    min_words: 340
+    required: true
+    guidance: Root-cause exploration per material gap; structural vs. execution drivers.
+  - heading: Top Quartile Practices
+    min_words: 320
+    required: true
+    guidance: Practices used by top-quartile peers; transferability assessment.
+  - heading: Improvement Opportunities
+    min_words: 280
+    required: true
+    guidance: Prioritised opportunities with estimated uplift.
+  - heading: Recommendations
+    min_words: 240
+    required: true
+    guidance: Recommendations ranked by ROI and feasibility; sequencing.

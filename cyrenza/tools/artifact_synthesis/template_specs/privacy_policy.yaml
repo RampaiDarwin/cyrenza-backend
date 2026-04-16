@@ -1,0 +1,48 @@
+id: privacy_policy
+name: Privacy Policy
+guidance: >-
+  Consumer-facing compliance document. Rigid structure driven by
+  GDPR / CCPA / similar. Data categories listed explicitly. Rights
+  section enumerates specific rights available to users. Plain English
+  — not legalese.
+sections:
+  - heading: Information We Collect
+    min_words: 320
+    required: true
+    guidance: Data categories collected; source; specific examples per category.
+  - heading: How We Use Your Information
+    min_words: 300
+    required: true
+    guidance: Each use purpose, lawful basis (for GDPR), specific examples.
+  - heading: Information Sharing and Disclosure
+    min_words: 320
+    required: true
+    guidance: Categories of recipients, purposes of sharing, legal-compelled disclosures.
+  - heading: Your Rights and Choices
+    min_words: 340
+    required: true
+    guidance: Each user right — access, deletion, correction, portability, opt-out; how to exercise.
+  - heading: Data Retention
+    min_words: 240
+    required: true
+    guidance: Retention periods by category; criteria for determination; deletion approach.
+  - heading: International Transfers
+    min_words: 220
+    required: true
+    guidance: Transfer mechanisms (SCCs, adequacy decisions), destinations.
+  - heading: Security
+    min_words: 220
+    required: true
+    guidance: Security measures, limitations of internet security, breach notification.
+  - heading: Children's Privacy
+    min_words: 180
+    required: true
+    guidance: Age threshold, parental consent, handling of inadvertent collection.
+  - heading: Changes to This Policy
+    min_words: 160
+    required: true
+    guidance: Notification mechanism, effective-date handling, archived versions.
+  - heading: Contact Information
+    min_words: 160
+    required: true
+    guidance: Controller, DPO (if applicable), supervisory authority contacts.

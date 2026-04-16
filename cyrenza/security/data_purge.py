@@ -1,0 +1,348 @@
+"""
+GDPR Article 17 — cascade data deletion.
+Marks accounts for deletion, then purges all associated data after retention period.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+import structlog
+from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cyrenza.security.audit import log_security_event
+
+logger = structlog.get_logger(__name__)
+
+# Retention period before permanent deletion (days)
+DELETION_RETENTION_DAYS = 30
+
+
+async def schedule_data_purge(
+    user_id: str,
+    tenant_id: str,
+    db: AsyncSession,
+) -> datetime:
+    """
+    Mark a user account for deletion. Returns the scheduled purge date.
+    The actual purge runs via the scheduler after DELETION_RETENTION_DAYS.
+    """
+    from cyrenza.models import UserRow
+
+    now = datetime.now(timezone.utc)
+
+    await db.execute(
+        update(UserRow)
+        .where(UserRow.id == user_id, UserRow.tenant_id == tenant_id)
+        .values(
+            status="deletion_pending",
+            deletion_requested_at=now,
+        )
+    )
+
+    await log_security_event(
+        event_type="account.deletion_requested",
+        tenant_id=tenant_id,
+        actor_id=user_id,
+        resource_type="user",
+        resource_id=user_id,
+        db=db,
+    )
+
+    from datetime import timedelta
+    purge_date = now + timedelta(days=DELETION_RETENTION_DAYS)
+    logger.info("data_purge_scheduled", user_id=user_id, purge_date=purge_date.isoformat())
+    return purge_date
+
+
+async def cancel_data_purge(
+    user_id: str,
+    tenant_id: str,
+    db: AsyncSession,
+) -> None:
+    """Cancel a pending deletion request (within retention period)."""
+    from cyrenza.models import UserRow
+
+    await db.execute(
+        update(UserRow)
+        .where(UserRow.id == user_id, UserRow.tenant_id == tenant_id)
+        .values(status="active", deletion_requested_at=None)
+    )
+    logger.info("data_purge_cancelled", user_id=user_id)
+
+
+class PurgeLockHeldError(RuntimeError):
+    """Raised when :func:`execute_data_purge` is called while another
+    purge for the same user is already in progress (Phase 7 B4)."""
+
+
+async def execute_data_purge(
+    user_id: str,
+    tenant_id: str,
+    db: AsyncSession,
+) -> dict[str, int]:
+    """Permanently delete all user data.
+
+    Phase 7 B4: acquires the per-user purge lock for the duration of
+    the run. Concurrent upload attempts are short-circuited with
+    HTTP 423 Locked via
+    :func:`cyrenza.security.purge_lock.is_purge_in_progress`. Raises
+    :class:`PurgeLockHeldError` if the lock is already held by another
+    caller.
+
+    Called by the scheduler after the retention window or by the
+    admin endpoint for immediate purges. Returns counts of deleted
+    records per table.
+    """
+    from cyrenza.models import (
+        ConversationRow, MessageRow, ArtifactRow, VaultFileRow,
+        MemoryRow, ApiKeyRow, UsageEventRow,
+    )
+    from cyrenza.security.purge_lock import (
+        acquire_purge_lock, release_purge_lock,
+    )
+
+    # Phase 7 B4: serialise per-user purges.
+    acquired = await acquire_purge_lock(
+        db, user_id,
+        reason=f"data_purge tenant={tenant_id}",
+    )
+    if not acquired:
+        logger.warning("data_purge_lock_held", user_id=user_id)
+        raise PurgeLockHeldError(
+            f"Another purge for user {user_id} is already in progress"
+        )
+
+    try:
+        return await _execute_data_purge_body(
+            user_id, tenant_id, db,
+            ConversationRow, MessageRow, ArtifactRow, VaultFileRow,
+            MemoryRow, ApiKeyRow, UsageEventRow,
+        )
+    finally:
+        # Always release, even if the body raised. The lease would
+        # eventually expire via the reconciler, but a prompt release
+        # unblocks the user's uploads immediately.
+        try:
+            await release_purge_lock(db, user_id)
+        except Exception as e:
+            logger.warning(
+                "data_purge_lock_release_failed",
+                user_id=user_id, error=str(e),
+            )
+
+
+async def _execute_data_purge_body(
+    user_id: str,
+    tenant_id: str,
+    db: AsyncSession,
+    ConversationRow, MessageRow, ArtifactRow, VaultFileRow,
+    MemoryRow, ApiKeyRow, UsageEventRow,
+) -> dict[str, int]:
+    """Pre-Phase-7 body of ``execute_data_purge``, wrapped by the lock
+    acquire/release layer above. Kept as a separate function so the
+    lock lifecycle is obvious in the public entrypoint."""
+    counts: dict[str, int] = {}
+
+    # 1. Delete messages (by user's conversations)
+    conv_ids_stmt = select(ConversationRow.id).where(
+        ConversationRow.user_id == user_id,
+        ConversationRow.tenant_id == tenant_id,
+    )
+    conv_ids = [r[0] for r in (await db.execute(conv_ids_stmt)).all()]
+
+    if conv_ids:
+        # Phase 7 H7: delete artifact storage blobs BEFORE the DB row
+        # so there's no window during which the blob is unreferenced
+        # forever. Failures per blob are logged but don't block the
+        # purge — the vault reconciler sweeps any stragglers.
+        from cyrenza.vault.storage import delete_blob as _delete_blob
+
+        artifact_rows = (await db.execute(
+            select(ArtifactRow).where(ArtifactRow.conversation_id.in_(conv_ids))
+        )).scalars().all()
+        blob_failures = 0
+        for a in artifact_rows:
+            if not a.storage_path:
+                continue
+            try:
+                # ArtifactRow pre-Phase-7 doesn't carry a per-file
+                # backend; dispatch on the current default.
+                await _delete_blob(a.storage_path, backend=None)
+            except Exception as e:
+                blob_failures += 1
+                logger.warning(
+                    "gdpr_purge_artifact_blob_delete_failed",
+                    artifact_id=a.id, error=str(e)[:200],
+                )
+        counts["artifact_blobs_failed"] = blob_failures
+
+        # Delete artifacts linked to user's conversations
+        result = await db.execute(
+            delete(ArtifactRow).where(ArtifactRow.conversation_id.in_(conv_ids))
+        )
+        counts["artifacts"] = result.rowcount
+
+        # Delete messages
+        result = await db.execute(
+            delete(MessageRow).where(MessageRow.conversation_id.in_(conv_ids))
+        )
+        counts["messages"] = result.rowcount
+
+        # Delete conversations
+        result = await db.execute(
+            delete(ConversationRow).where(ConversationRow.id.in_(conv_ids))
+        )
+        counts["conversations"] = result.rowcount
+
+    # 2. Delete vault files (owned by user)
+    # GDPR requires that data removal be complete before this function returns
+    # successfully. Cascade to the vector store SYNCHRONOUSLY (awaited) before
+    # deleting the Postgres rows, so no RAG chunks can survive the purge.
+    vault_file_rows = (await db.execute(
+        select(VaultFileRow).where(
+            VaultFileRow.owner_id == user_id,
+            VaultFileRow.tenant_id == tenant_id,
+        )
+    )).scalars().all()
+    file_ids = [f.id for f in vault_file_rows]
+    if file_ids:
+        # Vector cascade — see docstring at call site.
+        try:
+            from cyrenza.rag.vector_store import get_vector_store
+            store = await get_vector_store()
+            total_chunks = 0
+            for fid in file_ids:
+                total_chunks += await store.delete_by_source(fid, tenant_id)
+            counts["vector_chunks"] = total_chunks
+        except Exception as e:  # pragma: no cover — surfaces as GDPR failure
+            raise RuntimeError(
+                f"GDPR purge: vector store cascade failed for {len(file_ids)} "
+                f"files, aborting before Postgres delete: {e}"
+            )
+
+        # Phase 7 H7: delete vault storage blobs BEFORE the DB rows.
+        # Per-file backend is honoured so tenants whose blobs are
+        # across multiple backends all get cleaned. Failures are
+        # logged — reconciler will sweep orphans.
+        from cyrenza.vault.storage import delete_blob as _delete_blob
+        vault_blob_failures = 0
+        for f in vault_file_rows:
+            if not f.storage_path:
+                continue
+            try:
+                await _delete_blob(
+                    f.storage_path, backend=f.storage_backend,
+                )
+            except Exception as e:
+                vault_blob_failures += 1
+                logger.warning(
+                    "gdpr_purge_vault_blob_delete_failed",
+                    file_id=f.id, error=str(e)[:200],
+                )
+        counts["vault_blobs_failed"] = vault_blob_failures
+
+    result = await db.execute(
+        delete(VaultFileRow).where(
+            VaultFileRow.owner_id == user_id,
+            VaultFileRow.tenant_id == tenant_id,
+        )
+    )
+    counts["vault_files"] = result.rowcount
+
+    # Tranche 4: cascade-delete folders owned by the purged user.
+    # The FK is ON DELETE RESTRICT so we MUST delete files first
+    # (which we just did). Any folder still holding files belonging
+    # to other users stays intact.
+    from cyrenza.models import VaultFolderRow
+    folder_result = await db.execute(
+        delete(VaultFolderRow).where(
+            VaultFolderRow.owner_id == user_id,
+            VaultFolderRow.tenant_id == tenant_id,
+        )
+    )
+    counts["vault_folders"] = folder_result.rowcount or 0
+
+    # 3. Delete memories
+    result = await db.execute(
+        delete(MemoryRow).where(
+            MemoryRow.user_id == user_id,
+            MemoryRow.tenant_id == tenant_id,
+        )
+    )
+    counts["memories"] = result.rowcount
+
+    # 4. Delete API keys
+    result = await db.execute(
+        delete(ApiKeyRow).where(ApiKeyRow.user_id == user_id)
+    )
+    counts["api_keys"] = result.rowcount
+
+    # 5. Anonymize usage events (keep for billing, remove user linkage)
+    await db.execute(
+        update(UsageEventRow)
+        .where(UsageEventRow.user_id == user_id)
+        .values(user_id="[purged]")
+    )
+    counts["usage_anonymized"] = True
+
+    # 6. Delete the user account
+    from cyrenza.models import UserRow
+    await db.execute(
+        delete(UserRow).where(
+            UserRow.id == user_id,
+            UserRow.tenant_id == tenant_id,
+        )
+    )
+    counts["user"] = 1
+
+    # Phase 7 L2: flag the purge audit entry as immutable so it
+    # survives any future audit-log retention sweep. GDPR allows —
+    # and regulators often require — that the record of a purge
+    # remains even after the purge has executed.
+    await log_security_event(
+        event_type="account.purged",
+        tenant_id=tenant_id,
+        actor_id="system",
+        resource_type="user",
+        resource_id=user_id,
+        details=counts,
+        db=db,
+        immutable=True,
+    )
+
+    logger.info("data_purge_executed", user_id=user_id, counts=counts)
+    return counts
+
+
+async def check_and_run_pending_purges(db: AsyncSession) -> int:
+    """
+    Called by the scheduler. Finds accounts past retention period and purges them.
+    Returns number of accounts purged.
+    """
+    from cyrenza.models import UserRow
+    from datetime import timedelta
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=DELETION_RETENTION_DAYS)
+
+    stmt = select(UserRow).where(
+        UserRow.status == "deletion_pending",
+        UserRow.deletion_requested_at <= cutoff,
+    )
+    result = await db.execute(stmt)
+    pending_users = result.scalars().all()
+
+    purged = 0
+    for user in pending_users:
+        try:
+            await execute_data_purge(user.id, user.tenant_id, db)
+            purged += 1
+        except Exception as e:
+            logger.error("purge_failed", user_id=user.id, error=str(e))
+
+    if purged:
+        await db.commit()
+        logger.info("scheduled_purge_complete", purged=purged)
+
+    return purged

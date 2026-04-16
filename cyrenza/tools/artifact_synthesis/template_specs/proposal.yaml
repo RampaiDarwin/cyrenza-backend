@@ -1,0 +1,36 @@
+id: proposal
+name: Proposal
+guidance: ""
+sections:
+  - heading: Proposal Summary
+    min_words: 150
+    required: true
+    guidance: What you're proposing, to whom, by when.
+  - heading: Situation & Need
+    min_words: 300
+    required: true
+    guidance: Why the reader should act. Anchor to their stated priorities.
+  - heading: Proposed Solution
+    min_words: 700
+    required: true
+    guidance: The offer in detail — scope, deliverables, team, timeline.
+  - heading: Why Us / Why Now
+    min_words: 250
+    required: true
+    guidance: Differentiators and urgency.
+  - heading: Commercials
+    min_words: 250
+    required: true
+    guidance: Pricing, terms, options. Be specific.
+  - heading: Implementation Plan
+    min_words: 300
+    required: true
+    guidance: Phased approach from signature to value.
+  - heading: Risks & Assumptions
+    min_words: 200
+    required: true
+    guidance: What could go wrong, what we're assuming.
+  - heading: Next Steps
+    min_words: 150
+    required: true
+    guidance: Specific commitment asked of the reader.

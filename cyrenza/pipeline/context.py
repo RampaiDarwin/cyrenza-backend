@@ -1,0 +1,1390 @@
+"""
+Context compilation: multi-source fetch, token budget packing,
+PII redaction, provenance tracking, deterministic ordering.
+
+The 5 real CCF capabilities. No graph traversal, no semantic dedup,
+no budget compression, no 4-database persistence.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any
+
+import structlog
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cyrenza.config import get_settings
+from cyrenza.models import (
+    ConversationRow,
+    MessageRow,
+    VaultFileRow,
+    ArtifactRow,
+    WorkspaceRow,
+    UserRow,
+)
+
+logger = structlog.get_logger(__name__)
+
+
+# =============================================================================
+# Data Structures
+# =============================================================================
+
+class FragmentType(str, Enum):
+    IDENTITY = "identity"
+    WORKSPACE = "workspace"
+    # Phase 5 — the user's synthesized identity profile (preferences +
+    # decisions + role). Renders under its own `## USER PROFILE` section
+    # at the top of the compiled context.
+    USER_PROFILE = "user_profile"
+    MEMORY = "memory"
+    SOURCE = "source"          # RAG chunks
+    VAULT = "vault"            # Vault file references
+    INLINE = "inline"          # Inline files (base64-encoded, not in vault)
+    ARTIFACT = "artifact"      # Previously generated artifacts
+    CONVERSATION = "conversation"
+
+
+class PIIType(str, Enum):
+    EMAIL = "email"
+    PHONE = "phone"
+    SSN = "ssn"
+    CREDIT_CARD = "credit_card"
+    IP_ADDRESS = "ip_address"
+    API_KEY = "api_key"
+
+
+@dataclass
+class Provenance:
+    """Audit trail for every fragment — where it came from and how confident we are."""
+    source_type: str          # "vault", "rag", "memory", "workspace", "conversation", "identity", "artifact"
+    source_id: str            # File ID, chunk ID, conversation ID, user ID
+    source_name: str = ""     # Human-readable: "Q3_Report.pdf", "workspace:Finance Team"
+    document_id: str = ""     # Parent document for RAG chunks
+    chunk_id: str = ""        # Specific chunk within a document
+    confidence: float = 1.0   # 0.0-1.0
+    retrieved_at: float = field(default_factory=time.time)
+
+
+@dataclass
+class ContextFragment:
+    """A scored, provenanced piece of context for the LLM."""
+    content: str
+    fragment_type: FragmentType
+    provenance: Provenance
+    token_estimate: int = 0
+    relevance_score: float = 0.5    # How relevant to the current query (0-1)
+    importance_score: float = 0.5   # Intrinsic importance (0-1)
+    recency_score: float = 0.5      # How fresh (0-1)
+    content_hash: str = ""
+
+    def __post_init__(self):
+        if not self.token_estimate:
+            self.token_estimate = _estimate_tokens(self.content)
+        if not self.content_hash:
+            self.content_hash = hashlib.sha256(self.content.encode()).hexdigest()[:16]
+
+    @property
+    def composite_score(self) -> float:
+        """Weighted score: relevance * 0.4 + importance * 0.35 + recency * 0.25"""
+        return (
+            self.relevance_score * 0.4
+            + self.importance_score * 0.35
+            + self.recency_score * 0.25
+        )
+
+
+@dataclass
+class RedactionPolicy:
+    """Per-tenant PII redaction configuration.
+    Defaults to redacting SSN, credit cards, and API keys.
+    Email and phone are opt-in (many workflows need them)."""
+    enabled: bool = True
+    redact_types: set[PIIType] = field(
+        default_factory=lambda: {PIIType.SSN, PIIType.CREDIT_CARD, PIIType.API_KEY}
+    )
+
+
+@dataclass
+class CompiledContext:
+    """The final compiled context envelope."""
+    fragments: list[ContextFragment]
+    system_context: str           # Formatted context string for the system prompt
+    total_tokens: int
+    token_budget: int
+    pii_redacted_count: int = 0
+    provenance_records: list[Provenance] = field(default_factory=list)
+    request_hash: str = ""
+    compile_time_ms: float = 0.0
+    sources_fetched: dict[str, int] = field(default_factory=dict)
+
+
+# =============================================================================
+# Token Estimation
+# =============================================================================
+
+def _estimate_tokens(text: str) -> int:
+    """Approximate token count. ~4 chars per token for English."""
+    return max(1, len(text) // 4)
+
+
+def _message_tokens(msg: dict[str, Any]) -> int:
+    """Estimate tokens for a single message."""
+    content = msg.get("content", "")
+    if isinstance(content, str):
+        return _estimate_tokens(content)
+    elif isinstance(content, list):
+        total = 0
+        for block in content:
+            if isinstance(block, dict):
+                total += _estimate_tokens(json.dumps(block, default=str))
+            else:
+                total += _estimate_tokens(str(block))
+        return total
+    return 0
+
+
+def _keyword_relevance(query: str, content: str) -> float:
+    """
+    Fast keyword-based relevance scoring.
+    Returns 0.0-1.0 based on word overlap between query and content.
+    """
+    if not query or not content:
+        return 0.3
+
+    query_words = set(re.findall(r'\b\w{3,}\b', query.lower()))
+    content_words = set(re.findall(r'\b\w{3,}\b', content.lower()[:2000]))
+
+    if not query_words:
+        return 0.3
+
+    overlap = len(query_words & content_words)
+    score = min(1.0, overlap / max(len(query_words), 1))
+    return max(0.1, score)  # Floor at 0.1 — nothing is completely irrelevant
+
+
+# =============================================================================
+# 1. Multi-Source Parallel Fetch
+# =============================================================================
+
+async def fetch_context_parallel(
+    tenant_id: str,
+    workspace_id: str,
+    user_id: str,
+    conversation_id: str | None,
+    vault_file_ids: list[str],
+    query: str,
+    db: AsyncSession,
+    token_budget: int | None = None,
+    inline_files: list[dict[str, Any]] | None = None,
+    agent_id: str | None = None,
+) -> tuple[list[ContextFragment], dict[str, int]]:
+    """
+    Fetch context from ALL sources in parallel using asyncio.gather.
+    Sources: identity, workspace, conversation, vault, RAG, artifacts.
+    Each source runs independently — failure in one doesn't block others.
+    Returns (fragments, source_counts).
+    """
+    settings = get_settings()
+    budget = token_budget or int(settings.model_context_window * 0.5)
+
+    semaphore = asyncio.Semaphore(10)
+
+    async def _bounded(name: str, coro):
+        async with semaphore:
+            try:
+                result = await asyncio.wait_for(coro, timeout=15.0)
+                return name, result
+            except asyncio.TimeoutError:
+                logger.warning("context_fetch_timeout", source=name)
+                return name, []
+            except Exception as e:
+                logger.warning("context_fetch_error", source=name, error=str(e))
+                return name, []
+
+    # Launch ALL sources in parallel (7 core + 1 optional inline)
+    coros = [
+        _bounded("identity", _fetch_identity(user_id, tenant_id, db)),
+        _bounded("workspace", _fetch_workspace(workspace_id, tenant_id, db)),
+        _bounded("memory", _fetch_memory(user_id, tenant_id, query, db, agent_id=agent_id)),
+        _bounded("conversation", _fetch_conversation_history(conversation_id, tenant_id, query, db, workspace_id)),
+        _bounded("vault", _fetch_vault_documents(vault_file_ids, tenant_id, db, query)),
+        _bounded("rag", _fetch_rag_context(query, tenant_id, workspace_id, db)),
+        _bounded("artifacts", _fetch_artifacts(conversation_id, tenant_id, db)),
+    ]
+    if inline_files:
+        coros.append(_bounded("inline", _process_inline_files(inline_files, query)))
+
+    results = await asyncio.gather(*coros, return_exceptions=True)
+
+    # Flatten and count
+    fragments: list[ContextFragment] = []
+    source_counts: dict[str, int] = {}
+    for result in results:
+        if isinstance(result, tuple):
+            name, frags = result
+            if isinstance(frags, list):
+                fragments.extend(frags)
+                source_counts[name] = len(frags)
+        elif isinstance(result, Exception):
+            logger.warning("context_fetch_exception", error=str(result))
+
+    return fragments, source_counts
+
+
+async def _fetch_identity(
+    user_id: str,
+    tenant_id: str,
+    db: AsyncSession,
+) -> list[ContextFragment]:
+    """Fetch user identity context — role, preferences, name."""
+    user = await db.get(UserRow, user_id)
+    if not user or user.tenant_id != tenant_id:
+        return []
+
+    profile = user.profile or {}
+    name = profile.get("display_name") or profile.get("first_name") or user.username or user.email.split("@")[0]
+    role_info = f"User: {name}, Role: {user.role}"
+
+    prefs = user.preferences or {}
+    if prefs:
+        pref_parts = []
+        if prefs.get("default_agent_id"):
+            pref_parts.append(f"preferred agent: {prefs['default_agent_id']}")
+        if prefs.get("timezone"):
+            pref_parts.append(f"timezone: {prefs['timezone']}")
+        if pref_parts:
+            role_info += f" ({', '.join(pref_parts)})"
+
+    return [ContextFragment(
+        content=role_info,
+        fragment_type=FragmentType.IDENTITY,
+        provenance=Provenance(
+            source_type="identity",
+            source_id=user_id,
+            source_name=name,
+            confidence=1.0,
+        ),
+        relevance_score=0.3,
+        importance_score=0.7,  # Identity is always important for framing
+        recency_score=1.0,
+    )]
+
+
+async def _fetch_workspace(
+    workspace_id: str,
+    tenant_id: str,
+    db: AsyncSession,
+) -> list[ContextFragment]:
+    """Fetch workspace context — industry, name, settings."""
+    ws = await db.get(WorkspaceRow, workspace_id)
+    if not ws or ws.tenant_id != tenant_id:
+        return []
+
+    parts = [f"Workspace: {ws.name}"]
+    if ws.industry:
+        parts.append(f"Industry: {ws.industry}")
+    if ws.description:
+        parts.append(f"Description: {ws.description}")
+
+    return [ContextFragment(
+        content=". ".join(parts),
+        fragment_type=FragmentType.WORKSPACE,
+        provenance=Provenance(
+            source_type="workspace",
+            source_id=workspace_id,
+            source_name=ws.name,
+            confidence=1.0,
+        ),
+        relevance_score=0.4,
+        importance_score=0.8,  # Workspace industry drives agent behavior
+        recency_score=1.0,
+    )]
+
+
+async def _fetch_conversation_history(
+    conversation_id: str | None,
+    tenant_id: str,
+    query: str,
+    db: AsyncSession,
+    workspace_id: str | None = None,
+) -> list[ContextFragment]:
+    """
+    Fetch conversation history with query-aware relevance scoring.
+    Also fetches recent conversations from teammates in shared workspaces.
+    """
+    fragments = []
+
+    # 1. Current conversation messages
+    if conversation_id:
+        conv = await db.get(ConversationRow, conversation_id)
+        if conv and conv.tenant_id == tenant_id:
+            stmt = (
+                select(MessageRow)
+                .where(MessageRow.conversation_id == conversation_id)
+                .order_by(MessageRow.sequence)
+                .limit(50)
+            )
+            result = await db.execute(stmt)
+            rows = result.scalars().all()
+            total = max(len(rows), 1)
+
+            for i, row in enumerate(rows):
+                content = row.content
+                if row.role == "assistant" and row.tool_calls:
+                    tool_summary = ", ".join(tc.get("name", "") for tc in row.tool_calls)
+                    content = f"{content}\n[Tools used: {tool_summary}]"
+
+                relevance = _keyword_relevance(query, content)
+                recency = ((i + 1) / total) ** 0.5
+
+                fragments.append(ContextFragment(
+                    content=f"[{row.role}]: {content}",
+                    fragment_type=FragmentType.CONVERSATION,
+                    provenance=Provenance(
+                        source_type="conversation",
+                        source_id=row.id,
+                        source_name=f"message #{row.sequence}",
+                        confidence=1.0,
+                    ),
+                    relevance_score=relevance,
+                    importance_score=0.5,
+                    recency_score=recency,
+                ))
+
+    # 2. Recent workspace conversations by OTHER users (shared context)
+    if workspace_id:
+        workspace_fragments = await _fetch_workspace_recent_conversations(
+            workspace_id=workspace_id,
+            tenant_id=tenant_id,
+            query=query,
+            db=db,
+            exclude_conversation_id=conversation_id,
+            limit=5,
+        )
+        fragments.extend(workspace_fragments)
+
+    return fragments
+
+
+async def _fetch_workspace_recent_conversations(
+    workspace_id: str,
+    tenant_id: str,
+    query: str,
+    db: AsyncSession,
+    exclude_conversation_id: str | None = None,
+    limit: int = 5,
+) -> list[ContextFragment]:
+    """
+    Fetch summaries of recent conversations by OTHER users in the same workspace.
+    This is how User B sees what User A discussed.
+    """
+    filters = [
+        ConversationRow.workspace_id == workspace_id,
+        ConversationRow.tenant_id == tenant_id,
+        ConversationRow.status == "active",
+        ConversationRow.message_count > 0,
+    ]
+    if exclude_conversation_id:
+        filters.append(ConversationRow.id != exclude_conversation_id)
+
+    stmt = (
+        select(ConversationRow)
+        .where(*filters)
+        .order_by(ConversationRow.updated_at.desc())
+        .limit(limit)
+    )
+    result = await db.execute(stmt)
+    recent_convs = result.scalars().all()
+
+    fragments = []
+    for conv in recent_convs:
+        # Load last 2 messages from each conversation (summary, not full)
+        msg_stmt = (
+            select(MessageRow)
+            .where(MessageRow.conversation_id == conv.id)
+            .order_by(MessageRow.sequence.desc())
+            .limit(2)
+        )
+        msg_result = await db.execute(msg_stmt)
+        messages = list(reversed(msg_result.scalars().all()))
+
+        if not messages:
+            continue
+
+        # Format as workspace context
+        summary_parts = []
+        for msg in messages:
+            summary_parts.append(f"[{msg.role}]: {msg.content[:300]}")
+
+        summary = "\n".join(summary_parts)
+        title = conv.title or "Untitled conversation"
+
+        relevance = _keyword_relevance(query, summary)
+
+        fragments.append(ContextFragment(
+            content=f"[Workspace conversation: {title}]\n{summary}",
+            fragment_type=FragmentType.CONVERSATION,
+            provenance=Provenance(
+                source_type="workspace_conversation",
+                source_id=conv.id,
+                source_name=title,
+                confidence=0.7,
+            ),
+            relevance_score=relevance,
+            importance_score=0.3,  # Lower than own messages
+            recency_score=0.6,
+        ))
+
+    return fragments
+
+
+async def _fetch_vault_documents(
+    file_ids: list[str],
+    tenant_id: str,
+    db: AsyncSession,
+    query: str = "",
+) -> list[ContextFragment]:
+    """
+    Source-aware vault retrieval:
+    - Indexed files → search their chunks in Weaviate (filtered by source_id)
+      and return actual content as SOURCE fragments
+    - Unindexed files → return metadata with vault_fetch instructions
+    - Always includes a summary fragment listing all attached files
+    """
+    if not file_ids:
+        return []
+
+    stmt = select(VaultFileRow).where(
+        VaultFileRow.id.in_(file_ids),
+        VaultFileRow.tenant_id == tenant_id,
+    )
+    result = await db.execute(stmt)
+    rows = result.scalars().all()
+
+    if not rows:
+        return []
+
+    fragments: list[ContextFragment] = []
+    indexed_ids: list[str] = []
+    unindexed_rows: list[Any] = []
+
+    # Separate indexed from unindexed files
+    for row in rows:
+        if row.is_indexed and row.chunk_count and row.chunk_count > 0:
+            indexed_ids.append(row.id)
+        else:
+            unindexed_rows.append(row)
+
+    # 1. For indexed files: search their chunks via RAG (source-filtered)
+    if indexed_ids and query:
+        try:
+            from cyrenza.rag.query import semantic_search
+
+            chunk_results = await semantic_search(
+                query=query,
+                tenant_id=tenant_id,
+                top_k=20,
+                source_ids=indexed_ids,
+                min_score=0.15,  # Lower threshold — user explicitly attached these files
+            )
+
+            for r in chunk_results:
+                score = r.get("score", 0.5)
+                context_header = r.get("context_header", "")
+                content = r["content"]
+                if context_header:
+                    content = f"{context_header}\n{content}"
+
+                fragments.append(ContextFragment(
+                    content=content,
+                    fragment_type=FragmentType.SOURCE,
+                    provenance=Provenance(
+                        source_type="vault_rag",
+                        source_id=r.get("chunk_id", ""),
+                        source_name=r.get("source_name", ""),
+                        document_id=r.get("source_id", ""),
+                        chunk_id=r.get("chunk_id", ""),
+                        confidence=score,
+                    ),
+                    relevance_score=min(1.0, score * 1.2),  # Boost: user explicitly attached
+                    importance_score=0.85,
+                    recency_score=0.8,
+                ))
+        except Exception as e:
+            logger.warning("vault_rag_search_failed", error=str(e))
+            # Fall back: treat indexed files as unindexed
+            unindexed_rows.extend(
+                row for row in rows if row.id in indexed_ids
+            )
+
+    # 2. For unindexed files: metadata + vault_fetch instruction
+    for row in unindexed_rows:
+        fragments.append(ContextFragment(
+            content=(
+                f"Attached file: **{row.filename}** (ID: `{row.id}`, "
+                f"type: {row.document_type}, {row.size_bytes:,} bytes, "
+                f"not yet indexed). Use vault_fetch with file_id='{row.id}' to read content."
+            ),
+            fragment_type=FragmentType.VAULT,
+            provenance=Provenance(
+                source_type="vault",
+                source_id=row.id,
+                source_name=row.filename,
+                document_id=row.id,
+                confidence=1.0,
+            ),
+            relevance_score=0.9,
+            importance_score=0.9,
+            recency_score=0.8,
+        ))
+
+    # 3. Always include a summary fragment listing all attached files
+    file_list = ", ".join(f"{row.filename} ({row.document_type})" for row in rows)
+    indexed_count = len(indexed_ids)
+    total_count = len(rows)
+    summary = (
+        f"User attached {total_count} file(s): {file_list}. "
+        f"{indexed_count} indexed (searchable), {total_count - indexed_count} unindexed."
+    )
+    if indexed_ids:
+        summary += " Relevant chunks from indexed files are included in RELEVANT KNOWLEDGE above."
+
+    fragments.append(ContextFragment(
+        content=summary,
+        fragment_type=FragmentType.VAULT,
+        provenance=Provenance(
+            source_type="vault_summary",
+            source_id="attached_files",
+            source_name="file_summary",
+            confidence=1.0,
+        ),
+        relevance_score=0.7,
+        importance_score=0.8,
+        recency_score=1.0,
+    ))
+
+    return fragments
+
+
+async def _fetch_rag_context(
+    query: str,
+    tenant_id: str,
+    workspace_id: str,
+    db: AsyncSession,
+) -> list[ContextFragment]:
+    """Fetch relevant RAG chunks with workspace-industry boosting and optional HyDE."""
+    if not query:
+        return []
+
+    try:
+        from cyrenza.rag.query import semantic_search
+
+        # Get workspace industry for domain-aware scoring
+        workspace_industry = None
+        ws = await db.get(WorkspaceRow, workspace_id)
+        if ws:
+            workspace_industry = ws.industry
+
+        results = await semantic_search(
+            query=query,
+            tenant_id=tenant_id,
+            top_k=15,
+            domain=workspace_industry,
+            min_score=0.25,
+            use_parent_expansion=True,
+        )
+
+        fragments = []
+        for r in results:
+            score = r.get("score", 0.5)
+
+            # Industry boost: if chunk's domain matches workspace industry, boost relevance
+            chunk_domain = r.get("domain", "")
+            if workspace_industry and chunk_domain == workspace_industry:
+                score = min(1.0, score * 1.15)
+
+            fragments.append(ContextFragment(
+                content=r["content"],
+                fragment_type=FragmentType.SOURCE,
+                provenance=Provenance(
+                    source_type="rag",
+                    source_id=r.get("chunk_id", ""),
+                    source_name=r.get("source_name", ""),
+                    document_id=r.get("source_id", ""),
+                    chunk_id=r.get("chunk_id", ""),
+                    confidence=score,
+                ),
+                relevance_score=score,
+                importance_score=0.6,
+                recency_score=0.5,
+            ))
+
+        return fragments
+    except Exception as e:
+        logger.debug("rag_context_unavailable", error=str(e))
+        return []
+
+
+async def _fetch_memory(
+    user_id: str,
+    tenant_id: str,
+    query: str,
+    db: AsyncSession,
+    agent_id: str | None = None,
+) -> list[ContextFragment]:
+    """Fetch relevant memories from prior conversations.
+
+    Phase 5: when ``agent_id`` is supplied, recall applies an agent-scope
+    boost so this agent's past memories rank above cross-agent ones.
+    Other agents' memories are still recalled — cross-pollination of
+    tenant-wide facts stays valuable.
+    """
+    try:
+        from cyrenza.memory.recall import recall_memories, format_memories_for_context
+
+        memories = await recall_memories(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            query=query,
+            db=db,
+            limit=10,
+            agent_scope=agent_id,
+        )
+
+        return format_memories_for_context(memories, query=query)
+    except Exception as e:
+        logger.debug("memory_fetch_unavailable", error=str(e))
+        return []
+
+
+async def _fetch_artifacts(
+    conversation_id: str | None,
+    tenant_id: str,
+    db: AsyncSession,
+) -> list[ContextFragment]:
+    """Fetch previously generated artifacts in this conversation."""
+    if not conversation_id:
+        return []
+
+    stmt = (
+        select(ArtifactRow)
+        .where(
+            ArtifactRow.conversation_id == conversation_id,
+            ArtifactRow.tenant_id == tenant_id,
+        )
+        .order_by(ArtifactRow.created_at.desc())
+        .limit(10)
+    )
+    result = await db.execute(stmt)
+    rows = result.scalars().all()
+
+    return [
+        ContextFragment(
+            content=(
+                f"Previously generated artifact: **{row.title}** "
+                f"(format: {row.format}, {row.size_bytes:,} bytes, "
+                f"ID: {row.id}). Already delivered to user."
+            ),
+            fragment_type=FragmentType.ARTIFACT,
+            provenance=Provenance(
+                source_type="artifact",
+                source_id=row.id,
+                source_name=row.title,
+                confidence=1.0,
+            ),
+            relevance_score=0.5,
+            importance_score=0.7,  # Important to know what was already produced
+            recency_score=0.9,
+        )
+        for row in rows
+    ]
+
+
+# =============================================================================
+# 1b. Inline File Processing
+# =============================================================================
+
+# Size limits for inline files
+_MAX_INLINE_FILE_BYTES = 10 * 1024 * 1024    # 10MB per file
+_MAX_INLINE_TOTAL_BYTES = 50 * 1024 * 1024   # 50MB total
+
+# Map MIME content_type → document_type for the reader
+_CONTENT_TYPE_MAP: dict[str, str] = {
+    "application/pdf": "pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+    "text/csv": "csv",
+    "text/plain": "txt",
+    "text/markdown": "markdown",
+    "text/html": "html",
+    "application/json": "json",
+}
+
+
+def _detect_document_type(content_type: str, filename: str) -> str:
+    """Resolve MIME type to internal document_type. Falls back to extension then txt."""
+    # Direct MIME match
+    doc_type = _CONTENT_TYPE_MAP.get(content_type)
+    if doc_type:
+        return doc_type
+
+    # Image types
+    if content_type.startswith("image/"):
+        return "image"
+
+    # Fallback: infer from file extension
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    ext_map = {
+        "pdf": "pdf", "docx": "docx", "xlsx": "xlsx", "csv": "csv",
+        "txt": "txt", "md": "markdown", "html": "html", "htm": "html",
+        "json": "json", "png": "image", "jpg": "image", "jpeg": "image",
+        "gif": "image", "webp": "image", "tiff": "image", "bmp": "image",
+    }
+    return ext_map.get(ext, "txt")
+
+
+async def _process_inline_files(
+    inline_files: list[dict[str, Any]],
+    query: str,
+) -> list[ContextFragment]:
+    """
+    Process base64-encoded inline files into context fragments.
+
+    Decodes each file, extracts text using the vault reader, and returns
+    ContextFragment objects. Files are NOT stored in the vault — they're
+    ephemeral, one-off attachments.
+
+    Enforces per-file (10MB) and total (50MB) size limits.
+    """
+    import base64
+    from cyrenza.vault.reader import _extract_content_from_bytes
+
+    if not inline_files:
+        return []
+
+    fragments: list[ContextFragment] = []
+    total_bytes = 0
+    processed = 0
+    skipped = 0
+
+    for i, file_data in enumerate(inline_files):
+        filename = file_data.get("filename", f"inline_file_{i}")
+        content_type = file_data.get("content_type", "text/plain")
+        content_b64 = file_data.get("content_base64", "")
+        declared_size = file_data.get("size_bytes", 0)
+
+        if not content_b64:
+            logger.warning("inline_file_empty", filename=filename)
+            skipped += 1
+            continue
+
+        # Decode base64
+        try:
+            raw_bytes = base64.b64decode(content_b64)
+        except Exception as e:
+            logger.warning("inline_file_decode_failed", filename=filename, error=str(e))
+            fragments.append(ContextFragment(
+                content=f"Inline file: **{filename}** — failed to decode (invalid base64).",
+                fragment_type=FragmentType.INLINE,
+                provenance=Provenance(
+                    source_type="inline",
+                    source_id=f"inline_{i}",
+                    source_name=filename,
+                    confidence=0.0,
+                ),
+                relevance_score=0.1,
+                importance_score=0.3,
+                recency_score=1.0,
+            ))
+            skipped += 1
+            continue
+
+        # Enforce size limits
+        file_size = len(raw_bytes)
+        if file_size > _MAX_INLINE_FILE_BYTES:
+            logger.warning("inline_file_too_large", filename=filename,
+                           size=file_size, limit=_MAX_INLINE_FILE_BYTES)
+            fragments.append(ContextFragment(
+                content=(
+                    f"Inline file: **{filename}** ({file_size:,} bytes) "
+                    f"exceeds the {_MAX_INLINE_FILE_BYTES // (1024*1024)}MB limit and was skipped."
+                ),
+                fragment_type=FragmentType.INLINE,
+                provenance=Provenance(
+                    source_type="inline",
+                    source_id=f"inline_{i}",
+                    source_name=filename,
+                    confidence=1.0,
+                ),
+                relevance_score=0.5,
+                importance_score=0.6,
+                recency_score=1.0,
+            ))
+            skipped += 1
+            continue
+
+        if total_bytes + file_size > _MAX_INLINE_TOTAL_BYTES:
+            logger.warning("inline_files_total_limit", filename=filename,
+                           total=total_bytes + file_size, limit=_MAX_INLINE_TOTAL_BYTES)
+            fragments.append(ContextFragment(
+                content=(
+                    f"Inline file: **{filename}** skipped — "
+                    f"total inline size would exceed {_MAX_INLINE_TOTAL_BYTES // (1024*1024)}MB."
+                ),
+                fragment_type=FragmentType.INLINE,
+                provenance=Provenance(
+                    source_type="inline",
+                    source_id=f"inline_{i}",
+                    source_name=filename,
+                    confidence=1.0,
+                ),
+                relevance_score=0.5,
+                importance_score=0.6,
+                recency_score=1.0,
+            ))
+            skipped += 1
+            continue
+
+        total_bytes += file_size
+
+        # Detect document type and extract text
+        doc_type = _detect_document_type(content_type, filename)
+
+        try:
+            text = await _extract_content_from_bytes(raw_bytes, doc_type)
+        except Exception as e:
+            logger.warning("inline_file_extract_failed", filename=filename, error=str(e))
+            text = f"[Failed to extract content from {filename}: {type(e).__name__}]"
+
+        relevance = _keyword_relevance(query, text) if text else 0.3
+
+        fragments.append(ContextFragment(
+            content=f"### Inline file: {filename}\n{text}",
+            fragment_type=FragmentType.INLINE,
+            provenance=Provenance(
+                source_type="inline",
+                source_id=f"inline_{i}",
+                source_name=filename,
+                confidence=0.95,
+            ),
+            relevance_score=max(relevance, 0.7),  # User attached it — always fairly relevant
+            importance_score=0.9,  # Inline files are explicitly provided for this message
+            recency_score=1.0,
+        ))
+        processed += 1
+
+    # Summary fragment if multiple files
+    if len(inline_files) > 1:
+        names = ", ".join(
+            f.get("filename", f"file_{i}") for i, f in enumerate(inline_files)
+        )
+        fragments.append(ContextFragment(
+            content=(
+                f"User attached {len(inline_files)} inline file(s): {names}. "
+                f"{processed} processed, {skipped} skipped."
+            ),
+            fragment_type=FragmentType.INLINE,
+            provenance=Provenance(
+                source_type="inline_summary",
+                source_id="inline_files",
+                source_name="inline_summary",
+                confidence=1.0,
+            ),
+            relevance_score=0.6,
+            importance_score=0.7,
+            recency_score=1.0,
+        ))
+
+    logger.info("inline_files_processed", total=len(inline_files),
+                processed=processed, skipped=skipped, total_bytes=total_bytes)
+    return fragments
+
+
+# =============================================================================
+# 2. Token Budget Packing
+# =============================================================================
+
+def pack_fragments_to_budget(
+    fragments: list[ContextFragment],
+    token_budget: int,
+    system_prompt_tokens: int = 0,
+    new_message_tokens: int = 0,
+) -> list[ContextFragment]:
+    """
+    Score fragments, sort descending, greedily pack until budget full.
+    Deduplicates by content hash. Truncates oversized fragments rather
+    than discarding them.
+    """
+    if not fragments:
+        return []
+
+    # Reserve space for system prompt + new message + response
+    response_reserve = int(token_budget * 0.15)
+    available = token_budget - system_prompt_tokens - new_message_tokens - response_reserve
+
+    if available <= 0:
+        logger.warning("context_budget_exhausted",
+                       budget=token_budget,
+                       system_prompt=system_prompt_tokens,
+                       new_message=new_message_tokens)
+        return []
+
+    # Score and sort descending
+    scored = sorted(fragments, key=lambda f: f.composite_score, reverse=True)
+
+    # Deduplicate by content hash
+    seen_hashes: set[str] = set()
+    unique: list[ContextFragment] = []
+    for f in scored:
+        if f.content_hash not in seen_hashes:
+            seen_hashes.add(f.content_hash)
+            unique.append(f)
+
+    # Greedily pack — truncate oversized fragments rather than skipping
+    packed: list[ContextFragment] = []
+    used_tokens = 0
+
+    for f in unique:
+        remaining = available - used_tokens
+        if remaining <= 0:
+            break
+
+        if f.token_estimate <= remaining:
+            # Fits entirely
+            packed.append(f)
+            used_tokens += f.token_estimate
+        elif remaining >= 100:
+            # Truncate to fit — keep the first `remaining` tokens worth of content
+            truncated_chars = remaining * 4  # Approximate chars for remaining tokens
+            truncated_content = f.content[:truncated_chars] + "\n[...truncated]"
+            packed.append(ContextFragment(
+                content=truncated_content,
+                fragment_type=f.fragment_type,
+                provenance=f.provenance,
+                token_estimate=remaining,
+                relevance_score=f.relevance_score,
+                importance_score=f.importance_score,
+                recency_score=f.recency_score,
+                content_hash=f.content_hash,
+            ))
+            used_tokens += remaining
+            break  # Budget full after truncation
+
+    if len(packed) < len(unique):
+        logger.info("context_budget_packed",
+                    total_fragments=len(unique),
+                    packed_fragments=len(packed),
+                    budget_tokens=available,
+                    used_tokens=used_tokens)
+
+    return packed
+
+
+# =============================================================================
+# 3. PII Redaction — configurable per tenant
+# =============================================================================
+
+PII_PATTERNS: dict[PIIType, re.Pattern] = {
+    PIIType.EMAIL: re.compile(
+        r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b",
+        re.IGNORECASE,
+    ),
+    PIIType.PHONE: re.compile(
+        # Tranche 7: swapped \b for (?<!\d) / (?!\d) so the regex can
+        # consume a leading paren (e.g. "(415) 555-0123") without
+        # leaving the paren behind, while still preventing the match
+        # from swallowing part of a longer digit run.
+        r"(?<!\d)(?:\+?1[-.\s]?)?\(?[0-9]{3}\)?[-.\s]?"
+        r"[0-9]{3}[-.\s]?[0-9]{4}(?!\d)"
+    ),
+    PIIType.SSN: re.compile(
+        # Tranche 7: accept dash, dot, whitespace, or no separator
+        # between the three SSN groups. Still rejects area 000/666/9xx,
+        # group 00, and serial 0000 (SSA invalid ranges).
+        r"\b(?!000|666|9\d{2})\d{3}[-.\s]?(?!00)\d{2}[-.\s]?(?!0000)\d{4}\b"
+    ),
+    PIIType.CREDIT_CARD: re.compile(
+        r"\b(?:4[0-9]{12}(?:[0-9]{3})?|5[1-5][0-9]{14}|"
+        r"3[47][0-9]{13}|6(?:011|5[0-9]{2})[0-9]{12})\b"
+    ),
+    PIIType.IP_ADDRESS: re.compile(
+        r"\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}"
+        r"(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b"
+    ),
+    PIIType.API_KEY: re.compile(
+        r"\b(?:sk-[a-zA-Z0-9]{32,}|AIza[0-9A-Za-z\-_]{35}|"
+        r"[a-zA-Z0-9]{32,64}(?:_key|_token|_secret))\b",
+        re.IGNORECASE,
+    ),
+}
+
+PII_REPLACEMENTS: dict[PIIType, str] = {
+    PIIType.EMAIL: "[EMAIL_REDACTED]",
+    PIIType.PHONE: "[PHONE_REDACTED]",
+    PIIType.SSN: "[SSN_REDACTED]",
+    PIIType.CREDIT_CARD: "[CARD_REDACTED]",
+    PIIType.IP_ADDRESS: "[IP_REDACTED]",
+    PIIType.API_KEY: "[KEY_REDACTED]",
+}
+
+
+def redact_pii(text: str, policy: RedactionPolicy | None = None) -> tuple[str, int]:
+    """
+    Detect and redact PII from text. Policy controls which types are redacted.
+    Returns (redacted_text, count_redacted).
+    """
+    if policy and not policy.enabled:
+        return text, 0
+
+    active_types = policy.redact_types if policy else set(PIIType)
+
+    total_redacted = 0
+    result = text
+
+    for pii_type, pattern in PII_PATTERNS.items():
+        if pii_type not in active_types:
+            continue
+        replacement = PII_REPLACEMENTS[pii_type]
+        matches = pattern.findall(result)
+        if matches:
+            total_redacted += len(matches)
+            result = pattern.sub(replacement, result)
+
+    return result, total_redacted
+
+
+def redact_fragments(
+    fragments: list[ContextFragment],
+    policy: RedactionPolicy | None = None,
+) -> tuple[list[ContextFragment], int]:
+    """Apply PII redaction to all fragments. Returns (redacted_fragments, total_pii_count)."""
+    if policy and not policy.enabled:
+        return fragments, 0
+
+    total_pii = 0
+    redacted = []
+
+    for f in fragments:
+        clean_content, count = redact_pii(f.content, policy)
+        total_pii += count
+        redacted.append(ContextFragment(
+            content=clean_content,
+            fragment_type=f.fragment_type,
+            provenance=f.provenance,
+            token_estimate=_estimate_tokens(clean_content),
+            relevance_score=f.relevance_score,
+            importance_score=f.importance_score,
+            recency_score=f.recency_score,
+            content_hash=f.content_hash,
+        ))
+
+    if total_pii > 0:
+        logger.info("pii_redacted", total_items=total_pii)
+
+    return redacted, total_pii
+
+
+# =============================================================================
+# 4. Provenance Collection
+# =============================================================================
+
+def collect_provenance(fragments: list[ContextFragment]) -> list[Provenance]:
+    """Collect all provenance records from compiled fragments for audit trail."""
+    return [f.provenance for f in fragments]
+
+
+# =============================================================================
+# 5. Deterministic Ordering + Structured Formatting
+# =============================================================================
+
+TYPE_ORDER: list[FragmentType] = [
+    # Phase 5: USER_PROFILE sits second, just after core identity, so the
+    # agent learns who it's working with before reading anything else.
+    FragmentType.IDENTITY,
+    FragmentType.USER_PROFILE,
+    FragmentType.WORKSPACE,
+    FragmentType.ARTIFACT,
+    FragmentType.INLINE,
+    FragmentType.VAULT,
+    FragmentType.SOURCE,
+    FragmentType.CONVERSATION,
+    FragmentType.MEMORY,
+]
+
+# Section headers for each fragment type — gives the LLM structure
+TYPE_HEADERS: dict[FragmentType, str] = {
+    FragmentType.IDENTITY: "## USER CONTEXT",
+    FragmentType.USER_PROFILE: "## USER PROFILE",
+    FragmentType.WORKSPACE: "## WORKSPACE CONTEXT",
+    FragmentType.ARTIFACT: "## PREVIOUSLY GENERATED ARTIFACTS",
+    FragmentType.INLINE: "## INLINE ATTACHMENTS",
+    FragmentType.VAULT: "## ATTACHED FILES",
+    FragmentType.SOURCE: "## RELEVANT KNOWLEDGE",
+    FragmentType.CONVERSATION: "## CONVERSATION HISTORY",
+    FragmentType.MEMORY: "## MEMORY",
+}
+
+
+def order_fragments_deterministic(fragments: list[ContextFragment]) -> list[ContextFragment]:
+    """
+    Deterministic ordering: group by type (fixed order), then sort by
+    composite score within type. Same input always produces same output.
+    """
+    type_positions = {t: i for i, t in enumerate(TYPE_ORDER)}
+
+    def sort_key(f: ContextFragment) -> tuple[int, float, str]:
+        pos = type_positions.get(f.fragment_type, len(TYPE_ORDER))
+        return (pos, -f.composite_score, f.content_hash)
+
+    return sorted(fragments, key=sort_key)
+
+
+def format_context_structured(fragments: list[ContextFragment]) -> str:
+    """
+    Format fragments into structured context with section headers.
+    Groups by type, adds headers, so the LLM knows what each piece is.
+    """
+    if not fragments:
+        return ""
+
+    sections: dict[FragmentType, list[str]] = {}
+    for f in fragments:
+        if f.fragment_type not in sections:
+            sections[f.fragment_type] = []
+        sections[f.fragment_type].append(f.content)
+
+    parts: list[str] = []
+    for ftype in TYPE_ORDER:
+        if ftype in sections:
+            header = TYPE_HEADERS.get(ftype, f"## {ftype.value.upper()}")
+            content = "\n".join(sections[ftype])
+            parts.append(f"{header}\n{content}")
+
+    return "\n\n".join(parts)
+
+
+def compute_request_hash(
+    tenant_id: str,
+    workspace_id: str,
+    user_id: str,
+    query: str,
+    vault_file_ids: list[str],
+    token_budget: int,
+) -> str:
+    """Deterministic hash of request parameters — same request = same hash."""
+    key_parts = [
+        tenant_id,
+        workspace_id,
+        user_id,
+        query,
+        str(token_budget),
+        ",".join(sorted(vault_file_ids)),
+    ]
+    return hashlib.sha256("|".join(key_parts).encode()).hexdigest()[:16]
+
+
+# =============================================================================
+# Main Compiler — Orchestrates all 5 capabilities
+# =============================================================================
+
+async def compile_context(
+    tenant_id: str,
+    workspace_id: str,
+    user_id: str,
+    conversation_id: str | None,
+    vault_file_ids: list[str],
+    query: str,
+    system_prompt: str,
+    db: AsyncSession,
+    redaction_policy: RedactionPolicy | None = None,
+    inline_files: list[dict[str, Any]] | None = None,
+    agent_id: str | None = None,
+) -> CompiledContext:
+    """
+    Full context compilation pipeline:
+    1. Parallel fetch from 6 sources (identity, workspace, conversation, vault, RAG, artifacts)
+    2. PII redaction (configurable per tenant)
+    3. Score and pack to token budget (with truncation, not discard)
+    4. Deterministic ordering
+    5. Structured formatting with section headers
+    """
+    start = time.monotonic()
+    settings = get_settings()
+    budget = settings.model_context_window
+
+    # 1. Parallel fetch from all sources (including inline files if present)
+    fragments, source_counts = await fetch_context_parallel(
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        conversation_id=conversation_id,
+        vault_file_ids=vault_file_ids,
+        query=query,
+        db=db,
+        token_budget=budget,
+        inline_files=inline_files,
+        agent_id=agent_id,
+    )
+
+    # 2. PII redaction
+    fragments, pii_count = redact_fragments(fragments, redaction_policy)
+
+    # 3. Pack to budget
+    system_tokens = _estimate_tokens(system_prompt)
+    query_tokens = _estimate_tokens(query)
+    packed = pack_fragments_to_budget(
+        fragments=fragments,
+        token_budget=budget,
+        system_prompt_tokens=system_tokens,
+        new_message_tokens=query_tokens,
+    )
+
+    # 4. Deterministic ordering
+    ordered = order_fragments_deterministic(packed)
+
+    # 5. Structured formatting
+    system_context = format_context_structured(ordered)
+    total_tokens = _estimate_tokens(system_context)
+
+    # Collect provenance
+    provenance_records = collect_provenance(ordered)
+
+    compile_time = (time.monotonic() - start) * 1000
+
+    logger.info("context_compiled",
+                sources=source_counts,
+                fragments_fetched=len(fragments),
+                fragments_packed=len(ordered),
+                pii_redacted=pii_count,
+                total_tokens=total_tokens,
+                budget_tokens=budget,
+                compile_time_ms=round(compile_time, 1))
+
+    return CompiledContext(
+        fragments=ordered,
+        system_context=system_context,
+        total_tokens=total_tokens,
+        token_budget=budget,
+        pii_redacted_count=pii_count,
+        provenance_records=provenance_records,
+        request_hash=compute_request_hash(
+            tenant_id, workspace_id, user_id, query, vault_file_ids, budget,
+        ),
+        compile_time_ms=compile_time,
+        sources_fetched=source_counts,
+    )
+
+
+# =============================================================================
+# Conversation History — needed by stream.py for persistence + LLM message format
+# =============================================================================
+
+async def load_conversation_history(
+    conversation_id: str | None,
+    tenant_id: str,
+    db: AsyncSession,
+    max_messages: int = 200,
+) -> tuple[ConversationRow | None, list[dict[str, Any]], bool]:
+    """
+    Load conversation and format as Anthropic API messages.
+    Used by stream.py for the LLM call (needs tool_use/tool_result blocks).
+
+    Returns (conversation, messages, last_incomplete) where last_incomplete
+    is True when the most recent assistant message was interrupted
+    (stop_reason != "end_turn").
+    """
+    if not conversation_id:
+        return None, [], False
+
+    conv = await db.get(ConversationRow, conversation_id)
+    if not conv or conv.tenant_id != tenant_id:
+        return None, [], False
+
+    stmt = (
+        select(MessageRow)
+        .where(MessageRow.conversation_id == conversation_id)
+        .order_by(MessageRow.sequence)
+        .limit(max_messages)
+    )
+    result = await db.execute(stmt)
+    rows = result.scalars().all()
+
+    messages = []
+    last_incomplete = False
+    for row in rows:
+        msg: dict[str, Any] = {"role": row.role, "content": row.content}
+        if row.role == "assistant" and row.tool_calls:
+            content_blocks: list[dict[str, Any]] = []
+            if row.content:
+                content_blocks.append({"type": "text", "text": row.content})
+            for tc in row.tool_calls:
+                content_blocks.append({
+                    "type": "tool_use",
+                    "id": tc["id"],
+                    "name": tc["name"],
+                    "input": tc.get("input", {}),
+                })
+            msg["content"] = content_blocks
+        elif row.role == "tool" and row.tool_results:
+            tool_result_blocks = []
+            for tr in row.tool_results:
+                tool_result_blocks.append({
+                    "type": "tool_result",
+                    "tool_use_id": tr["tool_use_id"],
+                    "content": tr.get("content", ""),
+                    "is_error": tr.get("is_error", False),
+                })
+            msg = {"role": "user", "content": tool_result_blocks}
+        messages.append(msg)
+
+    # Check if the last assistant message was interrupted
+    if rows:
+        last_assistant = next(
+            (r for r in reversed(rows) if r.role == "assistant"), None,
+        )
+        if last_assistant and getattr(last_assistant, "stop_reason", "end_turn") != "end_turn":
+            last_incomplete = True
+
+    return conv, messages, last_incomplete
+
+
+# ---------------------------------------------------------------------------
+# Continuation intent detection
+# ---------------------------------------------------------------------------
+
+_CONTINUATION_PATTERNS: frozenset[str] = frozenset({
+    "continue",
+    "try again",
+    "keep going",
+    "go on",
+    "resume",
+    "carry on",
+    "finish",
+    "finish that",
+    "you were saying",
+    "pick up where you left off",
+    "continue where you left off",
+    "please continue",
+    "can you continue",
+    "keep writing",
+})
+
+
+def detect_continuation_intent(user_message: str) -> bool:
+    """Return True if the user message is a short, unambiguous retry/continue request.
+
+    Only matches exact phrases -- if the user writes something more complex like
+    "Continue the analysis and also add X", the LLM already sees the partial response
+    in history and can handle it without explicit injection.
+    """
+    normalized = user_message.strip().lower().rstrip(".!?")
+    return normalized in _CONTINUATION_PATTERNS

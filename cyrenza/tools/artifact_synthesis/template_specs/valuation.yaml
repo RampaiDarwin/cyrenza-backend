@@ -1,0 +1,44 @@
+id: valuation
+name: Valuation
+guidance: >-
+  Professional valuation. Required: explicit method weights in the
+  reconciliation, full DCF schedule in the Income Approach, comp set
+  with adjustments in the Sales Comparison Approach. Value presented
+  as a range with central tendency.
+sections:
+  - heading: Valuation Summary
+    min_words: 200
+    required: true
+    guidance: Valuation range, central value, method weights, valuation date.
+  - heading: Property / Asset Overview
+    min_words: 300
+    required: true
+    guidance: Description, location, condition, highest and best use.
+  - heading: Market Context
+    min_words: 350
+    required: true
+    guidance: Market tier, absorption, rent/cap trends, transaction activity.
+  - heading: Income Approach
+    min_words: 500
+    required: true
+    guidance: Rent roll, stabilization, vacancy, expenses, NOI, cap rate build, DCF.
+  - heading: Sales Comparison Approach
+    min_words: 400
+    required: true
+    guidance: Comp set, adjustments, implied unit values, reconciliation.
+  - heading: Cost Approach
+    min_words: 300
+    required: false
+    guidance: Reproduction/replacement cost, depreciation, land value.
+  - heading: Reconciliation & Conclusion
+    min_words: 250
+    required: true
+    guidance: How the approaches reconcile; weighting justification.
+  - heading: Risk Factors & Caveats
+    min_words: 200
+    required: true
+    guidance: Assumptions, market risks, specific property risks.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Full comp data, DCF schedules, expense benchmarks.

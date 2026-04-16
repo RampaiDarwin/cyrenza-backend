@@ -1,0 +1,43 @@
+id: asset_business_plan
+name: Asset Business Plan
+guidance: >-
+  5-year hold plan for an existing asset. Must reconcile to prior
+  year's plan — variances named and explained. Refinance / Return of
+  Capital Strategy includes specific windows and rate sensitivities.
+sections:
+  - heading: Executive Summary
+    min_words: 280
+    required: true
+    guidance: Headline NOI trajectory, refi / sale events, return profile, key initiatives.
+  - heading: Asset Current State
+    min_words: 300
+    required: true
+    guidance: Recent performance, occupancy, NOI, maintenance, leasing progress.
+  - heading: Market Outlook
+    min_words: 300
+    required: true
+    guidance: Submarket rent / vacancy / supply outlook; implications for hold.
+  - heading: Leasing Strategy
+    min_words: 340
+    required: true
+    guidance: Rollover plan, pricing strategy, tenant targeting, TI/LC budget.
+  - heading: Capex Plan
+    min_words: 300
+    required: true
+    guidance: Strategic vs. maintenance capex, phasing, cost, expected return.
+  - heading: Operations and Expense Management
+    min_words: 240
+    required: true
+    guidance: Operating initiatives, expense trajectory, vendor strategy, ESG actions.
+  - heading: Refinance / Return of Capital Strategy
+    min_words: 260
+    required: true
+    guidance: Refi window, expected proceeds, rate sensitivity, distributions.
+  - heading: Disposition Strategy
+    min_words: 240
+    required: true
+    guidance: Hold-vs-sell framework, target buyers, disposition window, exit cap.
+  - heading: Returns and Sensitivities
+    min_words: 240
+    required: true
+    guidance: Projected levered IRR, equity multiple, sensitivity to rent / exit / rate.

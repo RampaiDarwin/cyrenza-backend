@@ -1,0 +1,51 @@
+id: transformation_roadmap
+name: Transformation Roadmap
+guidance: >-
+  Multi-year change plan. Benefits realisation must be quantified —
+  generic "improved customer experience" fails. Each phase has a
+  go/no-go decision gate and investment envelope.
+sections:
+  - heading: Executive Summary and Ambition
+    min_words: 280
+    required: true
+    guidance: Headline ambition, 3-year outcome, investment envelope, benefit pool.
+  - heading: Current State Summary
+    min_words: 300
+    required: true
+    guidance: AS-IS snapshot — capabilities, performance, pain points, starting point.
+  - heading: Target State Vision
+    min_words: 340
+    required: true
+    guidance: TO-BE — capabilities, performance targets, operating principles.
+  - heading: Workstreams (Tabular)
+    min_words: 320
+    required: true
+    guidance: Per workstream — objective, key initiatives, owner, investment.
+  - heading: Phase 1 Roadmap (0-6 months)
+    min_words: 360
+    required: true
+    guidance: Foundation phase — enablers, quick wins, governance, readiness.
+  - heading: Phase 2 Roadmap (6-18 months)
+    min_words: 340
+    required: true
+    guidance: Core build phase — capability deployment, migrations, scaled rollouts.
+  - heading: Phase 3 Roadmap (18+ months)
+    min_words: 280
+    required: true
+    guidance: Optimisation phase — embedment, maturity, continuous improvement.
+  - heading: Governance and Operating Model
+    min_words: 240
+    required: true
+    guidance: Transformation office, decision-rights, cadence, escalation, sunset criteria.
+  - heading: Investment Envelope
+    min_words: 260
+    required: true
+    guidance: Capex / opex split by phase; third-party spend; internal capacity.
+  - heading: Benefits Realisation Plan
+    min_words: 280
+    required: true
+    guidance: Quantified benefits by year, measurement methodology, accountability.
+  - heading: Key Risks
+    min_words: 220
+    required: true
+    guidance: Top 5-7 programme risks with probability, impact, mitigation, owner.

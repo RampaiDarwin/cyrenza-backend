@@ -1,0 +1,39 @@
+id: rent_roll_analysis
+name: Rent Roll Analysis
+guidance: >-
+  Tenant-by-tenant lease economics analysis. Most sections are
+  table-built in the findings bucket. Rent-vs-Market Analysis must name
+  specific under-/over-market tenants and delta amounts.
+sections:
+  - heading: Executive Summary
+    min_words: 260
+    required: true
+    guidance: Headline — occupancy, WALT, rent vs market, top risks/opportunities.
+  - heading: Occupancy and Physical Vacancy
+    min_words: 240
+    required: true
+    guidance: Occupancy %, physical vs economic, vacancy concentration, leased not occupied.
+  - heading: Weighted Average Lease Term (WALT)
+    min_words: 240
+    required: true
+    guidance: WALT by area, by income; credit-weighted WALT; comparison to benchmarks.
+  - heading: Rollover Schedule
+    min_words: 320
+    required: true
+    guidance: Rollover by year, by tenant, peak-rollover year, re-leasing risk.
+  - heading: Rent vs Market Analysis
+    min_words: 320
+    required: true
+    guidance: Per-tenant rent, market comp, delta; potential mark-to-market.
+  - heading: Tenant Concentration Risk
+    min_words: 240
+    required: true
+    guidance: Top-tenant concentration, industry concentration, credit concentration.
+  - heading: Recently Signed Leases
+    min_words: 220
+    required: true
+    guidance: Recent deals, rent, concessions, term; implications for remaining vacant space.
+  - heading: Risks and Opportunities
+    min_words: 200
+    required: true
+    guidance: Summary of risks (rollover, credit) and upside (mark-to-market, expansion).

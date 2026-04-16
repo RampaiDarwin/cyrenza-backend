@@ -1,0 +1,61 @@
+# Phase 7 rollout state tracker.
+#
+# Source of truth for "which industry is in which rollout stage right
+# now". Updated by the operator (manually) when an industry advances.
+# Parsed by admin dashboards and Stage 8 tests.
+#
+# Stage values:
+#   PLANNED  — canary not yet started (default for newly-added industry)
+#   CANARY   — one tenant running phase7_<industry>_enabled=True
+#   GLOBAL   — global default flipped to True; tenant opt-outs allowed
+#   RETIRED  — phase retired (archival / next-phase replacement)
+#
+# Fields per industry:
+#   status                  (required) — one of PLANNED / CANARY / GLOBAL / RETIRED
+#   canary_tenant_id        (optional) — tenant_id running the canary
+#   canary_started_at       (optional) — ISO 8601 date/datetime
+#   flipped_global_at       (optional) — ISO 8601 date of the global flip
+#   last_workload_green_at  (optional) — ISO 8601 date of last green run
+#   consecutive_green_nights (optional) — int; 3 gates a global flip
+#   notes                   (optional) — free-text operator notes
+
+phase: 7
+description: >
+  Phase 7 — industry-specific template expansion (Stage 2), rebuilt
+  agent → document-type mapping (Stage 3), per-tenant override layer
+  (Stage 4). Stage 8 gates the override layer on an 8-way per-industry
+  basis so rollout can proceed one industry at a time.
+
+runbook: cyrenza/rollout/phase7.py
+flag_naming: phase7_<industry>_enabled
+default_value: true
+
+stages:
+  legal:
+    status: PLANNED
+    notes: >
+      Highest domain-research burden at template authoring time.
+      Land it last in the canary sequence (policy: ship the
+      best-understood industries first to build confidence).
+  finance:
+    status: PLANNED
+  insurance:
+    status: PLANNED
+  commercial_real_estate:
+    status: PLANNED
+  residential_real_estate:
+    status: PLANNED
+    notes: >
+      Simplest industry surface — good first-canary candidate. CMA
+      is the reference benchmark template.
+  consulting:
+    status: PLANNED
+  marketing:
+    status: PLANNED
+  business:
+    status: PLANNED
+    notes: >
+      Operational Review was the only pre-Stage-2 business template;
+      14 new ones were added. Watch benchmark closely.
+
+last_updated: 2026-04-15

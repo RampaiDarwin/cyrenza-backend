@@ -1,0 +1,40 @@
+id: lease_abstract
+name: Lease Abstract
+guidance: >-
+  Structured extract — almost entirely tabular. Narrative sections are
+  brief but every section has required content. Use tables inside
+  findings.tables for parties/terms/rent schedules rather than expanding
+  prose.
+sections:
+  - heading: Parties and Premises
+    min_words: 200
+    required: true
+    guidance: Landlord, tenant, guarantor, premises address, rentable area.
+  - heading: Term and Options
+    min_words: 220
+    required: true
+    guidance: Commencement, expiry, renewal options, notice periods, termination rights.
+  - heading: Base Rent and Escalations
+    min_words: 240
+    required: true
+    guidance: Base rent schedule, escalation mechanism, review dates, rent-free periods.
+  - heading: Additional Rent and Expenses
+    min_words: 220
+    required: true
+    guidance: Expense recoveries, real estate taxes, CAM, insurance, utilities.
+  - heading: Use Clause and Restrictions
+    min_words: 200
+    required: true
+    guidance: Permitted use, exclusivity, co-tenancy, signage, radius restrictions.
+  - heading: Key Covenants
+    min_words: 220
+    required: true
+    guidance: Repair, alterations, assignment / sublet, holdover, estoppel, SNDA.
+  - heading: Default and Termination
+    min_words: 200
+    required: true
+    guidance: Default events, cure periods, remedies, mutual termination rights.
+  - heading: Notable Provisions
+    min_words: 180
+    required: true
+    guidance: Unusual or market-deviating provisions — flagged for negotiation.

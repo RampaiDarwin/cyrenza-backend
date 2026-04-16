@@ -1,0 +1,40 @@
+id: underwriting_memo
+name: Underwriting Memo
+guidance: >-
+  Internal underwriting decision memo. Recommendation must be explicit
+  (Bind / Decline / Refer). Pricing methodology named (loss-cost+ /
+  experience / exposure). Authority section specifies who can bind at
+  what limit.
+sections:
+  - heading: Account Summary and Recommendation
+    min_words: 240
+    required: true
+    guidance: Account, line, recommended action, premium, key terms.
+  - heading: Risk Profile
+    min_words: 320
+    required: true
+    guidance: Insured overview, operations, geography, risk characteristics, exposures.
+  - heading: Loss History Analysis
+    min_words: 340
+    required: true
+    guidance: Prior claims, frequency, severity, trend; loss-ratio assessment.
+  - heading: Exposure Analysis
+    min_words: 300
+    required: true
+    guidance: Quantified exposures, concentration, accumulation; COPE where applicable.
+  - heading: Pricing Methodology
+    min_words: 320
+    required: true
+    guidance: Method used, rating factors, loads, competitive positioning.
+  - heading: Terms and Conditions
+    min_words: 260
+    required: true
+    guidance: Limits, retentions, key endorsements, warranties, exclusions proposed.
+  - heading: Reinsurance Considerations
+    min_words: 220
+    required: true
+    guidance: Treaty applicability, facultative needs, capacity impact.
+  - heading: Authority and Referrals
+    min_words: 180
+    required: true
+    guidance: Within-authority / referral required; approver named; timeline.

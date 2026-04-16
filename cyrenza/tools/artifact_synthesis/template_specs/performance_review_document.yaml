@@ -1,0 +1,44 @@
+id: performance_review_document
+name: Performance Review Document
+guidance: >-
+  Individual annual review. Legal-sensitive — ratings must tie to
+  behaviourally-anchored evidence, not opinion. Compensation
+  Considerations stays descriptive (ranges, rationale) — no specific
+  numbers that pre-empt comp committee authority.
+sections:
+  - heading: Employee and Review Period
+    min_words: 100
+    required: true
+    guidance: Employee, role, manager, review period, review type.
+  - heading: Role Summary
+    min_words: 160
+    required: true
+    guidance: Role scope, key accountabilities, stakeholders during the period.
+  - heading: Objectives and Results
+    min_words: 420
+    required: true
+    guidance: Each objective set, target, result, evidence; rating.
+  - heading: Competency Assessment
+    min_words: 340
+    required: true
+    guidance: Each competency, rating (on firm's scale), specific examples.
+  - heading: Behavioural Feedback
+    min_words: 280
+    required: true
+    guidance: Strengths with examples, development areas with examples, 360 input if available.
+  - heading: Development Plan
+    min_words: 240
+    required: true
+    guidance: Priorities for the next cycle, development actions, support needed.
+  - heading: Overall Rating
+    min_words: 140
+    required: true
+    guidance: Overall rating, justification in 1-2 sentences referencing the above.
+  - heading: Compensation Considerations
+    min_words: 160
+    required: true
+    guidance: Descriptive (at/above/below band, merit range, promotion readiness) — not specific amounts.
+  - heading: Signatures and Acknowledgements
+    min_words: 100
+    required: false
+    guidance: Employee and manager acknowledgement; employee-response field.

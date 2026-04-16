@@ -1,0 +1,39 @@
+id: reinsurance_treaty_memo
+name: Reinsurance Treaty Memo
+guidance: >-
+  Treaty documentation memo. Treaty type (QS / XL / Cat / Aggregate)
+  drives downstream structure — must be named early. Special Clauses
+  section enumerates each non-standard clause with rationale.
+sections:
+  - heading: Treaty Summary
+    min_words: 260
+    required: true
+    guidance: Cedant, reinsurer(s), treaty type, period, total limits, rate-on-line.
+  - heading: Cedant and Ceded Business
+    min_words: 280
+    required: true
+    guidance: Cedant profile, book ceded, geography, lines, underwriting authority.
+  - heading: Treaty Type and Structure
+    min_words: 320
+    required: true
+    guidance: QS vs XL vs Cat; structure; layers; attachment points; reinstatements.
+  - heading: Retentions and Limits
+    min_words: 260
+    required: true
+    guidance: Cedant retention, reinsurer limits by layer, aggregate caps.
+  - heading: Pricing and Commission
+    min_words: 280
+    required: true
+    guidance: Rate-on-line or premium rate, ceding commission, profit commission, brokerage.
+  - heading: Special Clauses (Commutation, Sunset, etc.)
+    min_words: 320
+    required: true
+    guidance: Each non-standard clause — purpose, mechanics, exposure implications.
+  - heading: Exposure Analysis
+    min_words: 260
+    required: true
+    guidance: Expected losses, modelled 1-in-100 / 1-in-250, capacity consumption.
+  - heading: Capacity Utilisation
+    min_words: 200
+    required: true
+    guidance: Where treaty sits in cedant's capacity stack; alternate protections.

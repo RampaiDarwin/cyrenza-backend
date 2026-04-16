@@ -1,0 +1,36 @@
+id: plan
+name: Plan
+guidance: ""
+sections:
+  - heading: Executive Summary
+    min_words: 200
+    required: true
+    guidance: Objective, approach, resources required, expected outcome.
+  - heading: Objectives & Success Criteria
+    min_words: 250
+    required: true
+    guidance: Measurable goals. If you can't measure it, don't put it here.
+  - heading: Current State Assessment
+    min_words: 400
+    required: true
+    guidance: Baseline — what exists today, gaps, constraints.
+  - heading: Strategy & Approach
+    min_words: 600
+    required: true
+    guidance: 'The plan: phases, workstreams, dependencies.'
+  - heading: Resource Requirements
+    min_words: 300
+    required: true
+    guidance: People, budget, tools, external partners.
+  - heading: Timeline & Milestones
+    min_words: 250
+    required: true
+    guidance: Phased rollout with gates.
+  - heading: Risks & Mitigations
+    min_words: 300
+    required: true
+    guidance: Top risks with probability, impact, mitigation, owner.
+  - heading: Governance & Measurement
+    min_words: 200
+    required: true
+    guidance: How progress is tracked, decision cadence, escalation path.

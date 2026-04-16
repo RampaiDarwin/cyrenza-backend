@@ -1,0 +1,40 @@
+id: cma
+name: Comparative Market Analysis (CMA)
+guidance: >-
+  Comparative Market Analysis. Required: comparable sales table with
+  per-property adjustments, an explicit $/sqm or $/sqft calculation for
+  the subject, recommended listing price AND acceptance range, and pricing
+  strategy (including reduction schedule if applicable).
+sections:
+  - heading: Property Summary
+    min_words: 180
+    required: true
+    guidance: Subject property snapshot — address, type, size, key features, valuation date.
+  - heading: Recommended Listing Price & Range
+    min_words: 180
+    required: true
+    guidance: Headline number + confidence range; justification in one paragraph.
+  - heading: Comparable Sales Analysis
+    min_words: 500
+    required: true
+    guidance: Comp table with adjustments; why each comp was chosen or excluded.
+  - heading: Market Conditions
+    min_words: 300
+    required: true
+    guidance: Recent trends, absorption, days-on-market, buyer demand signals.
+  - heading: Subject Property Adjustments
+    min_words: 350
+    required: true
+    guidance: Specific adjustments for size, condition, location, view, finishes, levies.
+  - heading: Pricing Strategy
+    min_words: 250
+    required: true
+    guidance: Launch price, reserve, likely trajectory; staged reductions if applicable.
+  - heading: Risk Factors
+    min_words: 200
+    required: true
+    guidance: Overpricing risk, under-supply risk, financing/interest rate exposure.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Full comp data, source links, assumption register.

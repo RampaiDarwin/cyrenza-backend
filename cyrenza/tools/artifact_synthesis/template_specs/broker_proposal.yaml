@@ -1,0 +1,40 @@
+id: broker_proposal
+name: Broker Proposal
+guidance: >-
+  New-business proposal. Market Survey section must name carriers
+  approached and why (or why not). Premium Summary is a standardised
+  comparison table. Broker Services specifies service-level commitments,
+  not aspirations.
+sections:
+  - heading: Cover Letter
+    min_words: 220
+    required: true
+    guidance: Addressed letter from lead broker; positioning; signer credentials.
+  - heading: Client Risk Profile
+    min_words: 300
+    required: true
+    guidance: Insured overview, operations, exposures, loss history highlights.
+  - heading: Market Survey and Results
+    min_words: 360
+    required: true
+    guidance: Carriers approached, quotes received, declined, not-approached rationale.
+  - heading: Recommended Program
+    min_words: 340
+    required: true
+    guidance: Structure, limits, retentions, key endorsements, carrier rationale.
+  - heading: Premium Summary
+    min_words: 260
+    required: true
+    guidance: Premium table vs expiring / alternatives; commission disclosure.
+  - heading: Broker Services and Team
+    min_words: 280
+    required: true
+    guidance: Service-level commitments, account team, escalation, quarterly reviews.
+  - heading: Implementation Plan
+    min_words: 200
+    required: true
+    guidance: Bind timeline, policy-document delivery, onboarding, first-90-day cadence.
+  - heading: References
+    min_words: 200
+    required: true
+    guidance: 2-3 named client references relevant to the insured's profile.

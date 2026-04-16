@@ -1,0 +1,52 @@
+id: confidential_information_memorandum
+name: Confidential Information Memorandum (CIM)
+guidance: >-
+  Sell-side comprehensive marketing document — longest finance
+  template. Historical Financial Performance must include 3-5 year
+  audited financials. Projections clearly labelled as management case
+  vs base case. Transaction Overview names process type and timeline.
+sections:
+  - heading: Executive Summary
+    min_words: 420
+    required: true
+    guidance: Company positioning, financials at a glance, process summary, transaction rationale.
+  - heading: Investment Highlights
+    min_words: 400
+    required: true
+    guidance: 5-8 highlights ordered by buyer-decision impact; each with supporting evidence.
+  - heading: Company Overview
+    min_words: 440
+    required: true
+    guidance: History, ownership, organisational structure, locations, governance.
+  - heading: Products and Services
+    min_words: 440
+    required: true
+    guidance: Product portfolio, development, differentiation, pipeline, pricing.
+  - heading: Market Opportunity
+    min_words: 400
+    required: true
+    guidance: Addressable market, growth drivers, segmentation, competitive dynamics.
+  - heading: Customer and Revenue Profile
+    min_words: 400
+    required: true
+    guidance: Customer concentration, cohorts, retention, geographic mix, revenue quality.
+  - heading: Operations
+    min_words: 360
+    required: true
+    guidance: Production/delivery model, supply chain, technology, quality systems.
+  - heading: Management Team
+    min_words: 320
+    required: true
+    guidance: Senior management profiles, bench, succession, retention vehicles.
+  - heading: Historical Financial Performance
+    min_words: 480
+    required: true
+    guidance: 3-5 year P&L, balance sheet, cash flow; quality-of-earnings summary.
+  - heading: Financial Projections
+    min_words: 440
+    required: true
+    guidance: Base case + management case; build-up, KPIs, working capital, capex.
+  - heading: Transaction Overview
+    min_words: 320
+    required: true
+    guidance: Process type, timeline, next steps, data room access, process contacts.

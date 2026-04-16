@@ -1,0 +1,44 @@
+id: investment_memo
+name: Investment Memo
+guidance: >-
+  This is an investment committee memorandum. The reader is making a
+  capital allocation decision. Every section should help them reach that
+  decision. Financial Analysis must include an explicit sensitivity table.
+  Recommendation must be unambiguous — not 'consider' or 'explore'.
+sections:
+  - heading: Executive Summary
+    min_words: 180
+    required: true
+    guidance: "Thesis sentence, recommendation (Invest / Pass / Conditional), three-bullet rationale, key risk + mitigant."
+  - heading: Transaction Overview
+    min_words: 250
+    required: true
+    guidance: Deal structure, size, timing, sourcing, competitive dynamics.
+  - heading: Investment Thesis
+    min_words: 600
+    required: true
+    guidance: 3-5 primary drivers with evidence; value creation levers quantified.
+  - heading: Financial Analysis
+    min_words: 700
+    required: true
+    guidance: "Revenue build, unit economics, margins, returns (IRR/MOIC/payback), sensitivity table."
+  - heading: Market & Competitive Landscape
+    min_words: 350
+    required: true
+    guidance: Market size, growth, competitive position, moat durability.
+  - heading: Risks & Mitigants
+    min_words: 400
+    required: true
+    guidance: Minimum 5 risks — execution, market, financial, regulatory, operational. Probability/impact/mitigation.
+  - heading: Diligence Gaps & Workstreams
+    min_words: 250
+    required: true
+    guidance: What we still don't know; priority diligence workstreams.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Explicit decision with conditions; governance and approval requirements.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Data tables, assumption register, comps, full source citations with confidence scores.

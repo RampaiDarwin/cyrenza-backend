@@ -1,0 +1,40 @@
+id: deposition_outline
+name: Deposition Outline
+guidance: >-
+  Topic-by-topic outline for witness examination. NOT prose — it's
+  structured question lists with exhibit references. Topic sections
+  parameterised in the template; the synthesis engine generates
+  topic-sections from findings.
+sections:
+  - heading: Witness Background
+    min_words: 200
+    required: true
+    guidance: Witness identity, role, relevance, prior testimony / statements.
+  - heading: Case Context for Witness
+    min_words: 240
+    required: true
+    guidance: Facts this witness is expected to support / refute; role in theory.
+  - heading: Topic 1 — Key Facts
+    min_words: 280
+    required: true
+    guidance: Questions to establish key facts within witness's knowledge.
+  - heading: Topic 2 — Documents
+    min_words: 280
+    required: true
+    guidance: Documents to present for authentication or context; questions per document.
+  - heading: Topic 3 — Communications
+    min_words: 240
+    required: true
+    guidance: Communications between witness and others; Bates-stamped references.
+  - heading: Topic 4 — Damages/Prejudice
+    min_words: 220
+    required: true
+    guidance: Questions bearing on damages, causation, or harm.
+  - heading: Impeachment Topics
+    min_words: 220
+    required: true
+    guidance: Prior inconsistent statements, bias, interest; foundational questions.
+  - heading: Exhibit List
+    min_words: 180
+    required: true
+    guidance: Numbered exhibit list with Bates ranges and purpose.

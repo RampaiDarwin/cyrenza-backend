@@ -1,0 +1,657 @@
+"""
+Read file content — extract text from various document types.
+
+Supports digital PDFs, scanned PDFs (OCR via Tesseract), images (OCR),
+DOCX, XLSX, CSV, and plain text formats. Layout-aware PDF extraction
+uses PyMuPDF's block-based reading order.
+
+OCR fallback chain: digital text → Tesseract OCR → vision LLM (if configured).
+"""
+
+from __future__ import annotations
+
+import base64
+import csv
+import io
+import json
+from typing import Any
+
+import structlog
+
+logger = structlog.get_logger(__name__)
+
+# Module-level extraction tracking for quality metadata
+_last_extraction_method: str = "raw_decode"
+_last_ocr_used: bool = False
+
+# Minimum average chars per page to consider a PDF "digital" (not scanned)
+_SPARSE_TEXT_THRESHOLD = 50
+# Max pages to OCR (prevents runaway on huge scanned docs)
+_MAX_OCR_PAGES = 30
+
+
+class VaultReadError(Exception):
+    """Raised when file content cannot be extracted.
+
+    The ingestion task catches this explicitly and marks the file's
+    indexing_status='failed' with the exception message surfaced via
+    `indexing_error`. Other callers (document_extract, vault_fetch) surface
+    this as a tool error rather than indexing nonsense like
+    "[Error reading file]" as legitimate content.
+    """
+
+
+async def read_file_content(
+    storage_path: str,
+    document_type: str,
+    pages: str | None = None,
+) -> str:
+    """Read and extract text content from a stored file."""
+    global _last_extraction_method, _last_ocr_used
+    _last_extraction_method = "raw_decode"
+    _last_ocr_used = False
+
+    from cyrenza.vault.storage import read_file_bytes
+
+    try:
+        raw_bytes = await read_file_bytes(storage_path)
+    except FileNotFoundError:
+        # Phase 4: raise instead of returning a placeholder. The ingestion
+        # task previously accepted the placeholder string as content and
+        # marked the file as indexed. Raising routes us to
+        # indexing_status='failed' with the real reason.
+        raise VaultReadError(f"file_not_found: {storage_path}")
+    except Exception as e:
+        logger.error("file_read_failed", path=storage_path, error=str(e))
+        raise VaultReadError(
+            f"storage_read_failed: {type(e).__name__}: {e}"
+        ) from e
+
+    return await _extract_content_from_bytes(raw_bytes, document_type, pages)
+
+
+async def _extract_content_from_bytes(
+    raw_bytes: bytes,
+    document_type: str,
+    pages: str | None = None,
+) -> str:
+    """Extract text content from raw file bytes. Core dispatch logic."""
+    global _last_extraction_method, _last_ocr_used
+    try:
+        if document_type == "pdf":
+            return await _extract_pdf(raw_bytes, pages)
+        elif document_type == "docx":
+            _last_extraction_method = "digital"
+            return _extract_docx(raw_bytes)
+        elif document_type == "xlsx":
+            _last_extraction_method = "digital"
+            return _extract_xlsx(raw_bytes)
+        elif document_type == "csv":
+            _last_extraction_method = "digital"
+            return raw_bytes.decode("utf-8", errors="replace")
+        elif document_type in ("txt", "markdown", "html"):
+            _last_extraction_method = "digital"
+            return raw_bytes.decode("utf-8", errors="replace")
+        elif document_type == "json":
+            _last_extraction_method = "digital"
+            try:
+                data = json.loads(raw_bytes)
+                return json.dumps(data, indent=2, ensure_ascii=False)
+            except json.JSONDecodeError:
+                return raw_bytes.decode("utf-8", errors="replace")
+        elif document_type == "image":
+            return await _extract_image_text(raw_bytes)
+        else:
+            return raw_bytes.decode("utf-8", errors="replace")
+    except Exception as e:
+        # Phase 4: raise instead of returning a placeholder. See VaultReadError.
+        logger.error("content_extraction_failed",
+                     doc_type=document_type, error=str(e))
+        raise VaultReadError(
+            f"extract_failed_{document_type}: {type(e).__name__}: {e}"
+        ) from e
+
+
+def _extract_tables_from_bytes(
+    raw_bytes: bytes,
+    document_type: str,
+) -> list[dict[str, Any]]:
+    """Extract tables from raw file bytes. Core dispatch logic."""
+    if document_type == "csv":
+        return _tables_from_csv(raw_bytes)
+    elif document_type == "xlsx":
+        return _tables_from_xlsx(raw_bytes)
+    elif document_type == "pdf":
+        return _tables_from_pdf(raw_bytes)
+    elif document_type == "docx":
+        return _tables_from_docx(raw_bytes)
+    else:
+        return []
+
+
+async def read_file_with_quality(
+    storage_path: str,
+    document_type: str,
+    pages: str | None = None,
+) -> dict[str, Any]:
+    """Read content + tables + quality metadata. Used by document_extract tool."""
+    global _last_extraction_method, _last_ocr_used
+    _last_extraction_method = "raw_decode"
+    _last_ocr_used = False
+
+    from cyrenza.vault.storage import read_file_bytes
+
+    try:
+        raw_bytes = await read_file_bytes(storage_path)
+    except FileNotFoundError:
+        return {
+            "text": "[File not found in storage]", "tables": [],
+            "quality": {"method": "raw_decode", "confidence": 0.50,
+                        "ocr_used": False, "page_count": None,
+                        "char_count": 0, "has_tables": False},
+        }
+    except Exception as e:
+        logger.error("file_read_failed", path=storage_path, error=str(e))
+        err = f"[Error reading file: {type(e).__name__}]"
+        return {
+            "text": err, "tables": [],
+            "quality": {"method": "raw_decode", "confidence": 0.50,
+                        "ocr_used": False, "page_count": None,
+                        "char_count": len(err), "has_tables": False},
+        }
+
+    # Single download, extract both content and tables from same bytes
+    text = await _extract_content_from_bytes(raw_bytes, document_type, pages)
+
+    tables: list[dict[str, Any]] = []
+    if document_type in ("pdf", "xlsx", "csv", "docx"):
+        try:
+            tables = _extract_tables_from_bytes(raw_bytes, document_type)
+        except Exception as e:
+            logger.error("table_extraction_failed", path=storage_path, error=str(e))
+
+    # Page count from same bytes (no re-download)
+    page_count = None
+    if document_type == "pdf":
+        try:
+            import fitz
+            doc = fitz.open(stream=raw_bytes, filetype="pdf")
+            page_count = len(doc)
+        except Exception:
+            pass
+
+    confidence_map = {
+        "digital": 0.95, "ocr_tesseract": 0.80,
+        "ocr_vision": 0.90, "raw_decode": 0.50,
+    }
+
+    return {
+        "text": text,
+        "tables": tables,
+        "quality": {
+            "method": _last_extraction_method,
+            "confidence": confidence_map.get(_last_extraction_method, 0.50),
+            "ocr_used": _last_ocr_used,
+            "page_count": page_count,
+            "char_count": len(text),
+            "has_tables": len(tables) > 0,
+        },
+    }
+
+
+async def extract_tables_from_file(
+    storage_path: str,
+    document_type: str,
+) -> list[dict[str, Any]]:
+    """Extract tables from a document. Returns list of {headers, rows} dicts."""
+    from cyrenza.vault.storage import read_file_bytes
+
+    try:
+        raw_bytes = await read_file_bytes(storage_path)
+    except Exception as e:
+        logger.error("table_read_failed", path=storage_path, error=str(e))
+        return []
+
+    try:
+        return _extract_tables_from_bytes(raw_bytes, document_type)
+    except Exception as e:
+        logger.error("table_extraction_failed", path=storage_path, error=str(e))
+        return []
+
+
+# ---------------------------------------------------------------------------
+# PDF extraction — layout-aware with OCR fallback
+# ---------------------------------------------------------------------------
+
+async def _extract_pdf(data: bytes, pages: str | None = None) -> str:
+    """Extract text from PDF. Digital text first, OCR fallback for scanned pages."""
+    global _last_extraction_method, _last_ocr_used
+
+    try:
+        import fitz
+    except ImportError:
+        return _extract_pdf_pdfplumber_fallback(data, pages)
+
+    doc = fitz.open(stream=data, filetype="pdf")
+    page_range = _parse_page_range(pages, len(doc))
+
+    # Pass 1: layout-aware digital text extraction
+    text_parts = []
+    for page_num in page_range:
+        text_parts.append(_extract_pdf_page_text(doc[page_num]))
+
+    combined = "\n\n".join(text_parts)
+    _last_extraction_method = "digital"
+
+    # Check if text is sparse (likely scanned)
+    avg_chars = len(combined.strip()) / max(len(page_range), 1)
+    if avg_chars < _SPARSE_TEXT_THRESHOLD:
+        ocr_result = await _ocr_pdf_pages(doc, page_range)
+        if ocr_result:
+            combined = "\n\n".join(ocr_result)
+
+    return combined
+
+
+def _extract_pdf_page_text(page: Any) -> str:
+    """Extract text from a single PDF page with layout awareness.
+
+    Uses PyMuPDF's dict output which provides text blocks with bounding boxes
+    in reading order — handles multi-column layouts better than bare get_text().
+    """
+    try:
+        blocks = page.get_text("dict")["blocks"]
+    except Exception:
+        return page.get_text()
+
+    parts = []
+    for block in blocks:
+        if block.get("type") != 0:  # 0 = text block
+            continue
+        block_lines = []
+        for line in block.get("lines", []):
+            line_text = " ".join(
+                span["text"] for span in line.get("spans", []) if span.get("text")
+            )
+            if line_text.strip():
+                block_lines.append(line_text)
+        if block_lines:
+            parts.append("\n".join(block_lines))
+
+    return "\n\n".join(parts)
+
+
+def _extract_pdf_pdfplumber_fallback(data: bytes, pages: str | None = None) -> str:
+    """Fallback PDF extraction using pdfplumber when PyMuPDF unavailable."""
+    global _last_extraction_method
+    try:
+        import pdfplumber
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            page_range = _parse_page_range(pages, len(pdf.pages))
+            texts = [pdf.pages[i].extract_text() or "" for i in page_range]
+            _last_extraction_method = "digital"
+            return "\n\n".join(texts)
+    except ImportError:
+        logger.warning("no_pdf_library")
+        return "[PDF content — install PyMuPDF or pdfplumber to extract]"
+
+
+# ---------------------------------------------------------------------------
+# OCR — Tesseract via PyMuPDF, with vision LLM fallback
+# ---------------------------------------------------------------------------
+
+def _ocr_available() -> bool:
+    """Check if Tesseract OCR is available via PyMuPDF."""
+    from cyrenza.config import get_settings
+    if not get_settings().ocr_enabled:
+        return False
+    try:
+        import fitz
+        # PyMuPDF's OCR requires Tesseract — probe by checking the function exists
+        return hasattr(fitz.Page, "get_textpage_ocr")
+    except ImportError:
+        return False
+
+
+async def _ocr_pdf_pages(doc: Any, page_range: range) -> list[str] | None:
+    """OCR scanned PDF pages via Tesseract. Returns None if unavailable."""
+    global _last_extraction_method, _last_ocr_used
+
+    if not _ocr_available():
+        # Try vision LLM fallback
+        return await _vision_ocr_pdf_pages(doc, page_range)
+
+    capped = page_range if len(page_range) <= _MAX_OCR_PAGES else range(
+        page_range.start, page_range.start + _MAX_OCR_PAGES)
+
+    try:
+        parts = []
+        for page_num in capped:
+            page = doc[page_num]
+            tp = page.get_textpage_ocr(language="eng", dpi=300, full=True)
+            text = page.get_text(textpage=tp)
+            parts.append(text)
+
+        if any(p.strip() for p in parts):
+            _last_extraction_method = "ocr_tesseract"
+            _last_ocr_used = True
+            logger.info("ocr_tesseract_success", pages=len(parts))
+            return parts
+        return None
+    except Exception as e:
+        logger.warning("ocr_tesseract_failed", error=str(e))
+        return await _vision_ocr_pdf_pages(doc, page_range)
+
+
+async def _vision_ocr_pdf_pages(doc: Any, page_range: range) -> list[str] | None:
+    """Fallback: render PDF pages to images and OCR via vision LLM.
+
+    Phase 4: token-capped. We tally a rough token count (≈ len(text) // 4)
+    as we go and stop processing remaining pages once `ocr_vision_max_tokens`
+    is reached. Partial content is still returned and flagged via
+    `_last_extraction_method = 'ocr_vision_partial'` so downstream code
+    knows the read was capped.
+    """
+    global _last_extraction_method, _last_ocr_used
+    from cyrenza.config import get_settings
+
+    settings = get_settings()
+    if not settings.ocr_vision_llm_fallback:
+        return None
+
+    capped = page_range if len(page_range) <= _MAX_OCR_PAGES else range(
+        page_range.start, page_range.start + _MAX_OCR_PAGES)
+    max_tokens = max(int(settings.ocr_vision_max_tokens or 0), 0)
+
+    try:
+        parts: list[str] = []
+        total_tokens = 0
+        pages_skipped = 0
+        hit_cap = False
+        for page_num in capped:
+            if max_tokens and total_tokens >= max_tokens:
+                # Budget blown — skip the remaining pages.
+                hit_cap = True
+                pages_skipped = len(list(capped)) - len(parts)
+                break
+            page = doc[page_num]
+            pix = page.get_pixmap(dpi=200)
+            image_bytes = pix.tobytes("png")
+            text = await _vision_llm_extract(image_bytes)
+            parts.append(text)
+            total_tokens += len(text) // 4  # rough char→token proxy
+
+        if any(p.strip() for p in parts):
+            _last_extraction_method = (
+                "ocr_vision_partial" if hit_cap else "ocr_vision"
+            )
+            _last_ocr_used = True
+            if hit_cap:
+                logger.warning(
+                    "ocr_vision_capped",
+                    pages_processed=len(parts),
+                    pages_skipped=pages_skipped,
+                    approx_tokens=total_tokens,
+                    max_tokens=max_tokens,
+                )
+            else:
+                logger.info("ocr_vision_success", pages=len(parts))
+            return parts
+        return None
+    except Exception as e:
+        logger.warning("ocr_vision_failed", error=str(e))
+        return None
+
+
+async def _extract_image_text(data: bytes) -> str:
+    """Extract text from an image file via OCR."""
+    global _last_extraction_method, _last_ocr_used
+
+    try:
+        import fitz
+        # Open image as a single-page PDF document
+        doc = fitz.open(stream=data, filetype="png")
+        page = doc[0]
+
+        if _ocr_available():
+            try:
+                tp = page.get_textpage_ocr(language="eng", dpi=300, full=True)
+                text = page.get_text(textpage=tp)
+                if text.strip():
+                    _last_extraction_method = "ocr_tesseract"
+                    _last_ocr_used = True
+                    return text
+            except Exception as e:
+                logger.warning("image_ocr_tesseract_failed", error=str(e))
+
+        # Vision LLM fallback for images
+        from cyrenza.config import get_settings
+        if get_settings().ocr_vision_llm_fallback:
+            text = await _vision_llm_extract(data)
+            if text.strip():
+                _last_extraction_method = "ocr_vision"
+                _last_ocr_used = True
+                return text
+
+        return "[Image file — OCR unavailable. Install Tesseract for text extraction.]"
+
+    except ImportError:
+        # No PyMuPDF — try vision LLM directly
+        from cyrenza.config import get_settings
+        if get_settings().ocr_vision_llm_fallback:
+            text = await _vision_llm_extract(data)
+            if text.strip():
+                _last_extraction_method = "ocr_vision"
+                _last_ocr_used = True
+                return text
+        return "[Image file — install PyMuPDF and Tesseract for OCR extraction.]"
+
+
+async def _vision_llm_extract(image_bytes: bytes) -> str:
+    """Extract text from an image using a vision LLM (Claude Haiku 4.5)."""
+    try:
+        from cyrenza.llm.registry import resolve_model
+        from cyrenza.llm.providers import get_provider, BlockDelta
+
+        model = resolve_model("standard")  # Haiku 4.5 — cheap, vision-capable
+        provider = get_provider(model.provider)
+
+        b64 = base64.b64encode(image_bytes).decode()
+        messages = [{
+            "role": "user",
+            "content": [
+                {
+                    "type": "image",
+                    "source": {"type": "base64", "media_type": "image/png", "data": b64},
+                },
+                {
+                    "type": "text",
+                    "text": (
+                        "Extract ALL text from this image exactly as it appears. "
+                        "Preserve layout, tables, columns, and structure. "
+                        "Return only the extracted text, no commentary."
+                    ),
+                },
+            ],
+        }]
+
+        text = ""
+        async for event in provider.stream(
+            model=model, system_prompt="You are a precise OCR system.",
+            messages=messages, tools=None, temperature=0.0, max_tokens=4096,
+        ):
+            if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
+                text += event.text
+
+        return text
+    except Exception as e:
+        logger.warning("vision_llm_extract_failed", error=str(e))
+        return ""
+
+
+# ---------------------------------------------------------------------------
+# Non-PDF extractors (unchanged logic)
+# ---------------------------------------------------------------------------
+
+def _extract_docx(data: bytes) -> str:
+    """Extract text from DOCX, including table content."""
+    try:
+        from docx import Document
+
+        doc = Document(io.BytesIO(data))
+        parts = []
+        for p in doc.paragraphs:
+            if p.text.strip():
+                parts.append(p.text)
+        for table in doc.tables:
+            table_rows = []
+            for row in table.rows:
+                cells = [cell.text.strip() for cell in row.cells]
+                table_rows.append(" | ".join(cells))
+            if table_rows:
+                parts.append("\n".join(table_rows))
+        return "\n\n".join(parts)
+    except ImportError:
+        return "[DOCX content — install python-docx to extract]"
+
+
+def _extract_xlsx(data: bytes) -> str:
+    """Extract text from XLSX, sheet by sheet."""
+    try:
+        import openpyxl
+
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        parts = []
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            parts.append(f"=== Sheet: {sheet_name} ===")
+            for row in ws.iter_rows(values_only=True):
+                cells = [str(c) if c is not None else "" for c in row]
+                if any(cells):
+                    parts.append("\t".join(cells))
+        return "\n".join(parts)
+    except ImportError:
+        return "[XLSX content — install openpyxl to extract]"
+
+
+# ---------------------------------------------------------------------------
+# Table extraction
+# ---------------------------------------------------------------------------
+
+def _tables_from_csv(data: bytes) -> list[dict[str, Any]]:
+    """Parse CSV into table structure."""
+    text = data.decode("utf-8", errors="replace")
+    reader = csv.reader(io.StringIO(text))
+    rows = list(reader)
+    if not rows:
+        return []
+    return [{"headers": rows[0], "rows": rows[1:], "row_count": len(rows) - 1}]
+
+
+def _tables_from_xlsx(data: bytes) -> list[dict[str, Any]]:
+    """Extract tables from XLSX."""
+    try:
+        import openpyxl
+
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        tables = []
+        for sheet_name in wb.sheetnames:
+            ws = wb[sheet_name]
+            rows = []
+            headers = None
+            for i, row in enumerate(ws.iter_rows(values_only=True)):
+                cells = [str(c) if c is not None else "" for c in row]
+                if i == 0:
+                    headers = cells
+                else:
+                    rows.append(cells)
+            if headers and rows:
+                tables.append({"sheet": sheet_name, "headers": headers,
+                               "rows": rows[:500], "row_count": len(rows)})
+        return tables
+    except ImportError:
+        return []
+
+
+def _tables_from_pdf(data: bytes) -> list[dict[str, Any]]:
+    """Extract tables from PDF using PyMuPDF find_tables (handles borderless)."""
+    try:
+        import fitz
+        doc = fitz.open(stream=data, filetype="pdf")
+        tables = []
+        for i in range(min(len(doc), 20)):
+            page = doc[i]
+            try:
+                tab_finder = page.find_tables()
+                for tab in tab_finder.tables:
+                    rows = tab.extract()
+                    if rows and len(rows) > 1:
+                        clean = [[cell or "" for cell in row] for row in rows]
+                        tables.append({"page": i + 1, "headers": clean[0],
+                                       "rows": clean[1:], "row_count": len(clean) - 1})
+            except Exception:
+                pass  # Skip page on error, continue with others
+
+        if tables:
+            return tables
+        # Fallback to pdfplumber if find_tables found nothing
+        return _tables_from_pdf_pdfplumber(data)
+    except ImportError:
+        return _tables_from_pdf_pdfplumber(data)
+
+
+def _tables_from_pdf_pdfplumber(data: bytes) -> list[dict[str, Any]]:
+    """Fallback: extract tables from PDF using pdfplumber."""
+    try:
+        import pdfplumber
+        tables = []
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            for i, page in enumerate(pdf.pages[:20]):
+                for table in (page.extract_tables() or []):
+                    if table and len(table) > 1:
+                        tables.append({"page": i + 1, "headers": table[0],
+                                       "rows": table[1:], "row_count": len(table) - 1})
+        return tables
+    except ImportError:
+        return []
+
+
+def _tables_from_docx(data: bytes) -> list[dict[str, Any]]:
+    """Extract tables from DOCX."""
+    try:
+        from docx import Document
+        doc = Document(io.BytesIO(data))
+        tables = []
+        for table in doc.tables:
+            rows = []
+            for row in table.rows:
+                cells = [cell.text.strip() for cell in row.cells]
+                rows.append(cells)
+            if rows:
+                tables.append({"headers": rows[0] if rows else [],
+                               "rows": rows[1:] if len(rows) > 1 else [],
+                               "row_count": max(0, len(rows) - 1)})
+        return tables
+    except ImportError:
+        return []
+
+
+# ---------------------------------------------------------------------------
+# Utilities
+# ---------------------------------------------------------------------------
+
+def _parse_page_range(pages: str | None, total: int) -> range:
+    """Parse a page range string like '1-5' into a range."""
+    if not pages:
+        return range(total)
+    try:
+        if "-" in pages:
+            start, end = pages.split("-", 1)
+            return range(max(0, int(start) - 1), min(total, int(end)))
+        else:
+            page_num = int(pages) - 1
+            if 0 <= page_num < total:
+                return range(page_num, page_num + 1)
+    except ValueError:
+        pass
+    return range(total)

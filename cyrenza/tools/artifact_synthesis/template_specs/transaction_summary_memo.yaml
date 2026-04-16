@@ -1,0 +1,39 @@
+id: transaction_summary_memo
+name: Transaction Summary Memo
+guidance: >-
+  Point-in-time status memo for an in-progress deal. All dates must be
+  specific (not "soon"). Outstanding Items section is a checklist, not
+  narrative. Next Actions names the owner of every action.
+sections:
+  - heading: Transaction Summary
+    min_words: 200
+    required: true
+    guidance: Parties, property, price, transaction type, current stage.
+  - heading: Offer and Counter History
+    min_words: 260
+    required: true
+    guidance: Each round of negotiation; date, price, key terms moved.
+  - heading: Key Terms
+    min_words: 240
+    required: true
+    guidance: Price, deposit, finance, occupation, special conditions.
+  - heading: Active Contingencies
+    min_words: 260
+    required: true
+    guidance: Inspection, finance, bond, sale-of-buyer's-property; dates; status.
+  - heading: Timeline and Milestones
+    min_words: 220
+    required: true
+    guidance: Dates for conditions, registration, occupation, transfer, closing.
+  - heading: Outstanding Items
+    min_words: 180
+    required: true
+    guidance: Checklist of required actions; owner; due date.
+  - heading: Risks
+    min_words: 180
+    required: true
+    guidance: Deal-risk items with probability and mitigation if any.
+  - heading: Next Actions
+    min_words: 160
+    required: true
+    guidance: Specific action, owner, due date; who the seller/buyer hears from next.

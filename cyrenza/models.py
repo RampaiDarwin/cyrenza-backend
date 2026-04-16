@@ -1,0 +1,2106 @@
+"""
+Request/response Pydantic models for the API.
+Database ORM models for Postgres.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    String,
+    Text,
+    func,
+)
+
+# Use JSON (works on both Postgres and SQLite) instead of postgresql.JSONB
+JSONB = JSON
+from sqlalchemy.orm import Mapped, mapped_column
+
+from cyrenza.db import Base
+
+
+# =============================================================================
+# Enums
+# =============================================================================
+
+class UserStatus(str, Enum):
+    PENDING = "pending"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    DEACTIVATED = "deactivated"
+
+
+class UserRole(str, Enum):
+    USER = "user"
+    ADMIN = "admin"
+    SUPER_ADMIN = "super_admin"
+
+
+class WorkspaceRole(str, Enum):
+    OWNER = "owner"
+    ADMIN = "admin"
+    EDITOR = "editor"
+    VIEWER = "viewer"
+
+
+class MessageRole(str, Enum):
+    USER = "user"
+    ASSISTANT = "assistant"
+    SYSTEM = "system"
+    TOOL = "tool"
+
+
+class ConversationStatus(str, Enum):
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
+class ArtifactFormat(str, Enum):
+    DOCX = "docx"
+    PDF = "pdf"
+    XLSX = "xlsx"
+    PPTX = "pptx"
+    CSV = "csv"
+    JSON = "json"
+    MARKDOWN = "markdown"
+    HTML = "html"
+    TXT = "txt"
+
+
+class DocumentType(str, Enum):
+    PDF = "pdf"
+    DOCX = "docx"
+    XLSX = "xlsx"
+    CSV = "csv"
+    TXT = "txt"
+    MARKDOWN = "markdown"
+    HTML = "html"
+    JSON = "json"
+    IMAGE = "image"
+
+
+# =============================================================================
+# ORM Models — Postgres tables
+# =============================================================================
+
+class TenantRow(Base):
+    __tablename__ = "tenants"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    slug: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    plan: Mapped[str] = mapped_column(String(50), default="starter")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    enabled_industries: Mapped[list] = mapped_column(JSONB, default=list)  # ["finance", "legal"] — empty = all
+    settings: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class UserRow(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    username: Mapped[str] = mapped_column(String(100), nullable=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    identity_provider: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default=UserStatus.ACTIVE.value)
+    role: Mapped[str] = mapped_column(String(20), default=UserRole.USER.value)
+    profile: Mapped[dict] = mapped_column(JSONB, default=dict)
+    preferences: Mapped[dict] = mapped_column(JSONB, default=dict)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("ix_users_tenant_email", "tenant_id", "email", unique=True),
+    )
+
+
+class WorkspaceRow(Base):
+    __tablename__ = "workspaces"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    slug: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    owner_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    industry: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    is_personal: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    settings: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("ix_workspaces_tenant_slug", "tenant_id", "slug", unique=True),
+    )
+
+
+class WorkspaceMemberRow(Base):
+    __tablename__ = "workspace_members"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(20), default=WorkspaceRole.VIEWER.value)
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_wm_workspace_user", "workspace_id", "user_id", unique=True),
+    )
+
+
+class ConversationRow(Base):
+    __tablename__ = "conversations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default=ConversationStatus.ACTIVE.value)
+    message_count: Mapped[int] = mapped_column(Integer, default=0)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("ix_conv_tenant_workspace_user", "tenant_id", "workspace_id", "user_id"),
+        Index("ix_conv_tenant_workspace_status", "tenant_id", "workspace_id", "status"),
+    )
+
+
+class MessageRow(Base):
+    __tablename__ = "messages"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    conversation_id: Mapped[str] = mapped_column(String(36), ForeignKey("conversations.id"), nullable=False, index=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    agent_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    tool_calls: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    tool_results: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    thinking_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    thinking_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    stop_reason: Mapped[str] = mapped_column(String(20), default="end_turn", server_default="end_turn")
+    token_count: Mapped[int] = mapped_column(Integer, default=0)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    attachments: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_msg_conversation_sequence", "conversation_id", "sequence"),
+    )
+
+
+class VaultFileRow(Base):
+    __tablename__ = "vault_files"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False, index=True)
+    filename: Mapped[str] = mapped_column(String(500), nullable=False)
+    document_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(1000), nullable=False)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Phase 7 vault-remediation (Tranche 1 B2): two-phase commit status.
+    # `pending` = row written, storage write not yet confirmed.
+    # `ready`   = blob is durable; all user-facing reads filter on this.
+    # `failed`  = storage write failed; reconciler will sweep.
+    # Existing rows default to `ready` so the read path stays live after the
+    # migration without a manual backfill.
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="ready", server_default="ready",
+    )
+    # Phase 7 vault-remediation (Tranche 1 H5 + Tranche 2 M3): MIME detected
+    # from magic bytes at upload; drives Content-Type on download.
+    content_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # Phase 7 vault-remediation (Tranche 2 M6): pin the backend used at
+    # upload so env-var flips don't orphan reads.
+    storage_backend: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    is_indexed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Phase 4 — explicit indexing state the frontend can surface.
+    # Values: "pending" | "processing" | "indexed" | "failed" | "unsupported"
+    # `is_indexed` is kept for backwards-compat and is True iff indexing_status == "indexed".
+    indexing_status: Mapped[str] = mapped_column(
+        String(20), default="pending", nullable=False,
+    )
+    indexed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    indexing_error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    owner_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    # Tranche 4: typed FK to vault_folders. NULL = workspace root
+    # (single, explicit meaning — no more ambiguity with "did the
+    # folder fail to resolve?"). The legacy ``folder`` text column was
+    # dropped by migration 023; every read path now uses ``folder_id``.
+    folder_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("vault_folders.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    # Versioning
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    parent_file_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    is_latest: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Soft delete
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    deleted_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # Access control
+    access_level: Mapped[str] = mapped_column(
+        String(20), default="workspace",
+    )  # workspace | restricted | confidential
+    allowed_users: Mapped[list] = mapped_column(JSONB, default=list)
+    # Tranche 9 — deadline extraction. List of dicts:
+    #   [{date: "2026-08-31", iso_date: "...", action: "contract
+    #     termination", confidence: 0.85, source_snippet: "..."}, ...]
+    # Populated by the Haiku classifier during ingestion; separately the
+    # classifier creates ``agent_watchers`` rows so the user gets 14/7/1
+    # day alerts.
+    extracted_deadlines: Mapped[list | None] = mapped_column(
+        JSONB, nullable=True,
+    )
+    # Timestamps
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        # Tranche 4: legacy ``ix_vault_workspace_folder`` (on text column)
+        # was dropped by migration 023; the new index lives on
+        # ``(workspace_id, folder_id)`` and is created in the migration
+        # because it's a partial index (PG only) referencing
+        # deleted_at IS NULL.
+        # Phase 7 vault-remediation (Tranche 1 B2): reconciler's hot query
+        # scans by (status, created_at) to find old PENDING rows.
+        Index("ix_vault_files_status_created", "status", "created_at"),
+    )
+
+
+class VaultFolderRow(Base):
+    """First-class folder entity (Tranche 4).
+
+    Replaces the dual ``document_type='folder'`` / implicit text-path
+    model. Every folder lives here; every file references one (or none,
+    meaning workspace root) via :attr:`VaultFileRow.folder_id`.
+
+    The ``path`` column is materialised on write — kept consistent with
+    the parent chain by :func:`cyrenza.vault.folders.materialise_path`.
+    Reads use it as the canonical breadcrumb without recursing through
+    parent_id at query time.
+    """
+    __tablename__ = "vault_folders"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False, index=True,
+    )
+    parent_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("vault_folders.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    name: Mapped[str] = mapped_column(String(500), nullable=False)
+    # Materialised path with '/' separators. Always kept consistent with
+    # parent_id by the helper layer; never edited directly.
+    path: Mapped[str] = mapped_column(String(2000), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    # ACL mirrors VaultFileRow's vocabulary so future folder-level
+    # permission enforcement can reuse the same code path.
+    access_level: Mapped[str] = mapped_column(String(20), default="workspace")
+    allowed_users: Mapped[list] = mapped_column(JSONB, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    deleted_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_vault_folders_workspace_parent", "workspace_id", "parent_id",
+        ),
+        Index(
+            "ix_vault_folders_workspace_path", "workspace_id", "path",
+        ),
+    )
+
+
+class ArtifactRow(Base):
+    __tablename__ = "artifacts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    conversation_id: Mapped[str] = mapped_column(String(36), ForeignKey("conversations.id"), nullable=False, index=True)
+    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    format: Mapped[str] = mapped_column(String(20), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(1000), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    download_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    preview_url: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    # Phase 1 — artifact synthesis instrumentation. All nullable for
+    # backwards compat with artifacts produced by the legacy renderer path.
+    artifact_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    audience: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    synthesis_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    synthesis_input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    synthesis_output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # Versioning
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    parent_artifact_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    is_latest: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Soft delete
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    # Tranche 10 — reviewer (10A). Default ``not_reviewed`` so legacy
+    # artifacts created before T10 keep a meaningful status.
+    review_status: Mapped[str] = mapped_column(
+        String(20), nullable=False,
+        server_default="not_reviewed", default="not_reviewed",
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    reviewed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # JSONB list of issue dicts:
+    #   [{severity, location, description, suggested_fix, code?}, ...]
+    review_issues: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    review_retry_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ArtifactProvenanceRow(Base):
+    """One ``[PROV:...]`` marker resolution per row (Tranche 10 10B).
+
+    Populated by :mod:`cyrenza.tools.artifact_synthesis.synthesizer`
+    after the synthesis LLM returns the structured output. The
+    renderers read this table to turn inline markers into clickable
+    citations (PDF superscript, DOCX footnote, HTML anchor, Markdown
+    footnote).
+    """
+    __tablename__ = "artifact_provenance"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    artifact_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("artifacts.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    # The marker emitted by the synthesizer. Format:
+    # ``<chunk_id>:<source_file_id>:<page>``. The marker_id is what
+    # appears inline as ``[PROV:...]``.
+    marker_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    chunk_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_file_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    source_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    quoted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    page: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    line_range: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Render order — preserves the order the markers appeared in the
+    # synthesised text so the FE drawer reads top-to-bottom.
+    ordinal: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_artifact_provenance_artifact_marker",
+            "artifact_id", "marker_id",
+        ),
+    )
+
+
+class UsageEventRow(Base):
+    __tablename__ = "usage_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    model_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_usage_tenant_created", "tenant_id", "created_at"),
+    )
+
+
+class TenantQuotaRow(Base):
+    __tablename__ = "tenant_quotas"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), unique=True, nullable=False, index=True)
+    monthly_token_limit: Mapped[int] = mapped_column(Integer, default=10_000_000)
+    current_usage: Mapped[int] = mapped_column(Integer, default=0)
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Tranche 4: per-tenant overrides for upload throughput. Defaults
+    # come from cyrenza.config.Settings (upload_rate_limit_rpm,
+    # vault_bulk_upload_max, upload_bytes_per_min_user). NULL means
+    # "use the default"; a value here wins.
+    upload_rpm_override: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
+    )
+    bulk_max_override: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
+    )
+    upload_bytes_per_min_override: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True,
+    )
+    # Tranche 7 additions:
+    # * Per-tenant routing-guardrail thresholds. JSON blob with any
+    #   subset of: fanout_soft_limit, fanout_hard_limit,
+    #   loop_soft_warn, loop_hard_ceiling. Falls back to the
+    #   Tranche 6 module constants when a key is missing.
+    routing_thresholds: Mapped[dict | None] = mapped_column(
+        JSONB, nullable=True,
+    )
+    # * Per-tenant override for the delegate_agent hop ceiling.
+    #   NULL => use settings.delegation_max_depth (default 2).
+    delegation_max_depth_override: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
+    )
+    # Tranche 8 — firm-knowledge moat (Loop A, always on):
+    #   * ``firm_knowledge_auto_index``: every finalized artifact is
+    #     re-indexed into the tenant's RAG corpus tagged
+    #     ``source_type='firm_generated'`` so future agents can cite it.
+    #     Default ON (migration 029). Tenants can opt out via admin
+    #     settings — the column stays because retention + discoverability
+    #     still need a row.
+    #   * ``firm_knowledge_retention_days``: TTL for firm-generated
+    #     chunks. Hard-deleted from Weaviate + Postgres on expiry.
+    #   * ``firm_knowledge_discoverable_by``: governs who can surface
+    #     a prior artifact via rag_query. ``tenant_wide`` (anyone in
+    #     the tenant), ``workspace_only`` (same workspace), or
+    #     ``creator_only`` (originating user).
+    firm_knowledge_auto_index: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true", default=True,
+    )
+    firm_knowledge_retention_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="365", default=365,
+    )
+    firm_knowledge_discoverable_by: Mapped[str] = mapped_column(
+        String(32), nullable=False,
+        server_default="tenant_wide", default="tenant_wide",
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class TenantPromptOverrideRow(Base):
+    """Per-tenant prompt override (Tranche 8 — Loop B).
+
+    Clustering nightly edits (``cyrenza/learning/edit_clustering.py``)
+    produces override candidates: "this firm prefers X over Y" or
+    "this firm always includes Z". Admins approve candidates; approved
+    rows are injected into matching agents' system prompts by
+    :func:`cyrenza.pipeline.prompt.build_system_prompt`.
+
+    ``agent_id_pattern``:
+      * NULL / ``"*"``     — applies to every agent in the tenant.
+      * ``"legal:*"``     — applies to every agent in an industry.
+      * ``"legal:contract_review"`` — applies to one specific agent.
+
+    ``status`` lifecycle: ``candidate`` → ``live`` (admin approves) OR
+    ``rejected`` (admin declines) OR ``archived`` (superseded /
+    invalidated). Only ``live`` rows participate in prompt assembly.
+
+    ``pattern`` describes what the cluster observed (e.g. "edits
+    replaced 'shall' with 'must' in 7 contract-review outputs"). The
+    actual text to add/prepend sits in ``override_text``.
+    """
+    __tablename__ = "tenant_prompt_overrides"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"),
+        nullable=False, index=True,
+    )
+    agent_id_pattern: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    pattern: Mapped[str] = mapped_column(String(500), nullable=False)
+    override_text: Mapped[str] = mapped_column(Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(
+        Float, nullable=False, server_default="0.5", default=0.5,
+    )
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False,
+        server_default="candidate", default="candidate",
+    )
+    supporting_edit_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    source_cluster_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    rejected_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_tenant_prompt_overrides_tenant_status",
+            "tenant_id", "status",
+        ),
+        Index(
+            "ix_tenant_prompt_overrides_cluster",
+            "source_cluster_id",
+        ),
+    )
+
+
+class UploadByteLedgerRow(Base):
+    """Persistent audit trail behind the byte-budget rate limiter (Tranche 5).
+
+    Redis is the hot path for grant/refund. This table is the audit
+    trail and the cross-restart fallback (if Redis is wiped, the
+    sliding window can be reconstructed from rows where
+    ``reserved_at >= now() - 60s``).
+
+    Status transitions:
+      pending  → committed   (upload succeeded, bytes_committed set)
+      pending  → refunded    (upload failed, settled_at set)
+      pending  → expired     (sweeper found a >5min orphan reservation)
+    """
+    __tablename__ = "upload_byte_ledger"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    bytes_reserved: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    bytes_committed: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True,
+    )
+    file_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="pending",
+    )
+    reserved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
+    )
+    settled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_byte_ledger_user_reserved", "user_id", "reserved_at",
+        ),
+        Index(
+            "ix_byte_ledger_tenant_reserved", "tenant_id", "reserved_at",
+        ),
+    )
+
+
+class PiiRedactionTestFixtureRow(Base):
+    """Seeded fixture set for the PII redaction end-to-end test suite
+    (Tranche 7). Populated by migration 025. Tests load every row,
+    feed ``raw`` through the redactor, and assert the output matches
+    ``expected_redacted``.
+
+    Schema is data — adding a new PII shape is a migration, not a
+    test-file edit. Keeps the fixture catalogue part of the schema
+    audit trail."""
+    __tablename__ = "pii_redaction_test_fixtures"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    pii_kind: Mapped[str] = mapped_column(
+        String(32), nullable=False, index=True,
+    )
+    # ``raw`` is the input we feed to the redactor.
+    raw: Mapped[str] = mapped_column(String(1000), nullable=False)
+    # ``expected_redacted`` is what the redactor must return.
+    expected_redacted: Mapped[str] = mapped_column(
+        String(1000), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+
+
+class ToolInvocationAuditRow(Base):
+    """Per-invocation record for high-risk agent tools (Tranche 6).
+
+    Written by :mod:`cyrenza.tools.tool_audit` immediately after each
+    call to ``create_artifact`` / ``vault_search`` / ``vault_fetch_file`` /
+    ``vault_fetch_chunks`` / ``vault_fetch_folder`` / ``rag_query`` /
+    ``batch_process`` / ``vault_analyze_folder`` / ``delegate_agent``.
+    Purely observability — never referenced by business logic. The
+    scheduler sweep drops rows older than 48h.
+
+    ``input_summary`` is a small JSON blob with the tool-specific
+    fields we want on replay (not the raw input). Example shapes:
+
+    * ``create_artifact``:
+      ``{"artifact_type": "talent_review", "audience": "board",
+         "synthesis_used": true, "synthesis_attempts": 2,
+         "final_bytes": 48392, "word_count": 3914, "outcome": "ok"}``
+    * ``vault_fetch_folder``:
+      ``{"folder_id": "...", "file_count": 347,
+         "routing_redirected": true}``
+    * ``rag_query``:
+      ``{"query": "<first 120 chars>", "top_k": 10, "hits": 7}``
+    """
+    __tablename__ = "tool_invocation_audit"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    conversation_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True,
+    )
+    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    agent_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    tool_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, index=True,
+    )
+    input_summary: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    outcome: Mapped[str] = mapped_column(String(20), nullable=False)
+    # "ok" | "soft_fail" | "hard_fail" | "redirected_to_batch"
+    error: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_tool_audit_conv_tool",
+            "conversation_id", "tool_name",
+        ),
+        Index(
+            "ix_tool_audit_agent_tool_created",
+            "agent_id", "tool_name", "created_at",
+        ),
+    )
+
+
+class ApiKeyRow(Base):
+    __tablename__ = "api_keys"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    key_prefix: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(100), default="")
+    scopes: Mapped[list] = mapped_column(JSONB, default=list)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PendingIngestionRow(Base):
+    __tablename__ = "pending_ingestions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    file_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    storage_path: Mapped[str] = mapped_column(String(1000), nullable=False)
+    filename: Mapped[str] = mapped_column(String(500), nullable=False)
+    document_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, processing, completed, failed
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Phase 4 — richer instrumentation. `last_error` stays for backwards compat
+    # (short, summarised message); `last_error_detail` carries the full trace.
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Phase 7 vault-remediation (Tranche 3 M7): exponential backoff.
+    # Worker filters `WHERE status IN ('pending','retrying') AND
+    # (next_retry_at IS NULL OR next_retry_at <= now())`.
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    retry_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        # Phase 7 vault-remediation (Tranche 3 M7): worker's ready-to-run scan.
+        Index("ix_pending_ingestion_retry", "status", "next_retry_at"),
+    )
+
+
+class MemoryRow(Base):
+    __tablename__ = "memories"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    agent_id: Mapped[str | None] = mapped_column(String(100), nullable=True)  # Provenance only — not used for filtering
+    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    memory_type: Mapped[str] = mapped_column(String(30), default="fact")  # entity, decision, numeric_fact, preference, task_status, user_correction (T8)
+    importance: Mapped[float] = mapped_column(Float, default=0.5)
+    entities: Mapped[list] = mapped_column(JSONB, default=list)  # ["XYZ Corp", "John Smith"] — normalized entity names
+    conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Tranche 8 — memory scope + provenance (Loop C).
+    # * ``scope`` gates visibility across conversations / workspaces.
+    #   Values: 'conversation' | 'workspace' | 'tenant'. Workspace is
+    #   the default (matches the pre-T8 visibility semantics).
+    # * ``trigger`` names the source that created this memory:
+    #   'extraction' (automatic conversation extractor), 'user_correction'
+    #   (Loop C correction detector), 'consolidation' (entity
+    #   consolidation job), 'remember_tool' (agent invoked the
+    #   ``remember`` tool voluntarily).
+    # * ``auto_generated`` — True when written by a pipeline hook
+    #   (extraction / correction_detector) vs. an explicit agent/tool
+    #   action. Used by admin surfaces to sort and by ranking.
+    scope: Mapped[str] = mapped_column(
+        String(16), nullable=False,
+        server_default="workspace", default="workspace",
+    )
+    trigger: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    auto_generated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False,
+    )
+
+    __table_args__ = (
+        Index("ix_memories_tenant_user", "tenant_id", "user_id"),
+        Index("ix_memories_tenant_agent", "tenant_id", "agent_id"),
+        Index("ix_memories_tenant_scope", "tenant_id", "scope"),
+    )
+
+
+class InvitationRow(Base):
+    __tablename__ = "invitations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), default="member")
+    invited_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    token: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, accepted, expired, cancelled
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_invitations_tenant_email", "tenant_id", "email"),
+        Index("ix_invitations_token", "token", unique=True),
+    )
+
+
+class ActivityLogRow(Base):
+    __tablename__ = "activity_log"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    actor_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    actor_email: Mapped[str] = mapped_column(String(255), default="")
+    action: Mapped[str] = mapped_column(String(50), nullable=False)  # user.invited, role.changed, settings.updated, etc.
+    resource_type: Mapped[str] = mapped_column(String(50), default="")  # user, workspace, agent, settings
+    resource_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    details: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Phase 7 vault-remediation (Tranche 3 L2): immutable entries survive
+    # GDPR purges (e.g. the purge itself gets logged immutably so there's
+    # an auditable record of the deletion action).
+    immutable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_activity_tenant_created", "tenant_id", "created_at"),
+        Index("ix_activity_tenant_action", "tenant_id", "action"),
+        Index("ix_activity_log_immutable", "tenant_id", "immutable"),
+    )
+
+
+class ScheduledRunRow(Base):
+    __tablename__ = "scheduled_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    cron_expression: Mapped[str] = mapped_column(String(100), nullable=False)  # e.g., "0 8 * * 1"
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentEvalRunRow(Base):
+    """One scored judge run for (agent_id, prompt) at ``run_at``.
+
+    Tranche 9 9A. Populated by the weekly eval suite. One row per
+    (agent, prompt_hash, run_at) tuple. The scheduler walks these
+    weekly and updates the regression_flag when the composite score
+    drops ≥ X stdev below the rolling 8-week baseline.
+    """
+    __tablename__ = "agent_eval_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True,
+    )
+    agent_id: Mapped[str] = mapped_column(
+        String(100), nullable=False, index=True,
+    )
+    dataset_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    prompt_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_tags: Mapped[list] = mapped_column(JSONB, default=list)
+    response_text_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    response_chars: Mapped[int] = mapped_column(Integer, default=0)
+    # scores = {depth, citation_density, domain_vocab, factual, structural, ...}
+    scores: Mapped[dict] = mapped_column(JSONB, default=dict)
+    composite_score: Mapped[float] = mapped_column(Float, nullable=False)
+    judge_model: Mapped[str] = mapped_column(String(64), nullable=False)
+    agent_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    regression_flag: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False,
+    )
+    regression_delta: Mapped[float | None] = mapped_column(Float, nullable=True)
+    run_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+
+    __table_args__ = (
+        Index("ix_agent_eval_runs_agent_run_at", "agent_id", "run_at"),
+        Index("ix_agent_eval_runs_dataset", "dataset_version"),
+    )
+
+
+class AgentWatcherRow(Base):
+    """A subscription — "fire when condition X" (Tranche 9 9B).
+
+    ``watcher_type`` ∈ {topic_change, document_event, deadline, market_data}.
+
+    Composes with saved Workflows: when ``config`` carries a
+    ``workflow_id``, the engine invokes that workflow on fire.
+    Otherwise the firing just produces a WatcherFiringRow + notifies.
+    """
+    __tablename__ = "agent_watchers"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    agent_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    watcher_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, index=True,
+    )
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    config: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+    schedule_cron: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true", default=True,
+    )
+    last_fired_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    last_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    last_state_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    fire_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_agent_watchers_tenant_active", "tenant_id", "active"),
+        Index("ix_agent_watchers_user", "user_id"),
+    )
+
+
+class WatcherFiringRow(Base):
+    """One audit row per watcher firing (Tranche 9 9B).
+
+    The stream layer uses this table to power a notifications panel —
+    unacked firings render as notifications; acked / dismissed slide
+    off the list.
+    """
+    __tablename__ = "watcher_firings"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    watcher_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("agent_watchers.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    message: Mapped[str] = mapped_column(String(1000), nullable=False)
+    severity: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default="normal", default="normal",
+    )
+    result_payload: Mapped[dict] = mapped_column(
+        JSONB, default=dict, nullable=False,
+    )
+    ack_status: Mapped[str] = mapped_column(
+        String(16), nullable=False,
+        server_default="unacked", default="unacked",
+    )
+    acked_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    acked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    fired_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_watcher_firings_user_ack", "user_id", "ack_status"),
+        Index("ix_watcher_firings_watcher_fired", "watcher_id", "fired_at"),
+    )
+
+
+class WebhookRow(Base):
+    __tablename__ = "webhooks"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    url: Mapped[str] = mapped_column(String(2000), nullable=False)
+    events: Mapped[list] = mapped_column(JSONB, default=list)  # ["conversation.completed", "artifact.created"]
+    secret: Mapped[str] = mapped_column(String(100), nullable=False)  # HMAC signing key
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failure_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class WebhookDeliveryRow(Base):
+    """Delivery log for webhook idempotency and audit trail."""
+    __tablename__ = "webhook_deliveries"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    webhook_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("webhooks.id"), nullable=False, index=True,
+    )
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    response_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_webhook_delivery_hash", "webhook_id", "payload_hash"),
+    )
+
+
+class ArtifactTemplateRow(Base):
+    """Tenant-level templates for branded artifact generation."""
+    __tablename__ = "artifact_templates"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    format: Mapped[str] = mapped_column(String(20), nullable=False)  # docx | pdf | xlsx
+    template_config: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # template_config: {logo_url, header_image, footer_text, font_family,
+    #                   primary_color, secondary_color, margins, cover_page}
+    created_by: Mapped[str] = mapped_column(String(36), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_templates_tenant_format", "tenant_id", "format"),
+    )
+
+
+class ExecutionPlanRow(Base):
+    """Persisted workflow execution plan for state tracking and audit."""
+    __tablename__ = "execution_plans"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id"), nullable=False,
+    )
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    request_text: Mapped[str] = mapped_column(Text, nullable=False)
+    complexity_score: Mapped[float] = mapped_column(Float, nullable=False)
+    phases_json: Mapped[list] = mapped_column(JSONB, default=list)
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending",
+    )  # pending | executing | paused | completed | failed
+    current_phase_id: Mapped[str | None] = mapped_column(
+        String(50), nullable=True,
+    )
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+    __table_args__ = (
+        Index("ix_plans_conversation", "conversation_id"),
+    )
+
+
+class ExecutionPhaseLogRow(Base):
+    """Log of each phase execution for audit trail and state recovery."""
+    __tablename__ = "execution_phase_logs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id"), nullable=False,
+    )
+    execution_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("execution_plans.id"), nullable=False, index=True,
+    )
+    phase_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    phase_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    output: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tool_calls: Mapped[list] = mapped_column(JSONB, default=list)
+    tokens_used: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Rollback idempotency (I6): set when execute_rollback successfully
+    # applies this phase's compensation action. Subsequent rollback
+    # invocations skip phases where this is set, so compensation actions
+    # are never applied twice.
+    compensation_applied_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+    __table_args__ = (
+        Index("ix_phase_logs_execution", "execution_id"),
+    )
+
+
+class RoutingDecisionRow(Base):
+    """
+    Audit trail for every agent routing decision.
+
+    Each row captures the inputs, the phase-by-phase reasoning, the chosen
+    agent, and the top-K alternatives. Used for:
+      - Post-hoc analysis of routing quality
+      - Ground-truth feedback when users override on the next turn
+      - Threshold calibration from production data
+      - Shadow-mode comparison between v1 and v2 routers
+
+    Retention: 90 days (configurable via settings.routing_audit_retention_days).
+    Purged by the daily scheduler.
+
+    Privacy: when `routing_audit_redact_messages=True`, `message_preview` is
+    NULL. `message_hash` (full SHA256) is ALWAYS stored so we can correlate
+    identical queries without exposing their content. Attachments are never
+    stored.
+    """
+    __tablename__ = "routing_decisions"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    stream_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+    # Input fingerprint
+    message_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    message_preview: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    message_length: Mapped[int] = mapped_column(Integer, default=0)
+
+    # Decision
+    selected_agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    routing_source: Mapped[str] = mapped_column(String(30), nullable=False)
+    routing_confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    routing_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    confidence_tier: Mapped[str] = mapped_column(String(10), default="")
+
+    # Context at decision time
+    workspace_industry: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    attachment_industry_hint: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    routing_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+    # Top-5 alternatives: [{"agent_id", "score", "industry"}, ...]
+    candidates: Mapped[list] = mapped_column(JSONB, default=list)
+    # Phase timings: {"sanitize_ms": 0.1, "embed_ms": 12.3, "llm_ms": 0, "total_ms": 15.2}
+    phase_latencies_ms: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Thresholds in effect at decision time (so post-hoc analysis can replay)
+    thresholds_snapshot: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+    # Feedback loop — set later if the user overrode to a different agent
+    was_overridden: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_routing_tenant_created", "tenant_id", "created_at"),
+        Index("ix_routing_agent_id", "selected_agent_id"),
+        Index("ix_routing_source", "routing_source"),
+        Index("ix_routing_stream", "stream_id"),
+    )
+
+
+# =============================================================================
+# Workflows — saved, parameterized procedures users can re-run
+#
+# A Workflow is a durable, named way of doing a specific piece of professional
+# work the way YOU do it. It carries four pieces of institutional knowledge
+# (golden examples, reference docs, house rules, output template) that make
+# every run match your firm's voice.
+#
+# Three tables:
+#   - workflows           : the top-level object (one row per saved workflow)
+#   - workflow_revisions  : immutable spec snapshots (revision N → spec)
+#   - workflow_runs       : per-execution audit (one row per Run click)
+#
+# Workflow runs reuse the existing chat pipeline: a synthetic ChatRequest is
+# constructed from the workflow spec and passed to run_pipeline(). The run
+# row links back to the synthetic ConversationRow + ExecutionPlanRow that the
+# pipeline produces, so all conversation history, message persistence, and
+# orchestration state are unchanged.
+# =============================================================================
+
+
+class WorkflowRow(Base):
+    """
+    A saved, named procedure for repeating a specific piece of professional work.
+
+    Workspace-scoped (not tenant-wide) so practice groups can have their own
+    workflows without crowding each other. Cross-workspace sharing is a future
+    feature; for now, visibility is "if you can see the workspace, you see
+    its workflows."
+
+    The current spec lives on `WorkflowRevisionRow` (referenced via
+    `current_revision_id`). Each spec edit creates a new revision, so the
+    question "what spec produced this output?" is always answerable.
+    """
+    __tablename__ = "workflows"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False, index=True,
+    )
+    created_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="")
+    icon: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # active | archived
+    status: Mapped[str] = mapped_column(String(20), default="active")
+
+    # Pointer to the current revision's spec. Set after the first revision
+    # is created (during the same transaction as workflow creation).
+    current_revision_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+
+    # Linkage back to the chat conversation that spawned this workflow.
+    # Nullable because future authoring paths (natural language, manual
+    # creation) won't have a source conversation.
+    source_conversation_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+
+    # Denormalized counters — kept up to date by the run endpoint so
+    # listing workflows can sort by recency without joining workflow_runs.
+    run_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_run_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_workflows_workspace", "workspace_id"),
+        Index("ix_workflows_tenant_status", "tenant_id", "status"),
+        Index("ix_workflows_workspace_last_run", "workspace_id", "last_run_at"),
+    )
+
+
+class WorkflowRevisionRow(Base):
+    """
+    Immutable snapshot of a workflow's spec at a point in time.
+
+    Editing a workflow's spec creates a new revision; old revisions remain.
+    Each `WorkflowRunRow` references the specific revision that produced it,
+    so post-hoc analysis can answer "what spec generated this output?" even
+    if the workflow has been edited since.
+
+    The `spec` JSONB column carries everything that affects execution:
+      - intent (the user message template)
+      - agent_id (the pinned agent)
+      - execution_phases (frozen orchestration phase list, if applicable)
+      - input_shape (default vault files / folder refs from source)
+      - golden_examples (few-shot pairs of past good outputs)
+      - reference_document_ids (vault files always consulted on every run)
+      - house_rules (markdown injected into system prompt)
+      - output_template_id (artifact template bound to this workflow)
+
+    The exact schema is validated by a Pydantic model at write time so
+    bad shapes can't land in the database.
+    """
+    __tablename__ = "workflow_revisions"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    workflow_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workflows.id"), nullable=False, index=True,
+    )
+    revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    change_note: Mapped[str] = mapped_column(String(500), default="")
+
+    # The full spec — see WorkflowSpec Pydantic model below for the shape
+    spec: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_wf_revisions_workflow", "workflow_id"),
+        Index(
+            "ix_wf_revisions_workflow_number",
+            "workflow_id",
+            "revision_number",
+            unique=True,
+        ),
+    )
+
+
+class WorkflowRunRow(Base):
+    """
+    Per-execution audit row for a workflow run.
+
+    Every Run click creates one of these. It links back to:
+      - the synthetic conversation the run produced (conversation_id)
+      - the orchestration plan if orchestration ran (execution_id)
+      - the specific revision that produced the run (revision_id)
+      - the final assistant message (output_message_id)
+
+    Why a separate table instead of just adding workflow_id to ConversationRow?
+    Three reasons:
+      1. A run can fail BEFORE creating a conversation (invalid inputs,
+         quota exceeded). That failure needs to be recorded somewhere.
+      2. Run-specific metadata (input_params as the user provided them,
+         not as they landed in the message) doesn't belong on the conversation.
+      3. Clean separation — ConversationRow stays a general-purpose model;
+         workflows get their own audit trail without polluting it.
+    """
+    __tablename__ = "workflow_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    workflow_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workflows.id"), nullable=False, index=True,
+    )
+    revision_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workflow_revisions.id"), nullable=False,
+    )
+
+    triggered_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    # manual (Slice 7 will add: scheduled, webhook)
+    trigger_type: Mapped[str] = mapped_column(String(20), default="manual")
+
+    # queued | running | completed | failed | cancelled
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    duration_ms: Mapped[float] = mapped_column(Float, default=0.0)
+
+    # Linkage to the standard persistence layer
+    conversation_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+    execution_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    output_message_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+
+    # What the user passed on THIS run (after merging with workflow defaults).
+    # Stored as the resolved input set so audit can answer "what did this run
+    # actually receive" without re-reading the original request.
+    input_params: Mapped[dict] = mapped_column(JSONB, default=dict)
+
+    # Cost accounting + error message
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_wf_runs_workflow_created", "workflow_id", "created_at"),
+        Index("ix_wf_runs_tenant_status", "tenant_id", "status"),
+    )
+
+
+class WorkflowOutputEditRow(Base):
+    """
+    Captures when a user edits the content of an assistant message that
+    came from a workflow run. No learning logic — just data capture for
+    Slice 4 (edit-as-feedback).
+
+    Full content is NOT stored here. The original lives in MessageRow.content
+    (before the edit), and the edit endpoint updates MessageRow.content with
+    the new text. This row captures THAT it happened and summary statistics.
+    """
+    __tablename__ = "workflow_output_edits"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    workflow_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workflows.id"), nullable=False,
+    )
+    run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workflow_runs.id"), nullable=False,
+    )
+    message_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("messages.id"), nullable=False,
+    )
+    edited_by: Mapped[str] = mapped_column(String(36), nullable=False)
+    original_length: Mapped[int] = mapped_column(Integer, default=0)
+    edited_length: Mapped[int] = mapped_column(Integer, default=0)
+    diff_summary: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_wf_edits_workflow", "workflow_id"),
+        Index("ix_wf_edits_run", "run_id"),
+    )
+
+
+# =============================================================================
+# Per-tenant feature flags
+#
+# Lets ops flip any feature flag for a single tenant (or a subset of that
+# tenant's agents) without touching the global default. Lookup is:
+#
+#   tenant row present + enabled=False → False
+#   tenant row present + enabled=True + scoped_agent_ids empty → True
+#   tenant row present + enabled=True + agent_id in scoped_agent_ids → True
+#   no tenant row                    → fall back to settings.<flag_name>
+#
+# Cache lives in cyrenza.config.tenant_flags; admin endpoints invalidate on
+# every write.
+# =============================================================================
+
+
+class TenantFeatureFlagRow(Base):
+    __tablename__ = "tenant_feature_flags"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    flag_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    scoped_agent_ids: Mapped[list] = mapped_column(JSONB, default=list)
+    updated_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_tff_tenant_flag",
+            "tenant_id", "flag_name",
+            unique=True,
+        ),
+    )
+
+
+# =============================================================================
+# Phase 7 Stage 4 — Per-Tenant Template Overrides + Firm House Style
+#
+# TenantTemplateOverrideRow: structural override of the base template for a
+# specific artifact_type. Each row either REPLACES the base section list
+# (replace_sections=True) or PATCHES it by heading (replace_sections=False —
+# add / update / drop sections).
+#
+# FirmHouseStyleRow: tenant-wide style overlay — section-label aliases,
+# boilerplate disclaimers, drafting conventions. One row per tenant.
+#
+# Both tables are cache-backed with 60s TTL in
+# cyrenza.tools.artifact_synthesis.template_resolver — admin endpoints
+# invalidate on write.
+# =============================================================================
+
+
+class TenantTemplateOverrideRow(Base):
+    __tablename__ = "tenant_template_overrides"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    artifact_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    # When set, override_sections is a list of dicts with the same keys as
+    # SectionSpec: {heading, min_words, required, guidance} — plus an
+    # optional `boilerplate` field for required standing text and an
+    # optional `remove: true` marker (only honoured when replace_sections
+    # is False, i.e. patch mode).
+    override_sections: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    override_type_guidance: Mapped[str | None] = mapped_column(Text, nullable=True)
+    override_domain_guidance: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # bluebook | oscola | aglc | apa | chicago | firm-custom
+    citation_convention: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # True → override_sections REPLACES base sections. False → PATCH by
+    # heading (add new, update matching, drop where `remove: true`).
+    replace_sections: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    updated_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_tto_tenant_type",
+            "tenant_id", "artifact_type",
+            unique=True,
+        ),
+    )
+
+
+class FirmHouseStyleRow(Base):
+    __tablename__ = "firm_house_style"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"),
+        nullable=False, unique=True, index=True,
+    )
+    # Defined-term preferences and drafting conventions. Free-form dict —
+    # keys used by the renderer and prompt builder as house-style cues.
+    # Example: {"numeric_format": "three (3) business days",
+    #           "defined_term": "Contract"}
+    drafting_conventions: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Per-artifact_type boilerplate text appended to type_guidance. The
+    # LLM emits it as part of the document (e.g. standard disclaimer on
+    # every opinion_letter). Example: {"opinion_letter": "This opinion is
+    # subject to the qualifications set forth herein..."}
+    boilerplate_disclaimers: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Rename-at-render-time. Section heading → display label. Example:
+    # {"Risks": "Key Considerations", "Risk Factors": "Key Considerations"}
+    section_label_aliases: Mapped[dict] = mapped_column(JSONB, default=dict)
+    preferred_heading_depth: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3,
+    )
+    preferred_voice: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="third_person_formal",
+    )
+    updated_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+
+
+# =============================================================================
+# Phase 7 Vault Remediation (Tranche 1 B4 + Tranche 2 H9)
+# =============================================================================
+
+
+class GdprPurgeLockRow(Base):
+    """One row per in-progress GDPR purge. Upload endpoint rejects with
+    423 Locked while a row exists; `lease_expires_at` is the safety valve
+    for purge processes that crash without releasing (reconciler sweeps).
+    """
+    __tablename__ = "gdpr_purge_locks"
+
+    user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    lease_expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    started_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    __table_args__ = (
+        Index("ix_gdpr_purge_locks_expires", "lease_expires_at"),
+    )
+
+
+class TenantEmbeddingBudgetRow(Base):
+    """Per-tenant daily token cap for embedding operations (Tranche 2 H9).
+    Scheduler resets `tokens_used_today` at UTC midnight; `reset_at_utc`
+    tracks the last reset for idempotency."""
+    __tablename__ = "tenant_embedding_budgets"
+
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), primary_key=True,
+    )
+    tokens_used_today: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    # Default 5 M tokens/day ≈ $0.50 on text-embedding-3-small. Operators
+    # bump this via SQL for heavier workloads.
+    daily_cap_tokens: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=5_000_000, server_default="5000000",
+    )
+    reset_at_utc: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+
+
+# =============================================================================
+# Connectors & Adapters
+# =============================================================================
+
+
+class ConnectorConfigRow(Base):
+    """Configuration for a connected external data source."""
+    __tablename__ = "connector_configs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False, index=True,
+    )
+    connector_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(200), default="")
+    credentials_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sync_schedule: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    last_sync_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    last_sync_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    next_sync_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    sync_count: Mapped[int] = mapped_column(Integer, default=0)
+    config: Mapped[dict] = mapped_column(JSONB, default=dict)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_connector_tenant_ws_type", "tenant_id", "workspace_id", "connector_type", unique=True),
+        Index("ix_connector_active_next", "is_active", "next_sync_at"),
+    )
+
+
+class ConnectorSyncLogRow(Base):
+    """Audit log of connector sync operations."""
+    __tablename__ = "connector_sync_logs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    connector_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("connector_configs.id"), nullable=False, index=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    duration_ms: Mapped[float] = mapped_column(Float, default=0.0)
+    files_synced: Mapped[int] = mapped_column(Integer, default=0)
+    files_failed: Mapped[int] = mapped_column(Integer, default=0)
+    total_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+
+    __table_args__ = (
+        Index("ix_sync_log_connector_created", "connector_id", "created_at"),
+    )
+
+
+# =============================================================================
+# Pydantic API Models
+# =============================================================================
+
+class InlineFile(BaseModel):
+    """A file sent inline with the chat request (base64-encoded)."""
+    filename: str = Field(..., min_length=1, max_length=500)
+    content_type: str = Field(..., min_length=1)
+    content_base64: str = Field(..., min_length=1)
+    size_bytes: int = Field(0, ge=0)
+
+
+# ---------------------------------------------------------------------------
+# Workflows — Pydantic models
+# ---------------------------------------------------------------------------
+
+
+class GoldenExample(BaseModel):
+    """One few-shot example: a (user input, assistant output) pair.
+    Embedded in the LLM messages list as a synthetic prior turn."""
+    input: str = Field(..., min_length=1, max_length=50_000)
+    output: str = Field(..., min_length=1, max_length=200_000)
+
+
+class WorkflowInputShape(BaseModel):
+    """Default inputs the workflow expects on each run.
+
+    The user can override `vault_file_ids`, `vault_folder_ids`, and
+    `inline_files` per run; defaults from this shape are used when
+    the run request omits them. `context_keys` are field names from
+    `ChatRequest.context` that the workflow expects to receive.
+    """
+    vault_file_ids: list[str] = Field(default_factory=list)
+    vault_folder_ids: list[str] = Field(default_factory=list)
+    inline_files_meta: list[dict[str, Any]] = Field(default_factory=list)
+    context_keys: list[str] = Field(default_factory=list)
+
+
+class WorkflowSpec(BaseModel):
+    """The full spec for a workflow revision — validated at write time.
+
+    All four knowledge slots (golden_examples, reference_document_ids,
+    house_rules, output_template_id) are optional. A freshly saved
+    workflow has only `golden_examples[0]` populated from the source
+    conversation; users fill in the others over time.
+    """
+    # Core execution
+    intent: str = Field("", max_length=100_000)
+    agent_id: str = Field(..., min_length=1)
+    model_override: str | None = None
+
+    # Orchestration (frozen from source run if it used orchestration)
+    execution_phases: list[dict[str, Any]] | None = None
+    complexity_score: float | None = None
+
+    # Default inputs
+    input_shape: WorkflowInputShape = Field(default_factory=WorkflowInputShape)
+
+    # Knowledge slots
+    golden_examples: list[GoldenExample] = Field(default_factory=list, max_length=20)
+    reference_document_ids: list[str] = Field(default_factory=list, max_length=50)
+    house_rules: str = Field("", max_length=10_000)
+    output_template_id: str | None = None
+
+
+class WorkflowContext(BaseModel):
+    """Knowledge slot payload carried into run_pipeline when a request
+    is invoked via a saved workflow.
+
+    Built by the workflow run endpoint from the workflow's current revision.
+    Threaded through the chat pipeline so build_system_prompt,
+    build_few_shot_messages, and create_artifact can honor the workflow's
+    knowledge slots without each touchpoint loading state from the database.
+    """
+    workflow_id: str
+    revision_id: str
+    golden_examples: list[GoldenExample] = Field(default_factory=list)
+    reference_document_ids: list[str] = Field(default_factory=list)
+    house_rules: str = ""
+    output_template_id: str | None = None
+
+
+class ChatRequest(BaseModel):
+    message: str = Field("", max_length=100_000)
+    conversation_id: str | None = None
+    agent_id: str | None = None
+    workspace_id: str = Field(..., min_length=1)
+    model: str | None = None
+    stream: bool = True
+    thinking: bool | None = None  # None = use agent default, True/False = override
+    thinking_budget: int | None = None  # Max thinking tokens (Anthropic: budget_tokens)
+    vault_file_ids: list[str] = Field(default_factory=list)
+    vault_folder_ids: list[str] = Field(default_factory=list)
+    inline_files: list[InlineFile] = Field(default_factory=list)
+    context: dict[str, Any] = Field(default_factory=dict)
+    # Bypass the conversation continuation lock and re-route this turn based
+    # on the current message. Used when the user explicitly wants to switch
+    # agents mid-conversation (e.g., "actually, review this contract instead").
+    # Without this flag, follow-up messages in an existing conversation
+    # always stick to the conversation's original agent.
+    override_routing: bool = False
+    # Workflow context (set when this request was constructed by the
+    # workflow run endpoint from a saved workflow). Carries the four
+    # knowledge slots — golden examples, reference docs, house rules,
+    # output template — that build_system_prompt, build_few_shot_messages,
+    # and create_artifact honor on every run. Always None for normal
+    # chat requests; never None when invoked via /v1/workflows/{id}/run.
+    workflow_context: WorkflowContext | None = None
+
+
+class ChatResponse(BaseModel):
+    conversation_id: str
+    message_id: str
+    agent_id: str
+    content: str
+    tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    artifact: ArtifactInfo | None = None
+    usage: UsageInfo | None = None
+
+
+class ArtifactInfo(BaseModel):
+    artifact_id: str
+    title: str
+    format: ArtifactFormat
+    size_bytes: int
+    download_url: str
+    preview_url: str | None = None
+
+
+class UsageInfo(BaseModel):
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    model: str = ""
+
+
+class ConversationSummary(BaseModel):
+    conversation_id: str
+    title: str | None = None
+    agent_id: str | None = None
+    message_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class ArtifactOut(BaseModel):
+    artifact_id: str
+    message_id: str | None = None
+    title: str
+    format: str
+    size_bytes: int = 0
+    download_url: str | None = None
+    created_at: datetime
+
+
+class ConversationDetail(BaseModel):
+    conversation_id: str
+    title: str | None = None
+    agent_id: str | None = None
+    model: str | None = None
+    messages: list[MessageOut]
+    artifacts: list[ArtifactOut] = Field(default_factory=list)
+    total_messages: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class MessageOut(BaseModel):
+    message_id: str
+    role: MessageRole
+    content: str
+    agent_id: str | None = None
+    model: str | None = None
+    tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    thinking_content: str | None = None
+    thinking_tokens: int = 0
+    attachments: dict[str, Any] | None = None
+    # Custom message metadata. Frontend echoes specific keys verbatim:
+    # orchestration_state, provider_switch, approval_history, citations,
+    # safety_warnings, token_breakdown, stop_reason, partial, recoverable,
+    # error, reasoning, reasoning_label, reasoning_tokens, reasoning_type,
+    # segments, tool_calls[i].full_size_bytes
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class AgentInfo(BaseModel):
+    agent_id: str
+    name: str
+    description: str
+    industry: str
+    archetype: str
+    tools: list[str]
+    status: str
+
+
+class VaultFileInfo(BaseModel):
+    file_id: str
+    filename: str
+    document_type: str
+    size_bytes: int
+    # Tranche 4: ``folder_id`` is the canonical identifier; ``folder``
+    # (text path) is kept for one release as a backwards-compat field
+    # that the response builder fills from the folder row's ``path``.
+    # Frontends should switch to ``folder_id`` and resolve display
+    # path via the folder list endpoint.
+    folder_id: str | None = None
+    folder: str | None = None  # deprecated: derived from folder_id's path
+    is_indexed: bool = False
+    # Phase 4 — explicit indexing status for the frontend.
+    # Values: pending | processing | indexed | failed | unsupported
+    indexing_status: str = "pending"
+    indexed_at: datetime | None = None
+    error_message: str | None = None
+    # Access control — frontend renders icons based on these
+    access_level: str = "workspace"  # workspace | restricted | confidential
+    allowed_users: list[str] = Field(default_factory=list)
+    created_at: datetime
+
+
+class VaultFileListResponse(BaseModel):
+    """Paginated response for GET /v1/vault/files."""
+    files: list[VaultFileInfo]
+    next_cursor: str | None = None
+    has_more: bool = False
+
+
+class FolderInfo(BaseModel):
+    """Folder shape returned by /v1/vault/folders endpoints (Tranche 4)."""
+    id: str
+    name: str
+    path: str  # materialised, '/' separator
+    parent_id: str | None = None
+    workspace_id: str
+    file_count: int = 0
+    subfolder_count: int = 0
+    owner_id: str
+    access_level: str = "workspace"
+    created_at: datetime | None = None
+
+
+class FolderCreateRequest(BaseModel):
+    """POST /v1/vault/folders body. Strict — no extra fields allowed."""
+    model_config = ConfigDict(extra="forbid")
+    workspace_id: str
+    name: str
+    parent_id: str | None = None
+
+
+class FolderListResponse(BaseModel):
+    folders: list[FolderInfo]
+
+
+class FolderUpdateRequest(BaseModel):
+    """PATCH /v1/vault/folders/{id} body."""
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = None
+    parent_id: str | None = None  # explicit null moves to root
+
+
+class UsageSummaryResponse(BaseModel):
+    tenant_id: str
+    period_start: datetime
+    period_end: datetime
+    total_tokens: int = 0
+    total_cost_usd: float = 0.0
+    total_events: int = 0
+    by_agent: dict[str, int] = Field(default_factory=dict)
+    by_model: dict[str, int] = Field(default_factory=dict)
+
+
+class HealthResponse(BaseModel):
+    status: str = "ok"
+    version: str = "4.0.0"
+    agents_loaded: int = 0
+    environment: str = ""
+
+
+# Forward ref resolution
+ConversationDetail.model_rebuild()
+ChatResponse.model_rebuild()

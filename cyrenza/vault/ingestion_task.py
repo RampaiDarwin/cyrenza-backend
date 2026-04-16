@@ -1,0 +1,463 @@
+"""Shared ingestion task — extracted from app.py so both vault upload and
+connector sync can trigger background RAG ingestion without circular
+imports.
+
+Phase 7 Tranche 3 additions (M7 + L1):
+
+* Exponential backoff retry: failure sets ``status='retrying'`` and
+  schedules ``next_retry_at = now + min(60 * 2**retry_count, 3600)``.
+  The worker picks rows where status is ``pending`` or ``retrying``
+  AND ``next_retry_at`` has fired. After ``max_attempts`` the row
+  transitions to ``status='dead_letter'`` — admin endpoints under
+  ``/v1/admin/vault/ingestion-dlq`` surface the failure + offer a
+  manual retry.
+
+* Top-level exception handler: every ``asyncio.create_task(...)``
+  spawning an ingestion wraps the body in a try/except that logs the
+  failure and best-effort marks the PendingIngestionRow as failed.
+  Replaces the fire-and-forget pattern where a bug in the task body
+  would silently die.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import structlog
+
+logger = structlog.get_logger(__name__)
+
+
+# Phase 7 M7 — exponential backoff caps.
+_BACKOFF_BASE_SECONDS: int = 60       # First retry waits ~1 minute.
+_BACKOFF_MAX_SECONDS: int = 3600      # Clamp retries at 1 hour.
+
+
+def _compute_next_retry_at(retry_count: int) -> datetime:
+    """Return ``now + min(60 * 2**retry_count, 3600)`` in UTC."""
+    delay = min(
+        _BACKOFF_BASE_SECONDS * (2 ** max(0, retry_count)),
+        _BACKOFF_MAX_SECONDS,
+    )
+    return datetime.now(timezone.utc) + timedelta(seconds=delay)
+
+
+async def ingest_vault_file(pending_id: str) -> None:
+    """Background task: process a pending ingestion record.
+
+    Wrapped in a top-level try/except (Phase 7 L1) so bugs inside the
+    body can't vanish silently — any uncaught exception is logged AND
+    best-effort recorded on the PendingIngestionRow so the admin
+    dead-letter view surfaces it.
+    """
+    try:
+        await _ingest_vault_file_inner(pending_id)
+    except Exception as e:
+        # Catch-all for bugs the worker body missed. Record on the row
+        # if we can so it surfaces in the DLQ — otherwise at least the
+        # structlog trail captures it.
+        logger.exception(
+            "ingestion_task_unhandled_exception",
+            pending_id=pending_id, error=str(e),
+        )
+        try:
+            from cyrenza.db import _session_factory
+            from cyrenza.models import PendingIngestionRow
+            if _session_factory:
+                async with _session_factory() as session:
+                    row = await session.get(PendingIngestionRow, pending_id)
+                    if row is not None:
+                        row.status = "dead_letter"
+                        row.last_error = f"unhandled: {str(e)[:200]}"
+                        row.last_error_detail = str(e)
+                        row.completed_at = datetime.now(timezone.utc)
+                        await session.commit()
+        except Exception:
+            # Truly last resort — the logger.exception above has the
+            # full context.
+            pass
+
+
+async def _ingest_vault_file_inner(pending_id: str) -> None:
+    """Core ingestion body. See module docstring for the state machine
+    and the wrapping exception handler in :func:`ingest_vault_file`."""
+    from cyrenza.vault.reader import read_file_content, VaultReadError
+    from cyrenza.rag.ingestion import ingest_document
+    from cyrenza.rag.vector_store import VectorStoreUnavailable
+    from cyrenza.db import _session_factory
+    from cyrenza.models import VaultFileRow, PendingIngestionRow
+
+    if not _session_factory:
+        return
+
+    async with _session_factory() as session:
+        pending = await session.get(PendingIngestionRow, pending_id)
+        if not pending:
+            return
+        # Phase 7 M7: accept ``pending`` and ``retrying`` rows whose
+        # next_retry_at has elapsed; skip fresh retrying rows so we
+        # don't burn through attempts before the backoff expires.
+        if pending.status not in ("pending", "processing", "retrying"):
+            return
+        now = datetime.now(timezone.utc)
+        if pending.next_retry_at is not None:
+            retry_at = pending.next_retry_at
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            if retry_at > now:
+                return
+
+        pending.status = "processing"
+        if pending.started_at is None:
+            pending.started_at = now
+        pending.attempts += 1
+
+        file_row_entry = await session.get(VaultFileRow, pending.file_id)
+        if file_row_entry:
+            file_row_entry.indexing_status = "processing"
+        await session.commit()
+
+        try:
+            try:
+                content = await read_file_content(
+                    pending.storage_path, pending.document_type,
+                )
+            except VaultReadError as read_err:
+                # Broken file — straight to dead_letter (no retry helps
+                # a corrupt payload).
+                msg = str(read_err)[:1000]
+                logger.warning(
+                    "ingestion_vault_read_error",
+                    file_id=pending.file_id,
+                    filename=pending.filename,
+                    error=msg,
+                )
+                pending.last_error = msg
+                pending.last_error_detail = str(read_err)
+                pending.status = "dead_letter"
+                pending.completed_at = datetime.now(timezone.utc)
+                if file_row_entry:
+                    file_row_entry.indexing_status = "failed"
+                    file_row_entry.indexing_error = msg
+                    file_row_entry.is_indexed = False
+                await session.commit()
+                return
+
+            # Empty / unextractable content — record, don't retry.
+            if not content or len(content.strip()) < 10:
+                pending.status = "completed"
+                pending.completed_at = datetime.now(timezone.utc)
+                if file_row_entry:
+                    file_row_entry.indexing_status = "unsupported"
+                    file_row_entry.indexing_error = "no extractable content"
+                    file_row_entry.is_indexed = False
+                await session.commit()
+                logger.info(
+                    "ingestion_unsupported",
+                    file_id=pending.file_id,
+                    filename=pending.filename,
+                )
+                return
+
+            domain = ""
+            if file_row_entry and file_row_entry.workspace_id:
+                from cyrenza.models import WorkspaceRow
+                ws = await session.get(WorkspaceRow, file_row_entry.workspace_id)
+                if ws and ws.industry:
+                    domain = ws.industry
+
+            try:
+                chunk_count = await ingest_document(
+                    content=content,
+                    source_id=pending.file_id,
+                    source_name=pending.filename,
+                    tenant_id=pending.tenant_id,
+                    domain=domain,
+                    db=session,
+                )
+            except VectorStoreUnavailable as vsu:
+                # Infrastructure — schedule a backoff retry instead of
+                # burning an attempt. Startup / breaker-recovery AND
+                # the worker's own next-tick pickup both re-enter.
+                logger.warning(
+                    "ingestion_vector_unavailable",
+                    file_id=pending.file_id,
+                    error=str(vsu),
+                )
+                pending.attempts = max(0, pending.attempts - 1)
+                pending.retry_count = (pending.retry_count or 0) + 1
+                pending.next_retry_at = _compute_next_retry_at(pending.retry_count)
+                pending.status = "retrying"
+                pending.last_error = f"vector_store_unavailable: {str(vsu)[:200]}"
+                await session.commit()
+                return
+
+            # Success — flip statuses.
+            if file_row_entry:
+                file_row_entry.is_indexed = True
+                file_row_entry.chunk_count = chunk_count
+                file_row_entry.indexing_status = "indexed"
+                file_row_entry.indexed_at = datetime.now(timezone.utc)
+                from cyrenza.vault import reader as _reader
+                extraction_method = getattr(_reader, "_last_extraction_method", "")
+                if isinstance(extraction_method, str) and extraction_method.endswith("_partial"):
+                    file_row_entry.indexing_error = (
+                        f"partial: {extraction_method} — content truncated at OCR budget"
+                    )
+                else:
+                    file_row_entry.indexing_error = None
+
+                # Tranche 9 9B — deadline extraction. Opt-in; the
+                # module short-circuits when disabled and when the
+                # content has no date-like strings.
+                try:
+                    from cyrenza.watchers.deadline_extraction import (
+                        extract_and_register_deadlines,
+                    )
+                    await extract_and_register_deadlines(
+                        file_row=file_row_entry,
+                        content=content, db=session,
+                    )
+                except Exception as _de_err:
+                    logger.debug(
+                        "deadline_extraction_skipped",
+                        file_id=pending.file_id,
+                        error=str(_de_err)[:200],
+                    )
+
+            pending.status = "completed"
+            pending.completed_at = datetime.now(timezone.utc)
+            pending.next_retry_at = None
+            parent_id_for_cleanup = (
+                file_row_entry.parent_file_id if file_row_entry else None
+            )
+            await session.commit()
+            logger.info(
+                "ingestion_complete",
+                file_id=pending.file_id,
+                filename=pending.filename,
+                chunks=chunk_count,
+            )
+
+            if parent_id_for_cleanup:
+                _schedule_old_version_cleanup(
+                    parent_id=parent_id_for_cleanup,
+                    tenant_id=pending.tenant_id,
+                )
+
+        except Exception as e:
+            logger.error(
+                "ingestion_failed",
+                file_id=pending.file_id,
+                filename=pending.filename,
+                attempt=pending.attempts,
+                error=str(e),
+            )
+            pending.last_error = str(e)[:1000]
+            pending.last_error_detail = str(e)
+            if pending.attempts >= pending.max_attempts:
+                # Phase 7 M7: terminal failure becomes ``dead_letter``
+                # instead of ``failed`` so the admin DLQ view can
+                # surface it with full error detail and offer manual
+                # retry. (Old ``failed`` is kept for anything already
+                # classified before Phase 7.)
+                pending.status = "dead_letter"
+                pending.completed_at = datetime.now(timezone.utc)
+                pending.next_retry_at = None
+                if file_row_entry:
+                    file_row_entry.indexing_status = "failed"
+                    file_row_entry.indexing_error = str(e)[:1000]
+                    file_row_entry.is_indexed = False
+            else:
+                # Phase 7 M7: exponential-backoff retry.
+                pending.retry_count = (pending.retry_count or 0) + 1
+                pending.next_retry_at = _compute_next_retry_at(
+                    pending.retry_count,
+                )
+                pending.status = "retrying"
+            await session.commit()
+
+
+def _schedule_old_version_cleanup(*, parent_id: str, tenant_id: str) -> None:
+    """Schedule an asyncio task that removes the parent version's
+    Weaviate chunks.
+
+    Phase 7 L1: the cleanup body is wrapped in try/except so a bug
+    can't kill the task silently. Logged at ``warning`` because the
+    cleanup is best-effort — the orphan-vector reconciler sweeps any
+    stragglers on its 15-minute cadence.
+    """
+    async def _cleanup() -> None:
+        try:
+            from cyrenza.rag.vector_store import get_vector_store
+            store = await get_vector_store()
+            deleted = await store.delete_by_source(parent_id, tenant_id)
+            logger.info(
+                "vault_old_version_chunks_deleted",
+                parent_file_id=parent_id, chunks_deleted=deleted,
+            )
+        except Exception as e:
+            logger.warning(
+                "vault_old_version_cleanup_failed",
+                parent_file_id=parent_id, error=str(e),
+            )
+
+    async def _wrapped() -> None:
+        try:
+            await _cleanup()
+        except Exception as e:
+            # Shouldn't reach — _cleanup swallows. Belt + braces.
+            logger.exception(
+                "vault_old_version_cleanup_unhandled",
+                parent_file_id=parent_id, error=str(e),
+            )
+
+    asyncio.create_task(_wrapped())
+
+
+async def retry_pending_ingestions() -> None:
+    """On startup, retry any ingestions that were pending or interrupted.
+
+    Phase 7 M7: filters ``next_retry_at <= now`` so rows scheduled for
+    future retry aren't fired prematurely at boot. Dead-letter rows
+    are never re-fired from here — they require manual admin action.
+    """
+    from sqlalchemy import select
+    from cyrenza.db import _session_factory
+    from cyrenza.models import PendingIngestionRow
+
+    if not _session_factory:
+        return
+
+    async with _session_factory() as session:
+        now = datetime.now(timezone.utc)
+        stmt = select(PendingIngestionRow).where(
+            PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
+            PendingIngestionRow.attempts < PendingIngestionRow.max_attempts,
+        )
+        result = await session.execute(stmt)
+        pending_rows = result.scalars().all()
+
+        # In Python we apply the next_retry_at gate — SQLite drops tz
+        # info so we normalise here.
+        def _ready(row) -> bool:
+            if row.next_retry_at is None:
+                return True
+            retry_at = row.next_retry_at
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            return retry_at <= now
+
+        ready = [r for r in pending_rows if _ready(r)]
+
+        if ready:
+            logger.info(f"Retrying {len(ready)} pending ingestions from prior run")
+            for row in ready:
+                asyncio.create_task(ingest_vault_file(pending_id=row.id))
+
+
+async def store_and_ingest(
+    filename: str,
+    content_bytes: bytes,
+    doc_type: str,
+    tenant_id: str,
+    workspace_id: str,
+    user_id: str,
+    folder: str | None,
+    session,
+    source_connector: str | None = None,
+) -> str:
+    """Store a file in Vault and trigger background RAG ingestion.
+
+    Convenience function for connectors: handles VaultFileRow creation,
+    PendingIngestionRow, commit, and background task in one call.
+
+    Phase 7 Tranche 1 parity: sanitises filename, validates magic
+    bytes, pins ``storage_backend`` / ``content_type`` on the row,
+    two-phase commit. Mirrors the guarantees of
+    ``cyrenza.vault.storage.store_file``.
+
+    Returns the file_id.
+    """
+    from cyrenza.models import VaultFileRow, PendingIngestionRow
+    from cyrenza.vault.safename import sanitize_filename, UnsafeFilenameError
+    from cyrenza.vault.storage import upload_bytes, _detect_content_type
+    from cyrenza.security.file_validation import validate_file_content
+    from cyrenza.config import get_settings
+
+    # B1: sanitise filename before interpolation into the storage path.
+    try:
+        filename = sanitize_filename(filename)
+    except UnsafeFilenameError as e:
+        raise ValueError(f"Invalid filename: {e}") from e
+
+    # H5: magic-byte content validation.
+    try:
+        validate_file_content(content_bytes, doc_type, filename=filename)
+    except ValueError:
+        # Re-raise unchanged — the caller (connector sync) decides how
+        # to surface.
+        raise
+
+    settings = get_settings()
+    selected_backend = (settings.storage_backend or "local").lower()
+    content_type = _detect_content_type(content_bytes, doc_type)
+
+    file_id = str(uuid.uuid4())
+    content_hash = hashlib.sha256(content_bytes).hexdigest()
+    storage_path = f"vault/{tenant_id}/{workspace_id}/{file_id}/{filename}"
+
+    metadata = {}
+    if source_connector:
+        metadata["source_connector"] = source_connector
+
+    # B2: DB insert (status='pending') → storage write → flip 'ready'.
+    file_row = VaultFileRow(
+        id=file_id,
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        filename=filename,
+        document_type=doc_type,
+        content_type=content_type,
+        size_bytes=len(content_bytes),
+        storage_path=storage_path,
+        storage_backend=selected_backend,
+        content_hash=content_hash,
+        owner_id=user_id,
+        folder=folder,
+        metadata_=metadata,
+        status="pending",
+    )
+    session.add(file_row)
+    await session.commit()
+
+    try:
+        await upload_bytes(
+            content_bytes, storage_path, backend=selected_backend,
+        )
+    except Exception:
+        file_row.status = "failed"
+        await session.commit()
+        raise
+
+    file_row.status = "ready"
+    await session.commit()
+
+    pending = PendingIngestionRow(
+        file_id=file_id,
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        storage_path=storage_path,
+        filename=filename,
+        document_type=doc_type,
+        status="pending",
+    )
+    session.add(pending)
+    await session.commit()
+
+    asyncio.create_task(ingest_vault_file(pending_id=pending.id))
+
+    return file_id

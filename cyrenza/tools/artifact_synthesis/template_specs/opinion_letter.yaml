@@ -1,0 +1,35 @@
+id: opinion_letter
+name: Opinion Letter
+guidance: >-
+  Formal attorney opinion — carries professional liability. Assumptions
+  and Qualifications are not boilerplate. Reliance Parties section
+  restricts reliance. Firm house style supplies required disclaimers.
+sections:
+  - heading: Addressee and Date
+    min_words: 180
+    required: true
+    guidance: Addressee, date, subject transaction or matter.
+  - heading: Scope of Opinion
+    min_words: 220
+    required: true
+    guidance: Matters opined on; matters NOT opined on; law governing the opinion.
+  - heading: Documents and Facts Relied Upon
+    min_words: 300
+    required: true
+    guidance: Each document reviewed; facts relied upon; facts assumed.
+  - heading: Assumptions
+    min_words: 320
+    required: true
+    guidance: Each assumption — authenticity, signature authority, no breaches, accuracy of representations.
+  - heading: Opinion
+    min_words: 340
+    required: true
+    guidance: The substantive opinions; numbered; each linked to relied-upon material.
+  - heading: Qualifications and Limitations
+    min_words: 340
+    required: true
+    guidance: Bankruptcy, equitable principles, securities laws, enforceability qualifications.
+  - heading: Reliance Parties
+    min_words: 200
+    required: true
+    guidance: Who may rely on the opinion; limitations on reliance; no third-party reliance statement.

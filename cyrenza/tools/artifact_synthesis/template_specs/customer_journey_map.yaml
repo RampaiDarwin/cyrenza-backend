@@ -1,0 +1,43 @@
+id: customer_journey_map
+name: Customer Journey Map
+guidance: >-
+  The journey matrix (stages × elements) is mandatory. Moments of Truth
+  are specific touchpoints, not stages. Prioritised Interventions must
+  rank by impact × feasibility with explicit rationale.
+sections:
+  - heading: Journey Scope and Persona
+    min_words: 240
+    required: true
+    guidance: Persona profiled, scope of journey, entry / exit criteria.
+  - heading: Stages of the Journey
+    min_words: 280
+    required: true
+    guidance: Named stages, boundaries between them, typical duration.
+  - heading: Actions by Stage
+    min_words: 320
+    required: true
+    guidance: What the persona does at each stage; decisions taken.
+  - heading: Thinking and Information Needs
+    min_words: 280
+    required: true
+    guidance: Questions asked, information sought, sources consulted.
+  - heading: Feelings and Emotional Arc
+    min_words: 260
+    required: true
+    guidance: Emotional state by stage; peaks and valleys; frustration points.
+  - heading: Channels and Touchpoints
+    min_words: 300
+    required: true
+    guidance: Channels engaged, which are owned/earned/paid, what works and what leaks.
+  - heading: Pain Points and Moments of Truth
+    min_words: 280
+    required: true
+    guidance: Specific touchpoints where experience pivots; evidence of failure.
+  - heading: Opportunities by Stage
+    min_words: 280
+    required: true
+    guidance: Discrete opportunities; hypothesis about impact if acted on.
+  - heading: Prioritised Interventions
+    min_words: 220
+    required: true
+    guidance: Ranked interventions with owner, investment, expected KPI shift.

@@ -1,0 +1,767 @@
+"""
+Weaviate vector store client — hybrid search, store, delete.
+Multi-tenant via namespace isolation. Supports parent-child chunks.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import structlog
+from typing import Any
+
+from cyrenza.config import get_settings
+
+logger = structlog.get_logger(__name__)
+
+# Collection names
+COLLECTION_NAME = "CyrenzaDocuments"
+MEMORY_COLLECTION = "CyrenzaMemories"
+
+# Properties for CyrenzaDocuments (original + Phase 4 forward-compat)
+_DOC_PROPERTIES = [
+    ("content", "TEXT"),
+    ("tenant_id", "TEXT"),
+    ("source_id", "TEXT"),
+    ("source_name", "TEXT"),
+    ("chunk_index", "INT"),
+    ("domain", "TEXT"),
+    # Phase 4: hierarchical chunking
+    ("parent_chunk_id", "TEXT"),
+    ("chunk_type", "TEXT"),       # "parent" | "child" | "standard"
+    ("context_header", "TEXT"),
+    ("section_path", "TEXT"),
+    # Tranche 8 — Loop A firm-knowledge tags. Optional; vault ingests
+    # leave them empty. Populated by
+    # ``cyrenza/knowledge/ingest.py::_ingest_to_vector_store`` when a
+    # finalized artifact rolls into the tenant's RAG corpus.
+    ("source_type", "TEXT"),                  # "firm_generated" | ""
+    ("firm_knowledge_quality", "TEXT"),       # "high" | "medium" | "low"
+    ("firm_knowledge_artifact_id", "TEXT"),
+    ("firm_knowledge_agent_id", "TEXT"),
+    ("firm_knowledge_audience", "TEXT"),
+    ("firm_knowledge_format", "TEXT"),
+    ("firm_knowledge_discoverable_by", "TEXT"),  # tenant_wide | workspace_only | creator_only
+    ("firm_knowledge_creator_id", "TEXT"),
+    ("firm_knowledge_workspace_id", "TEXT"),
+]
+
+_MEMORY_PROPERTIES = [
+    ("content", "TEXT"),
+    ("tenant_id", "TEXT"),
+    ("user_id", "TEXT"),
+    ("memory_id", "TEXT"),
+    ("memory_type", "TEXT"),
+]
+
+
+class VectorStoreUnavailable(Exception):
+    """Raised when the Weaviate client is unavailable — either disconnected
+    at startup or short-circuited by the runtime circuit breaker.
+
+    Phase 4: ingestion tasks catch this and keep the file in
+    indexing_status='pending' so the retry loop picks it up when the
+    breaker closes again. A real per-file failure (VaultReadError,
+    extraction error) routes to 'failed' instead.
+    """
+
+
+class _CircuitBreaker:
+    """In-process breaker. Opens after `threshold` consecutive failures and
+    blocks further calls for `reset_seconds` before allowing one probe.
+
+    Not thread-safe; fine for a single asyncio loop. Swap for a Redis-backed
+    implementation if Cyrenza ever horizontally scales beyond one instance.
+    """
+
+    def __init__(self, threshold: int, reset_seconds: float) -> None:
+        self.threshold = threshold
+        self.reset_seconds = reset_seconds
+        self._consecutive_failures = 0
+        self._opened_at: float | None = None
+
+    def is_open(self) -> bool:
+        import time
+        if self._opened_at is None:
+            return False
+        if (time.monotonic() - self._opened_at) >= self.reset_seconds:
+            # Half-open: allow one probe. Reset bookkeeping so a success
+            # closes the circuit; a failure re-opens it.
+            self._opened_at = None
+            self._consecutive_failures = self.threshold - 1
+            return False
+        return True
+
+    def record_success(self) -> None:
+        self._consecutive_failures = 0
+        self._opened_at = None
+
+    def record_failure(self) -> None:
+        import time
+        self._consecutive_failures += 1
+        if self._consecutive_failures >= self.threshold and self._opened_at is None:
+            self._opened_at = time.monotonic()
+            logger.warning(
+                "vector_store_circuit_open",
+                threshold=self.threshold,
+                reset_seconds=self.reset_seconds,
+            )
+
+
+class VectorStore:
+    """Weaviate vector store with tenant isolation and hybrid search."""
+
+    def __init__(self) -> None:
+        self._client: Any = None
+        # Phase 4: runtime circuit breaker for write failures.
+        from cyrenza.config import get_settings
+        _s = get_settings()
+        self._breaker = _CircuitBreaker(
+            threshold=_s.weaviate_breaker_threshold,
+            reset_seconds=_s.weaviate_breaker_reset_seconds,
+        )
+
+    async def connect(self) -> None:
+        """Connect to Weaviate with API key auth."""
+        settings = get_settings()
+        try:
+            import weaviate
+            import weaviate.classes as wvc
+
+            auth = wvc.init.Auth.api_key(settings.weaviate_api_key) if settings.weaviate_api_key else None
+
+            self._client = weaviate.connect_to_local(
+                host=settings.weaviate_url.replace("http://", "").split(":")[0],
+                port=int(settings.weaviate_url.split(":")[-1]) if ":" in settings.weaviate_url else 8080,
+                grpc_port=settings.weaviate_grpc_port,
+                auth_credentials=auth,
+            )
+            self._ensure_collections()
+            logger.info("Connected to Weaviate")
+        except Exception as e:
+            logger.warning(f"Weaviate connection failed: {e}. RAG will be unavailable.")
+
+    def _ensure_collections(self) -> None:
+        """Create or migrate collections."""
+        if self._client is None:
+            return
+        try:
+            import weaviate.classes.config as wvc_config
+
+            dt_map = {
+                "TEXT": wvc_config.DataType.TEXT,
+                "INT": wvc_config.DataType.INT,
+            }
+
+            # Documents collection
+            if not self._client.collections.exists(COLLECTION_NAME):
+                self._client.collections.create(
+                    name=COLLECTION_NAME,
+                    properties=[
+                        wvc_config.Property(name=name, data_type=dt_map[dtype])
+                        for name, dtype in _DOC_PROPERTIES
+                    ],
+                    vectorizer_config=wvc_config.Configure.Vectorizer.none(),
+                )
+            else:
+                self._migrate_collection(COLLECTION_NAME, _DOC_PROPERTIES, dt_map, wvc_config)
+
+            # Memories collection
+            if not self._client.collections.exists(MEMORY_COLLECTION):
+                self._client.collections.create(
+                    name=MEMORY_COLLECTION,
+                    properties=[
+                        wvc_config.Property(name=name, data_type=dt_map[dtype])
+                        for name, dtype in _MEMORY_PROPERTIES
+                    ],
+                    vectorizer_config=wvc_config.Configure.Vectorizer.none(),
+                )
+        except Exception as e:
+            logger.error(f"Failed to create/migrate collection: {e}")
+
+    def _migrate_collection(self, name: str, expected: list, dt_map: dict, wvc_config: Any) -> None:
+        """Add missing properties to an existing collection."""
+        try:
+            collection = self._client.collections.get(name)
+            existing = {p.name for p in collection.config.get().properties}
+            for prop_name, dtype in expected:
+                if prop_name not in existing:
+                    collection.config.add_property(
+                        wvc_config.Property(name=prop_name, data_type=dt_map[dtype])
+                    )
+                    logger.info(f"Added property '{prop_name}' to {name}")
+        except Exception as e:
+            logger.warning(f"Collection migration failed for {name}: {e}")
+
+    # -----------------------------------------------------------------
+    # Document storage
+    # -----------------------------------------------------------------
+
+    async def store(
+        self,
+        chunks: list[dict[str, Any]],
+        vectors: list[list[float]],
+        tenant_id: str,
+    ) -> int:
+        """Store document chunks with embeddings. Supports hierarchical chunk properties.
+
+        Phase 4: guarded by an in-process circuit breaker. When Weaviate
+        experiences N consecutive write failures the breaker opens and
+        subsequent calls raise VectorStoreUnavailable without even hitting
+        the network — ingestion tasks catch that and keep their files
+        queued for the retry loop.
+        """
+        # Circuit breaker gate — fail fast when open.
+        if self._breaker.is_open():
+            raise VectorStoreUnavailable("vector store circuit open")
+
+        if self._client is None:
+            await self.connect()
+            if self._client is None:
+                # Treat connection inability as a write failure so the
+                # breaker learns and stops hammering the endpoint.
+                self._breaker.record_failure()
+                raise VectorStoreUnavailable("vector store not connected")
+
+        # Phase 7 H4: deterministic UUIDs for chunks so re-ingestion is
+        # an idempotent upsert. UUIDv5 in the DNS namespace keyed on
+        # ``tenant_id:source_id:chunk_id`` — the tenant prefix keeps
+        # cross-tenant UUIDs disjoint even if chunk_id collides.
+        import uuid as _uuid
+        from cyrenza.config import get_settings as _gs
+        deterministic = getattr(
+            _gs(), "vault_deterministic_chunk_uuids_enabled", True,
+        )
+
+        def _sync_store() -> int:
+            collection = self._client.collections.get(COLLECTION_NAME)
+            stored = 0
+            with collection.batch.dynamic() as batch:
+                for chunk, vector in zip(chunks, vectors):
+                    props = {
+                        "content": chunk["content"],
+                        "tenant_id": tenant_id,
+                        "source_id": chunk.get("source_id", ""),
+                        "source_name": chunk.get("source_name", ""),
+                        "chunk_index": chunk.get("chunk_index", 0),
+                        "domain": chunk.get("domain", ""),
+                        "chunk_type": chunk.get("chunk_type", "standard"),
+                        "parent_chunk_id": chunk.get("parent_chunk_id", ""),
+                        "context_header": chunk.get("context_header", ""),
+                        "section_path": chunk.get("section_path", ""),
+                        # Tranche 8: firm-knowledge tags. Empty strings
+                        # for vault content; populated by Loop A ingest.
+                        "source_type": chunk.get("source_type", ""),
+                        "firm_knowledge_quality": chunk.get(
+                            "firm_knowledge_quality", "",
+                        ),
+                        "firm_knowledge_artifact_id": chunk.get(
+                            "firm_knowledge_artifact_id", "",
+                        ),
+                        "firm_knowledge_agent_id": chunk.get(
+                            "firm_knowledge_agent_id", "",
+                        ),
+                        "firm_knowledge_audience": chunk.get(
+                            "firm_knowledge_audience", "",
+                        ),
+                        "firm_knowledge_format": chunk.get(
+                            "firm_knowledge_format", "",
+                        ),
+                        "firm_knowledge_discoverable_by": chunk.get(
+                            "firm_knowledge_discoverable_by", "",
+                        ),
+                        "firm_knowledge_creator_id": chunk.get(
+                            "firm_knowledge_creator_id", "",
+                        ),
+                        "firm_knowledge_workspace_id": chunk.get(
+                            "firm_knowledge_workspace_id", "",
+                        ),
+                    }
+                    kwargs: dict[str, Any] = {"properties": props, "vector": vector}
+                    if deterministic:
+                        # Prefer an explicit ``chunk_id`` key when the
+                        # caller supplied one; fall back to
+                        # ``source_id:chunk_index`` which is unique
+                        # within a document by construction.
+                        cid = chunk.get("chunk_id") or (
+                            f"{chunk.get('source_id', '')}:{chunk.get('chunk_index', 0)}"
+                        )
+                        seed = f"{tenant_id}:{cid}"
+                        kwargs["uuid"] = str(
+                            _uuid.uuid5(_uuid.NAMESPACE_DNS, seed),
+                        )
+                    batch.add_object(**kwargs)
+                    stored += 1
+            return stored
+
+        try:
+            result = await asyncio.to_thread(_sync_store)
+            self._breaker.record_success()
+            return result
+        except Exception as e:
+            self._breaker.record_failure()
+            # Re-raise so the caller (ingestion task) can distinguish infra
+            # failure from per-file failure via VectorStoreUnavailable.
+            raise VectorStoreUnavailable(f"vector store write failed: {e}") from e
+
+    # -----------------------------------------------------------------
+    # Hybrid search (BM25 + semantic)
+    # -----------------------------------------------------------------
+
+    async def search(
+        self,
+        query_vector: list[float],
+        tenant_id: str,
+        query_text: str = "",
+        top_k: int = 10,
+        domain: str | None = None,
+        source_ids: list[str] | None = None,
+        min_score: float = 0.0,
+        alpha: float | None = None,
+        chunk_types: list[str] | None = None,
+        source_types: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Hybrid search: combines BM25 keyword matching with vector similarity.
+        Falls back to pure vector search if hybrid is unavailable.
+
+        Args:
+            query_vector: Embedding of the query
+            tenant_id: Tenant isolation
+            query_text: Raw query text for BM25 component
+            top_k: Number of results
+            domain: Optional industry filter
+            source_ids: Optional file IDs to search within
+            min_score: Minimum relevance threshold
+            alpha: Semantic vs keyword weight (0=pure BM25, 1=pure vector)
+            chunk_types: Optional filter for chunk_type (e.g. ["child", "standard"])
+        """
+        if self._client is None:
+            await self.connect()
+            if self._client is None:
+                return []
+
+        settings = get_settings()
+        if alpha is None:
+            alpha = settings.rag_hybrid_alpha
+
+        def _sync_search() -> list[dict[str, Any]]:
+            import weaviate.classes.query as wq
+
+            collection = self._client.collections.get(COLLECTION_NAME)
+
+            # Build filters
+            filters = wq.Filter.by_property("tenant_id").equal(tenant_id)
+            if domain:
+                filters = filters & wq.Filter.by_property("domain").equal(domain)
+            if source_ids:
+                filters = filters & wq.Filter.by_property("source_id").contains_any(source_ids)
+            if chunk_types:
+                filters = filters & wq.Filter.by_property("chunk_type").contains_any(chunk_types)
+            if source_types:
+                # Tranche 8: filter to specific source_type values
+                # (e.g. ["firm_generated"]) for the firm-only retrieval
+                # surface in knowledge/retrieval.py.
+                filters = filters & wq.Filter.by_property(
+                    "source_type",
+                ).contains_any(source_types)
+
+            # Try hybrid search first, fall back to near_vector
+            try:
+                if query_text:
+                    import weaviate.classes.query as wq_hybrid
+                    fusion = getattr(wq_hybrid, "HybridFusion", None)
+                    fusion_type = fusion.RECIPROCAL_RANKED if fusion else None
+
+                    hybrid_kwargs = dict(
+                        query=query_text,
+                        vector=query_vector,
+                        alpha=alpha,
+                        filters=filters,
+                        limit=top_k,
+                        return_metadata=wq.MetadataQuery(score=True),
+                    )
+                    if fusion_type is not None:
+                        hybrid_kwargs["fusion_type"] = fusion_type
+
+                    response = collection.query.hybrid(**hybrid_kwargs)
+                else:
+                    response = collection.query.near_vector(
+                        near_vector=query_vector,
+                        filters=filters,
+                        limit=top_k,
+                        return_metadata=wq.MetadataQuery(distance=True),
+                    )
+            except Exception as hybrid_err:
+                logger.warning(f"Hybrid search failed, falling back to vector: {hybrid_err}")
+                response = collection.query.near_vector(
+                    near_vector=query_vector,
+                    filters=filters,
+                    limit=top_k,
+                    return_metadata=wq.MetadataQuery(distance=True),
+                )
+
+            results = []
+            for obj in response.objects:
+                # Hybrid returns score directly; near_vector returns distance
+                if hasattr(obj.metadata, "score") and obj.metadata.score is not None:
+                    score = obj.metadata.score
+                else:
+                    distance = obj.metadata.distance or 0.0
+                    score = 1.0 - distance
+
+                if score >= min_score:
+                    results.append({
+                        "content": obj.properties.get("content", ""),
+                        "score": score,
+                        "source_id": obj.properties.get("source_id"),
+                        "source_name": obj.properties.get("source_name"),
+                        "chunk_id": str(obj.uuid),
+                        "chunk_index": obj.properties.get("chunk_index", 0),
+                        "domain": obj.properties.get("domain"),
+                        "chunk_type": obj.properties.get("chunk_type", "standard"),
+                        "parent_chunk_id": obj.properties.get("parent_chunk_id", ""),
+                        "context_header": obj.properties.get("context_header", ""),
+                        "section_path": obj.properties.get("section_path", ""),
+                        # Tranche 8 — firm-knowledge tags. Empty for
+                        # vault content; callers use source_type to
+                        # branch.
+                        "source_type": obj.properties.get("source_type", ""),
+                        "firm_knowledge_quality": obj.properties.get(
+                            "firm_knowledge_quality", "",
+                        ),
+                        "firm_knowledge_artifact_id": obj.properties.get(
+                            "firm_knowledge_artifact_id", "",
+                        ),
+                        "firm_knowledge_agent_id": obj.properties.get(
+                            "firm_knowledge_agent_id", "",
+                        ),
+                        "firm_knowledge_audience": obj.properties.get(
+                            "firm_knowledge_audience", "",
+                        ),
+                        "firm_knowledge_format": obj.properties.get(
+                            "firm_knowledge_format", "",
+                        ),
+                        "firm_knowledge_discoverable_by": obj.properties.get(
+                            "firm_knowledge_discoverable_by", "",
+                        ),
+                        "firm_knowledge_creator_id": obj.properties.get(
+                            "firm_knowledge_creator_id", "",
+                        ),
+                        "firm_knowledge_workspace_id": obj.properties.get(
+                            "firm_knowledge_workspace_id", "",
+                        ),
+                    })
+
+            return results
+
+        try:
+            return await asyncio.to_thread(_sync_search)
+        except Exception as e:
+            logger.error(f"Vector search failed: {e}")
+            return []
+
+    # -----------------------------------------------------------------
+    # Parent expansion: search children, return parents for context
+    # -----------------------------------------------------------------
+
+    async def search_with_parent_expansion(
+        self,
+        query_vector: list[float],
+        tenant_id: str,
+        query_text: str = "",
+        top_k: int = 10,
+        **kwargs,
+    ) -> list[dict[str, Any]]:
+        """
+        Search child chunks, then expand to parent chunks for richer context.
+        Falls back to standard search if no hierarchical chunks exist.
+        """
+        # Search children first (over-fetch 2x to ensure enough unique parents)
+        child_results = await self.search(
+            query_vector=query_vector,
+            tenant_id=tenant_id,
+            query_text=query_text,
+            top_k=top_k * 2,
+            chunk_types=["child", "standard"],
+            **kwargs,
+        )
+
+        if not child_results:
+            return []
+
+        # Collect parent IDs from matched children AND the source_ids
+        # those children came from. Phase 7 M12: we pass the whitelist
+        # to _fetch_by_chunk_ids so a crafted parent_chunk_id can't
+        # pull back a parent chunk belonging to a different document.
+        parent_ids = set()
+        source_id_whitelist: set[str] = set()
+        standard_results = []
+        child_scores: dict[str, float] = {}
+
+        for r in child_results:
+            src = r.get("source_id")
+            if src:
+                source_id_whitelist.add(str(src))
+            pid = r.get("parent_chunk_id", "")
+            if pid and r.get("chunk_type") == "child":
+                if pid not in child_scores or r["score"] > child_scores[pid]:
+                    child_scores[pid] = r["score"]
+                parent_ids.add(pid)
+            else:
+                standard_results.append(r)
+
+        if not parent_ids:
+            return child_results[:top_k]
+
+        # Fetch parent chunks by their chunk_ids, gated on source_id.
+        parents = await self._fetch_by_chunk_ids(
+            list(parent_ids), tenant_id,
+            source_id_whitelist=source_id_whitelist or None,
+        )
+
+        # Merge parents with their best child scores
+        for parent in parents:
+            cid = parent.get("chunk_id", "")
+            parent["score"] = child_scores.get(cid, parent.get("score", 0.5))
+
+        # Combine parents + standard, sort by score, return top_k
+        combined = parents + standard_results
+        combined.sort(key=lambda x: x["score"], reverse=True)
+        return combined[:top_k]
+
+    async def _fetch_by_chunk_ids(
+        self,
+        chunk_ids: list[str],
+        tenant_id: str,
+        *,
+        source_id_whitelist: set[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch specific chunks by their Weaviate UUIDs.
+
+        Phase 7 M12: when *source_id_whitelist* is provided, only
+        chunks whose ``source_id`` appears in the whitelist are
+        returned. Protects against a crafted ``parent_chunk_id`` on a
+        child chunk pulling a parent from a different document.
+        """
+        if self._client is None or not chunk_ids:
+            return []
+
+        def _sync():
+            import weaviate.classes.query as wq
+            collection = self._client.collections.get(COLLECTION_NAME)
+
+            # Filter by chunk_type=parent and tenant
+            filters = (
+                wq.Filter.by_property("tenant_id").equal(tenant_id)
+                & wq.Filter.by_property("chunk_type").equal("parent")
+            )
+
+            results = []
+            try:
+                response = collection.query.fetch_objects(
+                    filters=filters,
+                    limit=len(chunk_ids) + 10,
+                )
+                for obj in response.objects:
+                    uuid_match = (
+                        str(obj.uuid) in chunk_ids
+                        or obj.properties.get("chunk_id_str", "") in chunk_ids
+                    )
+                    if not uuid_match:
+                        continue
+                    src_id = obj.properties.get("source_id")
+                    # Phase 7 M12: enforce source_id whitelist when set.
+                    if source_id_whitelist is not None:
+                        if not src_id or str(src_id) not in source_id_whitelist:
+                            continue
+                    results.append({
+                        "content": obj.properties.get("content", ""),
+                        "score": 0.0,
+                        "source_id": src_id,
+                        "source_name": obj.properties.get("source_name"),
+                        "chunk_id": str(obj.uuid),
+                        "chunk_index": obj.properties.get("chunk_index", 0),
+                        "domain": obj.properties.get("domain"),
+                        "chunk_type": "parent",
+                        "context_header": obj.properties.get("context_header", ""),
+                        "section_path": obj.properties.get("section_path", ""),
+                    })
+            except Exception as e:
+                logger.warning(f"Parent chunk fetch failed: {e}")
+
+            return results
+
+        return await asyncio.to_thread(_sync)
+
+    # -----------------------------------------------------------------
+    # Delete
+    # -----------------------------------------------------------------
+
+    async def delete_by_source(self, source_id: str, tenant_id: str) -> int:
+        """Delete all chunks for a given source document."""
+        if self._client is None:
+            return 0
+
+        def _sync_delete() -> int:
+            import weaviate.classes.query as wq
+            collection = self._client.collections.get(COLLECTION_NAME)
+            result = collection.data.delete_many(
+                where=wq.Filter.by_property("source_id").equal(source_id)
+                & wq.Filter.by_property("tenant_id").equal(tenant_id)
+            )
+            return result.successful if hasattr(result, "successful") else 0
+
+        try:
+            return await asyncio.to_thread(_sync_delete)
+        except Exception as e:
+            logger.error(f"Failed to delete vectors: {e}")
+            return 0
+
+    async def list_source_ids(self, tenant_id: str) -> set[str]:
+        """Return the distinct ``source_id`` values stored in Weaviate for
+        a tenant. Phase 7 H3: used by the vault reconciler to detect
+        orphan chunks whose VaultFileRow is hard-deleted (e.g. Postgres
+        purged but Weaviate cascade failed).
+
+        Weaviate doesn't expose a native DISTINCT query; we page the
+        collection with a cheap single-property fetch and de-dup on
+        the client. Bounded-memory: the expected result set is the
+        live source-id count for the tenant, which is far below
+        per-worker RAM budgets.
+        """
+        if self._client is None:
+            return set()
+
+        def _sync_list() -> set[str]:
+            import weaviate.classes.query as wq
+            collection = self._client.collections.get(COLLECTION_NAME)
+            seen: set[str] = set()
+            # Weaviate returns up to ``limit`` per call; we page until
+            # no more results come back. 500 per page is comfortable on
+            # a reasonable connection and caps memory at ~50 KB per page.
+            iterator = collection.iterator(
+                include_vector=False,
+                return_properties=["source_id"],
+            )
+            for obj in iterator:
+                props = getattr(obj, "properties", None) or {}
+                src = props.get("source_id")
+                if src:
+                    seen.add(str(src))
+                    # Tenant filter — iterator doesn't let us filter
+                    # server-side, so we post-filter in Python. We
+                    # tolerate over-read; source_ids that don't belong
+                    # to this tenant are harmless noise to the diff.
+                _tid = props.get("tenant_id")
+                if _tid and _tid != tenant_id:
+                    seen.discard(str(src))
+            return seen
+
+        try:
+            return await asyncio.to_thread(_sync_list)
+        except Exception as e:
+            logger.warning(f"list_source_ids failed: {e}")
+            return set()
+
+    # -----------------------------------------------------------------
+    # Memory-specific operations (CyrenzaMemories collection)
+    # -----------------------------------------------------------------
+
+    async def store_memory_vector(
+        self,
+        memory_id: str,
+        content: str,
+        tenant_id: str,
+        user_id: str,
+        memory_type: str,
+        vector: list[float],
+    ) -> bool:
+        """Store a single memory embedding in the memories collection."""
+        if self._client is None:
+            await self.connect()
+            if self._client is None:
+                return False
+
+        try:
+            def _sync():
+                collection = self._client.collections.get(MEMORY_COLLECTION)
+                collection.data.insert(
+                    properties={
+                        "content": content,
+                        "tenant_id": tenant_id,
+                        "user_id": user_id,
+                        "memory_id": memory_id,
+                        "memory_type": memory_type,
+                    },
+                    vector=vector,
+                )
+                return True
+
+            return await asyncio.to_thread(_sync)
+        except Exception as e:
+            logger.error("memory_vector_store_failed", memory_id=memory_id, error=str(e))
+            return False
+
+    async def search_memories(
+        self,
+        query_vector: list[float],
+        tenant_id: str,
+        user_id: str,
+        top_k: int = 20,
+        min_score: float = 0.2,
+    ) -> list[dict[str, Any]]:
+        """Semantic search across user's memories. Filtered by tenant + user."""
+        if self._client is None:
+            await self.connect()
+            if self._client is None:
+                return []
+
+        try:
+            import weaviate.classes.query as wq
+
+            def _sync():
+                collection = self._client.collections.get(MEMORY_COLLECTION)
+                filters = (
+                    wq.Filter.by_property("tenant_id").equal(tenant_id)
+                    & wq.Filter.by_property("user_id").equal(user_id)
+                )
+                response = collection.query.near_vector(
+                    near_vector=query_vector,
+                    filters=filters,
+                    limit=top_k,
+                    return_metadata=wq.MetadataQuery(distance=True),
+                )
+                results = []
+                for obj in response.objects:
+                    distance = obj.metadata.distance or 0.0
+                    score = 1.0 - distance
+                    if score >= min_score:
+                        results.append({
+                            "memory_id": obj.properties.get("memory_id", ""),
+                            "content": obj.properties.get("content", ""),
+                            "score": score,
+                            "memory_type": obj.properties.get("memory_type", ""),
+                        })
+                return results
+
+            return await asyncio.to_thread(_sync)
+        except Exception as e:
+            logger.error("memory_vector_search_failed", error=str(e))
+            return []
+
+    async def close(self) -> None:
+        if self._client:
+            self._client.close()
+            self._client = None
+
+
+# Module singleton
+_store: VectorStore | None = None
+
+
+async def get_vector_store() -> VectorStore:
+    global _store
+    if _store is None:
+        _store = VectorStore()
+        await _store.connect()
+    return _store

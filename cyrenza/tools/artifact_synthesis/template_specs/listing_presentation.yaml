@@ -1,0 +1,40 @@
+id: listing_presentation
+name: Listing Presentation
+guidance: >-
+  Agent's pitch to win a listing mandate. Marketing plan must be
+  concrete — specific channels, cadence, budget. Pricing recommendation
+  must land before service commitment (lead with the number that matters
+  to the seller).
+sections:
+  - heading: Agent Introduction and Credentials
+    min_words: 240
+    required: true
+    guidance: Agent track record, specialisation, market, recent comparable sales.
+  - heading: Local Market Snapshot
+    min_words: 320
+    required: true
+    guidance: Current market condition, trend direction, absorption, price movement.
+  - heading: Subject Property Assessment
+    min_words: 300
+    required: true
+    guidance: Property strengths, weaknesses, improvements that pay back vs don't.
+  - heading: Comparable Sales Analysis
+    min_words: 420
+    required: true
+    guidance: Comp table, why chosen, how subject compares, adjustment logic.
+  - heading: Recommended Pricing
+    min_words: 280
+    required: true
+    guidance: Price range, recommended list price, rationale, DOM projection.
+  - heading: Marketing Plan
+    min_words: 380
+    required: true
+    guidance: Channels, cadence, imagery/copy plan, budget, open-house schedule.
+  - heading: Service Commitment
+    min_words: 260
+    required: true
+    guidance: Communication cadence, negotiation approach, closing support, fee structure.
+  - heading: Timeline and Next Steps
+    min_words: 200
+    required: true
+    guidance: Listing-agreement signing, photography, launch date, milestone calendar.

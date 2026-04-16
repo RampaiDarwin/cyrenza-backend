@@ -1,0 +1,40 @@
+id: regulatory_compliance_memo
+name: Regulatory Compliance Memo
+guidance: >-
+  Legal-framed compliance memo — distinct from business-framed
+  `compliance_memo`. Citation discipline is strict — every rule
+  reference names the agency, rule number, and year. Enforcement Risk
+  Assessment must be quantified where possible.
+sections:
+  - heading: Executive Summary
+    min_words: 280
+    required: true
+    guidance: Compliance posture, exposure headline, recommended remediation, decision needed.
+  - heading: Applicable Regulation
+    min_words: 340
+    required: true
+    guidance: Each regulation — citation, effective date, scope, key obligations.
+  - heading: Rule Text and Agency Guidance
+    min_words: 400
+    required: true
+    guidance: Key rule text excerpted; agency guidance and enforcement history.
+  - heading: Application to Client Facts
+    min_words: 420
+    required: true
+    guidance: Client facts mapped to each regulatory requirement; gaps identified.
+  - heading: Compliance Gap Analysis
+    min_words: 340
+    required: true
+    guidance: Each gap — severity, exposure, evidentiary basis.
+  - heading: Enforcement Risk Assessment
+    min_words: 340
+    required: true
+    guidance: Enforcement likelihood by agency, penalty range, precedent actions, mitigants.
+  - heading: Remediation Plan
+    min_words: 340
+    required: true
+    guidance: Corrective actions, owners, timeline, deliverables, cost envelope.
+  - heading: Monitoring and Reporting
+    min_words: 220
+    required: true
+    guidance: Ongoing monitoring, periodic reporting, self-disclosure considerations.

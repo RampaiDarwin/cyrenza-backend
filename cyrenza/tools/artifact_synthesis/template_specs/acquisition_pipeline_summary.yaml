@@ -1,0 +1,39 @@
+id: acquisition_pipeline_summary
+name: Acquisition Pipeline Summary
+guidance: >-
+  Tabular pipeline tracker. Most content is in tables. Narrative is
+  commentary on pipeline health, conversion, and next actions. Active
+  Deals must have decision-needed flags.
+sections:
+  - heading: Pipeline Summary Metrics
+    min_words: 220
+    required: true
+    guidance: Total pipeline value, count by stage, conversion rates, average ticket size.
+  - heading: Active Deals (Tabular Detail)
+    min_words: 320
+    required: true
+    guidance: Per deal — asset, price, stage, probability, decision needed, next action.
+  - heading: Under LOI
+    min_words: 240
+    required: true
+    guidance: Deals at LOI stage — key terms, critical issues, expected close.
+  - heading: Under Contract
+    min_words: 240
+    required: true
+    guidance: Deals in diligence — status of workstreams, open issues, closing timeline.
+  - heading: Closed Pipeline
+    min_words: 200
+    required: true
+    guidance: Recently closed deals — quick results, return shape, early learnings.
+  - heading: Dropped Deals
+    min_words: 200
+    required: true
+    guidance: Recently dropped — reason, stage at drop, recoverable intel.
+  - heading: Sourcing Commentary
+    min_words: 200
+    required: true
+    guidance: Sourcing channel performance, seller interactions, market signal.
+  - heading: Recommended Actions
+    min_words: 180
+    required: true
+    guidance: Decisions needed this week / month; escalations; resourcing.

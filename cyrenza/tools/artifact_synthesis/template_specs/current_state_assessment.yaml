@@ -1,0 +1,44 @@
+id: current_state_assessment
+name: Current State Assessment (AS-IS)
+guidance: >-
+  Diagnostic-only — no recommendations. If you catch yourself writing
+  "we recommend", move it to the `gap_analysis` or `target_state_design`
+  template. Root Causes section uses 5-whys or similar structure, not
+  just symptom restating.
+sections:
+  - heading: Executive Summary
+    min_words: 260
+    required: true
+    guidance: Scope, headline findings, performance baseline, critical issues surfaced.
+  - heading: Scope of Assessment
+    min_words: 240
+    required: true
+    guidance: Business areas covered, time period, depth, exclusions, stakeholders consulted.
+  - heading: Process Inventory
+    min_words: 320
+    required: true
+    guidance: Processes assessed, ownership, maturity rating, volume.
+  - heading: Process Flows (AS-IS)
+    min_words: 380
+    required: true
+    guidance: Key process flows described — steps, actors, systems, handoffs.
+  - heading: Pain Points and Root Causes
+    min_words: 400
+    required: true
+    guidance: Observed pain points; root-cause analysis; symptom vs root cause distinction.
+  - heading: Current Metrics and Performance
+    min_words: 320
+    required: true
+    guidance: Performance data — volumes, cycle time, quality, cost, vs benchmarks.
+  - heading: People and Skills Assessment
+    min_words: 260
+    required: true
+    guidance: Capability levels, gaps, capacity pressure, bench.
+  - heading: Technology Landscape
+    min_words: 280
+    required: true
+    guidance: Systems inventory, integration posture, known constraints, technical debt.
+  - heading: Implications
+    min_words: 240
+    required: true
+    guidance: What the findings imply — no solutions yet, just diagnosis consequences.

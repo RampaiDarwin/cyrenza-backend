@@ -1,0 +1,40 @@
+id: claims_report
+name: Claims Report
+guidance: >-
+  Report on a specific claim. Coverage Determination is a formal
+  conclusion with supporting policy-language analysis. Reserve Analysis
+  differentiates indemnity from expense. Recovery considers salvage,
+  subrogation, and contribution.
+sections:
+  - heading: Claim Summary
+    min_words: 200
+    required: true
+    guidance: Claim number, insured, date of loss, cause, reserve, status.
+  - heading: Incident Details
+    min_words: 260
+    required: true
+    guidance: Timeline of the loss event, location, damages, preserved evidence.
+  - heading: Coverage Determination
+    min_words: 340
+    required: true
+    guidance: Policy response, trigger, exclusions analysed, coverage position.
+  - heading: Reserve Analysis
+    min_words: 280
+    required: true
+    guidance: Indemnity reserve, expense reserve, basis for each, development.
+  - heading: Investigation Findings
+    min_words: 260
+    required: true
+    guidance: Facts gathered, open questions, anticipated liability position.
+  - heading: Subrogation and Recovery
+    min_words: 240
+    required: true
+    guidance: Recovery opportunities, salvage, subrogation viability, estimated proceeds.
+  - heading: Settlement or Litigation Posture
+    min_words: 240
+    required: true
+    guidance: Settlement range, litigation plan if applicable, exposure if adverse.
+  - heading: Next Steps and Timeline
+    min_words: 180
+    required: true
+    guidance: Next actions, owners, milestones, close-out target.

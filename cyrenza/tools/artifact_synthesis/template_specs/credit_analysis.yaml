@@ -1,0 +1,43 @@
+id: credit_analysis
+name: Credit Analysis
+guidance: >-
+  This is a credit committee analysis. Include explicit multi-year financials,
+  covenant calculations (DSCR, FCCR, Debt/EBITDA), and stress scenarios with
+  named assumptions. Recommendation links to covenant triggers.
+sections:
+  - heading: Credit Opinion
+    min_words: 200
+    required: true
+    guidance: Rating / recommendation, direction, confidence, summary rationale.
+  - heading: Obligor Overview
+    min_words: 250
+    required: true
+    guidance: Business description, ownership, market position.
+  - heading: Financial Profile
+    min_words: 700
+    required: true
+    guidance: Revenue, margin, cash flow, leverage, liquidity, capex — multi-year with trajectory.
+  - heading: Cash Flow & Debt Service
+    min_words: 400
+    required: true
+    guidance: FCCR, DSCR, debt service coverage, refinancing horizon, headroom.
+  - heading: Covenant & Structural Analysis
+    min_words: 300
+    required: true
+    guidance: Covenant package, security, ranking, structural protections.
+  - heading: Risk Factors
+    min_words: 400
+    required: true
+    guidance: Industry, company, transaction, environmental/ESG; probability-weighted.
+  - heading: Stress Testing
+    min_words: 350
+    required: true
+    guidance: Downside, severe downside, recovery scenarios; explicit assumptions.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Approve / Approve with conditions / Decline / Monitor — with actions.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Financial summary tables, peer benchmarks, covenant calculations.

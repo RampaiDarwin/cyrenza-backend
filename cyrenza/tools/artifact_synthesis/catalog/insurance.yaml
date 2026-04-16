@@ -1,0 +1,296 @@
+# Insurance document catalog — 12 types.
+# See legal.yaml for field definitions.
+
+industry: insurance
+description: >
+  Insurance documents serve underwriting, claims, brokerage, actuarial,
+  and reinsurance workflows. Register is technical; many types are
+  regulated by state DOIs (US) or PRA/FCA (UK) equivalents.
+
+sub_domains:
+  - underwriting      # UW memos, policy analysis, D&O packages
+  - claims            # claims reports, incident reports, fraud
+  - brokerage         # broker proposals, coverage gaps, renewal
+  - actuarial         # actuarial reports, loss runs
+  - reinsurance       # reinsurance treaty memos
+
+document_types:
+  - id: policy_analysis
+    name: Policy Analysis
+    status: existing
+    default_audience: client
+    distinct_shape: >
+      Structured review of an insurance policy: coverage grid, exclusions,
+      endorsements, and gaps. Reader is typically the insured or their
+      broker.
+    typical_sections:
+      - Executive Summary
+      - Coverage Grid
+      - Key Definitions
+      - Exclusions Analysis
+      - Endorsements and Schedules
+      - Conditions and Warranties
+      - Coverage Gaps and Recommendations
+      - Claims-Made vs Occurrence Considerations
+    length_band: "2500-4200 words"
+    sources:
+      - https://www.irmi.com/articles/expert-commentary/
+    notes: >
+      Coverage grid is typically tabular — findings must include a tables
+      bucket describing the grid.
+
+  - id: underwriting_memo
+    name: Underwriting Memo
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Internal memo supporting an underwriting decision. Structured around
+      risk profile, loss history, pricing, and terms.
+    typical_sections:
+      - Account Summary and Recommendation
+      - Risk Profile
+      - Loss History Analysis
+      - Exposure Analysis
+      - Pricing Methodology
+      - Terms and Conditions
+      - Reinsurance Considerations
+      - Authority and Referrals
+    length_band: "2500-4500 words"
+    sources:
+      - http://www.bested.com/studyguides/CA-UPCI/CA-UPCI.pdf
+      - https://insurancetrainingcenter.com/resource/what-is-underwriting/
+    notes: >
+      Recommendation is binary (bind/decline/refer) with supporting
+      rationale.
+
+  - id: claims_report
+    name: Claims Report
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Report on a specific claim: incident, coverage determination,
+      reserves, recovery, and disposition.
+    typical_sections:
+      - Claim Summary
+      - Incident Details
+      - Coverage Determination
+      - Reserve Analysis
+      - Investigation Findings
+      - Subrogation and Recovery
+      - Settlement or Litigation Posture
+      - Next Steps and Timeline
+    length_band: "2000-3500 words"
+    sources:
+      - https://www.irmi.com/articles/expert-commentary/
+    notes: >
+      Reserve analysis should differentiate indemnity from expense.
+
+  - id: actuarial_report
+    name: Actuarial Report
+    status: new
+    default_audience: regulator
+    distinct_shape: >
+      Narrative + technical actuarial analysis. Must meet Actuarial
+      Standards of Practice. Heavy on assumptions and methodology.
+    typical_sections:
+      - Executive Summary and Opinion
+      - Scope and Intended Users
+      - Data Reviewed
+      - Assumptions
+      - Methodology
+      - Results (Reserve Analysis / Rate Indication)
+      - Sensitivity and Uncertainty
+      - Reconciliation to Prior
+      - Reliance and Limitations
+      - Actuary's Signature and Credentials
+    length_band: "3500-6500 words"
+    sources:
+      - https://www.insurance.wa.gov/insurers-regulated-entities/rate-and-form-filing/long-term-care-actuarial-memo-requirements
+      - https://www.actuary.org/sites/default/files/2022-12/2022_PC_Practice_Note.pdf
+    notes: >
+      Most technical template in insurance. Citation discipline must
+      include ASOP references.
+
+  - id: renewal_strategy_memo
+    name: Renewal Strategy Memo
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Broker memo to client analysing renewal market and recommending
+      program changes. Includes specific premium/deductible/limit options.
+    typical_sections:
+      - Executive Summary and Recommendation
+      - Current Program Overview
+      - Loss History
+      - Market Conditions
+      - Renewal Options (Tabular)
+      - Deductible and Limit Trade-offs
+      - Ancillary Coverage Recommendations
+      - Implementation Timeline
+    length_band: "2000-3500 words"
+    sources:
+      - https://www.marsh.com/us/insights/
+    notes: >
+      Options table is the centrepiece — findings needs a structured
+      options bucket.
+
+  - id: broker_proposal
+    name: Broker Proposal
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Proposal for new business. Covers client need, market survey,
+      recommended program, premium, and broker services.
+    typical_sections:
+      - Cover Letter
+      - Client Risk Profile
+      - Market Survey and Results
+      - Recommended Program
+      - Premium Summary
+      - Broker Services and Team
+      - Implementation Plan
+      - References
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.usi.com/
+    notes: >
+      Premium Summary section is typically a standardised comparison
+      table — findings needs that as tables.
+
+  - id: coverage_gap_analysis
+    name: Coverage Gap Analysis
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Systematic mapping of exposures to in-force policies. Identifies
+      uncovered risks and proposes fill.
+    typical_sections:
+      - Executive Summary
+      - Methodology
+      - Exposure Inventory
+      - In-Force Coverage Map
+      - Identified Gaps (Ranked)
+      - Fill Options and Cost Estimates
+      - Prioritisation and Recommendation
+    length_band: "2000-3800 words"
+    sources:
+      - https://www.irmi.com/articles/
+    notes: >
+      Exposure and coverage map are tabular.
+
+  - id: incident_report
+    name: Incident Report
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      First-notice-of-loss style report: who/what/when/where, damages,
+      coverage trigger, initial reserve.
+    typical_sections:
+      - Incident Summary
+      - Parties and Roles
+      - Timeline of Events
+      - Damages and Impact
+      - Coverage Trigger Analysis
+      - Preservation and Investigation Steps
+      - Initial Reserve
+      - Reporting Obligations
+    length_band: "1500-2800 words"
+    sources:
+      - https://www.irmi.com/
+    notes: >
+      Shorter than most insurance templates — client floor override
+      needed.
+
+  - id: reinsurance_treaty_memo
+    name: Reinsurance Treaty Memo
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Documents a reinsurance treaty: cedant, treaty type (QS, XL, cat),
+      retention, limits, pricing, and special clauses.
+    typical_sections:
+      - Treaty Summary
+      - Cedant and Ceded Business
+      - Treaty Type and Structure
+      - Retentions and Limits
+      - Pricing and Commission
+      - Special Clauses (Commutation, Sunset, etc.)
+      - Exposure Analysis
+      - Capacity Utilisation
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.casact.org/sites/default/files/presentation/reinsure_2018_presentations_b-1_fishman_1.pdf
+      - https://www.iii.org/publications/insurance-handbook/regulatory-and-financial-environment/background-on-reinsurance
+    notes: >
+      Treaty type drives structure — findings should specify the type as
+      a key_metric so prompts can bias per-type guidance.
+
+  - id: fraud_investigation_report
+    name: Fraud Investigation Report
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Investigation memo on a suspected fraudulent claim. Chain of
+      evidence is critical; disposition may inform prosecution.
+    typical_sections:
+      - Allegation Summary
+      - Claim Background
+      - Red Flags Identified
+      - Investigation Steps Taken
+      - Evidence Summary
+      - Interview Summaries
+      - Findings
+      - Recommended Disposition
+      - SIU / Law Enforcement Referrals
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.insurancefraud.org/
+    notes: >
+      Disposition options: deny, reduce, pay, refer to SIU, refer to
+      prosecutor.
+
+  - id: loss_run_analysis
+    name: Loss Run Analysis
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Multi-year claims history analysis. Frequency and severity trends;
+      pricing implications.
+    typical_sections:
+      - Period and Scope
+      - Frequency Analysis
+      - Severity Analysis
+      - Loss Development
+      - Large Loss Review
+      - Benchmarking
+      - Pricing Implications
+      - Recommendations
+    length_band: "2200-4000 words"
+    sources:
+      - https://www.irmi.com/articles/
+    notes: >
+      Typically 5-year lookback — findings should include year-by-year
+      tables.
+
+  - id: d_and_o_application_package
+    name: D&O Application Package
+    status: new
+    default_audience: internal_peer
+    distinct_shape: >
+      Package assembled for D&O insurance underwriting. Company profile,
+      board/officer list, financials, prior claims.
+    typical_sections:
+      - Company Overview
+      - Ownership and Governance Structure
+      - Board and Officer List
+      - Financial Statements Summary
+      - M&A and Capital Markets Activity
+      - Regulatory and Litigation History
+      - Prior Insurance and Claims
+      - Requested Limits and Structure
+    length_band: "2500-4500 words"
+    sources:
+      - https://www.marsh.com/us/services/
+    notes: >
+      Most content is structured facts — findings should be mostly
+      tables and key_metrics.

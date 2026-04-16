@@ -1,0 +1,36 @@
+id: case_law_research_brief
+name: Case Law Research Brief
+guidance: >-
+  Persuasive research product — feeds into briefs and motions.
+  Distinct from objective `legal_research_memo`. Each case entry
+  contains holding, facts, and application to our case. Adverse cases
+  must be distinguished, not ignored.
+sections:
+  - heading: Research Question
+    min_words: 200
+    required: true
+    guidance: Research question framed with a persuasive edge (not neutral).
+  - heading: Controlling Authority
+    min_words: 320
+    required: true
+    guidance: Statutes, regulations, binding precedent; citations; weight.
+  - heading: Persuasive Authority
+    min_words: 280
+    required: true
+    guidance: Persuasive precedent from other circuits / state; weight rationale.
+  - heading: Favorable Cases (Analysis)
+    min_words: 440
+    required: true
+    guidance: Each favorable case — citation, holding, facts, application to our facts.
+  - heading: Adverse Cases (Distinguish or Address)
+    min_words: 400
+    required: true
+    guidance: Each adverse case — citation, holding, distinguishing facts, treatment.
+  - heading: Trend Analysis
+    min_words: 260
+    required: true
+    guidance: Trajectory of the law; recent shifts; appellate-court signals.
+  - heading: Strategic Recommendations
+    min_words: 240
+    required: true
+    guidance: How to deploy research in brief / motion; framing recommendations.

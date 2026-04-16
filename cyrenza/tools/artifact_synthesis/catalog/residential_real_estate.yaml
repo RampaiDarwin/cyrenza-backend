@@ -1,0 +1,221 @@
+# Residential Real Estate document catalog — 9 types.
+# See legal.yaml for field definitions.
+
+industry: residential_real_estate
+description: >
+  Residential real estate documents serve buyer/seller representation,
+  pricing, marketing, and transaction management. Register is
+  client-friendly — less jargon than CRE or finance.
+
+sub_domains:
+  - listing_side       # CMAs, listing presentations, pricing strategy
+  - buyer_side         # buyer presentations, mortgage scenarios
+  - investor_side      # rental yield reports
+  - transaction        # transaction summary memos
+  - marketing          # open house plans
+
+document_types:
+  - id: cma
+    name: Comparative Market Analysis (CMA)
+    status: existing
+    default_audience: client
+    distinct_shape: >
+      Pricing recommendation document grounded in comparable sales.
+      Includes subject property, comps, adjustments, and recommended
+      pricing range.
+    typical_sections:
+      - Executive Summary and Pricing Recommendation
+      - Subject Property Overview
+      - Local Market Overview
+      - Active Competing Listings
+      - Recent Comparable Sales
+      - Pending Sales
+      - Adjustment Analysis
+      - Recommended Pricing Strategy
+    length_band: "2000-3600 words"
+    sources:
+      - https://agentfire.com/blog/comprehensive-real-estate-cma/
+      - https://moxiworks.com/blog/master-real-estate-cma/
+      - https://theartofthecma.com/blogs/news/3-steps-to-win-the-real-estate-listing-presentation-with-your-cma
+    notes: >
+      Cyrenza's original benchmark test — the Sea Point CMA — targets
+      this type. Reference quality baseline.
+
+  - id: listing_presentation
+    name: Listing Presentation
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Agent's pitch document to win a listing mandate. Combines CMA
+      content with agent credentials and marketing plan.
+    typical_sections:
+      - Agent Introduction and Credentials
+      - Local Market Snapshot
+      - Subject Property Assessment
+      - Comparable Sales Analysis
+      - Recommended Pricing
+      - Marketing Plan
+      - Service Commitment
+      - Timeline and Next Steps
+    length_band: "2200-4000 words"
+    sources:
+      - https://www.homesforheroes.com/articles/listing-presentation-for-real-estate-agents/
+      - https://help.insiderealestate.com/en/articles/5141401-present-how-to-create-a-listing-presentation
+    notes: >
+      Marketing plan is concrete — specific channels, cadence, budget.
+
+  - id: buyer_presentation
+    name: Buyer Presentation
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Buyer representation pitch covering process, financing, search
+      criteria, and buyer-broker agreement.
+    typical_sections:
+      - Agent Introduction
+      - Buyer Process Overview
+      - Financing Options and Pre-Approval
+      - Search Criteria and Strategy
+      - Market Conditions for Buyers
+      - Offer Strategy and Negotiation
+      - Our Services and Fiduciary Duties
+      - Buyer-Broker Agreement Overview
+    length_band: "2000-3600 words"
+    sources:
+      - https://www.nar.realtor/
+    notes: >
+      Post-NAR-settlement format — buyer-broker compensation disclosure
+      is mandatory.
+
+  - id: rental_yield_report
+    name: Rental Yield Report
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Investor-focused analysis of gross/net yield, cash-on-cash,
+      expense assumptions, and comparable rents.
+    typical_sections:
+      - Property and Acquisition Summary
+      - Rental Market Context
+      - Projected Rent and Comparables
+      - Operating Expense Budget
+      - Gross and Net Yield Calculation
+      - Cash-on-Cash Return
+      - Break-Even Analysis
+      - Risks and Assumptions
+    length_band: "2000-3500 words"
+    sources:
+      - https://www.biggerpockets.com/
+    notes: >
+      Distinct from CRE rent_roll_analysis — single-property, investor-
+      retail audience.
+
+  - id: transaction_summary_memo
+    name: Transaction Summary Memo
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Point-in-time summary of an in-progress transaction: offer state,
+      contingencies, timeline, risks.
+    typical_sections:
+      - Transaction Summary
+      - Offer and Counter History
+      - Key Terms
+      - Active Contingencies
+      - Timeline and Milestones
+      - Outstanding Items
+      - Risks
+      - Next Actions
+    length_band: "1500-2800 words"
+    sources:
+      - https://www.nar.realtor/
+    notes: >
+      Shorter than typical client floor — min_words override (1500).
+
+  - id: pricing_strategy_memo
+    name: Pricing Strategy Memo
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Tiered pricing analysis showing DOM and net-proceeds impact at
+      different list prices.
+    typical_sections:
+      - Executive Summary and Recommendation
+      - Market Context
+      - Comparable Sales Summary
+      - Pricing Tier Analysis (Table)
+      - DOM Projections per Tier
+      - Net Proceeds per Tier
+      - Negotiation Room Considerations
+      - Recommended Strategy
+    length_band: "1800-3000 words"
+    sources:
+      - https://moxiworks.com/blog/master-real-estate-cma/
+    notes: >
+      Tiered pricing table is the centrepiece.
+
+  - id: open_house_plan
+    name: Open House Plan
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Operational plan for an open house event. Logistics, target buyers,
+      marketing, follow-up.
+    typical_sections:
+      - Event Details
+      - Target Audience and Estimated Attendance
+      - Marketing and Promotion Plan
+      - Day-of Logistics
+      - Staging and Presentation
+      - Visitor Capture and Feedback
+      - Post-Event Follow-Up
+      - Success Metrics
+    length_band: "1200-2200 words"
+    sources:
+      - https://www.nar.realtor/
+    notes: >
+      Shortest residential template.
+
+  - id: mortgage_scenario_analysis
+    name: Mortgage Scenario Analysis
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Rate / LTV / term grid showing monthly payments, total interest,
+      and break-even.
+    typical_sections:
+      - Scenario Summary
+      - Borrower Profile and Pre-Qualification
+      - Rate and Product Options
+      - Scenario Grid (Rate × LTV × Term)
+      - Monthly Payment Comparison
+      - Total Interest Over Life
+      - Break-Even and Refinance Considerations
+      - Recommended Scenario
+    length_band: "1500-2800 words"
+    sources:
+      - https://www.consumerfinance.gov/owning-a-home/
+    notes: >
+      Grid is the centrepiece — findings needs a structured scenarios
+      table.
+
+  - id: home_valuation_report
+    name: Home Valuation Report
+    status: new
+    default_audience: client
+    distinct_shape: >
+      Consumer-facing valuation with range and confidence. Lighter than
+      a CMA — not tied to a pending listing decision.
+    typical_sections:
+      - Valuation Summary (Range and Confidence)
+      - Property Details
+      - Comparable Sales Used
+      - Adjustments Applied
+      - Market Trend Context
+      - Value Influences
+      - Assumptions and Limitations
+    length_band: "1500-2800 words"
+    sources:
+      - https://www.nar.realtor/
+    notes: >
+      Differs from `cma` — no listing strategy, lighter comp analysis.

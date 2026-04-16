@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+*.db
+data/
+htmlcov/
+.coverage
+.ruff_cache/
+.mypy_cache/
+
+# Claude Code local project config — per-user, contains hardcoded paths.
+.claude/
+
+# macOS
+.DS_Store

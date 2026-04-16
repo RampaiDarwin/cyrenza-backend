@@ -1,0 +1,40 @@
+id: zoning_and_entitlements_memo
+name: Zoning and Entitlements Memo
+guidance: >-
+  Factual precision over persuasion. Zoning cited with specific code
+  section and year. Process section names each step, approval body,
+  timeline, and risk. Community and Political Context treated seriously
+  — hostile neighborhoods kill projects.
+sections:
+  - heading: Executive Summary
+    min_words: 260
+    required: true
+    guidance: Current zoning, viability of intended use, entitlement path, risk rating.
+  - heading: Current Zoning and Overlay Districts
+    min_words: 280
+    required: true
+    guidance: Base zone, overlays, special districts; explicit code citation.
+  - heading: Permitted and Conditional Uses
+    min_words: 260
+    required: true
+    guidance: By-right uses, conditional uses, prohibited uses relevant to intended use.
+  - heading: Density and Dimensional Standards
+    min_words: 260
+    required: true
+    guidance: FAR, height, setbacks, coverage, parking, open space requirements.
+  - heading: Entitlement Path Required
+    min_words: 280
+    required: true
+    guidance: Required approvals — by-right, variance, rezoning, special permit; dependencies.
+  - heading: Process and Timeline
+    min_words: 300
+    required: true
+    guidance: Each step — authority, typical duration, dependencies, fees.
+  - heading: Community and Political Context
+    min_words: 260
+    required: true
+    guidance: Neighborhood groups, councilmember position, recent similar approvals.
+  - heading: Risk Assessment
+    min_words: 220
+    required: true
+    guidance: Approval-risk factors, litigation risk, timing risk, cost overrun risk.

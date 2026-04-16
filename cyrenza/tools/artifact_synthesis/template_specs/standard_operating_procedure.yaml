@@ -1,0 +1,48 @@
+id: standard_operating_procedure
+name: Standard Operating Procedure (SOP)
+guidance: >-
+  Action-level execution guide. Written for someone doing the work —
+  imperative verbs in each step ("Click", "Enter", "Review", "Approve").
+  No narrative analysis, no rationale. If you catch yourself writing
+  "this allows the team to..." rewrite the step imperatively.
+sections:
+  - heading: Purpose
+    min_words: 120
+    required: true
+    guidance: One-paragraph purpose — why this SOP exists.
+  - heading: Scope and Applicability
+    min_words: 180
+    required: true
+    guidance: Who performs this, when, in what systems; explicit boundaries.
+  - heading: Roles and Responsibilities
+    min_words: 220
+    required: true
+    guidance: Each role and its specific responsibilities in this SOP.
+  - heading: Definitions and Acronyms
+    min_words: 150
+    required: true
+    guidance: Every acronym or domain term used — expanded once, listed here.
+  - heading: Required Materials or Systems
+    min_words: 150
+    required: true
+    guidance: Systems, accesses, permissions, physical materials needed to execute.
+  - heading: Procedure (Numbered Steps)
+    min_words: 600
+    required: true
+    guidance: Numbered imperative steps. Each step actionable in under 2 minutes.
+  - heading: Quality Checks
+    min_words: 200
+    required: true
+    guidance: Verification points with explicit pass/fail criteria.
+  - heading: Records and Retention
+    min_words: 150
+    required: true
+    guidance: What evidence is captured, where, for how long.
+  - heading: References and Related Documents
+    min_words: 120
+    required: false
+    guidance: Linked policies, other SOPs, regulatory references.
+  - heading: Revision History
+    min_words: 100
+    required: false
+    guidance: Version, date, author, change summary.

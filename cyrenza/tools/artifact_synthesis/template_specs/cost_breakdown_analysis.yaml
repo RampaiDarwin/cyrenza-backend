@@ -1,0 +1,40 @@
+id: cost_breakdown_analysis
+name: Cost Breakdown Analysis
+guidance: >-
+  Cost tree with driver analysis and benchmark comparison. Savings
+  Opportunities must be ranked by addressable × % savings × effort.
+  Implementation Approach names specific owner and timing per
+  opportunity.
+sections:
+  - heading: Executive Summary and Savings Potential
+    min_words: 280
+    required: true
+    guidance: Total cost base, savings range, top 3 opportunities, timeline.
+  - heading: Scope and Methodology
+    min_words: 260
+    required: true
+    guidance: Scope, period, data sources, normalisation, exclusions.
+  - heading: Cost Baseline and Segmentation
+    min_words: 360
+    required: true
+    guidance: Cost tree (P&L lines, activity-based, cost-object views); total spend.
+  - heading: Cost Driver Analysis
+    min_words: 380
+    required: true
+    guidance: Primary drivers per category; elasticity; fixed vs variable decomposition.
+  - heading: Benchmark Comparison
+    min_words: 340
+    required: true
+    guidance: Peer / industry benchmarks; client position per category; gap.
+  - heading: Savings Opportunities (Ranked)
+    min_words: 420
+    required: true
+    guidance: Per opportunity — category, spend, savings %, $ savings, effort, risk.
+  - heading: Implementation Approach
+    min_words: 280
+    required: true
+    guidance: Sequencing, dependencies, change management requirements, owners.
+  - heading: Risks and Dependencies
+    min_words: 240
+    required: true
+    guidance: Implementation risks, stakeholder resistance, service-quality trade-offs.

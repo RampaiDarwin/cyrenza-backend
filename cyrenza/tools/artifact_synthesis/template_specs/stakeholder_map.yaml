@@ -1,0 +1,40 @@
+id: stakeholder_map
+name: Stakeholder Map
+guidance: >-
+  Matrix-centred document. Influence × Interest matrix mandatory.
+  Position Analysis classifies every stakeholder as Champion / Neutral /
+  Blocker — no "likely supportive". Engagement Plan specifies
+  touchpoint, owner, frequency.
+sections:
+  - heading: Executive Summary
+    min_words: 240
+    required: true
+    guidance: Number of stakeholders mapped, coalition headline, top risks, engagement effort required.
+  - heading: Methodology
+    min_words: 220
+    required: true
+    guidance: Mapping approach, data sources, interview evidence, update cadence.
+  - heading: Stakeholder Inventory
+    min_words: 340
+    required: true
+    guidance: Every stakeholder — name, role, organisation, relationship owner.
+  - heading: Influence × Interest Matrix
+    min_words: 300
+    required: true
+    guidance: Matrix placement for each stakeholder; rationale for position.
+  - heading: Position Analysis (Champion / Neutral / Blocker)
+    min_words: 340
+    required: true
+    guidance: Current position, evidence, shift probability, what would move them.
+  - heading: Coalition Opportunities
+    min_words: 240
+    required: true
+    guidance: Natural alliances, pivotal neutrals, bridge figures.
+  - heading: Risk Stakeholders
+    min_words: 220
+    required: true
+    guidance: Blockers with influence; mitigation plan per blocker.
+  - heading: Engagement Plan
+    min_words: 260
+    required: true
+    guidance: Per-stakeholder touchpoint, owner, frequency, message.

@@ -1,0 +1,48 @@
+id: actuarial_report
+name: Actuarial Report
+guidance: >-
+  Must meet ASOP requirements. Assumptions section is NOT summary —
+  every material assumption stated with basis. Sensitivity and
+  Uncertainty section is quantitative. Actuary's credentials listed in
+  the Signature section (designation, year).
+sections:
+  - heading: Executive Summary and Opinion
+    min_words: 280
+    required: true
+    guidance: Purpose, central estimate, range, opinion statement, reliance.
+  - heading: Scope and Intended Users
+    min_words: 260
+    required: true
+    guidance: Scope, intended users, permitted use, reliance, distribution restrictions.
+  - heading: Data Reviewed
+    min_words: 320
+    required: true
+    guidance: Data sources, periods, reconciliation, quality assessment, limitations.
+  - heading: Assumptions
+    min_words: 420
+    required: true
+    guidance: Each material assumption — basis, support, sensitivity, changes from prior.
+  - heading: Methodology
+    min_words: 420
+    required: true
+    guidance: Methods used, rationale, alternative methods considered, applicability.
+  - heading: Results (Reserve Analysis / Rate Indication)
+    min_words: 420
+    required: true
+    guidance: Central estimates, ranges, components; comparison to prior analyses.
+  - heading: Sensitivity and Uncertainty
+    min_words: 320
+    required: true
+    guidance: Quantified sensitivities to each key assumption; stress scenarios.
+  - heading: Reconciliation to Prior
+    min_words: 260
+    required: true
+    guidance: Compare to prior study; walk-forward of changes (data, method, assumption).
+  - heading: Reliance and Limitations
+    min_words: 240
+    required: true
+    guidance: Reliances taken, out-of-scope items, uncertainty caveats.
+  - heading: Actuary's Signature and Credentials
+    min_words: 160
+    required: true
+    guidance: Name, designation, year qualified, firm, date.

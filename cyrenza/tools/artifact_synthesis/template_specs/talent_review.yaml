@@ -1,0 +1,43 @@
+id: talent_review
+name: Talent Review
+guidance: >-
+  Senior-leader audience. 9-box placement is mandatory. Individual-level
+  content must be marked confidential in rendering. Retention Watchlist
+  names names — not "several senior leaders are at risk".
+sections:
+  - heading: Executive Summary
+    min_words: 240
+    required: true
+    guidance: Population scope, bench strength headline, top 3 risks, top 3 actions.
+  - heading: Population Scope
+    min_words: 200
+    required: true
+    guidance: Which population reviewed, size, org layers, inclusion rules.
+  - heading: 9-Box Grid Analysis
+    min_words: 360
+    required: true
+    guidance: Distribution across the grid; notable clusters; YoY shifts if available.
+  - heading: High-Potential Review
+    min_words: 360
+    required: true
+    guidance: Hi-po count, readiness horizons, development gaps.
+  - heading: Succession Readiness
+    min_words: 400
+    required: true
+    guidance: Critical roles with 1-ready / 2-ready / emergency backfill; gaps.
+  - heading: Critical Role Risk
+    min_words: 280
+    required: true
+    guidance: Flight-risk-weighted critical-role exposure; mitigations in place.
+  - heading: Diversity and Inclusion View
+    min_words: 280
+    required: true
+    guidance: Representation across levels, progression metrics, identified barriers.
+  - heading: Development Actions
+    min_words: 320
+    required: true
+    guidance: Named interventions for named individuals; owners; timing.
+  - heading: Retention Watchlist
+    min_words: 260
+    required: true
+    guidance: Named individuals, risk level, drivers, retention plan.

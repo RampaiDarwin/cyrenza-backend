@@ -1,0 +1,56 @@
+id: terms_of_service
+name: Terms of Service
+guidance: >-
+  Consumer-facing contract of adhesion. 12-section standard structure.
+  Arbitration, class-action waiver, and limitation-of-liability
+  clauses carry enforceability risk — FirmHouseStyleRow supplies
+  jurisdiction-specific replacements where needed.
+sections:
+  - heading: Acceptance of Terms
+    min_words: 220
+    required: true
+    guidance: Agreement formation; how acceptance happens; age requirements.
+  - heading: Description of Service
+    min_words: 220
+    required: true
+    guidance: What the service does; modifications to service; beta features.
+  - heading: User Accounts
+    min_words: 240
+    required: true
+    guidance: Registration, credentials, account security, account termination.
+  - heading: Acceptable Use
+    min_words: 300
+    required: true
+    guidance: Permitted uses, prohibited conduct, technical restrictions.
+  - heading: Intellectual Property
+    min_words: 240
+    required: true
+    guidance: Our IP ownership, license to users, trademark use restrictions.
+  - heading: User Content
+    min_words: 280
+    required: true
+    guidance: User ownership, license granted to us, content warranties, removal rights.
+  - heading: Payments and Refunds
+    min_words: 260
+    required: true
+    guidance: Fees, billing, auto-renewal, refund policy, taxes, price changes.
+  - heading: Termination
+    min_words: 220
+    required: true
+    guidance: User right to terminate; our right to terminate; effect of termination.
+  - heading: Disclaimers
+    min_words: 260
+    required: true
+    guidance: AS-IS disclaimer, warranty disclaimers with required consumer-law carve-outs.
+  - heading: Limitation of Liability
+    min_words: 260
+    required: true
+    guidance: Cap on damages, excluded damages, mandatory-law carve-outs.
+  - heading: Dispute Resolution and Arbitration
+    min_words: 300
+    required: true
+    guidance: Arbitration clause, class-action waiver, opt-out, carve-outs.
+  - heading: Governing Law and Miscellaneous
+    min_words: 240
+    required: true
+    guidance: Governing law, venue, severability, entire agreement, assignment.

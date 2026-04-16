@@ -1,0 +1,44 @@
+id: content_strategy
+name: Content Strategy
+guidance: >-
+  Content pillars and topics must ladder up to business objectives.
+  Resourcing section is explicit — internal vs freelance vs agency split
+  and cost. Measurement goes beyond vanity metrics (engagement alone
+  fails the gate).
+sections:
+  - heading: Strategy Summary
+    min_words: 280
+    required: true
+    guidance: Ambition, content pillars headline, investment envelope, expected impact.
+  - heading: Audience and Personas
+    min_words: 320
+    required: true
+    guidance: Personas, information needs, consumption context, content preferences.
+  - heading: Content Pillars and Topics
+    min_words: 380
+    required: true
+    guidance: 3-5 pillars, each with mission and topic clusters; rejection list.
+  - heading: Formats
+    min_words: 260
+    required: true
+    guidance: Format mix — long-form, short-form, video, audio, interactive; role each plays.
+  - heading: Channels and Distribution
+    min_words: 300
+    required: true
+    guidance: Owned / earned / paid mix; distribution flywheel; repurposing logic.
+  - heading: Publication Cadence
+    min_words: 240
+    required: true
+    guidance: Per-pillar cadence; seasonal shifts; key-moment alignment.
+  - heading: SEO and Discovery Strategy
+    min_words: 260
+    required: true
+    guidance: Search intent map, keyword clusters, cluster-pillar model, technical SEO approach.
+  - heading: Measurement Framework
+    min_words: 240
+    required: true
+    guidance: Per-pillar KPIs, leading vs lagging, attribution, business impact metrics.
+  - heading: Resourcing and Operations
+    min_words: 240
+    required: true
+    guidance: Team, external partners, workflow, tools, approval, cost envelope.

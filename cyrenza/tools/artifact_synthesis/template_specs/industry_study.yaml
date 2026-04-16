@@ -1,0 +1,44 @@
+id: industry_study
+name: Industry Study
+guidance: >-
+  Outside-in view of a market. Sizing methodology (top-down vs
+  bottom-up) must be explicit. Competitive Landscape names 5-10 players
+  with share estimates. Strategic Implications is for the commissioning
+  client, not the industry at large.
+sections:
+  - heading: Executive Summary
+    min_words: 300
+    required: true
+    guidance: Market size, growth rate, headline dynamics, investor / operator implications.
+  - heading: Market Definition and Taxonomy
+    min_words: 280
+    required: true
+    guidance: Boundary definitions, segment taxonomy, adjacencies excluded and why.
+  - heading: Market Size and Segmentation
+    min_words: 380
+    required: true
+    guidance: Total, segment sizes, historical trajectory, growth rates, methodology.
+  - heading: Growth Drivers and Headwinds
+    min_words: 340
+    required: true
+    guidance: Primary drivers with data support; headwinds; structural vs cyclical.
+  - heading: Competitive Landscape
+    min_words: 400
+    required: true
+    guidance: 5-10 named players, positioning, market share, recent moves.
+  - heading: Value Chain and Economics
+    min_words: 320
+    required: true
+    guidance: Value-chain map, margin pools, power dynamics, bottlenecks.
+  - heading: Disruption and Emerging Models
+    min_words: 280
+    required: true
+    guidance: Emerging players, new business models, technology shifts, regulatory shifts.
+  - heading: Outlook and Scenarios
+    min_words: 280
+    required: true
+    guidance: 3-5 year outlook; scenarios with underlying assumptions.
+  - heading: Strategic Implications
+    min_words: 240
+    required: true
+    guidance: Implications specifically for the client — plays to consider, threats to watch.

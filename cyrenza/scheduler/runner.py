@@ -1,0 +1,565 @@
+"""
+Scheduled agent runs — cron-based automated tasks.
+Runs as a background loop, checking every 60 seconds for due runs.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+
+import structlog
+
+logger = structlog.get_logger(__name__)
+
+
+async def scheduler_loop(interval: int = 60) -> None:
+    """
+    Background task: check for due scheduled runs every `interval` seconds.
+    Fires each as a non-streaming pipeline call.
+    Also runs daily purges (vault + artifacts) and GDPR purges, and the
+    Phase 5 memory jobs: nightly consolidation + weekly profile sync.
+    """
+    logger.info("scheduler_started", interval=interval)
+    last_purge_run = datetime.now(timezone.utc)
+    last_consolidation_run = datetime.now(timezone.utc)
+    last_profile_sync = datetime.now(timezone.utc)
+    # Tranche 8 Loop B — nightly edit-refinement job.
+    last_learning_refinement = datetime.now(timezone.utc)
+    # Phase 7 vault remediation (B2 / B4 / M5): 15-minute reconciler.
+    # Kicks off a long-delay first run so the service has time to finish
+    # startup before we start sweeping tables.
+    last_vault_reconciler = datetime.now(timezone.utc)
+    # Tranche 5 byte-budget ledger sweep — every 5 min. Marks orphan
+    # pending reservations as expired and trims the ledger past 24h.
+    last_byte_ledger_sweep = datetime.now(timezone.utc)
+    # Tranche 4 PR-C concurrent-upload semaphore GC — every 60s.
+    last_upload_semaphore_gc = datetime.now(timezone.utc)
+    # Tranche 6 tool-invocation audit sweep — every 5 min. Drops rows
+    # older than 48h (observability-only, bounded retention).
+    last_tool_audit_sweep = datetime.now(timezone.utc)
+    # Tranche 9 9A — weekly eval suite (Sundays 2am local). Runs
+    # unconditionally — regression signal is worth $40-80/week.
+    last_eval_suite = datetime.now(timezone.utc)
+    # Tranche 9 9B — watcher engine ticks every 60s.
+    last_watcher_tick = datetime.now(timezone.utc)
+
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            await _check_and_run()
+
+            # Daily purges (every 24h)
+            now = datetime.now(timezone.utc)
+            if (now - last_purge_run).total_seconds() >= 86400:
+                await _run_daily_purges()
+                last_purge_run = now
+
+            # Phase 5 — nightly memory consolidation (every 24h)
+            if (now - last_consolidation_run).total_seconds() >= 86400:
+                await _run_memory_consolidation()
+                last_consolidation_run = now
+
+            # Phase 5 — weekly user profile sync
+            from cyrenza.config import get_settings
+            profile_interval = getattr(
+                get_settings(), "user_profile_sync_interval_seconds", 7 * 86400,
+            )
+            if (now - last_profile_sync).total_seconds() >= profile_interval:
+                await _run_user_profile_sync()
+                last_profile_sync = now
+
+            # Tranche 8 Loop B — nightly edit-refinement (every 24h).
+            # Walks tenants with recent workflow edits and writes
+            # candidate prompt overrides to tenant_prompt_overrides
+            # for admin approval.
+            if (now - last_learning_refinement).total_seconds() >= 86400:
+                await _run_learning_edit_refinement()
+                last_learning_refinement = now
+
+            # Phase 7 vault remediation — every 15 minutes.
+            # Sweeps orphan PENDING rows (B2) + expired purge locks (B4).
+            # Cheap enough to run frequently; the age gate ensures no
+            # in-flight uploads get swept.
+            if (now - last_vault_reconciler).total_seconds() >= 900:
+                await _run_vault_reconciler()
+                last_vault_reconciler = now
+
+            # Tranche 5 byte-budget ledger sweep — every 5 min.
+            if (now - last_byte_ledger_sweep).total_seconds() >= 300:
+                await _run_byte_ledger_sweep()
+                last_byte_ledger_sweep = now
+
+            # Tranche 4 PR-C: concurrent-upload semaphore GC — every 60s.
+            if (now - last_upload_semaphore_gc).total_seconds() >= 60:
+                try:
+                    from cyrenza.routers.vault import gc_idle_upload_semaphores
+                    removed = await gc_idle_upload_semaphores()
+                    if removed:
+                        logger.debug(
+                            "upload_semaphore_gc", removed=removed,
+                        )
+                except Exception as e:
+                    logger.warning(
+                        "upload_semaphore_gc_failed", error=str(e),
+                    )
+                last_upload_semaphore_gc = now
+
+            # Tranche 6 tool-audit sweep — every 5 min.
+            if (now - last_tool_audit_sweep).total_seconds() >= 300:
+                await _run_tool_audit_sweep()
+                last_tool_audit_sweep = now
+
+            # Tranche 9 9B — watcher engine tick (every 60s).
+            if (now - last_watcher_tick).total_seconds() >= 60:
+                await _run_watcher_tick()
+                last_watcher_tick = now
+
+            # Tranche 9 9A — weekly eval suite (Sundays 2am local).
+            # Guard: only run when we've crossed into Sunday 02:00 and
+            # the last run was more than 6 days ago.
+            _now_local = datetime.now()  # naive local
+            if (
+                _now_local.weekday() == 6      # Sunday
+                and _now_local.hour == 2
+                and (now - last_eval_suite).total_seconds() >= 6 * 86400
+            ):
+                await _run_weekly_eval_suite()
+                last_eval_suite = now
+
+        except asyncio.CancelledError:
+            logger.info("scheduler_stopped")
+            break
+        except Exception as e:
+            logger.error("scheduler_error", error=str(e))
+
+
+async def _run_vault_reconciler() -> None:
+    """Phase 7 vault remediation — reconcile orphan rows + expired locks.
+
+    Runs every 15 minutes. Cheap — each sweep is a single indexed delete.
+    Uses the same session-factory pattern as ``_run_daily_purges``;
+    failures are logged and swallowed so the scheduler loop keeps
+    running.
+
+    Phase 7 Tranche 2 additions:
+      * Embedding-budget daily reset (H9).
+      * Per-tenant orphan-vector sweep (H3).
+    """
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+
+    try:
+        async with _session_factory() as session:
+            # H9 — zero any tenant whose budget day has rolled over.
+            try:
+                from cyrenza.rag.budget import reset_daily_budgets
+                reset = await reset_daily_budgets(session)
+                if reset:
+                    logger.info("embedding_budget_reset", tenants=reset)
+            except Exception as e:
+                logger.warning("embedding_budget_reset_failed", error=str(e))
+
+            # H3 — pull active tenants for the orphan-vector sweep.
+            tenant_ids: list[str] = []
+            try:
+                from sqlalchemy import select
+                from cyrenza.models import TenantRow
+                result = await session.execute(select(TenantRow.id))
+                tenant_ids = [r[0] for r in result.all()]
+            except Exception as e:
+                logger.warning("reconciler_tenant_list_failed", error=str(e))
+
+            from cyrenza.vault.reconciler import run_reconciler
+            await run_reconciler(
+                session,
+                sweep_vectors_for_tenants=tenant_ids or None,
+            )
+    except Exception as e:
+        logger.warning("vault_reconciler_crashed", error=str(e))
+
+
+async def _run_tool_audit_sweep() -> None:
+    """Tranche 6: drop tool_invocation_audit rows older than 48h.
+
+    Observability data, not business data. Hard-delete keeps the
+    table bounded so dashboards stay fast.
+    """
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+    try:
+        async with _session_factory() as session:
+            from cyrenza.tools.tool_audit import sweep_old_audit_rows
+            await sweep_old_audit_rows(session)
+    except Exception as e:
+        logger.warning("tool_audit_sweep_failed", error=str(e))
+
+
+async def _run_byte_ledger_sweep() -> None:
+    """Tranche 5: sweep byte-budget ledger.
+
+    Marks reservations stuck in ``pending`` for more than 5 minutes
+    as ``expired`` (defends against crashes that would otherwise leave
+    bytes reserved indefinitely). Hard-deletes settled rows older
+    than 24h to keep the table bounded.
+
+    Errors are logged and swallowed — the loop must keep running.
+    """
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+    try:
+        async with _session_factory() as session:
+            from cyrenza.vault.byte_budget import sweep_orphan_reservations
+            await sweep_orphan_reservations(session)
+    except Exception as e:
+        logger.warning("byte_ledger_sweep_failed", error=str(e))
+
+
+async def _run_daily_purges() -> None:
+    """Run daily purges: soft-deleted vault files, artifacts, GDPR accounts."""
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+
+    logger.info("daily_purges_started")
+
+    async with _session_factory() as session:
+        # 1. Purge soft-deleted vault files older than 30 days
+        try:
+            from datetime import timedelta
+            from sqlalchemy import delete as sql_delete
+            from cyrenza.models import VaultFileRow
+
+            cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+            result = await session.execute(
+                sql_delete(VaultFileRow).where(
+                    VaultFileRow.deleted_at.isnot(None),
+                    VaultFileRow.deleted_at < cutoff,
+                )
+            )
+            vault_purged = result.rowcount
+            logger.info("vault_purge_complete", purged=vault_purged)
+        except Exception as e:
+            logger.warning("vault_purge_failed", error=str(e))
+
+        # 2. Purge soft-deleted artifacts older than 30 days
+        try:
+            from cyrenza.models import ArtifactRow
+            cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+            result = await session.execute(
+                sql_delete(ArtifactRow).where(
+                    ArtifactRow.deleted_at.isnot(None),
+                    ArtifactRow.deleted_at < cutoff,
+                )
+            )
+            artifacts_purged = result.rowcount
+            logger.info("artifact_purge_complete", purged=artifacts_purged)
+        except Exception as e:
+            logger.warning("artifact_purge_failed", error=str(e))
+
+        # 3. GDPR pending account purges
+        try:
+            from cyrenza.security.data_purge import check_and_run_pending_purges
+            await check_and_run_pending_purges(session)
+        except Exception as e:
+            logger.warning("gdpr_purge_failed", error=str(e))
+
+        await session.commit()
+
+
+async def _check_and_run() -> None:
+    """Query for due scheduled runs and execute them."""
+    from cyrenza.db import _session_factory
+    from cyrenza.models import ScheduledRunRow
+    from sqlalchemy import select, and_
+
+    if not _session_factory:
+        return
+
+    now = datetime.now(timezone.utc)
+
+    async with _session_factory() as session:
+        stmt = select(ScheduledRunRow).where(and_(
+            ScheduledRunRow.is_active == True,
+            ScheduledRunRow.next_run_at <= now,
+        ))
+        result = await session.execute(stmt)
+        due_runs = result.scalars().all()
+
+        if not due_runs:
+            return
+
+        logger.info("scheduler_due_runs", count=len(due_runs))
+
+        for run in due_runs:
+            # Distributed lock: prevent double-execution across instances
+            if not await _acquire_run_lock(run.id):
+                logger.debug("scheduled_run_locked", run_id=run.id)
+                continue
+            try:
+                # Set tenant context for RLS enforcement
+                from cyrenza.db import set_current_tenant
+                set_current_tenant(run.tenant_id)
+                await _execute_scheduled_run(run, session)
+            except Exception as e:
+                logger.error("scheduled_run_failed", run_id=run.id, error=str(e))
+            finally:
+                await _release_run_lock(run.id)
+
+
+async def _execute_scheduled_run(run, session) -> None:
+    """Execute a single scheduled run as a non-streaming pipeline call."""
+    from cyrenza.pipeline.stream import run_pipeline_sync
+    from cyrenza.models import ChatRequest
+    from cyrenza.auth.middleware import AuthContext
+    from cyrenza.agents.registry import AgentRegistry
+
+    logger.info("scheduled_run_executing", run_id=run.id, agent_id=run.agent_id)
+
+    # Build request
+    request = ChatRequest(
+        message=run.message,
+        workspace_id=run.workspace_id,
+        agent_id=run.agent_id,
+        stream=False,
+    )
+
+    auth = AuthContext(
+        user_id=run.created_by,
+        tenant_id=run.tenant_id,
+    )
+
+    # Get registry from app state — we need to import it
+    # The registry is global after startup
+    from cyrenza.agents.registry import get_registry
+    try:
+        registry = get_registry()
+    except AssertionError:
+        logger.error("scheduled_run_no_registry", run_id=run.id)
+        return
+
+    from cyrenza.db import _session_factory, get_redis
+    redis = get_redis()
+
+    async with _session_factory() as db:
+        result = await run_pipeline_sync(
+            request=request,
+            auth=auth,
+            registry=registry,
+            db=db,
+            redis=redis,
+        )
+
+    # Update run timestamps
+    run.last_run_at = datetime.now(timezone.utc)
+    run.next_run_at = _compute_next_run(run.cron_expression)
+    await session.commit()
+
+    logger.info("scheduled_run_completed", run_id=run.id, response_length=len(result.content or ""))
+
+
+# In-memory fallback for when Redis is unavailable
+_inmem_locks: set[str] = set()
+
+
+async def _acquire_run_lock(run_id: str, ttl: int = 300) -> bool:
+    """
+    Acquire a distributed lock for a scheduled run.
+    Uses Redis SET NX EX. Falls back to in-memory set.
+    """
+    lock_key = f"scheduler:lock:{run_id}"
+    try:
+        from cyrenza.db import get_redis
+        redis = get_redis()
+        acquired = await redis.set(lock_key, "1", nx=True, ex=ttl)
+        return bool(acquired)
+    except Exception:
+        # Redis unavailable — in-memory fallback (single instance only)
+        if run_id in _inmem_locks:
+            return False
+        _inmem_locks.add(run_id)
+        return True
+
+
+async def _release_run_lock(run_id: str) -> None:
+    """Release the distributed lock after execution."""
+    lock_key = f"scheduler:lock:{run_id}"
+    try:
+        from cyrenza.db import get_redis
+        redis = get_redis()
+        await redis.delete(lock_key)
+    except Exception:
+        pass
+    _inmem_locks.discard(run_id)
+
+
+# ---------------------------------------------------------------------------
+# Phase 5 — memory hygiene jobs
+# ---------------------------------------------------------------------------
+
+
+async def _run_memory_consolidation() -> None:
+    """Run global memory consolidation across all tenants. Each tenant
+    with any live memories gets its own session; the driver bounds
+    concurrency internally so OpenAI quotas don't spike."""
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+    try:
+        from cyrenza.memory.consolidation import run_global_consolidation
+        summary = await run_global_consolidation(_session_factory)
+        logger.info("scheduler_memory_consolidation", summary=summary)
+    except Exception as e:
+        logger.warning("scheduler_memory_consolidation_failed", error=str(e))
+
+
+async def _run_user_profile_sync() -> None:
+    """Run weekly user-profile synthesis across all users with enough
+    qualifying memories."""
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+    try:
+        from cyrenza.memory.profile import run_global_profile_sync
+        summary = await run_global_profile_sync(_session_factory)
+        logger.info("scheduler_user_profile_sync", summary=summary)
+    except Exception as e:
+        logger.warning("scheduler_user_profile_sync_failed", error=str(e))
+
+
+# ---------------------------------------------------------------------------
+# Tranche 8 Loop B — nightly edit-refinement runner
+# ---------------------------------------------------------------------------
+
+
+async def _run_learning_edit_refinement() -> None:
+    """Nightly: walk tenants with recent workflow edits and write
+    candidate prompt overrides to ``tenant_prompt_overrides`` for
+    admin approval.
+
+    Only tenants with at least one edit in the last 24h are visited.
+    Each tenant's clustering + refinement is best-effort; a single
+    tenant failing is logged and does not block the rest.
+    """
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+
+    try:
+        from sqlalchemy import select as _select
+        from cyrenza.models import WorkflowOutputEditRow
+
+        from datetime import timedelta
+        cutoff = datetime.now(timezone.utc) - timedelta(days=1)
+        async with _session_factory() as session:
+            tenant_stmt = (
+                _select(WorkflowOutputEditRow.tenant_id)
+                .where(WorkflowOutputEditRow.created_at >= cutoff)
+                .distinct()
+            )
+            tenant_ids = [r[0] for r in (await session.execute(tenant_stmt)).all() if r[0]]
+
+        if not tenant_ids:
+            logger.debug("scheduler_learning_no_tenants")
+            return
+
+        from cyrenza.learning.refinement import refine_tenant_edits
+
+        for tenant_id in tenant_ids:
+            try:
+                async with _session_factory() as session:
+                    candidates = await refine_tenant_edits(
+                        tenant_id=tenant_id,
+                        db=session,
+                        window_days=7,
+                    )
+                    logger.info(
+                        "tranche8_refinement_complete",
+                        tenant_id=tenant_id,
+                        candidates=len(candidates),
+                    )
+            except Exception as e:
+                logger.warning(
+                    "tranche8_refinement_failed",
+                    tenant_id=tenant_id, error=str(e)[:200],
+                )
+        logger.info("scheduler_learning_complete", tenants=len(tenant_ids))
+    except Exception as e:
+        logger.warning("scheduler_learning_edit_refinement_failed", error=str(e))
+
+
+def _compute_next_run(cron_expression: str) -> datetime:
+    """Compute next run time from cron expression."""
+    try:
+        from croniter import croniter
+        now = datetime.now(timezone.utc)
+        cron = croniter(cron_expression, now)
+        return cron.get_next(datetime).replace(tzinfo=timezone.utc)
+    except ImportError:
+        # If croniter not installed, default to 1 hour from now
+        from datetime import timedelta
+        logger.warning("croniter_not_installed", fallback="1 hour")
+        return datetime.now(timezone.utc) + timedelta(hours=1)
+    except Exception as e:
+        from datetime import timedelta
+        logger.warning("cron_parse_failed", expression=cron_expression, error=str(e))
+        return datetime.now(timezone.utc) + timedelta(hours=1)
+
+# Tranche 9 9A + 9B scheduler hooks
+
+
+async def _run_weekly_eval_suite() -> None:
+    """Iterate every active agent with a dataset YAML, run the eval
+    suite, persist per-prompt rows. Runs unconditionally every Sunday
+    2am — cost ($40-80/week) is worth the regression signal."""
+    from cyrenza.db import _session_factory
+    if _session_factory is None:
+        return
+
+    try:
+        from cyrenza.agents.registry import get_registry
+        from cyrenza.eval.runner import load_dataset, run_dataset_for_agent
+        registry = get_registry()
+    except Exception as e:
+        logger.warning("weekly_eval_registry_unavailable", error=str(e)[:200])
+        return
+
+    agents = registry.list_all()
+    ran = 0
+    total_prompts = 0
+    for agent in agents:
+        ds = load_dataset(agent.agent_id)
+        if ds is None:
+            continue
+        try:
+            async with _session_factory() as session:
+                results = await run_dataset_for_agent(
+                    agent=agent, db=session, tenant_id=None,
+                )
+                await session.commit()
+                ran += 1
+                total_prompts += len(results)
+        except Exception as e:
+            logger.warning(
+                "weekly_eval_agent_failed",
+                agent_id=agent.agent_id, error=str(e)[:200],
+            )
+    logger.info(
+        "weekly_eval_complete",
+        agents_evaluated=ran, total_prompts=total_prompts,
+    )
+
+
+async def _run_watcher_tick() -> None:
+    """Per-minute watcher engine tick. Global-flag gated."""
+    from cyrenza.config import get_settings as _gs
+    if not getattr(_gs(), "watchers_enabled", True):
+        return
+    try:
+        from cyrenza.watchers.engine import run_tick
+        await run_tick()
+    except Exception as e:
+        logger.warning("watcher_tick_failed", error=str(e)[:200])

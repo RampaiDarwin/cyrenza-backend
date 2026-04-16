@@ -1,0 +1,43 @@
+id: governance_model
+name: Governance Model
+guidance: >-
+  Structured governance document. RACI matrix is mandatory (tabular).
+  Every body has a named charter summary, decision rights, meeting
+  cadence. Escalation paths include timeboxing.
+sections:
+  - heading: Executive Summary
+    min_words: 240
+    required: true
+    guidance: Governance purpose, bodies summary, decision flow, operating tempo.
+  - heading: Governance Principles
+    min_words: 240
+    required: true
+    guidance: Principles guiding structure; fewest layers, clearest rights, speed + rigour.
+  - heading: Governance Bodies (Charter Summaries)
+    min_words: 420
+    required: true
+    guidance: Per body — purpose, membership, decision scope, meeting cadence, chair.
+  - heading: Decision Rights
+    min_words: 340
+    required: true
+    guidance: Decision categories, owner, consultation requirements, escalation.
+  - heading: RACI Matrix
+    min_words: 360
+    required: true
+    guidance: Responsible / Accountable / Consulted / Informed for key decisions.
+  - heading: Meeting Cadence
+    min_words: 240
+    required: true
+    guidance: Operating rhythm, preparation requirements, quorum rules.
+  - heading: Escalation Paths
+    min_words: 240
+    required: true
+    guidance: Escalation triggers, routes, time-boxing, deadlock resolution.
+  - heading: Performance and Reporting
+    min_words: 220
+    required: true
+    guidance: Metrics governing bodies review, reporting cadence, data sources.
+  - heading: Governance Risks
+    min_words: 180
+    required: true
+    guidance: Risks of the model (e.g., decision drift, body proliferation); mitigations.

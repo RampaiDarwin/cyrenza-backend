@@ -1,0 +1,40 @@
+id: capital_markets_memo
+name: Capital Markets Memo
+guidance: >-
+  Debt or equity strategy memo. Lender Universe names specific
+  lenders and indicative terms. Sensitivity on rate, LTV, and DSCR is
+  mandatory. Execution Timeline includes quote, LOI, underwriting,
+  closing.
+sections:
+  - heading: Executive Summary and Recommendation
+    min_words: 280
+    required: true
+    guidance: Capital need, recommended structure, lender shortlist, expected terms.
+  - heading: Capital Need and Use of Proceeds
+    min_words: 260
+    required: true
+    guidance: Amount, use, equity component, closing timeline, contingencies.
+  - heading: Sponsor and Asset Overview
+    min_words: 280
+    required: true
+    guidance: Sponsor track record, asset fundamentals, business plan summary.
+  - heading: Lender Universe and Market Context
+    min_words: 320
+    required: true
+    guidance: Lender shortlist, appetite, market rates, recent comparable executions.
+  - heading: Indicative Terms (Tabular)
+    min_words: 320
+    required: true
+    guidance: Per-lender LOI-equivalent — size, rate, IO, LTV, LTC, DSCR, fees.
+  - heading: Sensitivity and Stress Analysis
+    min_words: 280
+    required: true
+    guidance: Rate, NOI, exit-cap sensitivity; DSCR and LTV stress; break-covenant analysis.
+  - heading: Execution Timeline
+    min_words: 220
+    required: true
+    guidance: Quote, LOI, commitment, loan documents, closing; critical path.
+  - heading: Risks
+    min_words: 200
+    required: true
+    guidance: Market-rate exposure, underwriting risk, appraisal gap, financing fall-through.

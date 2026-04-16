@@ -1,0 +1,40 @@
+id: messaging_architecture
+name: Messaging Architecture
+guidance: >-
+  Cascade structure — master narrative → pillars → audience variants.
+  The cascade must be visible (ideally a table); no pillar should
+  contradict the master narrative. Do Not Say list is mandatory and
+  specific (not "anything off-brand").
+sections:
+  - heading: Master Narrative
+    min_words: 260
+    required: true
+    guidance: The organising story — 3-5 sentences that tie all messaging together.
+  - heading: Messaging Pillars
+    min_words: 360
+    required: true
+    guidance: 3-5 pillars, each with one-sentence articulation and intended role.
+  - heading: Audience Segmentation
+    min_words: 240
+    required: true
+    guidance: Distinct audiences addressed, why each matters, what they need to hear.
+  - heading: Audience-Specific Messages
+    min_words: 340
+    required: true
+    guidance: Per-audience headline message mapped to pillars; tonal adjustments.
+  - heading: Proof Points by Pillar
+    min_words: 340
+    required: true
+    guidance: Each pillar — data, case studies, third-party validation that supports it.
+  - heading: Tone and Voice by Audience
+    min_words: 240
+    required: true
+    guidance: Voice adjustments by audience while holding the master personality.
+  - heading: Do Not Say List
+    min_words: 200
+    required: true
+    guidance: Specific phrases to avoid; why; recommended alternative.
+  - heading: Activation Guidance
+    min_words: 220
+    required: true
+    guidance: How marketing, sales, product, HR, comms apply the architecture.

@@ -1,0 +1,39 @@
+id: open_house_plan
+name: Open House Plan
+guidance: >-
+  Operational plan for an event. Concrete logistics — street-address,
+  specific times, specific signage counts. Success metrics must be
+  measurable (visitors, pre-qualified leads, showings booked).
+sections:
+  - heading: Event Details
+    min_words: 180
+    required: true
+    guidance: Property, date, times, agents on-site, permissions from seller.
+  - heading: Target Audience and Estimated Attendance
+    min_words: 240
+    required: true
+    guidance: Buyer segments targeted, anticipated turnout range, drivers.
+  - heading: Marketing and Promotion Plan
+    min_words: 320
+    required: true
+    guidance: Channel mix, timing, creative, geo-targeting, direct invites.
+  - heading: Day-of Logistics
+    min_words: 280
+    required: true
+    guidance: Signage, parking, directional flow, check-in, refreshments, safety.
+  - heading: Staging and Presentation
+    min_words: 220
+    required: true
+    guidance: Decluttering, lighting, aroma, room-by-room checklist, exterior curb.
+  - heading: Visitor Capture and Feedback
+    min_words: 220
+    required: true
+    guidance: Sign-in process, qualifying questions, feedback form, data capture.
+  - heading: Post-Event Follow-Up
+    min_words: 220
+    required: true
+    guidance: Follow-up cadence, warm-lead escalation, seller-debrief report.
+  - heading: Success Metrics
+    min_words: 180
+    required: true
+    guidance: Visitors, qualified leads, showings booked, offers generated; targets.

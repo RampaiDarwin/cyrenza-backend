@@ -1,0 +1,44 @@
+id: growth_model
+name: Growth Model
+guidance: >-
+  Levered growth math — unit economics (LTV, CAC, payback) is required.
+  Growth Equation section must show the explicit formula driving the
+  model (e.g. Revenue = New Customers × AOV × Frequency × Retention).
+  Scenarios use three cases, not vague ranges.
+sections:
+  - heading: Executive Summary
+    min_words: 280
+    required: true
+    guidance: Growth target, expected levers, investment envelope, expected ROI.
+  - heading: Growth Equation
+    min_words: 240
+    required: true
+    guidance: The explicit formula; each input source; data quality per input.
+  - heading: Funnel and Conversion Analysis
+    min_words: 340
+    required: true
+    guidance: Stage-by-stage conversion, benchmarks, top-of-funnel vs bottleneck.
+  - heading: Unit Economics (LTV, CAC, Payback)
+    min_words: 340
+    required: true
+    guidance: LTV calculation, CAC by channel, blended CAC, LTV/CAC, payback period.
+  - heading: Channel Contribution
+    min_words: 300
+    required: true
+    guidance: Per-channel growth contribution, elasticity to investment, ceiling.
+  - heading: Growth Levers (Ranked)
+    min_words: 340
+    required: true
+    guidance: Per-lever — addressable, expected uplift, effort, payback, risk.
+  - heading: Scenarios (Base/Bear/Bull)
+    min_words: 320
+    required: true
+    guidance: Three cases with underlying assumption shifts; revenue and cash implications.
+  - heading: Sensitivity Analysis
+    min_words: 240
+    required: true
+    guidance: One-input-at-a-time, primary sensitivities surfaced.
+  - heading: Investment and Expected Return
+    min_words: 260
+    required: true
+    guidance: Investment required, expected incremental revenue, ROI, IRR; break-even timing.

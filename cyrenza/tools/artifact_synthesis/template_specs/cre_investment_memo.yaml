@@ -1,0 +1,48 @@
+id: cre_investment_memo
+name: CRE Investment Memo
+guidance: >-
+  Investment committee memo for a specific asset. Tenancy, physical
+  condition, and hold strategy make this distinct from corporate
+  investment_memo. Returns must be presented unlevered AND levered;
+  sensitivity on rent, cap-rate, and exit.
+sections:
+  - heading: Executive Summary and Recommendation
+    min_words: 280
+    required: true
+    guidance: Thesis, recommendation (Invest / Pass / Conditional), returns summary, top risk.
+  - heading: Asset Overview
+    min_words: 320
+    required: true
+    guidance: Property type, size, vintage, location, positioning, major features.
+  - heading: Market and Submarket
+    min_words: 360
+    required: true
+    guidance: Submarket fundamentals — rent, vacancy, absorption, supply pipeline.
+  - heading: Tenancy and Rent Roll
+    min_words: 340
+    required: true
+    guidance: Rent roll summary, WALT, expiry profile, major tenants, rollover risk.
+  - heading: Physical and Environmental Condition
+    min_words: 280
+    required: true
+    guidance: Building condition, deferred maintenance, environmental, ADA, capex needs.
+  - heading: Business Plan and Hold Strategy
+    min_words: 360
+    required: true
+    guidance: Value-add plan — leasing, capex, refinance, disposition; hold period.
+  - heading: Financial Returns (Levered/Unlevered)
+    min_words: 360
+    required: true
+    guidance: Unlevered/levered IRR, equity multiple, cash-on-cash by year; debt assumptions.
+  - heading: Sensitivity Analysis
+    min_words: 260
+    required: true
+    guidance: Rent, cap-rate, exit, cost sensitivities; downside return profile.
+  - heading: Risks and Mitigants
+    min_words: 300
+    required: true
+    guidance: Market, tenant, capital, entitlement, environmental risks + mitigations.
+  - heading: Transaction Structure
+    min_words: 240
+    required: true
+    guidance: Purchase structure, JV terms if applicable, financing, closing conditions.

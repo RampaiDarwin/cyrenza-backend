@@ -1,0 +1,32 @@
+id: analysis
+name: Analysis
+guidance: ""
+sections:
+  - heading: Summary of Findings
+    min_words: 180
+    required: true
+    guidance: Top conclusions in plain language, no framework jargon.
+  - heading: Framework & Approach
+    min_words: 200
+    required: true
+    guidance: Which framework or model you applied and why it fits.
+  - heading: Data & Evidence
+    min_words: 250
+    required: true
+    guidance: Source inventory, quality notes, coverage gaps.
+  - heading: Quantitative Analysis
+    min_words: 600
+    required: true
+    guidance: Calculations, metrics, trend decomposition — show the math.
+  - heading: Qualitative Analysis
+    min_words: 400
+    required: true
+    guidance: Judgment calls, expert interpretation, cross-checks.
+  - heading: Conclusions
+    min_words: 250
+    required: true
+    guidance: What the evidence supports, with confidence levels.
+  - heading: Appendix
+    min_words: 250
+    required: true
+    guidance: Full tables, derivations, sensitivity analysis.

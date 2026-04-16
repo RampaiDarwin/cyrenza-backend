@@ -1,0 +1,43 @@
+id: cre_valuation
+name: CRE Valuation
+guidance: >-
+  Appraisal-style. Three approaches reconciled. USPAP certification
+  language is boilerplate. Income Approach is normally primary — must
+  include full DCF schedule when value-add is involved.
+sections:
+  - heading: Summary of Value
+    min_words: 260
+    required: true
+    guidance: Concluded value, valuation date, intended use, method weights.
+  - heading: Property Description
+    min_words: 300
+    required: true
+    guidance: Location, site, improvements, parking, access, legal description.
+  - heading: Market Overview
+    min_words: 320
+    required: true
+    guidance: Macro, submarket, demand, supply, competitive set, transaction activity.
+  - heading: Income Approach (DCF / Direct Cap)
+    min_words: 440
+    required: true
+    guidance: NOI build, stabilisation, cap rate, DCF assumptions and output.
+  - heading: Sales Comparison Approach
+    min_words: 360
+    required: true
+    guidance: Comp set, unit-of-comparison, adjustments, indicated value.
+  - heading: Cost Approach
+    min_words: 240
+    required: true
+    guidance: Reproduction cost, depreciation, land value; indicated value.
+  - heading: Reconciliation
+    min_words: 240
+    required: true
+    guidance: Weighting per approach, rationale, final concluded value.
+  - heading: Assumptions and Limiting Conditions
+    min_words: 240
+    required: true
+    guidance: Extraordinary assumptions, hypothetical conditions, data limitations.
+  - heading: Certification
+    min_words: 200
+    required: true
+    guidance: USPAP certification statement, appraiser credentials, signed date.

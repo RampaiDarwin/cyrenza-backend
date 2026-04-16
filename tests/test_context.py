@@ -1,0 +1,605 @@
+"""
+Context compilation tests — parallel fetch, PII redaction, budget packing,
+deterministic ordering, structured formatting.
+"""
+
+from __future__ import annotations
+
+import uuid
+from unittest.mock import AsyncMock, patch
+
+import pytest
+import pytest_asyncio
+
+from cyrenza.pipeline.context import (
+    ContextFragment,
+    CompiledContext,
+    FragmentType,
+    PIIType,
+    Provenance,
+    RedactionPolicy,
+    _estimate_tokens,
+    _keyword_relevance,
+    _process_inline_files,
+    _detect_document_type,
+    compile_context,
+    format_context_structured,
+    order_fragments_deterministic,
+    pack_fragments_to_budget,
+    redact_pii,
+    redact_fragments,
+    compute_request_hash,
+)
+
+
+# =============================================================================
+# Token Estimation
+# =============================================================================
+
+class TestTokenEstimation:
+    def test_estimate_tokens_english(self):
+        text = "This is a test sentence with about forty characters."
+        tokens = _estimate_tokens(text)
+        # ~4 chars per token, 51 chars → ~12-13 tokens
+        assert 10 <= tokens <= 15
+
+    def test_estimate_tokens_empty(self):
+        assert _estimate_tokens("") == 1  # min 1
+
+    def test_keyword_relevance_high_overlap(self):
+        query = "credit risk analysis for corporate borrower"
+        content = "This report analyzes the credit risk profile of the corporate borrower including financial ratios"
+        score = _keyword_relevance(query, content)
+        assert score > 0.5
+
+    def test_keyword_relevance_no_overlap(self):
+        query = "credit risk analysis"
+        content = "The weather today is sunny with clear skies and mild temperatures"
+        score = _keyword_relevance(query, content)
+        assert score < 0.3
+
+    def test_keyword_relevance_empty_query(self):
+        assert _keyword_relevance("", "some content") == 0.3
+
+
+# =============================================================================
+# PII Redaction
+# =============================================================================
+
+class TestPIIRedaction:
+    def test_redact_email(self):
+        text = "Contact john.doe@example.com for details"
+        redacted, count = redact_pii(text)
+        assert "[EMAIL_REDACTED]" in redacted
+        assert "john.doe@example.com" not in redacted
+        assert count == 1
+
+    def test_redact_ssn(self):
+        text = "SSN: 123-45-6789"
+        redacted, count = redact_pii(text)
+        assert "[SSN_REDACTED]" in redacted
+        assert "123-45-6789" not in redacted
+        assert count == 1
+
+    def test_redact_credit_card_visa(self):
+        text = "Card: 4111111111111111"
+        redacted, count = redact_pii(text)
+        assert "[CARD_REDACTED]" in redacted
+        assert "4111111111111111" not in redacted
+
+    def test_redact_credit_card_mastercard(self):
+        text = "Card: 5500000000000004"
+        redacted, count = redact_pii(text)
+        assert "[CARD_REDACTED]" in redacted
+
+    def test_redact_phone(self):
+        text = "Call (555) 123-4567"
+        redacted, count = redact_pii(text)
+        assert "[PHONE_REDACTED]" in redacted
+        assert count == 1
+
+    def test_redact_api_key(self):
+        text = "Key: sk-abcdefghijklmnopqrstuvwxyz123456789"
+        redacted, count = redact_pii(text)
+        assert "[KEY_REDACTED]" in redacted
+
+    def test_redact_multiple_types(self):
+        text = "Email: test@test.com, SSN: 123-45-6789, Phone: 555-123-4567"
+        redacted, count = redact_pii(text)
+        assert count >= 3
+        assert "test@test.com" not in redacted
+        assert "123-45-6789" not in redacted
+
+    def test_redact_preserves_non_pii(self):
+        text = "Revenue was $5.2M with EBITDA of $1.1M"
+        redacted, count = redact_pii(text)
+        assert count == 0
+        assert redacted == text
+
+    def test_redaction_policy_disabled(self):
+        text = "Email: test@test.com"
+        policy = RedactionPolicy(enabled=False)
+        redacted, count = redact_pii(text, policy)
+        assert count == 0
+        assert redacted == text  # Nothing redacted
+
+    def test_redaction_policy_selective(self):
+        text = "Email: test@test.com, SSN: 123-45-6789"
+        policy = RedactionPolicy(enabled=True, redact_types={PIIType.SSN})
+        redacted, count = redact_pii(text, policy)
+        assert "test@test.com" in redacted  # Email preserved
+        assert "[SSN_REDACTED]" in redacted  # SSN redacted
+        assert count == 1
+
+    def test_redact_fragments_applies_to_all(self):
+        fragments = [
+            ContextFragment(
+                content="Contact john@test.com about the deal",
+                fragment_type=FragmentType.CONVERSATION,
+                provenance=Provenance(source_type="conversation", source_id="1"),
+            ),
+            ContextFragment(
+                content="SSN on file: 123-45-6789",
+                fragment_type=FragmentType.SOURCE,
+                provenance=Provenance(source_type="rag", source_id="2"),
+            ),
+        ]
+        redacted, total = redact_fragments(fragments)
+        assert total >= 2
+        assert "[EMAIL_REDACTED]" in redacted[0].content
+        assert "[SSN_REDACTED]" in redacted[1].content
+
+
+# =============================================================================
+# Budget Packing
+# =============================================================================
+
+class TestBudgetPacking:
+    def test_packing_respects_budget(self):
+        fragments = [
+            ContextFragment(
+                content="x" * 400,  # ~100 tokens
+                fragment_type=FragmentType.SOURCE,
+                provenance=Provenance(source_type="rag", source_id=str(i)),
+                relevance_score=0.9 - i * 0.1,
+            )
+            for i in range(10)
+        ]
+
+        packed = pack_fragments_to_budget(
+            fragments, token_budget=500, system_prompt_tokens=100, new_message_tokens=50
+        )
+
+        total_tokens = sum(f.token_estimate for f in packed)
+        # Budget: 500 - 100 - 50 - 75 (15% reserve) = 275 available
+        assert total_tokens <= 275
+        assert len(packed) < len(fragments)
+
+    def test_packing_truncates_oversized(self):
+        # One huge fragment
+        huge = ContextFragment(
+            content="x" * 40000,  # ~10K tokens
+            fragment_type=FragmentType.SOURCE,
+            provenance=Provenance(source_type="rag", source_id="big"),
+            relevance_score=0.9,
+        )
+
+        packed = pack_fragments_to_budget(
+            [huge], token_budget=2000, system_prompt_tokens=100, new_message_tokens=50
+        )
+
+        assert len(packed) == 1
+        assert "[...truncated]" in packed[0].content
+        assert packed[0].token_estimate < 2000
+
+    def test_packing_deduplicates(self):
+        # Two fragments with identical content
+        f1 = ContextFragment(
+            content="Identical content here",
+            fragment_type=FragmentType.SOURCE,
+            provenance=Provenance(source_type="rag", source_id="1"),
+        )
+        f2 = ContextFragment(
+            content="Identical content here",
+            fragment_type=FragmentType.SOURCE,
+            provenance=Provenance(source_type="vault", source_id="2"),
+        )
+
+        packed = pack_fragments_to_budget([f1, f2], token_budget=10000)
+        assert len(packed) == 1  # Deduplicated
+
+    def test_packing_highest_score_first(self):
+        low = ContextFragment(
+            content="low relevance content",
+            fragment_type=FragmentType.SOURCE,
+            provenance=Provenance(source_type="rag", source_id="low"),
+            relevance_score=0.1,
+        )
+        high = ContextFragment(
+            content="high relevance content",
+            fragment_type=FragmentType.SOURCE,
+            provenance=Provenance(source_type="rag", source_id="high"),
+            relevance_score=0.9,
+        )
+
+        packed = pack_fragments_to_budget([low, high], token_budget=10000)
+        assert packed[0].provenance.source_id == "high"
+
+    def test_packing_empty_returns_empty(self):
+        packed = pack_fragments_to_budget([], token_budget=10000)
+        assert packed == []
+
+
+# =============================================================================
+# Deterministic Ordering
+# =============================================================================
+
+class TestDeterministicOrdering:
+    def test_same_input_same_output(self):
+        fragments = [
+            ContextFragment(
+                content=f"Fragment {i}",
+                fragment_type=ftype,
+                provenance=Provenance(source_type="test", source_id=str(i)),
+                relevance_score=0.5,
+            )
+            for i, ftype in enumerate([
+                FragmentType.SOURCE,
+                FragmentType.IDENTITY,
+                FragmentType.CONVERSATION,
+                FragmentType.WORKSPACE,
+            ])
+        ]
+
+        order1 = order_fragments_deterministic(fragments)
+        order2 = order_fragments_deterministic(fragments)
+
+        assert [f.content for f in order1] == [f.content for f in order2]
+
+    def test_type_order_respected(self):
+        fragments = [
+            ContextFragment(
+                content="Source content",
+                fragment_type=FragmentType.SOURCE,
+                provenance=Provenance(source_type="rag", source_id="1"),
+            ),
+            ContextFragment(
+                content="Identity content",
+                fragment_type=FragmentType.IDENTITY,
+                provenance=Provenance(source_type="identity", source_id="2"),
+            ),
+        ]
+
+        ordered = order_fragments_deterministic(fragments)
+        # IDENTITY should come before SOURCE in type order
+        assert ordered[0].fragment_type == FragmentType.IDENTITY
+        assert ordered[1].fragment_type == FragmentType.SOURCE
+
+
+# =============================================================================
+# Structured Formatting
+# =============================================================================
+
+class TestStructuredFormatting:
+    def test_format_includes_section_headers(self):
+        fragments = [
+            ContextFragment(
+                content="User: John, Role: admin",
+                fragment_type=FragmentType.IDENTITY,
+                provenance=Provenance(source_type="identity", source_id="1"),
+            ),
+            ContextFragment(
+                content="Workspace: Finance Team, Industry: finance",
+                fragment_type=FragmentType.WORKSPACE,
+                provenance=Provenance(source_type="workspace", source_id="2"),
+            ),
+            ContextFragment(
+                content="RAG result about credit analysis",
+                fragment_type=FragmentType.SOURCE,
+                provenance=Provenance(source_type="rag", source_id="3"),
+            ),
+        ]
+
+        formatted = format_context_structured(fragments)
+        assert "## USER CONTEXT" in formatted
+        assert "## WORKSPACE CONTEXT" in formatted
+        assert "## RELEVANT KNOWLEDGE" in formatted
+
+    def test_format_empty_returns_empty(self):
+        assert format_context_structured([]) == ""
+
+
+# =============================================================================
+# Request Hash
+# =============================================================================
+
+class TestRequestHash:
+    def test_same_params_same_hash(self):
+        h1 = compute_request_hash("t1", "w1", "u1", "query", ["f1", "f2"], 10000)
+        h2 = compute_request_hash("t1", "w1", "u1", "query", ["f1", "f2"], 10000)
+        assert h1 == h2
+
+    def test_different_params_different_hash(self):
+        h1 = compute_request_hash("t1", "w1", "u1", "query A", ["f1"], 10000)
+        h2 = compute_request_hash("t1", "w1", "u1", "query B", ["f1"], 10000)
+        assert h1 != h2
+
+    def test_file_order_doesnt_matter(self):
+        h1 = compute_request_hash("t1", "w1", "u1", "q", ["f2", "f1"], 10000)
+        h2 = compute_request_hash("t1", "w1", "u1", "q", ["f1", "f2"], 10000)
+        assert h1 == h2  # Sorted internally
+
+
+# =============================================================================
+# Provenance
+# =============================================================================
+
+class TestProvenance:
+    def test_fragment_has_provenance(self):
+        f = ContextFragment(
+            content="Some content",
+            fragment_type=FragmentType.SOURCE,
+            provenance=Provenance(
+                source_type="rag",
+                source_id="chunk-123",
+                source_name="Q3_Report.pdf",
+                document_id="file-456",
+                chunk_id="chunk-123",
+                confidence=0.85,
+            ),
+        )
+        assert f.provenance.source_type == "rag"
+        assert f.provenance.source_name == "Q3_Report.pdf"
+        assert f.provenance.document_id == "file-456"
+        assert f.provenance.confidence == 0.85
+
+    def test_composite_score_calculation(self):
+        f = ContextFragment(
+            content="Test",
+            fragment_type=FragmentType.SOURCE,
+            provenance=Provenance(source_type="test", source_id="1"),
+            relevance_score=1.0,
+            importance_score=1.0,
+            recency_score=1.0,
+        )
+        assert f.composite_score == 1.0  # 0.4 + 0.35 + 0.25
+
+        f2 = ContextFragment(
+            content="Test2",
+            fragment_type=FragmentType.SOURCE,
+            provenance=Provenance(source_type="test", source_id="2"),
+            relevance_score=0.0,
+            importance_score=0.0,
+            recency_score=0.0,
+        )
+        assert f2.composite_score == 0.0
+
+
+# =============================================================================
+# Inline File Processing
+# =============================================================================
+
+class TestDocumentTypeDetection:
+    def test_pdf_mime(self):
+        assert _detect_document_type("application/pdf", "report.pdf") == "pdf"
+
+    def test_docx_mime(self):
+        mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        assert _detect_document_type(mime, "doc.docx") == "docx"
+
+    def test_xlsx_mime(self):
+        mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        assert _detect_document_type(mime, "data.xlsx") == "xlsx"
+
+    def test_csv_mime(self):
+        assert _detect_document_type("text/csv", "data.csv") == "csv"
+
+    def test_image_mime(self):
+        assert _detect_document_type("image/png", "photo.png") == "image"
+        assert _detect_document_type("image/jpeg", "photo.jpg") == "image"
+
+    def test_json_mime(self):
+        assert _detect_document_type("application/json", "data.json") == "json"
+
+    def test_fallback_to_extension(self):
+        assert _detect_document_type("application/octet-stream", "report.pdf") == "pdf"
+        assert _detect_document_type("application/octet-stream", "data.xlsx") == "xlsx"
+
+    def test_unknown_falls_to_txt(self):
+        assert _detect_document_type("application/octet-stream", "mystery") == "txt"
+
+
+class TestInlineFileProcessing:
+    @pytest.mark.asyncio
+    async def test_plain_text_extraction(self):
+        """Base64-encoded plain text file is extracted correctly."""
+        import base64
+        content = "Revenue was $5.2M with EBITDA margin of 22%."
+        b64 = base64.b64encode(content.encode()).decode()
+
+        fragments = await _process_inline_files(
+            [{"filename": "report.txt", "content_type": "text/plain",
+              "content_base64": b64, "size_bytes": len(content)}],
+            query="financial analysis",
+        )
+
+        # Should have 1 content fragment (no summary for single file)
+        content_frags = [f for f in fragments if f.provenance.source_type == "inline"]
+        assert len(content_frags) == 1
+        assert "Revenue was $5.2M" in content_frags[0].content
+        assert content_frags[0].fragment_type == FragmentType.INLINE
+        assert content_frags[0].importance_score == 0.9
+        assert content_frags[0].recency_score == 1.0
+
+    @pytest.mark.asyncio
+    async def test_csv_extraction(self):
+        """Base64-encoded CSV file is extracted correctly."""
+        import base64
+        csv_content = "Name,Amount\nDeal A,500000\nDeal B,1200000"
+        b64 = base64.b64encode(csv_content.encode()).decode()
+
+        fragments = await _process_inline_files(
+            [{"filename": "deals.csv", "content_type": "text/csv",
+              "content_base64": b64, "size_bytes": len(csv_content)}],
+            query="deal pipeline",
+        )
+
+        content_frags = [f for f in fragments if f.provenance.source_type == "inline"]
+        assert len(content_frags) == 1
+        assert "Deal A" in content_frags[0].content
+        assert "1200000" in content_frags[0].content
+
+    @pytest.mark.asyncio
+    async def test_json_extraction(self):
+        """Base64-encoded JSON file is extracted and pretty-printed."""
+        import base64
+        import json
+        data = {"company": "Acme Corp", "revenue": 5200000}
+        b64 = base64.b64encode(json.dumps(data).encode()).decode()
+
+        fragments = await _process_inline_files(
+            [{"filename": "data.json", "content_type": "application/json",
+              "content_base64": b64, "size_bytes": 50}],
+            query="company info",
+        )
+
+        content_frags = [f for f in fragments if f.provenance.source_type == "inline"]
+        assert len(content_frags) == 1
+        assert "Acme Corp" in content_frags[0].content
+
+    @pytest.mark.asyncio
+    async def test_multiple_files_produce_summary(self):
+        """Multiple inline files produce individual fragments + a summary."""
+        import base64
+        files = [
+            {"filename": f"file_{i}.txt", "content_type": "text/plain",
+             "content_base64": base64.b64encode(f"Content {i}".encode()).decode(),
+             "size_bytes": 10}
+            for i in range(3)
+        ]
+
+        fragments = await _process_inline_files(files, query="test")
+
+        content_frags = [f for f in fragments if f.provenance.source_type == "inline"]
+        summary_frags = [f for f in fragments if f.provenance.source_type == "inline_summary"]
+        assert len(content_frags) == 3
+        assert len(summary_frags) == 1
+        assert "3 inline file(s)" in summary_frags[0].content
+        assert "3 processed" in summary_frags[0].content
+
+    @pytest.mark.asyncio
+    async def test_invalid_base64_produces_error_fragment(self):
+        """Invalid base64 content produces an error fragment, not a crash."""
+        fragments = await _process_inline_files(
+            [{"filename": "bad.txt", "content_type": "text/plain",
+              "content_base64": "not-valid-base64!!!", "size_bytes": 10}],
+            query="test",
+        )
+
+        assert len(fragments) == 1
+        assert "failed to decode" in fragments[0].content.lower()
+        assert fragments[0].provenance.confidence == 0.0
+
+    @pytest.mark.asyncio
+    async def test_empty_content_skipped(self):
+        """File with empty content_base64 is skipped."""
+        fragments = await _process_inline_files(
+            [{"filename": "empty.txt", "content_type": "text/plain",
+              "content_base64": "", "size_bytes": 0}],
+            query="test",
+        )
+
+        assert len(fragments) == 0
+
+    @pytest.mark.asyncio
+    async def test_oversized_file_produces_warning(self):
+        """File exceeding 10MB limit produces a warning fragment."""
+        import base64
+        # Create a fake "large" file by patching the constant
+        from cyrenza.pipeline import context as ctx_module
+        original = ctx_module._MAX_INLINE_FILE_BYTES
+        ctx_module._MAX_INLINE_FILE_BYTES = 100  # 100 bytes for testing
+
+        try:
+            large_content = "x" * 200
+            b64 = base64.b64encode(large_content.encode()).decode()
+            fragments = await _process_inline_files(
+                [{"filename": "huge.txt", "content_type": "text/plain",
+                  "content_base64": b64, "size_bytes": 200}],
+                query="test",
+            )
+
+            assert len(fragments) == 1
+            assert "exceeds" in fragments[0].content.lower()
+            assert "skipped" in fragments[0].content.lower()
+        finally:
+            ctx_module._MAX_INLINE_FILE_BYTES = original
+
+    @pytest.mark.asyncio
+    async def test_empty_list_returns_empty(self):
+        """Empty inline_files list returns no fragments."""
+        fragments = await _process_inline_files([], query="test")
+        assert fragments == []
+
+    @pytest.mark.asyncio
+    async def test_inline_fragment_type_is_inline(self):
+        """All inline file fragments have FragmentType.INLINE."""
+        import base64
+        b64 = base64.b64encode(b"test content").decode()
+        fragments = await _process_inline_files(
+            [{"filename": "test.txt", "content_type": "text/plain",
+              "content_base64": b64, "size_bytes": 12}],
+            query="test",
+        )
+        for f in fragments:
+            assert f.fragment_type == FragmentType.INLINE
+
+    @pytest.mark.asyncio
+    async def test_provenance_tracks_source(self):
+        """Inline fragments have proper provenance metadata."""
+        import base64
+        b64 = base64.b64encode(b"analysis data").decode()
+        fragments = await _process_inline_files(
+            [{"filename": "analysis.csv", "content_type": "text/csv",
+              "content_base64": b64, "size_bytes": 13}],
+            query="analysis",
+        )
+        content_frags = [f for f in fragments if f.provenance.source_type == "inline"]
+        assert len(content_frags) == 1
+        assert content_frags[0].provenance.source_name == "analysis.csv"
+        assert content_frags[0].provenance.source_id == "inline_0"
+
+
+class TestInlineInOrdering:
+    def test_inline_appears_before_vault_in_order(self):
+        """INLINE fragments appear before VAULT in deterministic ordering."""
+        fragments = [
+            ContextFragment(
+                content="Vault file content",
+                fragment_type=FragmentType.VAULT,
+                provenance=Provenance(source_type="vault", source_id="1"),
+            ),
+            ContextFragment(
+                content="Inline file content",
+                fragment_type=FragmentType.INLINE,
+                provenance=Provenance(source_type="inline", source_id="2"),
+            ),
+        ]
+
+        ordered = order_fragments_deterministic(fragments)
+        types = [f.fragment_type for f in ordered]
+        assert types.index(FragmentType.INLINE) < types.index(FragmentType.VAULT)
+
+    def test_inline_section_header_in_formatting(self):
+        """Formatted output includes INLINE ATTACHMENTS header."""
+        fragments = [
+            ContextFragment(
+                content="Inline CSV data here",
+                fragment_type=FragmentType.INLINE,
+                provenance=Provenance(source_type="inline", source_id="1"),
+            ),
+        ]
+
+        formatted = format_context_structured(fragments)
+        assert "## INLINE ATTACHMENTS" in formatted
+        assert "Inline CSV data here" in formatted

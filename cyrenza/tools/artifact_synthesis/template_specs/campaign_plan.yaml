@@ -1,0 +1,47 @@
+id: campaign_plan
+name: Campaign Plan
+guidance: >-
+  Planning-level campaign blueprint. Consumer Insight section must be a
+  specific insight — not a demographic fact ("millennials like X"). KPIs
+  must be measurable at the campaign level; attribution approach named.
+sections:
+  - heading: Campaign Objectives
+    min_words: 240
+    required: true
+    guidance: Primary and secondary objectives, SMART where possible, success thresholds.
+  - heading: Target Audience
+    min_words: 260
+    required: true
+    guidance: Primary segment, secondary segment, size, access strategy.
+  - heading: Consumer Insight
+    min_words: 240
+    required: true
+    guidance: The specific insight the campaign exploits; rejected insights and why.
+  - heading: Campaign Strategy and Idea
+    min_words: 320
+    required: true
+    guidance: Strategic idea, campaign idea, how it activates against the insight.
+  - heading: Channel Mix
+    min_words: 280
+    required: true
+    guidance: Channels selected, rationale, role each plays, exclusions.
+  - heading: Creative Approach
+    min_words: 280
+    required: true
+    guidance: Creative territory, tonal boundaries, key asset types, production approach.
+  - heading: Media and Budget Allocation
+    min_words: 300
+    required: true
+    guidance: Budget by channel, pacing, reach/frequency, working vs non-working split.
+  - heading: Timeline and Flighting
+    min_words: 240
+    required: true
+    guidance: Phases (tease / launch / sustain), key dates, channel interaction.
+  - heading: KPIs and Measurement Plan
+    min_words: 260
+    required: true
+    guidance: Top-line KPI, channel KPIs, attribution model, reporting cadence.
+  - heading: Risks and Contingencies
+    min_words: 200
+    required: true
+    guidance: Creative, media, regulatory risks; contingency plans.

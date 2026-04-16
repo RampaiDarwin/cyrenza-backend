@@ -1,0 +1,651 @@
+"""
+Vault file storage — GCS, S3, or local filesystem.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+
+import structlog
+import os
+import uuid
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cyrenza.config import get_settings
+from cyrenza.models import VaultFileRow
+from cyrenza.vault.models import FileUploadResult
+
+logger = structlog.get_logger(__name__)
+
+# File type detection
+EXTENSION_TO_TYPE = {
+    ".pdf": "pdf",
+    ".docx": "docx",
+    ".doc": "docx",
+    ".xlsx": "xlsx",
+    ".xls": "xlsx",
+    ".csv": "csv",
+    ".txt": "txt",
+    ".md": "markdown",
+    ".markdown": "markdown",
+    ".html": "html",
+    ".htm": "html",
+    ".json": "json",
+    ".png": "image",
+    ".jpg": "image",
+    ".jpeg": "image",
+    ".gif": "image",
+    ".webp": "image",
+}
+
+
+async def store_file(
+    file: Any,  # UploadFile from FastAPI
+    tenant_id: str,
+    workspace_id: str,
+    user_id: str,
+    folder_id: str | None,
+    db: AsyncSession,
+) -> FileUploadResult:
+    """Store an uploaded file and create a vault record.
+
+    Two-phase commit (Phase 7 remediation B2): the DB row is inserted with
+    ``status='pending'`` first; the blob is then written; on success the
+    row is flipped to ``status='ready'``. If the storage write fails the
+    row is left at ``status='failed'`` and the exception propagates. The
+    vault reconciler (``cyrenza.vault.reconciler``) sweeps old PENDING
+    rows and orphan blobs on a 15-minute cadence.
+
+    Also enforces (Phase 7 remediation):
+      * **B1** — filename sanitisation via ``sanitize_filename``.
+      * **H5** — magic-byte content validation via ``validate_file_content``.
+      * **M6** — per-file ``storage_backend`` pin so env-var flips stay safe.
+
+    **Tranche 4**: takes a typed ``folder_id`` (UUID or None). The folder
+    is validated against ``vault_folders`` before any storage write —
+    unknown folder_id raises HTTPException(404). ``None`` means
+    workspace root (the explicit, single-meaning case).
+
+    Supports versioning (same name in same folder → new version) and
+    content-hash deduplication (identical bytes share a storage_path).
+    """
+    import hashlib
+    from fastapi import HTTPException
+    from sqlalchemy import select, and_
+    from cyrenza.security.file_validation import validate_file_content
+    from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
+    from cyrenza.vault.folders import get_folder_or_none
+
+    settings = get_settings()
+
+    # Tranche 4: validate folder exists BEFORE any expensive work
+    # (read, hash, magic-byte check, storage write). Fail-fast keeps
+    # the user-visible error close to the cause and avoids burning
+    # I/O on a request that can never succeed.
+    folder = await get_folder_or_none(folder_id, tenant_id, workspace_id, db)
+
+    # --- Phase 7 B1: filename sanitisation ---
+    raw_name = file.filename or "untitled"
+    try:
+        filename = sanitize_filename(raw_name)
+    except UnsafeFilenameError as e:
+        raise HTTPException(400, f"Invalid filename: {e}") from e
+
+    content = await file.read()
+    size_bytes = len(content)
+
+    # File size limit
+    max_bytes = settings.max_file_size_mb * 1024 * 1024
+    if size_bytes > max_bytes:
+        raise HTTPException(
+            413, f"File exceeds maximum size of {settings.max_file_size_mb}MB"
+        )
+
+    # Detect document type from extension (legacy heuristic — H5 validates
+    # the actual bytes against this claim).
+    ext = Path(filename).suffix.lower()
+    doc_type = EXTENSION_TO_TYPE.get(ext, "txt")
+
+    # --- Phase 7 H5: magic-byte content validation ---
+    try:
+        validate_file_content(content, doc_type, filename=filename)
+    except ValueError as e:
+        # Mismatch between declared extension and actual content bytes.
+        raise HTTPException(400, str(e)) from e
+
+    # Detected MIME — carried on the DB row so downloads set Content-Type
+    # from trusted data (M3). For text-like or unsupported types fall back
+    # to an extension-driven lookup.
+    content_type = _detect_content_type(content, doc_type)
+
+    # Compute content hash for deduplication
+    content_hash = hashlib.sha256(content).hexdigest()
+
+    file_id = str(uuid.uuid4())
+    storage_path = f"vault/{tenant_id}/{workspace_id}/{file_id}/{filename}"
+
+    # --- Deduplication check: same content already stored? ---
+    dedup_stmt = select(VaultFileRow).where(and_(
+        VaultFileRow.tenant_id == tenant_id,
+        VaultFileRow.workspace_id == workspace_id,
+        VaultFileRow.content_hash == content_hash,
+        VaultFileRow.deleted_at.is_(None),
+        VaultFileRow.status == "ready",  # never dedup against in-flight or failed rows
+    )).limit(1)
+    dedup_result = await db.execute(dedup_stmt)
+    existing_dedup = dedup_result.scalar_one_or_none()
+
+    dedup_hit = False
+    if existing_dedup:
+        # Same content exists — share storage path, skip the blob write.
+        storage_path = existing_dedup.storage_path
+        dedup_hit = True
+        logger.info(
+            "vault_dedup_hit",
+            content_hash=content_hash[:16],
+            existing_file=existing_dedup.id,
+        )
+
+    # --- Versioning: check for existing file with same name in same folder ---
+    # SELECT FOR UPDATE (M1) — serialises concurrent same-name uploads so
+    # we never end up with two rows both claiming is_latest=True.
+    # Tranche 4: folder match is now FK-based (folder_id), not the
+    # legacy text-path comparison.
+    version = 1
+    parent_file_id = None
+
+    existing_stmt = select(VaultFileRow).where(and_(
+        VaultFileRow.tenant_id == tenant_id,
+        VaultFileRow.workspace_id == workspace_id,
+        VaultFileRow.filename == filename,
+        VaultFileRow.folder_id.is_(None) if folder_id is None
+        else VaultFileRow.folder_id == folder_id,
+        VaultFileRow.is_latest == True,  # noqa: E712
+        VaultFileRow.deleted_at.is_(None),
+    )).limit(1).with_for_update(skip_locked=False)
+    existing_result = await db.execute(existing_stmt)
+    previous_version = existing_result.scalar_one_or_none()
+
+    if previous_version:
+        previous_version.is_latest = False
+        parent_file_id = previous_version.id
+        version = previous_version.version + 1
+        logger.info(
+            "vault_new_version",
+            filename=filename, version=version, parent=parent_file_id,
+        )
+
+    # --- Phase 7 B2 Step 1: insert with status='pending' and commit. ---
+    # If the process crashes between here and Step 3 the reconciler will
+    # sweep this row after an hour. Pinning `storage_backend` at insert
+    # time (M6) ensures reads dispatch to the backend this upload used,
+    # even if the settings flip later.
+    selected_backend = (settings.storage_backend or "local").lower()
+    vault_file = VaultFileRow(
+        id=file_id,
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        filename=filename,
+        document_type=doc_type,
+        content_type=content_type,
+        size_bytes=size_bytes,
+        storage_path=storage_path,
+        storage_backend=selected_backend,
+        content_hash=content_hash,
+        owner_id=user_id,
+        folder_id=folder_id,
+        version=version,
+        parent_file_id=parent_file_id,
+        is_latest=True,
+        status="pending",
+    )
+    db.add(vault_file)
+    await db.commit()
+
+    # --- Phase 7 B2 Step 2: write the blob (skipped on dedup). ---
+    if not dedup_hit:
+        try:
+            if selected_backend == "gcs":
+                await _store_gcs(storage_path, content, settings)
+            elif selected_backend == "s3":
+                await _store_s3(storage_path, content, settings)
+            else:
+                await _store_local(storage_path, content, settings)
+        except Exception as e:
+            # Flip status to 'failed'; don't delete the row — the
+            # reconciler will surface failures to the admin DLQ path.
+            vault_file.status = "failed"
+            await db.commit()
+            logger.error(
+                "vault_blob_write_failed",
+                file_id=file_id, error=str(e)[:200],
+            )
+            raise
+
+    # --- Phase 7 B2 Step 3: flip to 'ready' so user-facing reads see it. ---
+    vault_file.status = "ready"
+    await db.commit()
+
+    return FileUploadResult(
+        file_id=file_id,
+        filename=filename,
+        document_type=doc_type,
+        size_bytes=size_bytes,
+        storage_path=storage_path,
+        folder_id=folder_id,
+        folder=folder.path if folder is not None else None,
+        created_at=vault_file.created_at,
+    )
+
+
+def _detect_content_type(content: bytes, doc_type: str) -> str:
+    """Return the MIME type to store on ``VaultFileRow.content_type``.
+
+    Preference order:
+      1. Magic-byte prefix match → exact MIME.
+      2. Extension-driven fallback via the document type.
+      3. ``application/octet-stream`` if everything fails.
+    """
+    # Magic byte short-circuits.
+    if content[:4] == b"%PDF":
+        return "application/pdf"
+    if content[:4] == b"PK\x03\x04":
+        # Zip container — used by DOCX, XLSX, PPTX. Disambiguate via
+        # claimed doc_type which was validated against the extension.
+        mapping = {
+            "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        }
+        return mapping.get(doc_type, "application/zip")
+    if content[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if content[:4] == b"\x89PNG":
+        return "image/png"
+    if content[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    # Text-ish types by extension.
+    text_mimes = {
+        "txt": "text/plain",
+        "csv": "text/csv",
+        "markdown": "text/markdown",
+        "html": "text/html",
+        "json": "application/json",
+        "image": "application/octet-stream",
+    }
+    return text_mimes.get(doc_type, "application/octet-stream")
+
+
+async def store_artifact(
+    artifact_id: str,
+    filename: str,
+    content: bytes,
+    tenant_id: str,
+) -> tuple[str, str]:
+    """Store an artifact and return (storage_path, download_url)."""
+    from fastapi import HTTPException
+    from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
+
+    # Phase 7 B1: sanitise before interpolating into storage path.
+    try:
+        filename = sanitize_filename(filename)
+    except UnsafeFilenameError as e:
+        raise HTTPException(400, f"Invalid artifact filename: {e}") from e
+
+    settings = get_settings()
+    storage_path = f"artifacts/{tenant_id}/{artifact_id}/{filename}"
+
+    if settings.storage_backend == "gcs":
+        await _store_gcs(storage_path, content, settings)
+        download_url = f"https://storage.googleapis.com/{settings.gcs_bucket}/{storage_path}"
+    elif settings.storage_backend == "s3":
+        await _store_s3(storage_path, content, settings)
+        download_url = f"https://{settings.s3_bucket}.s3.{settings.s3_region}.amazonaws.com/{storage_path}"
+    else:
+        await _store_local(storage_path, content, settings)
+        download_url = f"/v1/artifacts/{artifact_id}/download"
+
+    return storage_path, download_url
+
+
+def _resolve_backend(backend: str | None) -> str:
+    """Normalise a backend hint into one of local/gcs/s3.
+
+    ``None`` means "use the process default" — used on the write path
+    and on reads for pre-Phase-7 rows that don't carry a pinned backend.
+    Post-Phase-7 row reads always pass the row's ``storage_backend``
+    so settings flips don't orphan data (M6).
+    """
+    if backend is None:
+        backend = (get_settings().storage_backend or "local").lower()
+    return backend.lower()
+
+
+async def get_download_url(
+    storage_path: str, *, backend: str | None = None,
+) -> str:
+    """Generate a presigned/public download URL.
+
+    Phase 7 M6: callers that hold a ``VaultFileRow`` pass
+    ``backend=row.storage_backend`` so this dispatches to the backend
+    the upload actually used — even after an env-var flip.
+    """
+    settings = get_settings()
+    resolved = _resolve_backend(backend)
+
+    if resolved == "gcs":
+        return await _gcs_signed_url(storage_path, settings)
+    elif resolved == "s3":
+        return await _s3_signed_url(storage_path, settings)
+    else:
+        # Local: return a path-based URL
+        return f"/v1/vault/download?path={storage_path}"
+
+
+async def upload_bytes(
+    content: bytes, storage_path: str, *, backend: str | None = None,
+) -> None:
+    """Upload raw bytes to the configured (or overridden) backend."""
+    settings = get_settings()
+    resolved = _resolve_backend(backend)
+    if resolved == "gcs":
+        await _store_gcs(storage_path, content, settings)
+    elif resolved == "s3":
+        await _store_s3(storage_path, content, settings)
+    else:
+        await _store_local(storage_path, content, settings)
+
+
+async def read_file_bytes(
+    storage_path: str, *, backend: str | None = None,
+) -> bytes:
+    """Read raw bytes. Phase 7 M6: pass ``backend`` to read from the
+    backend the upload actually used."""
+    settings = get_settings()
+    resolved = _resolve_backend(backend)
+
+    if resolved == "gcs":
+        return await _read_gcs(storage_path, settings)
+    elif resolved == "s3":
+        return await _read_s3(storage_path, settings)
+    else:
+        return await _read_local(storage_path, settings)
+
+
+async def delete_blob(
+    storage_path: str, *, backend: str | None = None,
+) -> bool:
+    """Phase 7 H7: delete a blob from its pinned backend.
+
+    Returns True on success (or when the blob was already gone — we
+    treat missing as a no-op since the goal is idempotent clean-up).
+    Raises on real errors (auth failure, network partition) so the
+    caller can decide whether to retry or log-and-continue.
+    """
+    settings = get_settings()
+    resolved = _resolve_backend(backend)
+
+    if resolved == "gcs":
+        return await _delete_gcs(storage_path, settings)
+    elif resolved == "s3":
+        return await _delete_s3(storage_path, settings)
+    else:
+        return await _delete_local(storage_path, settings)
+
+
+# ---------------------------------------------------------------------------
+# Storage backends — all I/O is non-blocking via asyncio.to_thread / aiofiles
+# ---------------------------------------------------------------------------
+
+async def _store_gcs(path: str, content: bytes, settings: Any) -> None:
+    def _sync():
+        from google.cloud import storage as gcs
+        client = gcs.Client()
+        bucket = client.bucket(settings.gcs_bucket)
+        blob = bucket.blob(path)
+        blob.upload_from_string(content)
+    await asyncio.to_thread(_sync)
+
+
+async def _store_s3(path: str, content: bytes, settings: Any) -> None:
+    def _sync():
+        import boto3
+        s3 = boto3.client(
+            "s3",
+            region_name=settings.s3_region,
+            aws_access_key_id=settings.s3_access_key,
+            aws_secret_access_key=settings.s3_secret_key,
+        )
+        s3.put_object(Bucket=settings.s3_bucket, Key=path, Body=content)
+    await asyncio.to_thread(_sync)
+
+
+async def _store_local(path: str, content: bytes, settings: Any) -> None:
+    import aiofiles
+    import aiofiles.os
+    full_path = Path(settings.local_storage_path) / path
+    await aiofiles.os.makedirs(str(full_path.parent), exist_ok=True)
+    async with aiofiles.open(str(full_path), "wb") as f:
+        await f.write(content)
+
+
+async def _read_gcs(path: str, settings: Any) -> bytes:
+    def _sync():
+        from google.cloud import storage as gcs
+        client = gcs.Client()
+        bucket = client.bucket(settings.gcs_bucket)
+        blob = bucket.blob(path)
+        return blob.download_as_bytes()
+    return await asyncio.to_thread(_sync)
+
+
+async def _read_s3(path: str, settings: Any) -> bytes:
+    def _sync():
+        import boto3
+        s3 = boto3.client(
+            "s3",
+            region_name=settings.s3_region,
+            aws_access_key_id=settings.s3_access_key,
+            aws_secret_access_key=settings.s3_secret_key,
+        )
+        response = s3.get_object(Bucket=settings.s3_bucket, Key=path)
+        return response["Body"].read()
+    return await asyncio.to_thread(_sync)
+
+
+async def _read_local(path: str, settings: Any) -> bytes:
+    import aiofiles
+    full_path = Path(settings.local_storage_path) / path
+    async with aiofiles.open(str(full_path), "rb") as f:
+        return await f.read()
+
+
+# ---------------------------------------------------------------------------
+# Delete paths (Phase 7 H7) — idempotent; missing blob returns False
+# ---------------------------------------------------------------------------
+
+
+async def _delete_gcs(path: str, settings: Any) -> bool:
+    def _sync() -> bool:
+        from google.cloud import storage as gcs
+        from google.api_core.exceptions import NotFound
+        client = gcs.Client()
+        bucket = client.bucket(settings.gcs_bucket)
+        blob = bucket.blob(path)
+        try:
+            blob.delete()
+            return True
+        except NotFound:
+            return False
+    return await asyncio.to_thread(_sync)
+
+
+async def _delete_s3(path: str, settings: Any) -> bool:
+    def _sync() -> bool:
+        import boto3
+        from botocore.exceptions import ClientError
+        s3 = boto3.client(
+            "s3",
+            region_name=settings.s3_region,
+            aws_access_key_id=settings.s3_access_key,
+            aws_secret_access_key=settings.s3_secret_key,
+        )
+        try:
+            s3.delete_object(Bucket=settings.s3_bucket, Key=path)
+            return True
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") == "NoSuchKey":
+                return False
+            raise
+    return await asyncio.to_thread(_sync)
+
+
+async def _delete_local(path: str, settings: Any) -> bool:
+    import aiofiles.os
+    full_path = Path(settings.local_storage_path) / path
+    try:
+        await aiofiles.os.remove(str(full_path))
+        return True
+    except FileNotFoundError:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Streaming iterators (Phase 7 H1) — yield chunks, not the full blob
+# ---------------------------------------------------------------------------
+
+
+async def file_chunk_iterator(
+    storage_path: str,
+    *,
+    backend: str | None = None,
+    chunk_size: int | None = None,
+):
+    """Async generator yielding ``chunk_size`` byte slices of a file.
+
+    Backed by the pinned-per-file backend so env-var flips don't break
+    reads (M6). Used by the streaming download path (H1) so a 1 GB
+    download doesn't pin 1 GB into the worker process.
+
+    * Local backend: aiofiles async iteration with explicit chunk
+      reads (the default aiofiles line iterator isn't binary-safe).
+    * GCS: ``Blob.download_as_bytes`` doesn't support range reads
+      ergonomically via the official SDK's async surface; we fall back
+      to offset-based ranged reads in a threadpool to bound memory.
+    * S3: ``get_object`` returns a ``StreamingBody``; we read it in
+      ``chunk_size`` slices via ``asyncio.to_thread``.
+    """
+    settings = get_settings()
+    resolved = _resolve_backend(backend)
+    cs = chunk_size or int(getattr(settings, "vault_stream_chunk_bytes", 1 << 20))
+
+    if resolved == "local":
+        import aiofiles
+        full_path = Path(settings.local_storage_path) / storage_path
+        async with aiofiles.open(str(full_path), "rb") as f:
+            while True:
+                chunk = await f.read(cs)
+                if not chunk:
+                    break
+                yield chunk
+        return
+
+    if resolved == "gcs":
+        from google.cloud import storage as gcs
+        client = gcs.Client()
+        bucket = client.bucket(settings.gcs_bucket)
+        blob = bucket.blob(storage_path)
+
+        # Materialise blob size to drive the range-read loop. Small
+        # overhead vs. one large download.
+        def _size():
+            blob.reload()
+            return blob.size or 0
+        total = await asyncio.to_thread(_size)
+        start = 0
+        while start < total:
+            end = min(start + cs - 1, total - 1)
+
+            def _range(s=start, e=end):
+                return blob.download_as_bytes(start=s, end=e)
+            data = await asyncio.to_thread(_range)
+            if not data:
+                break
+            yield data
+            start += cs
+        return
+
+    if resolved == "s3":
+        import boto3
+
+        def _client():
+            return boto3.client(
+                "s3",
+                region_name=settings.s3_region,
+                aws_access_key_id=settings.s3_access_key,
+                aws_secret_access_key=settings.s3_secret_key,
+            )
+
+        def _open():
+            s3 = _client()
+            return s3.get_object(Bucket=settings.s3_bucket, Key=storage_path)
+
+        response = await asyncio.to_thread(_open)
+        body = response["Body"]
+
+        try:
+            while True:
+                chunk = await asyncio.to_thread(body.read, cs)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            # boto3's StreamingBody needs explicit close to return the
+            # underlying socket to the pool.
+            try:
+                body.close()
+            except Exception:
+                pass
+        return
+
+    raise ValueError(f"unknown storage backend {resolved!r}")
+
+
+async def _gcs_signed_url(path: str, settings: Any) -> str:
+    # Phase 7 H2: TTL driven by settings so ops can tune per
+    # deployment. Default 300s (5 min) limits how long a copied URL
+    # remains valid outside the authenticated session.
+    ttl = int(getattr(settings, "signed_url_ttl_seconds", 300) or 300)
+
+    def _sync():
+        from datetime import timedelta
+        from google.cloud import storage as gcs
+        client = gcs.Client()
+        bucket = client.bucket(settings.gcs_bucket)
+        blob = bucket.blob(path)
+        return blob.generate_signed_url(expiration=timedelta(seconds=ttl))
+    return await asyncio.to_thread(_sync)
+
+
+async def _s3_signed_url(path: str, settings: Any) -> str:
+    # Phase 7 H2: same configurable TTL as the GCS path.
+    ttl = int(getattr(settings, "signed_url_ttl_seconds", 300) or 300)
+
+    def _sync():
+        import boto3
+        s3 = boto3.client(
+            "s3",
+            region_name=settings.s3_region,
+            aws_access_key_id=settings.s3_access_key,
+            aws_secret_access_key=settings.s3_secret_key,
+        )
+        return s3.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": settings.s3_bucket, "Key": path},
+            ExpiresIn=ttl,
+        )
+    return await asyncio.to_thread(_sync)

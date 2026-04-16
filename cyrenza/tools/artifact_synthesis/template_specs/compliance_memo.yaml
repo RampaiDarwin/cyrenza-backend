@@ -1,0 +1,40 @@
+id: compliance_memo
+name: Compliance Memo
+guidance: >-
+  Operational compliance memo — NOT the legal ``regulatory_compliance_memo``.
+  Focus is internal compliance posture, gaps, and remediation owned by
+  business functions. Every citation must be to a rule (name, number,
+  year) not a generic "the regulation says".
+sections:
+  - heading: Executive Summary
+    min_words: 220
+    required: true
+    guidance: One-paragraph compliance posture, top gap, recommended action.
+  - heading: Applicable Rule or Regulation
+    min_words: 260
+    required: true
+    guidance: Regulator, rule citation, key obligations, effective dates.
+  - heading: Applicability Analysis
+    min_words: 260
+    required: true
+    guidance: Why / how this rule applies to the organisation; scope of applicability.
+  - heading: Current Compliance Posture
+    min_words: 400
+    required: true
+    guidance: Existing controls, evidence of compliance, weak spots.
+  - heading: Gap Identification
+    min_words: 320
+    required: true
+    guidance: Specific gaps against rule requirements; severity ranked.
+  - heading: Remediation Plan
+    min_words: 320
+    required: true
+    guidance: Actions, owners, timelines; cost envelope; dependencies.
+  - heading: Monitoring and Reporting
+    min_words: 200
+    required: true
+    guidance: KRIs, reporting cadence, escalation triggers post-remediation.
+  - heading: Certification Requirements
+    min_words: 180
+    required: true
+    guidance: Attestations, filings, reporting due dates the policy triggers.

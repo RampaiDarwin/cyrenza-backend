@@ -1,0 +1,36 @@
+id: motion
+name: Motion
+guidance: >-
+  Court-filed procedural request. Caption varies by jurisdiction — use
+  FirmHouseStyleRow.boilerplate_disclaimers for caption when
+  available. Argument is bounded to the specific procedural or
+  substantive point; not a comprehensive brief.
+sections:
+  - heading: Caption
+    min_words: 160
+    required: true
+    guidance: Jurisdictional caption — court, case number, parties, docket number.
+  - heading: Introduction and Relief Requested
+    min_words: 260
+    required: true
+    guidance: One-paragraph framing; specific relief sought; proposed order reference.
+  - heading: Statement of Facts
+    min_words: 400
+    required: true
+    guidance: Facts material to this motion; cited to record; chronological.
+  - heading: Legal Standard
+    min_words: 320
+    required: true
+    guidance: Rule or standard governing this motion; cited authority.
+  - heading: Argument
+    min_words: 700
+    required: true
+    guidance: Argument section with point-headings; counter-arguments addressed.
+  - heading: Conclusion and Prayer for Relief
+    min_words: 220
+    required: true
+    guidance: Request for specific order; cross-reference to proposed order.
+  - heading: Certificate of Service
+    min_words: 140
+    required: true
+    guidance: Statement that the motion was served on opposing counsel; method; date.

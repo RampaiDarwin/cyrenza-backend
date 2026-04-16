@@ -1,0 +1,40 @@
+id: fairness_opinion
+name: Fairness Opinion
+guidance: >-
+  Legal opinion, not analysis. Opinion paragraph uses stylised "fair,
+  from a financial point of view" language. Assumptions and
+  Qualifications must be explicit. FirmHouseStyleRow supplies
+  firm-specific disclaimer text.
+sections:
+  - heading: Opening and Addressee
+    min_words: 220
+    required: true
+    guidance: Addressed to Board / Special Committee; date; opinion subject transaction.
+  - heading: Background of the Transaction
+    min_words: 340
+    required: true
+    guidance: Proposed transaction, parties, consideration, background context.
+  - heading: Scope of Engagement and Procedures
+    min_words: 380
+    required: true
+    guidance: Scope, procedures performed, access granted, limitations on scope.
+  - heading: Information Reviewed
+    min_words: 360
+    required: true
+    guidance: Enumerated materials — internal documents, third-party reports, publicly available data.
+  - heading: Assumptions and Limitations
+    min_words: 360
+    required: true
+    guidance: Reliance on information accuracy, legal / tax assumptions, forecasts.
+  - heading: Valuation Analyses Performed
+    min_words: 400
+    required: true
+    guidance: Each method — DCF, comps, precedents, LBO; key outputs; reconciliation.
+  - heading: Opinion Paragraph
+    min_words: 240
+    required: true
+    guidance: Stylised opinion language ("fair, from a financial point of view"); scope of opinion.
+  - heading: Qualifications and Disclaimers
+    min_words: 320
+    required: true
+    guidance: Qualifications, non-reliance disclaimer, other matters, publication restrictions.

@@ -1,0 +1,40 @@
+id: d_and_o_application_package
+name: D&O Application Package
+guidance: >-
+  Structured fact disclosure for underwriting. Most content lives in
+  tables. Regulatory and Litigation History section is material —
+  incomplete disclosure is a bind condition. Prior Insurance details
+  prior carriers, limits, and loss ratios.
+sections:
+  - heading: Company Overview
+    min_words: 280
+    required: true
+    guidance: Name, entity type, industry, size, geography, sub-entities covered.
+  - heading: Ownership and Governance Structure
+    min_words: 300
+    required: true
+    guidance: Ownership breakdown, board composition, committee structure, independence.
+  - heading: Board and Officer List
+    min_words: 240
+    required: true
+    guidance: Each named insured D&O, role, tenure, prior roles, other boards.
+  - heading: Financial Statements Summary
+    min_words: 280
+    required: true
+    guidance: 3-year financials summary, auditor, going concern, recent issuances.
+  - heading: M&A and Capital Markets Activity
+    min_words: 260
+    required: true
+    guidance: Recent transactions, IPO / secondary activity, rights offerings.
+  - heading: Regulatory and Litigation History
+    min_words: 340
+    required: true
+    guidance: Pending / threatened / prior claims, investigations, enforcement actions.
+  - heading: Prior Insurance and Claims
+    min_words: 280
+    required: true
+    guidance: Prior D&O program, carriers, limits, loss ratio, reasons for change.
+  - heading: Requested Limits and Structure
+    min_words: 220
+    required: true
+    guidance: Requested limits, retentions, structure (primary / excess / Side-A DIC).

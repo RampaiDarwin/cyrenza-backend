@@ -1,0 +1,45 @@
+id: pitch_book
+name: Pitch Book (IB)
+guidance: >-
+  IB marketing document. 8-section standard structure. Bank's
+  Credentials section front-loaded. Valuation is preliminary — full
+  valuation lives in `valuation` template. Process section must name
+  specific process type (sell-side / buy-side / capital raise /
+  restructuring).
+sections:
+  - heading: Situation Overview
+    min_words: 340
+    required: true
+    guidance: Client situation, strategic context, mandate objectives, critical constraints.
+  - heading: Our Bank's Credentials
+    min_words: 320
+    required: true
+    guidance: Relevant transaction history, sector expertise, senior team, similar-situation cases.
+  - heading: Market and Industry Landscape
+    min_words: 360
+    required: true
+    guidance: Industry dynamics, M&A activity, strategic vs financial buyer mix, cycle timing.
+  - heading: Company Analysis
+    min_words: 380
+    required: true
+    guidance: Business overview, financial performance, strengths, positioning, value drivers.
+  - heading: Preliminary Valuation
+    min_words: 380
+    required: true
+    guidance: Valuation range, methods summary, football field, anchor precedents.
+  - heading: Strategic Alternatives
+    min_words: 320
+    required: true
+    guidance: Options considered (sell / IPO / recap / status quo); pros/cons; recommended path.
+  - heading: Transaction Comparables
+    min_words: 340
+    required: true
+    guidance: Precedent transactions, multiples, premium paid, deal structures.
+  - heading: Suggested Process and Timeline
+    min_words: 280
+    required: true
+    guidance: Process type, buyer universe, timeline, workstreams, milestones.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Detailed comps, valuation schedules, supporting analyses.

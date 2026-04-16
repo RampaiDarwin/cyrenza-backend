@@ -1,0 +1,35 @@
+id: case_memo
+name: Case Memo
+guidance: >-
+  Legal memo conventions: Issue, Short Answer, Facts, Applicable Law,
+  Analysis, Conclusion. Cite authority on first use with full citation,
+  short form thereafter. Address the strongest counterargument head-on.
+sections:
+  - heading: Issue
+    min_words: 100
+    required: true
+    guidance: The precise legal question, framed neutrally.
+  - heading: Short Answer
+    min_words: 120
+    required: true
+    guidance: Bottom-line conclusion with confidence level.
+  - heading: Facts
+    min_words: 300
+    required: true
+    guidance: Material facts in neutral prose, cited to the record.
+  - heading: Applicable Law
+    min_words: 400
+    required: true
+    guidance: Controlling statutes, regulations, and precedent with citations.
+  - heading: Analysis
+    min_words: 700
+    required: true
+    guidance: Apply law to facts. Address counterarguments. Distinguish adverse authority.
+  - heading: Conclusion
+    min_words: 200
+    required: true
+    guidance: Restate answer with caveats and litigation posture implications.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Extracts from cited authorities; chain of legislative history.
