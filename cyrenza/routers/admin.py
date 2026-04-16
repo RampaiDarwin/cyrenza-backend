@@ -1436,3 +1436,103 @@ async def admin_metrics_overview(
 
     rows = await compute_tenant_overview(session, tenant_id=tenant_id)
     return {"rows": [asdict(r) for r in rows]}
+
+
+# =============================================================================
+# Phase B3 — agent behavioural drift.
+# =============================================================================
+
+
+@router.get("/admin/metrics/drift")
+async def admin_metrics_drift(
+    active_only: bool = Query(True),
+    agent_id: str | None = Query(None),
+    severity: str | None = Query(None, pattern="^(warning|critical)$"),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """List drift alerts. Default: only unacknowledged ones."""
+    require_admin(auth)
+    from sqlalchemy import select
+    from cyrenza.models import AgentBehaviorDriftAlertRow
+
+    stmt = select(AgentBehaviorDriftAlertRow).order_by(
+        AgentBehaviorDriftAlertRow.detected_at.desc(),
+    )
+    if active_only:
+        stmt = stmt.where(AgentBehaviorDriftAlertRow.acknowledged_at.is_(None))
+    if agent_id:
+        stmt = stmt.where(AgentBehaviorDriftAlertRow.agent_id == agent_id)
+    if severity:
+        stmt = stmt.where(AgentBehaviorDriftAlertRow.severity == severity)
+
+    rows = (await session.execute(stmt)).scalars().all()
+    return {
+        "rows": [
+            {
+                "id": r.id,
+                "agent_id": r.agent_id,
+                "tenant_id": r.tenant_id,
+                "metric_name": r.metric_name,
+                "baseline_value": r.baseline_value,
+                "current_value": r.current_value,
+                "delta_pct": r.delta_pct,
+                "severity": r.severity,
+                "detected_at": r.detected_at,
+                "updated_at": r.updated_at,
+                "acknowledged_at": r.acknowledged_at,
+                "acknowledged_by": r.acknowledged_by,
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.post("/admin/metrics/drift/{alert_id}/ack")
+async def admin_metrics_drift_ack(
+    alert_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Acknowledge a drift alert. Dashboards hide ack'd alerts by
+    default (``?active_only=true`` on the list endpoint)."""
+    require_admin(auth)
+    from cyrenza.observability.drift import acknowledge_alert
+
+    ok = await acknowledge_alert(session, alert_id=alert_id, user_id=auth.user_id)
+    if not ok:
+        raise HTTPException(404, f"No active drift alert with id={alert_id}")
+    return {"ok": True, "alert_id": alert_id}
+
+
+@router.get("/admin/metrics/drift/baselines")
+async def admin_metrics_drift_baselines(
+    agent_id: str | None = Query(None),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """List per-agent baselines — useful for tuning thresholds and
+    for confirming the weekly recompute job ran."""
+    require_admin(auth)
+    from sqlalchemy import select
+    from cyrenza.models import AgentBehaviorBaselineRow
+
+    stmt = select(AgentBehaviorBaselineRow)
+    if agent_id:
+        stmt = stmt.where(AgentBehaviorBaselineRow.agent_id == agent_id)
+    stmt = stmt.order_by(AgentBehaviorBaselineRow.agent_id)
+    rows = (await session.execute(stmt)).scalars().all()
+    return {
+        "rows": [
+            {
+                "agent_id": r.agent_id,
+                "tool_mix": r.tool_mix_json,
+                "failure_rate_pct": r.failure_rate_pct,
+                "artifact_success_rate_pct": r.artifact_success_rate_pct,
+                "sample_size": r.sample_size,
+                "window_days": r.window_days,
+                "computed_at": r.computed_at,
+            }
+            for r in rows
+        ],
+    }

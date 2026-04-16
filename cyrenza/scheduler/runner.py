@@ -46,6 +46,9 @@ async def scheduler_loop(interval: int = 60) -> None:
     # Phase B1 — failure-rate rollup every 60 min. Runs BEFORE the
     # 5-min tool-audit sweep so no row is lost in the gap.
     last_failure_rollup = datetime.now(timezone.utc)
+    # Phase B3 — agent behavioural-drift timers.
+    last_agent_baseline_recompute = datetime.now(timezone.utc)
+    last_agent_drift_check = datetime.now(timezone.utc)
 
     while True:
         try:
@@ -136,6 +139,32 @@ async def scheduler_loop(interval: int = 60) -> None:
             ):
                 await _run_weekly_eval_suite()
                 last_eval_suite = now
+
+            # Phase B3 — weekly agent-behaviour baseline recompute
+            # (Sundays 01:00 UTC, i.e. BEFORE the weekly eval suite
+            # at 02:00 so drift input is fresh). Uses the UTC clock
+            # to stay independent of local-time daylight-saving.
+            _utc_now = datetime.now(timezone.utc)
+            if (
+                _utc_now.weekday() == 6        # Sunday UTC
+                and _utc_now.hour == 1
+                and (now - last_agent_baseline_recompute).total_seconds()
+                >= 6 * 86400
+            ):
+                await _run_agent_baseline_recompute()
+                last_agent_baseline_recompute = now
+
+            # Phase B3 — daily drift check at 02:30 UTC (after the
+            # Sunday baseline recompute; every other day the existing
+            # baseline is used). The guard is a 24h floor so we
+            # don't double-fire if the loop ticks around 02:30.
+            if (
+                _utc_now.hour == 2
+                and _utc_now.minute >= 30
+                and (now - last_agent_drift_check).total_seconds() >= 23 * 3600
+            ):
+                await _run_agent_drift_check()
+                last_agent_drift_check = now
 
         except asyncio.CancelledError:
             logger.info("scheduler_stopped")
@@ -233,6 +262,50 @@ async def _run_failure_rate_rollup() -> None:
             await refresh_prometheus_gauges(session)
     except Exception as e:
         logger.warning("failure_rate_rollup_failed", error=str(e))
+
+
+async def _run_agent_baseline_recompute() -> None:
+    """Phase B3: recompute trailing-14d behavioural baselines for every
+    agent with sufficient volume. Runs weekly — enough to catch slow
+    drift, rare enough to not thrash the DB."""
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+    try:
+        async with _session_factory() as session:
+            from cyrenza.observability.drift import (
+                recompute_all_agent_baselines,
+            )
+            result = await recompute_all_agent_baselines(session)
+            logger.info(
+                "agent_baseline_recompute",
+                computed=result.computed,
+                skipped_low_volume=result.skipped_low_volume,
+            )
+    except Exception as e:
+        logger.warning("agent_baseline_recompute_failed", error=str(e))
+
+
+async def _run_agent_drift_check() -> None:
+    """Phase B3: compare last-24h agent behaviour against the persisted
+    baseline. Persists drift alerts (idempotent: refreshes an existing
+    unacknowledged alert rather than duplicating) and refreshes the
+    ``agent_drift_alerts_active`` Prometheus gauge."""
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+    try:
+        async with _session_factory() as session:
+            from cyrenza.observability.drift import run_drift_check_all
+            result = await run_drift_check_all(session)
+            logger.info(
+                "agent_drift_check",
+                new_alerts=result.new_alerts,
+                updated_alerts=result.updated_alerts,
+                agents_checked=result.agents_checked,
+            )
+    except Exception as e:
+        logger.warning("agent_drift_check_failed", error=str(e))
 
 
 async def _run_byte_ledger_sweep() -> None:

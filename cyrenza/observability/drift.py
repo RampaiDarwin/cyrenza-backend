@@ -1,0 +1,566 @@
+"""Phase B3 — agent behavioural drift detection.
+
+Baseline: for each agent with enough recent volume, compute the
+trailing-14-day tool-call distribution + failure rate +
+artifact-success rate. Write to ``agent_behavior_baseline``.
+
+Drift check (daily): for each agent with a baseline, compute the
+same metrics over the last 24h. If any metric has shifted by more
+than the configured threshold, write an
+``agent_behavior_drift_alert`` row (or update the existing
+unacknowledged alert for that (agent, metric) pair so dashboards
+don't flood with duplicates).
+
+Signals intentionally sourced from ``tool_invocation_audit`` only so
+the whole pipeline is DB-queryable. Token-ratio and
+thinking/visible drift (the plan's "v2" signals) require storing
+metric samples and can layer on later without schema churn.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+import structlog
+from sqlalchemy import case, func, select, update as sql_update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = structlog.get_logger(__name__)
+
+
+# ---------------------------------------------------------------------------
+# Tunables.
+#
+# A baseline with fewer than MIN_SAMPLES audit rows is skipped — a
+# handful of calls is noise, not signal.
+#
+# Tool-mix drift thresholds operate on the *percentage-point delta*
+# (absolute change in the tool's fraction of all calls), not a relative
+# delta, because small tools (e.g. 2% of calls) drifting to 10% is
+# interesting even though relative change is 400%, and a 45% → 50%
+# shift on a dominant tool is not.
+#
+# Failure rate + artifact success deltas are percentage-point too.
+# ---------------------------------------------------------------------------
+
+MIN_SAMPLES = 30
+BASELINE_WINDOW_DAYS = 14
+CURRENT_WINDOW_HOURS = 24
+
+TOOL_MIX_WARN_PP = 25.0       # percentage-point shift on any tool
+TOOL_MIX_CRITICAL_PP = 50.0
+FAILURE_RATE_WARN_PP = 5.0    # 5pp over baseline
+FAILURE_RATE_CRITICAL_PP = 10.0
+ARTIFACT_SUCCESS_WARN_PP = 15.0   # 15pp below baseline
+ARTIFACT_SUCCESS_CRITICAL_PP = 30.0
+
+# Dedup window for alerts: if the same (agent, metric) drifted X days
+# ago and is still unacknowledged, update that row instead of
+# inserting a duplicate. Anything older acknowledged counts as a
+# new incident.
+ALERT_DEDUP_WINDOW_DAYS = 7
+
+
+# ---------------------------------------------------------------------------
+# Dataclasses for return shapes.
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class AgentBaselineSnapshot:
+    agent_id: str
+    tool_mix: dict[str, float]               # {tool_name: fraction}
+    failure_rate_pct: float
+    artifact_success_rate_pct: float
+    sample_size: int
+    window_days: int
+
+
+@dataclass
+class DriftSignal:
+    agent_id: str
+    metric_name: str
+    baseline_value: float
+    current_value: float
+    delta_pct: float                         # signed percentage-point delta
+    severity: Literal["warning", "critical"]
+
+
+@dataclass
+class BaselineRecomputeResult:
+    computed: int
+    skipped_low_volume: int
+    agent_ids: list[str] = field(default_factory=list)
+
+
+@dataclass
+class DriftCheckResult:
+    new_alerts: int
+    updated_alerts: int
+    agents_checked: int
+
+
+# ---------------------------------------------------------------------------
+# Baseline computation.
+# ---------------------------------------------------------------------------
+
+
+async def compute_agent_baseline(
+    db: AsyncSession,
+    *,
+    agent_id: str,
+    window_days: int = BASELINE_WINDOW_DAYS,
+) -> AgentBaselineSnapshot | None:
+    """Compute (but don't persist) the baseline snapshot for one agent.
+
+    Returns ``None`` when the agent has fewer than ``MIN_SAMPLES`` audit
+    rows in the window.
+    """
+    from cyrenza.models import ToolInvocationAuditRow
+
+    since = datetime.now(UTC) - timedelta(days=window_days)
+
+    # Per-tool counts + outcome split.
+    stmt = (
+        select(
+            ToolInvocationAuditRow.tool_name,
+            func.count().label("total"),
+            func.sum(
+                case((ToolInvocationAuditRow.outcome == "ok", 1), else_=0),
+            ).label("ok"),
+            func.sum(
+                case(
+                    (
+                        ToolInvocationAuditRow.outcome.in_(
+                            ("hard_fail", "delegation_depth_exceeded"),
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                ),
+            ).label("failed"),
+        )
+        .where(
+            ToolInvocationAuditRow.agent_id == agent_id,
+            ToolInvocationAuditRow.created_at >= since,
+        )
+        .group_by(ToolInvocationAuditRow.tool_name)
+    )
+    rows = (await db.execute(stmt)).all()
+    if not rows:
+        return None
+
+    total = sum(int(r.total or 0) for r in rows)
+    if total < MIN_SAMPLES:
+        return None
+
+    tool_mix: dict[str, float] = {
+        r.tool_name: round(int(r.total or 0) / total, 6)
+        for r in rows
+    }
+
+    total_failed = sum(int(r.failed or 0) for r in rows)
+    failure_rate_pct = round(100.0 * total_failed / total, 4)
+
+    # Artifact success: the slice of audit rows where tool_name is
+    # ``create_artifact`` and outcome is ``ok`` vs not.
+    art_rows = [r for r in rows if r.tool_name == "create_artifact"]
+    if art_rows:
+        a_total = int(art_rows[0].total or 0)
+        a_ok = int(art_rows[0].ok or 0)
+        art_success = (100.0 * a_ok / a_total) if a_total else 100.0
+    else:
+        art_success = 100.0
+
+    return AgentBaselineSnapshot(
+        agent_id=agent_id,
+        tool_mix=tool_mix,
+        failure_rate_pct=failure_rate_pct,
+        artifact_success_rate_pct=round(art_success, 4),
+        sample_size=total,
+        window_days=window_days,
+    )
+
+
+async def recompute_all_agent_baselines(
+    db: AsyncSession, *, window_days: int = BASELINE_WINDOW_DAYS,
+) -> BaselineRecomputeResult:
+    """Walk every agent that appeared in the audit within the window
+    and upsert its baseline. Called by the weekly scheduler job.
+    """
+    from cyrenza.models import AgentBehaviorBaselineRow, ToolInvocationAuditRow
+
+    since = datetime.now(UTC) - timedelta(days=window_days)
+
+    agent_stmt = (
+        select(ToolInvocationAuditRow.agent_id)
+        .where(
+            ToolInvocationAuditRow.agent_id.is_not(None),
+            ToolInvocationAuditRow.created_at >= since,
+        )
+        .distinct()
+    )
+    agent_ids = [r[0] for r in (await db.execute(agent_stmt)).all()]
+
+    computed = 0
+    skipped = 0
+    for agent_id in agent_ids:
+        snap = await compute_agent_baseline(
+            db, agent_id=agent_id, window_days=window_days,
+        )
+        if snap is None:
+            skipped += 1
+            continue
+
+        existing = await db.get(AgentBehaviorBaselineRow, agent_id)
+        if existing is None:
+            db.add(AgentBehaviorBaselineRow(
+                agent_id=agent_id,
+                tool_mix_json=snap.tool_mix,
+                failure_rate_pct=snap.failure_rate_pct,
+                artifact_success_rate_pct=snap.artifact_success_rate_pct,
+                sample_size=snap.sample_size,
+                window_days=snap.window_days,
+                computed_at=datetime.now(UTC),
+            ))
+        else:
+            existing.tool_mix_json = snap.tool_mix
+            existing.failure_rate_pct = snap.failure_rate_pct
+            existing.artifact_success_rate_pct = snap.artifact_success_rate_pct
+            existing.sample_size = snap.sample_size
+            existing.window_days = snap.window_days
+            existing.computed_at = datetime.now(UTC)
+        computed += 1
+
+    await db.commit()
+    return BaselineRecomputeResult(
+        computed=computed,
+        skipped_low_volume=skipped,
+        agent_ids=agent_ids,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Drift detection.
+# ---------------------------------------------------------------------------
+
+
+async def compute_current_snapshot(
+    db: AsyncSession,
+    *,
+    agent_id: str,
+    window_hours: int = CURRENT_WINDOW_HOURS,
+) -> AgentBaselineSnapshot | None:
+    """Last-24h snapshot for an agent, same shape as the baseline."""
+    from cyrenza.models import ToolInvocationAuditRow
+
+    since = datetime.now(UTC) - timedelta(hours=window_hours)
+
+    stmt = (
+        select(
+            ToolInvocationAuditRow.tool_name,
+            func.count().label("total"),
+            func.sum(
+                case((ToolInvocationAuditRow.outcome == "ok", 1), else_=0),
+            ).label("ok"),
+            func.sum(
+                case(
+                    (
+                        ToolInvocationAuditRow.outcome.in_(
+                            ("hard_fail", "delegation_depth_exceeded"),
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                ),
+            ).label("failed"),
+        )
+        .where(
+            ToolInvocationAuditRow.agent_id == agent_id,
+            ToolInvocationAuditRow.created_at >= since,
+        )
+        .group_by(ToolInvocationAuditRow.tool_name)
+    )
+    rows = (await db.execute(stmt)).all()
+    if not rows:
+        return None
+
+    total = sum(int(r.total or 0) for r in rows)
+    if total == 0:
+        return None
+
+    tool_mix = {
+        r.tool_name: round(int(r.total or 0) / total, 6)
+        for r in rows
+    }
+    failed = sum(int(r.failed or 0) for r in rows)
+    failure_rate = round(100.0 * failed / total, 4)
+
+    art_rows = [r for r in rows if r.tool_name == "create_artifact"]
+    if art_rows:
+        a_total = int(art_rows[0].total or 0)
+        a_ok = int(art_rows[0].ok or 0)
+        art_success = (100.0 * a_ok / a_total) if a_total else 100.0
+    else:
+        art_success = 100.0
+
+    return AgentBaselineSnapshot(
+        agent_id=agent_id,
+        tool_mix=tool_mix,
+        failure_rate_pct=failure_rate,
+        artifact_success_rate_pct=round(art_success, 4),
+        sample_size=total,
+        window_days=0,   # n/a for current snapshot
+    )
+
+
+def _diff_signals(
+    *,
+    agent_id: str,
+    baseline: "AgentBehaviorBaselineRow",
+    current: AgentBaselineSnapshot,
+) -> list[DriftSignal]:
+    """Compute per-metric drift signals from a baseline row + current
+    snapshot. Thresholds are percentage-point deltas."""
+    signals: list[DriftSignal] = []
+
+    # Tool-mix: per-tool PP delta.
+    # Union of tool names across baseline + current.
+    base_mix = baseline.tool_mix_json or {}
+    cur_mix = current.tool_mix
+    all_tools = set(base_mix.keys()) | set(cur_mix.keys())
+    for tool in all_tools:
+        b = float(base_mix.get(tool, 0.0)) * 100.0   # fraction → pct
+        c = float(cur_mix.get(tool, 0.0)) * 100.0
+        delta = c - b
+        abs_delta = abs(delta)
+        if abs_delta >= TOOL_MIX_CRITICAL_PP:
+            sev: Literal["warning", "critical"] = "critical"
+        elif abs_delta >= TOOL_MIX_WARN_PP:
+            sev = "warning"
+        else:
+            continue
+        signals.append(DriftSignal(
+            agent_id=agent_id,
+            metric_name=f"tool_mix:{tool}",
+            baseline_value=round(b, 4),
+            current_value=round(c, 4),
+            delta_pct=round(delta, 4),
+            severity=sev,
+        ))
+
+    # Failure-rate: alert when current > baseline + X pp.
+    fr_delta = current.failure_rate_pct - baseline.failure_rate_pct
+    if fr_delta >= FAILURE_RATE_CRITICAL_PP:
+        signals.append(DriftSignal(
+            agent_id=agent_id,
+            metric_name="failure_rate",
+            baseline_value=round(baseline.failure_rate_pct, 4),
+            current_value=round(current.failure_rate_pct, 4),
+            delta_pct=round(fr_delta, 4),
+            severity="critical",
+        ))
+    elif fr_delta >= FAILURE_RATE_WARN_PP:
+        signals.append(DriftSignal(
+            agent_id=agent_id,
+            metric_name="failure_rate",
+            baseline_value=round(baseline.failure_rate_pct, 4),
+            current_value=round(current.failure_rate_pct, 4),
+            delta_pct=round(fr_delta, 4),
+            severity="warning",
+        ))
+
+    # Artifact-success: alert when current < baseline - X pp (drop).
+    art_delta = current.artifact_success_rate_pct - baseline.artifact_success_rate_pct
+    if art_delta <= -ARTIFACT_SUCCESS_CRITICAL_PP:
+        signals.append(DriftSignal(
+            agent_id=agent_id,
+            metric_name="artifact_success_rate",
+            baseline_value=round(baseline.artifact_success_rate_pct, 4),
+            current_value=round(current.artifact_success_rate_pct, 4),
+            delta_pct=round(art_delta, 4),
+            severity="critical",
+        ))
+    elif art_delta <= -ARTIFACT_SUCCESS_WARN_PP:
+        signals.append(DriftSignal(
+            agent_id=agent_id,
+            metric_name="artifact_success_rate",
+            baseline_value=round(baseline.artifact_success_rate_pct, 4),
+            current_value=round(current.artifact_success_rate_pct, 4),
+            delta_pct=round(art_delta, 4),
+            severity="warning",
+        ))
+
+    return signals
+
+
+async def detect_agent_drift(
+    db: AsyncSession,
+    *,
+    agent_id: str,
+) -> list[DriftSignal]:
+    """Check one agent for drift. Returns signals worth surfacing;
+    does NOT persist — caller (or :func:`run_drift_check_all`) does
+    the upsert/dedup write."""
+    from cyrenza.models import AgentBehaviorBaselineRow
+
+    baseline = await db.get(AgentBehaviorBaselineRow, agent_id)
+    if baseline is None:
+        return []
+
+    current = await compute_current_snapshot(db, agent_id=agent_id)
+    if current is None:
+        return []
+
+    return _diff_signals(agent_id=agent_id, baseline=baseline, current=current)
+
+
+async def _persist_signal(
+    db: AsyncSession, signal: DriftSignal,
+) -> tuple[bool, bool]:
+    """Write one signal as an alert row, deduping against recent
+    unacknowledged alerts for the same (agent, metric).
+
+    Returns ``(created, updated)`` — exactly one is ``True``.
+    """
+    from cyrenza.models import AgentBehaviorDriftAlertRow
+
+    dedup_since = datetime.now(UTC) - timedelta(days=ALERT_DEDUP_WINDOW_DAYS)
+    existing_stmt = (
+        select(AgentBehaviorDriftAlertRow)
+        .where(
+            AgentBehaviorDriftAlertRow.agent_id == signal.agent_id,
+            AgentBehaviorDriftAlertRow.metric_name == signal.metric_name,
+            AgentBehaviorDriftAlertRow.acknowledged_at.is_(None),
+            AgentBehaviorDriftAlertRow.detected_at >= dedup_since,
+        )
+        .order_by(AgentBehaviorDriftAlertRow.detected_at.desc())
+        .limit(1)
+    )
+    existing = (await db.execute(existing_stmt)).scalar_one_or_none()
+
+    if existing is not None:
+        existing.baseline_value = signal.baseline_value
+        existing.current_value = signal.current_value
+        existing.delta_pct = signal.delta_pct
+        existing.severity = signal.severity
+        existing.updated_at = datetime.now(UTC)
+        return (False, True)
+
+    db.add(AgentBehaviorDriftAlertRow(
+        id=str(uuid.uuid4()),
+        agent_id=signal.agent_id,
+        tenant_id=None,
+        metric_name=signal.metric_name,
+        baseline_value=signal.baseline_value,
+        current_value=signal.current_value,
+        delta_pct=signal.delta_pct,
+        severity=signal.severity,
+    ))
+    return (True, False)
+
+
+async def run_drift_check_all(db: AsyncSession) -> DriftCheckResult:
+    """Walk every agent with a baseline and persist drift alerts.
+    Called by the daily scheduler job.
+    """
+    from cyrenza.models import AgentBehaviorBaselineRow
+
+    baselines = (await db.execute(
+        select(AgentBehaviorBaselineRow.agent_id),
+    )).all()
+    agent_ids = [r[0] for r in baselines]
+
+    new_count = 0
+    upd_count = 0
+    for agent_id in agent_ids:
+        signals = await detect_agent_drift(db, agent_id=agent_id)
+        for s in signals:
+            created, updated = await _persist_signal(db, s)
+            if created:
+                new_count += 1
+            elif updated:
+                upd_count += 1
+
+    await db.commit()
+    await _refresh_drift_gauges(db)
+    return DriftCheckResult(
+        new_alerts=new_count,
+        updated_alerts=upd_count,
+        agents_checked=len(agent_ids),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Acknowledgement.
+# ---------------------------------------------------------------------------
+
+
+async def acknowledge_alert(
+    db: AsyncSession,
+    *,
+    alert_id: str,
+    user_id: str,
+) -> bool:
+    """Mark one alert as acknowledged. Returns True if the alert was
+    found and updated, False if the id didn't match."""
+    from cyrenza.models import AgentBehaviorDriftAlertRow
+
+    stmt = (
+        sql_update(AgentBehaviorDriftAlertRow)
+        .where(
+            AgentBehaviorDriftAlertRow.id == alert_id,
+            AgentBehaviorDriftAlertRow.acknowledged_at.is_(None),
+        )
+        .values(
+            acknowledged_at=datetime.now(UTC),
+            acknowledged_by=user_id,
+        )
+    )
+    result = await db.execute(stmt)
+    await db.commit()
+    return (result.rowcount or 0) > 0
+
+
+# ---------------------------------------------------------------------------
+# Gauge refresh.
+# ---------------------------------------------------------------------------
+
+
+async def _refresh_drift_gauges(db: AsyncSession) -> None:
+    """Push active-alert counts to the Prometheus gauge. Best-effort;
+    never raises."""
+    try:
+        from cyrenza.models import AgentBehaviorDriftAlertRow
+        from cyrenza.observability.metrics import update_drift_alerts_gauge
+
+        stmt = (
+            select(
+                AgentBehaviorDriftAlertRow.agent_id,
+                AgentBehaviorDriftAlertRow.severity,
+                func.count().label("n"),
+            )
+            .where(AgentBehaviorDriftAlertRow.acknowledged_at.is_(None))
+            .group_by(
+                AgentBehaviorDriftAlertRow.agent_id,
+                AgentBehaviorDriftAlertRow.severity,
+            )
+        )
+        counts: dict[tuple[str, str], int] = {}
+        for row in (await db.execute(stmt)).all():
+            counts[(row.agent_id, row.severity)] = int(row.n or 0)
+
+        # Zero out every known agent's gauge before we re-set the live
+        # values so an agent that dropped from "has critical alerts"
+        # to "none" doesn't keep the old value on scrape.
+        for agent_id in {a for a, _ in counts.keys()}:
+            for sev in ("warning", "critical"):
+                update_drift_alerts_gauge(
+                    agent_id=agent_id, severity=sev,
+                    count=counts.get((agent_id, sev), 0),
+                )
+    except Exception as e:  # pragma: no cover
+        logger.warning("drift_gauge_refresh_failed", error=str(e))

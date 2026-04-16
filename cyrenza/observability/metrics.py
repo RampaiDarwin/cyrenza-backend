@@ -609,6 +609,17 @@ try:
         registry=_REGISTRY,
     )
 
+    # ---------------------------------------------------------------
+    # Phase B3 — agent behavioural drift.
+    # ---------------------------------------------------------------
+    AGENT_DRIFT_ALERTS_ACTIVE = Gauge(
+        "cyrenza_agent_drift_alerts_active",
+        "Active (unacknowledged) drift alerts per (agent_id, severity). "
+        "Refreshed daily by the drift-check scheduler job.",
+        ["agent_id", "severity"],
+        registry=_REGISTRY,
+    )
+
     _METRICS_AVAILABLE = True
 
 except ImportError:
@@ -1244,4 +1255,16 @@ def update_watcher_fires_7d_gauge(
         WATCHER_FIRES_7D.labels(
             tenant_id=(tenant_id or "unknown")[:100],
             watcher_id=(watcher_id or "unknown")[:100],
+        ).set(max(0, int(count)))
+
+
+def update_drift_alerts_gauge(
+    *, agent_id: str, severity: str, count: int,
+) -> None:
+    """Phase B3 — push the active-alert count for one (agent, severity)
+    pair. Called by the daily drift-check job after each run."""
+    if _METRICS_AVAILABLE:
+        AGENT_DRIFT_ALERTS_ACTIVE.labels(
+            agent_id=(agent_id or "unknown")[:100],
+            severity=(severity or "unknown")[:16],
         ).set(max(0, int(count)))

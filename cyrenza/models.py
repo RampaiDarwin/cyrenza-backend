@@ -852,6 +852,104 @@ class FailureRateDailyRow(Base):
     )
 
 
+class AgentBehaviorBaselineRow(Base):
+    """Trailing-14d behavioural baseline per agent (Phase B3).
+
+    The weekly ``_run_agent_baseline_recompute`` job rebuilds these
+    rows from ``tool_invocation_audit``. The daily
+    ``_run_agent_drift_check`` reads them and compares against the
+    last-24h values to raise :class:`AgentBehaviorDriftAlertRow`
+    when behaviour has shifted meaningfully.
+
+    Agents with < ``MIN_SAMPLES`` audit rows in the window are
+    skipped (the baseline is unreliable and would trigger spurious
+    alerts on low-volume agents).
+    """
+    __tablename__ = "agent_behavior_baseline"
+
+    agent_id: Mapped[str] = mapped_column(
+        String(100), primary_key=True,
+    )
+    # Tool-call distribution: {tool_name: fraction_of_calls}. Fractions
+    # sum to 1.0 over the window's audit rows for this agent.
+    tool_mix_json: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
+    failure_rate_pct: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0,
+    )
+    artifact_success_rate_pct: Mapped[float] = mapped_column(
+        Float, nullable=False, default=100.0,
+    )
+    sample_size: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    window_days: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=14,
+    )
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False, server_default=func.now(), index=True,
+    )
+
+
+class AgentBehaviorDriftAlertRow(Base):
+    """A single behavioural-drift signal (Phase B3).
+
+    One row per (agent_id, metric_name) dedup window. The drift job
+    reuses the most recent unacknowledged alert for a metric rather
+    than creating new ones on every tick — otherwise a persistent
+    regression would spam the /admin/metrics/drift view.
+    """
+    __tablename__ = "agent_behavior_drift_alerts"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    agent_id: Mapped[str] = mapped_column(
+        String(100), nullable=False, index=True,
+    )
+    # NULL = platform-wide drift (aggregated across tenants). Scoped
+    # alerts can be added in a future refinement.
+    tenant_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True,
+    )
+    # ``tool_mix:<tool_name>`` | ``failure_rate`` | ``artifact_success_rate``
+    metric_name: Mapped[str] = mapped_column(
+        String(64), nullable=False,
+    )
+    baseline_value: Mapped[float] = mapped_column(Float, nullable=False)
+    current_value: Mapped[float] = mapped_column(Float, nullable=False)
+    delta_pct: Mapped[float] = mapped_column(Float, nullable=False)
+    # ``warning`` | ``critical``
+    severity: Mapped[str] = mapped_column(String(16), nullable=False)
+    detected_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False, server_default=func.now(), index=True,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+        server_default=func.now(), onupdate=func.now(),
+    )
+    acknowledged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    acknowledged_by: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_drift_alerts_agent_metric",
+            "agent_id", "metric_name",
+        ),
+        Index(
+            "ix_drift_alerts_unack",
+            "agent_id", "metric_name", "acknowledged_at",
+        ),
+    )
+
+
 class ApiKeyRow(Base):
     __tablename__ = "api_keys"
 
