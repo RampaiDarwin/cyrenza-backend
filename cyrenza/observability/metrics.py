@@ -476,6 +476,59 @@ try:
         "gate (Tranche 10 10B).",
         registry=_REGISTRY,
     )
+    # Phase A4 — PROV resolution validation.
+    # Each counter increment is one fabricated or mismatched citation
+    # caught after synthesis. ``reason`` is one of
+    # ``chunk_not_found`` | ``source_mismatch``.
+    ARTIFACT_PROV_RESOLUTION_FAILED_TOTAL = Counter(
+        "cyrenza_artifact_prov_resolution_failed_total",
+        "PROV markers that failed resolution against Weaviate "
+        "(Phase A4). A non-zero rate indicates fabricated or "
+        "mismatched citations reaching users — track by tenant to "
+        "localise agent / prompt regressions.",
+        ["tenant_id", "reason"],
+        registry=_REGISTRY,
+    )
+    # Phase A5 — per-tenant daily LLM-spend circuit breaker.
+    # Warnings = crossed 80%; blocks = hit 100% and request rejected.
+    TENANT_SPEND_WARNING_TOTAL = Counter(
+        "cyrenza_tenant_spend_warning_total",
+        "Pre-flight checks where the tenant crossed the 80% "
+        "daily-spend threshold but was allowed through (Phase A5).",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+    TENANT_SPEND_BLOCKED_TOTAL = Counter(
+        "cyrenza_tenant_spend_blocked_total",
+        "Pre-flight checks rejected with HTTP 402 because the tenant "
+        "hit its rolling-24h LLM-spend limit (Phase A5). Every tick "
+        "here is a runaway-loop defence activating.",
+        ["tenant_id"],
+        registry=_REGISTRY,
+    )
+    # Phase A3 — pre-turn intent classifier + forced tool_choice.
+    INTENT_CLASSIFICATION_TOTAL = Counter(
+        "cyrenza_intent_classified_total",
+        "Pre-turn intent classifications by resolved intent and "
+        "source (regex_shortcircuit | classifier | fallback).",
+        ["intent", "source"],
+        registry=_REGISTRY,
+    )
+    INTENT_CLASSIFIER_LATENCY = Histogram(
+        "cyrenza_intent_classifier_latency_seconds",
+        "Wall-clock latency of the pre-turn intent classifier.",
+        buckets=[0.005, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0],
+        registry=_REGISTRY,
+    )
+    TOOL_CHOICE_FORCED_TOTAL = Counter(
+        "cyrenza_tool_choice_forced_total",
+        "Times the pipeline set a non-auto tool_choice. ``reason`` "
+        "is ``required_tools`` (tool_choice=any on round 1) or "
+        "``artifact_expected`` (forced create_artifact on final "
+        "round).",
+        ["reason"],
+        registry=_REGISTRY,
+    )
 
     # ---------------------------------------------------------------
     # Continuation hygiene — text dedup between continuation rounds.
@@ -984,6 +1037,57 @@ def record_artifact_provenance_coverage_gated() -> None:
     """One tick per synthesis run blocked by the provenance gate."""
     if _METRICS_AVAILABLE:
         ARTIFACT_PROVENANCE_COVERAGE_GATED_TOTAL.inc()
+
+
+def record_artifact_prov_resolution_failure(
+    *, tenant_id: str, reason: str,
+) -> None:
+    """Phase A4 — one fabricated-citation counter tick per PROV marker
+    that failed Weaviate resolution. ``reason`` is ``chunk_not_found``
+    or ``source_mismatch``."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_PROV_RESOLUTION_FAILED_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+            reason=(reason or "unknown")[:32],
+        ).inc()
+
+
+def record_tenant_spend_warning(*, tenant_id: str) -> None:
+    """Phase A5 — tenant crossed the 80% daily-spend warn threshold."""
+    if _METRICS_AVAILABLE:
+        TENANT_SPEND_WARNING_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+        ).inc()
+
+
+def record_tenant_spend_blocked(*, tenant_id: str) -> None:
+    """Phase A5 — tenant hit 100% of the daily-spend limit; request
+    rejected with HTTP 402."""
+    if _METRICS_AVAILABLE:
+        TENANT_SPEND_BLOCKED_TOTAL.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+        ).inc()
+
+
+def record_intent_classification(
+    *, intent: str, source: str, latency_seconds: float,
+) -> None:
+    """Phase A3 — one tick + one latency observation per intent call."""
+    if _METRICS_AVAILABLE:
+        INTENT_CLASSIFICATION_TOTAL.labels(
+            intent=(intent or "unknown")[:32],
+            source=(source or "unknown")[:32],
+        ).inc()
+        INTENT_CLASSIFIER_LATENCY.observe(max(0.0, latency_seconds))
+
+
+def record_tool_choice_forced(*, reason: str) -> None:
+    """Phase A3 — tick the counter when the pipeline imposes a
+    non-auto tool_choice on a round."""
+    if _METRICS_AVAILABLE:
+        TOOL_CHOICE_FORCED_TOTAL.labels(
+            reason=(reason or "unknown")[:32],
+        ).inc()
 
 
 def record_continuation_join_trim(

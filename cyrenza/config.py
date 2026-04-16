@@ -96,6 +96,15 @@ class Settings(BaseSettings):
     stripe_api_key: str = ""
     stripe_meter_event_name: str = "cyrenza_tokens"
 
+    # --- Phase A5 — per-tenant daily LLM-spend circuit breaker ---
+    # Default ceiling (USD) for LLM cost in a rolling 24-hour window.
+    # Per-tenant overrides live on ``tenant_quotas.daily_spend_usd_limit``.
+    # At 80% a structlog warning fires + a Prometheus warning counter
+    # ticks; at 100% the pre-flight check raises HTTP 402 so a runaway
+    # agent loop cannot silently burn through cost.
+    tenant_daily_spend_usd_default: float = 50.0
+    tenant_daily_spend_warn_ratio: float = 0.80
+
     # --- Streaming ---
     # 8s balances perceived liveness vs overhead. At 15s, long tool calls look
     # like a hung connection; at <5s the ping events clutter the stream.

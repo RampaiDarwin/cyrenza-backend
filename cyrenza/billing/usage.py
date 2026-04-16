@@ -24,21 +24,167 @@ from cyrenza.llm.registry import get_pricing as _get_model_pricing
 
 
 async def check_tenant_quota(tenant_id: str, db: AsyncSession) -> None:
-    """Pre-flight check: raise 429 if tenant has exceeded monthly token budget."""
+    """Pre-flight check: raise 429 if tenant has exceeded monthly token
+    budget, or 402 if it has hit its rolling-24h USD spend ceiling
+    (Phase A5).
+
+    The two gates are intentionally distinct:
+
+      * Monthly tokens (429) = you're using more than your plan.
+      * Daily USD (402)      = you just spent too much in a day — this
+        almost always means a runaway agent loop burning Opus tokens,
+        and we'd rather pause and page an operator than let the bill
+        keep climbing.
+    """
     from fastapi import HTTPException
 
     stmt = select(TenantQuotaRow).where(TenantQuotaRow.tenant_id == tenant_id)
     result = await db.execute(stmt)
     quota = result.scalar_one_or_none()
 
-    if not quota:
-        return  # No quota configured = unlimited
-
-    if quota.current_usage >= quota.monthly_token_limit:
+    # Monthly token budget (legacy path; unchanged).
+    if quota and quota.current_usage >= quota.monthly_token_limit:
         raise HTTPException(
             429,
             f"Monthly token quota exceeded ({quota.current_usage:,} / {quota.monthly_token_limit:,} tokens)",
         )
+
+    # Phase A5 — rolling 24h USD spend ceiling.
+    status = await compute_daily_spend_status(tenant_id, db, quota=quota)
+    if status.exceeded:
+        # Observability first — metrics + structlog before raising.
+        try:
+            from cyrenza.observability.metrics import (
+                record_tenant_spend_blocked,
+            )
+            record_tenant_spend_blocked(tenant_id=tenant_id)
+        except Exception:
+            pass
+        logger.warning(
+            "tenant_daily_spend_blocked",
+            tenant_id=tenant_id,
+            spend_usd=status.spend_usd,
+            limit_usd=status.limit_usd,
+        )
+        raise HTTPException(
+            402,
+            (
+                "Daily LLM spend limit reached for this tenant "
+                f"(${status.spend_usd:.2f} / ${status.limit_usd:.2f} "
+                "in the last 24h). A runaway agent loop is the most "
+                "common cause. Contact your operator to investigate "
+                "or raise the limit."
+            ),
+        )
+    if status.warn:
+        try:
+            from cyrenza.observability.metrics import (
+                record_tenant_spend_warning,
+            )
+            record_tenant_spend_warning(tenant_id=tenant_id)
+        except Exception:
+            pass
+        logger.info(
+            "tenant_daily_spend_warning",
+            tenant_id=tenant_id,
+            spend_usd=status.spend_usd,
+            limit_usd=status.limit_usd,
+            pct_used=status.pct_used,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Daily spend computation (Phase A5)
+# ---------------------------------------------------------------------------
+
+
+from dataclasses import dataclass as _dataclass  # noqa: E402
+
+
+@_dataclass(frozen=True)
+class DailySpendStatus:
+    """Snapshot of the tenant's rolling-24h LLM-spend picture.
+
+    Consumed by :func:`check_tenant_quota` and the admin debug
+    endpoint. All fields are already rounded / clamped for display.
+    """
+    tenant_id: str
+    spend_usd: float
+    limit_usd: float
+    pct_used: float                # 0.0–1.0+
+    warn: bool                     # >= warn_ratio, not yet exceeded
+    exceeded: bool                 # >= limit_usd
+    window_seconds: int = 86_400
+    # ``"tenant_override"`` when the limit comes from
+    # ``TenantQuotaRow.daily_spend_usd_limit``; otherwise
+    # ``"global_default"``.
+    limit_source: str = "global_default"
+
+
+async def compute_daily_spend_status(
+    tenant_id: str,
+    db: AsyncSession,
+    *,
+    quota: TenantQuotaRow | None = None,
+) -> DailySpendStatus:
+    """Compute the rolling-24h spend picture for ``tenant_id``.
+
+    ``quota`` may be passed in by the caller (so we don't double-fetch
+    the row inside :func:`check_tenant_quota`); when None we resolve
+    it ourselves — no-op on tenants without a row.
+    """
+    settings = get_settings()
+    default_limit = float(settings.tenant_daily_spend_usd_default)
+    warn_ratio = float(settings.tenant_daily_spend_warn_ratio)
+
+    # Resolve the per-tenant override when the caller didn't hand
+    # us the quota row already.
+    if quota is None:
+        q_stmt = select(TenantQuotaRow).where(
+            TenantQuotaRow.tenant_id == tenant_id,
+        )
+        quota = (await db.execute(q_stmt)).scalar_one_or_none()
+
+    limit_source = "global_default"
+    limit_usd = default_limit
+    if quota is not None and quota.daily_spend_usd_limit is not None:
+        limit_usd = float(quota.daily_spend_usd_limit)
+        limit_source = "tenant_override"
+
+    # Sum spend over the last 24h. ``cost_usd`` is already stamped on
+    # every UsageEventRow by ``record_usage`` so we don't re-derive
+    # from tokens here.
+    now = datetime.now(timezone.utc)
+    window_start = now - timedelta(seconds=86_400)
+    spend_stmt = select(
+        func.coalesce(func.sum(UsageEventRow.cost_usd), 0.0),
+    ).where(
+        UsageEventRow.tenant_id == tenant_id,
+        UsageEventRow.created_at >= window_start,
+    )
+    spend_usd = float((await db.execute(spend_stmt)).scalar() or 0.0)
+
+    # Protect against a misconfigured zero/negative limit that would
+    # put pct_used at +inf. If the operator set limit=0 we treat it as
+    # "disable the gate entirely" rather than "block everything".
+    if limit_usd <= 0:
+        pct_used = 0.0
+        warn = False
+        exceeded = False
+    else:
+        pct_used = spend_usd / limit_usd
+        warn = warn_ratio <= pct_used < 1.0
+        exceeded = pct_used >= 1.0
+
+    return DailySpendStatus(
+        tenant_id=tenant_id,
+        spend_usd=round(spend_usd, 6),
+        limit_usd=round(limit_usd, 6),
+        pct_used=round(pct_used, 4),
+        warn=warn,
+        exceeded=exceeded,
+        limit_source=limit_source,
+    )
 
 
 async def record_usage(

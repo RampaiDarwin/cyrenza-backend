@@ -102,6 +102,7 @@ class LLMProvider(ABC):
         max_tokens: int,
         thinking_budget: int | None = None,
         thinking_effort: str | None = None,  # "high", "medium", "low" — for adaptive thinking
+        tool_choice: Any = None,  # Phase A3 — None | "auto" | "any" | {"type": "tool", "name": "..."}
     ) -> AsyncIterator[StreamEvent]: ...
 
 
@@ -134,6 +135,7 @@ class AnthropicProvider(LLMProvider):
         max_tokens: int,
         thinking_budget: int | None = None,
         thinking_effort: str | None = None,
+        tool_choice: Any = None,
     ) -> AsyncIterator[StreamEvent]:
         client = self._get_client()
 
@@ -180,6 +182,16 @@ class AnthropicProvider(LLMProvider):
 
         if tools:
             kwargs["tools"] = tools
+            # Phase A3 — tool_choice is only meaningful when tools
+            # are present. Accepts the Anthropic shape directly:
+            #   "auto" | "any" | {"type": "tool", "name": "foo"}
+            # A bare None (the default) maps to "auto" implicitly by
+            # Anthropic so we just skip the kwarg.
+            if tool_choice is not None:
+                if isinstance(tool_choice, str):
+                    kwargs["tool_choice"] = {"type": tool_choice}
+                else:
+                    kwargs["tool_choice"] = tool_choice
 
         async with client.messages.stream(**kwargs) as stream:
             async for event in stream:
@@ -248,6 +260,7 @@ class OpenAIProvider(LLMProvider):
         max_tokens: int,
         thinking_budget: int | None = None,
         thinking_effort: str | None = None,
+        tool_choice: Any = None,
     ) -> AsyncIterator[StreamEvent]:
         client = self._get_client()
 
@@ -288,6 +301,23 @@ class OpenAIProvider(LLMProvider):
 
         if oai_tools:
             kwargs["tools"] = oai_tools
+            # Phase A3 — translate Anthropic-shape tool_choice to OpenAI's.
+            # Anthropic "any"    → OpenAI "required"
+            # Anthropic "auto"   → OpenAI "auto"
+            # Anthropic {type: tool, name: X} → OpenAI {type: function, function: {name: X}}
+            if tool_choice is not None:
+                if tool_choice == "any":
+                    kwargs["tool_choice"] = "required"
+                elif tool_choice == "auto":
+                    kwargs["tool_choice"] = "auto"
+                elif (
+                    isinstance(tool_choice, dict)
+                    and tool_choice.get("type") == "tool"
+                ):
+                    kwargs["tool_choice"] = {
+                        "type": "function",
+                        "function": {"name": tool_choice.get("name", "")},
+                    }
 
         raw_stream = await client.chat.completions.create(**kwargs)
 
@@ -380,10 +410,17 @@ class GoogleProvider(LLMProvider):
         max_tokens: int,
         thinking_budget: int | None = None,
         thinking_effort: str | None = None,
+        tool_choice: Any = None,
     ) -> AsyncIterator[StreamEvent]:
         """
         Stream from Gemini via the google-genai SDK.
         Falls back to REST API via httpx if SDK unavailable.
+
+        ``tool_choice`` (Phase A3) — Gemini's equivalent is
+        ``tool_config.function_calling_config.mode`` with values
+        ``AUTO`` | ``ANY`` | ``NONE``. Anthropic "any" → Gemini "ANY";
+        a specific tool pick is expressed via
+        ``allowed_function_names``.
         """
         settings = get_settings()
 
@@ -402,11 +439,44 @@ class GoogleProvider(LLMProvider):
             if tools:
                 gemini_tools = _anthropic_to_gemini_tools(tools)
 
+            # Phase A3 — translate Anthropic-shape tool_choice to Gemini's.
+            gemini_tool_config = None
+            if gemini_tools and tool_choice is not None:
+                try:
+                    if tool_choice == "any":
+                        gemini_tool_config = types.ToolConfig(
+                            function_calling_config=types.FunctionCallingConfig(
+                                mode="ANY",
+                            )
+                        )
+                    elif tool_choice == "auto":
+                        gemini_tool_config = types.ToolConfig(
+                            function_calling_config=types.FunctionCallingConfig(
+                                mode="AUTO",
+                            )
+                        )
+                    elif (
+                        isinstance(tool_choice, dict)
+                        and tool_choice.get("type") == "tool"
+                        and tool_choice.get("name")
+                    ):
+                        gemini_tool_config = types.ToolConfig(
+                            function_calling_config=types.FunctionCallingConfig(
+                                mode="ANY",
+                                allowed_function_names=[tool_choice["name"]],
+                            )
+                        )
+                except Exception:
+                    # If the types module doesn't accept these shapes on
+                    # this google-genai version, fall back to default.
+                    gemini_tool_config = None
+
             config = types.GenerateContentConfig(
                 system_instruction=system_prompt,
                 temperature=temperature,
                 max_output_tokens=max_tokens,
                 tools=gemini_tools,
+                tool_config=gemini_tool_config,
             )
 
             input_tokens = 0
@@ -537,16 +607,25 @@ async def _validated_stream(
     max_tokens: int,
     thinking_budget: int | None = None,
     thinking_effort: str | None = None,
+    tool_choice: Any = None,
 ) -> AsyncIterator[StreamEvent]:
     """
     Start a provider stream and consume the first event to validate connectivity.
     Returns an async iterator that yields the first event followed by the rest.
     Raises on connection failure (so callers can fall back).
+
+    ``tool_choice`` (Phase A3): Anthropic-shape directive passed through
+    to providers. When None, providers default to auto-choice. Typed as
+    Any because each provider normalises it to its native shape.
     """
     # provider.stream() is an async generator function — calling it returns
     # an async generator object directly (no await). But handle both cases
     # defensively in case a provider returns a coroutine wrapping an iterator.
-    result = provider.stream(model, system_prompt, messages, tools, temperature, max_tokens, thinking_budget=thinking_budget, thinking_effort=thinking_effort)
+    result = provider.stream(
+        model, system_prompt, messages, tools, temperature, max_tokens,
+        thinking_budget=thinking_budget, thinking_effort=thinking_effort,
+        tool_choice=tool_choice,
+    )
     if hasattr(result, "__anext__"):
         event_iter: AsyncIterator[StreamEvent] = result  # type: ignore[assignment]
     else:
@@ -573,11 +652,16 @@ async def stream_with_fallback(
     max_tokens: int,
     thinking_budget: int | None = None,
     thinking_effort: str | None = None,
+    tool_choice: Any = None,
 ) -> tuple[AsyncIterator[StreamEvent], ModelInfo, str]:
     """
     Stream from the primary provider with automatic fallback.
     Validates the connection by consuming the first event before returning.
     Returns (event_iterator, active_model, active_provider).
+
+    ``tool_choice`` (Phase A3) may be ``None`` (provider default = auto),
+    ``"auto"``, ``"any"``, or ``{"type": "tool", "name": "..."}``.
+    Non-Anthropic providers map these to their native shape.
     """
     from cyrenza.observability.circuit_breaker import get_breaker, CircuitOpenError
     from cyrenza.observability.metrics import record_provider_fallback, record_provider_error
@@ -589,7 +673,7 @@ async def stream_with_fallback(
         events = await breaker.call(
             _validated_stream, provider, model, system_prompt, messages, tools,
             temperature, max_tokens, thinking_budget=thinking_budget,
-            thinking_effort=thinking_effort,
+            thinking_effort=thinking_effort, tool_choice=tool_choice,
         )
         return events, model, model.provider
     except CircuitOpenError:
@@ -609,7 +693,7 @@ async def stream_with_fallback(
                 events = await breaker.call(
                     _validated_stream, provider, model, system_prompt, messages,
                     tools, temperature, max_tokens, thinking_budget=thinking_budget,
-                    thinking_effort=thinking_effort,
+                    thinking_effort=thinking_effort, tool_choice=tool_choice,
                 )
                 logger.info("retry_succeeded", attempt=attempt + 1, delay_s=delay)
                 return events, model, model.provider
@@ -636,6 +720,7 @@ async def stream_with_fallback(
                 messages, tools, temperature, max_tokens,
                 thinking_budget=thinking_budget if fallback_model.supports_thinking else None,
                 thinking_effort=thinking_effort if fallback_model.supports_thinking else None,
+                tool_choice=tool_choice,
             )
             return events, fallback_model, fallback_model.provider
         except CircuitOpenError:

@@ -809,6 +809,89 @@ async def retry_ingestion(
 # ===========================================================================
 
 
+@router.get("/admin/spend/daily")
+async def admin_daily_spend(
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Return the calling tenant's rolling-24h LLM-spend status (Phase A5).
+
+    Surfaces ``spend_usd``, ``limit_usd``, ``pct_used``, warn/exceeded
+    flags, and whether the limit is the global default or a per-tenant
+    override. Operators dashboard this to see runaway loops before
+    users complain.
+    """
+    _require_admin_role(auth)
+    from cyrenza.billing.usage import compute_daily_spend_status
+    status = await compute_daily_spend_status(auth.tenant_id, session)
+    return {
+        "tenant_id": status.tenant_id,
+        "spend_usd": status.spend_usd,
+        "limit_usd": status.limit_usd,
+        "pct_used": status.pct_used,
+        "warn": status.warn,
+        "exceeded": status.exceeded,
+        "limit_source": status.limit_source,
+        "window_seconds": status.window_seconds,
+    }
+
+
+class _SpendLimitPayload:
+    """Pydantic is imported locally everywhere else in this file — mirror
+    that pattern to avoid pulling imports to the top."""
+
+    # This class intentionally left empty — we define the Pydantic model
+    # inline in the PATCH handler to match the style used elsewhere in
+    # this router (see patch_firm_knowledge_settings for the pattern).
+
+
+@router.patch("/admin/tenants/{tenant_id}/spend-limit")
+async def admin_set_tenant_spend_limit(
+    tenant_id: str,
+    payload: dict,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Set (or clear) a tenant's per-tenant daily spend limit (Phase A5).
+
+    Body: ``{"daily_spend_usd_limit": 100.0}`` to override, or
+    ``{"daily_spend_usd_limit": null}`` to revert to the global default.
+
+    Tenant-scoped — an admin can only patch their own tenant. Values
+    <= 0 disable the gate entirely (operator knows what they're doing).
+    """
+    _require_admin_role(auth)
+    if tenant_id != auth.tenant_id:
+        raise HTTPException(403, "Admins can only patch their own tenant")
+
+    from cyrenza.models import TenantQuotaRow
+
+    raw = payload.get("daily_spend_usd_limit", "__missing__")
+    if raw == "__missing__":
+        raise HTTPException(
+            400, "Missing required field: daily_spend_usd_limit",
+        )
+    new_limit = None if raw is None else float(raw)
+
+    stmt = select(TenantQuotaRow).where(TenantQuotaRow.tenant_id == tenant_id)
+    row = (await session.execute(stmt)).scalar_one_or_none()
+    if row is None:
+        # Auto-create a quota row so the operator doesn't need to
+        # call the quota PUT first just to set a spend limit.
+        row = TenantQuotaRow(tenant_id=tenant_id)
+        session.add(row)
+        await session.flush()
+
+    row.daily_spend_usd_limit = new_limit
+    await session.commit()
+
+    return {
+        "tenant_id": tenant_id,
+        "daily_spend_usd_limit": new_limit,
+        "applied": True,
+    }
+
+
 @router.get("/admin/vault/embedding-budget")
 async def get_embedding_budget(
     auth: AuthContext = Depends(get_current_user),

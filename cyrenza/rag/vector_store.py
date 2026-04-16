@@ -529,6 +529,71 @@ class VectorStore:
         combined.sort(key=lambda x: x["score"], reverse=True)
         return combined[:top_k]
 
+    async def get_chunks_by_ids(
+        self,
+        chunk_ids: list[str],
+        tenant_id: str,
+    ) -> dict[str, dict[str, Any]]:
+        """Fetch chunks by Weaviate UUID for ANY chunk_type.
+
+        Phase A4 — provenance resolution. Returns a dict keyed on the
+        canonical chunk_id (UUID string) so the caller can detect missing
+        chunks via key absence. Empty dict when the vector store is
+        unavailable (fail-open); callers MUST treat absence as
+        "validation skipped", not as "chunk is fabricated".
+
+        Unlike :meth:`_fetch_by_chunk_ids` this does NOT filter by
+        ``chunk_type`` — a PROV marker may point at a parent, child,
+        or standard chunk and all are legitimate citation anchors.
+        """
+        if self._client is None or not chunk_ids:
+            return {}
+
+        dedup_ids = list(dict.fromkeys(chunk_ids))  # preserve order, drop dupes
+
+        def _sync() -> dict[str, dict[str, Any]]:
+            import weaviate.classes.query as wq
+            collection = self._client.collections.get(COLLECTION_NAME)
+
+            results: dict[str, dict[str, Any]] = {}
+            try:
+                filters = wq.Filter.by_property("tenant_id").equal(tenant_id)
+                response = collection.query.fetch_objects(
+                    filters=filters,
+                    # Allow some headroom so a tenant's small result set
+                    # doesn't accidentally miss the queried ids.
+                    limit=max(len(dedup_ids) * 2, 50),
+                )
+                wanted = set(dedup_ids)
+                for obj in response.objects:
+                    uuid_str = str(obj.uuid)
+                    alt_id = obj.properties.get("chunk_id_str", "") or ""
+                    matched_id = uuid_str if uuid_str in wanted else (
+                        alt_id if alt_id in wanted else None
+                    )
+                    if matched_id is None:
+                        continue
+                    results[matched_id] = {
+                        "chunk_id": uuid_str,
+                        "source_id": obj.properties.get("source_id"),
+                        "source_name": obj.properties.get("source_name"),
+                        "chunk_type": obj.properties.get("chunk_type"),
+                        "chunk_index": obj.properties.get("chunk_index", 0),
+                        "content_preview": (
+                            obj.properties.get("content", "")[:200]
+                        ),
+                    }
+            except Exception as e:
+                logger.warning(
+                    "get_chunks_by_ids_failed",
+                    error=str(e)[:200], tenant_id=tenant_id,
+                )
+                return {}
+
+            return results
+
+        return await asyncio.to_thread(_sync)
+
     async def _fetch_by_chunk_ids(
         self,
         chunk_ids: list[str],

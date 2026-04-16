@@ -449,6 +449,18 @@ class ArtifactProvenanceRow(Base):
     ordinal: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="0", default=0,
     )
+    # Phase A4 — PROV resolution validation outcome for this marker.
+    # ``resolved`` = chunk exists in Weaviate + source_id matches.
+    # ``chunk_not_found`` / ``source_mismatch`` = fabricated or mismatched
+    # citation (also surfaced as a ``major`` review issue on the parent
+    # ArtifactRow). ``validation_skipped`` = Weaviate unavailable at
+    # synthesis time (infrastructure failure; not a fabrication).
+    # Pre-migration-032 rows default to ``validation_skipped`` so the
+    # column is meaningful on historical data.
+    resolution_status: Mapped[str] = mapped_column(
+        String(32), nullable=False,
+        server_default="validation_skipped", default="validation_skipped",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False,
     )
@@ -457,6 +469,10 @@ class ArtifactProvenanceRow(Base):
         Index(
             "ix_artifact_provenance_artifact_marker",
             "artifact_id", "marker_id",
+        ),
+        Index(
+            "ix_artifact_provenance_resolution",
+            "tenant_id", "resolution_status",
         ),
     )
 
@@ -542,6 +558,14 @@ class TenantQuotaRow(Base):
     firm_knowledge_discoverable_by: Mapped[str] = mapped_column(
         String(32), nullable=False,
         server_default="tenant_wide", default="tenant_wide",
+    )
+    # Phase A5 — per-tenant daily LLM-spend ceiling in USD. The pre-flight
+    # check raises HTTP 402 once rolling-24h spend hits this value. NULL
+    # means use the global default (``settings.tenant_daily_spend_usd_default``).
+    # An operator can raise or lower this per tenant via the admin
+    # ``PATCH /v1/admin/tenants/{id}/spend-limit`` endpoint.
+    daily_spend_usd_limit: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

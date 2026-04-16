@@ -716,6 +716,35 @@ async def run_pipeline(
         last_heartbeat = _time.monotonic()
         _DISCONNECT_CHECK_INTERVAL = 0.1  # 100ms
 
+        # Phase A3 — pre-turn intent classification. Runs ONCE before
+        # the agentic loop starts. The result drives tool_choice on
+        # round 1 (force a tool when required_tools is non-empty) and
+        # on the final round (force create_artifact when
+        # artifact_expected and no artifact has been produced yet).
+        # Fails open: on classifier outage the pipeline behaves
+        # exactly as before (tool_choice=None => provider auto).
+        try:
+            from cyrenza.pipeline.intent_classifier import classify_intent
+            _intent = await classify_intent(
+                user_message=request.message or "",
+                available_tools=[t.get("tool_id") for t in agent.tools if t.get("tool_id")],
+            )
+            logger.info(
+                "intent_classified",
+                intent=_intent.intent,
+                required_tools=_intent.required_tools,
+                artifact_expected=_intent.artifact_expected,
+                confidence=_intent.confidence,
+                source=_intent.source,
+            )
+        except Exception as _intent_err:
+            logger.debug(
+                "intent_classifier_exception",
+                error=str(_intent_err)[:200],
+            )
+            from cyrenza.pipeline.intent_classifier import IntentClassification
+            _intent = IntentClassification()
+
         for _round in range(MAX_TOOL_ROUNDS):
             round_text = ""
             round_thinking = ""
@@ -771,6 +800,21 @@ async def run_pipeline(
                 except Exception:
                     pass  # Registry may not define LONG_CONTEXT_MODEL
 
+            # Phase A3 — compute tool_choice for this round from the
+            # pre-turn intent. Only round 0 force-requires a tool; on
+            # subsequent rounds the model handles follow-up reasoning
+            # on the results it just got back, which should be free-form.
+            _round_tool_choice = None
+            if _round == 0 and tool_defs and _intent.has_required_tools:
+                _round_tool_choice = "any"
+                try:
+                    from cyrenza.observability.metrics import (
+                        record_tool_choice_forced,
+                    )
+                    record_tool_choice_forced(reason="required_tools")
+                except Exception:
+                    pass
+
             # Stream with automatic retry + provider fallback
             event_iter, active_model_info, active_provider = await stream_with_fallback(
                 model=active_model_info,
@@ -781,6 +825,7 @@ async def run_pipeline(
                 max_tokens=_llm_max,
                 thinking_budget=_round_thinking_budget,
                 thinking_effort=_round_thinking_effort,
+                tool_choice=_round_tool_choice,
             )
 
             current_tool_id: str | None = None

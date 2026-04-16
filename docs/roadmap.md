@@ -50,22 +50,30 @@ use the right tool, unbounded LLM spend.
       bellwether, mocked at the provider boundary. Runs on every PR
       via `.github/workflows/ci.yml`. Full real-LLM beats run nightly
       via `nightly-quality-beats.yml`. — Shipped.
-- [ ] **A4 — PROV resolution validation.** Every `[PROV:chunk_id:...]`
-      marker post-synthesis is verified against Weaviate: chunk exists,
-      source_file_id matches. Fabricated citations fail the artifact.
+- [x] **A4 — PROV resolution validation.** Every
+      `[PROV:chunk_id:source_file_id:page]` marker post-synthesis is
+      verified against Weaviate (`chunk_id` exists, `source_id`
+      matches). Failures surface as `major` review issues so the
+      banner fires; per-marker `resolution_status` persisted via
+      migration 032. Fails open on Weaviate outage. — Shipped.
+- [x] **A5 — Per-tenant spend circuit breaker.** Daily USD cap per
+      tenant via `TenantQuotaRow.daily_spend_usd_limit` + global
+      default `settings.tenant_daily_spend_usd_default`. 80% → warn +
+      metric. 100% → HTTP 402 pre-flight. Admin endpoints:
+      `GET /admin/spend/daily` + `PATCH /admin/tenants/{id}/spend-limit`.
+      Migration 033. — Shipped.
+- [x] **A3 — Intent classifier + forced `tool_choice`.** Pre-turn
+      Haiku classifier returns `{intent, required_tools,
+      artifact_expected, confidence}`. Regex short-circuits chat acks
+      (no LLM). Round-0 `tool_choice="any"` when `required_tools` is
+      non-empty — kills "agent talked instead of acted." `tool_choice`
+      plumbed through Anthropic / OpenAI / Google providers. Fails
+      open. — Shipped.
 - [ ] **A1 — Stream accumulation + reconnect.** Server buffers the
       full response as it streams. Client reconnects with
       `Last-Event-ID` → server resumes (still streaming) or replays
       the tail (completed). Disconnects become UX hiccups, not data
-      loss. Depends on A2 (trace viewer) for debugging.
-- [ ] **A3 — Intent classifier + forced `tool_choice`.** Pre-turn
-      Haiku classifier returns `{intent, required_tools,
-      artifact_expected}`. Pipeline uses `tool_choice` to force the
-      model to act when action is required. Kills "agent talked
-      instead of delivered."
-- [ ] **A5 — Per-tenant spend circuit breaker.** Daily USD cap per
-      tenant from token usage × model pricing. 80% → warn. 100% →
-      HTTP 402 with operator escalation path.
+      loss. Biggest remaining Phase A item; follow-up session.
 
 **Exit criteria:** stream drops recoverable; artifact-intent always
 produces artifact; PROV citations verifiable; per-tenant cost bounded;
@@ -189,3 +197,6 @@ habits that prevent regression.
 | 2026-04-16 | Doc sync across 9 files; phases.md rewritten.                 |
 | 2026-04-16 | **A2 shipped** — trace endpoints + migration 031 + tests.     |
 | 2026-04-16 | **A6 shipped** — pipeline beats on PR CI + nightly workflow.  |
+| 2026-04-16 | **A4 shipped** — PROV resolution validation + migration 032.  |
+| 2026-04-16 | **A5 shipped** — daily-spend circuit breaker + migration 033. |
+| 2026-04-16 | **A3 shipped** — intent classifier + `tool_choice` plumbing.  |

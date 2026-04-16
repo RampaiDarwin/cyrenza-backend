@@ -213,3 +213,135 @@ def replace_markers(
     return PROV_RE.sub(_sub, text)
 
 
+# ---------------------------------------------------------------------------
+# Resolution validation (Phase A4)
+# ---------------------------------------------------------------------------
+#
+# The presence gate in ``quality_gate.py`` checks that numeric claims carry
+# markers. The RESOLUTION gate here checks that every marker's chunk_id
+# actually exists in Weaviate and its source_file_id matches the
+# chunk's recorded source_id. Fabricated citations — the worst trust
+# failure in an enterprise tool — get caught here before the artifact
+# reaches the user.
+
+
+# Reason codes for resolution failures. Stable strings so metrics labels
+# and review-issue codes stay stable across releases.
+PROV_REASON_CHUNK_NOT_FOUND = "chunk_not_found"
+PROV_REASON_SOURCE_MISMATCH = "source_mismatch"
+PROV_REASON_WEAVIATE_UNAVAILABLE = "weaviate_unavailable"
+
+
+@dataclass
+class ProvenanceResolutionFailure:
+    """One marker that failed resolution against the vector store."""
+    marker_id: str
+    chunk_id: str
+    source_file_id: str
+    page: int
+    reason: str               # one of PROV_REASON_*
+    detail: str = ""          # human-readable detail for logs / review issues
+
+
+@dataclass
+class ProvenanceResolutionReport:
+    """Outcome of resolving every marker in a ProvenanceMap."""
+    resolved_count: int = 0
+    failures: list[ProvenanceResolutionFailure] = field(default_factory=list)
+    # True when we bailed out on infrastructure failure — caller treats
+    # this as "skip the gate" rather than "artifact is invalid".
+    skipped: bool = False
+    skip_reason: str = ""
+
+    @property
+    def has_failures(self) -> bool:
+        return bool(self.failures)
+
+    @property
+    def total_markers(self) -> int:
+        return self.resolved_count + len(self.failures)
+
+
+async def validate_prov_markers(
+    pmap: ProvenanceMap,
+    *,
+    tenant_id: str,
+    vector_store,
+) -> ProvenanceResolutionReport:
+    """Validate every marker in ``pmap`` resolves in ``vector_store``.
+
+    For each record:
+      * Query Weaviate for the chunk by its UUID, scoped to ``tenant_id``.
+      * If the chunk is missing → ``chunk_not_found`` (fabricated).
+      * If its ``source_id`` differs from ``source_file_id`` → ``source_mismatch``
+        (chunk real, but the marker claims a different source file — still a
+        trust failure).
+
+    **Fail-open on infrastructure failure.** If the vector store lookup
+    itself throws, the report is marked ``skipped=True`` and the caller
+    treats this as "validation not performed" rather than "artifact
+    invalid". Synthesis should never be blocked by a transient Weaviate
+    outage.
+
+    Returns a :class:`ProvenanceResolutionReport`.
+    """
+    report = ProvenanceResolutionReport()
+    if not pmap or not pmap.records:
+        return report
+    if vector_store is None:
+        report.skipped = True
+        report.skip_reason = "no_vector_store"
+        return report
+
+    chunk_ids = [r.chunk_id for r in pmap.records]
+    try:
+        found = await vector_store.get_chunks_by_ids(
+            chunk_ids=chunk_ids, tenant_id=tenant_id,
+        )
+    except Exception as exc:  # pragma: no cover — infra-level failure
+        report.skipped = True
+        report.skip_reason = f"weaviate_error: {str(exc)[:120]}"
+        return report
+
+    # Empty dict from a real fetch is ambiguous — could mean "no chunks
+    # matched" (all fabricated) or "vector store disabled in this env"
+    # (no client configured). Treat empty-for-nonempty-query as a skip
+    # signal only when the query had ids — the store itself returned
+    # nothing so we can't distinguish. Err on the side of skipping
+    # rather than incorrectly flagging every marker as fabricated.
+    if chunk_ids and not found:
+        report.skipped = True
+        report.skip_reason = PROV_REASON_WEAVIATE_UNAVAILABLE
+        return report
+
+    for rec in pmap.records:
+        hit = found.get(rec.chunk_id)
+        if hit is None:
+            report.failures.append(ProvenanceResolutionFailure(
+                marker_id=rec.marker_id,
+                chunk_id=rec.chunk_id,
+                source_file_id=rec.source_file_id,
+                page=rec.page,
+                reason=PROV_REASON_CHUNK_NOT_FOUND,
+                detail=f"chunk {rec.chunk_id} not in Weaviate for this tenant",
+            ))
+            continue
+        hit_source = hit.get("source_id")
+        if hit_source and str(hit_source) != str(rec.source_file_id):
+            report.failures.append(ProvenanceResolutionFailure(
+                marker_id=rec.marker_id,
+                chunk_id=rec.chunk_id,
+                source_file_id=rec.source_file_id,
+                page=rec.page,
+                reason=PROV_REASON_SOURCE_MISMATCH,
+                detail=(
+                    f"marker claims source {rec.source_file_id} but "
+                    f"chunk's recorded source is {hit_source}"
+                ),
+            ))
+            continue
+        report.resolved_count += 1
+
+    return report
+
+

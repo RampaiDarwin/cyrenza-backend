@@ -22,7 +22,7 @@ Stable short `marker_id` is computed via SHA256 of the inner triple
 human-readable references; the `marker_id` is for the FE drawer's
 deep-linking.
 
-## Quality gate
+## Presence gate
 
 ```
 ARTIFACT_PROVENANCE_COVERAGE_MIN=0.80
@@ -30,6 +30,53 @@ ARTIFACT_PROVENANCE_COVERAGE_MIN=0.80
 
 Set to 0.0 to disable enforcement entirely (markers are still
 emitted; the gate just doesn't fail synthesis on low coverage).
+
+## Resolution gate (Phase A4)
+
+Separately from the presence gate, every marker in a finalised
+artifact is validated against Weaviate:
+
+* Does the `chunk_id` actually exist in the tenant's corpus?
+* Does the chunk's recorded `source_id` match the marker's
+  `source_file_id`?
+
+Either check failing means a **fabricated citation** — the worst trust
+failure in an enterprise tool. Failures are converted into `major`
+review issues on the artifact (so the FE banner fires and
+`review_status` flips to `failed`) and recorded on each marker's
+``artifact_provenance.resolution_status`` column for post-hoc audit.
+
+Column values:
+
+| value | meaning |
+|---|---|
+| `resolved` | chunk found, source_id matches. |
+| `chunk_not_found` | chunk_id not in Weaviate for this tenant — fabricated. |
+| `source_mismatch` | chunk exists but source_id diverges — mismatched. |
+| `validation_skipped` | Weaviate down or unreachable — validation not performed. |
+
+The validator **fails open on infrastructure outage**: a Weaviate blip
+never blocks artifact delivery. Skipped validations are logged via
+`structlog` event `prov_resolution_skipped` and marked as
+`validation_skipped` on the row so operators can spot patterns.
+
+### Metrics
+
+```promql
+# Fabricated-citation rate per tenant
+rate(cyrenza_artifact_prov_resolution_failed_total[24h])
+
+# Breakdown by reason (chunk_not_found vs source_mismatch)
+sum by (reason) (
+  rate(cyrenza_artifact_prov_resolution_failed_total[24h])
+)
+```
+
+A non-zero rate is a live signal that an agent / prompt / retrieval
+combination is emitting citations that don't exist. Investigate by
+pulling the artifact and running its row against
+`GET /v1/admin/debug/trace/by-message/{message_id}` to inspect the
+synthesis model + source fetches in the same turn.
 
 ## Reading the metrics
 

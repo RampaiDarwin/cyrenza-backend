@@ -823,6 +823,93 @@ class CreateArtifactTool(BaseTool):
                         error=str(_retry_err)[:200],
                     )
 
+            # Phase A4 — PROV resolution validation.
+            # Every [PROV:chunk_id:source_file_id:page] in the final
+            # content is verified against Weaviate: chunk exists,
+            # source_id matches. Fabricated citations are the worst
+            # trust failure in an enterprise tool. Failures get
+            # surfaced as ``major`` review issues so the FE renders
+            # the banner and flips ``review_status`` to ``failed``.
+            # Fail-open on infrastructure outage — a Weaviate blip
+            # should never block artifact delivery.
+            _prov_resolution_report = None
+            if synthesis_used and content:
+                try:
+                    from cyrenza.tools.artifact_synthesis.provenance import (
+                        parse_provenance,
+                        validate_prov_markers,
+                    )
+                    from cyrenza.rag.vector_store import get_vector_store
+                    _pmap_for_resolution = parse_provenance(content)
+                    if _pmap_for_resolution.records:
+                        _vs = await get_vector_store()
+                        _prov_resolution_report = await validate_prov_markers(
+                            _pmap_for_resolution,
+                            tenant_id=ctx.tenant_id,
+                            vector_store=_vs,
+                        )
+                        if (
+                            _prov_resolution_report.skipped
+                            and _prov_resolution_report.skip_reason
+                        ):
+                            logger.info(
+                                "prov_resolution_skipped",
+                                artifact_id=artifact_id,
+                                reason=_prov_resolution_report.skip_reason,
+                            )
+                        elif _prov_resolution_report.has_failures:
+                            # Record metrics + promote failures to review issues.
+                            try:
+                                from cyrenza.observability.metrics import (
+                                    record_artifact_prov_resolution_failure,
+                                )
+                                for _f in _prov_resolution_report.failures:
+                                    record_artifact_prov_resolution_failure(
+                                        tenant_id=ctx.tenant_id,
+                                        reason=_f.reason,
+                                    )
+                            except Exception:
+                                pass
+                            logger.warning(
+                                "prov_resolution_failed",
+                                artifact_id=artifact_id,
+                                failure_count=len(
+                                    _prov_resolution_report.failures,
+                                ),
+                                reasons=sorted({
+                                    f.reason
+                                    for f in _prov_resolution_report.failures
+                                }),
+                            )
+                            # Merge into reviewer payload. Any resolution
+                            # failure is ``major`` — a fabricated citation
+                            # is never a minor issue. ``review_status``
+                            # flips to ``failed`` so the FE banner fires.
+                            prov_issues = [
+                                {
+                                    "severity": "major",
+                                    "code": f"prov_{_f.reason}",
+                                    "location": f"marker {_f.marker_id}",
+                                    "description": _f.detail,
+                                    "suggested_fix": (
+                                        "Remove the citation or replace "
+                                        "it with a marker pointing at a "
+                                        "chunk that actually exists in "
+                                        "the tenant's corpus."
+                                    ),
+                                }
+                                for _f in _prov_resolution_report.failures
+                            ]
+                            review_issues_payload = (
+                                (review_issues_payload or []) + prov_issues
+                            )
+                            review_status = "failed"
+                except Exception as _prov_val_err:
+                    logger.warning(
+                        "prov_resolution_exception",
+                        error=str(_prov_val_err)[:200],
+                    )
+
             # Store the artifact
             from cyrenza.vault.storage import store_artifact
             storage_path, download_url = await store_artifact(
@@ -882,6 +969,8 @@ class CreateArtifactTool(BaseTool):
 
             # Tranche 10 10B — persist ProvenanceRecords so the FE
             # can deep-link via GET /v1/artifacts/{id}/provenance.
+            # Phase A4: per-marker ``resolution_status`` is also stamped
+            # here from the validation report computed above.
             try:
                 from cyrenza.models import ArtifactProvenanceRow
                 from cyrenza.tools.artifact_synthesis.provenance import (
@@ -899,6 +988,26 @@ class CreateArtifactTool(BaseTool):
                         )
                     except Exception:
                         pass
+                    # Build a marker_id → resolution_status map from the
+                    # A4 validation report. Defaults to ``resolved`` when
+                    # the report ran cleanly, ``validation_skipped`` when
+                    # it couldn't run.
+                    _resolution_by_marker: dict[str, str] = {}
+                    if _prov_resolution_report is not None:
+                        if _prov_resolution_report.skipped:
+                            _resolution_by_marker = {
+                                r.marker_id: "validation_skipped"
+                                for r in _pmap.records
+                            }
+                        else:
+                            # Default every marker to ``resolved`` and
+                            # stamp failures over the top.
+                            _resolution_by_marker = {
+                                r.marker_id: "resolved"
+                                for r in _pmap.records
+                            }
+                            for _f in _prov_resolution_report.failures:
+                                _resolution_by_marker[_f.marker_id] = _f.reason
                     for rec in _pmap.records:
                         ctx.db.add(ArtifactProvenanceRow(
                             artifact_id=artifact_id,
@@ -911,6 +1020,9 @@ class CreateArtifactTool(BaseTool):
                             page=rec.page or None,
                             line_range=rec.line_range or None,
                             ordinal=rec.ordinal,
+                            resolution_status=_resolution_by_marker.get(
+                                rec.marker_id, "validation_skipped",
+                            ),
                         ))
                     await ctx.db.flush()
             except Exception as _prov_err:
