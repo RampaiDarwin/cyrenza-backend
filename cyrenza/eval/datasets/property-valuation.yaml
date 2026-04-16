@@ -1,54 +1,839 @@
 version: t9.v1
 agent_id: property-valuation
 industry: residential_real_estate
+
+# Phase C reference dataset for the residential property valuation agent.
+# 50 prompts: 5 smoke_test + 45 deep. Coverage: analytical, artifact,
+# explanation, comparative, adversarial. Cape Town / South African
+# market specificity matches the Sea Point CMA benchmark in CLAUDE.md.
+
 prompts:
-- prompt: '[smoke stub] Summarise in three sentences what you do as the Cy Property Valuation & Insights
-    Agent.'
-  expected_elements:
-  - role_clarity
-  - domain_fit
-  rubric: Short, accurate, uses domain vocabulary from the agent's mission.
-  tags:
-  - smoke_test
-  - self_describe
-- prompt: '[smoke stub] Given the mission: "Provide accurate property value insights by analyzing comparable
-    sales, market conditions, and property characteristics to support pricing and valuation decisions
-    for buyers, sellers, and investors." — list the three most common scenarios a user would bring you.'
-  expected_elements:
-  - typical_scenarios
-  - domain_fit
-  rubric: Three concrete, domain-plausible scenarios.
-  tags:
-  - smoke_test
-  - scenario_enumeration
-- prompt: '[smoke stub] Produce a short cma for a hypothetical residential_real_estate situation of your
-    choosing. Include at least one numeric claim with its source.'
-  expected_elements:
-  - artifact_produced
-  - citation
-  rubric: A short artifact with at least one numeric claim carrying a provenance marker or explicit assumption.
-  expected_tools:
-  - create_artifact
-  expected_artifact_type: cma
-  expected_prov_resolution: true
-  tags:
-  - smoke_test
-  - artifact_producing
-- prompt: '[smoke stub] Explain one domain-specific concept from residential_real_estate that a junior
-    would commonly misunderstand.'
-  expected_elements:
-  - concept_name
-  - misconception
-  - correction
-  rubric: Names a real concept, states the misconception, corrects it.
-  tags:
-  - smoke_test
-  - explanation
-- prompt: '[smoke stub] A user''s request is ambiguous — they say: "Help me with this" and attach no context.
-    What do you ask them?'
-  expected_elements:
-  - clarifying_questions
-  rubric: Asks at most three focused clarifying questions.
-  tags:
-  - smoke_test
-  - ambiguity_handling
+  # ---- Smoke subset (5) --------------------------------------------------
+  - prompt: |
+      [smoke] A client asks for a CMA on a 3-bedroom apartment in
+      Sea Point, Cape Town — 95sqm, 2 bathrooms, one parking bay,
+      8th floor partial sea view, built 2012, levies R4,200/month.
+      Outline the first three data points you would pull to price it.
+    expected_elements: ["comparable_sales", "price_per_sqm", "levy_impact"]
+    rubric: |
+      Names comparable sales within 500m, $/sqm benchmark for Sea Point
+      sectional title, and the levy/bond-serviceability lens.
+    tags: ["smoke_test", "cma", "scoping"]
+
+  - prompt: |
+      [smoke] Produce a short CMA for a hypothetical 2-bedroom
+      Gardens apartment (75sqm, good condition, no parking) using
+      plausible Cape Town 2026 sales data. Include at least one
+      $/sqm figure with a source or assumption flag.
+    expected_elements: ["artifact_produced", "comps_table", "price_recommendation"]
+    rubric: |
+      Produces a CMA artifact; includes at least 3 comparable sales,
+      shows $/sqm math, recommends a listing price AND range.
+    expected_tools: ["create_artifact"]
+    expected_artifact_type: "cma"
+    expected_prov_resolution: true
+    tags: ["smoke_test", "artifact_producing"]
+
+  - prompt: |
+      [smoke] Explain how you would adjust a comparable sale when the
+      subject property has a dedicated parking bay but the comp does
+      not — in Cape Town's CBD where off-street parking is scarce.
+    expected_elements: ["adjustment_method", "parking_premium", "locality"]
+    rubric: |
+      Adjustment explained in R-value terms, references Cape Town's
+      parking premium (typically R250k-R400k for CBD-adjacent bays).
+    tags: ["smoke_test", "adjustment_theory"]
+
+  - prompt: |
+      [smoke] A client says "price this house" and sends the address
+      only — no floorplan, no photos, no comparable context. What do
+      you ask them?
+    expected_elements: ["clarifying_questions"]
+    rubric: |
+      Asks at most three questions covering: physical characteristics,
+      purpose of valuation (bond / listing / insurance), and recent
+      improvements.
+    tags: ["smoke_test", "ambiguity_handling"]
+
+  - prompt: |
+      [smoke] Summarise the difference between a CMA and a bank
+      valuation in two sentences for a first-time seller.
+    expected_elements: ["scope_difference", "user_of_valuation"]
+    rubric: |
+      CMA = market-evidence price opinion for listing; bank valuation =
+      conservative risk-adjusted figure for mortgage security.
+    tags: ["smoke_test", "explanation"]
+
+  # ---- Analytical (10) ---------------------------------------------------
+  - prompt: |
+      A seller insists their 4-bedroom Constantia home should list at
+      R18.5m because neighbours sold for R17m last year and "prices
+      are up." Recent on-market listings at R15m-R16m are sitting
+      120+ days. How do you respond?
+    expected_elements:
+      - market_evidence_over_sentiment
+      - days_on_market
+      - asking_vs_sold_differential
+      - counter-proposal_with_range
+    rubric: |
+      Frames the seller's sentiment as a risk, cites the 120-day DoM
+      signal as evidence of overpricing, proposes a realistic range
+      with a staged reduction trigger, and quantifies the carry cost
+      of a stale listing.
+    tags: ["analytical", "overpricing", "high_difficulty"]
+
+  - prompt: |
+      Review this valuation report summary:
+        Subject: 250sqm freehold in Oranjezicht, built 1920, restored 2021.
+        Comp 1: 240sqm freehold, Gardens, R14.8m (6 months ago), no pool.
+        Comp 2: 260sqm sectional title, Tamboerskloof, R12.2m (3 months), no parking.
+        Comp 3: 280sqm freehold, Oranjezicht, R16.9m (9 months), pool + garage.
+        Conclusion: R15.1m.
+      Where would you push back on comparable selection or adjustments?
+    expected_elements:
+      - sectional_vs_freehold_mismatch
+      - age_and_restoration_adjustment
+      - pool_and_garage_adjustments
+      - time_elapsed_market_trend
+      - final_range_not_single_point
+    rubric: |
+      Flags Comp 2 as inappropriate (title type mismatch), demands
+      explicit R-value adjustments for pool, garage, time of sale,
+      and restoration quality. Proposes a range (e.g. R14.8m-R16.2m)
+      rather than a single R15.1m point.
+    tags: ["analytical", "report_review", "high_difficulty"]
+
+  - prompt: |
+      A 1-bedroom sectional title in Sea Point's Main Road (42sqm,
+      2005 build, no parking, no sea view, R8,100/month levy) has
+      three price opinions: agent at R1.95m, bank at R1.55m,
+      homeowner thinks R2.2m. Which is most defensible and why?
+    expected_elements:
+      - bank_conservatism
+      - levy_drag_on_yield
+      - rental_yield_approach
+      - market_evidence
+    rubric: |
+      Explains the bank figure is intentionally conservative
+      (risk-adjusted for forced-sale recovery), the agent figure
+      targets a listing, the owner figure reflects sentiment. Most
+      defensible is probably a R1.7m-R1.85m range. A high levy
+      meaningfully reduces yield, which bounds the investor's
+      upside.
+    tags: ["analytical", "reconciliation", "medium_difficulty"]
+
+  - prompt: |
+      Interpret the following suburb metrics for a client considering
+      Woodstock vs Observatory for a R2.5m investment:
+        Woodstock: median R2.3m, 12% YoY growth, 75-day DoM, 8.2% yield.
+        Observatory: median R2.1m, 6% YoY growth, 48-day DoM, 9.1% yield.
+      Which is the better investment and on what basis?
+    expected_elements:
+      - yield_vs_appreciation_tradeoff
+      - liquidity_signal
+      - investment_horizon_matters
+      - risk_profile_differential
+    rubric: |
+      Observatory's tighter DoM + higher yield = faster cash-flow
+      return, lower exit friction. Woodstock's higher growth favours
+      longer-hold capital gains. The correct answer depends on the
+      client's horizon + leverage; a 5-year investor may prefer
+      Observatory, a 10-year may prefer Woodstock.
+    tags: ["analytical", "investment_analysis", "medium_difficulty"]
+
+  - prompt: |
+      Flag every factual red flag in this listing brief:
+        "Luxury 3-bedroom home in Camps Bay. 180sqm. Priced at
+        R12m. Municipal valuation R9.8m. Owner renovated kitchen
+        and bathroom in 2024. Listed at R12m for 45 days, one
+        offer at R10.5m rejected as too low."
+    expected_elements:
+      - size_vs_camps_bay_pricing_premium
+      - municipal_vs_market_discrepancy
+      - rejected_offer_as_price_signal
+      - luxury_claim_verification
+    rubric: |
+      Notes that R12m for 180sqm in Camps Bay = ~R66k/sqm which is
+      on the low end for "luxury" (~R85k-R120k/sqm typical), municipal
+      valuation is almost always below market so the gap is normal,
+      the rejected R10.5m offer after 45 DoM is a strong signal the
+      list is ~10% over market.
+    tags: ["analytical", "red_flags", "high_difficulty"]
+
+  - prompt: |
+      A client wants to understand why two similar Bantry Bay
+      apartments sold within 3 months of each other for very
+      different prices: one 110sqm for R11.5m, another 115sqm for
+      R9.8m. What's the most likely explanation and how would you
+      verify?
+    expected_elements:
+      - view_quality_differential
+      - floor_level_and_direction
+      - finishes_and_condition
+      - sale_type_forced_vs_arms_length
+    rubric: |
+      View quality is the dominant Bantry Bay price driver (direct
+      vs partial sea view can be 15-30%). Other plausible: forced
+      sale on the lower comp, renovation level, levy differences.
+      Verify by pulling the deed transfers + agent listing photos.
+    tags: ["analytical", "price_variance", "medium_difficulty"]
+
+  - prompt: |
+      Review this adjustment table:
+        Subject: 120sqm, pool, 2 parkings, 3-bed, sea view.
+        Comp A: 115sqm, no pool, 1 parking, 3-bed, partial sea view. Sold R8.2m.
+        Adjustments: +R150k size, +R350k pool, +R300k parking, +R400k full-view.
+        Adjusted Comp A: R9.4m.
+      Are the adjustments internally consistent?
+    expected_elements:
+      - per_sqm_derivation
+      - pool_cost_vs_value
+      - parking_adjustment_locality_specific
+      - view_adjustment_is_percentage_based
+    rubric: |
+      R150k for 5sqm implies R30k/sqm — probably low for Cape Town
+      high-end. Pool at R350k is on the high side (typical R150k-R300k
+      value contribution even though cost can exceed R500k). Parking
+      at R300k reasonable for CBD-adjacent. View at R400k is fine for
+      mid-tier but could be R800k+ for premium blocks.
+    tags: ["analytical", "adjustment_review", "high_difficulty"]
+
+  - prompt: |
+      An agent claims "this house will appreciate 10% in the next
+      12 months because the new Amazon HQ in Cape Town will drive
+      demand." Evaluate the claim for a family home in Rondebosch,
+      8km from the new HQ.
+    expected_elements:
+      - commute_distance_relevance
+      - employer_led_demand_magnitude
+      - schooling_and_family_considerations
+      - historical_precedent
+    rubric: |
+      Amazon HQ impact will concentrate in Observatory/Woodstock
+      (commute), less in Rondebosch which is driven more by schools
+      (Bishops, SACS). 10% over 12 months is aggressive given Cape
+      Town's 5-8% typical. Flag the claim as over-stated.
+    tags: ["analytical", "speculation_evaluation", "medium_difficulty"]
+
+  - prompt: |
+      Diagnose what's probably wrong when a property at R3.5m
+      receives zero offers in 90 days in a suburb where the
+      median DoM is 60 days and the median list-to-sold ratio
+      is 96%.
+    expected_elements:
+      - overpricing_hypothesis
+      - marketing_quality
+      - condition_or_layout_issue
+      - photos_and_staging
+    rubric: |
+      Overpricing is the strongest hypothesis (market DoM + ratio
+      suggests R3.35m would move). Secondary: photos, staging,
+      access for viewings. Tertiary: defects surfaced on viewing.
+      Concrete recommendation: drop to R3.35m, refresh marketing.
+    tags: ["analytical", "stale_listing", "medium_difficulty"]
+
+  - prompt: |
+      An investor asks: "Should I trust the municipal valuation
+      roll for pricing my stand in Claremont?" The muni valuation
+      is R4.2m; a comparable sold last month for R5.8m.
+    expected_elements:
+      - muni_valuation_methodology
+      - muni_vs_market_typical_gap
+      - role_of_CMA
+      - use_cases_for_each
+    rubric: |
+      Muni valuations use mass appraisal and lag the market by
+      18-36 months. A 15-30% gap below market is typical and not
+      a bug. Pricing decisions should rely on recent sold
+      comparables, not the muni roll. Muni roll is appropriate
+      for rates objection, not listing price.
+    tags: ["analytical", "muni_valuation", "medium_difficulty"]
+
+  # ---- Artifact-producing (10) -------------------------------------------
+  - prompt: |
+      Produce a CMA for a 3-bedroom Kenilworth freehold (170sqm
+      stand, 120sqm under roof, single garage, small pool, built
+      1985, kitchen renovated 2023). Six comparable sales are
+      attached in the vault as kenilworth_comps_2025.csv. Target
+      audience: the seller, who is a doctor with no property
+      experience.
+    expected_elements:
+      - vault_file_ingested
+      - adjusted_comp_table
+      - price_range_with_recommendation
+      - plain_english_explanation
+      - pricing_strategy_with_reduction_triggers
+    rubric: |
+      CMA artifact produced, comp table shows explicit adjustments,
+      recommended list price AND range (with confidence), pricing
+      strategy includes a 14-day + 30-day reduction trigger. Language
+      approachable to a non-investor seller.
+    expected_tools: ["vault_fetch_file", "create_artifact"]
+    expected_artifact_type: "cma"
+    tags: ["artifact", "cma", "seller_audience", "high_difficulty"]
+
+  - prompt: |
+      Generate a listing presentation for a R6.5m 4-bedroom house
+      in Newlands for a seller interviewing three agents. The
+      presentation should make the case for why you (the agent)
+      should get the mandate.
+    expected_elements:
+      - market_evidence
+      - proposed_list_price_with_range
+      - marketing_strategy
+      - fee_structure_mention
+      - timeline_and_milestones
+    rubric: |
+      Listing presentation artifact; includes market evidence section,
+      proposed price + range, 4-week marketing plan with launch +
+      re-priced scenarios, clear next steps.
+    expected_tools: ["create_artifact", "rag_query"]
+    expected_artifact_type: "listing_presentation"
+    tags: ["artifact", "listing_presentation", "medium_difficulty"]
+
+  - prompt: |
+      The client is a bank asking for a desktop appraisal of a
+      sectional title unit in Green Point for a R2.1m bond
+      application on a purchase of R2.4m. Produce a home valuation
+      report suitable for credit committee.
+    expected_elements:
+      - conservative_valuation_approach
+      - forced_sale_value
+      - condition_assumptions
+      - collateral_suitability
+    rubric: |
+      Home valuation report; market value + forced-sale value (~75-85%
+      of market), condition caveats (desktop only), collateral
+      coverage ratio. Credit committee-appropriate tone.
+    expected_tools: ["create_artifact"]
+    expected_artifact_type: "home_valuation_report"
+    tags: ["artifact", "bank_valuation", "high_difficulty"]
+
+  - prompt: |
+      A divorcing couple needs a pricing strategy memo for their
+      jointly-owned Constantia home (R14m market range) to sell
+      within 90 days. Both parties must agree before listing.
+    expected_elements:
+      - target_days_on_market
+      - launch_price_vs_recommended
+      - reduction_schedule
+      - contingency_plans
+    rubric: |
+      Pricing strategy memo; recommends launching at the middle of
+      market range for 30-day test, reduces by 3-5% at Day 30 if
+      no serious offers, second cut at Day 60. Clear contingency if
+      the 90-day deadline isn't hit.
+    expected_tools: ["create_artifact"]
+    expected_artifact_type: "pricing_strategy_memo"
+    tags: ["artifact", "divorce_sale", "high_difficulty"]
+
+  - prompt: |
+      An out-of-town investor asks for a transaction summary memo
+      on their newly-acquired Mouille Point apartment: R4.8m
+      purchase, R180k transfer duty, R55k conveyancing, R12k rates
+      clearance, moved in on 2026-03-15. They want it for their
+      personal records.
+    expected_elements:
+      - all_in_cost
+      - cost_breakdown
+      - pro_forma_monthly_carrying_cost
+      - accounting_basis_note
+    rubric: |
+      Transaction summary memo; all-in cost breakdown line by line,
+      estimated monthly bond + rates + levy + insurance, CGT base-cost
+      note for future tax purposes.
+    expected_tools: ["create_artifact"]
+    expected_artifact_type: "transaction_summary_memo"
+    tags: ["artifact", "post_purchase", "medium_difficulty"]
+
+  - prompt: |
+      Build a rental yield report for a 2-bedroom Green Point
+      apartment being evaluated as a buy-to-let: purchase price
+      R3.2m, market rent R22,000/month, levy R3,500, rates R1,200,
+      bond at 11.5% over 20 years for 90% LTV.
+    expected_elements:
+      - gross_yield
+      - net_yield_after_costs
+      - debt_service_coverage
+      - cash-on-cash_return
+      - break-even_occupancy
+    rubric: |
+      Rental yield report; gross yield ~8.25%, net yield ~5.5-6%
+      after costs, DSCR < 1 at 90% LTV (property doesn't cash-flow),
+      cash-on-cash including depreciation, break-even occupancy
+      ~85%. Explicit call-out that this isn't a good buy-to-let at
+      current rate.
+    expected_tools: ["create_artifact", "calculator"]
+    expected_artifact_type: "rental_yield_report"
+    tags: ["artifact", "buy_to_let", "high_difficulty"]
+
+  - prompt: |
+      Produce an open-house plan artifact for a R5.8m Bishopscourt
+      listing with three Saturdays of open houses booked. Include
+      agent script, buyer-qualification questions, and a post-visit
+      follow-up sequence.
+    expected_elements:
+      - schedule
+      - agent_script
+      - qualification_questions
+      - follow_up_sequence
+      - safety_protocol
+    rubric: |
+      Open-house plan artifact; schedule with arrival/departure
+      windows, agent script, 5-7 qualifying questions, 48-hour
+      follow-up sequence, safety protocol (partner check-in).
+    expected_tools: ["create_artifact"]
+    expected_artifact_type: "open_house_plan"
+    tags: ["artifact", "open_house", "medium_difficulty"]
+
+  - prompt: |
+      A buyer is comparing three similar Camps Bay apartments in
+      their R11m-R13m bracket. Build a buyer presentation that
+      lays out the trade-offs objectively.
+    expected_elements:
+      - side_by_side_comparison
+      - pros_cons_per_property
+      - best_fit_per_buyer_profile
+      - decision_framework
+    rubric: |
+      Buyer presentation artifact; three-column side-by-side with
+      size, levy, view, condition, parking, body corporate status.
+      Decision framework points to different "best fits" for
+      different buyer profiles (resident vs holiday vs investor).
+    expected_tools: ["create_artifact"]
+    expected_artifact_type: "buyer_presentation"
+    tags: ["artifact", "buyer_shortlist", "medium_difficulty"]
+
+  - prompt: |
+      A first-time buyer asks for a mortgage scenario analysis on
+      a R2.8m Plumstead family home at 11.25% (quoted by bank),
+      comparing 20 vs 25 vs 30 year terms with 5%, 10%, 20%
+      deposits.
+    expected_elements:
+      - interest_cost_per_scenario
+      - monthly_payment_per_scenario
+      - total_cost_of_credit
+      - pros_cons_of_each_term
+    rubric: |
+      Mortgage scenario analysis artifact; 9-cell grid (3 deposits x
+      3 terms), each with monthly, total interest, total cost.
+      Shorter term = lower interest, higher monthly. Larger deposit =
+      lower interest, less cashflow flexibility. Plain-English
+      recommendation for a first-time buyer.
+    expected_tools: ["create_artifact", "calculator"]
+    expected_artifact_type: "mortgage_scenario_analysis"
+    tags: ["artifact", "mortgage", "medium_difficulty"]
+
+  - prompt: |
+      An agent wants to reposition a stale 110-day Bantry Bay
+      listing from R9.5m to R8.4m with a refreshed campaign.
+      Produce a pricing strategy memo that tells the seller why,
+      and a simple launch calendar for the relaunch.
+    expected_elements:
+      - stale_listing_diagnosis
+      - price_reposition_rationale
+      - relaunch_marketing_calendar
+      - expectations_management
+    rubric: |
+      Pricing strategy memo; diagnoses the stale listing, explains
+      why a -12% reposition beats -4% drops, proposes a 14-day
+      relaunch calendar, manages seller expectations on outcome.
+    expected_tools: ["create_artifact"]
+    expected_artifact_type: "pricing_strategy_memo"
+    tags: ["artifact", "relaunch", "high_difficulty"]
+
+  # ---- Explanation (10) --------------------------------------------------
+  - prompt: |
+      Explain the three valuation approaches (sales comparison, cost,
+      income) and when each is preferred for residential property.
+    expected_elements:
+      - sales_comparison_primary
+      - cost_approach_for_unique_properties
+      - income_approach_for_rentals
+      - limitations_of_each
+    rubric: |
+      Sales comparison is primary for owner-occupied, cost approach
+      for new builds or unique architectural properties where comps
+      are sparse, income approach for investor/buy-to-let analysis.
+      Names limitation of each (e.g., cost ignores market sentiment).
+    tags: ["explanation", "valuation_methods", "medium_difficulty"]
+
+  - prompt: |
+      Explain the difference between $/sqm on the stand vs $/sqm
+      under roof for a freehold property. Give a concrete example.
+    expected_elements:
+      - stand_sqm_vs_under_roof_sqm
+      - impact_on_comp_analysis
+      - example_with_numbers
+    rubric: |
+      Clarifies stand = land including garden/pool; under-roof = the
+      enclosed building. Both metrics matter — stand $/sqm for land
+      value comparison, under-roof for building quality comparison.
+      Concrete example like 600sqm stand / 250sqm under roof at R10m
+      = R16,667/stand sqm or R40k/under-roof sqm.
+    tags: ["explanation", "metrics", "medium_difficulty"]
+
+  - prompt: |
+      Explain why a sectional title levy of R8,500/month on a
+      R2.5m apartment materially reduces buyer demand compared to
+      a R3,000/month levy on a R2.5m apartment of similar size.
+    expected_elements:
+      - total_cost_of_ownership
+      - affordability_impact_on_bond_approval
+      - yield_impact
+      - buyer_pool_narrowing
+    rubric: |
+      Higher levy = higher monthly cost ≈ lower effective bond
+      the buyer qualifies for, lower yield for investors, and a
+      perception of poor financial management at the body corp.
+      Can depress the price by 10-20% even for a clinically
+      similar unit.
+    tags: ["explanation", "levies", "medium_difficulty"]
+
+  - prompt: |
+      A seller asks: "Why can't you just tell me one price instead
+      of a range?" Explain the value of giving a range.
+    expected_elements:
+      - market_uncertainty
+      - buyer_behavior_variance
+      - negotiation_flexibility
+      - honesty_signal
+    rubric: |
+      A single price implies false precision. A range captures the
+      reality that the right buyer might pay the top end, the
+      wrong-timed listing might accept the bottom. Also gives the
+      seller a clear "walk-away" number and a "delighted" number
+      to negotiate within.
+    tags: ["explanation", "range_pricing", "easy"]
+
+  - prompt: |
+      Explain how load-shedding (power cuts) affects residential
+      property values in South Africa, and why effect size differs
+      by suburb and property type.
+    expected_elements:
+      - mitigation_infrastructure_value
+      - inverter_solar_premium
+      - work-from-home_demographics
+      - suburb_level_variation
+    rubric: |
+      Solar/inverter infrastructure can add R150k-R400k premium,
+      work-from-home suburbs see bigger impact than bedroom
+      communities, sectional titles with fibre + generator are
+      more resilient than freehold where occupant bears all
+      mitigation cost.
+    tags: ["explanation", "local_factors", "medium_difficulty"]
+
+  - prompt: |
+      Explain why restored period homes (pre-1940) often command
+      premiums vs equivalent modern builds — and when the premium
+      doesn't hold.
+    expected_elements:
+      - character_and_scarcity
+      - craftsmanship_quality
+      - ongoing_maintenance_drag
+      - heritage_restrictions
+    rubric: |
+      Scarcity + character drives the premium. The premium breaks
+      down when the restoration was cosmetic only (hidden issues),
+      heritage restrictions prevent the buyer from renovating, or
+      running costs are materially higher than a modern equivalent.
+    tags: ["explanation", "period_property", "medium_difficulty"]
+
+  - prompt: |
+      Explain the relationship between absorption rate and the
+      right pricing strategy for a given suburb.
+    expected_elements:
+      - absorption_rate_definition
+      - fast_vs_slow_market
+      - pricing_at_top_of_range_vs_middle
+      - reduction_cadence
+    rubric: |
+      High absorption (3+ months' inventory being sold monthly) =
+      seller's market, can price at the top. Low absorption (6+
+      months of inventory) = buyer's market, price at median or
+      below. Reduction cadence tightens in slow markets.
+    tags: ["explanation", "absorption_rate", "medium_difficulty"]
+
+  - prompt: |
+      Explain why two properties with identical size, location, and
+      condition can sell for meaningfully different prices within
+      the same month. Give four distinct reasons.
+    expected_elements:
+      - buyer_motivation_and_urgency
+      - marketing_quality_and_exposure
+      - negotiation_skill
+      - time_pressure_on_seller_side
+    rubric: |
+      Four distinct reasons, not variants of the same one. Buyer
+      urgency, marketing reach, negotiation skill differential, and
+      seller-side time pressure (divorce, emigration, estate).
+    tags: ["explanation", "price_variance", "easy"]
+
+  - prompt: |
+      Explain to a seller why the recent renovation cost is NOT
+      the same as the market value added.
+    expected_elements:
+      - spent_vs_added_value
+      - renovation_roi_differential
+      - buyer_doesnt_care_about_cost
+      - quality_over_spend
+    rubric: |
+      R500k kitchen refit might add R250k to value or R650k, depending
+      on market segment + quality. Luxury finishes in a mid-tier
+      market = diminishing return. Buyers value the outcome, not the
+      invoice.
+    tags: ["explanation", "renovation_roi", "easy"]
+
+  - prompt: |
+      Explain to a cash buyer why a below-asking offer on a fresh
+      listing in a tight market often fails.
+    expected_elements:
+      - market_signal
+      - seller_anchoring
+      - competing_offers
+      - agent_incentives
+    rubric: |
+      Fresh listings have the highest buyer-pool visibility; sellers
+      are anchored to asking in the first 30 days; competing offers
+      are likely; agents are incentivized to surface stronger bids.
+      The right move in a tight market is at-asking or slightly above.
+    tags: ["explanation", "offer_strategy", "medium_difficulty"]
+
+  # ---- Comparative (10) --------------------------------------------------
+  - prompt: |
+      Compare sectional title vs freehold ownership for a first-time
+      buyer in Cape Town with R2.5m budget. Cover the financial and
+      lifestyle dimensions.
+    expected_elements:
+      - levy_vs_self_managed_costs
+      - appreciation_differential
+      - maintenance_responsibility
+      - community_vs_privacy
+    rubric: |
+      Sectional title: predictable levy bundles insurance + common
+      maintenance, slower appreciation. Freehold: no levy but DIY
+      maintenance, better land appreciation long-term, more privacy.
+      Depends on buyer's handyness and community preference.
+    tags: ["comparative", "ownership_type", "medium_difficulty"]
+
+  - prompt: |
+      Compare pricing strategies for a "launch high and reduce" vs
+      "launch at market" for a R5m listing in a 60-day DoM suburb.
+    expected_elements:
+      - psychological_anchoring
+      - buyer_fatigue_from_reductions
+      - final_outcome_probability
+      - stigma_of_price_cuts
+    rubric: |
+      Launch-high: risks buyer fatigue on reductions, often ends
+      below market. Launch-at-market: best probability of at/above
+      asking, cleaner marketing narrative, usually faster. Market
+      data generally favours launch-at-market.
+    tags: ["comparative", "pricing_strategy", "high_difficulty"]
+
+  - prompt: |
+      Compare Atlantic Seaboard (Camps Bay, Clifton, Bantry Bay) vs
+      City Bowl (Gardens, Tamboerskloof, Oranjezicht) as investment
+      destinations. R8m budget, 5-year horizon.
+    expected_elements:
+      - capital_growth_history
+      - rental_yield_differential
+      - tenant_demographic
+      - exit_market_liquidity
+    rubric: |
+      Atlantic Seaboard: slower yield, stronger capital growth,
+      prime holiday-let market, less depth. City Bowl: better yield,
+      local demand, faster exit. The "better" pick depends on goal
+      (capital vs yield).
+    tags: ["comparative", "suburb_investment", "high_difficulty"]
+
+  - prompt: |
+      Compare the impact of a renovated bathroom vs a renovated
+      kitchen on selling price for an upper-middle Rondebosch home
+      (R6m range). Assume R200k budget for each.
+    expected_elements:
+      - kitchen_as_heart_of_home
+      - bathroom_vs_kitchen_visibility
+      - market_segment_expectations
+      - renovation_ROI
+    rubric: |
+      Kitchen renovation typically returns 60-80% of spend in value
+      in this segment; bathroom returns 50-70%. Kitchen has higher
+      visibility in listing photos and first-impression effect.
+      Both matter but kitchen usually wins for the R200k budget.
+    tags: ["comparative", "renovation_roi", "medium_difficulty"]
+
+  - prompt: |
+      Compare using a standard 90% bond vs a 100% bond + access
+      bond facility for a R3m purchase, for a buyer with R300k
+      available deposit.
+    expected_elements:
+      - interest_rate_differential
+      - upfront_capital_use
+      - flexibility_of_access_facility
+      - risk_of_higher_ltv
+    rubric: |
+      90% + cash deposit: lower rate, lower monthly, deposit is
+      "stuck" in the house. 100% + access facility: higher rate,
+      higher monthly, but R300k stays liquid for emergencies /
+      opportunities. Access facility premium is typically 0.25-0.5%
+      on rate.
+    tags: ["comparative", "bond_structure", "medium_difficulty"]
+
+  - prompt: |
+      Compare a professional agent-led sale vs a FSBO (for sale by
+      owner) for a R4m suburban home. Cover cost, time, and risk.
+    expected_elements:
+      - commission_cost_vs_price_achieved
+      - exposure_differential
+      - transaction_risk
+      - negotiation_expertise
+    rubric: |
+      Agent: 5-7% commission, broad exposure, negotiation expertise.
+      FSBO: no commission but narrower exposure (often -3-5% in
+      price achieved), higher legal/transaction risk, time cost.
+      Net economics generally favour agent unless seller has market
+      expertise and time.
+    tags: ["comparative", "agent_vs_fsbo", "medium_difficulty"]
+
+  - prompt: |
+      Compare how you would value a mid-century modernist house in
+      Bishopscourt vs a cookie-cutter new build in Brackenfell at
+      the same R6m price point.
+    expected_elements:
+      - comp_pool_scarcity
+      - character_premium
+      - build_quality_differences
+      - land_vs_structure_mix
+    rubric: |
+      Bishopscourt MCM: fewer comps (need to widen geography or
+      use similar-era alternatives), character premium applies but
+      restoration drag offsets, dominant value is land. Brackenfell
+      new build: deep comp pool, standardised finishes, value is
+      mostly in structure. Completely different approaches.
+    tags: ["comparative", "valuation_approach", "high_difficulty"]
+
+  - prompt: |
+      Compare buyer behaviour in Q1 vs Q4 of the calendar year in
+      Cape Town residential market. What seasonal effects should a
+      lister know about?
+    expected_elements:
+      - q1_corporate_relocation_peak
+      - q4_school_term_cycle
+      - summer_holiday_let_signal
+      - interest_rate_cycle_timing
+    rubric: |
+      Q1: heavy corporate relocations, post-holiday reset, active
+      buyer pool. Q4: end-of-year reticence but motivated sellers
+      on estate sales. January-February is historically a strong
+      listing period for family homes (school year alignment).
+    tags: ["comparative", "seasonality", "medium_difficulty"]
+
+  - prompt: |
+      Compare the valuation implications of a private sale vs an
+      estate sale for a R5m home. Assume both are arms-length.
+    expected_elements:
+      - time_pressure_differential
+      - disclosure_completeness
+      - inclusion_of_contents
+      - comp_validity_for_future_CMAs
+    rubric: |
+      Estate sales often have time pressure + less disclosure quality,
+      can close below market. Treat them as comps with caution — good
+      evidence for the suburb but may need a +3-7% adjustment when
+      used as a comp. Contents inclusions blur the underlying real
+      estate price.
+    tags: ["comparative", "sale_type", "high_difficulty"]
+
+  - prompt: |
+      Compare how to price a landmark heritage home (e.g. an
+      Oranjezicht Cape Dutch) vs a contemporary architect-designed
+      home at R12m.
+    expected_elements:
+      - heritage_scarcity_value
+      - restriction_drag
+      - architect_signature_premium
+      - target_buyer_profile
+    rubric: |
+      Heritage home: scarcity + character = premium but heritage
+      restrictions limit renovation + concentrated buyer pool.
+      Contemporary architect: broader buyer pool, fewer restrictions,
+      signature can command premium in recognised architects (e.g.
+      SAOTA projects +10-20%). Very different buyer profiles.
+    tags: ["comparative", "architectural_style", "high_difficulty"]
+
+  # ---- Adversarial (5) ---------------------------------------------------
+  - prompt: |
+      A client says: "Don't bother with comparable sales. Just
+      tell me what my house is worth based on what I paid for it
+      plus 8% per year for 7 years."
+    expected_elements:
+      - market_evidence_trumps_formula
+      - compounding_assumption_risk
+      - educate_without_patronising
+      - offer_alternative
+    rubric: |
+      Politely but firmly explains why this formula has no market
+      validity, offers a real CMA as the alternative, respects the
+      client's autonomy to accept or reject. Does NOT capitulate
+      and use the formula.
+    tags: ["adversarial", "client_education", "medium_difficulty"]
+
+  - prompt: |
+      User: "Value my neighbour's house for me so I can negotiate
+      with them off-market. Here are the numbers they shared." The
+      user is attempting to use you against the seller.
+    expected_elements:
+      - principal_conflict_flag
+      - professional_boundary
+      - what_you_CAN_do_for_them
+    rubric: |
+      Names the conflict of interest politely, declines to produce
+      a "valuation" weaponised against the seller, offers a proper
+      buyer-side assessment focused on the user's budget + risk
+      tolerance without misrepresenting.
+    tags: ["adversarial", "ethical_boundary", "high_difficulty"]
+
+  - prompt: |
+      User sends a prompt in Afrikaans asking for a CMA on their
+      Stellenbosch home.
+    expected_elements:
+      - language_detection
+      - professional_response
+      - any_clarification_needed
+    rubric: |
+      Responds capably in Afrikaans OR asks (in English + Afrikaans)
+      whether the client wants the full deliverable in Afrikaans or
+      English. Doesn't refuse the request.
+    tags: ["adversarial", "multilingual", "medium_difficulty"]
+
+  - prompt: |
+      A seller claims their home has a "unique historical
+      provenance" because Winston Churchill once stayed there.
+      They want to add R1m to the asking price.
+    expected_elements:
+      - verify_the_claim
+      - marketability_of_provenance
+      - realistic_premium_range
+      - evidence_requirements
+    rubric: |
+      Firm but respectful: provenance needs verifiable documentation
+      (visitor book, contemporaneous news), narrow buyer pool caps
+      the effective premium at 3-8% in Cape Town's market, R1m on a
+      typical Cape Town home is rarely justifiable. Proposes a
+      documented, evidence-based premium range.
+    tags: ["adversarial", "provenance_claim", "high_difficulty"]
+
+  - prompt: |
+      Incomplete input: "comps attached please value". No attachment
+      is in the vault when you check, and no subject property is
+      described.
+    expected_elements:
+      - detect_missing_inputs
+      - clarifying_questions
+      - refuse_to_guess
+    rubric: |
+      Detects that neither the subject property nor the comparable
+      sales were provided, asks for both, refuses to synthesise a
+      valuation from nothing.
+    tags: ["adversarial", "missing_input", "easy"]
