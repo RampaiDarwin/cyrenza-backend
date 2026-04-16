@@ -1344,3 +1344,95 @@ async def admin_debug_trace_by_message(
         conversation_id=msg.conversation_id,
         session=session,
     )
+
+
+# =============================================================================
+# Phase B — observability dashboards.
+#
+# Four aggregation endpoints under /admin/metrics/* that turn the raw
+# signal (tool_invocation_audit, usage_events, watcher_firings,
+# failure_rate_daily) into operator-readable JSON. The backing helpers
+# live in cyrenza.observability.rollups — kept out of the router so the
+# scheduler's rollup job can reuse them.
+# =============================================================================
+
+
+@router.get("/admin/metrics/failure-rates")
+async def admin_metrics_failure_rates(
+    window: str = Query("24h", pattern="^(24h|7d)$"),
+    tenant_id: str | None = Query(None),
+    agent_id: str | None = Query(None),
+    tool_name: str | None = Query(None),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Per-(tenant, agent, tool) failure rate. Answers B1."""
+    require_admin(auth)
+    from dataclasses import asdict
+    from cyrenza.observability.rollups import compute_failure_rates
+
+    response = await compute_failure_rates(
+        session,
+        tenant_id=tenant_id,
+        agent_id=agent_id,
+        tool_name=tool_name,
+        window=window,  # type: ignore[arg-type]
+    )
+    return {
+        "window": response.window,
+        "generated_at": response.generated_at,
+        "rows": [asdict(r) for r in response.rows],
+    }
+
+
+@router.get("/admin/metrics/cost")
+async def admin_metrics_cost(
+    tenant_id: str | None = Query(None),
+    days: int = Query(30, ge=1, le=365),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Per-tenant daily cost rollup with model breakdown. Answers B2.
+
+    Omit ``tenant_id`` for the all-tenants view.
+    """
+    require_admin(auth)
+    from dataclasses import asdict
+    from cyrenza.observability.rollups import compute_cost_rollup
+
+    rollups = await compute_cost_rollup(
+        session, tenant_id=tenant_id, days=days,
+    )
+    return {"days": days, "rows": [asdict(r) for r in rollups]}
+
+
+@router.get("/admin/metrics/watchers")
+async def admin_metrics_watchers(
+    tenant_id: str | None = Query(None),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Per-watcher firing audit. Flags watchers firing > 10x/7d as hot
+    tuning candidates. Answers B4."""
+    require_admin(auth)
+    from dataclasses import asdict
+    from cyrenza.observability.rollups import compute_watcher_audit
+
+    rows = await compute_watcher_audit(session, tenant_id=tenant_id)
+    return {"rows": [asdict(r) for r in rows]}
+
+
+@router.get("/admin/metrics/overview")
+async def admin_metrics_overview(
+    tenant_id: str | None = Query(None),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """One-screen tenant-health summary. Phase B exit criteria:
+    **which tenants are happy, what they cost, what regressed.**"""
+    require_admin(auth)
+    from dataclasses import asdict
+    from cyrenza.observability.rollups import compute_tenant_overview
+
+    rows = await compute_tenant_overview(session, tenant_id=tenant_id)
+    return {"rows": [asdict(r) for r in rows]}

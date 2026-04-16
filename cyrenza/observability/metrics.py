@@ -578,6 +578,37 @@ try:
         registry=_REGISTRY,
     )
 
+    # ---------------------------------------------------------------
+    # Phase B — observability closure.
+    #
+    # Gauges populated by the scheduler's rollup job
+    # (``cyrenza.observability.rollups.refresh_prometheus_gauges``) so
+    # external Grafana dashboards can scrape the same numbers the
+    # /admin/metrics/* endpoints serve.
+    # ---------------------------------------------------------------
+    FAILURE_RATE_24H_PCT = Gauge(
+        "cyrenza_failure_rate_24h_pct",
+        "Per-(tenant, agent, tool) failure rate over the last 24h, "
+        "as a percentage (0-100). Updated hourly by the rollup job.",
+        ["tenant_id", "agent_id", "tool_name"],
+        registry=_REGISTRY,
+    )
+    COST_LAST_24H_USD = Gauge(
+        "cyrenza_cost_last_24h_usd",
+        "LLM spend in the last 24h, per (tenant_id, model_id). "
+        "Updated hourly by the rollup job.",
+        ["tenant_id", "model_id"],
+        registry=_REGISTRY,
+    )
+    WATCHER_FIRES_7D = Gauge(
+        "cyrenza_watcher_fires_7d",
+        "Watcher firings over the last 7 days, per (tenant_id, "
+        "watcher_id). Updated daily. Values > 10 indicate a hot "
+        "watcher that may be tuning-candidate.",
+        ["tenant_id", "watcher_id"],
+        registry=_REGISTRY,
+    )
+
     _METRICS_AVAILABLE = True
 
 except ImportError:
@@ -1171,3 +1202,46 @@ def record_continuation_join_trim(
         CONTINUATION_JOIN_TRIM_TOTAL.labels(
             agent_id=label, kind="overlap",
         ).inc()
+
+
+# ---------------------------------------------------------------------------
+# Phase B — gauge updaters. Called by the rollup job after each refresh
+# so Grafana sees the same values the admin endpoints serve.
+# ---------------------------------------------------------------------------
+
+
+def update_failure_rate_24h_gauge(
+    *, tenant_id: str, agent_id: str, tool_name: str, rate_pct: float,
+) -> None:
+    """Push the current 24h failure rate for one (tenant, agent, tool)
+    triple. ``agent_id`` may be the empty string if the tool ran
+    outside an agent context."""
+    if _METRICS_AVAILABLE:
+        FAILURE_RATE_24H_PCT.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+            agent_id=(agent_id or "")[:100],
+            tool_name=(tool_name or "unknown")[:64],
+        ).set(max(0.0, float(rate_pct)))
+
+
+def update_cost_last_24h_gauge(
+    *, tenant_id: str, model_id: str, cost_usd: float,
+) -> None:
+    """Push last-24h USD spend for one (tenant, model) pair."""
+    if _METRICS_AVAILABLE:
+        COST_LAST_24H_USD.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+            model_id=(model_id or "unknown")[:100],
+        ).set(max(0.0, float(cost_usd)))
+
+
+def update_watcher_fires_7d_gauge(
+    *, tenant_id: str, watcher_id: str, count: int,
+) -> None:
+    """Push the 7d firing count for one watcher. Hot watchers
+    (count > 10) will show up at the top of Grafana sorts."""
+    if _METRICS_AVAILABLE:
+        WATCHER_FIRES_7D.labels(
+            tenant_id=(tenant_id or "unknown")[:100],
+            watcher_id=(watcher_id or "unknown")[:100],
+        ).set(max(0, int(count)))

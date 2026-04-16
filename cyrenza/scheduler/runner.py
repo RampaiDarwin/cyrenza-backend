@@ -43,6 +43,9 @@ async def scheduler_loop(interval: int = 60) -> None:
     last_eval_suite = datetime.now(timezone.utc)
     # Tranche 9 9B — watcher engine ticks every 60s.
     last_watcher_tick = datetime.now(timezone.utc)
+    # Phase B1 — failure-rate rollup every 60 min. Runs BEFORE the
+    # 5-min tool-audit sweep so no row is lost in the gap.
+    last_failure_rollup = datetime.now(timezone.utc)
 
     while True:
         try:
@@ -104,6 +107,13 @@ async def scheduler_loop(interval: int = 60) -> None:
                         "upload_semaphore_gc_failed", error=str(e),
                     )
                 last_upload_semaphore_gc = now
+
+            # Phase B1 — failure-rate rollup every 60 min. Must run
+            # BEFORE the tool-audit sweep below so no audit row is
+            # swept away before it contributes to a daily bucket.
+            if (now - last_failure_rollup).total_seconds() >= 3600:
+                await _run_failure_rate_rollup()
+                last_failure_rollup = now
 
             # Tranche 6 tool-audit sweep — every 5 min.
             if (now - last_tool_audit_sweep).total_seconds() >= 300:
@@ -195,6 +205,34 @@ async def _run_tool_audit_sweep() -> None:
             await sweep_old_audit_rows(session)
     except Exception as e:
         logger.warning("tool_audit_sweep_failed", error=str(e))
+
+
+async def _run_failure_rate_rollup() -> None:
+    """Phase B1: aggregate tool_invocation_audit rows into
+    failure_rate_daily so 7-day failure windows survive the audit
+    sweep. Also refreshes Prometheus gauges for external Grafana.
+
+    Runs hourly, always BEFORE the 5-min tool-audit sweep pass. The
+    upsert is idempotent on (tenant_id, agent_id, tool_name, date)
+    so repeated runs just overwrite the count.
+    """
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+    try:
+        async with _session_factory() as session:
+            from cyrenza.observability.rollups import (
+                refresh_prometheus_gauges,
+                rollup_audit_to_daily,
+            )
+            upserted = await rollup_audit_to_daily(session)
+            if upserted:
+                logger.info("failure_rate_rollup", upserted=upserted)
+            # Gauge refresh reads from the aggregated + live tables.
+            # Best-effort; never blocks the next scheduler tick.
+            await refresh_prometheus_gauges(session)
+    except Exception as e:
+        logger.warning("failure_rate_rollup_failed", error=str(e))
 
 
 async def _run_byte_ledger_sweep() -> None:

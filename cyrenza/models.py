@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -22,6 +23,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 
@@ -773,6 +775,79 @@ class ToolInvocationAuditRow(Base):
         Index(
             "ix_tool_audit_agent_tool_created",
             "agent_id", "tool_name", "created_at",
+        ),
+    )
+
+
+class FailureRateDailyRow(Base):
+    """Per-day rollup of tool-invocation outcomes (Phase B1).
+
+    ``tool_invocation_audit`` is bounded to 48h retention (the scheduler
+    sweeps it on a 5-min cadence). To compute 7-day failure-rate
+    windows, we aggregate audit rows into a per-(tenant, agent, tool,
+    date) summary before they are swept.
+
+    The rollup job (``_run_failure_rate_rollup`` in
+    ``cyrenza.scheduler.runner``) upserts into this table every 60 min
+    **before** the audit-sweep pass in the same tick, so no row is ever
+    lost in the gap.
+
+    One row per (tenant_id, agent_id, tool_name, date) UTC bucket —
+    enforced by the unique constraint so reruns are idempotent.
+    """
+    __tablename__ = "failure_rate_daily"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    agent_id: Mapped[str | None] = mapped_column(
+        String(100), nullable=True, index=True,
+    )
+    tool_name: Mapped[str] = mapped_column(
+        String(64), nullable=False, index=True,
+    )
+    # UTC date bucket. We use Date (not DateTime) so the unique
+    # constraint works correctly across timezone conversions.
+    date: Mapped[datetime] = mapped_column(
+        Date, nullable=False, index=True,
+    )
+    total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ok: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    soft_fail: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    hard_fail: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    redirected: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    delegation_depth_exceeded: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+        server_default=func.now(), onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        # Idempotency guard for the rollup job. A nullable agent_id
+        # means the uniqueness check treats NULL as distinct on
+        # PostgreSQL; the rollup groups by COALESCE(agent_id, '') to
+        # avoid duplicate "null-agent" rows.
+        UniqueConstraint(
+            "tenant_id", "agent_id", "tool_name", "date",
+            name="uq_failure_rate_daily",
+        ),
+        Index(
+            "ix_failure_rate_daily_tenant_date",
+            "tenant_id", "date",
+        ),
+        Index(
+            "ix_failure_rate_daily_tool_date",
+            "tool_name", "date",
         ),
     )
 
