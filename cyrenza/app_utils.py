@@ -32,23 +32,35 @@ class SSEResponse(Response):
     yielded bytes object as its own ``http.response.body`` frame with
     ``more_body=True``, guaranteeing the client receives every SSE event the
     instant it's produced — true token-by-token delivery.
+
+    ``extra_headers`` (Phase A1): optional list of ``(name, value)`` byte
+    tuples appended to the response. Used to surface ``X-Stream-ID`` so
+    the client knows the id it passes back to the resume endpoint.
     """
     media_type = "text/event-stream"
 
-    def __init__(self, generator, status_code: int = 200):
+    def __init__(
+        self,
+        generator,
+        status_code: int = 200,
+        extra_headers: list[tuple[bytes, bytes]] | None = None,
+    ):
         self.generator = generator
+        self._extra_headers = list(extra_headers or [])
         super().__init__(status_code=status_code)
 
     async def __call__(self, scope, receive, send):
+        headers: list[tuple[bytes, bytes]] = [
+            (b"content-type", b"text/event-stream; charset=utf-8"),
+            (b"cache-control", b"no-cache, no-store, no-transform"),
+            (b"connection", b"keep-alive"),
+            (b"x-accel-buffering", b"no"),
+        ]
+        headers.extend(self._extra_headers)
         await send({
             "type": "http.response.start",
             "status": self.status_code,
-            "headers": [
-                (b"content-type", b"text/event-stream; charset=utf-8"),
-                (b"cache-control", b"no-cache, no-store, no-transform"),
-                (b"connection", b"keep-alive"),
-                (b"x-accel-buffering", b"no"),
-            ],
+            "headers": headers,
         })
         async for chunk in self.generator:
             if chunk:

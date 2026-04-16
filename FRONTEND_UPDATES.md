@@ -419,6 +419,47 @@ model: `message_start`, `content_block_start / delta / stop`,
 `tool_use`, or `artifact`. See `cyrenza/pipeline/events.py` for the
 authoritative shapes.
 
+### 4.0 Reconnect after a dropped SSE connection (Phase A1)
+
+Every streaming chat response now carries an `X-Stream-ID` header
+AND every event's `id:` line is a monotonic Redis Stream id
+(format `{ms}-{seq}`). If the client's network blips mid-response,
+reconnect with:
+
+```http
+GET /v1/chat/completions/{stream_id}/resume
+Authorization: Bearer <jwt>
+Last-Event-ID: <the id the client last saw>
+```
+
+Server behaviour:
+
+| State | Response |
+|---|---|
+| Stream completed | Replay events after `Last-Event-ID`, close. |
+| Stream in-flight | Attach live via XREAD BLOCK; deliver new events as they arrive; close on `message_stop`. |
+| Stream expired / wrong tenant | `HTTP 404 Stream not found` (deliberately not leaking existence). |
+| `Last-Event-ID` absent | Replay from the start. |
+
+Window: 1 hour default (per `settings.sse_stream_ttl_seconds`). A
+stream older than that returns 404 regardless of who asks.
+
+**FE integration:**
+
+1. On the original request, capture `X-Stream-ID` from the response
+   headers AND stash the latest event `id` as you receive events.
+2. On any SSE parse/connection error while the stream is in
+   flight, fire `GET /v1/chat/completions/{stream_id}/resume` with
+   the saved `Last-Event-ID` header.
+3. The resume response is a fresh SSE stream using the same event
+   format — keep feeding it into your existing SSE parser.
+4. 404 on resume means the window closed — surface a "connection
+   lost" banner and let the user re-run the request.
+
+Expose the `request_id` from `X-Request-ID` / the `message_start`
+event alongside `stream_id` in bug reports so operators can pivot
+into `GET /v1/admin/debug/trace/{stream_id}` (Phase A2).
+
 > The `execution_plan` / `phase_start` / `phase_complete` /
 > `approval_requested` / `approval_resumed` events described in
 > earlier revisions of this doc were removed when the orchestration

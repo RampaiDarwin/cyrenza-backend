@@ -112,6 +112,30 @@ class Settings(BaseSettings):
     streaming_timeout_seconds: int = 1800
     streaming_inactivity_timeout: int = 180
 
+    # Phase A1 — SSE stream accumulation + reconnect.
+    # Every event yielded by the pipeline is persisted to a Redis
+    # Stream so a client that reconnects with ``Last-Event-ID`` can
+    # resume from where it left off. Two knobs:
+    #   * ``sse_stream_ttl_seconds`` — how long to keep the per-stream
+    #     Redis keys alive after completion. 1h covers a typical
+    #     network blip + commute-length outage; Redis memory stays
+    #     bounded because only actively-resumable streams hold keys.
+    #   * ``sse_stream_max_events`` — XADD approximate maxlen. A long
+    #     turn with heavy thinking deltas can emit 500-2000 events;
+    #     5000 gives 2-3x headroom. Approximate trimming keeps the
+    #     write path fast.
+    sse_stream_ttl_seconds: int = 3600
+    sse_stream_max_events: int = 5000
+    # Resume endpoint block-timeout when attaching to an in-flight
+    # stream. Each XREAD BLOCK loop waits up to this many ms for new
+    # events; a completed or interrupted stream is detected by
+    # polling the meta hash between blocks.
+    sse_resume_block_ms: int = 5000
+    # Hard ceiling on total time a single resume request can spend
+    # waiting. Protects against zombie client connections hanging on
+    # streams whose producer is silently stuck.
+    sse_resume_max_wait_seconds: int = 180
+
     # --- Agent-to-agent delegation (Tranche 7) ---
     # Global ceiling for the delegate_to_agent call chain. Per-tenant
     # override lives in tenant_quotas.delegation_max_depth_override —

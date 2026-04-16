@@ -282,16 +282,24 @@ async def run_pipeline(
     db: AsyncSession,
     redis: Redis,
     http_request: Any = None,
+    stream_id: str | None = None,
 ) -> AsyncGenerator[bytes, None]:
     """
     The streaming pipeline. Yields SSE strings.
     Supports client disconnection detection via http_request.
+
+    ``stream_id`` (Phase A1): when provided by the caller (the chat
+    router does this so it can set the ``X-Stream-ID`` response
+    header and set up the Redis-backed SSE accumulator before the
+    first event), we reuse it; otherwise we generate one here
+    (legacy call paths + tests).
     """
     import time as _time
     import structlog as _structlog
     from cyrenza.observability import metrics as _metrics
     settings = get_settings()
-    stream_id = str(uuid.uuid4())
+    if stream_id is None:
+        stream_id = str(uuid.uuid4())
     message_id = str(uuid.uuid4())
     # HTTP-level request_id from the ASGI middleware. Threaded into
     # routing audit + MESSAGE_START so the debug-trace endpoint can

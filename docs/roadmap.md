@@ -69,11 +69,18 @@ use the right tool, unbounded LLM spend.
       non-empty — kills "agent talked instead of acted." `tool_choice`
       plumbed through Anthropic / OpenAI / Google providers. Fails
       open. — Shipped.
-- [ ] **A1 — Stream accumulation + reconnect.** Server buffers the
-      full response as it streams. Client reconnects with
-      `Last-Event-ID` → server resumes (still streaming) or replays
-      the tail (completed). Disconnects become UX hiccups, not data
-      loss. Biggest remaining Phase A item; follow-up session.
+- [x] **A1 — Stream accumulation + reconnect.** Every SSE event is
+      also `XADD`ed to a Redis Stream keyed on `stream_id`. The SSE
+      `id:` line is rewritten with the Redis Stream id so the client's
+      `Last-Event-ID` on reconnect pivots on a single authoritative
+      sequence. `GET /v1/chat/completions/{stream_id}/resume` replays
+      events after `Last-Event-ID` when the stream completed, or
+      attaches live via `XREAD BLOCK` when still in flight. Keys
+      TTL at 1h (`sse_stream_ttl_seconds`), trimmed to 5000 events
+      (`sse_stream_max_events`). Fails open on Redis outage — the
+      live stream never breaks; only resume becomes unavailable for
+      whatever came after the failure. `X-Stream-ID` response header
+      surfaces the id the client uses to resume. — Shipped.
 
 **Exit criteria:** stream drops recoverable; artifact-intent always
 produces artifact; PROV citations verifiable; per-tenant cost bounded;
@@ -200,3 +207,4 @@ habits that prevent regression.
 | 2026-04-16 | **A4 shipped** — PROV resolution validation + migration 032.  |
 | 2026-04-16 | **A5 shipped** — daily-spend circuit breaker + migration 033. |
 | 2026-04-16 | **A3 shipped** — intent classifier + `tool_choice` plumbing.  |
+| 2026-04-16 | **A1 shipped** — SSE accumulation + Last-Event-ID resume.     |

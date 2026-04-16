@@ -529,6 +529,42 @@ try:
         ["reason"],
         registry=_REGISTRY,
     )
+    # Phase A1 — SSE stream accumulation + reconnect.
+    SSE_STREAM_STARTED_TOTAL = Counter(
+        "cyrenza_sse_stream_started_total",
+        "SSE streams the accumulator successfully opened. A stream "
+        "must be accumulated to be resumable; gap between this and "
+        "chat-request rate indicates Redis write failures.",
+        registry=_REGISTRY,
+    )
+    SSE_STREAM_FINALISED_TOTAL = Counter(
+        "cyrenza_sse_stream_finalised_total",
+        "SSE streams the accumulator finalised, by terminal status. "
+        "``status`` is ``completed`` (message_stop seen), "
+        "``interrupted`` (producer exited without terminal event, "
+        "usually client disconnect), or ``broken`` (Redis write "
+        "failure partway through — stream NOT resumable).",
+        ["status"],
+        registry=_REGISTRY,
+    )
+    SSE_RESUME_REQUESTS_TOTAL = Counter(
+        "cyrenza_sse_resume_requests_total",
+        "Resume endpoint invocations, by outcome. ``outcome``: "
+        "``replayed`` (stream completed; events after Last-Event-ID "
+        "delivered), ``attached`` (stream still in flight; live "
+        "attach handled at least one event), "
+        "``not_found`` (expired / wrong tenant), "
+        "``forbidden`` (wrong tenant).",
+        ["outcome"],
+        registry=_REGISTRY,
+    )
+    SSE_RESUME_EVENTS_DELIVERED_TOTAL = Counter(
+        "cyrenza_sse_resume_events_delivered_total",
+        "Events sent from the resume endpoint (replay + live "
+        "attach combined). Zero-frame resumes (Last-Event-ID == "
+        "latest) also count a request but contribute 0 here.",
+        registry=_REGISTRY,
+    )
 
     # ---------------------------------------------------------------
     # Continuation hygiene — text dedup between continuation rounds.
@@ -1088,6 +1124,36 @@ def record_tool_choice_forced(*, reason: str) -> None:
         TOOL_CHOICE_FORCED_TOTAL.labels(
             reason=(reason or "unknown")[:32],
         ).inc()
+
+
+def record_sse_stream_started() -> None:
+    """Phase A1 — accumulator engaged for a new SSE stream."""
+    if _METRICS_AVAILABLE:
+        SSE_STREAM_STARTED_TOTAL.inc()
+
+
+def record_sse_stream_finalised(*, status: str) -> None:
+    """Phase A1 — accumulator finished (normally or otherwise)."""
+    if _METRICS_AVAILABLE:
+        SSE_STREAM_FINALISED_TOTAL.labels(
+            status=(status or "unknown")[:24],
+        ).inc()
+
+
+def record_sse_resume_request(*, outcome: str) -> None:
+    """Phase A1 — client hit the resume endpoint."""
+    if _METRICS_AVAILABLE:
+        SSE_RESUME_REQUESTS_TOTAL.labels(
+            outcome=(outcome or "unknown")[:24],
+        ).inc()
+
+
+def record_sse_resume_events_delivered(count: int) -> None:
+    """Phase A1 — bulk counter bump for events actually shipped by
+    the resume endpoint (so dashboards can chart 'events replayed
+    per resume request')."""
+    if _METRICS_AVAILABLE and count > 0:
+        SSE_RESUME_EVENTS_DELIVERED_TOTAL.inc(count)
 
 
 def record_continuation_join_trim(
