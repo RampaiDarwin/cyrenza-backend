@@ -1151,6 +1151,97 @@ class AgentEvalRunRow(Base):
     )
 
 
+class AgentSmokeRunRow(Base):
+    """Per-prompt nightly smoke result (Phase C).
+
+    The nightly smoke runner executes each dataset's ``smoke_test``-
+    tagged prompt subset and records assertion outcomes here. One row
+    per (agent, prompt_hash, run_at). Unlike :class:`AgentEvalRunRow`
+    (judge-scored quality signal), this table carries boolean
+    assertion flags — did the agent respond, call expected tools,
+    produce the expected artifact type, resolve PROV markers.
+
+    Separate from ``agent_eval_runs`` to keep the trend aggregation
+    clean: smoke assertions aren't a quality score and shouldn't
+    pollute the regression detection baseline.
+    """
+
+    __tablename__ = "agent_smoke_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True,
+    )
+    agent_id: Mapped[str] = mapped_column(
+        String(100), nullable=False, index=True,
+    )
+    dataset_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    prompt_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    prompt_tags: Mapped[list] = mapped_column(JSONB, default=list)
+    responded: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False,
+    )
+    tools_called_ok: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False,
+    )
+    artifact_type_ok: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False,
+    )
+    prov_resolved_ok: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False,
+    )
+    failure_detail: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    response_chars: Mapped[int] = mapped_column(Integer, default=0)
+    agent_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    run_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_agent_smoke_runs_agent_run_at", "agent_id", "run_at"),
+    )
+
+
+class ArtifactSmokeRunRow(Base):
+    """One row per (artifact_type, nightly-run) — 115-type smoke (Phase C).
+
+    The nightly artifact-type smoke runner iterates every registered
+    template_spec, feeds deterministic synthetic findings into the
+    renderer, and asserts: renderer didn't raise, integrity gate
+    passed, reviewer parsed. One row per type per run.
+    """
+
+    __tablename__ = "artifact_smoke_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    artifact_type: Mapped[str] = mapped_column(
+        String(64), nullable=False, index=True,
+    )
+    format: Mapped[str] = mapped_column(String(16), nullable=False)
+    integrity_ok: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False,
+    )
+    reviewer_parseable: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False,
+    )
+    measured_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    measured_words: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    run_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_artifact_smoke_runs_type_run_at", "artifact_type", "run_at"),
+    )
+
+
 class AgentWatcherRow(Base):
     """A subscription — "fire when condition X" (Tranche 9 9B).
 

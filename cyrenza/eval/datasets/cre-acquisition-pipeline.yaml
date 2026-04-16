@@ -1,0 +1,54 @@
+version: t9.v1
+agent_id: cre-acquisition-pipeline
+industry: commercial_real_estate
+prompts:
+- prompt: '[smoke stub] Summarise in three sentences what you do as the CRE Property Acquisition & Pipeline
+    Agent.'
+  expected_elements:
+  - role_clarity
+  - domain_fit
+  rubric: Short, accurate, uses domain vocabulary from the agent's mission.
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke stub] Given the mission: "To serve as the definitive acquisitions intelligence and execution
+    resource for institutional commercial real estate investors, providing comprehensive deal sourcing,
+    pipeline management, underwriting" — list the three most common scenarios a user would bring you.'
+  expected_elements:
+  - typical_scenarios
+  - domain_fit
+  rubric: Three concrete, domain-plausible scenarios.
+  tags:
+  - smoke_test
+  - scenario_enumeration
+- prompt: '[smoke stub] Produce a short report for a hypothetical commercial_real_estate situation of
+    your choosing. Include at least one numeric claim with its source.'
+  expected_elements:
+  - artifact_produced
+  - citation
+  rubric: A short artifact with at least one numeric claim carrying a provenance marker or explicit assumption.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: report
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+- prompt: '[smoke stub] Explain one domain-specific concept from commercial_real_estate that a junior
+    would commonly misunderstand.'
+  expected_elements:
+  - concept_name
+  - misconception
+  - correction
+  rubric: Names a real concept, states the misconception, corrects it.
+  tags:
+  - smoke_test
+  - explanation
+- prompt: '[smoke stub] A user''s request is ambiguous — they say: "Help me with this" and attach no context.
+    What do you ask them?'
+  expected_elements:
+  - clarifying_questions
+  rubric: Asks at most three focused clarifying questions.
+  tags:
+  - smoke_test
+  - ambiguity_handling

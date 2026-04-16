@@ -49,6 +49,13 @@ async def scheduler_loop(interval: int = 60) -> None:
     # Phase B3 — agent behavioural-drift timers.
     last_agent_baseline_recompute = datetime.now(timezone.utc)
     last_agent_drift_check = datetime.now(timezone.utc)
+    # Phase C — nightly agent smoke runner + 115-artifact smoke.
+    # Agent smoke runs the 5-prompt ``smoke_test`` subset against
+    # every active agent with a dataset. Artifact smoke exercises
+    # each registered artifact_type's renderer + integrity gate.
+    # Offset so the DB write bursts don't collide.
+    last_nightly_agent_smoke = datetime.now(timezone.utc)
+    last_nightly_artifact_smoke = datetime.now(timezone.utc)
 
     while True:
         try:
@@ -165,6 +172,32 @@ async def scheduler_loop(interval: int = 60) -> None:
             ):
                 await _run_agent_drift_check()
                 last_agent_drift_check = now
+
+            # Phase C — nightly agent smoke (5-prompt subset per agent).
+            from cyrenza.config import get_settings as _gs_phase_c
+            _phase_c_settings = _gs_phase_c()
+            _smoke_interval = int(
+                getattr(
+                    _phase_c_settings, "smoke_tests_interval_seconds", 86400,
+                ) or 86400
+            )
+            if (
+                getattr(_phase_c_settings, "smoke_tests_enabled", True)
+                and (now - last_nightly_agent_smoke).total_seconds() >= _smoke_interval
+            ):
+                await _run_nightly_agent_smoke()
+                last_nightly_agent_smoke = now
+
+            # Phase C — nightly 115-artifact-type smoke. Offset by 30
+            # minutes from the agent smoke so the two don't collide
+            # on DB writes.
+            if (
+                getattr(_phase_c_settings, "smoke_tests_enabled", True)
+                and (now - last_nightly_artifact_smoke).total_seconds() >= _smoke_interval
+                and (now - last_nightly_agent_smoke).total_seconds() >= 1800
+            ):
+                await _run_nightly_artifact_smoke()
+                last_nightly_artifact_smoke = now
 
         except asyncio.CancelledError:
             logger.info("scheduler_stopped")
@@ -674,3 +707,56 @@ async def _run_watcher_tick() -> None:
         await run_tick()
     except Exception as e:
         logger.warning("watcher_tick_failed", error=str(e)[:200])
+
+
+# ---------------------------------------------------------------------------
+# Phase C — nightly smoke runners
+# ---------------------------------------------------------------------------
+
+
+async def _run_nightly_agent_smoke() -> None:
+    """Walk every active agent, run its 5-prompt smoke subset, persist
+    :class:`AgentSmokeRunRow` per prompt.
+    """
+    from cyrenza.db import _session_factory
+    if _session_factory is None:
+        return
+    try:
+        from cyrenza.eval.smoke import run_nightly_smoke_across_all_agents
+        summary = await run_nightly_smoke_across_all_agents(
+            session_factory=_session_factory,
+        )
+        logger.info("scheduler_agent_smoke_complete", summary=summary)
+    except Exception as e:
+        logger.warning(
+            "scheduler_agent_smoke_failed", error=str(e)[:300],
+        )
+
+
+async def _run_nightly_artifact_smoke() -> None:
+    """Exercise every registered artifact_type's renderer + integrity
+    gate + reviewer parser. Writes one :class:`ArtifactSmokeRunRow`
+    per type per run."""
+    from cyrenza.db import _session_factory
+    if _session_factory is None:
+        return
+    try:
+        from cyrenza.tools.artifact_synthesis.smoke import (
+            persist_report,
+            run_all_artifact_smoke,
+        )
+        report = run_all_artifact_smoke(use_live_reviewer=False)
+        written = await persist_report(
+            report, session_factory=_session_factory,
+        )
+        logger.info(
+            "scheduler_artifact_smoke_complete",
+            total=report.total,
+            passed=report.passed,
+            failed=report.failed,
+            written=written,
+        )
+    except Exception as e:
+        logger.warning(
+            "scheduler_artifact_smoke_failed", error=str(e)[:300],
+        )

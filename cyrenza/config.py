@@ -373,6 +373,29 @@ class Settings(BaseSettings):
     # below the rolling baseline before the row is flagged.
     eval_regression_stdev: float = 1.5
 
+    # --- Phase C — All-8-verticals reference-grade coverage ---
+    # Every active agent MUST ship a 50-prompt eval dataset, with a
+    # 5-prompt subset tagged ``smoke_test`` for the nightly runner.
+    # The depth gate has two modes so content can ship progressively
+    # without blocking the engineering scaffold:
+    #   * ``soft``  — CI warns but does not fail if a dataset is
+    #                  below 50 prompts. Used during the vertical-by-
+    #                  vertical content rollout.
+    #   * ``hard``  — CI fails if any active agent dataset has fewer
+    #                  than 50 prompts. Flipped once all 8 verticals
+    #                  have landed their full 50-prompt files.
+    # The existence gate (every active agent has SOME dataset) and the
+    # smoke-subset gate (exactly 5 prompts tagged ``smoke_test``) are
+    # hard from day one regardless of this setting.
+    eval_depth_gate_mode: str = "soft"
+    # Nightly smoke-test runners — one for agents, one for artifacts.
+    # Default ON per the "new features land default-on" rule; the
+    # off-switch exists for dev / cost control.
+    smoke_tests_enabled: bool = True
+    # Interval-gate seconds for the nightly smoke jobs. 24h by default;
+    # override for test environments that want a faster cadence.
+    smoke_tests_interval_seconds: int = 86_400
+
     # --- Tranche 9 — Watchers (9B) ---
     # Per-minute engine tick. When False, the scheduler skips the
     # watcher tick entirely (useful for dev / cost control).

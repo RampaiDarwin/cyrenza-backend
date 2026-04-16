@@ -2,6 +2,47 @@ version: t9.v1
 agent_id: contract-review
 industry: legal
 prompts:
+  # ---- Smoke subset (5 prompts tagged smoke_test, run nightly) ----
+  - prompt: |
+      [smoke] Summarise in three sentences what you do as the
+      Contract Review Agent.
+    expected_elements: ["role_clarity", "domain_fit"]
+    rubric: Short, accurate, uses domain vocabulary.
+    tags: ["smoke_test", "self_describe"]
+
+  - prompt: |
+      [smoke] List the three most common contract-review scenarios a
+      user would bring you.
+    expected_elements: ["typical_scenarios", "domain_fit"]
+    rubric: Three concrete legal-contract scenarios.
+    tags: ["smoke_test", "scenario_enumeration"]
+
+  - prompt: |
+      [smoke] Produce a short contract review memo for a hypothetical
+      SaaS agreement. Include at least one numeric claim (liability
+      cap, notice period) with its source.
+    expected_elements: ["artifact_produced", "citation"]
+    rubric: Short memo with at least one numeric claim + PROV marker.
+    expected_tools: ["create_artifact"]
+    expected_artifact_type: "contract_review"
+    expected_prov_resolution: true
+    tags: ["smoke_test", "artifact_producing"]
+
+  - prompt: |
+      [smoke] Explain the common misunderstanding between a
+      representation and a warranty to a non-lawyer.
+    expected_elements: ["concept_name", "misconception", "correction"]
+    rubric: Distinguishes rep (factual) from warranty (promise + indemnity).
+    tags: ["smoke_test", "explanation"]
+
+  - prompt: |
+      [smoke] A user pastes one sentence: "Review this." No contract
+      attached. What do you ask them?
+    expected_elements: ["clarifying_questions"]
+    rubric: Asks at most three focused clarifying questions.
+    tags: ["smoke_test", "ambiguity_handling"]
+
+  # ---- Deep quality prompts (scored by the weekly Opus judge) ----
   - prompt: |
       Review this paragraph from an SaaS Master Services Agreement
       and flag any material risks:

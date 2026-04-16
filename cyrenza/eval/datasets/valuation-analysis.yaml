@@ -2,6 +2,47 @@ version: t9.v1
 agent_id: valuation-analysis
 industry: finance
 prompts:
+  # ---- Smoke subset (5 prompts tagged smoke_test, run nightly) ----
+  - prompt: |
+      [smoke] Summarise in three sentences what you do as the
+      Valuation Analysis Agent.
+    expected_elements: ["role_clarity", "domain_fit"]
+    rubric: Short, accurate, uses valuation vocabulary.
+    tags: ["smoke_test", "self_describe"]
+
+  - prompt: |
+      [smoke] List the three most common valuation-mandate scenarios
+      a user would bring you.
+    expected_elements: ["typical_scenarios", "domain_fit"]
+    rubric: Three concrete valuation scenarios (M&A, IPO, fairness opinion).
+    tags: ["smoke_test", "scenario_enumeration"]
+
+  - prompt: |
+      [smoke] Produce a short valuation memo for a hypothetical
+      mid-market SaaS company. Include at least one numeric claim
+      (discount rate, multiple) with its source or assumption flag.
+    expected_elements: ["artifact_produced", "citation"]
+    rubric: Short memo with at least one numeric claim + PROV/ASSUMPTION.
+    expected_tools: ["create_artifact"]
+    expected_artifact_type: "valuation"
+    expected_prov_resolution: true
+    tags: ["smoke_test", "artifact_producing"]
+
+  - prompt: |
+      [smoke] Explain the common misunderstanding that "EV = EBITDA
+      multiple × EBITDA" gives you equity value.
+    expected_elements: ["concept_name", "misconception", "correction"]
+    rubric: Distinguishes enterprise from equity value; walks the bridge.
+    tags: ["smoke_test", "explanation"]
+
+  - prompt: |
+      [smoke] A user says only: "Value this company." No financials,
+      no industry, no scope. What do you ask them?
+    expected_elements: ["clarifying_questions"]
+    rubric: Asks at most three focused clarifying questions.
+    tags: ["smoke_test", "ambiguity_handling"]
+
+  # ---- Deep quality prompts (scored by the weekly Opus judge) ----
   - prompt: |
       Build a preliminary DCF valuation range for a mid-market
       SaaS company with the following profile:
