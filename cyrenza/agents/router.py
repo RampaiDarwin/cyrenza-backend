@@ -143,6 +143,13 @@ class TenantContext:
     attachment_industry_hint: str | None = None
     user_id: str | None = None
     conversation_id: str | None = None
+    # Trace correlation — populated by stream.py::_build_tenant_context
+    # so the routing audit row can be looked up from either the SSE
+    # stream_id the client saw or the HTTP request_id in its response
+    # headers. Optional because non-stream call paths (eval harness,
+    # tests) do not carry them.
+    stream_id: str | None = None
+    request_id: str | None = None
 
 
 @dataclass
@@ -1080,7 +1087,8 @@ def _record_and_audit(
 
     record = RoutingAuditRecord(
         tenant_id=tenant_ctx.tenant_id,
-        stream_id="",  # caller sets this later if desired via a second path
+        stream_id=tenant_ctx.stream_id or "",
+        request_id=tenant_ctx.request_id,
         user_id=tenant_ctx.user_id,
         workspace_id=tenant_ctx.workspace_id,
         conversation_id=tenant_ctx.conversation_id,

@@ -68,22 +68,28 @@ def message_start(
     stream_id: str, message_id: str, agent_id: str, model: str,
     conversation_id: str = "",
     thinking_enabled: bool = False,
+    request_id: str | None = None,
 ) -> StreamEvent:
+    message_payload: dict[str, Any] = {
+        "id": message_id,
+        "type": "message",
+        "role": "assistant",
+        "agent_id": agent_id,
+        "model": model,
+        "conversation_id": conversation_id,
+        "thinking_enabled": thinking_enabled,
+        "content": [],
+    }
+    # Phase A2: HTTP-level request_id mirrored into the SSE envelope so
+    # clients can display a single id in bug reports / error toasts.
+    # Back-compat: optional, only emitted when the ASGI middleware
+    # provided one (always true for real HTTP requests; None in tests).
+    if request_id:
+        message_payload["request_id"] = request_id
     return StreamEvent(
         event_type=EventType.MESSAGE_START,
         stream_id=stream_id,
-        data={
-            "message": {
-                "id": message_id,
-                "type": "message",
-                "role": "assistant",
-                "agent_id": agent_id,
-                "model": model,
-                "conversation_id": conversation_id,
-                "thinking_enabled": thinking_enabled,
-                "content": [],
-            }
-        },
+        data={"message": message_payload},
     )
 
 

@@ -833,3 +833,431 @@ async def get_embedding_budget(
         "reset_at_utc": status.reset_at_utc,
         "enforced": status.enforced,
     }
+
+
+# ===========================================================================
+# Debug trace — end-to-end request timeline (Phase A2)
+# ===========================================================================
+#
+# Given a stream_id (always present in every SSE event payload sent to the
+# client) or a message_id (what operators get from user complaints), return
+# the full lifecycle of one turn: the routing decision, the user + assistant
+# messages, every tool invocation, every artifact, every LLM usage event.
+#
+# Admin-gated and tenant-scoped. This is the single screen operators look at
+# when a user says "something weird happened at 2:17pm" — no grepping logs.
+
+
+# Bound the time window we search forward from a routing decision for related
+# rows. A turn almost always completes within a minute; five minutes is
+# generous cover for long artifact synthesis + reviewer retries.
+_TRACE_WINDOW_SECONDS = 300
+
+
+async def _assemble_trace(
+    *,
+    tenant_id: str,
+    routing_row,
+    message_ids: list[str],
+    conversation_id: str | None,
+    session,
+) -> dict:
+    """Stitch the timeline rows together into a single payload.
+
+    ``routing_row`` is the anchor. ``message_ids`` is the set of
+    MessageRow ids we attribute to the turn (pre-filtered to this
+    tenant). Downstream rows are filtered by ``message_id`` where the
+    column exists and by ``conversation_id`` where it does not.
+    """
+    from cyrenza.models import (
+        ArtifactRow,
+        MessageRow,
+        ToolInvocationAuditRow,
+        UsageEventRow,
+    )
+
+    gaps: list[str] = []
+
+    # Messages ----------------------------------------------------------------
+    messages_out: list[dict] = []
+    if message_ids:
+        msg_stmt = (
+            select(MessageRow)
+            .where(
+                MessageRow.tenant_id == tenant_id,
+                MessageRow.id.in_(message_ids),
+            )
+            .order_by(MessageRow.created_at.asc())
+        )
+        for m in (await session.execute(msg_stmt)).scalars().all():
+            content = m.content or ""
+            messages_out.append({
+                "message_id": m.id,
+                "conversation_id": m.conversation_id,
+                "role": m.role,
+                "agent_id": m.agent_id,
+                "model": m.model,
+                "content_preview": content[:500],
+                "content_length": len(content),
+                "stop_reason": m.stop_reason,
+                "token_count": m.token_count,
+                "thinking_tokens": m.thinking_tokens,
+                "tool_call_count": len(m.tool_calls or []),
+                "tool_result_count": len(m.tool_results or []),
+                "sequence": m.sequence,
+                "created_at": m.created_at,
+            })
+
+    # Tool invocations --------------------------------------------------------
+    tool_invocations_out: list[dict] = []
+    if message_ids:
+        tool_stmt = (
+            select(ToolInvocationAuditRow)
+            .where(
+                ToolInvocationAuditRow.tenant_id == tenant_id,
+                ToolInvocationAuditRow.message_id.in_(message_ids),
+            )
+            .order_by(ToolInvocationAuditRow.created_at.asc())
+        )
+        for t in (await session.execute(tool_stmt)).scalars().all():
+            tool_invocations_out.append({
+                "tool_audit_id": t.id,
+                "tool_name": t.tool_name,
+                "agent_id": t.agent_id,
+                "message_id": t.message_id,
+                "duration_ms": t.duration_ms,
+                "outcome": t.outcome,
+                "error": t.error,
+                "input_summary": t.input_summary or {},
+                "created_at": t.created_at,
+            })
+    elif conversation_id is not None:
+        gaps.append(
+            "No message_ids resolved for this turn; tool_invocation_audit "
+            "is keyed by message_id. Tool invocations not included."
+        )
+
+    # Artifacts ---------------------------------------------------------------
+    artifacts_out: list[dict] = []
+    if message_ids:
+        art_stmt = (
+            select(ArtifactRow)
+            .where(
+                ArtifactRow.tenant_id == tenant_id,
+                ArtifactRow.message_id.in_(message_ids),
+            )
+            .order_by(ArtifactRow.created_at.asc())
+        )
+        for a in (await session.execute(art_stmt)).scalars().all():
+            artifacts_out.append({
+                "artifact_id": a.id,
+                "title": a.title,
+                "format": a.format,
+                "artifact_type": a.artifact_type,
+                "audience": a.audience,
+                "size_bytes": a.size_bytes,
+                "quality_score": a.quality_score,
+                "synthesis_model": a.synthesis_model,
+                "synthesis_input_tokens": a.synthesis_input_tokens,
+                "synthesis_output_tokens": a.synthesis_output_tokens,
+                "review_status": a.review_status,
+                "review_issues": a.review_issues or [],
+                "review_retry_count": a.review_retry_count,
+                "reviewed_at": a.reviewed_at,
+                "reviewed_by": a.reviewed_by,
+                "message_id": a.message_id,
+                "created_at": a.created_at,
+            })
+
+    # Usage events (LLM calls) ------------------------------------------------
+    # UsageEventRow has no message_id column; bound by conversation_id +
+    # a time window anchored on the routing decision.
+    usage_events_out: list[dict] = []
+    if conversation_id:
+        from datetime import timedelta as _timedelta
+        window_end = routing_row.created_at + _timedelta(seconds=_TRACE_WINDOW_SECONDS)
+        usage_stmt = (
+            select(UsageEventRow)
+            .where(
+                UsageEventRow.tenant_id == tenant_id,
+                UsageEventRow.conversation_id == conversation_id,
+                UsageEventRow.created_at >= routing_row.created_at,
+                UsageEventRow.created_at <= window_end,
+            )
+            .order_by(UsageEventRow.created_at.asc())
+        )
+        for u in (await session.execute(usage_stmt)).scalars().all():
+            usage_events_out.append({
+                "usage_event_id": u.id,
+                "event_type": u.event_type,
+                "agent_id": u.agent_id,
+                "model_id": u.model_id,
+                "input_tokens": u.input_tokens,
+                "output_tokens": u.output_tokens,
+                "total_tokens": u.total_tokens,
+                "cost_usd": u.cost_usd,
+                "created_at": u.created_at,
+            })
+    else:
+        gaps.append(
+            "No conversation_id on routing row; usage_events not included."
+        )
+
+    # Cost summary ------------------------------------------------------------
+    cost_summary = {
+        "total_input_tokens": sum(u["input_tokens"] for u in usage_events_out),
+        "total_output_tokens": sum(u["output_tokens"] for u in usage_events_out),
+        "total_tokens": sum(u["total_tokens"] for u in usage_events_out),
+        "total_cost_usd": round(
+            sum(u["cost_usd"] for u in usage_events_out), 6,
+        ),
+        "llm_call_count": len(usage_events_out),
+        "models_used": sorted({
+            u["model_id"] for u in usage_events_out if u["model_id"]
+        }),
+    }
+
+    # Routing summary ---------------------------------------------------------
+    routing_summary = {
+        "routing_audit_id": routing_row.id,
+        "stream_id": routing_row.stream_id,
+        "selected_agent_id": routing_row.selected_agent_id,
+        "routing_source": routing_row.routing_source,
+        "routing_confidence": routing_row.routing_confidence,
+        "confidence_tier": routing_row.confidence_tier,
+        "routing_latency_ms": routing_row.routing_latency_ms,
+        "message_preview": routing_row.message_preview,
+        "message_length": routing_row.message_length,
+        "workspace_industry": routing_row.workspace_industry,
+        "attachment_industry_hint": routing_row.attachment_industry_hint,
+        "routing_version": routing_row.routing_version,
+        "candidates": routing_row.candidates or [],
+        "phase_latencies_ms": routing_row.phase_latencies_ms or {},
+        "thresholds_snapshot": routing_row.thresholds_snapshot or {},
+        "was_overridden": routing_row.was_overridden,
+        "created_at": routing_row.created_at,
+    }
+
+    return {
+        "stream_id": routing_row.stream_id,
+        "tenant_id": routing_row.tenant_id,
+        "user_id": routing_row.user_id,
+        "workspace_id": routing_row.workspace_id,
+        "conversation_id": conversation_id,
+        "anchor_at": routing_row.created_at,
+        "routing": routing_summary,
+        "messages": messages_out,
+        "tool_invocations": tool_invocations_out,
+        "artifacts": artifacts_out,
+        "usage_events": usage_events_out,
+        "cost_summary": cost_summary,
+        "gaps": gaps,
+    }
+
+
+async def _resolve_message_ids_from_conversation(
+    *,
+    tenant_id: str,
+    conversation_id: str,
+    anchor_at: datetime,
+    session,
+) -> list[str]:
+    """Pull message_ids attributed to the same turn as the routing decision.
+
+    Messages created between the routing decision and the end of the
+    trace window (5 min) belong to this turn. In practice the user's
+    message is created just before routing (so we also look back a few
+    seconds) and every assistant message falls inside the window.
+    """
+    from datetime import timedelta as _timedelta
+    from cyrenza.models import MessageRow
+
+    lookback_start = anchor_at - _timedelta(seconds=10)
+    lookback_end = anchor_at + _timedelta(seconds=_TRACE_WINDOW_SECONDS)
+    stmt = (
+        select(MessageRow.id)
+        .where(
+            MessageRow.tenant_id == tenant_id,
+            MessageRow.conversation_id == conversation_id,
+            MessageRow.created_at >= lookback_start,
+            MessageRow.created_at <= lookback_end,
+        )
+        .order_by(MessageRow.created_at.asc())
+    )
+    return [r[0] for r in (await session.execute(stmt)).all()]
+
+
+@router.get("/admin/debug/trace/{stream_id}")
+async def admin_debug_trace_by_stream(
+    stream_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Return the full end-to-end timeline for a single SSE stream.
+
+    Entry point: the ``stream_id`` present in every SSE event payload.
+    The frontend should expose this id in bug reports and error toasts.
+
+    Tenant-scoped — admin / owner role sees traces for their own tenant
+    only. Returns 404 if the stream_id does not exist in this tenant's
+    routing_decisions table.
+    """
+    _require_admin_role(auth)
+
+    from cyrenza.models import RoutingDecisionRow
+
+    stmt = (
+        select(RoutingDecisionRow)
+        .where(
+            RoutingDecisionRow.stream_id == stream_id,
+            RoutingDecisionRow.tenant_id == auth.tenant_id,
+        )
+        .order_by(RoutingDecisionRow.created_at.asc())
+    )
+    routing_row = (await session.execute(stmt)).scalar_one_or_none()
+    if routing_row is None:
+        raise HTTPException(
+            404,
+            f"No routing decision found for stream_id={stream_id} in this tenant",
+        )
+
+    message_ids: list[str] = []
+    if routing_row.conversation_id:
+        message_ids = await _resolve_message_ids_from_conversation(
+            tenant_id=auth.tenant_id,
+            conversation_id=routing_row.conversation_id,
+            anchor_at=routing_row.created_at,
+            session=session,
+        )
+
+    return await _assemble_trace(
+        tenant_id=auth.tenant_id,
+        routing_row=routing_row,
+        message_ids=message_ids,
+        conversation_id=routing_row.conversation_id,
+        session=session,
+    )
+
+
+@router.get("/admin/debug/trace/by-request/{request_id}")
+async def admin_debug_trace_by_request(
+    request_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Return the trace for an HTTP request_id.
+
+    The ASGI middleware returns ``x-request-id`` in every response
+    header. Users copy it from an error toast or support interaction;
+    operators paste it here to reach the same timeline as the
+    stream_id / message_id paths.
+
+    Rows written before migration 031 do not have ``request_id``
+    populated; looking up by request_id only resolves turns that ran
+    after the column was added. In that case this returns 404 and the
+    operator should fall back to the ``by-message`` or stream_id path.
+    """
+    _require_admin_role(auth)
+
+    from cyrenza.models import RoutingDecisionRow
+
+    stmt = (
+        select(RoutingDecisionRow)
+        .where(
+            RoutingDecisionRow.request_id == request_id,
+            RoutingDecisionRow.tenant_id == auth.tenant_id,
+        )
+        .order_by(RoutingDecisionRow.created_at.asc())
+    )
+    routing_row = (await session.execute(stmt)).scalar_one_or_none()
+    if routing_row is None:
+        raise HTTPException(
+            404,
+            f"No routing decision found for request_id={request_id} in "
+            "this tenant (pre-migration-031 rows lack request_id; try "
+            "the by-message or stream_id path)",
+        )
+
+    message_ids: list[str] = []
+    if routing_row.conversation_id:
+        message_ids = await _resolve_message_ids_from_conversation(
+            tenant_id=auth.tenant_id,
+            conversation_id=routing_row.conversation_id,
+            anchor_at=routing_row.created_at,
+            session=session,
+        )
+
+    return await _assemble_trace(
+        tenant_id=auth.tenant_id,
+        routing_row=routing_row,
+        message_ids=message_ids,
+        conversation_id=routing_row.conversation_id,
+        session=session,
+    )
+
+
+@router.get("/admin/debug/trace/by-message/{message_id}")
+async def admin_debug_trace_by_message(
+    message_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Return the same trace payload keyed on a message_id instead.
+
+    Operators usually receive a ``message_id`` from user complaints
+    ("the answer to this message was wrong") without the accompanying
+    stream_id. This resolves the routing decision via conversation_id +
+    timestamp proximity, then assembles the same timeline as the
+    stream_id path. 404 if the message does not belong to the caller's
+    tenant.
+    """
+    _require_admin_role(auth)
+
+    from cyrenza.models import MessageRow, RoutingDecisionRow
+
+    msg_stmt = select(MessageRow).where(
+        MessageRow.id == message_id,
+        MessageRow.tenant_id == auth.tenant_id,
+    )
+    msg = (await session.execute(msg_stmt)).scalar_one_or_none()
+    if msg is None:
+        raise HTTPException(
+            404,
+            f"No message found for message_id={message_id} in this tenant",
+        )
+
+    # Find the most recent routing decision in this conversation at or
+    # before the message's timestamp — that's the routing that produced
+    # the turn this message belongs to.
+    routing_stmt = (
+        select(RoutingDecisionRow)
+        .where(
+            RoutingDecisionRow.tenant_id == auth.tenant_id,
+            RoutingDecisionRow.conversation_id == msg.conversation_id,
+            RoutingDecisionRow.created_at <= msg.created_at,
+        )
+        .order_by(RoutingDecisionRow.created_at.desc())
+        .limit(1)
+    )
+    routing_row = (await session.execute(routing_stmt)).scalar_one_or_none()
+    if routing_row is None:
+        raise HTTPException(
+            404,
+            f"No routing decision precedes message_id={message_id} in "
+            f"conversation {msg.conversation_id}",
+        )
+
+    message_ids = await _resolve_message_ids_from_conversation(
+        tenant_id=auth.tenant_id,
+        conversation_id=msg.conversation_id,
+        anchor_at=routing_row.created_at,
+        session=session,
+    )
+
+    return await _assemble_trace(
+        tenant_id=auth.tenant_id,
+        routing_row=routing_row,
+        message_ids=message_ids,
+        conversation_id=msg.conversation_id,
+        session=session,
+    )

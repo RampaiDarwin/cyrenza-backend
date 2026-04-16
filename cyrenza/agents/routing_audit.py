@@ -37,6 +37,9 @@ class RoutingAuditRecord:
 
     tenant_id: str
     stream_id: str
+    # HTTP-level request id from the ASGI middleware. Optional because
+    # some call sites (background jobs, eval harness) don't have one.
+    request_id: str | None
     user_id: str | None
     workspace_id: str | None
     conversation_id: str | None
@@ -76,6 +79,7 @@ async def _write_routing_decision(record: RoutingAuditRecord) -> None:
                 row = RoutingDecisionRow(
                     tenant_id=record.tenant_id,
                     stream_id=record.stream_id,
+                    request_id=record.request_id,
                     user_id=record.user_id,
                     workspace_id=record.workspace_id,
                     conversation_id=record.conversation_id,

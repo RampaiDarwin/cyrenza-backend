@@ -1,0 +1,82 @@
+name: CI
+
+# Per-PR checks: lint, mocked-pipeline tests, dormant-flag gate, and the
+# bellwether CMA pipeline beat. No real LLM calls; runs in under 3 minutes.
+# The nightly model-quality beats live in nightly-quality-beats.yml.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install ruff
+        run: pip install "ruff>=0.8.0"
+      - name: Ruff check
+        run: ruff check cyrenza scripts tests
+
+  dormant-flag-gate:
+    name: Dormant-flag CI gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run dormant-flag check
+        run: python scripts/check_no_dormant_flags.py
+      - name: Audit allowlist for stale entries
+        run: python scripts/check_no_dormant_flags.py --audit
+
+  unit-tests:
+    name: Unit tests (mocked LLM)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run full unit suite
+        # Excludes:
+        #   * integration: real LLM / real infra (nightly-workload.yml)
+        #   * quality_beats: real LLM quality (nightly-quality-beats.yml)
+        run: pytest tests/ -m "not integration and not quality_beats" --tb=short
+
+  cma-bellwether:
+    # CLAUDE.md: "the benchmark for does Cyrenza work?"
+    # Runs as its own job so a failure is visible at a glance in the
+    # PR check list without needing to dig through the unit-test output.
+    name: CMA bellwether (pipeline beat)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run CMA bellwether
+        run: pytest tests/test_pipeline_beats.py -v --tb=short

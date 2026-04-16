@@ -1235,6 +1235,11 @@ class RoutingDecisionRow(Base):
         String(36), ForeignKey("tenants.id"), nullable=False, index=True,
     )
     stream_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    # HTTP-level request ID from ``X-Request-ID`` (or generated in the
+    # ASGI middleware). Persisted alongside ``stream_id`` so the admin
+    # debug trace can be looked up either way. Nullable so pre-migration
+    # rows keep working; every row written after 031 has it populated.
+    request_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
@@ -1275,6 +1280,7 @@ class RoutingDecisionRow(Base):
         Index("ix_routing_agent_id", "selected_agent_id"),
         Index("ix_routing_source", "routing_source"),
         Index("ix_routing_stream", "stream_id"),
+        Index("ix_routing_request", "request_id"),
     )
 
 

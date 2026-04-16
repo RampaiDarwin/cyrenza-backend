@@ -293,6 +293,18 @@ async def run_pipeline(
     settings = get_settings()
     stream_id = str(uuid.uuid4())
     message_id = str(uuid.uuid4())
+    # HTTP-level request_id from the ASGI middleware. Threaded into
+    # routing audit + MESSAGE_START so the debug-trace endpoint can
+    # resolve from either id. Falls back to None in tests / non-HTTP
+    # call paths (the routing-audit row accepts NULL).
+    request_id: str | None = None
+    if http_request is not None:
+        try:
+            request_id = (
+                http_request.scope.get("state", {}).get("request_id")
+            )
+        except Exception:
+            request_id = None
     _metrics.stream_started()
 
     # Track whether the stream completed normally (message_stop emitted).
@@ -312,6 +324,7 @@ async def run_pipeline(
         stream_id=stream_id,
         tenant_id=auth.tenant_id,
         user_id=auth.user_id,
+        request_id=request_id,
     )
 
     try:
@@ -326,13 +339,19 @@ async def run_pipeline(
         _tracer = _get_tracer()
         if _tracer:
             with _tracer.start_as_current_span("routing") as span:
-                agent, route_decision = await _resolve_agent(request, auth, registry, db=db)
+                agent, route_decision = await _resolve_agent(
+                    request, auth, registry, db=db,
+                    stream_id=stream_id, request_id=request_id,
+                )
                 span.set_attribute("agent_id", agent.agent_id)
                 span.set_attribute("industry", agent.industry)
                 span.set_attribute("routing.source", route_decision.source)
                 span.set_attribute("routing.confidence", route_decision.confidence)
         else:
-            agent, route_decision = await _resolve_agent(request, auth, registry, db=db)
+            agent, route_decision = await _resolve_agent(
+                request, auth, registry, db=db,
+                stream_id=stream_id, request_id=request_id,
+            )
         _structlog.contextvars.bind_contextvars(agent_id=agent.agent_id)
 
         # 2a. Resolve vault folder IDs → file IDs and merge with explicit file IDs
@@ -644,6 +663,7 @@ async def run_pipeline(
             active_model_info.model_id,
             conversation_id=conv.id,
             thinking_enabled=_thinking_active,
+            request_id=request_id,
         ).to_sse()
 
         # Agentic loop — provider-agnostic via llm/providers.py
@@ -2171,6 +2191,9 @@ async def _build_tenant_context(
     request: ChatRequest,
     auth: AuthContext,
     db: Any,
+    *,
+    stream_id: str | None = None,
+    request_id: str | None = None,
 ) -> "TenantContext":
     """
     Assemble the TenantContext that the router needs for tenant-safe routing.
@@ -2234,6 +2257,8 @@ async def _build_tenant_context(
         attachment_industry_hint=attachment_hint,
         user_id=auth.user_id,
         conversation_id=request.conversation_id,
+        stream_id=stream_id,
+        request_id=request_id,
     )
 
 
@@ -2242,6 +2267,9 @@ async def _resolve_agent(
     auth: AuthContext,
     registry: AgentRegistry,
     db: Any = None,
+    *,
+    stream_id: str | None = None,
+    request_id: str | None = None,
 ) -> tuple[LoadedAgent, "RouteDecision"]:
     """
     Resolve which agent handles this request.
@@ -2260,7 +2288,10 @@ async def _resolve_agent(
 
     # Build the tenant context once — the router will use it for filtering
     # and the decision handlers below use it for defense-in-depth validation.
-    tenant_ctx = await _build_tenant_context(request, auth, db)
+    tenant_ctx = await _build_tenant_context(
+        request, auth, db,
+        stream_id=stream_id, request_id=request_id,
+    )
 
     # Helper: does `agent_id` belong to the tenant's allowed set? We lean on
     # registry.get_for_tenant so tenant filtering has a single source of truth.
