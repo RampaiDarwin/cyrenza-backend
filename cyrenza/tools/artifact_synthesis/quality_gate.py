@@ -30,6 +30,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Iterable
 
+import structlog
+
 from cyrenza.tools.artifact_synthesis.spec import (
     ArtifactSpec,
     Audience,
@@ -37,6 +39,33 @@ from cyrenza.tools.artifact_synthesis.spec import (
     SynthesizedSection,
 )
 from cyrenza.tools.artifact_synthesis.templates import required_headings
+
+logger = structlog.get_logger(__name__)
+
+
+class QualityGateError(RuntimeError):
+    """Raised when the quality gate itself fails to evaluate (not when
+    the gate evaluated successfully and found issues — that's a
+    normal :class:`QualityReport`).
+
+    Remediation A5 — previously the provenance-coverage branch wrapped
+    its whole body in a bare ``except Exception: pass`` so any import
+    or parser error silently passed the gate with ``prov_cov=1.0``.
+    This subclass gives the engine a specific type to attribute the
+    failure to and the operator a log line to act on.
+    """
+
+
+def _record_gate_exception(stage: str) -> None:
+    """Best-effort counter tick for A5 gate-internal failures.
+    ``stage``: import | coverage | parse (see QualityGateError)."""
+    try:
+        from cyrenza.observability.metrics import (
+            record_artifact_provenance_gate_exception,
+        )
+        record_artifact_provenance_gate_exception(stage=stage)
+    except Exception:
+        pass
 
 
 # Numeric-claim regex — any number we might want sourced. Deliberately crude.
@@ -165,20 +194,49 @@ def evaluate(
     # ``[PROV:chunk_id:source_file_id:page]`` marker within 80 chars
     # count as uncited. Gate triggers at 4+ numeric claims so trivial
     # documents aren't penalised for having no cites worth gating.
+    #
+    # Remediation A5 — the whole branch used to be wrapped in
+    # ``try/except Exception: pass``, which turned a broken import or
+    # parser into a silent free pass with prov_cov=1.0 implicit. Each
+    # subsection below now attributes its failure stage to a counter
+    # label and re-raises as :class:`QualityGateError` so the engine
+    # attributes the run to a real failure rather than shipping.
     full_text = "\n\n".join(s.body for s in result.sections)
     numeric_claims = _count_numeric_claims(full_text)
-    try:
-        if numeric_claims >= 4:
+    if numeric_claims >= 4:
+        try:
             from cyrenza.config import get_settings
             from cyrenza.tools.artifact_synthesis.provenance import (
                 NUMERIC_CLAIM_RE, PROV_RE, provenance_coverage,
             )
+        except ImportError as exc:
+            _record_gate_exception("import")
+            logger.error(
+                "quality_gate_provenance_import_failed",
+                error=str(exc)[:200],
+            )
+            raise QualityGateError(
+                "Provenance module import failed"
+            ) from exc
+
+        try:
             min_cov = float(
                 getattr(get_settings(), "artifact_provenance_coverage_min", 0.80)
             )
             prov_cov = provenance_coverage(full_text)
-            if prov_cov < min_cov:
-                # Find UNCITED claims for the retry hint.
+        except Exception as exc:
+            _record_gate_exception("coverage")
+            logger.error(
+                "quality_gate_provenance_coverage_failed",
+                error=str(exc)[:200],
+            )
+            raise QualityGateError(
+                "Provenance coverage computation failed"
+            ) from exc
+
+        if prov_cov < min_cov:
+            # Find UNCITED claims for the retry hint.
+            try:
                 marker_starts = [m.start() for m in PROV_RE.finditer(full_text)]
                 uncited: list[str] = []
                 for cm in NUMERIC_CLAIM_RE.finditer(full_text):
@@ -188,28 +246,34 @@ def evaluate(
                     )
                     if near is None:
                         uncited.append(cm.group(0))
-                preview = ", ".join(uncited[:6])
-                issues.append(QualityIssue(
-                    code="provenance_coverage_low",
-                    message=(
-                        f"Provenance coverage {prov_cov:.0%} is below the "
-                        f"required {min_cov:.0%}. Add [PROV:chunk_id:"
-                        f"source_file_id:page] markers immediately after "
-                        f"these uncited claims: {preview}."
-                    ),
-                ))
-                score -= 0.20
-                try:
-                    from cyrenza.observability.metrics import (
-                        record_artifact_provenance_coverage_gated,
-                    )
-                    record_artifact_provenance_coverage_gated()
-                except Exception:
-                    pass
-    except Exception:
-        # Provenance enforcement failure must not break the synthesis
-        # gate — log silently and move on.
-        pass
+            except Exception as exc:
+                _record_gate_exception("parse")
+                logger.error(
+                    "quality_gate_provenance_parse_failed",
+                    error=str(exc)[:200],
+                )
+                raise QualityGateError(
+                    "Uncited-claim extraction failed"
+                ) from exc
+
+            preview = ", ".join(uncited[:6])
+            issues.append(QualityIssue(
+                code="provenance_coverage_low",
+                message=(
+                    f"Provenance coverage {prov_cov:.0%} is below the "
+                    f"required {min_cov:.0%}. Add [PROV:chunk_id:"
+                    f"source_file_id:page] markers immediately after "
+                    f"these uncited claims: {preview}."
+                ),
+            ))
+            score -= 0.20
+            try:
+                from cyrenza.observability.metrics import (
+                    record_artifact_provenance_coverage_gated,
+                )
+                record_artifact_provenance_coverage_gated()
+            except Exception:
+                pass
 
     # --- 5. Heuristic anti-filler (warning only) ---------------------------
     filler_patterns = [

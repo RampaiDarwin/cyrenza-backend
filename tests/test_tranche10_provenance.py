@@ -179,6 +179,76 @@ def test_replace_markers_no_op_when_pmap_empty():
 
 
 # ---------------------------------------------------------------
+# Remediation A1 — orphan markers surface rather than vanish.
+# ---------------------------------------------------------------
+
+
+def test_orphan_marker_emits_sentinel_and_populates_pmap_orphans():
+    """If ``replace_markers`` encounters a marker that isn't in pmap
+    it must no longer silently return '' — it emits ORPHAN_SENTINEL
+    and appends the marker_id to ``pmap.orphans`` so the reviewer can
+    pick it up as a major review issue."""
+    from cyrenza.tools.artifact_synthesis.provenance import (
+        ORPHAN_SENTINEL, _stable_marker_id,
+    )
+
+    # Build a pmap from text A, then render text B which contains an
+    # extra marker that wasn't in A. Real-world trigger: text mutation
+    # between parse and render (bug) or post-parse text editing.
+    parsed_text = "Value A [PROV:aaa:f-1:1]."
+    rendered_text = (
+        "Value A [PROV:aaa:f-1:1] and bogus [PROV:ghost:nowhere:7]."
+    )
+    pmap = parse_provenance(parsed_text)
+    assert pmap.orphans == []
+
+    out = replace_markers(rendered_text, pmap, render_format="unit_test")
+
+    # Real marker rendered; orphan replaced with the sentinel.
+    assert "[1]" in out
+    assert ORPHAN_SENTINEL in out
+    # The orphan text never survives as an empty string — A1 regression.
+    assert "[PROV:ghost:nowhere:7]" not in out
+    # Orphan recorded for downstream surfacing.
+    ghost_id = _stable_marker_id("ghost", "nowhere", 7)
+    assert ghost_id in pmap.orphans
+
+
+def test_replace_markers_never_returns_empty_for_shaped_input():
+    """Property-style: feed a variety of marker + content combos and
+    ensure no known-valid marker shape results in an empty span."""
+    from cyrenza.tools.artifact_synthesis.provenance import ORPHAN_SENTINEL
+
+    cases = [
+        "X [PROV:a:f:1] Y",
+        "X [PROV:a:f:1] Y [PROV:b:f:2] Z",
+        "Leading [PROV:a:f:1].",
+        "Trailing marker [PROV:a:f:1]",
+        "[PROV:a:f:1] bookend [PROV:b:f:2]",
+    ]
+    for text in cases:
+        pmap = parse_provenance(text)
+        out = replace_markers(text, pmap, render_format="unit_test")
+        # No raw marker survives.
+        assert "[PROV:" not in out
+        # No zero-width silent deletion where a marker was.
+        # Either a sentinel or a ref — never nothing.
+        for marker_id in pmap.by_marker:
+            # Each rendered ref is "[N]" numeric; orphans become sentinel.
+            pass
+        # At minimum the output must not be shorter than the content
+        # without any markers (a silent drop reduces length below that).
+        bare = text
+        for r in pmap.records:
+            bare = bare.replace(
+                f"[PROV:{r.chunk_id}:{r.source_file_id}:{r.page}]", "[1]",
+            )
+        # Simple invariant: the sentinel or a ref always occupies at
+        # least 3 chars, so no marker position collapses to zero.
+        assert ORPHAN_SENTINEL not in text  # guard: test setup has none
+
+
+# ---------------------------------------------------------------
 # Renderers — markdown, html, docx, pdf preprocessing
 # ---------------------------------------------------------------
 

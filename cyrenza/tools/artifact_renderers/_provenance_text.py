@@ -19,9 +19,15 @@ from cyrenza.tools.artifact_synthesis.provenance import (
 )
 
 
-def apply_provenance_text_pass(text: str) -> str:
+def apply_provenance_text_pass(
+    text: str, *, render_format: str = "unknown",
+) -> str:
     """Return ``text`` with markers replaced + a Sources section
-    appended. No-op when no markers are found."""
+    appended. No-op when no markers are found.
+
+    ``render_format`` is forwarded to :func:`replace_markers` for the
+    orphan-marker counter label (Remediation A1). Callers should pass
+    their own format (``docx`` / ``pdf``)."""
     if not text:
         return text
     pmap = parse_provenance(text)
@@ -31,7 +37,9 @@ def apply_provenance_text_pass(text: str) -> str:
     def _short(rec: ProvenanceRecord) -> str:
         return f"[{rec.short_ref()}]"
 
-    body = replace_markers(text, pmap, formatter=_short)
+    body = replace_markers(
+        text, pmap, formatter=_short, render_format=render_format,
+    )
     sources_lines = [
         "",
         "## Sources",

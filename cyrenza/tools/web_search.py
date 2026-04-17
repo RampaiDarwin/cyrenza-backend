@@ -35,6 +35,7 @@ errors (auth, validation) fail fast.
 
 from __future__ import annotations
 
+import re
 from time import perf_counter
 from typing import Any
 from urllib.parse import urlparse
@@ -48,6 +49,40 @@ from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
 logger = structlog.get_logger(__name__)
 
 SERPER_URL = "https://google.serper.dev/search"
+
+
+# Remediation A7 — credential leakage via exception messages.
+# Provider SDKs (especially httpx-wrapped ones) include request
+# headers / URLs in their exception strings; those strings used to
+# flow verbatim into structured logs and into ToolResult.error
+# messages that surface to the agent. Every log / error-wrap site
+# should pass its exception through :func:`_redact` instead of
+# ``str(exc)``.
+_CREDENTIAL_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"Bearer\s+[A-Za-z0-9._\-]+", re.IGNORECASE),
+    re.compile(r"Authorization\s*:\s*\S+", re.IGNORECASE),
+    re.compile(r"api[_-]?key[\"'\s:=]+[A-Za-z0-9._\-]+", re.IGNORECASE),
+    re.compile(r"x-api-key[\"'\s:=]+[A-Za-z0-9._\-]+", re.IGNORECASE),
+    # Common provider key prefixes.
+    re.compile(r"\bsk-[A-Za-z0-9_\-]{20,}"),
+    re.compile(r"\bpk-[A-Za-z0-9_\-]{20,}"),
+)
+
+
+def _redact(exc: BaseException, limit: int = 200) -> str:
+    """Return a log-safe summary of ``exc``.
+
+    Format: ``"<ClassName>: <sanitised truncated message>"``. Auth
+    headers, bearer tokens, and key-shaped substrings are replaced
+    with ``<redacted>``. The truncation happens AFTER redaction so a
+    leaked secret can never be partially exposed by the 200-char
+    window.
+    """
+    msg = str(exc)
+    for pat in _CREDENTIAL_PATTERNS:
+        msg = pat.sub("<redacted>", msg)
+    msg = msg[:limit]
+    return f"{type(exc).__name__}: {msg}"
 
 
 class WebSearchTool(BaseTool):
@@ -268,7 +303,7 @@ async def _search_parallel(
             if not _is_parallel_retryable(e):
                 logger.warning(
                     "parallel_search_nonretryable",
-                    error=str(e)[:200], attempt=attempt,
+                    error=_redact(e), attempt=attempt,
                 )
                 break
             if attempt < len(_PARALLEL_RETRY_DELAYS):
@@ -276,17 +311,18 @@ async def _search_parallel(
                 logger.info(
                     "parallel_search_retry",
                     attempt=attempt + 1, delay=delay,
-                    error=str(e)[:200],
+                    error=_redact(e),
                 )
                 await asyncio.sleep(delay)
             else:
                 logger.warning(
                     "parallel_search_exhausted",
-                    attempts=attempts, error=str(e)[:200],
+                    attempts=attempts, error=_redact(e),
                 )
 
     return ToolResult.error(
-        f"Parallel AI search failed after retries: {last_exc}",
+        "Parallel AI search failed after retries: "
+        + (_redact(last_exc) if last_exc is not None else "unknown"),
         code="provider_error",
     )
 
@@ -375,10 +411,21 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
         })
 
     except httpx.HTTPStatusError as e:
+        # HTTP status is safe; the response body / headers are not.
+        logger.warning(
+            "serper_http_status_error",
+            status=e.response.status_code,
+            error=_redact(e),
+        )
         return ToolResult.error(
             f"Serper API error: {e.response.status_code}", code="provider_error",
         )
-    except httpx.TimeoutException:
+    except httpx.TimeoutException as e:
+        logger.warning("serper_timeout", error=_redact(e))
         return ToolResult.error("Search timed out", code="timeout")
     except Exception as e:
-        return ToolResult.error(f"Serper search failed: {e}", code="provider_error")
+        logger.warning("serper_failed", error=_redact(e))
+        return ToolResult.error(
+            f"Serper search failed: {_redact(e)}",
+            code="provider_error",
+        )

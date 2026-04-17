@@ -22,7 +22,9 @@ class PdfRenderer:
 
     def render(self, spec: RenderSpec) -> bytes:
         from cyrenza.tools.create_artifact import _create_pdf
-        rendered_content = apply_provenance_text_pass(spec.content or "")
+        rendered_content = apply_provenance_text_pass(
+            spec.content or "", render_format="pdf",
+        )
         return _create_pdf(
             spec.title, rendered_content, spec.sections,
             branding=spec.branding, charts=spec.charts,

@@ -32,6 +32,74 @@ logger = structlog.get_logger(__name__)
 
 REVIEWER_AGENT_ID = "system-reviewer"
 
+# D2: industry-specialised reviewers. Four reference verticals have
+# hand-authored YAMLs under ``agents/definitions/_system/``; every
+# other industry falls through to the generic ``system-reviewer``.
+INDUSTRY_REVIEWER_AGENT_IDS: dict[str, str] = {
+    "legal": "system-reviewer-legal",
+    "finance": "system-reviewer-finance",
+    "residential_real_estate": "system-reviewer-residential-re",
+    "commercial_real_estate": "system-reviewer-commercial-re",
+}
+
+
+class ReviewerSetupError(RuntimeError):
+    """Raised when the reviewer pipeline is misconfigured — specifically
+    when the generic ``system-reviewer`` YAML is not loadable from the
+    registry. Caught by :func:`review_artifact` and converted to a
+    fail-open ``ReviewerVerdict(passed=True, parse_failed=True)`` so
+    artifact delivery is never blocked, but the counter tick surfaces
+    the deploy bug.
+    """
+
+
+def _record_reviewer_failure_class(failure_class: str) -> None:
+    """Best-effort counter tick for Remediation A2 / Phase 2a reviewer
+    failure attribution. ``failure_class``:
+    outage | parse_failed | industry_specialist_missing | yaml_missing
+    | contradiction."""
+    try:
+        from cyrenza.observability.metrics import (
+            record_artifact_reviewer_failure_class,
+        )
+        record_artifact_reviewer_failure_class(failure_class=failure_class)
+    except Exception:
+        pass
+
+
+def _pick_reviewer_agent_id(industry: str | None) -> str:
+    """Resolve which reviewer YAML to load for this industry.
+
+    Returns the specialised reviewer id when we have one for the
+    industry AND the registry has it loaded; falls back to the generic
+    ``system-reviewer`` otherwise. Ticks
+    ``artifact_reviewer_failure_class_total{class="industry_specialist_missing"}``
+    on the fallback path so ops can see when a specialist YAML is
+    expected but absent (Remediation A6).
+    """
+    if not industry:
+        return REVIEWER_AGENT_ID
+    specialised = INDUSTRY_REVIEWER_AGENT_IDS.get(industry)
+    if not specialised:
+        return REVIEWER_AGENT_ID
+    try:
+        from cyrenza.agents.registry import get_registry
+        registry = get_registry()
+    except Exception:
+        registry = None
+    if registry is not None and registry.get(specialised):
+        return specialised
+    # Specialist expected but missing — tick the attribution counter.
+    _record_reviewer_failure_class("industry_specialist_missing")
+    logger.info(
+        "reviewer_industry_specialist_missing",
+        industry=industry,
+        expected_agent_id=specialised,
+        using=REVIEWER_AGENT_ID,
+    )
+    return REVIEWER_AGENT_ID
+
+
 # Severity vocabulary — ordered low → high.
 SEVERITY_ORDER: tuple[str, ...] = ("minor", "major", "blocking")
 RETRY_TRIGGER_SEVERITY = "major"   # retry when any issue is >= major
@@ -91,6 +159,7 @@ async def review_artifact(
     audience: str,
     sources_summary: str = "",
     tenant_id: str | None = None,
+    industry: str | None = None,
 ) -> ReviewerVerdict:
     """Run the reviewer agent. Returns :class:`ReviewerVerdict` even
     on failure — caller branches on ``parse_failed``."""
@@ -103,8 +172,24 @@ async def review_artifact(
             artifact_type=artifact_type,
             audience=audience,
             sources_summary=sources_summary,
+            industry=industry,
+        )
+    except ReviewerSetupError as e:
+        # ``yaml_missing`` class already ticked at the raise site;
+        # still fail-open so delivery is never blocked on config bug.
+        logger.error(
+            "reviewer_setup_error",
+            error=str(e)[:300],
+        )
+        return ReviewerVerdict(
+            passed=True,
+            parse_failed=True,
+            reviewer_model="setup_error",
         )
     except Exception as e:
+        # Any other exception — provider outage, timeout, network —
+        # classified as ``outage`` and fail-open.
+        _record_reviewer_failure_class("outage")
         logger.warning("reviewer_call_failed", error=str(e)[:300])
         return ReviewerVerdict(
             passed=True,   # fail-open — don't block on reviewer outage
@@ -126,6 +211,8 @@ async def review_artifact(
             record_artifact_reviewer_issues(severity=issue.severity)
     except Exception:
         pass
+    if verdict.parse_failed:
+        _record_reviewer_failure_class("parse_failed")
     return verdict
 
 
@@ -172,48 +259,65 @@ _REVIEW_USER_TEMPLATE = (
 
 async def _call_reviewer(
     *, artifact_text: str, artifact_type: str, audience: str,
-    sources_summary: str,
+    sources_summary: str, industry: str | None = None,
 ) -> tuple[str, str]:
     """One Opus-tier reviewer pass. Returns (raw_text, model_used)."""
     from cyrenza.agents.registry import get_registry
     from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import get_model
+    from cyrenza.llm.registry import get_model, resolve_model
     from cyrenza.pipeline.prompt import build_system_prompt
+
+    # Phase D4 — model-tier discipline: reviewers run at the "expert"
+    # tier. Resolve once here so concrete model-ID strings stay out of
+    # this file and the registry remains the single source of truth.
+    _default_reviewer_model_id = resolve_model("expert").model_id
 
     try:
         registry = get_registry()
-    except Exception:
-        registry = None
+    except Exception as exc:
+        _record_reviewer_failure_class("yaml_missing")
+        raise ReviewerSetupError(
+            "Agent registry is not loadable; system-reviewer YAML "
+            "cannot be resolved."
+        ) from exc
 
     system_prompt: str
     model_id: str
     temperature = 0.0
     max_tokens = 2000
 
-    if registry is not None and registry.get(REVIEWER_AGENT_ID):
-        agent = registry.get(REVIEWER_AGENT_ID)
-        system_prompt = build_system_prompt(agent.spec, [], {})
-        model_cfg = agent.spec.get("model") or {}
-        model_id = (
-            model_cfg.get("model_id") if isinstance(model_cfg, dict) else None
-        ) or "claude-opus-4-6"
-        if isinstance(model_cfg, dict):
-            try:
-                temperature = float(model_cfg.get("temperature", 0.0))
-            except (TypeError, ValueError):
-                temperature = 0.0
-            try:
-                max_tokens = int(model_cfg.get("max_tokens", 2000))
-            except (TypeError, ValueError):
-                max_tokens = 2000
-    else:
-        # Reviewer YAML not in the registry — fall back to a tiny
-        # inline prompt so the pipeline still works in test envs.
-        system_prompt = (
-            "You are the Cyrenza editorial reviewer. Score this artifact "
-            "and return JSON: {passed: bool, issues: [...]}."
+    reviewer_agent_id = _pick_reviewer_agent_id(industry)
+    agent = registry.get(reviewer_agent_id) if registry is not None else None
+    if agent is None:
+        # _pick_reviewer_agent_id already falls back to the generic
+        # ``system-reviewer`` when a specialist is missing. Reaching
+        # here means the GENERIC reviewer YAML is also missing — a
+        # deploy bug. Previously the module fell through to a tiny
+        # inline prompt that silently pretended to review; Remediation
+        # A6 replaces that with a typed error + counter tick so the
+        # artifact ships as ``not_reviewed`` (fail-open) rather than
+        # ``reviewed-but-by-a-toy``.
+        _record_reviewer_failure_class("yaml_missing")
+        raise ReviewerSetupError(
+            f"Reviewer agent '{reviewer_agent_id}' is not in the "
+            "registry. The generic 'system-reviewer' YAML at "
+            "cyrenza/agents/definitions/_system/reviewer.yaml MUST "
+            "be present for artifact review to function."
         )
-        model_id = "claude-opus-4-6"
+    system_prompt = build_system_prompt(agent.spec, [], {})
+    model_cfg = agent.spec.get("model") or {}
+    model_id = (
+        model_cfg.get("model_id") if isinstance(model_cfg, dict) else None
+    ) or _default_reviewer_model_id
+    if isinstance(model_cfg, dict):
+        try:
+            temperature = float(model_cfg.get("temperature", 0.0))
+        except (TypeError, ValueError):
+            temperature = 0.0
+        try:
+            max_tokens = int(model_cfg.get("max_tokens", 2000))
+        except (TypeError, ValueError):
+            max_tokens = 2000
 
     user = _REVIEW_USER_TEMPLATE.format(
         artifact_type=artifact_type or "report",
@@ -290,6 +394,45 @@ def _parse_reviewer_output(raw: str, *, reviewer_model: str) -> ReviewerVerdict:
         i.severity in {"blocking", "major"} for i in issues
     )
     passed = explicit_pass and not has_blocking_or_major
+
+    # Remediation B8 — detect a verdict whose ``passed`` field
+    # disagrees with the severity distribution of ``issues``. The two
+    # contradictory shapes:
+    #   * passed=true + at least one blocking/major issue (downgraded
+    #     above to passed=false)
+    #   * passed=false + zero blocking/major issues (silently flipped
+    #     to passed=true)
+    # Both shapes previously shipped without a signal. Phase 1 ticks a
+    # counter and logs so ops can chart the rate; Phase 2b promotes
+    # the second shape to a typed ReviewerContractError.
+    if explicit_pass and has_blocking_or_major:
+        try:
+            from cyrenza.observability.metrics import (
+                record_artifact_reviewer_verdict_contradiction,
+            )
+            record_artifact_reviewer_verdict_contradiction()
+        except Exception:
+            pass
+        _record_reviewer_failure_class("contradiction")
+        logger.warning(
+            "reviewer_verdict_contradiction",
+            kind="passed_true_but_major_issue",
+            issue_severities=sorted({i.severity for i in issues}),
+        )
+    elif (not explicit_pass) and not has_blocking_or_major:
+        try:
+            from cyrenza.observability.metrics import (
+                record_artifact_reviewer_verdict_contradiction,
+            )
+            record_artifact_reviewer_verdict_contradiction()
+        except Exception:
+            pass
+        _record_reviewer_failure_class("contradiction")
+        logger.warning(
+            "reviewer_verdict_contradiction",
+            kind="passed_false_but_no_major",
+            issue_severities=sorted({i.severity for i in issues}) or ["<none>"],
+        )
 
     return ReviewerVerdict(
         passed=passed,

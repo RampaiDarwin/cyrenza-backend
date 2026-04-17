@@ -33,6 +33,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Iterable
 
+import structlog
+
+logger = structlog.get_logger(__name__)
+
 
 # Inline marker regex. Tolerant of whitespace + missing page (defaults
 # to 0). Captures three groups: chunk_id, source_file_id, page.
@@ -41,6 +45,14 @@ PROV_RE = re.compile(
     r"(?P<source_file_id>[A-Za-z0-9._\-]+)\s*"
     r"(?:\:\s*(?P<page>\d+))?\s*\]"
 )
+
+
+# Visible sentinel emitted when a marker cannot be resolved against
+# the ProvenanceMap at render time (Remediation A1). Previously the
+# marker was silently deleted, which hid a real integrity failure.
+# The sentinel is ugly on purpose — readers and reviewers notice it,
+# and the companion counter makes the rate visible to ops.
+ORPHAN_SENTINEL = "[?]"
 
 
 # Numeric-claim regex — used by the quality gate's coverage check.
@@ -78,6 +90,11 @@ class ProvenanceMap:
     records: list[ProvenanceRecord] = field(default_factory=list)
     # marker_id -> ProvenanceRecord
     by_marker: dict[str, ProvenanceRecord] = field(default_factory=dict)
+    # Remediation A1 — marker_ids that appeared in the rendered text
+    # but were not in ``by_marker``. Populated by :func:`replace_markers`
+    # as a side-effect so the reviewer / create_artifact can surface
+    # the orphans as a major review issue. Empty by default.
+    orphans: list[str] = field(default_factory=list)
 
     @property
     def count(self) -> int:
@@ -180,11 +197,17 @@ def provenance_coverage(text: str) -> float:
 def replace_markers(
     text: str, pmap: ProvenanceMap, *,
     formatter: callable | None = None,
+    render_format: str = "unknown",
 ) -> str:
     """Replace every ``[PROV:...]`` in ``text`` with the result of
     ``formatter(record)``. When ``formatter`` is None, defaults to a
     bracketed superscript ``[1]`` / ``[2]`` / ... using the record's
     short_ref().
+
+    ``render_format`` is used only for metrics / log attribution when
+    a marker has no matching record in ``pmap`` (see Remediation A1);
+    callers should pass their renderer format name (docx | pdf |
+    html | markdown | ...) so the orphan counter label is accurate.
 
     Renderers pass their own formatter:
       * markdown → ``[^p1]``
@@ -192,6 +215,15 @@ def replace_markers(
       * docx     → an inline footnote reference handled by the
                    docx renderer (this function returns a placeholder
                    so the docx renderer can scan-replace).
+
+    Remediation A1 — orphan handling:
+    When a marker's target is not in ``pmap.by_marker`` (hallucinated,
+    mutated between parse + render, or parser / render text mismatch),
+    the marker is replaced with :data:`ORPHAN_SENTINEL` instead of the
+    previous silent empty string. The orphan marker_id is appended to
+    ``pmap.orphans`` so the artifact-synthesis layer can surface it as
+    a major review issue, and the
+    ``cyrenza_artifact_prov_marker_orphan_total`` counter ticks.
     """
     if not pmap or not pmap.records:
         return text
@@ -207,7 +239,29 @@ def replace_markers(
         marker_id = _stable_marker_id(chunk_id, source_file_id, page)
         rec = pmap.get(marker_id)
         if rec is None:
-            return ""
+            pmap.orphans.append(marker_id)
+            # Metrics + logging are best-effort; they must never break
+            # rendering. prometheus_client being absent is the main
+            # failure mode in tests, caught by the recorder's own
+            # _METRICS_AVAILABLE guard.
+            try:
+                from cyrenza.observability.metrics import (
+                    record_artifact_prov_marker_orphan,
+                )
+                record_artifact_prov_marker_orphan(
+                    format=render_format, marker_type="prov",
+                )
+            except Exception:
+                pass
+            logger.warning(
+                "prov_marker_orphan",
+                marker_id=marker_id,
+                chunk_id=chunk_id,
+                source_file_id=source_file_id,
+                page=page,
+                render_format=render_format,
+            )
+            return ORPHAN_SENTINEL
         return formatter(rec)
 
     return PROV_RE.sub(_sub, text)

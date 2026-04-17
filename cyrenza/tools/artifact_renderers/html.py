@@ -33,7 +33,9 @@ class HtmlRenderer:
                 f'data-marker-id="{rec.marker_id}">[{n}]</a></sup>'
             )
 
-        body = replace_markers(text, pmap, formatter=_html_sup)
+        body = replace_markers(
+            text, pmap, formatter=_html_sup, render_format="html",
+        )
         drawer_items = "\n".join(
             f'  <li id="prov-{rec.short_ref()}" data-marker-id="{rec.marker_id}">'
             f'[{rec.short_ref()}] '

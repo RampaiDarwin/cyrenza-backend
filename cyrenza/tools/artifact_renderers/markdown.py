@@ -27,7 +27,9 @@ class MarkdownRenderer:
         def _md_ref(rec: ProvenanceRecord) -> str:
             return f"[^p{rec.short_ref()}]"
 
-        body = replace_markers(text, pmap, formatter=_md_ref)
+        body = replace_markers(
+            text, pmap, formatter=_md_ref, render_format="markdown",
+        )
         sources = "\n\n## Sources\n\n" + "\n".join(
             f"[^p{rec.short_ref()}]: source_file_id={rec.source_file_id}, "
             f"chunk_id={rec.chunk_id}, page={rec.page}"
