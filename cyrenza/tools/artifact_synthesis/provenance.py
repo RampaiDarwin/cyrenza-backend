@@ -1,15 +1,22 @@
-"""End-to-end citation traceability (Tranche 10 10B).
+"""End-to-end citation traceability (Tranche 10 10B; web-source
+extensions in Remediation Phase 3).
 
-Marker format:
+Two marker grammars share this module:
 
-    [PROV:<chunk_id>:<source_file_id>:<page>]
+    [PROV:<chunk_id>:<source_file_id>:<page>]          — vault
+    [WEB:<url_hash>:<domain>:<YYYY-MM-DD>]             — web
 
-Where ``<chunk_id>`` is opaque (typically a Weaviate chunk UUID),
-``<source_file_id>`` is the vault file ID, and ``<page>`` is an
-integer page number (or "0" when not applicable). The markers are
-assigned a stable short ``marker_id`` derived from a sha256 hash of
-the inner triple — that's what the renderers use as the anchor
-target so the inline reference stays compact.
+Vault markers (PROV) reference Weaviate-indexed chunks inside the
+tenant's vault. Web markers (WEB) reference external URLs that a
+``web_search`` tool call produced during the turn. Both are parsed
+into a unified :class:`ProvenanceMap` but are persisted and rendered
+distinctly — vault markers become numeric footnotes ``[1]``, web
+markers become prefixed refs ``[W1]`` and render into a separate
+"Web Sources" appendix.
+
+Two marker types, one parser. Future source types (connector,
+memory) register against :class:`MarkerRegistry` rather than
+grep-and-replace through this file.
 
 This module is the single source of truth for:
 
@@ -20,10 +27,11 @@ This module is the single source of truth for:
   ``cyrenza/tools/artifact_renderers/`` but call into here for the
   marker→short-ref mapping.
 
-The synthesiser learns the marker format from ``SYSTEM_PROMPT`` in
-``cyrenza/tools/artifact_synthesis/prompts.py`` (rule #2). There is
-no separate addendum — PROV is the only citation format the
-synthesiser ever emits.
+The synthesiser learns the marker formats from ``SYSTEM_PROMPT`` in
+``cyrenza/tools/artifact_synthesis/prompts.py`` — the vault rule
+comes from the original Tranche 10 SYSTEM_PROMPT; the web rule is
+appended only when at least one ``web_search`` tool result is present
+in the turn (see ``pipeline/prompt.py``).
 """
 
 from __future__ import annotations
@@ -44,6 +52,28 @@ PROV_RE = re.compile(
     r"\[PROV:\s*(?P<chunk_id>[A-Za-z0-9._\-]+)\s*:\s*"
     r"(?P<source_file_id>[A-Za-z0-9._\-]+)\s*"
     r"(?:\:\s*(?P<page>\d+))?\s*\]"
+)
+
+# Web marker regex (Remediation Phase 3).
+#
+#     [WEB:<url_hash>:<domain>:<YYYY-MM-DD>]
+#
+# url_hash: first 12 chars of sha256(normalized_url), lowercase
+#           hex — deterministic identifier, short enough to inline.
+# domain:   eTLD+1, lowercase, dots only — e.g. "reuters.com".
+# date:     ISO-8601 YYYY-MM-DD, the access date at search time.
+#
+# Domains may legitimately contain dots; the regex anchors on ``:``
+# separators and tolerates interior whitespace. Any non-matching
+# shape is silently ignored (no partial parse) so a broken marker
+# falls through to the orphan sentinel path rather than being
+# half-rendered.
+WEB_RE = re.compile(
+    r"\[WEB:\s*"
+    r"(?P<url_hash>[a-fA-F0-9]{6,24})\s*:\s*"
+    r"(?P<domain>[A-Za-z0-9.\-]+)\s*:\s*"
+    r"(?P<date>\d{4}-\d{2}-\d{2})"
+    r"\s*\]"
 )
 
 
@@ -68,28 +98,76 @@ NUMERIC_CLAIM_RE = re.compile(
 )
 
 
+# Source-type discriminator. Kept as module-level constants so
+# callers and migrations share one spelling.
+SOURCE_TYPE_VAULT = "vault"
+SOURCE_TYPE_WEB = "web"
+
+
 @dataclass
 class ProvenanceRecord:
-    """One marker resolved to its source pointer."""
+    """One vault marker resolved to its source pointer."""
     marker_id: str            # stable short id derived from the triple
     chunk_id: str
     source_file_id: str
     page: int = 0
     quoted_text: str = ""
     line_range: str = ""
-    ordinal: int = 0          # appearance order in the synthesised text
+    ordinal: int = 0          # appearance order among vault markers
+
+    source_type: str = SOURCE_TYPE_VAULT
 
     def short_ref(self) -> str:
-        """Numeric-style short reference (1-indexed)."""
+        """Numeric-style short reference (1-indexed) for inline use."""
         return str(self.ordinal + 1)
 
 
 @dataclass
+class WebProvenanceRecord:
+    """One web-source marker resolved to a URL + domain + access date.
+
+    ``url_hash`` is the stable identifier — the full URL lives in the
+    persisted ``provenance_detail`` JSONB column but is not embedded
+    in the marker (keeps markers short, hides tracking parameters
+    from the rendered body, and preserves the domain+title+date
+    display contract from D3).
+    """
+    marker_id: str            # stable short id derived from url_hash|domain|date
+    url_hash: str
+    domain: str
+    accessed_date: str        # ISO-8601 YYYY-MM-DD
+    ordinal: int = 0          # appearance order among web markers
+
+    source_type: str = SOURCE_TYPE_WEB
+
+    def short_ref(self) -> str:
+        """``W1`` / ``W2`` / ... — the ``W`` prefix keeps web refs
+        visually distinct from vault ``[N]`` refs in the rendered
+        document."""
+        return f"W{self.ordinal + 1}"
+
+
+# Union alias used by downstream consumers that want to hold either
+# record type without caring which. Equivalent to
+# ``ProvenanceRecord | WebProvenanceRecord``; named for readability.
+AnyProvenanceRecord = ProvenanceRecord | WebProvenanceRecord
+
+
+@dataclass
 class ProvenanceMap:
-    """All markers resolved for one artifact."""
+    """All markers resolved for one artifact. Carries vault records
+    and web records in separate lists so each has its own ordinal
+    sequence (``[1]..[N]`` for vault, ``[W1]..[WN]`` for web) while
+    ``by_marker`` still indexes every marker_id regardless of type."""
+
     records: list[ProvenanceRecord] = field(default_factory=list)
-    # marker_id -> ProvenanceRecord
-    by_marker: dict[str, ProvenanceRecord] = field(default_factory=dict)
+    # Remediation Phase 3 — web records live alongside vault records
+    # but are rendered in their own appendix section (see
+    # _provenance_text.py). Empty for artifacts with no web citations.
+    web_records: list[WebProvenanceRecord] = field(default_factory=list)
+    # marker_id -> record (either type). Unified index so
+    # replace_markers() does a single dict lookup.
+    by_marker: dict[str, AnyProvenanceRecord] = field(default_factory=dict)
     # Remediation A1 — marker_ids that appeared in the rendered text
     # but were not in ``by_marker``. Populated by :func:`replace_markers`
     # as a side-effect so the reviewer / create_artifact can surface
@@ -98,15 +176,53 @@ class ProvenanceMap:
 
     @property
     def count(self) -> int:
+        """Total markers across vault + web."""
+        return len(self.records) + len(self.web_records)
+
+    @property
+    def vault_count(self) -> int:
         return len(self.records)
 
-    def get(self, marker_id: str) -> ProvenanceRecord | None:
+    @property
+    def web_count(self) -> int:
+        return len(self.web_records)
+
+    def get(self, marker_id: str) -> AnyProvenanceRecord | None:
         return self.by_marker.get(marker_id)
+
+    def all_records(self) -> Iterable[AnyProvenanceRecord]:
+        """Iterate every record in appearance order — vault first,
+        then web. Consumers that need a single flat list for the
+        Sources appendix can use this; callers that care about the
+        split (most renderers) should iterate ``records`` and
+        ``web_records`` separately."""
+        yield from self.records
+        yield from self.web_records
 
 
 def _stable_marker_id(chunk_id: str, source_file_id: str, page: int) -> str:
     seed = f"{chunk_id}|{source_file_id}|{page}"
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
+
+
+def _stable_web_marker_id(url_hash: str, domain: str, accessed_date: str) -> str:
+    seed = f"{url_hash}|{domain}|{accessed_date}"
+    return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
+
+
+def compute_url_hash(url: str) -> str:
+    """Canonical url_hash for the [WEB:...] marker grammar. Strips
+    trailing whitespace and fragment; keeps query params (they
+    identify the resource). Lowercase hex, first 12 chars of
+    sha256(normalized_url). Callers are web_search and any future
+    tool that needs to emit web markers."""
+    if not url:
+        return ""
+    u = url.strip()
+    # Drop fragment — it's client-side navigation, not the resource.
+    if "#" in u:
+        u = u.split("#", 1)[0]
+    return hashlib.sha256(u.encode("utf-8")).hexdigest()[:12]
 
 
 # ---------------------------------------------------------------------------
@@ -115,13 +231,16 @@ def _stable_marker_id(chunk_id: str, source_file_id: str, page: int) -> str:
 
 
 def parse_provenance(text: str) -> ProvenanceMap:
-    """Walk ``text``, extract every ``[PROV:...]`` marker, return a
-    :class:`ProvenanceMap`. Order preserved; duplicates collapse onto
-    the same marker_id but each occurrence still gets its own ordinal
-    in :func:`replace_markers`."""
+    """Walk ``text`` and extract every ``[PROV:...]`` and ``[WEB:...]``
+    marker into a unified :class:`ProvenanceMap`. Order preserved
+    within each type; duplicates collapse onto the same marker_id.
+    Vault ordinals are independent from web ordinals so the rendered
+    references read as ``[1], [2], ... [W1], [W2], ...``."""
     pmap = ProvenanceMap()
     seen_marker_ids: set[str] = set()
-    ordinal = 0
+
+    # --- Vault markers -----------------------------------------------
+    vault_ordinal = 0
     for m in PROV_RE.finditer(text or ""):
         chunk_id = m.group("chunk_id")
         source_file_id = m.group("source_file_id")
@@ -135,29 +254,56 @@ def parse_provenance(text: str) -> ProvenanceMap:
             chunk_id=chunk_id,
             source_file_id=source_file_id,
             page=page,
-            ordinal=ordinal,
+            ordinal=vault_ordinal,
         ))
-        ordinal += 1
-    pmap.by_marker = {r.marker_id: r for r in pmap.records}
+        vault_ordinal += 1
+
+    # --- Web markers -------------------------------------------------
+    web_ordinal = 0
+    for m in WEB_RE.finditer(text or ""):
+        url_hash = m.group("url_hash").lower()
+        domain = m.group("domain").lower()
+        accessed_date = m.group("date")
+        marker_id = _stable_web_marker_id(url_hash, domain, accessed_date)
+        if marker_id in seen_marker_ids:
+            continue
+        seen_marker_ids.add(marker_id)
+        pmap.web_records.append(WebProvenanceRecord(
+            marker_id=marker_id,
+            url_hash=url_hash,
+            domain=domain,
+            accessed_date=accessed_date,
+            ordinal=web_ordinal,
+        ))
+        web_ordinal += 1
+
+    pmap.by_marker = {
+        r.marker_id: r for r in (*pmap.records, *pmap.web_records)
+    }
     return pmap
 
 
 def _strip_markers(text: str) -> str:
     """Replace markers with whitespace of the same length so character
-    positions stay aligned for downstream regex matches."""
+    positions stay aligned for downstream regex matches. Both vault
+    and web markers are blanked so their inner tokens (chunk_id,
+    url_hash, domain, page, date) cannot be mistaken for numeric
+    claims by the quality gate."""
     if not text:
         return ""
     out = list(text)
-    for m in PROV_RE.finditer(text):
-        for i in range(m.start(), m.end()):
-            out[i] = " "
+    for pat in (PROV_RE, WEB_RE):
+        for m in pat.finditer(text):
+            for i in range(m.start(), m.end()):
+                out[i] = " "
     return "".join(out)
 
 
 def numeric_claims(text: str) -> list[str]:
     """Return every numeric claim in ``text``. Markers are stripped
     first so chunk_id / file_id / page numbers inside ``[PROV:...]``
-    don't count as claims."""
+    and url_hash / domain / date tokens inside ``[WEB:...]`` don't
+    count as claims."""
     return NUMERIC_CLAIM_RE.findall(_strip_markers(text or ""))
 
 
@@ -175,7 +321,14 @@ def provenance_coverage(text: str) -> float:
     claims = NUMERIC_CLAIM_RE.findall(stripped)
     if not claims:
         return 1.0
-    marker_positions = sorted(m.start() for m in PROV_RE.finditer(text or ""))
+    # Phase 3 — either marker type satisfies coverage. A numeric claim
+    # followed within 80 chars by EITHER a [PROV:...] or a [WEB:...]
+    # counts as cited. Merging the two position lists keeps the 80-char
+    # window consistent across source types.
+    marker_positions = sorted(
+        [m.start() for m in PROV_RE.finditer(text or "")]
+        + [m.start() for m in WEB_RE.finditer(text or "")]
+    )
     if not marker_positions:
         return 0.0
     covered = 0
@@ -194,45 +347,65 @@ def provenance_coverage(text: str) -> float:
 # ---------------------------------------------------------------------------
 
 
+def _tick_orphan(render_format: str, marker_type: str) -> None:
+    """Best-effort tick for the orphan counter. Broken out so both
+    the vault and the web ``_sub`` can call the same path without
+    duplicating the defensive try/except block."""
+    try:
+        from cyrenza.observability.metrics import (
+            record_artifact_prov_marker_orphan,
+        )
+        record_artifact_prov_marker_orphan(
+            format=render_format, marker_type=marker_type,
+        )
+    except Exception:
+        pass
+
+
 def replace_markers(
     text: str, pmap: ProvenanceMap, *,
     formatter: callable | None = None,
+    web_formatter: callable | None = None,
     render_format: str = "unknown",
 ) -> str:
-    """Replace every ``[PROV:...]`` in ``text`` with the result of
-    ``formatter(record)``. When ``formatter`` is None, defaults to a
-    bracketed superscript ``[1]`` / ``[2]`` / ... using the record's
-    short_ref().
+    """Replace every ``[PROV:...]`` AND ``[WEB:...]`` in ``text`` with
+    the result of the matching formatter. Defaults:
+
+      * vault: ``[1]`` / ``[2]`` / ...      (from ``rec.short_ref()``)
+      * web:   ``[W1]`` / ``[W2]`` / ...    (from ``rec.short_ref()``)
+
+    Callers can override either formatter independently — the
+    ``markdown`` renderer wants footnote syntax for both types, the
+    ``html`` renderer wants an anchor+superscript etc.
 
     ``render_format`` is used only for metrics / log attribution when
-    a marker has no matching record in ``pmap`` (see Remediation A1);
-    callers should pass their renderer format name (docx | pdf |
+    a marker has no matching record in ``pmap`` (Remediation A1).
+    Callers should pass their renderer format name (docx | pdf |
     html | markdown | ...) so the orphan counter label is accurate.
-
-    Renderers pass their own formatter:
-      * markdown → ``[^p1]``
-      * html     → ``<sup><a href="#prov-1">1</a></sup>``
-      * docx     → an inline footnote reference handled by the
-                   docx renderer (this function returns a placeholder
-                   so the docx renderer can scan-replace).
 
     Remediation A1 — orphan handling:
     When a marker's target is not in ``pmap.by_marker`` (hallucinated,
     mutated between parse + render, or parser / render text mismatch),
     the marker is replaced with :data:`ORPHAN_SENTINEL` instead of the
     previous silent empty string. The orphan marker_id is appended to
-    ``pmap.orphans`` so the artifact-synthesis layer can surface it as
-    a major review issue, and the
+    ``pmap.orphans`` and the
     ``cyrenza_artifact_prov_marker_orphan_total`` counter ticks.
+
+    Both marker types share the orphan machinery; only the metric
+    label differs (``marker_type`` = ``prov`` vs ``web``).
     """
-    if not pmap or not pmap.records:
+    if not pmap or (not pmap.records and not pmap.web_records):
         return text
 
     if formatter is None:
         def formatter(rec: ProvenanceRecord) -> str:
             return f"[{rec.short_ref()}]"
 
-    def _sub(match: re.Match) -> str:
+    if web_formatter is None:
+        def web_formatter(rec: WebProvenanceRecord) -> str:
+            return f"[{rec.short_ref()}]"
+
+    def _sub_vault(match: re.Match) -> str:
         chunk_id = match.group("chunk_id")
         source_file_id = match.group("source_file_id")
         page = int(match.group("page") or 0)
@@ -240,19 +413,7 @@ def replace_markers(
         rec = pmap.get(marker_id)
         if rec is None:
             pmap.orphans.append(marker_id)
-            # Metrics + logging are best-effort; they must never break
-            # rendering. prometheus_client being absent is the main
-            # failure mode in tests, caught by the recorder's own
-            # _METRICS_AVAILABLE guard.
-            try:
-                from cyrenza.observability.metrics import (
-                    record_artifact_prov_marker_orphan,
-                )
-                record_artifact_prov_marker_orphan(
-                    format=render_format, marker_type="prov",
-                )
-            except Exception:
-                pass
+            _tick_orphan(render_format, "prov")
             logger.warning(
                 "prov_marker_orphan",
                 marker_id=marker_id,
@@ -264,7 +425,29 @@ def replace_markers(
             return ORPHAN_SENTINEL
         return formatter(rec)
 
-    return PROV_RE.sub(_sub, text)
+    def _sub_web(match: re.Match) -> str:
+        url_hash = match.group("url_hash").lower()
+        domain = match.group("domain").lower()
+        accessed_date = match.group("date")
+        marker_id = _stable_web_marker_id(url_hash, domain, accessed_date)
+        rec = pmap.get(marker_id)
+        if rec is None:
+            pmap.orphans.append(marker_id)
+            _tick_orphan(render_format, "web")
+            logger.warning(
+                "web_marker_orphan",
+                marker_id=marker_id,
+                url_hash=url_hash,
+                domain=domain,
+                accessed_date=accessed_date,
+                render_format=render_format,
+            )
+            return ORPHAN_SENTINEL
+        return web_formatter(rec)
+
+    out = PROV_RE.sub(_sub_vault, text)
+    out = WEB_RE.sub(_sub_web, out)
+    return out
 
 
 # ---------------------------------------------------------------------------

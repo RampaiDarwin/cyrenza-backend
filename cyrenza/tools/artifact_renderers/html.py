@@ -1,8 +1,17 @@
-"""HTML renderer (Tranche 7, extended Tranche 10).
+"""HTML renderer (Tranche 7, extended Tranche 10;
+Remediation Phase 3 adds Web Sources drawer).
 
-Tranche 10 — replaces inline ``[PROV:...]`` markers with anchor-
-linked superscripts and appends a ``<aside id="provenance-drawer">``
-that the FE can open as a sources sidebar.
+Replaces inline markers with anchor-linked superscripts:
+
+    [PROV:...]  →  <sup class="prov-ref"><a href="#prov-N">[N]</a></sup>
+    [WEB:...]   →  <sup class="web-ref"><a href="#web-N">[WN]</a></sup>
+
+Appends two ``<aside>`` drawers that the FE can surface as side-
+panels: one listing vault sources with file_id/chunk_id/page, one
+listing web sources with domain + access date. Per D3 the URL is
+NOT rendered inline — the FE reads ``provenance_detail`` via the
+existing ``GET /v1/artifacts/{id}/provenance`` endpoint to populate
+hover tooltips.
 """
 
 from __future__ import annotations
@@ -11,7 +20,10 @@ import html as _html
 
 from cyrenza.tools.artifact_renderers import RenderSpec, register
 from cyrenza.tools.artifact_synthesis.provenance import (
-    ProvenanceRecord, parse_provenance, replace_markers,
+    ProvenanceRecord,
+    WebProvenanceRecord,
+    parse_provenance,
+    replace_markers,
 )
 
 
@@ -23,35 +35,70 @@ class HtmlRenderer:
     def render(self, spec: RenderSpec) -> bytes:
         text = spec.content or ""
         pmap = parse_provenance(text)
-        if not pmap.records:
+        if not pmap.records and not pmap.web_records:
             return text.encode("utf-8")
 
-        def _html_sup(rec: ProvenanceRecord) -> str:
+        def _html_sup_vault(rec: ProvenanceRecord) -> str:
             n = rec.short_ref()
             return (
                 f'<sup class="prov-ref"><a href="#prov-{n}" '
                 f'data-marker-id="{rec.marker_id}">[{n}]</a></sup>'
             )
 
+        def _html_sup_web(rec: WebProvenanceRecord) -> str:
+            n = rec.short_ref()
+            return (
+                f'<sup class="web-ref"><a href="#web-{n}" '
+                f'data-marker-id="{rec.marker_id}">[{n}]</a></sup>'
+            )
+
         body = replace_markers(
-            text, pmap, formatter=_html_sup, render_format="html",
+            text, pmap,
+            formatter=_html_sup_vault,
+            web_formatter=_html_sup_web,
+            render_format="html",
         )
-        drawer_items = "\n".join(
-            f'  <li id="prov-{rec.short_ref()}" data-marker-id="{rec.marker_id}">'
-            f'[{rec.short_ref()}] '
-            f'source_file_id=<code>{_html.escape(rec.source_file_id)}</code>, '
-            f'chunk_id=<code>{_html.escape(rec.chunk_id)}</code>, '
-            f'page={rec.page}'
-            f"</li>"
-            for rec in pmap.records
-        )
-        drawer = (
-            "\n\n<aside id=\"provenance-drawer\" class=\"prov-sources\">"
-            "\n  <h3>Sources</h3>\n  <ol>\n"
-            f"{drawer_items}\n"
-            "  </ol>\n</aside>"
-        )
-        return (body + drawer).encode("utf-8")
+        out: list[str] = [body]
+        if pmap.records:
+            drawer_items = "\n".join(
+                f'  <li id="prov-{rec.short_ref()}" data-marker-id="{rec.marker_id}">'
+                f'[{rec.short_ref()}] '
+                f'source_file_id=<code>{_html.escape(rec.source_file_id)}</code>, '
+                f'chunk_id=<code>{_html.escape(rec.chunk_id)}</code>, '
+                f'page={rec.page}'
+                f"</li>"
+                for rec in pmap.records
+            )
+            out.append(
+                "\n\n<aside id=\"provenance-drawer\" class=\"prov-sources\">"
+                "\n  <h3>Sources</h3>\n  <ol>\n"
+                f"{drawer_items}\n"
+                "  </ol>\n</aside>"
+            )
+        if pmap.web_records:
+            try:
+                from cyrenza.observability.metrics import (
+                    record_artifact_citation_shadow_diff,
+                )
+                record_artifact_citation_shadow_diff(stage="render")
+            except Exception:
+                pass
+            web_items = "\n".join(
+                f'  <li id="web-{rec.short_ref()}" data-marker-id="{rec.marker_id}">'
+                f'[{rec.short_ref()}] '
+                f'<span class="web-domain">{_html.escape(rec.domain)}</span> '
+                f'<span class="web-accessed">(accessed '
+                f'{_html.escape(rec.accessed_date)})</span>'
+                f"</li>"
+                for rec in pmap.web_records
+            )
+            out.append(
+                "\n\n<aside id=\"web-sources-drawer\" class=\"web-sources\">"
+                "\n  <h3>Web Sources</h3>\n  <ol>\n"
+                f"{web_items}\n"
+                "  </ol>\n</aside>"
+            )
+        return "".join(out).encode("utf-8")
 
 
 register(HtmlRenderer())

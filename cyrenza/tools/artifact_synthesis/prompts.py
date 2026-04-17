@@ -65,21 +65,38 @@ ABSOLUTE REQUIREMENTS
 
 2. Every numerical claim and every direct quote carries an inline
    provenance marker OR an explicit flag.
-   If a number / quote comes from the supplied findings or source
-   extracts: append a provenance marker IMMEDIATELY after the
-   claim using EXACTLY this format:
 
-       [PROV:<chunk_id>:<source_file_id>:<page>]
+   There are exactly TWO citation marker formats — pick the one that
+   matches the source. Do not invent others.
 
-   Where <chunk_id> and <source_file_id> are the ids that came with
-   the source extract and <page> is the page number (use 0 when no
-   page applies). Example: "Revenue grew 24% YoY [PROV:abc123:f-9:7]."
+   (a) VAULT sources (findings / source extracts from the firm's
+       own documents):
+
+           [PROV:<chunk_id>:<source_file_id>:<page>]
+
+       Where <chunk_id> and <source_file_id> are the ids that came
+       with the source extract and <page> is the page number (use 0
+       when no page applies).
+       Example: "Revenue grew 24% YoY [PROV:abc123:f-9:7]."
+
+   (b) WEB sources (web_search tool results in this turn):
+
+           [WEB:<url_hash>:<domain>:<YYYY-MM-DD>]
+
+       EVERY ``web_search`` result row includes a ``citation_marker``
+       field — use that string VERBATIM, do NOT reconstruct it.
+       Example: "The Fed held rates steady [WEB:3f1c3b95dec2:reuters.com:2026-04-17]."
+       Vault citations come first in any list of citations on a
+       single claim; web citations follow. Do NOT mix url_hash from
+       one result with domain from another — each marker must map to
+       exactly one web_search result.
 
    If the number is estimated or derived: flag it "[ESTIMATE]" or
    "[ASSUMPTION: basis]". If it is unverifiable: flag "[UNVERIFIED]".
    No unsourced numbers. Ever. Synthesis quality is measured by the
-   fraction of numeric claims that carry a PROV marker — at least
-   80% coverage is required, or the output is rejected.
+   fraction of numeric claims that carry ANY marker ([PROV:...] or
+   [WEB:...]) — at least 80% coverage is required, or the output is
+   rejected.
 
 3. Use tables for any comparison with three or more dimensions.
    Render as markdown pipe tables inside the section body. Always include

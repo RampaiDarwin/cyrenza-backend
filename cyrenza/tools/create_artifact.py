@@ -742,6 +742,7 @@ class CreateArtifactTool(BaseTool):
                 audience=str(args.get("audience") or "internal_peer"),
                 sources_summary=_sources_summary,
                 tenant_id=ctx.tenant_id,
+                industry=(ctx.agent_industry or None),
             )
             reviewer_model_used = _verdict.reviewer_model or None
             review_issues_payload = _verdict.to_storage_payload()
@@ -795,6 +796,7 @@ class CreateArtifactTool(BaseTool):
                             audience=str(args.get("audience") or "internal_peer"),
                             sources_summary=_sources_summary,
                             tenant_id=ctx.tenant_id,
+                            industry=(ctx.agent_industry or None),
                         )
                         reviewer_model_used = (
                             _retry_verdict.reviewer_model
@@ -971,27 +973,32 @@ class CreateArtifactTool(BaseTool):
             # can deep-link via GET /v1/artifacts/{id}/provenance.
             # Phase A4: per-marker ``resolution_status`` is also stamped
             # here from the validation report computed above.
+            # Remediation Phase 3: web records are persisted in the
+            # same table with ``source_type='web'`` and the url / title
+            # / accessed_at payload in ``provenance_detail`` JSONB.
             try:
                 from cyrenza.models import ArtifactProvenanceRow
                 from cyrenza.tools.artifact_synthesis.provenance import (
-                    parse_provenance,
+                    SOURCE_TYPE_VAULT, SOURCE_TYPE_WEB, parse_provenance,
                 )
                 _pmap = parse_provenance(content or "")
-                if _pmap.records:
+                if _pmap.records or _pmap.web_records:
                     try:
                         from cyrenza.observability.metrics import (
                             record_artifact_provenance_records,
                         )
                         record_artifact_provenance_records(
                             tenant_id=ctx.tenant_id,
-                            count=len(_pmap.records),
+                            count=_pmap.count,
                         )
                     except Exception:
                         pass
                     # Build a marker_id → resolution_status map from the
                     # A4 validation report. Defaults to ``resolved`` when
                     # the report ran cleanly, ``validation_skipped`` when
-                    # it couldn't run.
+                    # it couldn't run. Vault-only: web markers don't go
+                    # through Weaviate resolution, so they're stamped
+                    # ``validation_skipped`` unconditionally.
                     _resolution_by_marker: dict[str, str] = {}
                     if _prov_resolution_report is not None:
                         if _prov_resolution_report.skipped:
@@ -1000,8 +1007,6 @@ class CreateArtifactTool(BaseTool):
                                 for r in _pmap.records
                             }
                         else:
-                            # Default every marker to ``resolved`` and
-                            # stamp failures over the top.
                             _resolution_by_marker = {
                                 r.marker_id: "resolved"
                                 for r in _pmap.records
@@ -1015,7 +1020,7 @@ class CreateArtifactTool(BaseTool):
                             marker_id=rec.marker_id,
                             chunk_id=rec.chunk_id,
                             source_file_id=rec.source_file_id,
-                            source_type=None,
+                            source_type=SOURCE_TYPE_VAULT,
                             quoted_text=rec.quoted_text or None,
                             page=rec.page or None,
                             line_range=rec.line_range or None,
@@ -1023,6 +1028,35 @@ class CreateArtifactTool(BaseTool):
                             resolution_status=_resolution_by_marker.get(
                                 rec.marker_id, "validation_skipped",
                             ),
+                        ))
+                    for web_rec in _pmap.web_records:
+                        # Phase 3: ``source_file_id`` column gets the
+                        # url_hash (it's the web equivalent of a stable
+                        # source identifier — same column, different
+                        # source_type, so admin queries can still
+                        # cluster "rows about source X" uniformly).
+                        # The full URL + title + published_at live in
+                        # ``provenance_detail`` (populated by a
+                        # follow-up once tool-result metadata is
+                        # threaded through the engine — Phase 3 stores
+                        # the minimum available at render time).
+                        ctx.db.add(ArtifactProvenanceRow(
+                            artifact_id=artifact_id,
+                            tenant_id=ctx.tenant_id,
+                            marker_id=web_rec.marker_id,
+                            chunk_id=None,
+                            source_file_id=web_rec.url_hash,
+                            source_type=SOURCE_TYPE_WEB,
+                            quoted_text=None,
+                            page=None,
+                            line_range=None,
+                            ordinal=web_rec.ordinal,
+                            resolution_status="validation_skipped",
+                            provenance_detail={
+                                "domain": web_rec.domain,
+                                "url_hash": web_rec.url_hash,
+                                "accessed_at": web_rec.accessed_date,
+                            },
                         ))
                     await ctx.db.flush()
             except Exception as _prov_err:

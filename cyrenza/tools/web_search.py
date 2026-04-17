@@ -1,7 +1,7 @@
 """Web search tool — Parallel AI (primary) + Serper (fallback).
 
 Unified response shape (Tranche 6 polish, scaffolding removed in
-Tranche 7):
+Tranche 7; Remediation Phase 3 adds ``citation_marker``):
 
     {
         "query": str,
@@ -14,6 +14,7 @@ Tranche 7):
                 "excerpts": [str],       # up to 3 longer passages (parallel_ai)
                 "date": str | None,
                 "type": "organic" | "knowledge_graph" | "answer_box",
+                "citation_marker": str,  # [WEB:url_hash:domain:YYYY-MM-DD]
             },
             ...
         ],
@@ -31,6 +32,14 @@ must use ``results``.
 **Tranche 7 retry** — Parallel AI transients (5xx, 429, network)
 retry 3 times with exponential backoff (0.5s, 1s, 2s). Non-retryable
 errors (auth, validation) fail fast.
+
+**Remediation Phase 3 citation markers** — every result row carries a
+``citation_marker`` field suitable for the agent to paste into an
+artifact body. The marker has the shape
+``[WEB:url_hash:domain:YYYY-MM-DD]`` where ``url_hash`` is the first
+12 hex chars of sha256(normalized_url) and ``YYYY-MM-DD`` is the
+access date (today in UTC). Empty URLs produce an empty marker —
+those rows are skipped by the agent.
 """
 
 from __future__ import annotations
@@ -100,7 +109,13 @@ class WebSearchTool(BaseTool):
             "use vault_search or rag_query for internal documents. "
             "EFFICIENCY: Use broad queries that cover multiple sub-topics rather than "
             "one narrow search per question. For a research briefing, 2-4 well-crafted "
-            "searches beat 10+ narrow ones. Set num_results=15-20 for comprehensive coverage."
+            "searches beat 10+ narrow ones. Set num_results=15-20 for comprehensive coverage. "
+            "CITATIONS: each result row includes a ``citation_marker`` field (format "
+            "``[WEB:url_hash:domain:YYYY-MM-DD]``). When you later write an artifact, paste "
+            "the marker verbatim immediately after any claim drawn from that result — the "
+            "synthesis pipeline renders it into a ``Web Sources`` appendix with clickable "
+            "links. Do NOT fabricate markers; only use the exact strings returned in "
+            "``citation_marker``."
         )
 
     @property
@@ -210,6 +225,52 @@ def _excerpt_to_snippet(excerpts: list, fallback: str = "") -> str:
     return (fallback or "")[:500]
 
 
+def _etld_plus_one(domain: str) -> str:
+    """Best-effort eTLD+1 extraction — lowercase the host and drop
+    www / m prefixes. Not a full public-suffix-list implementation
+    (we don't need perfect accuracy; citation markers remain stable
+    as long as the same URL yields the same domain consistently).
+    """
+    if not domain:
+        return ""
+    d = domain.lower().strip()
+    if d.startswith("www."):
+        d = d[4:]
+    elif d.startswith("m."):
+        d = d[2:]
+    # Drop any port the urlparse returned.
+    if ":" in d:
+        d = d.split(":", 1)[0]
+    return d
+
+
+def _build_citation_marker(url: str, domain: str, date: str) -> str:
+    """Assemble ``[WEB:url_hash:domain:YYYY-MM-DD]`` for a search
+    result. Returns the empty string when URL is missing (caller
+    should drop the field so the LLM doesn't see a degenerate
+    ``[WEB::_:...]`` it might hallucinate off).
+
+    ``date`` is the access date (today UTC) — we emit it at search
+    time so the auditor can time-bound the citation even if the
+    remote page changes.
+    """
+    from cyrenza.tools.artifact_synthesis.provenance import compute_url_hash
+    if not url:
+        return ""
+    url_hash = compute_url_hash(url)
+    dom = _etld_plus_one(domain) or _domain_of(url)
+    if not dom:
+        return ""
+    return f"[WEB:{url_hash}:{dom}:{date}]"
+
+
+def _today_iso() -> str:
+    """UTC access-date for citation markers, ISO-8601 YYYY-MM-DD.
+    Broken out so tests can monkeypatch it deterministically."""
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
 # ---------------------------------------------------------------------------
 # Parallel AI (primary)
 # ---------------------------------------------------------------------------
@@ -264,6 +325,7 @@ async def _search_parallel(
             )
             results: list[dict[str, Any]] = []
             summary_parts: list[str] = []
+            access_date = _today_iso()
 
             for item in search.results:
                 url = getattr(item, "url", "") or ""
@@ -272,14 +334,22 @@ async def _search_parallel(
                 publish_date = getattr(item, "publish_date", None)
                 clean_excerpts = [str(e)[:500] for e in excerpts][:3]
 
+                domain = _domain_of(url)
                 row = {
                     "type": "organic",
                     "title": title,
                     "url": url,
-                    "domain": _domain_of(url),
+                    "domain": domain,
                     "snippet": _excerpt_to_snippet(clean_excerpts),
                     "excerpts": clean_excerpts,
                     "date": str(publish_date) if publish_date else None,
+                    # Remediation Phase 3 — citation marker. Agents
+                    # paste this verbatim after any claim sourced from
+                    # this URL so the artifact-synthesis pipeline can
+                    # render a Web Sources appendix.
+                    "citation_marker": _build_citation_marker(
+                        url, domain, access_date,
+                    ),
                 }
                 results.append(row)
 
@@ -354,43 +424,58 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
 
         results: list[dict[str, Any]] = []
         summary_parts: list[str] = []
+        access_date = _today_iso()
 
         kg = data.get("knowledgeGraph")
         if kg:
+            kg_url = kg.get("website") or kg.get("link") or ""
+            kg_domain = _domain_of(kg_url)
             results.append({
                 "type": "knowledge_graph",
                 "title": kg.get("title", ""),
-                "url": kg.get("website") or kg.get("link") or "",
-                "domain": _domain_of(kg.get("website") or kg.get("link") or ""),
+                "url": kg_url,
+                "domain": kg_domain,
                 "snippet": kg.get("description", ""),
                 "excerpts": [kg.get("description", "")] if kg.get("description") else [],
                 "date": None,
+                "citation_marker": _build_citation_marker(
+                    kg_url, kg_domain, access_date,
+                ),
             })
 
         answer = data.get("answerBox")
         if answer:
+            ans_url = answer.get("link", "") or ""
+            ans_domain = _domain_of(ans_url)
             results.append({
                 "type": "answer_box",
                 "title": answer.get("title", ""),
-                "url": answer.get("link", "") or "",
-                "domain": _domain_of(answer.get("link", "") or ""),
+                "url": ans_url,
+                "domain": ans_domain,
                 "snippet": answer.get("answer", answer.get("snippet", "")),
                 "excerpts": [answer.get("answer", answer.get("snippet", ""))],
                 "date": None,
+                "citation_marker": _build_citation_marker(
+                    ans_url, ans_domain, access_date,
+                ),
             })
 
         for item in data.get("organic", [])[:num_results]:
             url = item.get("link", "") or ""
             title = item.get("title", "") or ""
             snippet = item.get("snippet", "") or ""
+            domain = _domain_of(url)
             results.append({
                 "type": "organic",
                 "title": title,
                 "url": url,
-                "domain": _domain_of(url),
+                "domain": domain,
                 "snippet": snippet,
                 "excerpts": [snippet] if snippet else [],
                 "date": item.get("date"),
+                "citation_marker": _build_citation_marker(
+                    url, domain, access_date,
+                ),
             })
             summary_parts.append(f"[{len(results)}] {title} — {url}")
             if snippet:

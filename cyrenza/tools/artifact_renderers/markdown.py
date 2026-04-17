@@ -1,15 +1,26 @@
-"""Markdown renderer (Tranche 7, extended Tranche 10).
+"""Markdown renderer (Tranche 7, extended Tranche 10;
+Remediation Phase 3 adds Web Sources section).
 
-Tranche 10 — replaces inline ``[PROV:chunk_id:source_file_id:page]``
-markers with markdown footnote references (``[^p1]``) and appends a
-``## Sources`` section at the end listing every cited source.
+Replaces inline markers with markdown footnote references:
+
+    [PROV:...]  →  [^p1]      (numbered in appearance order)
+    [WEB:...]   →  [^w1]      (separate numbering so vault and web
+                               refs never collide)
+
+A ``## Sources`` footnote section lists every cited vault source
+with its file_id/chunk_id/page; a ``## Web Sources`` footnote
+section lists web citations with domain + access date. Sections
+only appear when at least one marker of that type was present.
 """
 
 from __future__ import annotations
 
 from cyrenza.tools.artifact_renderers import RenderSpec, register
 from cyrenza.tools.artifact_synthesis.provenance import (
-    ProvenanceRecord, parse_provenance, replace_markers,
+    ProvenanceRecord,
+    WebProvenanceRecord,
+    parse_provenance,
+    replace_markers,
 )
 
 
@@ -21,21 +32,46 @@ class MarkdownRenderer:
     def render(self, spec: RenderSpec) -> bytes:
         text = spec.content or ""
         pmap = parse_provenance(text)
-        if not pmap.records:
+        if not pmap.records and not pmap.web_records:
             return text.encode("utf-8")
 
-        def _md_ref(rec: ProvenanceRecord) -> str:
+        def _md_ref_vault(rec: ProvenanceRecord) -> str:
             return f"[^p{rec.short_ref()}]"
 
+        def _md_ref_web(rec: WebProvenanceRecord) -> str:
+            # short_ref() already returns "W1" — wrap in the w-prefix
+            # footnote id so vault [^p1] and web [^w1] stay separate.
+            return f"[^w{rec.ordinal + 1}]"
+
         body = replace_markers(
-            text, pmap, formatter=_md_ref, render_format="markdown",
+            text, pmap,
+            formatter=_md_ref_vault,
+            web_formatter=_md_ref_web,
+            render_format="markdown",
         )
-        sources = "\n\n## Sources\n\n" + "\n".join(
-            f"[^p{rec.short_ref()}]: source_file_id={rec.source_file_id}, "
-            f"chunk_id={rec.chunk_id}, page={rec.page}"
-            for rec in pmap.records
-        )
-        return (body + sources).encode("utf-8")
+        parts: list[str] = [body]
+        if pmap.records:
+            parts.append("\n\n## Sources\n\n")
+            parts.append("\n".join(
+                f"[^p{rec.short_ref()}]: source_file_id={rec.source_file_id}, "
+                f"chunk_id={rec.chunk_id}, page={rec.page}"
+                for rec in pmap.records
+            ))
+        if pmap.web_records:
+            try:
+                from cyrenza.observability.metrics import (
+                    record_artifact_citation_shadow_diff,
+                )
+                record_artifact_citation_shadow_diff(stage="render")
+            except Exception:
+                pass
+            parts.append("\n\n## Web Sources\n\n")
+            parts.append("\n".join(
+                f"[^w{rec.ordinal + 1}]: {rec.domain} "
+                f"(accessed {rec.accessed_date})"
+                for rec in pmap.web_records
+            ))
+        return "".join(parts).encode("utf-8")
 
 
 register(MarkdownRenderer())

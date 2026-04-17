@@ -1,52 +1,90 @@
-"""Shared provenance text-pass for non-rich renderers (Tranche 10 10B).
+"""Shared provenance text-pass for non-rich renderers (Tranche 10 10B;
+Web Sources appendix added in Remediation Phase 3).
 
 DOCX + PDF both currently delegate to the legacy markdown→docx /
-markdown→pdf builders that don't natively support footnote primitives.
-For T10 we get the citation visibility win by:
+markdown→pdf builders that don't natively support footnote
+primitives. We get the citation visibility win by:
 
-1. Replacing every ``[PROV:...]`` marker with a compact ``[N]``
-   superscript-style ref.
-2. Appending a ``Sources`` section that lists every cited source
-   with its short ref + chunk_id + source_file_id + page.
+1. Replacing every ``[PROV:...]`` / ``[WEB:...]`` marker with a
+   compact ``[N]`` / ``[WN]`` superscript-style ref.
+2. Appending a ``Sources`` section for vault citations (chunk +
+   source_file_id + page).
+3. Appending a separate ``Web Sources`` section for web citations
+   (domain + accessed date). The URL is NOT rendered verbatim in
+   DOCX/PDF per D3 — it lives in the persisted ``provenance_detail``
+   JSONB and the FE can surface it on hover / in a sidebar.
 
-Native DOCX footnote objects + PDF clickable anchors land in T11.
+Native DOCX footnote objects + PDF clickable anchors ship in a
+follow-up.
 """
 
 from __future__ import annotations
 
 from cyrenza.tools.artifact_synthesis.provenance import (
-    ProvenanceRecord, parse_provenance, replace_markers,
+    ProvenanceRecord,
+    WebProvenanceRecord,
+    parse_provenance,
+    replace_markers,
 )
 
 
 def apply_provenance_text_pass(
     text: str, *, render_format: str = "unknown",
 ) -> str:
-    """Return ``text`` with markers replaced + a Sources section
-    appended. No-op when no markers are found.
+    """Return ``text`` with markers replaced + a ``Sources`` section
+    (plus a ``Web Sources`` section when any web markers were
+    present) appended. No-op when no markers are found.
 
     ``render_format`` is forwarded to :func:`replace_markers` for the
     orphan-marker counter label (Remediation A1). Callers should pass
-    their own format (``docx`` / ``pdf``)."""
+    their own format (``docx`` / ``pdf``).
+    """
     if not text:
         return text
     pmap = parse_provenance(text)
-    if not pmap.records:
+    if not pmap.records and not pmap.web_records:
         return text
 
-    def _short(rec: ProvenanceRecord) -> str:
+    def _short_vault(rec: ProvenanceRecord) -> str:
+        return f"[{rec.short_ref()}]"
+
+    def _short_web(rec: WebProvenanceRecord) -> str:
         return f"[{rec.short_ref()}]"
 
     body = replace_markers(
-        text, pmap, formatter=_short, render_format=render_format,
+        text, pmap,
+        formatter=_short_vault,
+        web_formatter=_short_web,
+        render_format=render_format,
     )
-    sources_lines = [
-        "",
-        "## Sources",
-        "",
-    ] + [
-        f"[{rec.short_ref()}] source_file_id={rec.source_file_id}, "
-        f"chunk_id={rec.chunk_id}, page={rec.page}"
-        for rec in pmap.records
-    ]
-    return body + "\n" + "\n".join(sources_lines)
+
+    sections: list[str] = [body]
+    if pmap.records:
+        sections.append("")
+        sections.append("## Sources")
+        sections.append("")
+        sections.extend(
+            f"[{rec.short_ref()}] source_file_id={rec.source_file_id}, "
+            f"chunk_id={rec.chunk_id}, page={rec.page}"
+            for rec in pmap.records
+        )
+    if pmap.web_records:
+        # Phase 3.9 shadow-diff: presence of web_records means the
+        # split-appendix render is producing different output than
+        # the pre-Phase-3 vault-only appendix would have. Tick once
+        # per artifact so dashboards can track rollout adoption.
+        try:
+            from cyrenza.observability.metrics import (
+                record_artifact_citation_shadow_diff,
+            )
+            record_artifact_citation_shadow_diff(stage="render")
+        except Exception:
+            pass
+        sections.append("")
+        sections.append("## Web Sources")
+        sections.append("")
+        sections.extend(
+            f"[{rec.short_ref()}] {rec.domain} (accessed {rec.accessed_date})"
+            for rec in pmap.web_records
+        )
+    return "\n".join(sections)

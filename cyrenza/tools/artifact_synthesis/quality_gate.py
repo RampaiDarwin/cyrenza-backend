@@ -235,9 +235,19 @@ def evaluate(
             ) from exc
 
         if prov_cov < min_cov:
-            # Find UNCITED claims for the retry hint.
+            # Find UNCITED claims for the retry hint. Phase 3 — a
+            # claim followed by EITHER a [PROV:...] or a [WEB:...]
+            # within 80 chars counts as cited; merge both marker
+            # position sets so the uncited list matches the coverage
+            # calculation above.
             try:
-                marker_starts = [m.start() for m in PROV_RE.finditer(full_text)]
+                from cyrenza.tools.artifact_synthesis.provenance import (
+                    WEB_RE,
+                )
+                marker_starts = sorted(
+                    [m.start() for m in PROV_RE.finditer(full_text)]
+                    + [m.start() for m in WEB_RE.finditer(full_text)]
+                )
                 uncited: list[str] = []
                 for cm in NUMERIC_CLAIM_RE.finditer(full_text):
                     end = cm.end()
@@ -261,9 +271,12 @@ def evaluate(
                 code="provenance_coverage_low",
                 message=(
                     f"Provenance coverage {prov_cov:.0%} is below the "
-                    f"required {min_cov:.0%}. Add [PROV:chunk_id:"
-                    f"source_file_id:page] markers immediately after "
-                    f"these uncited claims: {preview}."
+                    f"required {min_cov:.0%}. Add a citation marker "
+                    "immediately after each uncited claim — "
+                    "[PROV:chunk_id:source_file_id:page] for vault "
+                    "sources or [WEB:url_hash:domain:YYYY-MM-DD] for "
+                    "web_search results. Uncited: "
+                    f"{preview}."
                 ),
             ))
             score -= 0.20

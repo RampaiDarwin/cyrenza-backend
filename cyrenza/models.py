@@ -463,6 +463,16 @@ class ArtifactProvenanceRow(Base):
         String(32), nullable=False,
         server_default="validation_skipped", default="validation_skipped",
     )
+    # Remediation Phase 3 — source-type-specific payload.
+    # * Vault rows: NULL (all the metadata they need is already in
+    #   the dedicated columns above).
+    # * Web rows: ``{url, title, domain, url_hash, accessed_at,
+    #   published_at, snippet}``. Renderers read this to build the
+    #   "Web Sources" appendix; the JSONB shape lets us evolve the
+    #   payload without further migrations.
+    provenance_detail: Mapped[dict | None] = mapped_column(
+        JSONB, nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False,
     )
@@ -1436,6 +1446,14 @@ class ArtifactTemplateRow(Base):
     )
 
 
+# DEPRECATED (Phase D5, 2026-04-16): ``ExecutionPlanRow`` +
+# ``ExecutionPhaseLogRow`` below are legacy tables from the orchestration
+# engine that was removed pre-production in April 2026. No runtime code
+# reads them after that removal — they persist only so the workflow
+# router can replay past runs. Schedule a ``DROP TABLE`` migration once
+# replay is no longer needed; when the migration lands, delete these
+# classes and their callers in ``cyrenza/routers/workflows.py`` and
+# ``cyrenza/routers/conversations.py`` (the ``/execution-trace`` handler).
 class ExecutionPlanRow(Base):
     """Persisted workflow execution plan for state tracking and audit."""
     __tablename__ = "execution_plans"
