@@ -1,0 +1,27 @@
+# Sea Point 3-bed CMA
+
+## Executive Summary
+
+Recommended listing price of R4,950,000 [PROV:c1:f-1:5] with a
+floor of R4,800,000 and a ceiling of R5,100,000 [PROV:c2:f-1:6].
+Based on six comparable sales in the same block over the past 90
+days. Reuters reported sustained Cape Town luxury demand
+[WEB:3f1c3b95dec2:reuters.com:2026-04-18]. Knowledge-graph entry
+on the suburb [FACT:a1b2c3d4e5f6:google.com:knowledge_graph]
+confirms average price-per-sqm at R52,000.
+
+## Comparable Analysis
+
+Six comps ranged from R4.6M to R5.3M. Adjustments for sea-view
+variability and floor level bring the subject's midpoint to
+R4.95M [PROV:c1:f-1:5].
+
+## Risks
+
+Rising bond rates per Bloomberg [WEB:abc123def456:bloomberg.com:2026-04-18]
+may compress buyer pool. Load-shedding schedule remains a
+non-price factor with 15% estimated impact [ESTIMATE].
+
+## Sources
+
+(Sources appendix will be auto-appended by the renderer.)

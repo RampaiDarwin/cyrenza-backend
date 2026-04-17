@@ -1,0 +1,21 @@
+# Q2 Rate-Path Memo
+
+## Summary
+
+FOMC held rates at 5.25-5.50% [WEB:e1f2a3b4c5d6:federalreserve.gov:2026-04-18].
+Answer-box consensus [FACT:deadbeefdead:federalreserve.gov:answer_box]
+is two cuts by year-end. Our 10-K review
+[PROV:c-filer-1:f-q1-10k:8] shows the target's net interest
+margin at 3.2%.
+
+## Market View
+
+Bloomberg reported [WEB:bbfeed00feed:bloomberg.com:2026-04-18]
+that 10-year yields rose 8bps on the release. The trade press
+via CNBC [WEB:cccc00002222:cnbc.com:2026-04-18] noted the
+language change was minimal.
+
+## Positioning
+
+Duration-neutral through Q3; revisit post-September dot plot
+[ASSUMPTION: Sept FOMC holds current guidance path].
