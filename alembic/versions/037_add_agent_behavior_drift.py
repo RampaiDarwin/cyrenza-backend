@@ -10,8 +10,15 @@ the baseline and writes alerts here. Dashboards read via
 ``/admin/metrics/drift``.
 
 Revision ID: 037
-Revises: 036
+Revises: 034
 Create Date: 2026-04-16
+
+Note: this migration originally targeted ``036`` as its down-revision
+(matching the sequencing at the time Phase B3 was authored). Phase C
+subsequently reshuffled the tail of the chain — ``035`` and ``036``
+were collapsed into ``038_phase_c_smoke_tables.py`` — leaving this
+migration orphaned. Rebased to ``034`` so ``alembic upgrade head``
+walks the chain cleanly again.
 """
 from __future__ import annotations
 
@@ -20,7 +27,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "037"
-down_revision: str | None = "036"
+down_revision: str | None = "034"
 branch_labels: str | None = None
 depends_on: str | None = None
 
