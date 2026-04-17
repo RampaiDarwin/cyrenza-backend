@@ -66,6 +66,25 @@ class ToolContext:
     # of the default (tenant, format) lookup. Allows a workflow to bind
     # a specific firm-branded template that travels with every run.
     workflow_template_id: str | None = None
+    # T12.P1 — cross-tool metadata threading. The agentic loop
+    # populates this after each tool execution with a COMPACT
+    # projection of the tool's result (per D8 — no full payloads).
+    # Consumers are downstream tools that need to look up a prior
+    # tool-call's metadata by stable id; the canonical use case is
+    # create_artifact enriching ArtifactProvenanceRow.provenance_detail
+    # with {url, title, snippet, published_at} from web_search
+    # results so the rendered Sources appendix can show titles +
+    # links instead of just domain + date (closes D3).
+    #
+    # Shape: ``{tool_name: [compact_result_dict, ...]}``. Each
+    # compact dict is ~5-7 fields (~400 bytes), not the full tool
+    # result payload. A 10-turn conversation with 20 hits/turn
+    # stays under 100KB. Mutating this from a tool is allowed —
+    # stream.py writes after each execution; downstream tools
+    # read; the pipeline resets it when the turn ends.
+    tool_results_this_turn: dict[str, list[dict[str, Any]]] = field(
+        default_factory=dict,
+    )
 
 
 @dataclass

@@ -42,6 +42,15 @@ class RenderSpec:
     table_data: dict[str, Any] | None = None
     agent_name: str = ""
     professional_format: bool = True
+    # T12.P1 — optional per-url_hash metadata join surface. When set,
+    # keyed on url_hash → {url, title, snippet, published_at}.
+    # Renderers look up each web citation's url_hash here to show
+    # "reuters.com — Fed Holds Rates Steady (2026-04-18)" instead
+    # of just "reuters.com (accessed 2026-04-18)". Missing join keys
+    # fall back to the current domain + date rendering.
+    web_source_metadata: dict[str, dict[str, Any]] = field(
+        default_factory=dict,
+    )
 
 
 @runtime_checkable

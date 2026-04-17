@@ -1,0 +1,417 @@
+"""Tests for T12.P1 — tool-result metadata threading (closes D3).
+
+The plan's D3 decision said the Web Sources appendix should render
+"Domain + title + date". Before this phase the rendered text said
+only "reuters.com (accessed 2026-04-18)" — the title was carried by
+``web_search`` results but lost between the tool and the renderer.
+
+This test suite covers:
+  * ToolContext.tool_results_this_turn compact dict is populated.
+  * _compact_tool_result_for_turn_log projects web_search /
+    web_fetch_url into the right shape (small, keyed on url_hash).
+  * Registry.execute accepts + forwards tool_results_this_turn.
+  * create_artifact._build_web_source_metadata collapses the turn
+    log into a url_hash → metadata map; later entries win on
+    collision (web_fetch_url title trumps a web_search snippet).
+  * RenderSpec.web_source_metadata field default + threading through
+    every renderer.
+  * Every renderer shows title + URL when metadata is present,
+    falls back to domain + accessed_date when it isn't.
+"""
+
+from __future__ import annotations
+
+from unittest.mock import AsyncMock
+
+import pytest
+
+from cyrenza.pipeline.stream import _compact_tool_result_for_turn_log
+from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
+from cyrenza.tools.artifact_renderers._provenance_text import (
+    apply_provenance_text_pass,
+)
+
+
+class TestToolContextField:
+    """The new tool_results_this_turn field must exist, default to
+    an empty dict, and be mutable per turn."""
+
+    def test_field_exists_and_defaults_empty(self):
+        from cyrenza.tools.base import ToolContext
+        ctx = ToolContext(
+            tenant_id="t", user_id="u", workspace_id="w",
+            db=None, redis=None,  # type: ignore[arg-type]
+        )
+        assert hasattr(ctx, "tool_results_this_turn")
+        assert ctx.tool_results_this_turn == {}
+
+    def test_is_mutable_dict(self):
+        from cyrenza.tools.base import ToolContext
+        ctx = ToolContext(
+            tenant_id="t", user_id="u", workspace_id="w",
+            db=None, redis=None,  # type: ignore[arg-type]
+        )
+        ctx.tool_results_this_turn["web_search"] = [{"url_hash": "abc"}]
+        assert ctx.tool_results_this_turn["web_search"][0]["url_hash"] == "abc"
+
+
+class TestCompactProjection:
+    """_compact_tool_result_for_turn_log projects a full tool result
+    dict into the compact shape downstream tools need to join. Per
+    D8 it's ~5-7 fields, never the full payload."""
+
+    def test_web_search_projection(self):
+        data = {
+            "query": "q",
+            "results": [
+                {
+                    "url": "https://www.reuters.com/article/fed",
+                    "title": "Fed Holds Rates Steady",
+                    "snippet": "The Federal Reserve...",
+                    "date": "2026-04-17",
+                    "domain": "reuters.com",
+                    "trust_tier": 1,
+                    "citation_marker": "[WEB:abc:reuters.com:2026-04-18]",
+                },
+                {
+                    "url": "https://example.com/x",
+                    "title": "Other",
+                    "domain": "example.com",
+                },
+            ],
+        }
+        out = _compact_tool_result_for_turn_log("web_search", data)
+        assert len(out) == 2
+        # Row 1 projection carries the join key + display fields.
+        row1 = out[0]
+        assert "url_hash" in row1
+        assert row1["url"] == "https://www.reuters.com/article/fed"
+        assert row1["title"] == "Fed Holds Rates Steady"
+        assert row1["published_at"] == "2026-04-17"
+        assert row1["domain"] == "reuters.com"
+        assert row1["trust_tier"] == 1
+        # citation_marker is NOT projected — it's a full-payload
+        # field the renderer doesn't need.
+        assert "citation_marker" not in row1
+
+    def test_web_search_skips_rows_without_url(self):
+        data = {
+            "results": [
+                {"url": "https://a.com/x", "title": "A"},
+                {"url": "", "title": "no-url"},
+                {"title": "missing key"},
+            ],
+        }
+        out = _compact_tool_result_for_turn_log("web_search", data)
+        # Only the one with a real URL survives — it's the only
+        # entry the downstream join could ever hit.
+        assert len(out) == 1
+        assert out[0]["title"] == "A"
+
+    def test_web_fetch_projection(self):
+        data = {
+            "url": "https://example.com/page",
+            "title": "Deep Article",
+            "text": "full content" * 100,
+            "domain": "example.com",
+            "published_at": "2026-04-15",
+        }
+        out = _compact_tool_result_for_turn_log("web_fetch_url", data)
+        assert len(out) == 1
+        assert out[0]["title"] == "Deep Article"
+        # Snippet is truncated from the full text (D8: ~400 bytes).
+        assert len(out[0]["snippet"]) <= 500
+
+    def test_unknown_tool_returns_empty(self):
+        out = _compact_tool_result_for_turn_log("calculator", {"result": 42})
+        assert out == []
+
+    def test_malformed_input_returns_empty(self):
+        assert _compact_tool_result_for_turn_log("web_search", None) == []
+        assert _compact_tool_result_for_turn_log("web_search", "not a dict") == []
+
+    def test_projection_fits_d8_budget(self):
+        """D8 memory budget: a 10-turn conversation with 20 hits
+        per turn must stay under 80KB. That's ~400B average per
+        projection row. A single 20-row projection may go up to
+        ~12KB when every row's title + snippet are maxed out
+        (500B × 20 rows + JSON overhead ≈ 12KB); the budget is
+        an AVERAGE over the turn, not a per-row maximum. This
+        test pins the worst-case 20-row size to confirm we stay
+        close to the budget."""
+        import json
+        data = {
+            "results": [
+                {
+                    "url": f"https://example-{i}.com/path",
+                    "title": "Some reasonably long title about rates and policy" * 3,
+                    "snippet": "Snippet text " * 30,
+                    "date": "2026-04-18",
+                    "domain": f"example-{i}.com",
+                    "trust_tier": 2,
+                }
+                for i in range(20)
+            ],
+        }
+        out = _compact_tool_result_for_turn_log("web_search", data)
+        size = len(json.dumps(out).encode("utf-8"))
+        # Worst-case 20 rows with maxed-out fields: ~12KB.
+        # Typical workload (shorter titles, shorter snippets) runs
+        # closer to 6-8KB. 15KB is a generous ceiling that catches
+        # a regression (e.g., raw snippet uncapped).
+        assert size < 15_000, f"compact projection is {size} bytes; exceeds 15KB ceiling"
+
+    def test_fields_are_capped(self):
+        """Each row's title / snippet must be capped at 200 chars
+        even when the upstream tool returned a 5KB blob."""
+        data = {
+            "results": [{
+                "url": "https://a.com/x",
+                "title": "A" * 5000,
+                "snippet": "B" * 5000,
+                "domain": "a.com",
+            }],
+        }
+        out = _compact_tool_result_for_turn_log("web_search", data)
+        assert len(out) == 1
+        assert len(out[0]["title"]) <= 200
+        assert len(out[0]["snippet"]) <= 200
+
+
+class TestRegistryForwarding:
+    """Registry.execute accepts the new tool_results_this_turn kwarg
+    and forwards it into the ToolContext construction."""
+
+    @pytest.mark.asyncio
+    async def test_registry_forwards_turn_log(self, monkeypatch):
+        from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
+        from cyrenza.tools.registry import ToolRegistry
+
+        captured: dict = {}
+
+        class _SpyTool(BaseTool):
+            @property
+            def name(self) -> str:
+                return "_spy"
+
+            @property
+            def description(self) -> str:
+                return "spy"
+
+            @property
+            def parameters(self) -> dict:
+                return {"type": "object", "properties": {}}
+
+            async def execute(self, args, ctx: ToolContext):
+                captured["turn_log"] = ctx.tool_results_this_turn
+                return ToolResult.success({})
+
+        reg = ToolRegistry()
+        reg.register(_SpyTool())
+
+        turn_log = {"web_search": [{"url_hash": "abc", "title": "T"}]}
+        await reg.execute(
+            tool_id="_spy", args={},
+            tenant_id="t", user_id="u", workspace_id="w",
+            db=None, redis=None,
+            tool_results_this_turn=turn_log,
+        )
+        assert captured["turn_log"] is turn_log
+
+    @pytest.mark.asyncio
+    async def test_registry_default_empty_when_unset(self):
+        from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
+        from cyrenza.tools.registry import ToolRegistry
+
+        captured: dict = {}
+
+        class _SpyTool(BaseTool):
+            @property
+            def name(self) -> str:
+                return "_spy2"
+
+            @property
+            def description(self) -> str:
+                return "spy2"
+
+            @property
+            def parameters(self) -> dict:
+                return {"type": "object", "properties": {}}
+
+            async def execute(self, args, ctx: ToolContext):
+                captured["turn_log"] = ctx.tool_results_this_turn
+                return ToolResult.success({})
+
+        reg = ToolRegistry()
+        reg.register(_SpyTool())
+        await reg.execute(
+            tool_id="_spy2", args={},
+            tenant_id="t", user_id="u", workspace_id="w",
+            db=None, redis=None,
+        )
+        assert captured["turn_log"] == {}
+
+
+class TestBuildWebSourceMetadata:
+    """create_artifact._build_web_source_metadata collapses the
+    turn log into a url_hash → metadata map for the renderer."""
+
+    def test_empty_ctx_yields_empty_map(self):
+        from cyrenza.tools.create_artifact import _build_web_source_metadata
+        class _Ctx:
+            tool_results_this_turn = {}
+        assert _build_web_source_metadata(_Ctx()) == {}
+
+    def test_merges_web_search_and_web_fetch(self):
+        from cyrenza.tools.create_artifact import _build_web_source_metadata
+
+        class _Ctx:
+            tool_results_this_turn = {
+                "web_search": [
+                    {
+                        "url_hash": "abc123",
+                        "url": "https://a.com/1",
+                        "title": "snippet-title",
+                        "domain": "a.com",
+                    },
+                ],
+                "web_fetch_url": [
+                    {
+                        "url_hash": "abc123",
+                        "url": "https://a.com/1",
+                        "title": "richer-title-from-fetch",
+                        "domain": "a.com",
+                    },
+                ],
+            }
+
+        out = _build_web_source_metadata(_Ctx())
+        # Later entries win — web_fetch_url override a web_search snippet title
+        # because _build_web_source_metadata walks web_search then
+        # web_fetch_url and merges shallowly (dict.update wins).
+        assert out["abc123"]["title"] == "richer-title-from-fetch"
+
+    def test_drops_rows_without_url_hash(self):
+        from cyrenza.tools.create_artifact import _build_web_source_metadata
+
+        class _Ctx:
+            tool_results_this_turn = {
+                "web_search": [
+                    {"url_hash": "", "title": "no-key"},
+                    {"title": "missing"},
+                    {"url_hash": "good", "url": "https://x.com", "title": "ok"},
+                ],
+            }
+
+        out = _build_web_source_metadata(_Ctx())
+        assert "good" in out
+        assert out["good"]["title"] == "ok"
+        assert len(out) == 1
+
+    def test_non_dict_row_ignored(self):
+        from cyrenza.tools.create_artifact import _build_web_source_metadata
+
+        class _Ctx:
+            tool_results_this_turn = {
+                "web_search": [
+                    "not a dict",
+                    {"url_hash": "a", "title": "valid"},
+                ],
+            }
+
+        out = _build_web_source_metadata(_Ctx())
+        assert "a" in out
+
+    def test_returns_empty_on_attr_error(self):
+        """Missing tool_results_this_turn attribute → empty map,
+        no raise."""
+        from cyrenza.tools.create_artifact import _build_web_source_metadata
+
+        class _BareCtx:
+            pass
+
+        assert _build_web_source_metadata(_BareCtx()) == {}
+
+
+class TestRenderSpecField:
+    def test_default_empty(self):
+        spec = RenderSpec(title="t", content="c")
+        assert spec.web_source_metadata == {}
+
+
+class TestRenderersShowTitle:
+    """Every renderer's Web Sources section must show title + URL
+    when metadata is present and fall back to domain + access date
+    otherwise."""
+
+    TEXT = "Per Reuters [WEB:3f1c3b95dec2:reuters.com:2026-04-18], the Fed held rates."
+    META = {
+        "3f1c3b95dec2": {
+            "url": "https://www.reuters.com/article/fed-holds",
+            "title": "Fed Holds Rates Steady",
+            "published_at": "2026-04-17",
+        }
+    }
+
+    def test_markdown_with_metadata(self):
+        out = RENDERERS["markdown"].render(RenderSpec(
+            title="T", content=self.TEXT, web_source_metadata=self.META,
+        )).decode("utf-8")
+        assert "Fed Holds Rates Steady" in out
+        assert "https://www.reuters.com/article/fed-holds" in out
+        # Markdown link shape: [title](url)
+        assert "[Fed Holds Rates Steady](https://www.reuters.com/article/fed-holds)" in out
+
+    def test_markdown_without_metadata_falls_back(self):
+        out = RENDERERS["markdown"].render(RenderSpec(
+            title="T", content=self.TEXT, web_source_metadata={},
+        )).decode("utf-8")
+        assert "Fed Holds Rates Steady" not in out
+        assert "accessed 2026-04-18" in out
+
+    def test_html_with_metadata(self):
+        out = RENDERERS["html"].render(RenderSpec(
+            title="T", content=self.TEXT, web_source_metadata=self.META,
+        )).decode("utf-8")
+        assert 'href="https://www.reuters.com/article/fed-holds"' in out
+        assert "Fed Holds Rates Steady" in out
+        # D3 policy: URL lives in hover (href) — not inline text.
+        assert 'web-title' in out
+
+    def test_html_anchor_has_noopener(self):
+        """External links in the FE should carry rel='noopener
+        noreferrer' as a defense-in-depth measure."""
+        out = RENDERERS["html"].render(RenderSpec(
+            title="T", content=self.TEXT, web_source_metadata=self.META,
+        )).decode("utf-8")
+        assert 'rel="noopener noreferrer"' in out
+
+    def test_docx_pdf_text_pass_with_metadata(self):
+        out = apply_provenance_text_pass(
+            self.TEXT, render_format="docx",
+            web_source_metadata=self.META,
+        )
+        assert "Fed Holds Rates Steady" in out
+        assert "2026-04-17" in out  # published_at, not accessed
+
+    def test_docx_pdf_text_pass_fallback(self):
+        out = apply_provenance_text_pass(
+            self.TEXT, render_format="docx",
+        )
+        assert "Fed Holds Rates Steady" not in out
+        assert "accessed 2026-04-18" in out
+
+    def test_missing_key_still_falls_back(self):
+        """If the url_hash in content doesn't hit the metadata
+        map (e.g. it came from a prior turn), render the safe
+        domain + date fallback for that one row."""
+        mixed_text = (
+            "Known [WEB:3f1c3b95dec2:reuters.com:2026-04-18]. "
+            "Orphan-ish [WEB:ffff00001111:bloomberg.com:2026-04-18]."
+        )
+        out = RENDERERS["markdown"].render(RenderSpec(
+            title="T", content=mixed_text, web_source_metadata=self.META,
+        )).decode("utf-8")
+        # First row has title (hit); second row falls back.
+        assert "Fed Holds Rates Steady" in out
+        assert "bloomberg.com (accessed 2026-04-18)" in out

@@ -24,6 +24,7 @@ class DocxRenderer:
         from cyrenza.tools.create_artifact import _create_docx
         rendered_content = apply_provenance_text_pass(
             spec.content or "", render_format="docx",
+            web_source_metadata=spec.web_source_metadata,
         )
         return _create_docx(
             spec.title, rendered_content, spec.sections,

@@ -102,6 +102,66 @@ def _truncate_tool_result(content: str, max_chars: int = TOOL_RESULT_MAX_CHARS) 
     )
 
 
+# T12.P1 — turn-level compact projection. Given a successful tool
+# result's ``.data`` dict, return a list of per-row compact
+# dictionaries keyed by a stable join identifier. Downstream tools
+# look these up to enrich their output (create_artifact joins
+# web_search / web_fetch_url metadata onto ArtifactProvenanceRow
+# rows by url_hash). Per D8 the projection is thin — ~5-7 fields
+# per row with title / snippet capped at 200 chars — so the turn's
+# ctx stays under the 80KB budget even on deep research workflows.
+def _compact_tool_result_for_turn_log(
+    tool_name: str, data: dict | None,
+) -> list[dict]:
+    """Return compact projections for the tools whose results need
+    turn-level join surface. Unknown tools return ``[]`` and the
+    caller skips. Never raises — a bad data shape just produces an
+    empty list."""
+    if not isinstance(data, dict):
+        return []
+    out: list[dict] = []
+    # D8 budget — every field cap stays in a single constant so a
+    # regression (raw snippet, 5KB title) shows up against the
+    # projection-size test.
+    _SNIPPET_CAP = 200
+
+    if tool_name == "web_search":
+        for row in data.get("results") or []:
+            if not isinstance(row, dict):
+                continue
+            url = row.get("url") or ""
+            if not url:
+                # No url → no join key → can't enrich. Skip.
+                continue
+            from cyrenza.tools.artifact_synthesis.provenance import (
+                compute_url_hash,
+            )
+            out.append({
+                "url_hash": compute_url_hash(url),
+                "url": url,
+                "title": (row.get("title") or "")[:200],
+                "snippet": (row.get("snippet") or "")[:_SNIPPET_CAP],
+                "published_at": row.get("date") or row.get("published_at"),
+                "domain": row.get("domain") or "",
+                "trust_tier": row.get("trust_tier"),
+            })
+    elif tool_name == "web_fetch_url":
+        url = data.get("url") or ""
+        if url:
+            from cyrenza.tools.artifact_synthesis.provenance import (
+                compute_url_hash,
+            )
+            out.append({
+                "url_hash": compute_url_hash(url),
+                "url": url,
+                "title": (data.get("title") or "")[:200],
+                "snippet": (data.get("text") or "")[:_SNIPPET_CAP],
+                "published_at": data.get("published_at"),
+                "domain": data.get("domain") or "",
+            })
+    return out
+
+
 # Phrases the model sometimes leads a continuation with. We strip them
 # iteratively when they appear at the start of a continuation round
 # so the joined output reads cleanly. Conservative — every phrase in
@@ -753,6 +813,21 @@ async def run_pipeline(
             from cyrenza.pipeline.intent_classifier import IntentClassification
             _intent = IntentClassification()
 
+        # T12.P1 — turn-level tool-result log. Populated after every
+        # tool execution with a COMPACT projection (url_hash, title,
+        # snippet, published_at, domain, trust_tier — ~400 bytes per
+        # row). Downstream tools in later rounds read this dict to
+        # enrich their output; create_artifact joins it to populate
+        # ArtifactProvenanceRow.provenance_detail with titles + URLs
+        # so the rendered Sources appendix can show
+        # "reuters.com — Fed Holds Rates Steady (2026-04-18)"
+        # instead of just "reuters.com (accessed 2026-04-18)".
+        # Closes D3.
+        #
+        # Shape: ``{tool_name: [compact_dict, ...]}``. Lives for the
+        # lifetime of the turn — spans all MAX_TOOL_ROUNDS rounds.
+        _turn_tool_results: dict[str, list[dict[str, Any]]] = {}
+
         for _round in range(MAX_TOOL_ROUNDS):
             round_text = ""
             round_thinking = ""
@@ -1401,9 +1476,22 @@ async def run_pipeline(
                     accumulated_text=accumulated_text,
                     agent_prompt=system_prompt,
                     agent_name=agent.name,
+                    # T11.P3 — industry routing needs the agent's
+                    # industry slug on ToolContext. Was missing from
+                    # HEAD; added alongside T12.P1 so the
+                    # industry-default backend map (finance → SEC
+                    # EDGAR, legal → regulatory, etc.) actually
+                    # fires in production instead of always falling
+                    # back to general.
+                    agent_industry=getattr(agent, "industry", "") or "",
                     workflow_template_id=(
                         _wf_ctx.output_template_id if _wf_ctx else None
                     ),
+                    # T12.P1 — let the tool see prior tool results
+                    # from this turn. create_artifact reads this to
+                    # enrich provenance_detail with web_search
+                    # metadata by url_hash.
+                    tool_results_this_turn=_turn_tool_results,
                 )
                 if _tool_span:
                     _tool_span.set_attribute("tool.success", not result.is_error)
@@ -1418,6 +1506,29 @@ async def run_pipeline(
                     "content": result_str,
                     "is_error": result.is_error,
                 })
+
+                # T12.P1 — stash a COMPACT projection of the result
+                # on the turn-level log so downstream tools (e.g.
+                # create_artifact) can join against it by url_hash.
+                # Only web_search / web_fetch_url are projected
+                # today; _compact_tool_result_for_turn_log is the
+                # registry for future tools that want to feed the
+                # join surface.
+                if not result.is_error:
+                    try:
+                        _compact = _compact_tool_result_for_turn_log(
+                            tc["name"], result.data,
+                        )
+                        if _compact:
+                            _turn_tool_results.setdefault(
+                                tc["name"], []
+                            ).extend(_compact)
+                    except Exception as _turn_log_err:
+                        logger.debug(
+                            "turn_tool_results_stash_failed",
+                            tool_name=tc["name"],
+                            error=str(_turn_log_err)[:200],
+                        )
 
                 # Persist the FULL tool output on the tool_call entry so the
                 # /tool-results lookup endpoint can serve it later. Capped at

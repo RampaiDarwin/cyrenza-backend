@@ -22,6 +22,37 @@ from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
 # from the YAML template registry instead of maintaining a hand-edited list.
 # Cached at import time — TEMPLATES is read-only at runtime so the enum is
 # stable for the process lifetime.
+def _build_web_source_metadata(ctx: Any) -> dict[str, dict[str, Any]]:
+    """T12.P1 — collapse the turn-level tool log into a url_hash
+    → metadata join map for the renderer. Drawn from
+    ``ctx.tool_results_this_turn`` across both ``web_search`` and
+    ``web_fetch_url``; later entries win on collision so a
+    full-fetch's richer title overrides a search-snippet title for
+    the same URL. Returns an empty dict if the tool log is empty
+    or absent."""
+    meta: dict[str, dict[str, Any]] = {}
+    try:
+        turn_log = getattr(ctx, "tool_results_this_turn", {}) or {}
+        for tool_name in ("web_search", "web_fetch_url"):
+            for row in turn_log.get(tool_name, []):
+                if not isinstance(row, dict):
+                    continue
+                uh = row.get("url_hash") or ""
+                if not uh:
+                    continue
+                # Merge shallowly — later rows win on collision.
+                existing = meta.get(uh) or {}
+                existing.update({
+                    k: v for k, v in row.items()
+                    if k in ("url", "title", "snippet", "published_at", "domain")
+                    and v
+                })
+                meta[uh] = existing
+    except Exception:
+        return {}
+    return meta
+
+
 def _artifact_type_enum() -> list[str]:
     """Return every registered artifact_type id, sorted.
 
@@ -659,6 +690,14 @@ class CreateArtifactTool(BaseTool):
                     f"Unsupported format: {fmt}. "
                     f"Known: {', '.join(sorted(RENDERERS.keys()))}"
                 )
+            # T12.P1 — build the url_hash → metadata map once per
+            # render so the Web Sources appendix can show
+            # "reuters.com — Fed Holds Rates Steady (2026-04-18)"
+            # instead of just "reuters.com (accessed 2026-04-18)".
+            # Join surface comes from the turn-level tool log
+            # (ctx.tool_results_this_turn). Missing keys fall back
+            # to the domain-only rendering.
+            _web_metadata = _build_web_source_metadata(ctx)
             file_bytes = renderer.render(RenderSpec(
                 title=title,
                 content=content,
@@ -668,6 +707,7 @@ class CreateArtifactTool(BaseTool):
                 table_data=table_data,
                 agent_name=ctx.agent_name,
                 professional_format=not sections,
+                web_source_metadata=_web_metadata,
             ))
 
             # Tranche 6: post-render integrity gate. Refuses to surface
@@ -893,6 +933,7 @@ class CreateArtifactTool(BaseTool):
                                     table_data=table_data,
                                     agent_name=ctx.agent_name,
                                     professional_format=not sections,
+                                    web_source_metadata=_web_metadata,
                                 ))
                         except (SynthesizerError, Exception) as _retry_err:
                             logger.warning(
@@ -1146,6 +1187,57 @@ class CreateArtifactTool(BaseTool):
                             )
                         except Exception:
                             _tier = 3
+                        # T12.P1 — join against the turn-level tool
+                        # results to pick up {url, title, snippet,
+                        # published_at} that would otherwise be lost
+                        # after parse time. Match by url_hash so the
+                        # lookup is O(N) over at most ~20-40 hits
+                        # for the whole turn.
+                        _url: str | None = None
+                        _title: str | None = None
+                        _snippet: str | None = None
+                        _published_at: str | None = None
+                        try:
+                            _join_rows = (
+                                ctx.tool_results_this_turn.get(
+                                    "web_search", []
+                                )
+                                + ctx.tool_results_this_turn.get(
+                                    "web_fetch_url", []
+                                )
+                            )
+                            for _row in _join_rows:
+                                if (_row.get("url_hash") or "") == web_rec.url_hash:
+                                    _url = _row.get("url") or None
+                                    _title = _row.get("title") or None
+                                    _snippet = _row.get("snippet") or None
+                                    _published_at = _row.get("published_at")
+                                    break
+                        except Exception as _join_err:
+                            logger.debug(
+                                "provenance_detail_tool_result_join_failed",
+                                error=str(_join_err)[:200],
+                            )
+
+                        # Build provenance_detail — always include the
+                        # T11.P4 fields; tack on the tool-result join
+                        # fields whenever the lookup succeeded.
+                        _detail: dict[str, Any] = {
+                            "domain": web_rec.domain,
+                            "url_hash": web_rec.url_hash,
+                            "accessed_at": web_rec.accessed_date,
+                            # T11.P4 — persist for the FE / Sources appendix.
+                            "trust_tier": _tier,
+                        }
+                        if _url:
+                            _detail["url"] = _url
+                        if _title:
+                            _detail["title"] = _title
+                        if _snippet:
+                            _detail["snippet"] = _snippet
+                        if _published_at:
+                            _detail["published_at"] = _published_at
+
                         ctx.db.add(ArtifactProvenanceRow(
                             artifact_id=artifact_id,
                             tenant_id=ctx.tenant_id,
@@ -1158,13 +1250,7 @@ class CreateArtifactTool(BaseTool):
                             line_range=None,
                             ordinal=web_rec.ordinal,
                             resolution_status="validation_skipped",
-                            provenance_detail={
-                                "domain": web_rec.domain,
-                                "url_hash": web_rec.url_hash,
-                                "accessed_at": web_rec.accessed_date,
-                                # T11.P4 — persist for the FE / Sources appendix.
-                                "trust_tier": _tier,
-                            },
+                            provenance_detail=_detail,
                         ))
                     await ctx.db.flush()
             except Exception as _prov_err:

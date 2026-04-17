@@ -48,12 +48,22 @@ class ToolRegistry:
         agent_name: str = "",
         agent_industry: str = "",
         workflow_template_id: str | None = None,
+        tool_results_this_turn: dict | None = None,
     ) -> ToolResult:
         """Execute a tool by ID with context.
 
         `workflow_template_id` is set when the request was invoked via a
         saved Cyrenza Workflow with an output_template_id binding. Used
         by `create_artifact` to honor the workflow's bound template.
+
+        `tool_results_this_turn` (T12.P1) is the turn-level log of
+        compact tool-result projections populated by the agentic
+        loop (cyrenza.pipeline.stream). It lets downstream tools
+        look up prior tool calls by stable id — create_artifact
+        reads web_search results by url_hash to enrich
+        ArtifactProvenanceRow.provenance_detail with titles + URLs
+        that would otherwise be lost at marker parse time. When
+        None, the tool sees an empty dict and the lookup is a miss.
         """
         tool = self._tools.get(tool_id)
         if not tool:
@@ -74,6 +84,7 @@ class ToolRegistry:
             agent_name=agent_name,
             agent_industry=agent_industry,
             workflow_template_id=workflow_template_id,
+            tool_results_this_turn=tool_results_this_turn or {},
         )
         return await tool.safe_execute(args, ctx)
 

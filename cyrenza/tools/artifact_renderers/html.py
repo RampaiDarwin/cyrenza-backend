@@ -112,16 +112,45 @@ class HtmlRenderer:
                     f' data-trust-tier="{rec.trust_tier}"'
                     f' data-trust-label="{_html.escape(tier_label(rec.trust_tier))}"'
                 )
-            web_items = "\n".join(
-                f'  <li id="web-{rec.short_ref()}" data-marker-id="{rec.marker_id}"'
-                f'{_trust_attrs(rec)}>'
-                f'[{rec.short_ref()}] '
-                f'<span class="web-domain">{_html.escape(rec.domain)}</span> '
-                f'<span class="web-accessed">(accessed '
-                f'{_html.escape(rec.accessed_date)})</span>'
-                f"</li>"
-                for rec in pmap.web_records
-            )
+            # T12.P1 — attach title + URL + published_at when the
+            # turn log carried them; keep the domain + accessed_date
+            # as a fallback and embed the URL as an anchor (D3: URL
+            # lives in hover / footnote).
+            _meta = spec.web_source_metadata or {}
+            _web_li: list[str] = []
+            for rec in pmap.web_records:
+                _hit = _meta.get(rec.url_hash) or {}
+                _title = _hit.get("title") or ""
+                _url = _hit.get("url") or ""
+                _pub = _hit.get("published_at") or ""
+                # Title segment — wrap the title in an <a> so clicks
+                # hit the source; hover shows the URL.
+                if _title and _url:
+                    title_html = (
+                        f'<span class="web-title">'
+                        f'<a href="{_html.escape(_url)}" target="_blank" '
+                        f'rel="noopener noreferrer">'
+                        f'{_html.escape(_title)}</a>'
+                        f"</span> "
+                    )
+                else:
+                    title_html = ""
+                date_html = (
+                    f'<span class="web-published">({_html.escape(_pub)})</span>'
+                    if _pub else
+                    f'<span class="web-accessed">'
+                    f'(accessed {_html.escape(rec.accessed_date)})</span>'
+                )
+                _web_li.append(
+                    f'  <li id="web-{rec.short_ref()}" '
+                    f'data-marker-id="{rec.marker_id}"'
+                    f'{_trust_attrs(rec)}>'
+                    f'[{rec.short_ref()}] '
+                    f'<span class="web-domain">{_html.escape(rec.domain)}</span> '
+                    f'{title_html}{date_html}'
+                    f"</li>"
+                )
+            web_items = "\n".join(_web_li)
             out.append(
                 "\n\n<aside id=\"web-sources-drawer\" class=\"web-sources\">"
                 "\n  <h3>Web Sources</h3>\n  <ol>\n"

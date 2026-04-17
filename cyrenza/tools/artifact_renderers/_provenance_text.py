@@ -30,15 +30,24 @@ from cyrenza.tools.artifact_synthesis.provenance import (
 
 
 def apply_provenance_text_pass(
-    text: str, *, render_format: str = "unknown",
+    text: str,
+    *,
+    render_format: str = "unknown",
+    web_source_metadata: dict[str, dict] | None = None,
 ) -> str:
     """Return ``text`` with markers replaced + a ``Sources`` section
-    (plus a ``Web Sources`` section when any web markers were
-    present) appended. No-op when no markers are found.
+    (plus a ``Web Sources`` + ``Key Facts`` section when those
+    markers are present) appended. No-op when no markers are found.
 
     ``render_format`` is forwarded to :func:`replace_markers` for the
     orphan-marker counter label (Remediation A1). Callers should pass
     their own format (``docx`` / ``pdf``).
+
+    ``web_source_metadata`` (T12.P1) is an optional url_hash →
+    {url, title, snippet, published_at} lookup. When a web
+    citation's url_hash hits the map, the Web Sources appendix
+    row shows the title + publication date alongside the domain
+    (closes D3); misses fall back to domain + access_date only.
     """
     if not text:
         return text
@@ -113,11 +122,24 @@ def apply_provenance_text_pass(
         sections.append("")
         sections.append("## Web Sources")
         sections.append("")
-        sections.extend(
-            f"[{rec.short_ref()}] {rec.domain} "
-            f"(accessed {rec.accessed_date}){_badge(rec.trust_tier)}"
-            for rec in pmap.web_records
-        )
+        _meta = web_source_metadata or {}
+        for rec in pmap.web_records:
+            _hit = _meta.get(rec.url_hash) or {}
+            _title = (_hit.get("title") or "").strip()
+            _pub = (_hit.get("published_at") or "").strip()
+            # Prefer: "[W1] reuters.com — Fed Holds Rates Steady (2026-04-18) — primary source"
+            # Fallback: "[W1] reuters.com (accessed 2026-04-18) — primary source"
+            if _title:
+                date_part = f"({_pub})" if _pub else f"(accessed {rec.accessed_date})"
+                sections.append(
+                    f"[{rec.short_ref()}] {rec.domain} — {_title} "
+                    f"{date_part}{_badge(rec.trust_tier)}"
+                )
+            else:
+                sections.append(
+                    f"[{rec.short_ref()}] {rec.domain} "
+                    f"(accessed {rec.accessed_date}){_badge(rec.trust_tier)}"
+                )
     if pmap.fact_records:
         # T11.P5 — structured-facts appendix. Labelled distinctly
         # from Web Sources so a reader skimming the document knows

@@ -97,11 +97,33 @@ class MarkdownRenderer:
                 return ""
 
             parts.append("\n\n## Web Sources\n\n")
-            parts.append("\n".join(
-                f"[^w{rec.ordinal + 1}]: {rec.domain} "
-                f"(accessed {rec.accessed_date}){_badge(rec.trust_tier)}"
-                for rec in pmap.web_records
-            ))
+            # T12.P1 — title + URL + published_at from the turn log
+            # when available; fall back to domain + accessed_date.
+            _meta = spec.web_source_metadata or {}
+            _web_lines: list[str] = []
+            for rec in pmap.web_records:
+                _hit = _meta.get(rec.url_hash) or {}
+                _title = (_hit.get("title") or "").strip()
+                _url = (_hit.get("url") or "").strip()
+                _pub = (_hit.get("published_at") or "").strip()
+                if _title and _url:
+                    date_part = f"({_pub})" if _pub else f"(accessed {rec.accessed_date})"
+                    # Link markdown wraps the title so readers can
+                    # click through. D3 said "URL in hover/footnote"
+                    # — markdown's link syntax renders as both (title
+                    # visible, URL on hover in most viewers).
+                    _web_lines.append(
+                        f"[^w{rec.ordinal + 1}]: {rec.domain} — "
+                        f"[{_title}]({_url}) {date_part}"
+                        f"{_badge(rec.trust_tier)}"
+                    )
+                else:
+                    _web_lines.append(
+                        f"[^w{rec.ordinal + 1}]: {rec.domain} "
+                        f"(accessed {rec.accessed_date})"
+                        f"{_badge(rec.trust_tier)}"
+                    )
+            parts.append("\n".join(_web_lines))
         if pmap.fact_records:
             # T11.P5 — structured-facts section, distinct footnote
             # namespace.
