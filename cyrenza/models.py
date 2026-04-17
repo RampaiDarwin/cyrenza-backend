@@ -1037,6 +1037,68 @@ class PendingIngestionRow(Base):
     )
 
 
+class FirmKnowledgeIngestRow(Base):
+    """Durable queue for firm-knowledge auto-ingest (Remediation
+    Phase 6 / B10).
+
+    Artifacts that complete synthesis are enqueued here instead of
+    dispatched via ``asyncio.create_task``. The scheduler drains due
+    rows on a 60s tick, calls ``cyrenza.knowledge.ingest.ingest_artifact``,
+    and advances the row through ``processing`` → ``completed`` /
+    ``retrying`` / ``failed``. Retries use the webhook-dispatch
+    backoff (10s, 60s, 300s) up to ``max_attempts`` before the row
+    lands in the DLQ (status = ``failed``).
+
+    Payload carries everything ``ingest_artifact`` needs; no FK to
+    ``artifacts`` so an artifact delete doesn't orphan an in-flight
+    queue row (the ingest simply fails on the lookup and retries
+    drain into the DLQ).
+    """
+    __tablename__ = "firm_knowledge_ingest_queue"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    artifact_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    # One of: pending | processing | completed | retrying | failed
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", server_default="pending",
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default="3",
+    )
+    # Next scheduled attempt. Worker filters ``WHERE status IN
+    # ('pending','retrying') AND (next_retry_at IS NULL OR
+    # next_retry_at <= now())`` — same shape PendingIngestionRow
+    # uses so the ops mental model is uniform.
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    # Full payload hand-off to ``ingest_artifact``. Shape:
+    # ``{title, content, artifact_type, audience, format, ...}``.
+    # Stored as JSONB so new fields land without another migration.
+    payload: Mapped[dict] = mapped_column(JSONB, default=dict)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        # Worker's ready-to-run scan — equivalent to PendingIngestionRow's
+        # index. Partial-index-on-active-statuses is a follow-up once
+        # the queue has enough historical rows to justify one.
+        Index("ix_firm_knowledge_ingest_retry", "status", "next_retry_at"),
+    )
+
+
 class MemoryRow(Base):
     __tablename__ = "memories"
 

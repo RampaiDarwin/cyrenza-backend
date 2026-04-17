@@ -135,6 +135,12 @@ async def scheduler_loop(interval: int = 60) -> None:
                 await _run_watcher_tick()
                 last_watcher_tick = now
 
+            # Remediation Phase 6 (B10) — firm-knowledge ingest drainer
+            # (every 60s). Was fire-and-forget ``asyncio.create_task``
+            # inside create_artifact; now rows land in a durable queue
+            # and this tick drains them with retry + DLQ.
+            await _run_firm_knowledge_ingest_drainer()
+
             # Tranche 9 9A — weekly eval suite (Sundays 2am local).
             # Guard: only run when we've crossed into Sunday 02:00 and
             # the last run was more than 6 days ago.
@@ -204,6 +210,38 @@ async def scheduler_loop(interval: int = 60) -> None:
             break
         except Exception as e:
             logger.error("scheduler_error", error=str(e))
+
+
+async def _run_firm_knowledge_ingest_drainer() -> None:
+    """Remediation Phase 6 (B10) — drain up to 25 due rows from the
+    firm-knowledge ingest durable queue per tick. Exceptions at the
+    per-row level are already handled inside
+    :func:`drain_firm_knowledge_ingest_queue`; the catch here only
+    guards against session / DB hand-off bugs."""
+    try:
+        from cyrenza.db import get_session
+        from cyrenza.knowledge.ingest import (
+            drain_firm_knowledge_ingest_queue,
+        )
+        async for session in get_session():
+            try:
+                processed = await drain_firm_knowledge_ingest_queue(
+                    session, max_batch=25,
+                )
+                if processed:
+                    await session.commit()
+                    logger.debug(
+                        "firm_knowledge_ingest_drained",
+                        processed=processed,
+                    )
+            finally:
+                await session.close()
+            break
+    except Exception as e:
+        logger.warning(
+            "firm_knowledge_ingest_drainer_failed",
+            error=str(e)[:300],
+        )
 
 
 async def _run_vault_reconciler() -> None:

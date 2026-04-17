@@ -97,6 +97,16 @@ async def ingest_artifact(
             reason="empty_content",
         )
 
+    # Remediation Phase 6 / D4 — strip inline citation markers before
+    # indexing. At re-ingest time, the ``[PROV:chunk_id:...]`` markers
+    # reference chunks one generation removed; the ``[WEB:...]``
+    # markers point at URLs that may have already rotated. Leaving
+    # them in makes the re-indexed text noisy and produces stale
+    # orphans when a downstream render passes this chunk's text
+    # through replace_markers. The Sources / Web Sources appendix
+    # text survives (it's plain markdown by this point).
+    input_.content = _strip_citation_markers(input_.content)
+
     quality = classify_quality(
         had_user_edits=input_.had_user_edits,
         was_rejected=input_.was_rejected,
@@ -222,3 +232,219 @@ async def _ingest_to_vector_store(
     # Remove any existing chunks for this source (idempotent re-ingest).
     await store.delete_by_source(source_id, input_.tenant_id)
     return await store.store(chunks, vectors, input_.tenant_id)
+
+
+# ---------------------------------------------------------------------------
+# Remediation Phase 6 — citation-marker stripping (D4).
+#
+# Re-ingesting an artifact into the firm-knowledge corpus means its
+# chunk text will be served as search results to FUTURE turns. The
+# inline ``[PROV:chunk_id:source_file_id:page]`` markers point at
+# chunks that exist one generation back; the ``[WEB:...]`` markers
+# point at URLs whose contents may drift. Per the D4 design decision
+# we strip both. The rendered Sources appendix text survives as plain
+# body text so future retrievals still read who the source was.
+# ---------------------------------------------------------------------------
+
+
+def _strip_citation_markers(text: str) -> str:
+    """Remove ``[PROV:...]`` and ``[WEB:...]`` tokens from ``text``
+    (keeping surrounding punctuation). The regexes come from the
+    provenance module so there is one grammar source of truth."""
+    if not text:
+        return text
+    try:
+        from cyrenza.tools.artifact_synthesis.provenance import (
+            PROV_RE, WEB_RE,
+        )
+    except Exception:
+        return text
+    # Single pass per regex; a trailing space is collapsed so we
+    # don't leave a double-space where the marker used to live.
+    out = PROV_RE.sub("", text)
+    out = WEB_RE.sub("", out)
+    # Collapse "  " → " " at natural boundaries (space+punctuation or
+    # space+space) while preserving paragraph breaks.
+    import re as _re
+    out = _re.sub(r"[ \t]{2,}", " ", out)
+    # Tidy leading space before common punctuation.
+    out = _re.sub(r"\s+([.,;:!?])", r"\1", out)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Remediation Phase 6 (B10) — durable queue enqueue + drainer.
+# ---------------------------------------------------------------------------
+
+_RETRY_DELAYS_SECONDS: tuple[int, ...] = (10, 60, 300)
+
+
+async def enqueue_firm_knowledge_ingest(
+    input_: ArtifactIngestInput, db,
+) -> str | None:
+    """Write a ``FirmKnowledgeIngestRow`` row and return its id.
+
+    Caller is ``create_artifact`` on the success path. Any failure
+    here is logged and swallowed — artifact delivery is never
+    blocked by a queue-write problem. The counter
+    ``cyrenza_artifact_firm_knowledge_ingest_outcome_total{outcome=\"enqueued\"}``
+    ticks on success.
+    """
+    from cyrenza.models import FirmKnowledgeIngestRow
+
+    try:
+        payload = {
+            "artifact_id": input_.artifact_id,
+            "tenant_id": input_.tenant_id,
+            "user_id": input_.user_id,
+            "workspace_id": input_.workspace_id,
+            "agent_id": input_.agent_id,
+            "title": input_.title,
+            "content": input_.content,
+            "artifact_type": input_.artifact_type,
+            "audience": input_.audience,
+            "format": input_.format,
+            "had_user_edits": input_.had_user_edits,
+            "was_rejected": getattr(input_, "was_rejected", False),
+        }
+        row = FirmKnowledgeIngestRow(
+            tenant_id=input_.tenant_id,
+            artifact_id=input_.artifact_id,
+            status="pending",
+            payload=payload,
+        )
+        db.add(row)
+        await db.flush()
+        try:
+            from cyrenza.observability.metrics import (
+                record_artifact_firm_knowledge_ingest_outcome,
+            )
+            record_artifact_firm_knowledge_ingest_outcome(outcome="enqueued")
+        except Exception:
+            pass
+        return row.id
+    except Exception as e:
+        logger.warning(
+            "firm_knowledge_ingest_enqueue_failed",
+            artifact_id=input_.artifact_id,
+            error=str(e)[:300],
+        )
+        return None
+
+
+async def drain_firm_knowledge_ingest_queue(
+    db, *, max_batch: int = 25,
+) -> int:
+    """Drain up to ``max_batch`` due rows from the queue.
+
+    Called from the scheduler's 60-second tick (or directly in a
+    test). Returns the number of rows processed (regardless of
+    outcome). Exceptions in the per-row worker are caught and the
+    row transitions to ``retrying`` or ``failed`` with the error
+    persisted; one poisoned row never stalls the queue.
+    """
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import or_, select
+
+    from cyrenza.models import FirmKnowledgeIngestRow
+
+    now = datetime.now(timezone.utc)
+    stmt = (
+        select(FirmKnowledgeIngestRow)
+        .where(
+            FirmKnowledgeIngestRow.status.in_(("pending", "retrying")),
+            or_(
+                FirmKnowledgeIngestRow.next_retry_at.is_(None),
+                FirmKnowledgeIngestRow.next_retry_at <= now,
+            ),
+        )
+        .order_by(FirmKnowledgeIngestRow.created_at.asc())
+        .limit(max_batch)
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    if not rows:
+        return 0
+
+    for row in rows:
+        row.status = "processing"
+        row.attempts = (row.attempts or 0) + 1
+        await db.flush()
+        payload = dict(row.payload or {})
+        try:
+            input_ = ArtifactIngestInput(
+                artifact_id=payload["artifact_id"],
+                tenant_id=payload["tenant_id"],
+                user_id=payload.get("user_id", ""),
+                workspace_id=payload.get("workspace_id", ""),
+                agent_id=payload.get("agent_id", ""),
+                title=payload.get("title", ""),
+                content=payload.get("content", ""),
+                artifact_type=payload.get("artifact_type", "report"),
+                audience=payload.get("audience", "internal_peer"),
+                format=payload.get("format", "docx"),
+                had_user_edits=bool(payload.get("had_user_edits", False)),
+            )
+            result = await ingest_artifact(input_, db=db)
+            if not result.indexed and result.reason not in (
+                "firm_knowledge_auto_index_off",
+                "empty_content",
+            ):
+                raise RuntimeError(
+                    f"ingest_artifact returned indexed=False: "
+                    f"{result.reason}"
+                )
+            row.status = "completed"
+            row.last_error = None
+            try:
+                from cyrenza.observability.metrics import (
+                    record_artifact_firm_knowledge_ingest_outcome,
+                )
+                record_artifact_firm_knowledge_ingest_outcome(
+                    outcome="success",
+                )
+            except Exception:
+                pass
+        except Exception as e:
+            row.last_error = str(e)[:500]
+            if row.attempts >= (row.max_attempts or 3):
+                row.status = "failed"
+                logger.error(
+                    "firm_knowledge_ingest_dlq",
+                    artifact_id=payload.get("artifact_id"),
+                    attempts=row.attempts,
+                    error=str(e)[:300],
+                )
+                try:
+                    from cyrenza.observability.metrics import (
+                        record_artifact_firm_knowledge_ingest_outcome,
+                    )
+                    record_artifact_firm_knowledge_ingest_outcome(
+                        outcome="dlq",
+                    )
+                except Exception:
+                    pass
+            else:
+                row.status = "retrying"
+                delay = _RETRY_DELAYS_SECONDS[
+                    min(row.attempts - 1, len(_RETRY_DELAYS_SECONDS) - 1)
+                ]
+                row.next_retry_at = now + timedelta(seconds=delay)
+                logger.warning(
+                    "firm_knowledge_ingest_retry_scheduled",
+                    artifact_id=payload.get("artifact_id"),
+                    attempt=row.attempts,
+                    delay_seconds=delay,
+                    error=str(e)[:300],
+                )
+                try:
+                    from cyrenza.observability.metrics import (
+                        record_artifact_firm_knowledge_ingest_outcome,
+                    )
+                    record_artifact_firm_knowledge_ingest_outcome(
+                        outcome="retry",
+                    )
+                except Exception:
+                    pass
+        await db.flush()
+    return len(rows)

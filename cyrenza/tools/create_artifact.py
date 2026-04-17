@@ -1099,18 +1099,25 @@ class CreateArtifactTool(BaseTool):
             # Tranche 8 Loop A: auto-index the artifact into the firm-
             # knowledge corpus when the tenant has opted in. The ingest
             # module reads the ``tenant_quotas.firm_knowledge_auto_index``
-            # flag itself and no-ops when off. Fire-and-forget: any
-            # failure MUST NOT break artifact delivery.
+            # flag itself and no-ops when off.
+            #
+            # Remediation Phase 6 (B10) — was previously
+            # ``asyncio.create_task(_firm_knowledge_ingest_safe(...))``
+            # which dropped silently on process restart / task
+            # exception. Now a durable row is enqueued;
+            # scheduler.runner drains the queue on a 60s tick with
+            # retry + DLQ. Artifact delivery is never blocked by a
+            # queue-write failure; the enqueue helper swallows + logs.
             try:
                 from cyrenza.knowledge.ingest import (
-                    ArtifactIngestInput, ingest_artifact,
+                    ArtifactIngestInput, enqueue_firm_knowledge_ingest,
                 )
                 _synthesized_text = (
                     synthesis_result.to_markdown()
                     if synthesis_used and synthesis_result is not None
                     else (content or "")
                 )
-                asyncio.create_task(_firm_knowledge_ingest_safe(
+                await enqueue_firm_knowledge_ingest(
                     ArtifactIngestInput(
                         artifact_id=artifact_id,
                         tenant_id=ctx.tenant_id,
@@ -1126,10 +1133,11 @@ class CreateArtifactTool(BaseTool):
                         was_rejected=False,
                         conversation_id=ctx.conversation_id,
                     ),
-                ))
+                    db=ctx.db,
+                )
             except Exception as _fk_err:
                 logger.debug(
-                    "firm_knowledge_ingest_schedule_failed",
+                    "firm_knowledge_ingest_enqueue_failed",
                     error=str(_fk_err)[:200],
                 )
 
@@ -1172,25 +1180,12 @@ class CreateArtifactTool(BaseTool):
             return ToolResult.error(f"Failed to create {fmt} artifact: {e}")
 
 
-async def _firm_knowledge_ingest_safe(input_: Any) -> None:
-    """Fire-and-forget wrapper around :func:`ingest_artifact`.
-
-    Opens its own DB session so the ingest runs independently of the
-    caller's txn (which has already committed the artifact by the time
-    this task fires). Never raises — all failures log and swallow.
-    """
-    try:
-        from cyrenza.db import _session_factory
-        from cyrenza.knowledge.ingest import ingest_artifact
-        if _session_factory is None:
-            return
-        async with _session_factory() as session:
-            await ingest_artifact(input_, db=session)
-    except Exception as e:
-        logger.debug(
-            "firm_knowledge_ingest_background_failed",
-            error=str(e)[:200],
-        )
+# Note: the pre-Phase-6 helper ``_firm_knowledge_ingest_safe`` used
+# to live here. It was the fire-and-forget ``asyncio.create_task``
+# target for firm-knowledge ingest and was removed alongside
+# Remediation Phase 6 (B10) — see ``cyrenza.knowledge.ingest.
+# enqueue_firm_knowledge_ingest`` and
+# ``drain_firm_knowledge_ingest_queue`` for the durable replacement.
 
 
 def _should_run_synthesis(args: dict[str, Any]) -> bool:
