@@ -30,6 +30,8 @@ from cyrenza.observability.drift import (
     FAILURE_RATE_CRITICAL_PP,
     FAILURE_RATE_WARN_PP,
     MIN_SAMPLES,
+    RETRY_RATE_CRITICAL_PP,
+    RETRY_RATE_WARN_PP,
     TOOL_MIX_CRITICAL_PP,
     TOOL_MIX_WARN_PP,
     acknowledge_alert,
@@ -62,6 +64,49 @@ async def _seed_audit(
         duration_ms=10,
         outcome=outcome,
         error=None,
+        created_at=_now() - timedelta(hours=hours_ago),
+    ))
+    await db.flush()
+
+
+async def _seed_artifact_for_agent(
+    db, *, tenant_id: str, agent_id: str,
+    retry_count: int, hours_ago: float,
+):
+    """Seed one ArtifactRow (via a dedicated ConversationRow) so the
+    drift detector's retry-rate JOIN can find it. Each artifact gets
+    a fresh conversation so multiple artifacts don't collide on the
+    conversation primary key."""
+    from cyrenza.models import ArtifactRow, ConversationRow, TenantRow
+
+    # Ensure the tenant exists (artifacts FK into tenants).
+    existing_tenant = await db.get(TenantRow, tenant_id)
+    if existing_tenant is None:
+        db.add(TenantRow(
+            id=tenant_id, name=tenant_id, slug=tenant_id, plan="starter",
+        ))
+        await db.flush()
+
+    conv_id = str(uuid.uuid4())
+    db.add(ConversationRow(
+        id=conv_id,
+        tenant_id=tenant_id,
+        workspace_id="ws-1",
+        user_id="user-1",
+        agent_id=agent_id,
+        title="drift test",
+    ))
+    await db.flush()
+
+    db.add(ArtifactRow(
+        id=str(uuid.uuid4()),
+        tenant_id=tenant_id,
+        conversation_id=conv_id,
+        title="x",
+        format="docx",
+        storage_path="/tmp/x",
+        review_status="passed" if retry_count == 0 else "passed",
+        review_retry_count=retry_count,
         created_at=_now() - timedelta(hours=hours_ago),
     ))
     await db.flush()
@@ -164,6 +209,7 @@ class TestBaselineComputation:
 async def _seed_baseline(db_session, *, agent_id: str, tool_mix: dict[str, float],
                          failure_rate_pct: float = 0.0,
                          artifact_success_rate_pct: float = 100.0,
+                         retry_rate_pct: float | None = None,
                          sample_size: int = 500):
     from cyrenza.models import AgentBehaviorBaselineRow
 
@@ -172,6 +218,7 @@ async def _seed_baseline(db_session, *, agent_id: str, tool_mix: dict[str, float
         tool_mix_json=tool_mix,
         failure_rate_pct=failure_rate_pct,
         artifact_success_rate_pct=artifact_success_rate_pct,
+        retry_rate_pct=retry_rate_pct,
         sample_size=sample_size,
         window_days=14,
         computed_at=_now() - timedelta(days=1),
@@ -295,6 +342,9 @@ class TestDriftThresholdGuards:
     def test_artifact_success_thresholds(self):
         assert 0 < ARTIFACT_SUCCESS_WARN_PP < ARTIFACT_SUCCESS_CRITICAL_PP
 
+    def test_retry_rate_thresholds(self):
+        assert 0 < RETRY_RATE_WARN_PP < RETRY_RATE_CRITICAL_PP <= 100
+
     def test_min_samples_reasonable(self):
         assert MIN_SAMPLES >= 10
 
@@ -302,6 +352,149 @@ class TestDriftThresholdGuards:
         # Dedup window should be at least one drift-check cycle (1 day)
         # so persistent drift doesn't spawn a new row every night.
         assert ALERT_DEDUP_WINDOW_DAYS >= 1
+
+
+class TestRetryRateSignal:
+    @pytest.mark.asyncio
+    async def test_baseline_captures_retry_rate(self, db_session):
+        """Baseline compute reads ArtifactRow.review_retry_count
+        joined through ConversationRow → agent_id."""
+        # Enough audit rows to clear the MIN_SAMPLES floor.
+        for _ in range(MIN_SAMPLES):
+            await _seed_audit(
+                db_session, tenant_id="t1", agent_id="retry-test",
+                tool_name="create_artifact", outcome="ok", hours_ago=48,
+            )
+        # 10 artifacts, 3 of them needed a retry → 30% retry rate.
+        for _ in range(7):
+            await _seed_artifact_for_agent(
+                db_session, tenant_id="t1", agent_id="retry-test",
+                retry_count=0, hours_ago=48,
+            )
+        for _ in range(3):
+            await _seed_artifact_for_agent(
+                db_session, tenant_id="t1", agent_id="retry-test",
+                retry_count=2, hours_ago=48,
+            )
+        await db_session.commit()
+
+        snap = await compute_agent_baseline(
+            db_session, agent_id="retry-test",
+        )
+        assert snap is not None
+        assert snap.retry_rate_pct == pytest.approx(30.0)
+
+    @pytest.mark.asyncio
+    async def test_baseline_retry_rate_is_none_when_no_artifacts(self, db_session):
+        """Agent with audit rows but no artifacts → retry_rate = None
+        (unknown), not 0. Otherwise the first artifact ever would
+        trigger a spurious 'retry_rate went from 0 to X%' alert."""
+        for _ in range(MIN_SAMPLES):
+            await _seed_audit(
+                db_session, tenant_id="t1", agent_id="no-arts",
+                tool_name="vault_search", outcome="ok", hours_ago=48,
+            )
+        await db_session.commit()
+
+        snap = await compute_agent_baseline(db_session, agent_id="no-arts")
+        assert snap is not None
+        assert snap.retry_rate_pct is None
+
+    @pytest.mark.asyncio
+    async def test_retry_rate_critical_alert(self, db_session):
+        """Baseline 5% retry rate, current 30% → 25pp over = critical
+        (>20pp threshold)."""
+        await _seed_baseline(
+            db_session, agent_id="retry-breaking",
+            tool_mix={"create_artifact": 1.0},
+            retry_rate_pct=5.0,
+        )
+        # Seed audit rows for the current-window snapshot.
+        for _ in range(MIN_SAMPLES):
+            await _seed_audit(
+                db_session, tenant_id="t1", agent_id="retry-breaking",
+                tool_name="create_artifact", outcome="ok", hours_ago=6,
+            )
+        # 10 artifacts, 3 retried = 30% retry rate.
+        for _ in range(7):
+            await _seed_artifact_for_agent(
+                db_session, tenant_id="t1", agent_id="retry-breaking",
+                retry_count=0, hours_ago=6,
+            )
+        for _ in range(3):
+            await _seed_artifact_for_agent(
+                db_session, tenant_id="t1", agent_id="retry-breaking",
+                retry_count=1, hours_ago=6,
+            )
+        await db_session.commit()
+
+        signals = await detect_agent_drift(
+            db_session, agent_id="retry-breaking",
+        )
+        by_metric = {s.metric_name: s for s in signals}
+        assert "retry_rate" in by_metric
+        assert by_metric["retry_rate"].severity == "critical"
+        assert by_metric["retry_rate"].delta_pct == pytest.approx(25.0)
+
+    @pytest.mark.asyncio
+    async def test_retry_rate_below_threshold_no_alert(self, db_session):
+        """An 8pp retry-rate shift is below the 10pp warn threshold
+        → no drift signal emitted for that axis."""
+        await _seed_baseline(
+            db_session, agent_id="retry-steady",
+            tool_mix={"create_artifact": 1.0},
+            retry_rate_pct=5.0,
+        )
+        for _ in range(MIN_SAMPLES):
+            await _seed_audit(
+                db_session, tenant_id="t1", agent_id="retry-steady",
+                tool_name="create_artifact", outcome="ok", hours_ago=6,
+            )
+        # 100 artifacts, 13 retried = 13% retry rate, 8pp over baseline.
+        for _ in range(87):
+            await _seed_artifact_for_agent(
+                db_session, tenant_id="t1", agent_id="retry-steady",
+                retry_count=0, hours_ago=6,
+            )
+        for _ in range(13):
+            await _seed_artifact_for_agent(
+                db_session, tenant_id="t1", agent_id="retry-steady",
+                retry_count=1, hours_ago=6,
+            )
+        await db_session.commit()
+
+        signals = await detect_agent_drift(
+            db_session, agent_id="retry-steady",
+        )
+        assert not any(s.metric_name == "retry_rate" for s in signals)
+
+    @pytest.mark.asyncio
+    async def test_retry_rate_skipped_when_baseline_unknown(self, db_session):
+        """If the baseline was computed when the agent had no
+        artifacts (retry_rate_pct=None), the drift detector skips
+        the retry_rate axis — no false alarm on first observation."""
+        await _seed_baseline(
+            db_session, agent_id="first-artifacts",
+            tool_mix={"create_artifact": 1.0},
+            retry_rate_pct=None,
+        )
+        for _ in range(MIN_SAMPLES):
+            await _seed_audit(
+                db_session, tenant_id="t1", agent_id="first-artifacts",
+                tool_name="create_artifact", outcome="ok", hours_ago=6,
+            )
+        # Lots of retries, but baseline is unknown → no signal.
+        for _ in range(10):
+            await _seed_artifact_for_agent(
+                db_session, tenant_id="t1", agent_id="first-artifacts",
+                retry_count=3, hours_ago=6,
+            )
+        await db_session.commit()
+
+        signals = await detect_agent_drift(
+            db_session, agent_id="first-artifacts",
+        )
+        assert not any(s.metric_name == "retry_rate" for s in signals)
 
 
 # ---------------------------------------------------------------------------

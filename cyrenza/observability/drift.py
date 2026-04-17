@@ -56,6 +56,11 @@ FAILURE_RATE_WARN_PP = 5.0    # 5pp over baseline
 FAILURE_RATE_CRITICAL_PP = 10.0
 ARTIFACT_SUCCESS_WARN_PP = 15.0   # 15pp below baseline
 ARTIFACT_SUCCESS_CRITICAL_PP = 30.0
+# Retry-rate alert bands are asymmetric with artifact_success on
+# purpose: a 10pp retry spike (say 5% → 15%) is a meaningful quality
+# regression signal even when artifact success is still nominally OK.
+RETRY_RATE_WARN_PP = 10.0
+RETRY_RATE_CRITICAL_PP = 20.0
 
 # Dedup window for alerts: if the same (agent, metric) drifted X days
 # ago and is still unacknowledged, update that row instead of
@@ -75,6 +80,11 @@ class AgentBaselineSnapshot:
     tool_mix: dict[str, float]               # {tool_name: fraction}
     failure_rate_pct: float
     artifact_success_rate_pct: float
+    # Fraction of artifacts (0-100) that needed at least one synthesis
+    # retry. ``None`` when the agent has no artifacts in the window
+    # (can't divide by zero); drift check skips the signal in that
+    # case rather than alerting on "NaN drift".
+    retry_rate_pct: float | None
     sample_size: int
     window_days: int
 
@@ -106,6 +116,40 @@ class DriftCheckResult:
 # ---------------------------------------------------------------------------
 # Baseline computation.
 # ---------------------------------------------------------------------------
+
+
+async def _compute_retry_rate(
+    db: AsyncSession, *, agent_id: str, since: datetime,
+) -> float | None:
+    """Fraction of this agent's artifacts that needed a synthesis
+    retry (``review_retry_count > 0``). ``None`` when the agent
+    produced no artifacts in the window — caller skips the drift
+    check on the retry-rate axis in that case."""
+    from cyrenza.models import ArtifactRow, ConversationRow
+
+    stmt = (
+        select(
+            func.count().label("n"),
+            func.sum(
+                case((ArtifactRow.review_retry_count > 0, 1), else_=0),
+            ).label("retried"),
+        )
+        .select_from(ArtifactRow)
+        .join(ConversationRow, ConversationRow.id == ArtifactRow.conversation_id)
+        .where(
+            ConversationRow.agent_id == agent_id,
+            ArtifactRow.created_at >= since,
+            ArtifactRow.deleted_at.is_(None),
+        )
+    )
+    row = (await db.execute(stmt)).one_or_none()
+    if row is None:
+        return None
+    n = int(row.n or 0)
+    if n == 0:
+        return None
+    retried = int(row.retried or 0)
+    return round(100.0 * retried / n, 4)
 
 
 async def compute_agent_baseline(
@@ -175,11 +219,16 @@ async def compute_agent_baseline(
     else:
         art_success = 100.0
 
+    retry_rate_pct = await _compute_retry_rate(
+        db, agent_id=agent_id, since=since,
+    )
+
     return AgentBaselineSnapshot(
         agent_id=agent_id,
         tool_mix=tool_mix,
         failure_rate_pct=failure_rate_pct,
         artifact_success_rate_pct=round(art_success, 4),
+        retry_rate_pct=retry_rate_pct,
         sample_size=total,
         window_days=window_days,
     )
@@ -222,6 +271,7 @@ async def recompute_all_agent_baselines(
                 tool_mix_json=snap.tool_mix,
                 failure_rate_pct=snap.failure_rate_pct,
                 artifact_success_rate_pct=snap.artifact_success_rate_pct,
+                retry_rate_pct=snap.retry_rate_pct,
                 sample_size=snap.sample_size,
                 window_days=snap.window_days,
                 computed_at=datetime.now(UTC),
@@ -230,6 +280,7 @@ async def recompute_all_agent_baselines(
             existing.tool_mix_json = snap.tool_mix
             existing.failure_rate_pct = snap.failure_rate_pct
             existing.artifact_success_rate_pct = snap.artifact_success_rate_pct
+            existing.retry_rate_pct = snap.retry_rate_pct
             existing.sample_size = snap.sample_size
             existing.window_days = snap.window_days
             existing.computed_at = datetime.now(UTC)
@@ -307,11 +358,16 @@ async def compute_current_snapshot(
     else:
         art_success = 100.0
 
+    retry_rate_pct = await _compute_retry_rate(
+        db, agent_id=agent_id, since=since,
+    )
+
     return AgentBaselineSnapshot(
         agent_id=agent_id,
         tool_mix=tool_mix,
         failure_rate_pct=failure_rate,
         artifact_success_rate_pct=round(art_success, 4),
+        retry_rate_pct=retry_rate_pct,
         sample_size=total,
         window_days=0,   # n/a for current snapshot
     )
@@ -393,6 +449,35 @@ def _diff_signals(
             delta_pct=round(art_delta, 4),
             severity="warning",
         ))
+
+    # Retry-rate: alert when current > baseline + X pp. Skip the
+    # signal when either side is unknown (no artifacts in the window)
+    # — the baseline row's nullable retry_rate_pct signals "unknown",
+    # not "0%". Conflating those would spam alerts on agents that
+    # produced their first artifact ever.
+    if (
+        baseline.retry_rate_pct is not None
+        and current.retry_rate_pct is not None
+    ):
+        retry_delta = current.retry_rate_pct - baseline.retry_rate_pct
+        if retry_delta >= RETRY_RATE_CRITICAL_PP:
+            signals.append(DriftSignal(
+                agent_id=agent_id,
+                metric_name="retry_rate",
+                baseline_value=round(baseline.retry_rate_pct, 4),
+                current_value=round(current.retry_rate_pct, 4),
+                delta_pct=round(retry_delta, 4),
+                severity="critical",
+            ))
+        elif retry_delta >= RETRY_RATE_WARN_PP:
+            signals.append(DriftSignal(
+                agent_id=agent_id,
+                metric_name="retry_rate",
+                baseline_value=round(baseline.retry_rate_pct, 4),
+                current_value=round(current.retry_rate_pct, 4),
+                delta_pct=round(retry_delta, 4),
+                severity="warning",
+            ))
 
     return signals
 
@@ -531,12 +616,19 @@ async def acknowledge_alert(
 
 
 async def _refresh_drift_gauges(db: AsyncSession) -> None:
-    """Push active-alert counts to the Prometheus gauge. Best-effort;
-    never raises."""
+    """Push active-alert counts + per-agent 24h artifact success
+    rates to Prometheus gauges. Best-effort; never raises."""
     try:
-        from cyrenza.models import AgentBehaviorDriftAlertRow
-        from cyrenza.observability.metrics import update_drift_alerts_gauge
+        from cyrenza.models import (
+            AgentBehaviorBaselineRow,
+            AgentBehaviorDriftAlertRow,
+        )
+        from cyrenza.observability.metrics import (
+            update_agent_artifact_success_gauge,
+            update_drift_alerts_gauge,
+        )
 
+        # --- Active drift alerts by (agent, severity) ---
         stmt = (
             select(
                 AgentBehaviorDriftAlertRow.agent_id,
@@ -561,6 +653,21 @@ async def _refresh_drift_gauges(db: AsyncSession) -> None:
                 update_drift_alerts_gauge(
                     agent_id=agent_id, severity=sev,
                     count=counts.get((agent_id, sev), 0),
+                )
+
+        # --- Per-agent 24h artifact success (from the fresh current
+        # snapshot computed during drift check). Read off every
+        # agent that has a baseline row; compute current snapshot;
+        # push the gauge. Bounded work — one row per agent.
+        baselines = (await db.execute(
+            select(AgentBehaviorBaselineRow.agent_id),
+        )).all()
+        for (agent_id,) in baselines:
+            current = await compute_current_snapshot(db, agent_id=agent_id)
+            if current is not None:
+                update_agent_artifact_success_gauge(
+                    agent_id=agent_id,
+                    rate_pct=current.artifact_success_rate_pct,
                 )
     except Exception as e:  # pragma: no cover
         logger.warning("drift_gauge_refresh_failed", error=str(e))

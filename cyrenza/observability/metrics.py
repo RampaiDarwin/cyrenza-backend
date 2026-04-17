@@ -619,6 +619,14 @@ try:
         ["agent_id", "severity"],
         registry=_REGISTRY,
     )
+    AGENT_ARTIFACT_SUCCESS_RATE_24H = Gauge(
+        "cyrenza_agent_artifact_success_rate_24h",
+        "Per-agent artifact success rate (0-100) over the trailing "
+        "24h, derived from reviewer outcomes. Refreshed by the daily "
+        "drift-check scheduler job.",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
 
     _METRICS_AVAILABLE = True
 
@@ -1268,3 +1276,15 @@ def update_drift_alerts_gauge(
             agent_id=(agent_id or "unknown")[:100],
             severity=(severity or "unknown")[:16],
         ).set(max(0, int(count)))
+
+
+def update_agent_artifact_success_gauge(
+    *, agent_id: str, rate_pct: float,
+) -> None:
+    """Phase B3 — push the trailing-24h artifact success rate for one
+    agent. Called by the daily drift-check job alongside the drift-
+    alert gauge refresh so Grafana sees both values in sync."""
+    if _METRICS_AVAILABLE:
+        AGENT_ARTIFACT_SUCCESS_RATE_24H.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).set(max(0.0, min(100.0, float(rate_pct))))

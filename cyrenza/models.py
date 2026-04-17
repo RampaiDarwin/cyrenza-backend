@@ -856,7 +856,7 @@ class AgentBehaviorBaselineRow(Base):
     """Trailing-14d behavioural baseline per agent (Phase B3).
 
     The weekly ``_run_agent_baseline_recompute`` job rebuilds these
-    rows from ``tool_invocation_audit``. The daily
+    rows from ``tool_invocation_audit`` + ``artifacts``. The daily
     ``_run_agent_drift_check`` reads them and compares against the
     last-24h values to raise :class:`AgentBehaviorDriftAlertRow`
     when behaviour has shifted meaningfully.
@@ -864,6 +864,25 @@ class AgentBehaviorBaselineRow(Base):
     Agents with < ``MIN_SAMPLES`` audit rows in the window are
     skipped (the baseline is unreliable and would trigger spurious
     alerts on low-volume agents).
+
+    Signals captured:
+      * tool-call distribution
+      * failure rate
+      * artifact success rate
+      * retry rate (fraction of artifacts that needed a synthesis
+        retry — i.e. ``review_retry_count > 0``). Spikes signal
+        upstream synthesis or model-provider quality regression
+        before the customer notices.
+
+    Signals intentionally NOT captured here (v2 follow-up):
+      * thinking-vs-visible token ratio — the pipeline emits this
+        as a histogram metric (``THINKING_VISIBLE_RATIO``), but we
+        don't persist samples to the DB. Adding it needs a
+        ``pipeline_metric_samples`` table or an in-memory
+        aggregator flushed to DB on shutdown.
+      * end-to-end pipeline duration — same situation; the
+        ``PIPELINE_DURATION`` histogram is only observable through
+        Prometheus.
     """
     __tablename__ = "agent_behavior_baseline"
 
@@ -880,6 +899,12 @@ class AgentBehaviorBaselineRow(Base):
     )
     artifact_success_rate_pct: Mapped[float] = mapped_column(
         Float, nullable=False, default=100.0,
+    )
+    # Fraction of artifacts (0-100) where review_retry_count > 0.
+    # Nullable so legacy baselines pre-v2 read as "unknown" rather
+    # than "0% retry" (which would suggest a false-clean baseline).
+    retry_rate_pct: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
     )
     sample_size: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0,
