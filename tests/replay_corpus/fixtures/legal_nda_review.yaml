@@ -1,0 +1,17 @@
+id: legal-nda-review-001
+industry: legal
+input_text: |
+  Please review this mutual non-disclosure agreement between our
+  client (Acme Corp) and the counterparty (WidgetCo Inc). Flag any
+  red-line issues around term length, permitted disclosures, and
+  remedies. Assume governing law is Delaware.
+vault_files: [nda_draft_v3.pdf]
+expected:
+  routed_industry: legal
+  min_input_chars: 150
+  required_tool_categories: [vault, artifact]
+  max_routing_latency_ms: 2000
+tags: [smoke]
+notes: |
+  Routine contract-review request. Should route to the legal industry
+  and the selected agent should have vault_fetch_* + create_artifact.

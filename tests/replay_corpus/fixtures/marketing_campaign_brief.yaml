@@ -1,0 +1,16 @@
+id: marketing-campaign-brief-001
+industry: marketing
+input_text: |
+  Build a Q3 2026 campaign brief for our enterprise cybersecurity
+  product. Target: CISOs at 2000+-employee companies in healthcare
+  and financial services. Differentiation angle: zero-trust
+  automation. Channels: LinkedIn, industry webinars, analyst
+  engagement. Budget envelope $850k. Deliver as a campaign plan
+  document.
+vault_files: []
+expected:
+  routed_industry: marketing
+  min_input_chars: 200
+  required_tool_categories: [artifact]
+  max_routing_latency_ms: 2000
+tags: []

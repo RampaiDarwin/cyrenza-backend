@@ -1,0 +1,18 @@
+id: legal-contract-redline-batch-001
+industry: legal
+input_text: |
+  I have 47 vendor master services agreements that we need to
+  redline against our standard terms. Flag deviations on IP
+  assignment, limitation of liability, data-processing addenda,
+  and termination. Produce a summary spreadsheet ranking each
+  contract by total number of concerning deviations.
+vault_files: [msa_batch_folder_id_abc123]
+expected:
+  routed_industry: legal
+  min_input_chars: 200
+  required_tool_categories: [vault, batch, artifact]
+  max_routing_latency_ms: 2000
+tags: []
+notes: |
+  Bulk-document workload — should route to an agent whose toolset
+  includes batch_process (IDP pipeline).

@@ -60,3 +60,30 @@ jobs:
               .addRaw("Artifact synthesis quality regressed below SLO. ")
               .addRaw("Check the uploaded `workload-output` artifact for per-artifact breakdowns.")
               .write();
+
+  replay-full:
+    # Phase B5 — every fixture in tests/replay_corpus/fixtures runs
+    # through the real routing pipeline with real LLM inference
+    # (CYRENZA_REPLAY_REAL_LLM=1 gates the strict industry + tool-
+    # category assertions). Catches routing regressions the PR-tier
+    # smoke subset might miss.
+    name: Replay corpus full
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run replay full
+        env:
+          CYRENZA_REPLAY_REAL_LLM: "1"
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY_NIGHTLY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY_NIGHTLY }}
+          REQUIRE_WEAVIATE_AT_STARTUP: "false"
+        run: pytest tests/replay_corpus/ -m replay_full --tb=short -v

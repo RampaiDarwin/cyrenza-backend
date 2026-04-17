@@ -80,6 +80,9 @@ python_files = "test_*.py"
 markers = [
     "integration: tests that require real API keys and infrastructure (deselect with '-m not integration')",
     "quality_beats: per-industry end-to-end response quality checks; slow + expensive, skipped in regular CI (run with '-m quality_beats')",
+    "replay_smoke: Phase B5 replay-corpus smoke subset — routes representative requests through the real router with stubbed embeddings. Runs on every PR via the replay-smoke CI job.",
+    "replay_full: Phase B5 full replay corpus — nightly sweep of every YAML fixture with real LLM routing. Runs via nightly-workload.yml (gated on CYRENZA_REPLAY_REAL_LLM=1).",
+    "chaos: Phase B5 fault-injection tests (provider killed, tool timeout, malformed output, breaker open, DB disconnect). Weekly via chaos-weekly.yml + workflow_dispatch.",
 ]
 
 [tool.ruff]

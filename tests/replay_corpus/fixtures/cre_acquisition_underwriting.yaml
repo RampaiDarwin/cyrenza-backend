@@ -1,0 +1,15 @@
+id: cre-acquisition-underwriting-001
+industry: commercial_real_estate
+input_text: |
+  Underwrite a potential acquisition of a 180-unit multifamily
+  asset in the Raleigh-Durham MSA. Asking price $42M, 92% occupied,
+  T-12 NOI $2.4M. Build a 5-year cash-flow model with three
+  scenarios (base, downside, upside), IRR + equity multiple for
+  each at 65% LTV, and a go/no-go recommendation.
+vault_files: [om_multifamily_raleigh_2026.pdf]
+expected:
+  routed_industry: commercial_real_estate
+  min_input_chars: 200
+  required_tool_categories: [vault, calc, artifact]
+  max_routing_latency_ms: 2000
+tags: []

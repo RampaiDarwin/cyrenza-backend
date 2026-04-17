@@ -1,0 +1,15 @@
+id: business-hr-policy-001
+industry: business
+input_text: |
+  Draft an updated remote-work policy for our 340-employee
+  engineering org. Must cover eligibility criteria, expectations
+  around core hours (we're 60% US + 40% EMEA), equipment policy,
+  co-working stipend, tax/payroll implications flagged for legal
+  review, and exit procedures when someone relocates.
+vault_files: [existing_remote_policy_2024.docx]
+expected:
+  routed_industry: business
+  min_input_chars: 200
+  required_tool_categories: [vault, artifact]
+  max_routing_latency_ms: 2000
+tags: []

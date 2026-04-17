@@ -1,0 +1,15 @@
+id: marketing-gtm-playbook-001
+industry: marketing
+input_text: |
+  Build a go-to-market playbook for our launch of a new API-first
+  developer analytics product. Audience: VP-Eng and platform leads
+  at 500-5000 engineer orgs. Include positioning, three-message
+  hierarchy, ICP, primary + secondary buyer personas, content pillars,
+  and an 8-week launch timeline with channel mix.
+vault_files: []
+expected:
+  routed_industry: marketing
+  min_input_chars: 200
+  required_tool_categories: [artifact]
+  max_routing_latency_ms: 2000
+tags: []

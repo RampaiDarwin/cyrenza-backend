@@ -59,7 +59,30 @@ jobs:
         # Excludes:
         #   * integration: real LLM / real infra (nightly-workload.yml)
         #   * quality_beats: real LLM quality (nightly-quality-beats.yml)
-        run: pytest tests/ -m "not integration and not quality_beats" --tb=short
+        #   * replay_smoke / replay_full: dedicated jobs below / nightly
+        #   * chaos: weekly fault-injection suite (chaos-weekly.yml)
+        run: pytest tests/ -m "not integration and not quality_beats and not replay_smoke and not replay_full and not chaos" --tb=short
+
+  replay-smoke:
+    # Phase B5 — representative request subset through the real
+    # routing pipeline (stubbed embeddings, no LLM calls). Catches
+    # regressions in agent selection + tool-registry wiring that the
+    # unit suite would miss.
+    name: Replay corpus smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run replay smoke
+        run: pytest tests/replay_corpus/ -m replay_smoke --tb=short
 
   cma-bellwether:
     # CLAUDE.md: "the benchmark for does Cyrenza work?"

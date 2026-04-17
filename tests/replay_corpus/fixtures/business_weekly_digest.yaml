@@ -1,0 +1,14 @@
+id: business-weekly-digest-001
+industry: business
+input_text: |
+  Produce this week's cross-department digest: 10 bullets on the
+  highest-signal updates from product, engineering, revenue, and
+  people ops. Tone for a CEO audience — no preamble, just the
+  decisions that need attention. Flag anything that looks off-track.
+vault_files: [eng_status_2026w15.md, rev_dashboard_2026w15.pdf, hr_pulse_2026w15.xlsx]
+expected:
+  routed_industry: business
+  min_input_chars: 150
+  required_tool_categories: [vault, artifact]
+  max_routing_latency_ms: 2000
+tags: []
