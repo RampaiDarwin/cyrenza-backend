@@ -437,6 +437,169 @@ class PPTXBuilder:
         self._render_markdown_body(slide, cleaned)
         self._set_speaker_notes(slide, final_notes)
 
+    # -------------------------------------------------------------------
+    # T12.P3 — specialised slide types for the structured appendix data.
+    # These bypass the generic markdown path so the layout can be tuned
+    # to the content type. Key Facts gets a reference layout (single
+    # column, ample spacing); Sources gets a two-column vault vs web
+    # split so reviewers can scan provenance quickly.
+    # -------------------------------------------------------------------
+
+    def add_key_facts_slide(
+        self,
+        facts: list[str],
+        *,
+        heading: str = "Key Facts",
+        notes: str = "",
+    ) -> None:
+        """Reference slide for structured facts (FACT markers).
+        ``facts`` is a pre-formatted list of lines, each already
+        containing the short-ref prefix (``[F1] google.com
+        (knowledge graph)``). Rendered as a single-column list with
+        one entry per line and generous line-height so the reader
+        can scan the fact list during Q&A."""
+        if not facts:
+            return
+        Inches, Pt = self._Inches, self._Pt
+        slide = self._add_slide(
+            kind="content", layout=self._blank_layout(),
+        )
+        self._branded_chrome(slide, title=heading, render_footer=True)
+
+        tb = slide.shapes.add_textbox(
+            self.MARGIN, self.BODY_TOP, self.CW,
+            self.SH - self.BODY_TOP - Inches(0.9),
+        )
+        tf = tb.text_frame
+        tf.word_wrap = True
+        for i, line in enumerate(facts):
+            para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            self._fmt_runs(para, line, size=14)
+            para.space_after = Pt(10)
+
+        self._set_speaker_notes(slide, notes)
+
+    def add_sources_slide(
+        self,
+        vault_entries: list[str],
+        web_entries: list[str],
+        *,
+        heading: str = "Sources",
+        notes: str = "",
+    ) -> None:
+        """Two-column provenance slide — vault citations on the left,
+        web citations on the right. Entries are already formatted
+        lines (``[V1] chunk_id=..., source_file_id=..., page=...``
+        / ``[W1] reuters.com — Title (2026-04-18) — primary source``).
+        Empty columns are rendered as a dim placeholder so the
+        layout reads as deliberate even when only one source type is
+        present."""
+        if not vault_entries and not web_entries:
+            return
+        Inches, Pt = self._Inches, self._Pt
+        slide = self._add_slide(
+            kind="content", layout=self._blank_layout(),
+        )
+        self._branded_chrome(slide, title=heading, render_footer=True)
+
+        gap = Inches(0.3)
+        col_w = (self.CW - gap) / 2
+        col_h = self.SH - self.BODY_TOP - Inches(0.9)
+
+        def _render_column(
+            title_text: str, entries: list[str], x,
+        ) -> None:
+            # Subheading for the column.
+            head_tb = slide.shapes.add_textbox(
+                x, self.BODY_TOP, col_w, Inches(0.4),
+            )
+            p = head_tb.text_frame.paragraphs[0]
+            r = p.add_run()
+            r.text = title_text
+            r.font.name = self.font_family
+            r.font.size = Pt(14)
+            r.font.bold = True
+            r.font.color.rgb = self.primary_rgb
+            # Body column.
+            body_tb = slide.shapes.add_textbox(
+                x, self.BODY_TOP + Inches(0.5), col_w,
+                col_h - Inches(0.5),
+            )
+            btf = body_tb.text_frame
+            btf.word_wrap = True
+            if not entries:
+                para = btf.paragraphs[0]
+                r = para.add_run()
+                r.text = "— none —"
+                r.font.name = self.font_family
+                r.font.size = Pt(12)
+                r.font.italic = True
+                r.font.color.rgb = self.LIGHT
+                return
+            for i, line in enumerate(entries):
+                para = btf.paragraphs[0] if i == 0 else btf.add_paragraph()
+                self._fmt_runs(para, line, size=11)
+                para.space_after = Pt(6)
+
+        _render_column("Vault", vault_entries, self.MARGIN)
+        _render_column(
+            "Web", web_entries, self.MARGIN + col_w + gap,
+        )
+
+        self._set_speaker_notes(slide, notes)
+
+    def add_closing_slide(
+        self,
+        recommendations: list[str],
+        *,
+        heading: str = "Recommendations",
+        next_steps: list[str] | None = None,
+        notes: str = "",
+    ) -> None:
+        """Closing slide — recommendations as top-line bullets with
+        an optional "next steps" list beneath. Rendered with a
+        primary-color accent bar at the bottom to signal deck
+        termination."""
+        if not recommendations:
+            return
+        Inches, Pt = self._Inches, self._Pt
+        slide = self._add_slide(
+            kind="content", layout=self._blank_layout(),
+        )
+        self._branded_chrome(slide, title=heading, render_footer=True)
+
+        tb = slide.shapes.add_textbox(
+            self.MARGIN, self.BODY_TOP, self.CW,
+            self.SH - self.BODY_TOP - Inches(1.4),
+        )
+        tf = tb.text_frame
+        tf.word_wrap = True
+        for i, rec in enumerate(recommendations):
+            para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            self._fmt_runs(para, "• " + rec, size=16, bold=True)
+            para.space_after = Pt(12)
+        if next_steps:
+            para = tf.add_paragraph()
+            r = para.add_run()
+            r.text = "Next steps"
+            r.font.name = self.font_family
+            r.font.size = Pt(14)
+            r.font.bold = True
+            r.font.color.rgb = self.primary_rgb
+            para.space_before = Pt(14)
+            for step in next_steps:
+                sp = tf.add_paragraph()
+                self._fmt_runs(sp, "→ " + step, size=12)
+                sp.space_after = Pt(6)
+
+        # Accent bar at the very bottom to close the deck.
+        self._rect(
+            slide, 0, self.SH - Inches(0.25), self.SW,
+            Inches(0.25), self.primary_rgb,
+        )
+
+        self._set_speaker_notes(slide, notes)
+
     def to_bytes(self) -> bytes:
         """Finalize: apply page-N-of-M footers (we only know M now) and serialize."""
         self._finalize_footers()

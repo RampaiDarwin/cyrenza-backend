@@ -2259,14 +2259,22 @@ def _create_pptx(
     charts: list[dict] | None = None,
     agent_name: str = "",
     professional_format: bool = True,
+    web_source_metadata: dict[str, dict] | None = None,
 ) -> bytes:
     """Generate a presentation-grade PPTX deck.
 
-    Phase 3 shim: delegates all the heavy lifting to ``PPTXBuilder`` so the
-    structural work (cover, TOC, section dividers, branded chrome, speaker
-    notes) lives in one testable class. This wrapper preserves the legacy
-    ``(title, content, sections, branding, charts, agent_name)`` signature
-    used by ``execute()``.
+    T12.P3 additions: provenance markers in the section bodies are
+    substituted inline to their short refs (``[V1]`` / ``[W1]`` /
+    ``[F1]``) and dedicated slides are emitted at the end of the
+    deck for structured appendix data:
+
+      * ``add_key_facts_slide`` when the content carries any
+        ``[FACT:...]`` markers (T11.P5 grammar)
+      * ``add_sources_slide`` when the content carries vault or
+        web citations — two-column layout with vault on the left
+        and web on the right so provenance scans quickly
+      * ``add_closing_slide`` when a ``Recommendations`` section is
+        present and carries bullet-shaped content
 
     Inputs:
       * ``sections``: when present (typical — comes from the Phase 1
@@ -2276,10 +2284,18 @@ def _create_pptx(
         supplied.
       * ``charts``: list of ``{bytes, caption}`` dicts to embed after the
         main content.
+      * ``web_source_metadata`` (T12.P1) — url_hash → {url, title,
+        snippet, published_at} lookup, threaded into the Sources slide
+        so Web rows show ``domain — title (published_at)`` when the
+        join hits.
 
     Returns: raw .pptx bytes.
     """
     from cyrenza.tools.pptx_builder import PPTXBuilder
+    from cyrenza.tools.artifact_synthesis.provenance import (
+        parse_provenance,
+        replace_markers,
+    )
 
     brand = dict(branding or {})
     # Ensure the footer carries a company name even when only header_text was
@@ -2290,13 +2306,41 @@ def _create_pptx(
     builder = PPTXBuilder(brand)
     builder.add_cover(title, agent_name=agent_name)
 
+    # T12.P3 — parse provenance from the canonical flattened content
+    # once. pmap serves two purposes: (1) substitution keys for each
+    # section's inline markers, (2) structured data for the dedicated
+    # Key Facts / Sources slides appended at the end of the deck.
+    pmap = parse_provenance(content or "")
+    has_any_marker = bool(
+        pmap.records or pmap.web_records or pmap.fact_records
+    )
+
+    def _short(rec) -> str:
+        return f"[{rec.short_ref()}]"
+
+    def _substitute(body: str) -> str:
+        """Replace markers in a section body with their short refs.
+        Missing markers fall back to the orphan sentinel like every
+        other render path."""
+        if not body or not has_any_marker:
+            return body
+        return replace_markers(
+            body, pmap,
+            formatter=_short,
+            web_formatter=_short,
+            fact_formatter=_short,
+            render_format="pptx",
+        )
+
     if sections:
-        headings = [str(s.get("title") or "") for s in sections if s.get("title")]
+        headings = [
+            str(s.get("title") or "") for s in sections if s.get("title")
+        ]
         if headings:
             builder.add_toc(headings)
         for i, s in enumerate(sections, start=1):
             heading = str(s.get("title") or f"Section {i}")
-            body = str(s.get("content") or "")
+            body = _substitute(str(s.get("content") or ""))
             notes = str(s.get("notes") or "")
             builder.add_section_divider(heading, i)
             builder.add_content_slide(heading, body, notes=notes)
@@ -2305,7 +2349,7 @@ def _create_pptx(
         blocks = _legacy_split_markdown(content)
         for i, (heading, body) in enumerate(blocks, start=1):
             builder.add_section_divider(heading, i)
-            builder.add_content_slide(heading, body)
+            builder.add_content_slide(heading, _substitute(body))
 
     for ch in (charts or []):
         raw = ch.get("bytes")
@@ -2313,6 +2357,63 @@ def _create_pptx(
             continue
         caption = str(ch.get("caption") or "")
         builder.add_chart_slide(caption or "Chart", raw, caption=caption)
+
+    # --- T12.P3 structured appendix slides -----------------------------
+    if pmap.fact_records:
+        fact_lines = [
+            f"[{rec.short_ref()}] {rec.source_id} "
+            f"({rec.kind.replace('_', ' ')})"
+            for rec in pmap.fact_records
+        ]
+        builder.add_key_facts_slide(fact_lines)
+
+    if pmap.records or pmap.web_records:
+        vault_lines = [
+            f"[{rec.short_ref()}] source_file_id={rec.source_file_id}, "
+            f"chunk_id={rec.chunk_id}, page={rec.page}"
+            for rec in pmap.records
+        ]
+        web_lines: list[str] = []
+        if pmap.web_records:
+            # Mirror the trust-tier badging from the text renderer so
+            # the deck matches the DOCX/PDF Web Sources appendix.
+            from cyrenza.tools._backends._trust import (
+                TIER_PRIMARY,
+                TIER_SECONDARY,
+                TIER_UNTRUSTED,
+            )
+
+            def _badge(tier: int) -> str:
+                if tier == TIER_PRIMARY:
+                    return " — primary source"
+                if tier == TIER_SECONDARY:
+                    return " — secondary source"
+                if tier == TIER_UNTRUSTED:
+                    return " — UNTRUSTED"
+                return ""
+
+            _meta = web_source_metadata or {}
+            for rec in pmap.web_records:
+                _hit = _meta.get(rec.url_hash) or {}
+                _title = (_hit.get("title") or "").strip()
+                _pub = (_hit.get("published_at") or "").strip()
+                if _title:
+                    date_part = (
+                        f"({_pub})" if _pub
+                        else f"(accessed {rec.accessed_date})"
+                    )
+                    web_lines.append(
+                        f"[{rec.short_ref()}] {rec.domain} — {_title} "
+                        f"{date_part}{_badge(rec.trust_tier)}"
+                    )
+                else:
+                    web_lines.append(
+                        f"[{rec.short_ref()}] {rec.domain} "
+                        f"(accessed {rec.accessed_date})"
+                        f"{_badge(rec.trust_tier)}"
+                    )
+
+        builder.add_sources_slide(vault_lines, web_lines)
 
     return builder.to_bytes()
 

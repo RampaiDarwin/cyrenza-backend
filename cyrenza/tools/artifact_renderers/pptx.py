@@ -17,6 +17,7 @@ class PptxRenderer:
             branding=spec.branding, charts=spec.charts,
             agent_name=spec.agent_name,
             professional_format=spec.professional_format,
+            web_source_metadata=spec.web_source_metadata,
         )
 
 
