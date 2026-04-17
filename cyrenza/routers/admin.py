@@ -1505,6 +1505,54 @@ async def admin_metrics_drift_ack(
     return {"ok": True, "alert_id": alert_id}
 
 
+@router.get("/admin/review-rollup/{tenant_id}")
+async def admin_review_rollup(
+    tenant_id: str,
+    limit: int = Query(12, ge=1, le=52),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """T12.P6 — read the persisted weekly reviewer rollups for a
+    tenant. Dashboards chart pass rate + failure-class distribution
+    over time so a reviewer regression is visible immediately.
+
+    ``limit`` caps the number of windows returned (most recent
+    first); default 12 weeks ≈ one quarter.
+    """
+    require_admin(auth)
+    from cyrenza.models import ArtifactReviewRollupRow
+
+    stmt = (
+        select(ArtifactReviewRollupRow)
+        .where(ArtifactReviewRollupRow.tenant_id == tenant_id)
+        .order_by(ArtifactReviewRollupRow.window_start.desc())
+        .limit(limit)
+    )
+    rows = (await session.execute(stmt)).scalars().all()
+    return {
+        "tenant_id": tenant_id,
+        "rows": [
+            {
+                "id": r.id,
+                "reviewer_model": r.reviewer_model,
+                "window_start": r.window_start,
+                "window_end": r.window_end,
+                "total_reviews": r.total_reviews,
+                "passed_count": r.passed_count,
+                "failed_count": r.failed_count,
+                "not_reviewed_count": r.not_reviewed_count,
+                "blocking_issues": r.blocking_issues,
+                "major_issues": r.major_issues,
+                "minor_issues": r.minor_issues,
+                "failure_class_distribution": (
+                    r.failure_class_distribution or {}
+                ),
+            }
+            for r in rows
+        ],
+    }
+
+
 @router.get("/admin/metrics/drift/baselines")
 async def admin_metrics_drift_baselines(
     agent_id: str | None = Query(None),

@@ -6,7 +6,7 @@ Runs as a background loop, checking every 60 seconds for due runs.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import structlog
 
@@ -49,6 +49,8 @@ async def scheduler_loop(interval: int = 60) -> None:
     # Phase B3 — agent behavioural-drift timers.
     last_agent_baseline_recompute = datetime.now(timezone.utc)
     last_agent_drift_check = datetime.now(timezone.utc)
+    # T12.P6 — reviewer-rollup nightly tick.
+    last_reviewer_rollup = datetime.now(timezone.utc)
     # Phase C — nightly agent smoke runner + 115-artifact smoke.
     # Agent smoke runs the 5-prompt ``smoke_test`` subset against
     # every active agent with a dataset. Artifact smoke exercises
@@ -178,6 +180,18 @@ async def scheduler_loop(interval: int = 60) -> None:
             ):
                 await _run_agent_drift_check()
                 last_agent_drift_check = now
+
+            # T12.P6 — nightly reviewer rollup + drift check at 03:00
+            # UTC (after the drift pass; weekly windows don't collide
+            # with hourly / daily jobs). 24h floor prevents re-firing
+            # if the loop ticks around 03:00 twice.
+            if (
+                _utc_now.hour == 3
+                and _utc_now.minute >= 0
+                and (now - last_reviewer_rollup).total_seconds() >= 23 * 3600
+            ):
+                await _run_reviewer_rollup()
+                last_reviewer_rollup = now
 
             # Phase C — nightly agent smoke (5-prompt subset per agent).
             from cyrenza.config import get_settings as _gs_phase_c
@@ -377,6 +391,49 @@ async def _run_agent_drift_check() -> None:
             )
     except Exception as e:
         logger.warning("agent_drift_check_failed", error=str(e))
+
+
+async def _run_reviewer_rollup() -> None:
+    """T12.P6 shadow-start: nightly compute of the weekly reviewer
+    rollup + drift check. The rollup window is ``now - 7d .. now``
+    so a Monday 03:00 UTC tick covers the previous calendar week.
+
+    The drift alerts surface the reviewer-pass-rate regression but
+    are suppressed for 8 weeks after the first rollup lands so the
+    baseline stabilises against the post-T12.P2 quality gate.
+    """
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+    try:
+        async with _session_factory() as session:
+            from cyrenza.observability.rollups import (
+                persist_reviewer_rollup,
+                rollup_reviewer_outcomes,
+            )
+            from cyrenza.observability.drift import reviewer_drift_check
+
+            window_end = datetime.now(timezone.utc)
+            window_start = window_end - timedelta(days=7)
+            rows = await rollup_reviewer_outcomes(
+                session,
+                window_start=window_start,
+                window_end=window_end,
+            )
+            written = await persist_reviewer_rollup(session, rows)
+            alerts = await reviewer_drift_check(session)
+            logger.info(
+                "reviewer_rollup_tick",
+                window_start=window_start.isoformat(),
+                window_end=window_end.isoformat(),
+                rollup_rows=written,
+                drift_alerts=len([a for a in alerts
+                                  if not a.get("suppressed_warmup")]),
+                suppressed_warmup=len([a for a in alerts
+                                       if a.get("suppressed_warmup")]),
+            )
+    except Exception as e:
+        logger.warning("reviewer_rollup_failed", error=str(e))
 
 
 async def _run_byte_ledger_sweep() -> None:

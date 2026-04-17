@@ -671,3 +671,169 @@ async def _refresh_drift_gauges(db: AsyncSession) -> None:
                 )
     except Exception as e:  # pragma: no cover
         logger.warning("drift_gauge_refresh_failed", error=str(e))
+
+
+# ---------------------------------------------------------------------------
+# T12.P6 — reviewer drift
+# ---------------------------------------------------------------------------
+
+
+# Warmup window after T12.P2 landed. During this window the reviewer
+# baseline is still stabilising against the new V2 quality gate; 2σ
+# thresholds would fire spuriously on the pre-P2 → post-P2 shift.
+# Rollups are written throughout so the first post-warmup comparison
+# has real history to baseline against.
+REVIEWER_DRIFT_WARMUP_WEEKS = 8
+
+# Pass-rate drift threshold — fraction of σ below baseline that
+# constitutes an alert. 2.0 is the standard for weekly-cadence
+# signals (roughly one false positive per 44 weeks under a normal).
+REVIEWER_DRIFT_SIGMA = 2.0
+
+# Minimum stddev floor for the baseline. A reviewer with a perfectly
+# flat baseline (same pass rate eight weeks in a row) still has
+# natural noise from sample-size variance; pretending stddev=0 would
+# make the first non-trivial dip fire at infinite sigmas (fragile)
+# or at a token 1.0σ (too quiet). We assume ≥ 2% standard deviation
+# on any real reviewer so a 10-point drop with a previously-stable
+# baseline fires at ~5σ, well clear of the 2.0 threshold.
+REVIEWER_DRIFT_STDDEV_FLOOR = 0.02
+
+# T12.P2 landed when this revision of the code shipped; weekly rollups
+# inside this cutoff don't count toward baseline. Callers pass the
+# actual deploy timestamp if they know it; the default below is the
+# scheduler-recomputable answer (earliest rollup ever written).
+#
+# Kept as a function so tests can monkeypatch without mutating
+# module state.
+def reviewer_drift_warmup_cutoff(
+    first_rollup_at: datetime,
+) -> datetime:
+    """Return the timestamp before which drift alerts are suppressed.
+    8 weeks after the earliest rollup row; callers fall back to
+    ``first_rollup_at`` when no rollups yet exist."""
+    return first_rollup_at + timedelta(
+        weeks=REVIEWER_DRIFT_WARMUP_WEEKS,
+    )
+
+
+async def reviewer_drift_check(
+    db: AsyncSession,
+    *,
+    now: datetime | None = None,
+) -> list[dict]:
+    """Scan the weekly rollups for reviewers whose pass rate has
+    drifted more than 2σ below their rolling 8-week baseline. Alerts
+    are suppressed for (tenant, reviewer) pairs still inside the
+    warmup window.
+
+    Returns a list of alert dicts — the scheduler persists them via
+    the existing AgentDriftAlertRow pattern. Empty list means no
+    alerts (either no data yet, or pass rates are stable).
+
+    Design notes:
+      * "Baseline" = mean + stddev of the 8 rollup rows immediately
+        preceding the most recent window. Requires 8 rows to compute;
+        anything less is treated as "still warming".
+      * Zero-activity weeks (no reviews) are treated as pass_rate=1.0
+        — they can't regress from a baseline.
+      * Alerts are idempotent per (tenant, reviewer, window_start);
+        the caller is responsible for de-duplication when persisting.
+    """
+    from cyrenza.models import ArtifactReviewRollupRow
+
+    now_dt = now or datetime.now(UTC)
+
+    stmt = (
+        select(ArtifactReviewRollupRow)
+        .order_by(
+            ArtifactReviewRollupRow.tenant_id,
+            ArtifactReviewRollupRow.reviewer_model,
+            ArtifactReviewRollupRow.window_start,
+        )
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+
+    by_key: dict[tuple[str, str], list] = {}
+    for r in rows:
+        by_key.setdefault(
+            (r.tenant_id, r.reviewer_model), [],
+        ).append(r)
+
+    def _aware(dt: datetime) -> datetime:
+        """SQLite persists tz-aware datetimes as naive on readback.
+        Normalise everything to UTC-aware so comparisons don't
+        TypeError across the SQLite/PG testing seam."""
+        if dt.tzinfo is None:
+            return dt.replace(tzinfo=UTC)
+        return dt
+
+    if rows:
+        first_rollup_at = _aware(min(r.window_start for r in rows))
+    else:
+        first_rollup_at = now_dt
+
+    warmup_cutoff = reviewer_drift_warmup_cutoff(first_rollup_at)
+    in_warmup = now_dt < warmup_cutoff
+
+    alerts: list[dict] = []
+    for (tenant_id, reviewer), history in by_key.items():
+        # Need at least baseline_window + 1 rows (latest row +
+        # 8-week baseline history).
+        if len(history) < REVIEWER_DRIFT_WARMUP_WEEKS + 1:
+            continue
+        latest = history[-1]
+        baseline_rows = history[
+            -(REVIEWER_DRIFT_WARMUP_WEEKS + 1):-1
+        ]
+
+        def _pass_rate(r) -> float:
+            reviewed = (r.passed_count or 0) + (r.failed_count or 0)
+            if reviewed == 0:
+                return 1.0
+            return (r.passed_count or 0) / reviewed
+
+        baseline_rates = [_pass_rate(r) for r in baseline_rows]
+        mean = sum(baseline_rates) / len(baseline_rates)
+        var = sum(
+            (rate - mean) ** 2 for rate in baseline_rates
+        ) / len(baseline_rates)
+        stddev = var ** 0.5
+
+        current_rate = _pass_rate(latest)
+        # Positive delta = current is BELOW the mean (the drift
+        # direction we care about — pass rate getting worse).
+        delta = mean - current_rate
+        effective_stddev = max(stddev, REVIEWER_DRIFT_STDDEV_FLOOR)
+        sigmas_below = delta / effective_stddev if delta > 0 else 0.0
+
+        if sigmas_below < REVIEWER_DRIFT_SIGMA:
+            continue
+        if in_warmup:
+            # Record the alert shape but mark it suppressed so the
+            # test harness can verify the warmup behaviour without
+            # acting on a spurious firing.
+            alerts.append({
+                "tenant_id": tenant_id,
+                "reviewer_model": reviewer,
+                "window_start": latest.window_start,
+                "current_pass_rate": current_rate,
+                "baseline_mean": mean,
+                "baseline_stddev": stddev,
+                "sigmas_below": sigmas_below,
+                "severity": "reviewer",
+                "suppressed_warmup": True,
+            })
+            continue
+        alerts.append({
+            "tenant_id": tenant_id,
+            "reviewer_model": reviewer,
+            "window_start": latest.window_start,
+            "current_pass_rate": current_rate,
+            "baseline_mean": mean,
+            "baseline_stddev": stddev,
+            "sigmas_below": sigmas_below,
+            "severity": "reviewer",
+            "suppressed_warmup": False,
+        })
+    return alerts

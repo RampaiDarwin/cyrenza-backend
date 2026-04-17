@@ -883,3 +883,201 @@ async def refresh_prometheus_gauges(db: AsyncSession) -> None:
             )
     except Exception as e:  # pragma: no cover
         logger.warning("prometheus_gauge_refresh_failed", error=str(e))
+
+
+# ---------------------------------------------------------------------------
+# T12.P6 — reviewer rollup
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class ReviewerRollupRow:
+    """One (tenant, reviewer) aggregation over a single weekly window.
+    Mirrored onto :class:`ArtifactReviewRollupRow` for persistence."""
+
+    tenant_id: str
+    reviewer_model: str
+    window_start: datetime
+    window_end: datetime
+    total_reviews: int
+    passed_count: int
+    failed_count: int
+    not_reviewed_count: int
+    blocking_issues: int
+    major_issues: int
+    minor_issues: int
+    failure_class_distribution: dict[str, int] = field(
+        default_factory=dict,
+    )
+
+    @property
+    def pass_rate(self) -> float:
+        """Fraction of reviewed artifacts that passed. Vacuously 1.0
+        when no reviews occurred (avoids divide-by-zero in drift
+        calculations — zero-activity windows are not regressions)."""
+        reviewed = self.passed_count + self.failed_count
+        if reviewed == 0:
+            return 1.0
+        return self.passed_count / reviewed
+
+
+async def rollup_reviewer_outcomes(
+    db: AsyncSession,
+    *,
+    window_start: datetime,
+    window_end: datetime,
+    tenant_id: str | None = None,
+) -> list[ReviewerRollupRow]:
+    """Aggregate :class:`ArtifactRow` reviewer outcomes in the given
+    window into one row per ``(tenant_id, reviewer_model)``.
+
+    Called nightly by the scheduler. Re-runs are idempotent against
+    :class:`ArtifactReviewRollupRow` via the unique index on
+    ``(tenant_id, reviewer_model, window_start)`` — a re-run
+    overwrites the row with the recomputed counts. Failure-class
+    distribution is derived from ``review_issues.[*].code``; codes
+    absent from the window don't appear in the dict.
+
+    Returns the computed rows. The caller persists them in a
+    separate step so this function is pure compute (useful for
+    unit tests + the admin dashboard preview path).
+    """
+    from cyrenza.models import ArtifactRow
+
+    conditions = [
+        ArtifactRow.created_at >= window_start,
+        ArtifactRow.created_at < window_end,
+    ]
+    if tenant_id is not None:
+        conditions.append(ArtifactRow.tenant_id == tenant_id)
+
+    stmt = select(ArtifactRow).where(*conditions)
+    result = await db.execute(stmt)
+    artifacts = result.scalars().all()
+
+    # Bucket by (tenant_id, reviewer_model). reviewer_model is NULL
+    # for not-reviewed artifacts — bucket them under the literal
+    # string ``"not_reviewed"`` so the rollup carries a single row
+    # per bucket with a stable key.
+    buckets: dict[tuple[str, str], ReviewerRollupRow] = {}
+    for art in artifacts:
+        reviewer = art.reviewed_by or "not_reviewed"
+        key = (art.tenant_id, reviewer)
+        row = buckets.get(key)
+        if row is None:
+            row = ReviewerRollupRow(
+                tenant_id=art.tenant_id,
+                reviewer_model=reviewer,
+                window_start=window_start,
+                window_end=window_end,
+                total_reviews=0,
+                passed_count=0,
+                failed_count=0,
+                not_reviewed_count=0,
+                blocking_issues=0,
+                major_issues=0,
+                minor_issues=0,
+            )
+            buckets[key] = row
+        row.total_reviews += 1
+        status = (art.review_status or "not_reviewed").lower()
+        if status == "passed":
+            row.passed_count += 1
+        elif status == "failed":
+            row.failed_count += 1
+        else:
+            row.not_reviewed_count += 1
+        # Severity + failure-class rollup from review_issues JSONB.
+        issues = art.review_issues or []
+        for iss in issues:
+            if not isinstance(iss, dict):
+                continue
+            sev = (iss.get("severity") or "").lower()
+            if sev == "blocking":
+                row.blocking_issues += 1
+            elif sev == "major":
+                row.major_issues += 1
+            elif sev == "minor":
+                row.minor_issues += 1
+            code = (iss.get("code") or "").strip()
+            if code:
+                row.failure_class_distribution[code] = (
+                    row.failure_class_distribution.get(code, 0) + 1
+                )
+    return list(buckets.values())
+
+
+async def persist_reviewer_rollup(
+    db: AsyncSession, rows: list[ReviewerRollupRow],
+) -> int:
+    """Upsert a batch of reviewer rollups. Returns the count written.
+
+    Uses the same dialect-aware upsert pattern as
+    :func:`rollup_audit_to_daily` so the nightly scheduler can
+    re-run safely without duplicating rows."""
+    from cyrenza.models import ArtifactReviewRollupRow
+
+    if not rows:
+        return 0
+
+    bind = db.get_bind()
+    dialect = bind.dialect.name if bind is not None else "postgresql"
+
+    import hashlib
+    import uuid as _uuid
+
+    def _rollup_id(tid: str, reviewer: str, ts: datetime) -> str:
+        key = f"{tid}|{reviewer}|{ts.isoformat()}"
+        return str(_uuid.UUID(
+            hashlib.sha1(key.encode("utf-8")).hexdigest()[:32],
+        ))
+
+    written = 0
+    for r in rows:
+        payload = dict(
+            id=_rollup_id(r.tenant_id, r.reviewer_model, r.window_start),
+            tenant_id=r.tenant_id,
+            reviewer_model=r.reviewer_model,
+            window_start=r.window_start,
+            window_end=r.window_end,
+            total_reviews=r.total_reviews,
+            passed_count=r.passed_count,
+            failed_count=r.failed_count,
+            not_reviewed_count=r.not_reviewed_count,
+            blocking_issues=r.blocking_issues,
+            major_issues=r.major_issues,
+            minor_issues=r.minor_issues,
+            failure_class_distribution=r.failure_class_distribution,
+        )
+        if dialect == "postgresql":
+            stmt = pg_insert(ArtifactReviewRollupRow).values(**payload)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=[
+                    "tenant_id", "reviewer_model", "window_start",
+                ],
+                set_={
+                    k: v for k, v in payload.items()
+                    if k not in {
+                        "id", "tenant_id", "reviewer_model",
+                        "window_start",
+                    }
+                },
+            )
+        else:
+            stmt = sqlite_insert(ArtifactReviewRollupRow).values(**payload)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=[
+                    "tenant_id", "reviewer_model", "window_start",
+                ],
+                set_={
+                    k: v for k, v in payload.items()
+                    if k not in {
+                        "id", "tenant_id", "reviewer_model",
+                        "window_start",
+                    }
+                },
+            )
+        await db.execute(stmt)
+        written += 1
+    await db.commit()
+    return written

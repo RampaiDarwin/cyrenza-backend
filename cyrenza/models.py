@@ -2060,6 +2060,80 @@ class TenantTrustOverrideRow(Base):
     )
 
 
+class ArtifactReviewRollupRow(Base):
+    """Weekly per-(tenant, reviewer) rollup of artifact review
+    outcomes (T12.P6 shadow-start / migration 043).
+
+    One row per (tenant_id, reviewer_model, window_start). The
+    scheduler writes these rows nightly; an 8-week rolling baseline
+    drives the reviewer drift alert. Alerts are suppressed during
+    the 8-week warmup after T12.P2 lands — the baseline needs to
+    stabilise against the new V2 gate before 2σ thresholds mean
+    anything.
+
+    Structure:
+      * ``total_reviews`` = passed + failed + not_reviewed.
+      * ``failure_class_distribution`` is a JSONB dict keyed by
+        issue ``code`` (e.g. ``prov_marker_orphan_rendered``)
+        counting occurrences in the window. Sparse — only codes
+        that fired at least once appear. The eight-week drift
+        comparison picks up both a pass-rate shift AND a
+        failure-class composition shift.
+    """
+    __tablename__ = "artifact_review_rollups"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    reviewer_model: Mapped[str] = mapped_column(
+        String(64), nullable=False,
+    )
+    window_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    window_end: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    total_reviews: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    passed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    failed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    not_reviewed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    blocking_issues: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    major_issues: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    minor_issues: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    failure_class_distribution: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_artifact_review_rollup_tenant_reviewer_window",
+            "tenant_id", "reviewer_model", "window_start",
+            unique=True,
+        ),
+    )
+
+
 class TenantTemplateOverrideRow(Base):
     __tablename__ = "tenant_template_overrides"
 
