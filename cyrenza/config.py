@@ -163,15 +163,18 @@ class Settings(BaseSettings):
     # How many quality-gate retries to allow before giving up (0 = no retries,
     # fail fast; 1 = one retry with escalation prompt, the default).
     artifact_synthesis_max_retries: int = 1
-    # Tranche 7: when enabled, a quality-gate failure on the retry
-    # ESCALATES the model tier (Sonnet → Opus, etc.) so the second pass
-    # has a genuinely more capable writer — not just the same model
-    # with a different prompt.
-    artifact_synthesis_escalation_enabled: bool = True
-    # Tranche 7: third-attempt retry using Opus with aggressive retry
-    # prompt + extended thinking. Off by default; tenants can opt in
-    # via admin settings when the use case justifies the cost.
-    artifact_synthesis_aggressive_retry: bool = False
+    # NOTE: Remediation Phase 2b (April 2026) removed two flags that used
+    # to live here:
+    #   * artifact_synthesis_escalation_enabled — tier escalation on
+    #     retry is now unconditional. The flag's existence meant a
+    #     single config edit silently disabled escalation for the
+    #     whole org, which made the quality-gate retry a no-op.
+    #   * artifact_synthesis_aggressive_retry — never wired up; the
+    #     Phase 2a failure-classification contract caps synthesis at
+    #     two attempts (first + one retry), so the planned third
+    #     Opus attempt had no code path. Deleted rather than
+    #     permanently dormant-flagged.
+    # If you need to put a cap back, add it to max_retries above.
     # --- Rate Limiting ---
     rate_limit_rpm: int = 60
     user_rate_limit_rpm: int = 20  # Per-user limit (tenant limit is 60)

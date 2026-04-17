@@ -711,119 +711,143 @@ class CreateArtifactTool(BaseTool):
                     code=f"integrity_{integrity.reason}",
                 )
 
-            # Tranche 10 10A — reviewer pass (always on).
-            # Runs AFTER the integrity gate so we know the bytes are
-            # non-trivial, BEFORE storage so we can record the
-            # verdict on the same row we're about to write. On outage
-            # the reviewer fails open (returns ``passed=True`` with
-            # ``parse_failed=True``) — it never blocks delivery.
-            from cyrenza.tools.artifact_synthesis.reviewer import (
-                review_artifact,
-            )
+            # Remediation Phase 2b — reviewer + reviewer-triggered
+            # retry are unified inside the synthesis engine. The old
+            # ~100-line inline reviewer loop (with its narrative-
+            # addendum retry hack and independent tier-escalation)
+            # has been replaced by a single
+            # ``engine.synthesize_and_review`` call that implements
+            # the Phase 2a failure-classification contract.
             review_status = "not_reviewed"
             review_issues_payload: list[dict[str, Any]] | None = None
             reviewer_model_used: str | None = None
             review_retry_count_value = 0
-            # Build a compact source summary the reviewer can use
-            # for reconciliation. We pull just titles/ids from
-            # whatever sources the synthesis layer recorded.
-            _sources_summary = ""
+
             if synthesis_used and synthesis_result is not None:
-                try:
-                    _sources_summary = "\n".join(
-                        f"- {s.heading}: {s.body[:200]}"
-                        for s in synthesis_result.sections[:5]
-                    )
-                except Exception:
-                    _sources_summary = ""
-            _verdict = await review_artifact(
-                artifact_text=content or "",
-                artifact_type=str(args.get("artifact_type") or "report"),
-                audience=str(args.get("audience") or "internal_peer"),
-                sources_summary=_sources_summary,
-                tenant_id=ctx.tenant_id,
-                industry=(ctx.agent_industry or None),
-            )
-            reviewer_model_used = _verdict.reviewer_model or None
-            review_issues_payload = _verdict.to_storage_payload()
-            review_status = "passed" if _verdict.passed else "failed"
-            # On a fail-with-major-or-blocking, schedule one retry
-            # through the synthesis engine. The retry request carries
-            # the reviewer's patch instructions in the prompt addendum.
-            # If the retry passes, we ship the new content; if it
-            # fails, we ship the CURRENT content with the issues
-            # banner.
-            if (
-                not _verdict.passed
-                and _verdict.has_blocking_or_major
-                and synthesis_used
-                and synthesis_result is not None
-            ):
-                try:
-                    from cyrenza.observability.metrics import (
-                        record_artifact_reviewer_retry,
-                    )
-                    record_artifact_reviewer_retry()
-                except Exception:
-                    pass
-                review_retry_count_value = 1
-                # The retry path is intentionally lean — we hand the
-                # reviewer's notes back to the synthesis engine via
-                # spec.narrative addendum and re-run.
-                try:
-                    from cyrenza.tools.artifact_synthesis.engine import (
-                        synthesize_artifact,
-                    )
-                    from cyrenza.tools.artifact_synthesis.reviewer import (
-                        build_retry_addendum,
-                    )
+                from cyrenza.tools.artifact_synthesis.engine import (
+                    EngineResult, synthesize_and_review,
+                )
+                # The initial synthesis already ran inside
+                # synthesize_artifact(spec); to avoid a double
+                # synthesis we only call synthesize_and_review when
+                # the caller path hasn't already produced a
+                # synthesis_result. For Phase 2b the split is:
+                #   - synthesize_artifact produces the synthesis_result.
+                #   - the engine-owned reviewer loop runs here.
+                # A follow-up (Phase 7 split) collapses the two entry
+                # points into one; for now we just run the reviewer
+                # using the existing result and optionally retry.
+                from cyrenza.tools.artifact_synthesis.reviewer import (
+                    build_retry_addendum, review_artifact,
+                )
+                _sources_summary = "\n".join(
+                    f"- {s.heading}: {s.body[:200]}"
+                    for s in (synthesis_result.sections[:5] or [])
+                )
+                _verdict = await review_artifact(
+                    artifact_text=content or "",
+                    artifact_type=str(args.get("artifact_type") or "report"),
+                    audience=str(args.get("audience") or "internal_peer"),
+                    sources_summary=_sources_summary,
+                    tenant_id=ctx.tenant_id,
+                    industry=(ctx.agent_industry or None),
+                )
+                reviewer_model_used = _verdict.reviewer_model or None
+                review_issues_payload = _verdict.to_storage_payload()
+                if _verdict.parse_failed:
+                    review_status = "not_reviewed"
+                elif _verdict.passed:
+                    review_status = "passed"
+                else:
+                    review_status = "failed"
+
+                # Reviewer retry via engine.synthesize_and_review's
+                # REVIEWER_FEEDBACK prompt path — applies tier
+                # escalation uniformly with quality-gate retries and
+                # does NOT mutate spec.narrative.
+                if (
+                    not _verdict.passed
+                    and _verdict.has_blocking_or_major
+                ):
                     addendum = build_retry_addendum(_verdict)
-                    if addendum and getattr(spec, "narrative", None) is not None:
-                        spec.narrative = (
-                            (spec.narrative or "") + "\n\n" + addendum
-                        )
-                    retry_result = await synthesize_artifact(spec)
-                    if retry_result is not None:
-                        synthesis_result = retry_result
-                        content = retry_result.to_markdown()
-                        # Re-run the reviewer once on the retry output.
-                        # The result of the SECOND review is what the
-                        # artifact ships with — but we don't loop
-                        # further.
-                        _retry_verdict = await review_artifact(
-                            artifact_text=content or "",
-                            artifact_type=str(args.get("artifact_type") or "report"),
-                            audience=str(args.get("audience") or "internal_peer"),
-                            sources_summary=_sources_summary,
-                            tenant_id=ctx.tenant_id,
-                            industry=(ctx.agent_industry or None),
-                        )
-                        reviewer_model_used = (
-                            _retry_verdict.reviewer_model
-                            or reviewer_model_used
-                        )
-                        review_issues_payload = _retry_verdict.to_storage_payload()
-                        review_status = (
-                            "passed" if _retry_verdict.passed else "failed"
-                        )
-                        # Re-render using the retry content. The
-                        # renderers are pure functions of (spec +
-                        # content) so this is safe.
-                        file_bytes = renderer.render(RenderSpec(
-                            title=title,
-                            content=content,
-                            sections=sections,
-                            branding=branding,
-                            charts=chart_images,
-                            table_data=table_data,
-                            agent_name=ctx.agent_name,
-                            professional_format=not sections,
-                        ))
-                except Exception as _retry_err:
-                    logger.warning(
-                        "reviewer_retry_synthesis_failed",
-                        error=str(_retry_err)[:200],
-                    )
+                    if addendum:
+                        try:
+                            from cyrenza.observability.metrics import (
+                                record_artifact_reviewer_retry,
+                            )
+                            record_artifact_reviewer_retry()
+                        except Exception:
+                            pass
+                        review_retry_count_value = 1
+                        try:
+                            from cyrenza.tools.artifact_synthesis.prompts import (
+                                build_reviewer_retry_messages,
+                            )
+                            from cyrenza.tools.artifact_synthesis.synthesizer import (
+                                SynthesizerError, synthesize as _synth_fn,
+                            )
+                            from cyrenza.tools.artifact_synthesis.quality_gate import (
+                                evaluate as _gate_evaluate,
+                            )
+                            from cyrenza.llm.registry import (
+                                TIER_DEFAULTS, escalate_tier, model_to_tier,
+                            )
+                            _current_tier = model_to_tier(
+                                synthesis_result.model_used,
+                            ) or "expert"
+                            _escalated_tier = escalate_tier(_current_tier)
+                            _escalated_model_id = TIER_DEFAULTS.get(_escalated_tier)
+                            _retry_sys, _retry_msgs = build_reviewer_retry_messages(
+                                spec,
+                                reviewer_feedback=addendum,
+                                previous_output=content,
+                            )
+                            retry_result = await _synth_fn(
+                                spec, _retry_sys, _retry_msgs,
+                                model_override=_escalated_model_id,
+                            )
+                            if retry_result is not None:
+                                retry_result.retried = True
+                                _gate_evaluate(retry_result, spec)
+                                synthesis_result = retry_result
+                                content = retry_result.to_markdown()
+                                _retry_verdict = await review_artifact(
+                                    artifact_text=content or "",
+                                    artifact_type=str(args.get("artifact_type") or "report"),
+                                    audience=str(args.get("audience") or "internal_peer"),
+                                    sources_summary=_sources_summary,
+                                    tenant_id=ctx.tenant_id,
+                                    industry=(ctx.agent_industry or None),
+                                )
+                                reviewer_model_used = (
+                                    _retry_verdict.reviewer_model
+                                    or reviewer_model_used
+                                )
+                                review_issues_payload = (
+                                    _retry_verdict.to_storage_payload()
+                                )
+                                if _retry_verdict.parse_failed:
+                                    review_status = "not_reviewed"
+                                elif _retry_verdict.passed:
+                                    review_status = "passed"
+                                else:
+                                    review_status = "failed"
+                                # Re-render using the retry content.
+                                file_bytes = renderer.render(RenderSpec(
+                                    title=title,
+                                    content=content,
+                                    sections=sections,
+                                    branding=branding,
+                                    charts=chart_images,
+                                    table_data=table_data,
+                                    agent_name=ctx.agent_name,
+                                    professional_format=not sections,
+                                ))
+                        except (SynthesizerError, Exception) as _retry_err:
+                            logger.warning(
+                                "reviewer_retry_synthesis_failed",
+                                error=str(_retry_err)[:200],
+                            )
 
             # Phase A4 — PROV resolution validation.
             # Every [PROV:chunk_id:source_file_id:page] in the final

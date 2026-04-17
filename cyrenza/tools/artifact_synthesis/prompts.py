@@ -339,3 +339,44 @@ least 3x longer than the narrative supplied. Return the JSON object only.
     msgs.append({"role": "assistant", "content": "```json\n" + preview + "\n```"})
     msgs.append({"role": "user", "content": extra_user})
     return sys_p, msgs
+
+
+def build_reviewer_retry_messages(
+    spec: ArtifactSpec,
+    reviewer_feedback: str,
+    previous_output: str,
+) -> tuple[str, list[dict[str, Any]]]:
+    """After the editorial reviewer flagged blocking / major issues,
+    produce a retry prompt that carries the reviewer's patch
+    instructions in an explicit ``REVIEWER FEEDBACK`` block (NOT
+    appended to ``spec.narrative``).
+
+    Remediation Phase 2b — the previous implementation appended the
+    reviewer's addendum to ``spec.narrative`` which the system prompt
+    explicitly tells the model to ignore as body content. Now the
+    feedback lives in its own user-role turn so the model treats it
+    as revision instructions, not tone context.
+
+    ``reviewer_feedback`` is the output of
+    :func:`reviewer.build_retry_addendum` — a pre-formatted
+    numbered list of [BLOCKING] / [MAJOR] issues with location +
+    description + suggested fix.
+    """
+    sys_p, msgs = build_synthesis_messages(spec)
+    preview = previous_output[:1500]
+    extra_user = f"""
+The editorial reviewer flagged issues in your previous output that must be fixed before this artifact ships.
+
+REVIEWER FEEDBACK (apply these patches verbatim — do NOT treat as optional):
+{reviewer_feedback}
+
+A truncated excerpt of the previous output (for reference only — DO NOT reproduce it; apply the reviewer's patches):
+---
+{preview}
+---
+
+Regenerate now with the reviewer's fixes applied. Preserve everything that was correct; change only what the reviewer called out. Return the JSON object only.
+"""
+    msgs.append({"role": "assistant", "content": "```json\n" + preview + "\n```"})
+    msgs.append({"role": "user", "content": extra_user})
+    return sys_p, msgs

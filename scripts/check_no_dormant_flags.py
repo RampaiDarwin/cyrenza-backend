@@ -98,11 +98,10 @@ _ALLOWLIST: dict[str, tuple[Category, str]] = {
     ),
 
     # --- Cost gates (real money per call) ------------------------------
-    "artifact_synthesis_aggressive_retry": (
-        "cost_gate",
-        "Third Opus retry with extended thinking budget; tenants opt "
-        "in when the use case justifies the spend.",
-    ),
+    # Remediation Phase 2b (April 2026) removed
+    # ``artifact_synthesis_aggressive_retry`` — it was documented as a
+    # third-retry Opus path but never wired to any code. The Phase 2a
+    # failure-classification contract caps synthesis at two attempts.
     "ocr_vision_llm_fallback": (
         "cost_gate",
         "Vision-LLM OCR (~$0.01/page) for documents Tesseract can't "
