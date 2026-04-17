@@ -77,6 +77,35 @@ WEB_RE = re.compile(
 )
 
 
+# Fact marker regex (T11.P5).
+#
+#     [FACT:<fact_id>:<source_id>:<kind>]
+#
+# fact_id:   first 12 chars of sha256(fact_text), lowercase hex —
+#            stable identifier for the assertion.
+# source_id: eTLD+1 of the producing source (Serper knowledgeGraph
+#            / answerBox returns a domain; NewsAPI aggregate returns
+#            the outlet; FRED returns fred.stlouisfed.org). Same
+#            charset as WEB.domain for registry consistency.
+# kind:      short tag — knowledge_graph | answer_box | aggregate.
+#            The artifact pipeline's quality gate can treat all
+#            three uniformly; dashboards can chart the mix.
+#
+# Structured facts (a company profile, a definition, a stat pulled
+# from an aggregator) are qualitatively different from a vault
+# citation (quote one chunk verbatim) or a web citation (summarise
+# a page's content). The FACT marker carries that semantics into
+# the artifact pipeline so the rendered Sources appendix groups
+# facts separately from both vault and web sources.
+FACT_RE = re.compile(
+    r"\[FACT:\s*"
+    r"(?P<fact_id>[a-fA-F0-9]{6,24})\s*:\s*"
+    r"(?P<source_id>[A-Za-z0-9.\-]+)\s*:\s*"
+    r"(?P<kind>knowledge_graph|answer_box|aggregate)"
+    r"\s*\]"
+)
+
+
 # Visible sentinel emitted when a marker cannot be resolved against
 # the ProvenanceMap at render time (Remediation A1). Previously the
 # marker was silently deleted, which hid a real integrity failure.
@@ -102,6 +131,7 @@ NUMERIC_CLAIM_RE = re.compile(
 # callers and migrations share one spelling.
 SOURCE_TYPE_VAULT = "vault"
 SOURCE_TYPE_WEB = "web"
+SOURCE_TYPE_FACT = "fact"  # T11.P5 — structured facts
 
 
 @dataclass
@@ -155,10 +185,48 @@ class WebProvenanceRecord:
         return f"W{self.ordinal + 1}"
 
 
-# Union alias used by downstream consumers that want to hold either
+@dataclass
+class FactProvenanceRecord:
+    """One structured-fact marker (T11.P5).
+
+    Structured facts — Serper knowledgeGraph entries, answerBox
+    summaries, cross-source aggregates — carry different semantics
+    from a WEB citation (summarise a single page) or a PROV citation
+    (quote one vault chunk). The fact might come from multiple URLs
+    (aggregator) or from a proprietary data provider's internal
+    store (no public URL). Representing them as their own source
+    type lets the quality gate count them toward coverage, lets the
+    renderer group them into a dedicated "Key Facts" appendix, and
+    lets the persisted ``provenance_detail`` JSONB carry
+    aggregate-specific fields the ``url``-centric WEB shape can't.
+
+    ``kind`` distinguishes the producing flavour:
+      * ``knowledge_graph`` — Serper / Google KG entry.
+      * ``answer_box`` — Serper answer-box direct answer.
+      * ``aggregate`` — cross-source aggregation (not yet emitted
+                        by any backend; reserved for a follow-up).
+    """
+    marker_id: str            # stable short id derived from fact_id|source_id|kind
+    fact_id: str              # sha256[:12] of the fact text
+    source_id: str            # eTLD+1 or structured-source domain
+    kind: str                 # knowledge_graph | answer_box | aggregate
+    ordinal: int = 0
+
+    source_type: str = SOURCE_TYPE_FACT
+
+    def short_ref(self) -> str:
+        """``F1`` / ``F2`` / ... — the ``F`` prefix keeps fact refs
+        visually distinct from vault ``[N]`` and web ``[WN]`` refs."""
+        return f"F{self.ordinal + 1}"
+
+
+# Union alias used by downstream consumers that want to hold any
 # record type without caring which. Equivalent to
-# ``ProvenanceRecord | WebProvenanceRecord``; named for readability.
-AnyProvenanceRecord = ProvenanceRecord | WebProvenanceRecord
+# ``ProvenanceRecord | WebProvenanceRecord | FactProvenanceRecord``;
+# named for readability.
+AnyProvenanceRecord = (
+    ProvenanceRecord | WebProvenanceRecord | FactProvenanceRecord
+)
 
 
 @dataclass
@@ -173,7 +241,11 @@ class ProvenanceMap:
     # but are rendered in their own appendix section (see
     # _provenance_text.py). Empty for artifacts with no web citations.
     web_records: list[WebProvenanceRecord] = field(default_factory=list)
-    # marker_id -> record (either type). Unified index so
+    # T11.P5 — structured facts (Serper knowledgeGraph / answerBox /
+    # aggregate). Third bucket, third appendix section; independent
+    # ordinal sequence so the rendered output reads ``[1], [W1], [F1]``.
+    fact_records: list[FactProvenanceRecord] = field(default_factory=list)
+    # marker_id -> record (any type). Unified index so
     # replace_markers() does a single dict lookup.
     by_marker: dict[str, AnyProvenanceRecord] = field(default_factory=dict)
     # Remediation A1 — marker_ids that appeared in the rendered text
@@ -184,8 +256,12 @@ class ProvenanceMap:
 
     @property
     def count(self) -> int:
-        """Total markers across vault + web."""
-        return len(self.records) + len(self.web_records)
+        """Total markers across vault + web + fact."""
+        return (
+            len(self.records)
+            + len(self.web_records)
+            + len(self.fact_records)
+        )
 
     @property
     def vault_count(self) -> int:
@@ -195,17 +271,22 @@ class ProvenanceMap:
     def web_count(self) -> int:
         return len(self.web_records)
 
+    @property
+    def fact_count(self) -> int:
+        return len(self.fact_records)
+
     def get(self, marker_id: str) -> AnyProvenanceRecord | None:
         return self.by_marker.get(marker_id)
 
     def all_records(self) -> Iterable[AnyProvenanceRecord]:
         """Iterate every record in appearance order — vault first,
-        then web. Consumers that need a single flat list for the
-        Sources appendix can use this; callers that care about the
-        split (most renderers) should iterate ``records`` and
-        ``web_records`` separately."""
+        then web, then fact. Consumers that need a single flat
+        list for rendering can use this; callers that care about
+        the split (most renderers) should iterate per-type
+        separately."""
         yield from self.records
         yield from self.web_records
+        yield from self.fact_records
 
 
 def _stable_marker_id(chunk_id: str, source_file_id: str, page: int) -> str:
@@ -216,6 +297,25 @@ def _stable_marker_id(chunk_id: str, source_file_id: str, page: int) -> str:
 def _stable_web_marker_id(url_hash: str, domain: str, accessed_date: str) -> str:
     seed = f"{url_hash}|{domain}|{accessed_date}"
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
+
+
+def _stable_fact_marker_id(fact_id: str, source_id: str, kind: str) -> str:
+    """T11.P5 — stable id for FACT markers. Collision-safe at our
+    scale (sha256 prefix) and deterministic so re-parsing the same
+    marker text produces the same by_marker key."""
+    seed = f"{fact_id}|{source_id}|{kind}"
+    return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
+
+
+def compute_fact_id(fact_text: str) -> str:
+    """T11.P5 — canonical fact_id used by the ``[FACT:...]``
+    grammar. Lower-cased, whitespace-collapsed fact text hashed via
+    sha256; first 12 hex chars. The same assertion from different
+    producers hashes identically so dedup works at the pmap level."""
+    if not fact_text:
+        return ""
+    normalised = " ".join(fact_text.strip().lower().split())
+    return hashlib.sha256(normalised.encode("utf-8")).hexdigest()[:12]
 
 
 def compute_url_hash(url: str) -> str:
@@ -341,6 +441,23 @@ def _parse_web_match(m: re.Match, ordinal: int) -> "WebProvenanceRecord":
     )
 
 
+def _parse_fact_match(m: re.Match, ordinal: int) -> "FactProvenanceRecord":
+    """T11.P5 — parse one ``[FACT:fact_id:source_id:kind]`` into a
+    :class:`FactProvenanceRecord`. Fact ordinals are independent of
+    vault + web so the rendered output reads ``[1], [W1], [F1]`` in
+    their own sequences."""
+    fact_id = m.group("fact_id").lower()
+    source_id = m.group("source_id").lower()
+    kind = m.group("kind")
+    return FactProvenanceRecord(
+        marker_id=_stable_fact_marker_id(fact_id, source_id, kind),
+        fact_id=fact_id,
+        source_id=source_id,
+        kind=kind,
+        ordinal=ordinal,
+    )
+
+
 MARKER_REGISTRY.register(MarkerType(
     source_type=SOURCE_TYPE_VAULT,
     regex=PROV_RE,
@@ -352,6 +469,12 @@ MARKER_REGISTRY.register(MarkerType(
     regex=WEB_RE,
     record_cls=WebProvenanceRecord,
     parse_match=_parse_web_match,
+))
+MARKER_REGISTRY.register(MarkerType(
+    source_type=SOURCE_TYPE_FACT,
+    regex=FACT_RE,
+    record_cls=FactProvenanceRecord,
+    parse_match=_parse_fact_match,
 ))
 
 
@@ -381,16 +504,21 @@ def parse_provenance(text: str) -> ProvenanceMap:
             if record.marker_id in seen_marker_ids:
                 continue
             seen_marker_ids.add(record.marker_id)
-            # Bucket by record_cls so existing callers reading
-            # ``pmap.records`` / ``pmap.web_records`` keep working.
+            # Bucket by record type so existing callers reading
+            # ``pmap.records`` / ``pmap.web_records`` / ``pmap.fact_records``
+            # keep working without needing to branch on source_type.
             if isinstance(record, WebProvenanceRecord):
                 pmap.web_records.append(record)
+            elif isinstance(record, FactProvenanceRecord):
+                pmap.fact_records.append(record)
             else:
                 pmap.records.append(record)
             ordinal += 1
 
     pmap.by_marker = {
-        r.marker_id: r for r in (*pmap.records, *pmap.web_records)
+        r.marker_id: r for r in (
+            *pmap.records, *pmap.web_records, *pmap.fact_records,
+        )
     }
     return pmap
 
@@ -482,17 +610,20 @@ def replace_markers(
     text: str, pmap: ProvenanceMap, *,
     formatter: callable | None = None,
     web_formatter: callable | None = None,
+    fact_formatter: callable | None = None,
     render_format: str = "unknown",
 ) -> str:
-    """Replace every ``[PROV:...]`` AND ``[WEB:...]`` in ``text`` with
-    the result of the matching formatter. Defaults:
+    """Replace every registered marker grammar in ``text`` with the
+    result of the matching formatter. Defaults:
 
       * vault: ``[1]`` / ``[2]`` / ...      (from ``rec.short_ref()``)
       * web:   ``[W1]`` / ``[W2]`` / ...    (from ``rec.short_ref()``)
+      * fact:  ``[F1]`` / ``[F2]`` / ...    (from ``rec.short_ref()``)
 
-    Callers can override either formatter independently — the
-    ``markdown`` renderer wants footnote syntax for both types, the
-    ``html`` renderer wants an anchor+superscript etc.
+    Callers can override any formatter independently — the
+    ``markdown`` renderer wants footnote syntax for every type, the
+    ``html`` renderer wants an anchor+superscript, the DOCX / PDF
+    text pass wants the compact ``[N]`` / ``[WN]`` / ``[FN]``.
 
     ``render_format`` is used only for metrics / log attribution when
     a marker has no matching record in ``pmap`` (Remediation A1).
@@ -507,10 +638,13 @@ def replace_markers(
     ``pmap.orphans`` and the
     ``cyrenza_artifact_prov_marker_orphan_total`` counter ticks.
 
-    Both marker types share the orphan machinery; only the metric
-    label differs (``marker_type`` = ``prov`` vs ``web``).
+    All three marker types share the orphan machinery; only the
+    metric label differs (``marker_type`` = ``prov`` vs ``web`` vs
+    ``fact``).
     """
-    if not pmap or (not pmap.records and not pmap.web_records):
+    if not pmap or (
+        not pmap.records and not pmap.web_records and not pmap.fact_records
+    ):
         return text
 
     if formatter is None:
@@ -519,6 +653,10 @@ def replace_markers(
 
     if web_formatter is None:
         def web_formatter(rec: WebProvenanceRecord) -> str:
+            return f"[{rec.short_ref()}]"
+
+    if fact_formatter is None:
+        def fact_formatter(rec: FactProvenanceRecord) -> str:
             return f"[{rec.short_ref()}]"
 
     def _sub_vault(match: re.Match) -> str:
@@ -561,8 +699,38 @@ def replace_markers(
             return ORPHAN_SENTINEL
         return web_formatter(rec)
 
+    def _sub_fact(match: re.Match) -> str:
+        fact_id = match.group("fact_id").lower()
+        source_id = match.group("source_id").lower()
+        kind = match.group("kind")
+        marker_id = _stable_fact_marker_id(fact_id, source_id, kind)
+        rec = pmap.get(marker_id)
+        if rec is None:
+            pmap.orphans.append(marker_id)
+            _tick_orphan(render_format, "fact")
+            logger.warning(
+                "fact_marker_orphan",
+                marker_id=marker_id,
+                fact_id=fact_id,
+                source_id=source_id,
+                kind=kind,
+                render_format=render_format,
+            )
+            return ORPHAN_SENTINEL
+        # T11.P5 — tick the resolved-fact counter so dashboards can
+        # chart knowledge-graph / answer-box / aggregate volumes.
+        try:
+            from cyrenza.observability.metrics import (
+                record_artifact_fact_marker_resolved,
+            )
+            record_artifact_fact_marker_resolved(kind=kind)
+        except Exception:
+            pass
+        return fact_formatter(rec)
+
     out = PROV_RE.sub(_sub_vault, text)
     out = WEB_RE.sub(_sub_web, out)
+    out = FACT_RE.sub(_sub_fact, out)
     return out
 
 

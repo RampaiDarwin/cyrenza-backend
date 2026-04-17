@@ -21,6 +21,7 @@ follow-up.
 from __future__ import annotations
 
 from cyrenza.tools.artifact_synthesis.provenance import (
+    FactProvenanceRecord,
     ProvenanceRecord,
     WebProvenanceRecord,
     parse_provenance,
@@ -42,7 +43,11 @@ def apply_provenance_text_pass(
     if not text:
         return text
     pmap = parse_provenance(text)
-    if not pmap.records and not pmap.web_records:
+    if (
+        not pmap.records
+        and not pmap.web_records
+        and not pmap.fact_records
+    ):
         return text
 
     def _short_vault(rec: ProvenanceRecord) -> str:
@@ -51,10 +56,14 @@ def apply_provenance_text_pass(
     def _short_web(rec: WebProvenanceRecord) -> str:
         return f"[{rec.short_ref()}]"
 
+    def _short_fact(rec: FactProvenanceRecord) -> str:
+        return f"[{rec.short_ref()}]"
+
     body = replace_markers(
         text, pmap,
         formatter=_short_vault,
         web_formatter=_short_web,
+        fact_formatter=_short_fact,
         render_format=render_format,
     )
 
@@ -108,5 +117,17 @@ def apply_provenance_text_pass(
             f"[{rec.short_ref()}] {rec.domain} "
             f"(accessed {rec.accessed_date}){_badge(rec.trust_tier)}"
             for rec in pmap.web_records
+        )
+    if pmap.fact_records:
+        # T11.P5 — structured-facts appendix. Labelled distinctly
+        # from Web Sources so a reader skimming the document knows
+        # whether a claim came from a narrative source or a
+        # structured-fact aggregation.
+        sections.append("")
+        sections.append("## Key Facts")
+        sections.append("")
+        sections.extend(
+            f"[{rec.short_ref()}] {rec.source_id} ({rec.kind.replace('_', ' ')})"
+            for rec in pmap.fact_records
         )
     return "\n".join(sections)

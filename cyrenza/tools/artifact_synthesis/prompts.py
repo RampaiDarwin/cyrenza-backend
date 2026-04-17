@@ -91,12 +91,26 @@ ABSOLUTE REQUIREMENTS
        one result with domain from another — each marker must map to
        exactly one web_search result.
 
+   (c) FACT sources (structured facts — knowledge_graph /
+       answer_box / aggregate):
+
+           [FACT:<fact_id>:<source_id>:<kind>]
+
+       Knowledge-graph entries and answer-box direct answers are
+       structured assertions, not summaries of an article. When a
+       ``web_search`` result with ``type=knowledge_graph`` or
+       ``type=answer_box`` includes a ``fact_marker`` field, use
+       that marker VERBATIM for the structured claim. Use the
+       ``kind`` from the marker exactly — knowledge_graph, answer_box,
+       or aggregate; do NOT invent others.
+       Example: "Alphabet's market cap is $2.1T [FACT:a1b2c3d4e5f6:google.com:knowledge_graph]."
+
    If the number is estimated or derived: flag it "[ESTIMATE]" or
    "[ASSUMPTION: basis]". If it is unverifiable: flag "[UNVERIFIED]".
    No unsourced numbers. Ever. Synthesis quality is measured by the
-   fraction of numeric claims that carry ANY marker ([PROV:...] or
-   [WEB:...]) — at least 80% coverage is required, or the output is
-   rejected.
+   fraction of numeric claims that carry ANY marker ([PROV:...],
+   [WEB:...], or [FACT:...]) — at least 80% coverage is required,
+   or the output is rejected.
 
 3. Use tables for any comparison with three or more dimensions.
    Render as markdown pipe tables inside the section body. Always include

@@ -20,6 +20,7 @@ import html as _html
 
 from cyrenza.tools.artifact_renderers import RenderSpec, register
 from cyrenza.tools.artifact_synthesis.provenance import (
+    FactProvenanceRecord,
     ProvenanceRecord,
     WebProvenanceRecord,
     parse_provenance,
@@ -35,7 +36,11 @@ class HtmlRenderer:
     def render(self, spec: RenderSpec) -> bytes:
         text = spec.content or ""
         pmap = parse_provenance(text)
-        if not pmap.records and not pmap.web_records:
+        if (
+            not pmap.records
+            and not pmap.web_records
+            and not pmap.fact_records
+        ):
             return text.encode("utf-8")
 
         def _html_sup_vault(rec: ProvenanceRecord) -> str:
@@ -52,10 +57,21 @@ class HtmlRenderer:
                 f'data-marker-id="{rec.marker_id}">[{n}]</a></sup>'
             )
 
+        def _html_sup_fact(rec: FactProvenanceRecord) -> str:
+            # T11.P5 — distinct class so FE can style fact refs
+            # separately (e.g. icon badge for structured facts).
+            n = rec.short_ref()
+            return (
+                f'<sup class="fact-ref"><a href="#fact-{n}" '
+                f'data-marker-id="{rec.marker_id}" '
+                f'data-fact-kind="{rec.kind}">[{n}]</a></sup>'
+            )
+
         body = replace_markers(
             text, pmap,
             formatter=_html_sup_vault,
             web_formatter=_html_sup_web,
+            fact_formatter=_html_sup_fact,
             render_format="html",
         )
         out: list[str] = [body]
@@ -110,6 +126,27 @@ class HtmlRenderer:
                 "\n\n<aside id=\"web-sources-drawer\" class=\"web-sources\">"
                 "\n  <h3>Web Sources</h3>\n  <ol>\n"
                 f"{web_items}\n"
+                "  </ol>\n</aside>"
+            )
+        if pmap.fact_records:
+            # T11.P5 — Key Facts drawer. data-fact-kind on each li
+            # lets the FE style knowledge-graph / answer-box /
+            # aggregate differently (icon, badge, etc.) without
+            # another round trip.
+            fact_items = "\n".join(
+                f'  <li id="fact-{rec.short_ref()}" '
+                f'data-marker-id="{rec.marker_id}" '
+                f'data-fact-kind="{_html.escape(rec.kind)}">'
+                f'[{rec.short_ref()}] '
+                f'<span class="fact-source">{_html.escape(rec.source_id)}</span> '
+                f'<span class="fact-kind">({_html.escape(rec.kind.replace("_", " "))})</span>'
+                f"</li>"
+                for rec in pmap.fact_records
+            )
+            out.append(
+                "\n\n<aside id=\"key-facts-drawer\" class=\"key-facts\">"
+                "\n  <h3>Key Facts</h3>\n  <ol>\n"
+                f"{fact_items}\n"
                 "  </ol>\n</aside>"
             )
         return "".join(out).encode("utf-8")

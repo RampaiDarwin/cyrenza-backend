@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from cyrenza.tools.artifact_renderers import RenderSpec, register
 from cyrenza.tools.artifact_synthesis.provenance import (
+    FactProvenanceRecord,
     ProvenanceRecord,
     WebProvenanceRecord,
     parse_provenance,
@@ -32,7 +33,11 @@ class MarkdownRenderer:
     def render(self, spec: RenderSpec) -> bytes:
         text = spec.content or ""
         pmap = parse_provenance(text)
-        if not pmap.records and not pmap.web_records:
+        if (
+            not pmap.records
+            and not pmap.web_records
+            and not pmap.fact_records
+        ):
             return text.encode("utf-8")
 
         def _md_ref_vault(rec: ProvenanceRecord) -> str:
@@ -43,10 +48,16 @@ class MarkdownRenderer:
             # footnote id so vault [^p1] and web [^w1] stay separate.
             return f"[^w{rec.ordinal + 1}]"
 
+        def _md_ref_fact(rec: FactProvenanceRecord) -> str:
+            # T11.P5 — [^f1] keeps facts in their own numbering
+            # space alongside [^p1] and [^w1].
+            return f"[^f{rec.ordinal + 1}]"
+
         body = replace_markers(
             text, pmap,
             formatter=_md_ref_vault,
             web_formatter=_md_ref_web,
+            fact_formatter=_md_ref_fact,
             render_format="markdown",
         )
         parts: list[str] = [body]
@@ -90,6 +101,15 @@ class MarkdownRenderer:
                 f"[^w{rec.ordinal + 1}]: {rec.domain} "
                 f"(accessed {rec.accessed_date}){_badge(rec.trust_tier)}"
                 for rec in pmap.web_records
+            ))
+        if pmap.fact_records:
+            # T11.P5 — structured-facts section, distinct footnote
+            # namespace.
+            parts.append("\n\n## Key Facts\n\n")
+            parts.append("\n".join(
+                f"[^f{rec.ordinal + 1}]: {rec.source_id} "
+                f"({rec.kind.replace('_', ' ')})"
+                for rec in pmap.fact_records
             ))
         return "".join(parts).encode("utf-8")
 

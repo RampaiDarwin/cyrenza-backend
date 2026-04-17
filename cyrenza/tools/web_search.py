@@ -621,6 +621,24 @@ def _today_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
+def _build_fact_marker(fact_text: str, source_domain: str, kind: str) -> str:
+    """T11.P5 — assemble ``[FACT:fact_id:source_id:kind]`` for a
+    structured-fact result (Serper knowledgeGraph / answerBox /
+    aggregate). ``kind`` must be one of the grammar's accepted
+    values; returns the empty string on missing inputs so the
+    caller drops the field rather than emitting a broken marker."""
+    from cyrenza.tools.artifact_synthesis.provenance import compute_fact_id
+    if not fact_text or not source_domain or not kind:
+        return ""
+    if kind not in ("knowledge_graph", "answer_box", "aggregate"):
+        return ""
+    fact_id = compute_fact_id(fact_text)
+    source_id = _etld_plus_one(source_domain) or source_domain.lower()
+    if not fact_id or not source_id:
+        return ""
+    return f"[FACT:{fact_id}:{source_id}:{kind}]"
+
+
 # ---------------------------------------------------------------------------
 # Remediation Phase 5 (B1) — per-tenant rate limiting.
 #
@@ -963,9 +981,10 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
             kg_url = kg.get("website") or kg.get("link") or ""
             kg_domain = _domain_of(kg_url)
             kg_desc = _sanitize_snippet(kg.get("description", ""), limit=500)
+            kg_title = _sanitize_snippet(kg.get("title", ""), limit=500)
             results.append({
                 "type": "knowledge_graph",
-                "title": _sanitize_snippet(kg.get("title", ""), limit=500),
+                "title": kg_title,
                 "url": kg_url,
                 "domain": kg_domain,
                 "snippet": kg_desc,
@@ -973,6 +992,16 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
                 "date": None,
                 "citation_marker": _build_citation_marker(
                     kg_url, kg_domain, access_date,
+                ),
+                # T11.P5 — knowledge-graph entries are structured facts,
+                # not articles. Emit an additional fact_marker so the
+                # agent can cite the entry via [FACT:...] grammar when
+                # the claim is a stat / definition / profile rather than
+                # a narrative summary of the page.
+                "fact_marker": _build_fact_marker(
+                    f"{kg_title} {kg_desc}".strip(),
+                    kg_domain or "serper.dev",
+                    "knowledge_graph",
                 ),
             })
 
@@ -984,9 +1013,10 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
                 answer.get("answer", answer.get("snippet", "")),
                 limit=500,
             )
+            ans_title = _sanitize_snippet(answer.get("title", ""), limit=500)
             results.append({
                 "type": "answer_box",
-                "title": _sanitize_snippet(answer.get("title", ""), limit=500),
+                "title": ans_title,
                 "url": ans_url,
                 "domain": ans_domain,
                 "snippet": ans_body,
@@ -994,6 +1024,15 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
                 "date": None,
                 "citation_marker": _build_citation_marker(
                     ans_url, ans_domain, access_date,
+                ),
+                # T11.P5 — answer-box direct answers are structured
+                # facts; emit a fact_marker alongside the URL citation
+                # so the agent can cite whichever shape matches the
+                # claim type.
+                "fact_marker": _build_fact_marker(
+                    ans_body or ans_title,
+                    ans_domain or "serper.dev",
+                    "answer_box",
                 ),
             })
 
