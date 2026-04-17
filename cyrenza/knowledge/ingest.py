@@ -248,26 +248,27 @@ async def _ingest_to_vector_store(
 
 
 def _strip_citation_markers(text: str) -> str:
-    """Remove ``[PROV:...]`` and ``[WEB:...]`` tokens from ``text``
-    (keeping surrounding punctuation). The regexes come from the
-    provenance module so there is one grammar source of truth."""
+    """Remove every registered citation marker token (``[PROV:...]``
+    ``[WEB:...]`` and any future grammars registered after import
+    time) from ``text`` while keeping surrounding punctuation clean.
+    Driven by :data:`MARKER_REGISTRY` so a new source type does not
+    need a matching edit here."""
     if not text:
         return text
     try:
         from cyrenza.tools.artifact_synthesis.provenance import (
-            PROV_RE, WEB_RE,
+            MARKER_REGISTRY,
         )
     except Exception:
         return text
-    # Single pass per regex; a trailing space is collapsed so we
-    # don't leave a double-space where the marker used to live.
-    out = PROV_RE.sub("", text)
-    out = WEB_RE.sub("", out)
-    # Collapse "  " → " " at natural boundaries (space+punctuation or
-    # space+space) while preserving paragraph breaks.
+    out = text
+    for marker_type in MARKER_REGISTRY:
+        out = marker_type.regex.sub("", out)
+    # Collapse "  " → " " at natural boundaries while preserving
+    # paragraph breaks, and tidy leading space before common
+    # punctuation so stripped markers don't leave double-spaces.
     import re as _re
     out = _re.sub(r"[ \t]{2,}", " ", out)
-    # Tidy leading space before common punctuation.
     out = _re.sub(r"\s+([.,;:!?])", r"\1", out)
     return out
 

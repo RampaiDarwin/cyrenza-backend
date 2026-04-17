@@ -39,7 +39,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, field
-from typing import Iterable
+from typing import Callable, Iterable
 
 import structlog
 
@@ -226,56 +226,149 @@ def compute_url_hash(url: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Marker registry — Remediation Phase 3 architectural polish (D1).
+#
+# The pre-registry implementation hardcoded the PROV / WEB dispatch
+# inside ``parse_provenance`` and ``replace_markers``. Every new
+# source type (``[CONNECTOR:...]``, ``[MEMORY:...]``, ...) would have
+# needed an edit at every dispatch site. The registry inverts the
+# dependency: marker types register themselves at module load time
+# with a regex + a match-to-record factory, and the parsing /
+# replacing code walks whatever is registered.
+#
+# To keep the API stable, PROV and WEB are pre-registered at the
+# bottom of this module; existing callers that read ``pmap.records``
+# and ``pmap.web_records`` continue to work unchanged.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class MarkerType:
+    """Registration entry describing one citation-marker grammar.
+
+    ``source_type``  — string constant identifying the source
+                       (``"vault"``, ``"web"``, ...). Used as the
+                       registry key AND as the
+                       ``ArtifactProvenanceRow.source_type`` column
+                       value, so it is stable across releases.
+    ``regex``        — compiled regex with named groups the
+                       ``parse_match`` factory knows how to consume.
+    ``record_cls``   — the dataclass produced by ``parse_match``. Used
+                       by ``replace_markers`` for bucket dispatch.
+    ``parse_match``  — ``fn(re.Match, ordinal: int) -> AnyProvenanceRecord``.
+                       Consumes a single regex match + the next-free
+                       ordinal in this source's sequence and returns
+                       a fully-populated record.
+    """
+
+    source_type: str
+    regex: re.Pattern[str]
+    record_cls: type
+    parse_match: Callable[[re.Match, int], "AnyProvenanceRecord"]
+
+
+class MarkerRegistry:
+    """Process-wide registry of marker types. One entry per
+    ``source_type``; re-registration is rejected so a library that
+    registers on import cannot silently shadow a built-in."""
+
+    def __init__(self) -> None:
+        self._entries: dict[str, MarkerType] = {}
+
+    def register(self, marker_type: MarkerType) -> None:
+        key = marker_type.source_type
+        if key in self._entries:
+            raise ValueError(
+                f"MarkerRegistry: source_type={key!r} already registered",
+            )
+        self._entries[key] = marker_type
+
+    def get(self, source_type: str) -> MarkerType | None:
+        return self._entries.get(source_type)
+
+    def __iter__(self) -> "Iterable[MarkerType]":
+        return iter(self._entries.values())
+
+    def __contains__(self, source_type: str) -> bool:
+        return source_type in self._entries
+
+
+MARKER_REGISTRY = MarkerRegistry()
+
+
+def _parse_prov_match(m: re.Match, ordinal: int) -> "ProvenanceRecord":
+    chunk_id = m.group("chunk_id")
+    source_file_id = m.group("source_file_id")
+    page = int(m.group("page") or 0)
+    return ProvenanceRecord(
+        marker_id=_stable_marker_id(chunk_id, source_file_id, page),
+        chunk_id=chunk_id,
+        source_file_id=source_file_id,
+        page=page,
+        ordinal=ordinal,
+    )
+
+
+def _parse_web_match(m: re.Match, ordinal: int) -> "WebProvenanceRecord":
+    url_hash = m.group("url_hash").lower()
+    domain = m.group("domain").lower()
+    accessed_date = m.group("date")
+    return WebProvenanceRecord(
+        marker_id=_stable_web_marker_id(url_hash, domain, accessed_date),
+        url_hash=url_hash,
+        domain=domain,
+        accessed_date=accessed_date,
+        ordinal=ordinal,
+    )
+
+
+MARKER_REGISTRY.register(MarkerType(
+    source_type=SOURCE_TYPE_VAULT,
+    regex=PROV_RE,
+    record_cls=ProvenanceRecord,
+    parse_match=_parse_prov_match,
+))
+MARKER_REGISTRY.register(MarkerType(
+    source_type=SOURCE_TYPE_WEB,
+    regex=WEB_RE,
+    record_cls=WebProvenanceRecord,
+    parse_match=_parse_web_match,
+))
+
+
+# ---------------------------------------------------------------------------
 # Parsing
 # ---------------------------------------------------------------------------
 
 
 def parse_provenance(text: str) -> ProvenanceMap:
-    """Walk ``text`` and extract every ``[PROV:...]`` and ``[WEB:...]``
-    marker into a unified :class:`ProvenanceMap`. Order preserved
-    within each type; duplicates collapse onto the same marker_id.
-    Vault ordinals are independent from web ordinals so the rendered
-    references read as ``[1], [2], ... [W1], [W2], ...``."""
+    """Walk ``text`` and extract every registered marker grammar
+    (see :data:`MARKER_REGISTRY`) into a unified
+    :class:`ProvenanceMap`. Order preserved within each source type;
+    duplicates collapse onto the same marker_id. Per-source ordinals
+    are independent so rendered references read as
+    ``[1], [2], ... [W1], [W2], ...``.
+
+    Adding a new marker type is a :meth:`MarkerRegistry.register`
+    call — ``parse_provenance`` itself does not need to change.
+    """
     pmap = ProvenanceMap()
     seen_marker_ids: set[str] = set()
 
-    # --- Vault markers -----------------------------------------------
-    vault_ordinal = 0
-    for m in PROV_RE.finditer(text or ""):
-        chunk_id = m.group("chunk_id")
-        source_file_id = m.group("source_file_id")
-        page = int(m.group("page") or 0)
-        marker_id = _stable_marker_id(chunk_id, source_file_id, page)
-        if marker_id in seen_marker_ids:
-            continue
-        seen_marker_ids.add(marker_id)
-        pmap.records.append(ProvenanceRecord(
-            marker_id=marker_id,
-            chunk_id=chunk_id,
-            source_file_id=source_file_id,
-            page=page,
-            ordinal=vault_ordinal,
-        ))
-        vault_ordinal += 1
-
-    # --- Web markers -------------------------------------------------
-    web_ordinal = 0
-    for m in WEB_RE.finditer(text or ""):
-        url_hash = m.group("url_hash").lower()
-        domain = m.group("domain").lower()
-        accessed_date = m.group("date")
-        marker_id = _stable_web_marker_id(url_hash, domain, accessed_date)
-        if marker_id in seen_marker_ids:
-            continue
-        seen_marker_ids.add(marker_id)
-        pmap.web_records.append(WebProvenanceRecord(
-            marker_id=marker_id,
-            url_hash=url_hash,
-            domain=domain,
-            accessed_date=accessed_date,
-            ordinal=web_ordinal,
-        ))
-        web_ordinal += 1
+    for marker_type in MARKER_REGISTRY:
+        ordinal = 0
+        for m in marker_type.regex.finditer(text or ""):
+            record = marker_type.parse_match(m, ordinal)
+            if record.marker_id in seen_marker_ids:
+                continue
+            seen_marker_ids.add(record.marker_id)
+            # Bucket by record_cls so existing callers reading
+            # ``pmap.records`` / ``pmap.web_records`` keep working.
+            if isinstance(record, WebProvenanceRecord):
+                pmap.web_records.append(record)
+            else:
+                pmap.records.append(record)
+            ordinal += 1
 
     pmap.by_marker = {
         r.marker_id: r for r in (*pmap.records, *pmap.web_records)
@@ -285,15 +378,16 @@ def parse_provenance(text: str) -> ProvenanceMap:
 
 def _strip_markers(text: str) -> str:
     """Replace markers with whitespace of the same length so character
-    positions stay aligned for downstream regex matches. Both vault
-    and web markers are blanked so their inner tokens (chunk_id,
+    positions stay aligned for downstream regex matches. Every
+    registered marker type is blanked so inner tokens (chunk_id,
     url_hash, domain, page, date) cannot be mistaken for numeric
-    claims by the quality gate."""
+    claims by the quality gate — including future marker types that
+    register later."""
     if not text:
         return ""
     out = list(text)
-    for pat in (PROV_RE, WEB_RE):
-        for m in pat.finditer(text):
+    for marker_type in MARKER_REGISTRY:
+        for m in marker_type.regex.finditer(text):
             for i in range(m.start(), m.end()):
                 out[i] = " "
     return "".join(out)
@@ -321,14 +415,17 @@ def provenance_coverage(text: str) -> float:
     claims = NUMERIC_CLAIM_RE.findall(stripped)
     if not claims:
         return 1.0
-    # Phase 3 — either marker type satisfies coverage. A numeric claim
-    # followed within 80 chars by EITHER a [PROV:...] or a [WEB:...]
-    # counts as cited. Merging the two position lists keeps the 80-char
-    # window consistent across source types.
-    marker_positions = sorted(
-        [m.start() for m in PROV_RE.finditer(text or "")]
-        + [m.start() for m in WEB_RE.finditer(text or "")]
-    )
+    # Phase 3 — ANY registered marker type satisfies coverage. A
+    # numeric claim followed within 80 chars by any registered marker
+    # grammar counts as cited. Merging the position lists keeps the
+    # 80-char window consistent across source types; future marker
+    # types that register pick up the same treatment automatically.
+    marker_positions: list[int] = []
+    for marker_type in MARKER_REGISTRY:
+        marker_positions.extend(
+            m.start() for m in marker_type.regex.finditer(text or "")
+        )
+    marker_positions.sort()
     if not marker_positions:
         return 0.0
     covered = 0

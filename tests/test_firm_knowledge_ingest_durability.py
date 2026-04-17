@@ -209,3 +209,234 @@ class TestArtifactIngestInputContentStripping:
         stripped = _strip_citation_markers(input_.content)
         assert "[PROV:" not in stripped
         assert "Revenue was $5M." in stripped
+
+
+# ---------------------------------------------------------------------
+# Phase 6 durability — kill-Redis-mid-ingest chaos behaviour.
+# ---------------------------------------------------------------------
+
+
+class TestDurabilitySurvivesProviderFailure:
+    """The whole point of the durable queue (B10) is that a transient
+    downstream failure (Weaviate outage, Redis blip, provider 5xx)
+    does not cost us the ingest. These tests exercise the retry +
+    DLQ semantics without a live DB.
+    """
+
+    @pytest.mark.asyncio
+    async def test_failed_row_lands_in_retrying_state(self, monkeypatch):
+        """When ingest_artifact raises, the drainer must move the row
+        from 'processing' to 'retrying' and populate next_retry_at /
+        last_error. Subsequent drains pick the row back up."""
+        import cyrenza.knowledge.ingest as ingest_mod
+        from cyrenza.knowledge.ingest import (
+            ArtifactIngestResult, drain_firm_knowledge_ingest_queue,
+        )
+
+        # In-memory fake row + session.
+        class _FakeRow:
+            def __init__(self, **kw):
+                from datetime import datetime, timezone
+                self.id = "row-1"
+                self.tenant_id = kw.get("tenant_id", "t")
+                self.artifact_id = kw.get("artifact_id", "a")
+                self.status = "pending"
+                self.attempts = 0
+                self.max_attempts = 3
+                self.next_retry_at = None
+                self.payload = kw.get("payload", {})
+                self.last_error: str | None = None
+                self.created_at = datetime.now(timezone.utc)
+
+        rows = [_FakeRow(
+            tenant_id="t1", artifact_id="a1",
+            payload={
+                "artifact_id": "a1", "tenant_id": "t1",
+                "user_id": "u", "workspace_id": "w", "agent_id": "ag",
+                "title": "T", "content": "body", "artifact_type": "report",
+                "audience": "internal_peer", "format": "docx",
+            },
+        )]
+
+        class _FakeResult:
+            def __init__(self, items):
+                self._items = items
+
+            def scalars(self):
+                return self
+
+            def all(self):
+                return list(self._items)
+
+        class _FakeSession:
+            async def execute(self, stmt):
+                ready = [
+                    r for r in rows
+                    if r.status in ("pending", "retrying")
+                ]
+                return _FakeResult(ready)
+
+            async def flush(self):
+                return None
+
+        monkeypatch.setattr(
+            ingest_mod, "FirmKnowledgeIngestRow", _FakeRow, raising=False,
+        )
+
+        # Make ingest_artifact raise on first attempt.
+        async def _fail_ingest(input_, db=None):
+            raise RuntimeError("Weaviate 503")
+
+        monkeypatch.setattr(ingest_mod, "ingest_artifact", _fail_ingest)
+
+        processed = await drain_firm_knowledge_ingest_queue(
+            _FakeSession(), max_batch=10,
+        )
+        assert processed == 1
+        row = rows[0]
+        assert row.status == "retrying"
+        assert row.attempts == 1
+        assert row.last_error is not None
+        assert "Weaviate 503" in row.last_error
+        assert row.next_retry_at is not None  # backoff scheduled
+
+    @pytest.mark.asyncio
+    async def test_row_hits_dlq_after_max_attempts(self, monkeypatch):
+        """After attempts >= max_attempts, status becomes 'failed'
+        (DLQ). Counter outcome='dlq' ticks via the recorder."""
+        import cyrenza.knowledge.ingest as ingest_mod
+        from cyrenza.knowledge.ingest import (
+            drain_firm_knowledge_ingest_queue,
+        )
+
+        class _FakeRow:
+            def __init__(self):
+                from datetime import datetime, timezone
+                self.id = "row-doomed"
+                self.tenant_id = "t"
+                self.artifact_id = "a"
+                self.status = "retrying"
+                self.attempts = 2  # one more attempt hits max
+                self.max_attempts = 3
+                self.next_retry_at = None
+                self.payload = {
+                    "artifact_id": "a", "tenant_id": "t",
+                    "user_id": "u", "workspace_id": "w", "agent_id": "ag",
+                    "title": "T", "content": "body",
+                    "artifact_type": "report",
+                    "audience": "internal_peer", "format": "docx",
+                }
+                self.last_error = "previous failure"
+                self.created_at = datetime.now(timezone.utc)
+
+        row = _FakeRow()
+
+        class _FakeResult:
+            def scalars(self):
+                return self
+
+            def all(self):
+                return [row]
+
+        class _FakeSession:
+            async def execute(self, stmt):
+                return _FakeResult()
+
+            async def flush(self):
+                return None
+
+        async def _still_failing(input_, db=None):
+            raise RuntimeError("still broken")
+
+        monkeypatch.setattr(ingest_mod, "ingest_artifact", _still_failing)
+
+        await drain_firm_knowledge_ingest_queue(
+            _FakeSession(), max_batch=10,
+        )
+        assert row.status == "failed"  # DLQ
+        assert row.attempts == 3
+
+    @pytest.mark.asyncio
+    async def test_recovery_after_transient_failure(self, monkeypatch):
+        """Kill-Redis-mid-ingest simulation: first drain raises, row
+        goes to retrying; second drain succeeds, row goes to
+        completed. Demonstrates the durable queue survives a
+        restart window."""
+        import cyrenza.knowledge.ingest as ingest_mod
+        from cyrenza.knowledge.ingest import (
+            ArtifactIngestResult, drain_firm_knowledge_ingest_queue,
+        )
+        from cyrenza.knowledge.policies import FirmKnowledgeQuality
+
+        class _FakeRow:
+            def __init__(self):
+                from datetime import datetime, timezone
+                self.id = "row-recover"
+                self.tenant_id = "t"
+                self.artifact_id = "a"
+                self.status = "pending"
+                self.attempts = 0
+                self.max_attempts = 3
+                self.next_retry_at = None
+                self.payload = {
+                    "artifact_id": "a", "tenant_id": "t",
+                    "user_id": "u", "workspace_id": "w", "agent_id": "ag",
+                    "title": "T", "content": "body",
+                    "artifact_type": "report",
+                    "audience": "internal_peer", "format": "docx",
+                }
+                self.last_error = None
+                self.created_at = datetime.now(timezone.utc)
+
+        row = _FakeRow()
+        call_count = {"n": 0}
+
+        class _FakeResult:
+            def scalars(self):
+                return self
+
+            def all(self):
+                # Only return the row when it's actually ready.
+                if row.status in ("pending", "retrying"):
+                    return [row]
+                return []
+
+        class _FakeSession:
+            async def execute(self, stmt):
+                return _FakeResult()
+
+            async def flush(self):
+                return None
+
+        async def _flaky_ingest(input_, db=None):
+            call_count["n"] += 1
+            if call_count["n"] == 1:
+                raise RuntimeError("redis down — retry window")
+            # Second attempt succeeds.
+            return ArtifactIngestResult(
+                indexed=True, chunks=5,
+                quality=FirmKnowledgeQuality.HIGH,
+            )
+
+        monkeypatch.setattr(ingest_mod, "ingest_artifact", _flaky_ingest)
+
+        # First drain: the transient failure kicks us into retrying.
+        await drain_firm_knowledge_ingest_queue(
+            _FakeSession(), max_batch=10,
+        )
+        assert row.status == "retrying"
+        assert row.attempts == 1
+
+        # Reset next_retry_at so the next drain picks it back up
+        # immediately (mirrors the scheduler picking up the row
+        # after the backoff window).
+        row.next_retry_at = None
+
+        # Second drain: the happy path runs.
+        await drain_firm_knowledge_ingest_queue(
+            _FakeSession(), max_batch=10,
+        )
+        assert row.status == "completed"
+        assert row.attempts == 2
+        assert row.last_error is None
+        assert call_count["n"] == 2

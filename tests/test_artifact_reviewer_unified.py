@@ -214,3 +214,186 @@ class TestEnginePublicSurface:
         assert engine.EngineResult is not None
         # The error type the caller catches.
         assert issubclass(engine.SynthesisEngineError, RuntimeError)
+
+
+# ---------------------------------------------------------------------
+# Phase 2b chaos matrix — exercise every reviewer_failed sub-kind.
+# ---------------------------------------------------------------------
+
+
+class TestReviewerChaosMatrix:
+    """Phase 2a contract — each reviewer_failed sub-kind must
+    degrade to a fail-open verdict without blocking artifact
+    delivery. Every row of the contract's (attempt x class) matrix
+    that sits in the ``reviewer_failed`` column lands here."""
+
+    def test_unparseable_json_returns_parse_failed(self):
+        """Sub-kind: parse_failed. Reviewer returned text, but the
+        JSON couldn't be decoded. Verdict is fail-open with
+        parse_failed=True; create_artifact maps this to
+        review_status='not_reviewed'."""
+        from cyrenza.tools.artifact_synthesis.reviewer import (
+            _parse_reviewer_output,
+        )
+        v = _parse_reviewer_output(
+            "```json\n{not valid json\n```",
+            reviewer_model="test-model",
+        )
+        assert v.parse_failed is True
+        assert v.passed is True  # fail-open
+
+    def test_empty_response_returns_parse_failed(self):
+        """Sub-kind: parse_failed (empty). Reviewer produced no text."""
+        from cyrenza.tools.artifact_synthesis.reviewer import (
+            _parse_reviewer_output,
+        )
+        v = _parse_reviewer_output("", reviewer_model="test-model")
+        assert v.parse_failed is True
+        assert v.passed is True
+
+    def test_non_dict_top_level_returns_parse_failed(self):
+        """Reviewer returned a JSON array or scalar — not a verdict
+        shape. Must fail-open."""
+        from cyrenza.tools.artifact_synthesis.reviewer import (
+            _parse_reviewer_output,
+        )
+        v = _parse_reviewer_output(
+            "```json\n[1, 2, 3]\n```",
+            reviewer_model="test-model",
+        )
+        assert v.parse_failed is True
+        assert v.passed is True
+
+    def test_contradictory_verdict_raises_contract_error(self):
+        """Sub-kind: contradiction. passed=False with no major issues
+        is the pattern the Phase 2a contract promotes to a typed
+        error (was a silent flip in Phase 1). Must raise
+        :class:`ReviewerContractError`."""
+        from cyrenza.tools.artifact_synthesis.reviewer import (
+            ReviewerContractError, _parse_reviewer_output,
+        )
+        with pytest.raises(ReviewerContractError):
+            _parse_reviewer_output(
+                '{"passed": false, "issues": []}',
+                reviewer_model="test-model",
+            )
+
+    def test_contradictory_verdict_with_only_minor_raises(self):
+        """Severity 'minor' is not blocking/major; same contradiction
+        shape, must raise."""
+        from cyrenza.tools.artifact_synthesis.reviewer import (
+            ReviewerContractError, _parse_reviewer_output,
+        )
+        with pytest.raises(ReviewerContractError):
+            _parse_reviewer_output(
+                '{"passed": false, "issues": [{"severity": "minor", "description": "typo"}]}',
+                reviewer_model="test-model",
+            )
+
+    def test_passed_true_with_blocking_flips_to_false(self):
+        """Inverse contradiction: passed=True with a blocking issue.
+        Phase 1 B8 policy preserved — verdict silently flips to
+        passed=False (so the artifact doesn't ship) with a counter
+        tick. Contract error fires via counter, not exception, on
+        THIS side because the safer behaviour is to reject."""
+        from cyrenza.tools.artifact_synthesis.reviewer import (
+            _parse_reviewer_output,
+        )
+        v = _parse_reviewer_output(
+            '{"passed": true, "issues": [{"severity": "blocking", "description": "bad"}]}',
+            reviewer_model="test-model",
+        )
+        assert v.passed is False
+        assert v.has_blocking_or_major is True
+
+    def test_invalid_severity_defaults_to_minor(self):
+        """Reviewer used a severity not in the vocabulary. Must not
+        raise; normalise to minor so downstream severity checks don't
+        crash."""
+        from cyrenza.tools.artifact_synthesis.reviewer import (
+            _parse_reviewer_output,
+        )
+        v = _parse_reviewer_output(
+            '{"passed": true, "issues": [{"severity": "NUCLEAR", "description": "x"}]}',
+            reviewer_model="test-model",
+        )
+        assert v.passed is True
+        assert v.issues[0].severity == "minor"
+
+    @pytest.mark.asyncio
+    async def test_reviewer_outage_fail_open(self):
+        """Sub-kind: outage. _call_reviewer raised (timeout, 5xx, etc.).
+        review_artifact must return parse_failed=True + passed=True
+        without re-raising, and tick the 'outage' failure class."""
+        import cyrenza.tools.artifact_synthesis.reviewer as rev_mod
+        from cyrenza.tools.artifact_synthesis.reviewer import review_artifact
+
+        async def _boom(**kw):
+            raise RuntimeError("provider 503")
+
+        original = rev_mod._call_reviewer
+        rev_mod._call_reviewer = _boom  # type: ignore[assignment]
+        try:
+            v = await review_artifact(
+                artifact_text="x",
+                artifact_type="report",
+                audience="internal_peer",
+            )
+            assert v.parse_failed is True
+            assert v.passed is True
+            assert v.reviewer_model == "error"
+        finally:
+            rev_mod._call_reviewer = original  # type: ignore[assignment]
+
+    @pytest.mark.asyncio
+    async def test_reviewer_setup_error_fail_open(self):
+        """Sub-kind: yaml_missing. ReviewerSetupError MUST NOT block
+        delivery. Separate code path from generic outage."""
+        import cyrenza.tools.artifact_synthesis.reviewer as rev_mod
+        from cyrenza.tools.artifact_synthesis.reviewer import (
+            ReviewerSetupError, review_artifact,
+        )
+
+        async def _setup_err(**kw):
+            raise ReviewerSetupError("registry missing")
+
+        original = rev_mod._call_reviewer
+        rev_mod._call_reviewer = _setup_err  # type: ignore[assignment]
+        try:
+            v = await review_artifact(
+                artifact_text="x",
+                artifact_type="report",
+                audience="internal_peer",
+            )
+            assert v.parse_failed is True
+            assert v.passed is True
+            assert v.reviewer_model == "setup_error"
+        finally:
+            rev_mod._call_reviewer = original  # type: ignore[assignment]
+
+    @pytest.mark.asyncio
+    async def test_contract_error_propagates_fail_open(self):
+        """When _parse_reviewer_output raises ReviewerContractError,
+        review_artifact must still return a fail-open verdict. The
+        contradiction counter already ticked at the raise site."""
+        import cyrenza.tools.artifact_synthesis.reviewer as rev_mod
+        from cyrenza.tools.artifact_synthesis.reviewer import review_artifact
+
+        async def _contradictory(**kw):
+            # Return raw text that parses to a contradictory verdict.
+            return '{"passed": false, "issues": []}', "test-model"
+
+        original = rev_mod._call_reviewer
+        rev_mod._call_reviewer = _contradictory  # type: ignore[assignment]
+        try:
+            v = await review_artifact(
+                artifact_text="x",
+                artifact_type="report",
+                audience="internal_peer",
+            )
+            # Fail-open: parse_failed=True, passed=True → maps to
+            # review_status='not_reviewed' in create_artifact.
+            assert v.parse_failed is True
+            assert v.passed is True
+        finally:
+            rev_mod._call_reviewer = original  # type: ignore[assignment]

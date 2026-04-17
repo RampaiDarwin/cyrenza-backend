@@ -255,11 +255,14 @@ Key coverage areas:
 ## Core Principles
 
 1. **If it doesn't run, it doesn't exist.** No stubs. No scaffolding. No `_future/` directories.
-2. **One way to do each thing.** One prompt field. One citation format (`[PROV:...]`). One routing strategy. One tool system.
+2. **Two citation formats, one registry.** Vault sources use `[PROV:chunk_id:source_file_id:page]`; web sources use `[WEB:url_hash:domain:YYYY-MM-DD]`. New source types (connector / memory / future) register against `cyrenza.tools.artifact_synthesis.provenance.MARKER_REGISTRY`; they do **not** add hand-rolled dispatch.
 3. **Tests exercise the user flow.** `send_message() → assert response.has_artifact`. Not just data model validation.
 4. **The visible response IS the work product.** Thinking block is for brief planning only (max 3 sentences). All analysis, tables, numbers, reasoning go in the visible text.
-5. **Tools are self-contained.** Each tool file has everything it needs. No delegation to other modules. Under 300 lines each. Exceptions: `batch/` is 7 files (inherently multi-phase), `artifact_synthesis/` is a subpackage (prompt + engine + quality gate + reviewer + PROV parser).
-6. **New features land default-on.** See [`CONTRIBUTING.md`](CONTRIBUTING.md) "How We Ship" — every `bool = False` setting requires an allowlist entry; the CI gate `tests/test_no_dormant_flags.py` enforces it.
+5. **Tools are self-contained.** Each tool file has everything it needs. No delegation to other modules. Under 300 lines each. Exceptions: `batch/` is 7 files (inherently multi-phase), `artifact_synthesis/` is a subpackage (prompt + engine + quality gate + reviewer + marker registry).
+6. **New features land default-on.** See [`CONTRIBUTING.md`](CONTRIBUTING.md) "How We Ship" — every `bool = False` setting requires an allowlist entry; the CI gate `tests/test_no_dormant_flags.py` enforces it. Shadow-diff instrumentation (dual-emit old+new behaviour with a structural-diff counter) is **not** a dormant flag — it is the preferred rehearsal mechanism for customer-visible changes.
+7. **Reviewer never blocks delivery.** The editorial reviewer in `tools/artifact_synthesis/reviewer.py` fails open: outage, parse failure, missing YAML, and contradictory verdicts all degrade to `review_status='not_reviewed'` (with the reason recorded) rather than rejecting the artifact. The only reviewer path that blocks is a successful `passed=False` verdict with blocking/major issues, and even that path gives the synthesis one retry before the artifact ships with the issues banner.
+8. **Reviewer + quality-gate retries share tier escalation.** `cyrenza.tools.artifact_synthesis.engine.synthesize_and_review` orchestrates the recovery matrix documented in `docs/architecture/artifact_failure_classes.md`. Escalation is unconditional — no flag can downgrade a retry to the same tier that just failed.
+9. **Firm-knowledge auto-ingest is durable.** Artifacts that complete synthesis are enqueued on `FirmKnowledgeIngestRow` (migration 041); the scheduler drains the queue every 60 seconds with retry + DLQ. Inline citation markers (both types) are stripped at ingest time so re-indexed chunks never carry stale references.
 
 ## SSE Event Protocol (Anthropic Content-Block Model)
 
@@ -312,14 +315,16 @@ Saved, parameterized procedures users can re-run. A workflow captures institutio
 Every `create_artifact` call runs through the same pass:
 
 1. **Spec** — caller's `findings` + `narrative` + `artifact_type` + `audience` → `ArtifactSpec`
-2. **Synthesize** — prompted LLM call (default: `claude-opus-4-6`). SYSTEM_PROMPT rule #2 requires every numeric claim carry a `[PROV:chunk_id:source_file_id:page]` marker.
-3. **Quality gate** — heading match + word-count floor + narrative-ratio + PROV coverage ≥ 80%. Retry once at escalated tier on failure.
-4. **Reviewer agent (always on)** — `system-reviewer` reads the output, returns `{passed, issues}`. Major/blocking issues trigger one more synthesis retry with patch addendum.
-5. **Render** — format-specific renderer (`artifact_renderers/{docx,pdf,...}.py`) produces bytes with PROV markers replaced by `[1]` / `[^p1]` / `<sup>[1]</sup>` per format.
-6. **Integrity gate** — `artifact_integrity.verify_artifact_produced` rejects tiny or empty output.
-7. **Store + index** — artifact bytes → vault storage; artifact text → firm-knowledge RAG index (default ON per tenant).
+2. **Synthesize** — prompted LLM call (default: `claude-opus-4-6`). SYSTEM_PROMPT rule #2 requires every numeric claim carry a citation marker: `[PROV:chunk_id:source_file_id:page]` for vault sources, `[WEB:url_hash:domain:YYYY-MM-DD]` for web_search results. Agents copy the `citation_marker` field from each `web_search` result verbatim — no reconstruction.
+3. **Quality gate** — heading match + word-count floor + narrative-ratio + citation coverage ≥ 80% (either marker type). Gate-internal failures raise `QualityGateError`; they do not silently pass. Retry once at escalated tier on failure. The V2 shadow-diff evaluator (`_evaluate_v2_pass`) logs `cyrenza_artifact_citation_shadow_diff_total{stage="quality_gate"}` when the tightened heading / numeric-regex rules would have decided differently.
+4. **Reviewer agent (always on)** — industry-specialised `system-reviewer-{legal,finance,commercial-re,residential-re}` or the generic `system-reviewer` reads the output and returns `{passed, issues}`. Major/blocking issues trigger one synthesis retry via a dedicated `REVIEWER_FEEDBACK` user-turn prompt block (never mutating `spec.narrative`); escalation is unconditional. Reviewer outages, parse failures, contradictory verdicts (`passed=False` with no blocking/major — typed `ReviewerContractError`), and missing specialist YAMLs all fail open to `review_status='not_reviewed'` with a stable failure-class label on `cyrenza_artifact_reviewer_failure_class_total`.
+5. **Render** — format-specific renderer (`artifact_renderers/{docx,pdf,markdown,html,...}.py`) produces bytes. Vault markers render as `[1]` / `[^p1]` / `<sup>[1]</sup>`; web markers render as `[W1]` / `[^w1]` / `<sup class="web-ref">[W1]</sup>`. Orphaned markers (target missing from the ProvenanceMap) render as the visible `[?]` sentinel and tick `cyrenza_artifact_prov_marker_orphan_total` — never vanish silently.
+6. **Integrity gate** — `artifact_integrity.verify_artifact_produced` rejects tiny or empty output. A post-render scan promotes any `[?]` sentinel to a `major` review issue with code `prov_marker_orphan_rendered` and flips `review_status` to `failed`.
+7. **Store + index** — artifact bytes → vault storage; the artifact is **enqueued** on `FirmKnowledgeIngestRow` (migration 041) for durable firm-knowledge indexing. The scheduler drains the queue every 60 seconds with `[10, 60, 300]` second retry backoff and a DLQ at `max_attempts=3`. Inline citation markers (both types) are stripped at ingest time so re-indexed chunks carry no stale references.
 
-No feature flags gate any step above. PROV is the only citation format; the reviewer runs unconditionally; firm-knowledge ingest runs unconditionally per tenant.
+Two sibling appendices separate the citation surface: `## Sources` lists vault citations with `source_file_id` + `chunk_id` + `page`; `## Web Sources` lists web citations as `domain (accessed YYYY-MM-DD)` (per the D3 policy, URLs are not inlined — they live in `artifact_provenance.provenance_detail` JSONB for the FE to surface on hover).
+
+No feature flags gate any step above. The failure-classification contract in `docs/architecture/artifact_failure_classes.md` is the source of truth for the retry / escalation / fail-open matrix. `cyrenza.tools.artifact_synthesis.engine.synthesize_and_review` is the single entry point that implements it.
 
 ## Agent YAML Schema (agents/spec.py)
 

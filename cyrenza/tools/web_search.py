@@ -53,7 +53,7 @@ import httpx
 import structlog
 
 from cyrenza.config import get_settings
-from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
+from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 logger = structlog.get_logger(__name__)
 
@@ -169,11 +169,18 @@ class WebSearchTool(BaseTool):
                 outcome=OUTCOME_SOFT_FAIL,
                 error=f"rate_limit:{exc.reason}",
             )
+            # Remediation Phase 5.5 — map the reason onto the
+            # canonical ErrorCode taxonomy so dashboards can split
+            # tenant-RPM from tenant-daily budget failures.
+            _code = (
+                ErrorCode.RATE_LIMIT_TENANT if exc.reason == "tenant_rpm"
+                else ErrorCode.RATE_LIMIT_DAILY
+            )
             return ToolResult.error(
                 "Web search rate limit exceeded "
                 f"({exc.reason}). Wait before retrying or raise "
                 "the tenant's quota via admin settings.",
-                code=f"rate_limit_{exc.reason}",
+                code=_code,
             )
 
         # Primary: Parallel AI Search API
@@ -195,7 +202,7 @@ class WebSearchTool(BaseTool):
         if result is None:
             result = ToolResult.error(
                 "Web search not configured. No PARALLEL_API_KEY or SERPER_API_KEY set.",
-                code="provider_error",
+                code=ErrorCode.PROVIDER,
             )
 
         # Phase C telemetry: feed tool_invocation_audit so the
@@ -433,7 +440,7 @@ async def _search_parallel(
     except ImportError:
         return ToolResult.error(
             "Parallel AI SDK not installed (pip install parallel-web)",
-            code="provider_error",
+            code=ErrorCode.PROVIDER,
         )
 
     client = Parallel(api_key=api_key)
@@ -522,7 +529,7 @@ async def _search_parallel(
     return ToolResult.error(
         "Parallel AI search failed after retries: "
         + (_redact(last_exc) if last_exc is not None else "unknown"),
-        code="provider_error",
+        code=ErrorCode.PROVIDER,
     )
 
 
@@ -617,15 +624,15 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
         if isinstance(last_exc, httpx.HTTPStatusError):
             return ToolResult.error(
                 f"Serper API error: {last_exc.response.status_code}",
-                code="provider_error",
+                code=ErrorCode.PROVIDER,
             )
         if isinstance(last_exc, httpx.TimeoutException):
-            return ToolResult.error("Search timed out", code="timeout")
+            return ToolResult.error("Search timed out", code=ErrorCode.TIMEOUT)
         return ToolResult.error(
             "Serper search failed: " + (
                 _redact(last_exc) if last_exc else "unknown"
             ),
-            code="provider_error",
+            code=ErrorCode.PROVIDER,
         )
 
     try:
@@ -716,5 +723,5 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
         logger.warning("serper_parse_failed", error=_redact(e))
         return ToolResult.error(
             f"Serper response parse failed: {_redact(e)}",
-            code="provider_error",
+            code=ErrorCode.PROVIDER,
         )

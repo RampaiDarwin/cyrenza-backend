@@ -53,6 +53,18 @@ class ReviewerSetupError(RuntimeError):
     """
 
 
+class ReviewerContractError(RuntimeError):
+    """Raised when a reviewer verdict violates its own contract —
+    specifically ``passed=False`` with no blocking/major issues. The
+    Phase 1 B8 patch ticked a counter and silently flipped the
+    verdict to pass; Remediation Phase 2b (final step) promotes the
+    pattern to a typed error so ``review_artifact`` attributes it to
+    the ``contradiction`` failure class and returns ``not_reviewed``
+    (fail-open). Never blocks delivery — just makes the contradiction
+    observable end-to-end rather than hidden behind a flip.
+    """
+
+
 def _record_reviewer_failure_class(failure_class: str) -> None:
     """Best-effort counter tick for Remediation A2 / Phase 2a reviewer
     failure attribution. ``failure_class``:
@@ -197,7 +209,21 @@ async def review_artifact(
             reviewer_model="error",
         )
 
-    verdict = _parse_reviewer_output(raw, reviewer_model=model_id)
+    try:
+        verdict = _parse_reviewer_output(raw, reviewer_model=model_id)
+    except ReviewerContractError as e:
+        # Phase 2b (final step) — a contradictory verdict now raises;
+        # we fail-open here so delivery is never blocked. The
+        # ``contradiction`` failure class already ticked at the raise
+        # site; ``parse_failed=True`` flips create_artifact's
+        # review_status to ``not_reviewed`` so the FE banner fires.
+        logger.info("reviewer_contract_error_fail_open", error=str(e)[:200])
+        return ReviewerVerdict(
+            passed=True,
+            parse_failed=True,
+            reviewer_model=model_id or "contract_error",
+            raw_text=raw,
+        )
     # Metric ticks happen here so success + parse failure both count.
     try:
         from cyrenza.observability.metrics import (
@@ -432,6 +458,14 @@ def _parse_reviewer_output(raw: str, *, reviewer_model: str) -> ReviewerVerdict:
             "reviewer_verdict_contradiction",
             kind="passed_false_but_no_major",
             issue_severities=sorted({i.severity for i in issues}) or ["<none>"],
+        )
+        # Remediation Phase 2b (final step) — promote to typed error.
+        # The caller (review_artifact) catches ReviewerContractError
+        # specifically and surfaces a fail-open ``not_reviewed``
+        # verdict so the contradiction is observable end-to-end.
+        raise ReviewerContractError(
+            "Reviewer verdict contradiction: passed=false with no "
+            "blocking/major issues."
         )
 
     return ReviewerVerdict(

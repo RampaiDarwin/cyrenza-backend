@@ -711,6 +711,57 @@ class CreateArtifactTool(BaseTool):
                     code=f"integrity_{integrity.reason}",
                 )
 
+            # Remediation A1 (final step) — post-render orphan
+            # detection. :data:`provenance.ORPHAN_SENTINEL` leaks into
+            # the rendered body ONLY when ``replace_markers`` saw a
+            # marker whose target was not in its ProvenanceMap
+            # (hallucinated, mutated between parse + render, or a bug
+            # in the render pipeline). The Phase 1 patch surfaces the
+            # sentinel into the visible text and ticks the orphan
+            # counter; this site lifts the sentinel count into a
+            # concrete review issue so the FE banner +
+            # ``review_status='failed'`` path fires. Binary formats
+            # (DOCX / PDF) embed the sentinel into their content
+            # stream too because apply_provenance_text_pass runs
+            # before the legacy builder serialises.
+            _orphan_review_issues: list[dict[str, Any]] = []
+            try:
+                from cyrenza.tools.artifact_synthesis.provenance import (
+                    ORPHAN_SENTINEL,
+                )
+                _sentinel_bytes = ORPHAN_SENTINEL.encode("utf-8")
+                if _sentinel_bytes in (file_bytes or b""):
+                    _orphan_count = (file_bytes or b"").count(_sentinel_bytes)
+                    _orphan_review_issues.append({
+                        "severity": "major",
+                        "code": "prov_marker_orphan_rendered",
+                        "location": f"rendered {fmt} body",
+                        "description": (
+                            f"{_orphan_count} citation marker(s) rendered "
+                            "as an unresolved-source sentinel. The marker "
+                            "could not be mapped to a ProvenanceRecord at "
+                            "render time — likely hallucinated by the "
+                            "synthesiser or mutated between parse and "
+                            "render."
+                        ),
+                        "suggested_fix": (
+                            "Remove the offending citation or replace it "
+                            "with a marker that points at a chunk / web "
+                            "source that actually exists."
+                        ),
+                    })
+                    logger.warning(
+                        "artifact_orphan_sentinel_rendered",
+                        artifact_id=artifact_id,
+                        format=fmt,
+                        orphan_count=_orphan_count,
+                    )
+            except Exception as _orphan_err:
+                logger.debug(
+                    "orphan_sentinel_scan_failed",
+                    error=str(_orphan_err)[:200],
+                )
+
             # Remediation Phase 2b — reviewer + reviewer-triggered
             # retry are unified inside the synthesis engine. The old
             # ~100-line inline reviewer loop (with its narrative-
@@ -848,6 +899,19 @@ class CreateArtifactTool(BaseTool):
                                 "reviewer_retry_synthesis_failed",
                                 error=str(_retry_err)[:200],
                             )
+
+            # Remediation A1 (final step) — merge orphan-sentinel
+            # issues into the reviewer payload. Orphan markers are a
+            # ``major`` class: they never block delivery (artifact
+            # ships with the banner) but they always flip
+            # ``review_status`` to ``failed`` so the FE cannot
+            # silently serve the damaged output.
+            if _orphan_review_issues:
+                review_issues_payload = (
+                    (review_issues_payload or []) + _orphan_review_issues
+                )
+                if review_status == "passed":
+                    review_status = "failed"
 
             # Phase A4 — PROV resolution validation.
             # Every [PROV:chunk_id:source_file_id:page] in the final

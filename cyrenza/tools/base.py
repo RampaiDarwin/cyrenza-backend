@@ -32,6 +32,15 @@ class ErrorCode:
     PROVIDER = "provider_error"          # External API error
     INTERNAL = "internal_error"          # Unexpected exception
 
+    # Remediation Phase 5.5 — dedicated codes for the paths that
+    # used to share the opaque "provider_error" bucket. Stable
+    # strings so alerting + error-budget burn can separate
+    # operational from cost / auth failures.
+    RATE_LIMIT_TENANT = "rate_limit_tenant"        # per-minute bucket
+    RATE_LIMIT_DAILY = "rate_limit_daily"          # per-day bucket
+    PROVIDER_AUTH = "provider_auth"                # 401 / 403 / key invalid
+    PROVIDER_TRANSIENT = "provider_transient"      # 408 / 429 / 5xx / network
+
 
 @dataclass
 class ToolContext:
@@ -48,6 +57,10 @@ class ToolContext:
     accumulated_text: str = ""          # Full LLM response text so far (for artifact content)
     agent_prompt: str = ""              # Calling agent's system prompt (for batch extraction)
     agent_name: str = ""               # Display name of calling agent (for document cover pages)
+    # D2: calling agent's industry slug (e.g. "legal", "finance",
+    # "residential_real_estate", "commercial_real_estate"). Used by
+    # create_artifact to dispatch to the per-industry reviewer overlay.
+    agent_industry: str = ""
     # Workflow output template binding (Slice 2 of Cyrenza Workflows).
     # When set, create_artifact will use this specific template instead
     # of the default (tenant, format) lookup. Allows a workflow to bind

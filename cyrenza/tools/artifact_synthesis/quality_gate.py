@@ -371,12 +371,14 @@ def evaluate(
             # calculation above.
             try:
                 from cyrenza.tools.artifact_synthesis.provenance import (
-                    WEB_RE,
+                    MARKER_REGISTRY,
                 )
-                marker_starts = sorted(
-                    [m.start() for m in PROV_RE.finditer(full_text)]
-                    + [m.start() for m in WEB_RE.finditer(full_text)]
-                )
+                _starts: list[int] = []
+                for _marker_type in MARKER_REGISTRY:
+                    _starts.extend(
+                        m.start() for m in _marker_type.regex.finditer(full_text)
+                    )
+                marker_starts = sorted(_starts)
                 uncited: list[str] = []
                 for cm in NUMERIC_CLAIM_RE.finditer(full_text):
                     end = cm.end()

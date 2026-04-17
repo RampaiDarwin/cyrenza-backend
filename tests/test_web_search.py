@@ -217,3 +217,82 @@ class TestRateLimitWiring:
         exc = _WebSearchRateLimitError("tenant_rpm")
         assert exc.reason == "tenant_rpm"
         assert str(exc) == "tenant_rpm"
+
+    def test_error_codes_on_taxonomy(self):
+        """Phase 5.5 — rate-limit block must map to the canonical
+        ErrorCode enum, not an ad-hoc string."""
+        from cyrenza.tools.base import ErrorCode
+        assert ErrorCode.RATE_LIMIT_TENANT == "rate_limit_tenant"
+        assert ErrorCode.RATE_LIMIT_DAILY == "rate_limit_daily"
+        assert ErrorCode.PROVIDER_AUTH == "provider_auth"
+        assert ErrorCode.PROVIDER_TRANSIENT == "provider_transient"
+
+
+class TestConcurrencyBoundary:
+    """Phase 5 (B1) — 100 parallel tenant calls exhaust the budget
+    at the configured RPM boundary. Exercises the Redis-backed
+    per-tenant rate-limit check_rate_limit wrapper through the
+    tool's entry path."""
+
+    @pytest.mark.asyncio
+    async def test_rate_limit_blocks_after_budget(self, monkeypatch):
+        """Simulate a tight budget (3 RPM) and fire 100 parallel
+        checks against the same tenant. First 3 allowed, the rest
+        surface _WebSearchRateLimitError. Cleanest way to exercise
+        the boundary without a live Redis: swap in an in-memory
+        fake and exercise the call path end-to-end."""
+        import asyncio
+        from cyrenza.tools import web_search as ws_mod
+        from cyrenza.tools.web_search import (
+            _WebSearchRateLimitError, _check_web_search_rate_limit,
+        )
+
+        # In-memory counter indexed by bucket key. Mirrors the Redis
+        # INCR + EXPIRE shape the real helper relies on.
+        counters: dict[str, int] = {}
+
+        class _FakeHTTPException(Exception):
+            status_code = 429
+
+        async def _fake_check(key, max_requests, window_seconds):
+            counters[key] = counters.get(key, 0) + 1
+            if counters[key] > max_requests:
+                raise _FakeHTTPException("too many")
+
+        import cyrenza.app_utils as app_utils_mod
+        monkeypatch.setattr(
+            app_utils_mod, "check_rate_limit", _fake_check,
+        )
+        # Tight budget so the test finishes fast.
+        monkeypatch.setattr(
+            ws_mod.get_settings(), "web_search_rpm_per_tenant", 3,
+        )
+        monkeypatch.setattr(
+            ws_mod.get_settings(),
+            "web_search_daily_cap_per_tenant",
+            10_000,  # well above 100 so only RPM fires
+        )
+
+        tenant = "t-concurrency"
+        results = await asyncio.gather(
+            *(
+                _check_web_search_rate_limit(tenant)
+                for _ in range(100)
+            ),
+            return_exceptions=True,
+        )
+        exceptions = [r for r in results if isinstance(r, BaseException)]
+        passes = [r for r in results if r is None]
+
+        # 3 allowed, 97 blocked.
+        assert len(passes) == 3, (
+            f"expected 3 passes within the RPM budget, got {len(passes)}"
+        )
+        assert len(exceptions) == 97, (
+            f"expected 97 rate-limit errors, got {len(exceptions)}"
+        )
+        assert all(
+            isinstance(e, _WebSearchRateLimitError)
+            and e.reason == "tenant_rpm"
+            for e in exceptions
+        ), "every blocked call must surface _WebSearchRateLimitError"
