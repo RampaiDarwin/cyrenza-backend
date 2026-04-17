@@ -179,6 +179,14 @@ class Settings(BaseSettings):
     rate_limit_rpm: int = 60
     user_rate_limit_rpm: int = 20  # Per-user limit (tenant limit is 60)
 
+    # Remediation Phase 5 (B1) — web_search per-tenant rate limits.
+    # Separate bucket from the generic chat rate_limit_rpm so a noisy
+    # research workflow can't starve a tenant's chat budget.
+    # RPM is the short-window fairness cap; daily cap is the cost
+    # control. Admin overrides flow through TenantQuotaRow.
+    web_search_rpm_per_tenant: int = 60
+    web_search_daily_cap_per_tenant: int = 500
+
     # --- Tranche 4 PR-C: separate upload-bucket request-count limits ---
     # Uploads are cheaper per-request than chat/auth, so they get their
     # own (much higher) bucket. The legacy ``user_rate_limit_rpm``

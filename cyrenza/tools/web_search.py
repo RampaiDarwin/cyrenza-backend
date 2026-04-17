@@ -151,6 +151,31 @@ class WebSearchTool(BaseTool):
         result: ToolResult | None = None
         retry_count = 0
 
+        # Remediation Phase 5 (B1) — per-tenant rate limit before
+        # any provider call is made. Cheapest place to reject a
+        # flood. Failure here never bleeds into partial provider
+        # spend.
+        try:
+            await _check_web_search_rate_limit(ctx.tenant_id)
+        except _WebSearchRateLimitError as exc:
+            await record_invocation(
+                ctx=ctx, tool_name="web_search",
+                input_summary={
+                    "query": (query or "")[:120],
+                    "num_results": num_results,
+                    "rate_limit_reason": exc.reason,
+                },
+                duration_ms=int((perf_counter() - start) * 1000),
+                outcome=OUTCOME_SOFT_FAIL,
+                error=f"rate_limit:{exc.reason}",
+            )
+            return ToolResult.error(
+                "Web search rate limit exceeded "
+                f"({exc.reason}). Wait before retrying or raise "
+                "the tenant's quota via admin settings.",
+                code=f"rate_limit_{exc.reason}",
+            )
+
         # Primary: Parallel AI Search API
         if settings.parallel_api_key:
             result = await _search_parallel(
@@ -272,6 +297,107 @@ def _today_iso() -> str:
 
 
 # ---------------------------------------------------------------------------
+# Remediation Phase 5 (B1) — per-tenant rate limiting.
+#
+# Two buckets per tenant:
+#   * RPM (short-window fairness; keeps one noisy workflow from
+#     starving other tenants on the shared provider quota).
+#   * Daily (cost control).
+#
+# Reuses cyrenza.app_utils.check_rate_limit (Redis INCR + EXPIRE).
+# The HTTPException raised by that helper is caught here and
+# converted into a ToolResult.error so tool callers get a structured
+# failure shape — the HTTP path belongs to the middleware, not the
+# tool.
+# ---------------------------------------------------------------------------
+
+
+class _WebSearchRateLimitError(Exception):
+    """Internal signal — converted to ToolResult.error at execute boundary."""
+    def __init__(self, reason: str):
+        self.reason = reason  # tenant_rpm | tenant_daily
+        super().__init__(reason)
+
+
+async def _check_web_search_rate_limit(tenant_id: str | None) -> None:
+    """Raise :class:`_WebSearchRateLimitError` if the tenant has
+    exhausted either the per-minute or per-day web_search budget."""
+    if not tenant_id:
+        # No tenant (local / fixture): skip rate limiting.
+        return
+    from cyrenza.app_utils import check_rate_limit
+    settings = get_settings()
+    # Per-minute bucket (60s window).
+    try:
+        await check_rate_limit(
+            f"web_search:tenant:{tenant_id}",
+            settings.web_search_rpm_per_tenant,
+            60,
+        )
+    except Exception as exc:
+        # check_rate_limit raises HTTPException on breach. Detect by
+        # status_code to avoid importing the HTTPException class and
+        # catching every other exception too.
+        if getattr(exc, "status_code", None) == 429:
+            try:
+                from cyrenza.observability.metrics import (
+                    record_web_search_rate_limit_block,
+                )
+                record_web_search_rate_limit_block(reason="tenant_rpm")
+            except Exception:
+                pass
+            raise _WebSearchRateLimitError("tenant_rpm") from None
+        # Any other error — Redis down, etc. — fail open per the
+        # underlying helper's contract (it already swallows).
+    # Daily bucket (86400s window).
+    try:
+        await check_rate_limit(
+            f"web_search:daily:{tenant_id}",
+            settings.web_search_daily_cap_per_tenant,
+            86_400,
+        )
+    except Exception as exc:
+        if getattr(exc, "status_code", None) == 429:
+            try:
+                from cyrenza.observability.metrics import (
+                    record_web_search_rate_limit_block,
+                )
+                record_web_search_rate_limit_block(reason="tenant_daily")
+            except Exception:
+                pass
+            raise _WebSearchRateLimitError("tenant_daily") from None
+
+
+# ---------------------------------------------------------------------------
+# Remediation Phase 5 (B3) — snippet prompt-injection filter.
+#
+# Web results flow into the LLM as tool results. Unsanitised content
+# from a hostile page can embed instructions the model may follow.
+# We defer to cyrenza.security.prompt_guard.sanitize_user_input for
+# the base pattern set and wrap each snippet before it ships.
+# ---------------------------------------------------------------------------
+
+
+def _sanitize_snippet(text: str, limit: int = 500) -> str:
+    """Strip known prompt-injection delimiters and cap length. Returns
+    the cleaned string; original is never mutated. Safe to call on
+    ``None`` or empty input."""
+    if not text:
+        return ""
+    try:
+        from cyrenza.security.prompt_guard import sanitize_user_input
+        cleaned = sanitize_user_input(str(text))
+    except Exception:
+        # Sanitiser failure must never drop the snippet — the
+        # worst-case fallback is the original, length-capped.
+        cleaned = str(text)
+    # Collapse newlines so the snippet still reads as a one-liner in
+    # summary output.
+    cleaned = cleaned.replace("\r", " ").replace("\n", " ")
+    return cleaned[:limit]
+
+
+# ---------------------------------------------------------------------------
 # Parallel AI (primary)
 # ---------------------------------------------------------------------------
 
@@ -332,12 +458,15 @@ async def _search_parallel(
                 title = getattr(item, "title", "") or ""
                 excerpts = getattr(item, "excerpts", []) or []
                 publish_date = getattr(item, "publish_date", None)
-                clean_excerpts = [str(e)[:500] for e in excerpts][:3]
+                # B3: sanitise each excerpt at the ingestion boundary.
+                clean_excerpts = [
+                    _sanitize_snippet(e, limit=500) for e in excerpts
+                ][:3]
 
                 domain = _domain_of(url)
                 row = {
                     "type": "organic",
-                    "title": title,
+                    "title": _sanitize_snippet(title, limit=500),
                     "url": url,
                     "domain": domain,
                     "snippet": _excerpt_to_snippet(clean_excerpts),
@@ -401,6 +530,44 @@ async def _search_parallel(
 # Serper (fallback)
 # ---------------------------------------------------------------------------
 
+# Remediation Phase 5 (B2) — retry parity. Same backoff shape as the
+# Parallel AI path (0.5s / 1s / 2s exponential, 3 attempts total).
+# Retry on 408/429/5xx or network-class failures; auth / validation
+# (4xx other than 408/429) fail fast.
+_SERPER_RETRY_DELAYS = _PARALLEL_RETRY_DELAYS
+_SERPER_RETRYABLE_STATUS = _PARALLEL_RETRYABLE_STATUS
+
+
+def _is_serper_retryable(exc: Exception) -> bool:
+    """True for the same class of transient errors the Parallel AI
+    path already retries."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return (
+            exc.response.status_code in _SERPER_RETRYABLE_STATUS
+        )
+    if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)):
+        return True
+    name = type(exc).__name__.lower()
+    return any(kw in name for kw in ("timeout", "connection", "network"))
+
+
+async def _serper_post(
+    query: str, num_results: int, api_key: str,
+) -> dict[str, Any]:
+    """Single-shot HTTP POST to Serper. Raises on non-2xx."""
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.post(
+            SERPER_URL,
+            json={"q": query, "num": num_results},
+            headers={
+                "X-API-KEY": api_key,
+                "Content-Type": "application/json",
+            },
+        )
+        response.raise_for_status()
+        return response.json()
+
+
 async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResult:
     """Fallback search via Serper.dev.
 
@@ -408,20 +575,60 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
     graph + answer box entries are merged into ``results`` alongside
     organic hits, tagged via the ``type`` field so the frontend can
     render them differently.
-    """
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            response = await client.post(
-                SERPER_URL,
-                json={"q": query, "num": num_results},
-                headers={
-                    "X-API-KEY": api_key,
-                    "Content-Type": "application/json",
-                },
-            )
-            response.raise_for_status()
-            data = response.json()
 
+    Retries 3 times with 0.5s / 1s / 2s backoff on transient errors
+    (408/429/5xx, timeout, connection/network) — parity with the
+    Parallel AI primary path (B2).
+    """
+    import asyncio
+    last_exc: Exception | None = None
+    attempts = 1 + len(_SERPER_RETRY_DELAYS)
+    data: dict[str, Any] | None = None
+    attempt = 0
+    for attempt in range(attempts):
+        try:
+            data = await _serper_post(query, num_results, api_key)
+            break
+        except Exception as e:
+            last_exc = e
+            if not _is_serper_retryable(e):
+                logger.warning(
+                    "serper_nonretryable",
+                    error=_redact(e), attempt=attempt,
+                )
+                break
+            if attempt < len(_SERPER_RETRY_DELAYS):
+                delay = _SERPER_RETRY_DELAYS[attempt]
+                logger.info(
+                    "serper_retry",
+                    attempt=attempt + 1, delay=delay,
+                    error=_redact(e),
+                )
+                await asyncio.sleep(delay)
+            else:
+                logger.warning(
+                    "serper_exhausted",
+                    attempts=attempts, error=_redact(e),
+                )
+
+    if data is None:
+        # Every attempt failed. Map the final exception back into the
+        # same error-code taxonomy the single-shot path used before.
+        if isinstance(last_exc, httpx.HTTPStatusError):
+            return ToolResult.error(
+                f"Serper API error: {last_exc.response.status_code}",
+                code="provider_error",
+            )
+        if isinstance(last_exc, httpx.TimeoutException):
+            return ToolResult.error("Search timed out", code="timeout")
+        return ToolResult.error(
+            "Serper search failed: " + (
+                _redact(last_exc) if last_exc else "unknown"
+            ),
+            code="provider_error",
+        )
+
+    try:
         results: list[dict[str, Any]] = []
         summary_parts: list[str] = []
         access_date = _today_iso()
@@ -430,13 +637,14 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
         if kg:
             kg_url = kg.get("website") or kg.get("link") or ""
             kg_domain = _domain_of(kg_url)
+            kg_desc = _sanitize_snippet(kg.get("description", ""), limit=500)
             results.append({
                 "type": "knowledge_graph",
-                "title": kg.get("title", ""),
+                "title": _sanitize_snippet(kg.get("title", ""), limit=500),
                 "url": kg_url,
                 "domain": kg_domain,
-                "snippet": kg.get("description", ""),
-                "excerpts": [kg.get("description", "")] if kg.get("description") else [],
+                "snippet": kg_desc,
+                "excerpts": [kg_desc] if kg_desc else [],
                 "date": None,
                 "citation_marker": _build_citation_marker(
                     kg_url, kg_domain, access_date,
@@ -447,13 +655,17 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
         if answer:
             ans_url = answer.get("link", "") or ""
             ans_domain = _domain_of(ans_url)
+            ans_body = _sanitize_snippet(
+                answer.get("answer", answer.get("snippet", "")),
+                limit=500,
+            )
             results.append({
                 "type": "answer_box",
-                "title": answer.get("title", ""),
+                "title": _sanitize_snippet(answer.get("title", ""), limit=500),
                 "url": ans_url,
                 "domain": ans_domain,
-                "snippet": answer.get("answer", answer.get("snippet", "")),
-                "excerpts": [answer.get("answer", answer.get("snippet", ""))],
+                "snippet": ans_body,
+                "excerpts": [ans_body] if ans_body else [],
                 "date": None,
                 "citation_marker": _build_citation_marker(
                     ans_url, ans_domain, access_date,
@@ -462,8 +674,8 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
 
         for item in data.get("organic", [])[:num_results]:
             url = item.get("link", "") or ""
-            title = item.get("title", "") or ""
-            snippet = item.get("snippet", "") or ""
+            title = _sanitize_snippet(item.get("title", ""), limit=500)
+            snippet = _sanitize_snippet(item.get("snippet", ""), limit=500)
             domain = _domain_of(url)
             results.append({
                 "type": "organic",
@@ -490,27 +702,19 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
                 else "No results found."
             ),
             "provider": "serper",
-            # Serper is a one-shot call; ``retry_count`` is always 0
-            # for shape parity with the Parallel AI branch.
-            "retry_count": 0,
+            # B2 — retry count matches the Parallel AI shape so a
+            # dashboard comparison of retry_count rates across
+            # providers is apples-to-apples.
+            "retry_count": attempt,
         })
 
-    except httpx.HTTPStatusError as e:
-        # HTTP status is safe; the response body / headers are not.
-        logger.warning(
-            "serper_http_status_error",
-            status=e.response.status_code,
-            error=_redact(e),
-        )
-        return ToolResult.error(
-            f"Serper API error: {e.response.status_code}", code="provider_error",
-        )
-    except httpx.TimeoutException as e:
-        logger.warning("serper_timeout", error=_redact(e))
-        return ToolResult.error("Search timed out", code="timeout")
     except Exception as e:
-        logger.warning("serper_failed", error=_redact(e))
+        # Network-level errors are handled inside the retry loop
+        # above; by this point we're past the HTTP boundary, so the
+        # only failure class left is malformed / unexpected Serper
+        # response parsing.
+        logger.warning("serper_parse_failed", error=_redact(e))
         return ToolResult.error(
-            f"Serper search failed: {_redact(e)}",
+            f"Serper response parse failed: {_redact(e)}",
             code="provider_error",
         )
