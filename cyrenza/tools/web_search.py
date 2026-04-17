@@ -53,11 +53,128 @@ import httpx
 import structlog
 
 from cyrenza.config import get_settings
+from cyrenza.tools._web_search_cache import cache_get as _cache_get
+from cyrenza.tools._web_search_cache import cache_set as _cache_set
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 logger = structlog.get_logger(__name__)
 
 SERPER_URL = "https://google.serper.dev/search"
+
+
+# T11.P1 — URL canonicalisation + dedup. Tracking parameters
+# (utm_*, ref, fbclid, gclid, mc_eid, _hsenc, ...) change per-share
+# but not per-resource; the same article syndicated via different
+# channels produces different URL strings but the same content. We
+# normalise before fingerprinting so the deduper collapses them.
+_TRACKING_PARAM_PREFIXES = ("utm_", "_hsenc", "mc_")
+_TRACKING_PARAM_EXACT = frozenset({
+    "ref", "refid", "ref_src", "ref_url",
+    "fbclid", "gclid", "yclid", "mc_eid", "igshid",
+    "spm", "share", "share_id", "src", "source",
+})
+
+
+def _canonicalize_url(url: str) -> str:
+    """Strip tracking parameters and the fragment; lowercase the
+    host. Two URLs that differ only in share-tracking noise hash
+    identically after this pass. Never raises; returns ``url`` as-is
+    on parse failure so a malformed input can't crash the deduper."""
+    if not url:
+        return ""
+    try:
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+        parts = urlsplit(url.strip())
+    except Exception:
+        return url
+    host = (parts.netloc or "").lower()
+    try:
+        pairs = parse_qsl(parts.query, keep_blank_values=False)
+    except Exception:
+        pairs = []
+    kept = [
+        (k, v) for k, v in pairs
+        if k not in _TRACKING_PARAM_EXACT
+        and not any(k.startswith(p) for p in _TRACKING_PARAM_PREFIXES)
+    ]
+    # Sort so query-param reordering doesn't defeat the dedup key.
+    kept.sort()
+    cleaned_query = urlencode(kept, doseq=True)
+    # Drop fragment unconditionally — it's client-side navigation.
+    return urlunsplit(
+        (parts.scheme.lower(), host, parts.path, cleaned_query, ""),
+    )
+
+
+def _title_tokens(title: str) -> set[str]:
+    """Token set for title-similarity dedup. Lowercase, keep
+    alphanumeric tokens of length ≥ 3 (drops stopwords like
+    'the', 'of', 'a'). Good enough for Jaccard over news-headline
+    duplicates without a proper NLP dep."""
+    if not title:
+        return set()
+    out: set[str] = set()
+    for tok in re.split(r"[^A-Za-z0-9]+", title.lower()):
+        if len(tok) >= 3:
+            out.add(tok)
+    return out
+
+
+def _dedup_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse same-URL and near-duplicate-title hits while
+    preserving domain diversity. Runs in O(N^2) on the tiny N
+    (≤ 20 results) that the tool returns — no data structure
+    magic needed.
+
+    Rules:
+      1. Same canonical URL → keep the first, drop the rest.
+      2. Same (domain, title tokens with Jaccard ≥ 0.9) → keep
+         first, drop rest. Cross-domain matches with equally high
+         similarity are KEPT because domain diversity is itself a
+         quality signal for the reader.
+    """
+    if not results:
+        return results
+    out: list[dict[str, Any]] = []
+    seen_canonical_urls: set[str] = set()
+    # (domain, frozenset(tokens)) -> first_index_in_out
+    seen_same_domain_titles: list[tuple[str, set[str]]] = []
+    collapsed = 0
+    for r in results:
+        url = r.get("url") or ""
+        canonical = _canonicalize_url(url)
+        if canonical and canonical in seen_canonical_urls:
+            collapsed += 1
+            continue
+        domain = (r.get("domain") or "").lower()
+        tokens = _title_tokens(r.get("title") or "")
+        is_near_dup_same_domain = False
+        for prior_domain, prior_tokens in seen_same_domain_titles:
+            if prior_domain != domain or not tokens or not prior_tokens:
+                continue
+            intersection = len(tokens & prior_tokens)
+            union = len(tokens | prior_tokens)
+            if union and (intersection / union) >= 0.9:
+                is_near_dup_same_domain = True
+                break
+        if is_near_dup_same_domain:
+            collapsed += 1
+            continue
+        out.append(r)
+        if canonical:
+            seen_canonical_urls.add(canonical)
+        if domain and tokens:
+            seen_same_domain_titles.append((domain, tokens))
+
+    if collapsed:
+        try:
+            from cyrenza.observability.metrics import (
+                record_web_search_dedup_collapsed,
+            )
+            record_web_search_dedup_collapsed(collapsed)
+        except Exception:
+            pass
+    return out
 
 
 # Remediation A7 — credential leakage via exception messages.
@@ -183,6 +300,33 @@ class WebSearchTool(BaseTool):
                 code=_code,
             )
 
+        # T11.P1 — cache hop. ``backend`` is the search_backend enum
+        # (currently always ``general``; T11.P3 introduces more). A
+        # hit replays the dict payload verbatim and skips provider
+        # spend entirely; a miss or Redis-down falls through to the
+        # live provider path. ``cache_set`` fires after a successful
+        # provider response below.
+        _backend = "general"
+        cached = await _cache_get(
+            query, backend=_backend, num_results=num_results,
+        )
+        if cached is not None:
+            await record_invocation(
+                ctx=ctx, tool_name="web_search",
+                input_summary={
+                    "query": (query or "")[:120],
+                    "num_results": num_results,
+                    "provider": cached.get("provider"),
+                    "total_results": cached.get("total_results", 0),
+                    "cache_hit": True,
+                    "retry_count": 0,
+                },
+                duration_ms=int((perf_counter() - start) * 1000),
+                outcome=OUTCOME_OK,
+                error=None,
+            )
+            return ToolResult.success({**cached, "retry_count": 0})
+
         # Primary: Parallel AI Search API
         if settings.parallel_api_key:
             result = await _search_parallel(
@@ -204,6 +348,34 @@ class WebSearchTool(BaseTool):
                 "Web search not configured. No PARALLEL_API_KEY or SERPER_API_KEY set.",
                 code=ErrorCode.PROVIDER,
             )
+
+        # T11.P1 — dedup + URL canonicalisation. Runs before the
+        # cache write so the cached payload already reflects the
+        # deduped shape. Errors here are swallowed and the raw
+        # result set survives unchanged.
+        if not result.is_error and isinstance(result.data, dict):
+            try:
+                _deduped = _dedup_results(result.data.get("results") or [])
+                result.data["results"] = _deduped
+                result.data["total_results"] = len(_deduped)
+            except Exception as _dedup_err:
+                logger.warning(
+                    "web_search_dedup_failed", error=_redact(_dedup_err),
+                )
+
+        # T11.P1 — persist to cache on successful provider response
+        # (skip on error so transient failures don't poison the key).
+        if not result.is_error and isinstance(result.data, dict):
+            try:
+                await _cache_set(
+                    query, result.data,
+                    backend=_backend, num_results=num_results,
+                )
+            except Exception as _cache_err:
+                logger.warning(
+                    "web_search_cache_set_failed",
+                    error=_redact(_cache_err),
+                )
 
         # Phase C telemetry: feed tool_invocation_audit so the
         # ``0-sites-returned" pattern is diagnosable from the audit

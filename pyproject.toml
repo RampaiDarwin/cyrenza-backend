@@ -46,6 +46,10 @@ dependencies = [
     "PyMuPDF>=1.24.0",
     "pdfplumber>=0.11.0",
 
+    # Web page text extraction (T11.P2 web_fetch_url)
+    "trafilatura>=1.12.0",
+    "html2text>=2024.2.26",
+
     # Vector store
     "weaviate-client>=4.9.0",
 ]

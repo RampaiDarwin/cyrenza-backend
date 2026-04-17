@@ -187,6 +187,14 @@ class Settings(BaseSettings):
     web_search_rpm_per_tenant: int = 60
     web_search_daily_cap_per_tenant: int = 500
 
+    # T11.P2 — outbound HTTP proxy for web_fetch_url (SSRF control
+    # per design decision D2). Set to the sidecar egress proxy in
+    # prod (e.g. http://egress-proxy.internal:3128). When empty,
+    # web_fetch_url still works but SSRF guards fall back to the
+    # in-app scheme allowlist + max-redirects only. Keep it set in
+    # production; leave empty for local dev.
+    outbound_http_proxy: str | None = None
+
     # --- Tranche 4 PR-C: separate upload-bucket request-count limits ---
     # Uploads are cheaper per-request than chat/auth, so they get their
     # own (much higher) bucket. The legacy ``user_rate_limit_rpm``

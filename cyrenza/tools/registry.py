@@ -46,6 +46,7 @@ class ToolRegistry:
         accumulated_text: str = "",
         agent_prompt: str = "",
         agent_name: str = "",
+        agent_industry: str = "",
         workflow_template_id: str | None = None,
     ) -> ToolResult:
         """Execute a tool by ID with context.
@@ -71,6 +72,7 @@ class ToolRegistry:
             accumulated_text=accumulated_text,
             agent_prompt=agent_prompt,
             agent_name=agent_name,
+            agent_industry=agent_industry,
             workflow_template_id=workflow_template_id,
         )
         return await tool.safe_execute(args, ctx)
@@ -94,6 +96,7 @@ def init_tool_registry() -> ToolRegistry:
     global _registry
 
     from cyrenza.tools.web_search import WebSearchTool
+    from cyrenza.tools.web_fetch import WebFetchTool
     from cyrenza.tools.calculator import CalculatorTool
     # Tranche 7: the old 4-mode vault_fetch is split into 3 focused tools.
     from cyrenza.tools.vault_fetch_file import VaultFetchFileTool
@@ -116,6 +119,7 @@ def init_tool_registry() -> ToolRegistry:
 
     for tool_cls in [
         WebSearchTool,
+        WebFetchTool,
         CalculatorTool,
         VaultFetchFileTool,
         VaultFetchChunksTool,
