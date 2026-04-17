@@ -398,6 +398,28 @@ class CreateArtifactTool(BaseTool):
                 code=ErrorCode.VALIDATION,
             )
 
+        # T12.P7 — content-driven format suggestion. Computed pre-
+        # synthesis so the suggestion reflects the caller's intent,
+        # not the rendered output. The artifact still renders in the
+        # caller's chosen format; the suggestion surfaces in
+        # ``ToolResult.data`` for the FE to offer a one-click
+        # re-render. No silent format swap.
+        try:
+            from cyrenza.tools._artifact_advisor import (
+                suggest_better_format,
+            )
+            _format_suggestion = suggest_better_format(
+                current_format=fmt,
+                findings=args.get("findings") or {},
+                table_data=table_data,
+                charts=charts_input,
+            )
+        except Exception as _fs_err:
+            logger.debug(
+                "format_suggestion_failed", error=str(_fs_err)[:200],
+            )
+            _format_suggestion = None
+
         artifact_id = str(uuid.uuid4())
 
         # Load tenant branding for document generation
@@ -594,6 +616,31 @@ class CreateArtifactTool(BaseTool):
                         "template_override_resolution_skipped",
                         error=str(_stage4_err)[:120],
                     )
+
+                # T12.P7 — pick optional sections based on findings
+                # content. The resolver returns all sections (required
+                # + optional); this filter drops optional sections
+                # whose heuristic keywords don't match any non-empty
+                # findings bucket. Required sections always survive.
+                if spec.resolved_template is not None:
+                    try:
+                        from cyrenza.tools._artifact_advisor import (
+                            pick_optional_sections,
+                        )
+                        findings_payload = (
+                            spec.findings.to_prompt_json()
+                            if spec.findings else {}
+                        )
+                        filtered = pick_optional_sections(
+                            list(spec.resolved_template),
+                            findings_payload,
+                        )
+                        spec.resolved_template = tuple(filtered)
+                    except Exception as _opt_err:
+                        logger.debug(
+                            "optional_section_pick_failed",
+                            error=str(_opt_err)[:200],
+                        )
 
                 try:
                     synthesis_result = await synthesize_artifact(spec)
@@ -1311,7 +1358,7 @@ class CreateArtifactTool(BaseTool):
                     error=str(_fk_err)[:200],
                 )
 
-            return ToolResult.success({
+            _result_payload: dict[str, Any] = {
                 "artifact_id": artifact_id,
                 "title": title,
                 "format": fmt,
@@ -1341,7 +1388,15 @@ class CreateArtifactTool(BaseTool):
                     "issues": review_issues_payload or [],
                     "retry_count": review_retry_count_value,
                 },
-            })
+            }
+            # T12.P7 — surface the content-driven format suggestion
+            # when one fired. The FE shows a one-click re-render
+            # banner; null means the caller's format was fine.
+            if _format_suggestion is not None:
+                _result_payload["format_suggestion"] = (
+                    _format_suggestion.as_dict()
+                )
+            return ToolResult.success(_result_payload)
 
         except ImportError as e:
             return ToolResult.error(f"Missing dependency for {fmt} generation: {e}")
