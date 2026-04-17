@@ -856,6 +856,23 @@ try:
         registry=_REGISTRY,
     )
 
+    # T12.P2 — per-rule shadow-diff visibility for the V2 quality gate.
+    # ``rule`` values: per_section_floor | claim_uncited | filler_density.
+    # Ticks on each individual V2 rule that would have blocked the
+    # artifact (independent of whether V1 let it through). Ops chart
+    # this alongside ARTIFACT_CITATION_SHADOW_DIFF_TOTAL to tell which
+    # tightening rule is driving the V1/V2 verdict diff.
+    ARTIFACT_QUALITY_GATE_V2_RULE_TRIGGERED_TOTAL = Counter(
+        "cyrenza_artifact_quality_gate_v2_rule_triggered_total",
+        "V2 quality-gate rule fired on an artifact (T12.P2). "
+        "``rule``: per_section_floor | claim_uncited | "
+        "filler_density. Shadow mode — rule firing here does not "
+        "block the artifact; it only signals the V1 gate would let "
+        "through what V2 considers mediocre.",
+        ["rule"],
+        registry=_REGISTRY,
+    )
+
     _METRICS_AVAILABLE = True
 
 except ImportError:
@@ -1686,4 +1703,15 @@ def record_artifact_fact_marker_resolved(*, kind: str) -> None:
     if _METRICS_AVAILABLE:
         ARTIFACT_FACT_MARKER_RESOLVED_TOTAL.labels(
             kind=(kind or "unknown")[:24],
+        ).inc()
+
+
+def record_artifact_quality_gate_v2_rule_triggered(*, rule: str) -> None:
+    """T12.P2 — one of the V2 quality-gate rules fired.
+    ``rule``: per_section_floor | claim_uncited | filler_density.
+    Shadow-only — firing doesn't block the artifact, it tells ops
+    which rule would start rejecting when V2 goes canonical."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_QUALITY_GATE_V2_RULE_TRIGGERED_TOTAL.labels(
+            rule=(rule or "unknown")[:32],
         ).inc()
