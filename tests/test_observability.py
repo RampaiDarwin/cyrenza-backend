@@ -27,6 +27,14 @@ from cyrenza.observability.metrics import (
     record_web_search_rate_limit_block,
     record_artifact_firm_knowledge_ingest_outcome,
     record_artifact_citation_shadow_diff,
+    # T11.P0 — Research Agent observability floor
+    record_web_search_cache,
+    record_web_search_dedup_collapsed,
+    record_web_search_provider_call,
+    record_web_fetch_outcome,
+    record_web_search_trust_tier,
+    record_web_search_citation_survival,
+    record_artifact_fact_marker_resolved,
 )
 from cyrenza.observability.circuit_breaker import (
     AsyncCircuitBreaker,
@@ -75,6 +83,41 @@ class TestMetrics:
         output = generate_latest()
         assert isinstance(output, bytes)
         assert b"cyrenza_requests_total" in output
+
+    def test_tranche11_p0_counters_registered(self):
+        """Every T11.P0 counter is visible in /metrics output after
+        at least one tick. The Research Agent observability floor
+        must exist before any T11 behaviour lands."""
+        record_web_search_cache(result="hit")
+        record_web_search_cache(result="miss")
+        record_web_search_cache(result="bypass")
+        record_web_search_dedup_collapsed(count=5)
+        record_web_search_provider_call(provider="parallel_ai", intent="general")
+        record_web_search_provider_call(provider="sec_edgar", intent="regulatory")
+        record_web_fetch_outcome(outcome="success")
+        record_web_fetch_outcome(outcome="blocked_proxy")
+        record_web_fetch_outcome(outcome="timeout")
+        record_web_search_trust_tier(tier="tier_1")
+        record_web_search_trust_tier(tier="untrusted")
+        record_web_search_citation_survival(
+            provider="parallel_ai", reviewer_verdict="passed",
+        )
+        record_artifact_fact_marker_resolved(kind="knowledge_graph")
+        record_artifact_fact_marker_resolved(kind="answer_box")
+
+        from prometheus_client import generate_latest
+        output = generate_latest()
+        expected_names = [
+            b"cyrenza_web_search_cache_total",
+            b"cyrenza_web_search_dedup_collapsed_total",
+            b"cyrenza_web_search_provider_call_total",
+            b"cyrenza_web_fetch_outcome_total",
+            b"cyrenza_web_search_trust_tier_distribution",
+            b"cyrenza_web_search_citation_survival_total",
+            b"cyrenza_artifact_fact_marker_resolved_total",
+        ]
+        for name in expected_names:
+            assert name in output, f"Counter not visible in /metrics: {name!r}"
 
     def test_remediation_phase0_counters_registered(self):
         """Every Phase 0 counter is visible in /metrics output after

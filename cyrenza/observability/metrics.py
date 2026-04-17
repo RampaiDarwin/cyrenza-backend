@@ -748,6 +748,114 @@ try:
         registry=_REGISTRY,
     )
 
+    # ---------------------------------------------------------------
+    # Tranche 11 (Research Agent) — measurement floor for every T11
+    # phase. Counters land first so every subsequent fix has a
+    # dashboard to validate against. Help strings document the SLO
+    # that a Prometheus alert should pivot on — no alert rule lives
+    # in code, but the numbers in the help string are the contract.
+    # ---------------------------------------------------------------
+
+    # T11.P0 — web_search result cache lifecycle. The cache was added
+    # in T11.P1+P2 to stop paying provider quota twice on identical
+    # queries. ``result`` values: hit | miss | bypass (bypass = the
+    # caller explicitly opted out). SLO: hit-rate ≥ 40% on repeated
+    # agent research workflows; no absolute floor on misses.
+    WEB_SEARCH_CACHE_TOTAL = Counter(
+        "cyrenza_web_search_cache_total",
+        "Redis-backed web_search cache lifecycle: hit / miss / "
+        "bypass. Driven by cyrenza.tools._web_search_cache (T11.P1).",
+        ["result"],
+        registry=_REGISTRY,
+    )
+
+    # T11.P0 — near-duplicate collapse count per web_search
+    # invocation. Tracks how aggressively the dedup layer rewrites
+    # provider output. SLO-free; used to size the dedup cost and
+    # to confirm the Phase T11.P1 shadow-diff window showed the
+    # expected 10-15% collapse rate before full cutover.
+    WEB_SEARCH_DEDUP_COLLAPSED_TOTAL = Counter(
+        "cyrenza_web_search_dedup_collapsed_total",
+        "Near-duplicate results collapsed by the T11.P1 dedup "
+        "layer — either same canonical URL or title-similarity "
+        "Jaccard ≥ 0.9 with domain-diversity preserved.",
+        registry=_REGISTRY,
+    )
+
+    # T11.P0 — per-backend provider call counter. Drives the
+    # "which specialist do agents actually reach for" view.
+    # ``provider`` values: parallel_ai | serper | news_api |
+    # federal_register | sec_edgar | court_listener | fred | iex.
+    # ``intent`` values match the ``search_backend`` enum: general
+    # | regulatory | legal | news | financial.
+    WEB_SEARCH_PROVIDER_CALL_TOTAL = Counter(
+        "cyrenza_web_search_provider_call_total",
+        "Every web_search provider dispatch (T11.P3). One tick "
+        "per upstream call; retries do NOT double-count.",
+        ["provider", "intent"],
+        registry=_REGISTRY,
+    )
+
+    # T11.P0 — web_fetch_url outcome. The new full-page fetch tool
+    # hits a sidecar egress proxy and extracts article text. SLO:
+    # success-rate ≥ 90%; blocked_proxy is a safety positive (SSRF
+    # bait fired); timeout / too_large / parse_failed are the
+    # failure tail we want to chart for product-quality purposes.
+    WEB_FETCH_OUTCOME_TOTAL = Counter(
+        "cyrenza_web_fetch_outcome_total",
+        "Lifecycle outcomes for the T11.P2 web_fetch_url tool. "
+        "``outcome``: success | blocked_proxy | timeout | too_large "
+        "| parse_failed.",
+        ["outcome"],
+        registry=_REGISTRY,
+    )
+
+    # T11.P0 — trust-tier distribution on cited sources. The T11.P4
+    # trust map classifies domains into tier_1 (primary, Reuters /
+    # Bloomberg / SEC / CourtListener / ...), tier_2 (secondary
+    # industry press), tier_3 (unclassified), untrusted (known-bad
+    # or spam). SLO: ≥ 70% of cited sources on the eval dataset
+    # should land in tier_1 or tier_2.
+    WEB_SEARCH_TRUST_TIER_DISTRIBUTION = Counter(
+        "cyrenza_web_search_trust_tier_distribution",
+        "Trust-tier label applied to each web_search result "
+        "(T11.P4). ``tier``: tier_1 | tier_2 | tier_3 | untrusted.",
+        ["tier"],
+        registry=_REGISTRY,
+    )
+
+    # T11.P0 — query → citation → reviewer-verdict attribution.
+    # Ticks once per result that ends up cited in an artifact,
+    # labelled by the provider that produced it and the final
+    # reviewer verdict after any retries. Feeds the T12.P6 reviewer
+    # rollup. SLO-free; used to answer "is NewsAPI worth paying
+    # for" and "which providers' results survive the reviewer."
+    WEB_SEARCH_CITATION_SURVIVAL_TOTAL = Counter(
+        "cyrenza_web_search_citation_survival_total",
+        "web_search results that ended up cited in a rendered "
+        "artifact, bucketed by provider and the FINAL reviewer "
+        "verdict (post-retry). ``reviewer_verdict``: passed | "
+        "failed | not_reviewed.",
+        ["provider", "reviewer_verdict"],
+        registry=_REGISTRY,
+    )
+
+    # T11.P0 — FACT marker resolution. The T11.P5 [FACT:...] grammar
+    # lives on MARKER_REGISTRY alongside [PROV:...] and [WEB:...]
+    # and surfaces Serper knowledgeGraph / answerBox / aggregate
+    # results as first-class citations. Labelled by the fact's
+    # ``kind`` so we can chart which structured-facts source is
+    # producing useful citations.
+    ARTIFACT_FACT_MARKER_RESOLVED_TOTAL = Counter(
+        "cyrenza_artifact_fact_marker_resolved_total",
+        "FACT marker resolutions at render time (T11.P5). "
+        "``kind``: knowledge_graph | answer_box | aggregate. "
+        "Non-zero rates confirm the FACT grammar is being emitted "
+        "and rendered end-to-end.",
+        ["kind"],
+        registry=_REGISTRY,
+    )
+
     _METRICS_AVAILABLE = True
 
 except ImportError:
@@ -1501,4 +1609,81 @@ def record_artifact_citation_shadow_diff(*, stage: str) -> None:
     if _METRICS_AVAILABLE:
         ARTIFACT_CITATION_SHADOW_DIFF_TOTAL.labels(
             stage=(stage or "unknown")[:32],
+        ).inc()
+
+
+# ---------------------------------------------------------------------------
+# Tranche 11 recorders — Research Agent observability floor.
+# Every T11.P0 counter has a one-line helper so call sites stay
+# terse and degrade to no-ops when prometheus_client is absent.
+# ---------------------------------------------------------------------------
+
+
+def record_web_search_cache(*, result: str) -> None:
+    """T11.P0 — web_search cache lifecycle.
+    ``result``: hit | miss | bypass."""
+    if _METRICS_AVAILABLE:
+        WEB_SEARCH_CACHE_TOTAL.labels(
+            result=(result or "unknown")[:16],
+        ).inc()
+
+
+def record_web_search_dedup_collapsed(count: int = 1) -> None:
+    """T11.P0 — number of near-duplicate results the dedup layer
+    collapsed. Accepts an explicit count so a single dedup pass
+    that dropped N duplicates ticks N, not 1."""
+    if _METRICS_AVAILABLE and count > 0:
+        WEB_SEARCH_DEDUP_COLLAPSED_TOTAL.inc(int(count))
+
+
+def record_web_search_provider_call(*, provider: str, intent: str) -> None:
+    """T11.P0 — one tick per upstream provider dispatch.
+    ``provider``: parallel_ai | serper | news_api | federal_register |
+    sec_edgar | court_listener | fred | iex.
+    ``intent``: general | regulatory | legal | news | financial."""
+    if _METRICS_AVAILABLE:
+        WEB_SEARCH_PROVIDER_CALL_TOTAL.labels(
+            provider=(provider or "unknown")[:32],
+            intent=(intent or "unknown")[:16],
+        ).inc()
+
+
+def record_web_fetch_outcome(*, outcome: str) -> None:
+    """T11.P0 — web_fetch_url lifecycle outcome.
+    ``outcome``: success | blocked_proxy | timeout | too_large |
+    parse_failed."""
+    if _METRICS_AVAILABLE:
+        WEB_FETCH_OUTCOME_TOTAL.labels(
+            outcome=(outcome or "unknown")[:24],
+        ).inc()
+
+
+def record_web_search_trust_tier(*, tier: str) -> None:
+    """T11.P0 — trust-tier classification for a single web_search
+    result. ``tier``: tier_1 | tier_2 | tier_3 | untrusted."""
+    if _METRICS_AVAILABLE:
+        WEB_SEARCH_TRUST_TIER_DISTRIBUTION.labels(
+            tier=(tier or "unknown")[:16],
+        ).inc()
+
+
+def record_web_search_citation_survival(
+    *, provider: str, reviewer_verdict: str,
+) -> None:
+    """T11.P0 — web_search result survived to a shipped artifact
+    AND saw a reviewer verdict. ``reviewer_verdict``: passed |
+    failed | not_reviewed."""
+    if _METRICS_AVAILABLE:
+        WEB_SEARCH_CITATION_SURVIVAL_TOTAL.labels(
+            provider=(provider or "unknown")[:32],
+            reviewer_verdict=(reviewer_verdict or "unknown")[:16],
+        ).inc()
+
+
+def record_artifact_fact_marker_resolved(*, kind: str) -> None:
+    """T11.P0 — FACT marker substitution at render time.
+    ``kind``: knowledge_graph | answer_box | aggregate."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_FACT_MARKER_RESOLVED_TOTAL.labels(
+            kind=(kind or "unknown")[:24],
         ).inc()
