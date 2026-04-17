@@ -80,11 +80,33 @@ def apply_provenance_text_pass(
             record_artifact_citation_shadow_diff(stage="render")
         except Exception:
             pass
+        # T11.P4 — badge the trust tier so readers can distinguish
+        # a Reuters citation from someblog.com. Labels:
+        #   tier 1 → " — primary source"
+        #   tier 2 → " — secondary source"
+        #   tier 4 → " — UNTRUSTED"
+        #   tier 3 (unclassified) → no badge (quiet by default)
+        from cyrenza.tools._backends._trust import (
+            TIER_PRIMARY,
+            TIER_SECONDARY,
+            TIER_UNTRUSTED,
+        )
+
+        def _badge(tier: int) -> str:
+            if tier == TIER_PRIMARY:
+                return " — primary source"
+            if tier == TIER_SECONDARY:
+                return " — secondary source"
+            if tier == TIER_UNTRUSTED:
+                return " — UNTRUSTED"
+            return ""
+
         sections.append("")
         sections.append("## Web Sources")
         sections.append("")
         sections.extend(
-            f"[{rec.short_ref()}] {rec.domain} (accessed {rec.accessed_date})"
+            f"[{rec.short_ref()}] {rec.domain} "
+            f"(accessed {rec.accessed_date}){_badge(rec.trust_tier)}"
             for rec in pmap.web_records
         )
     return "\n".join(sections)

@@ -2003,6 +2003,63 @@ class TenantFeatureFlagRow(Base):
 # =============================================================================
 
 
+class TenantTrustOverrideRow(Base):
+    """Per-tenant override of the industry-default trust tier for a
+    domain (T11.P4 / migration 042).
+
+    The industry-default ``TRUST_MAP`` in
+    ``cyrenza.tools._backends._trust`` is the curated baseline — it
+    covers ~50 high-signal domains across the eight Cyrenza
+    verticals. Individual tenants will occasionally need to tweak
+    the defaults: a legal firm that has in-house lit counsel might
+    promote ``law360.com`` to tier 1 for their agents; a finance
+    firm that distrusts retail-trade media might demote
+    ``marketwatch.com`` to tier 3.
+
+    This row is the override table. The resolver in ``web_search``
+    reads it first, falls back to the industry map, then to the
+    shared baseline. No admin UI ships this phase (D4) — the table
+    exists so agents' trust-tier rendering can start drawing from
+    it as soon as an operator writes rows via direct SQL or a
+    follow-up admin endpoint.
+
+    Key: (tenant_id, domain). A tenant can override many domains.
+    Domain stored lowercase eTLD+1; callers normalise before insert.
+    """
+    __tablename__ = "tenant_trust_overrides"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    domain: Mapped[str] = mapped_column(String(255), nullable=False)
+    # 1 = primary, 2 = secondary, 3 = unclassified, 4 = untrusted.
+    # Stored as INT rather than an enum so the TRUST_MAP integer
+    # constants and this column compare cleanly.
+    tier: Mapped[int] = mapped_column(Integer, nullable=False)
+    set_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_tenant_trust_override_tenant_domain",
+            "tenant_id", "domain",
+            unique=True,
+        ),
+    )
+
+
 class TenantTemplateOverrideRow(Base):
     __tablename__ = "tenant_template_overrides"
 

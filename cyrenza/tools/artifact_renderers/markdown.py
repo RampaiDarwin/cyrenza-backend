@@ -65,10 +65,30 @@ class MarkdownRenderer:
                 record_artifact_citation_shadow_diff(stage="render")
             except Exception:
                 pass
+            from cyrenza.tools._backends._trust import (
+                TIER_PRIMARY,
+                TIER_SECONDARY,
+                TIER_UNTRUSTED,
+            )
+
+            def _badge(tier: int) -> str:
+                """T11.P4 — inline trust badge as a bolded suffix.
+                Markdown renderers are read by humans directly; the
+                bold makes tier-1 sources visually distinct. Tier 4
+                shows the UNTRUSTED label so the reader doesn't miss
+                it on skim."""
+                if tier == TIER_PRIMARY:
+                    return " **— primary source**"
+                if tier == TIER_SECONDARY:
+                    return " — secondary source"
+                if tier == TIER_UNTRUSTED:
+                    return " **— UNTRUSTED**"
+                return ""
+
             parts.append("\n\n## Web Sources\n\n")
             parts.append("\n".join(
                 f"[^w{rec.ordinal + 1}]: {rec.domain} "
-                f"(accessed {rec.accessed_date})"
+                f"(accessed {rec.accessed_date}){_badge(rec.trust_tier)}"
                 for rec in pmap.web_records
             ))
         return "".join(parts).encode("utf-8")

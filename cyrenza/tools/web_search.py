@@ -405,6 +405,26 @@ class WebSearchTool(BaseTool):
                     "web_search_dedup_failed", error=_redact(_dedup_err),
                 )
 
+        # T11.P4 — annotate each result with its trust_tier so
+        # downstream renderers can show a badge ("primary",
+        # "secondary", etc.) and so ArtifactProvenanceRow.
+        # provenance_detail carries the tier for the Sources
+        # appendix. Fail-open on any error — trust annotation is
+        # never load-bearing for correctness.
+        if not result.is_error and isinstance(result.data, dict):
+            try:
+                await _annotate_trust_tiers(
+                    result.data.get("results") or [],
+                    industry=ctx.agent_industry,
+                    tenant_id=ctx.tenant_id,
+                    db=ctx.db,
+                )
+            except Exception as _trust_err:
+                logger.warning(
+                    "web_search_trust_annotation_failed",
+                    error=_redact(_trust_err),
+                )
+
         # T11.P1 — persist to cache on successful provider response
         # (skip on error so transient failures don't poison the key).
         if not result.is_error and isinstance(result.data, dict):
@@ -469,6 +489,49 @@ def _excerpt_to_snippet(excerpts: list, fallback: str = "") -> str:
         text = str(excerpts[0])
         return text[:500].replace("\n", " ").strip()
     return (fallback or "")[:500]
+
+
+async def _annotate_trust_tiers(
+    results: list[dict[str, Any]],
+    *,
+    industry: str | None,
+    tenant_id: str | None,
+    db: Any,
+) -> None:
+    """T11.P4 — walk a result set and stamp ``trust_tier`` +
+    ``trust_label`` on each row. In-place mutation; returns nothing.
+
+    Lookup uses :func:`resolve_trust_tier` which consults the
+    per-tenant override table first and falls back to the
+    industry-default :data:`TRUST_MAP`. Also ticks
+    ``cyrenza_web_search_trust_tier_distribution{tier}`` per result
+    so dashboards can chart the trust quality of agent citations.
+    """
+    from cyrenza.tools._backends._trust import tier_label
+    from cyrenza.tools._backends._trust_resolver import resolve_trust_tier
+
+    try:
+        from cyrenza.observability.metrics import (
+            record_web_search_trust_tier,
+        )
+    except Exception:
+        record_web_search_trust_tier = None  # type: ignore[assignment]
+
+    for row in results:
+        domain_raw = row.get("domain") or ""
+        domain = _etld_plus_one(domain_raw)
+        tier = await resolve_trust_tier(
+            domain, industry=industry, tenant_id=tenant_id, db=db,
+        )
+        row["trust_tier"] = tier
+        row["trust_label"] = tier_label(tier)
+        if record_web_search_trust_tier is not None:
+            try:
+                record_web_search_trust_tier(
+                    tier=f"tier_{tier}" if tier < 4 else "untrusted",
+                )
+            except Exception:
+                pass
 
 
 async def _dispatch_general_search(

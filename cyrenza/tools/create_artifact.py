@@ -1128,6 +1128,24 @@ class CreateArtifactTool(BaseTool):
                         # follow-up once tool-result metadata is
                         # threaded through the engine — Phase 3 stores
                         # the minimum available at render time).
+                        # T11.P4 — resolve trust_tier for this
+                        # domain using per-tenant overrides
+                        # (TenantTrustOverrideRow) with fall-back to
+                        # the industry-default map. Fail-open: on
+                        # any error the tier defaults to 3
+                        # (unclassified) and the row still writes.
+                        try:
+                            from cyrenza.tools._backends._trust_resolver import (
+                                resolve_trust_tier,
+                            )
+                            _tier = await resolve_trust_tier(
+                                web_rec.domain,
+                                industry=(ctx.agent_industry or None),
+                                tenant_id=ctx.tenant_id,
+                                db=ctx.db,
+                            )
+                        except Exception:
+                            _tier = 3
                         ctx.db.add(ArtifactProvenanceRow(
                             artifact_id=artifact_id,
                             tenant_id=ctx.tenant_id,
@@ -1144,6 +1162,8 @@ class CreateArtifactTool(BaseTool):
                                 "domain": web_rec.domain,
                                 "url_hash": web_rec.url_hash,
                                 "accessed_at": web_rec.accessed_date,
+                                # T11.P4 — persist for the FE / Sources appendix.
+                                "trust_tier": _tier,
                             },
                         ))
                     await ctx.db.flush()

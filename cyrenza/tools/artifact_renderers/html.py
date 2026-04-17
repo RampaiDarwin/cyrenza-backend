@@ -83,8 +83,22 @@ class HtmlRenderer:
                 record_artifact_citation_shadow_diff(stage="render")
             except Exception:
                 pass
+            # T11.P4 — emit trust_tier on the drawer element so the
+            # FE can CSS-style the row (e.g. green-dot primary
+            # sources, red-outline untrusted). ``data-trust-tier``
+            # is the integer tier; ``data-trust-label`` is the
+            # human-readable string (``primary`` / ``secondary`` /
+            # ``unclassified`` / ``untrusted``).
+            from cyrenza.tools._backends._trust import tier_label
+
+            def _trust_attrs(rec) -> str:
+                return (
+                    f' data-trust-tier="{rec.trust_tier}"'
+                    f' data-trust-label="{_html.escape(tier_label(rec.trust_tier))}"'
+                )
             web_items = "\n".join(
-                f'  <li id="web-{rec.short_ref()}" data-marker-id="{rec.marker_id}">'
+                f'  <li id="web-{rec.short_ref()}" data-marker-id="{rec.marker_id}"'
+                f'{_trust_attrs(rec)}>'
                 f'[{rec.short_ref()}] '
                 f'<span class="web-domain">{_html.escape(rec.domain)}</span> '
                 f'<span class="web-accessed">(accessed '

@@ -131,12 +131,20 @@ class WebProvenanceRecord:
     in the marker (keeps markers short, hides tracking parameters
     from the rendered body, and preserves the domain+title+date
     display contract from D3).
+
+    ``trust_tier`` (T11.P4) is the industry-adjusted trust level for
+    this source: 1 = primary (Reuters / Bloomberg / SEC / ...), 2 =
+    secondary (trade press), 3 = unclassified, 4 = untrusted.
+    Populated by ``create_artifact`` from the web_search tool-result
+    metadata; defaults to 3 for records parsed out of rendered
+    content with no corresponding search result.
     """
     marker_id: str            # stable short id derived from url_hash|domain|date
     url_hash: str
     domain: str
     accessed_date: str        # ISO-8601 YYYY-MM-DD
     ordinal: int = 0          # appearance order among web markers
+    trust_tier: int = 3       # T11.P4 — 1 primary | 2 secondary | 3 unclassified | 4 untrusted
 
     source_type: str = SOURCE_TYPE_WEB
 
@@ -313,12 +321,23 @@ def _parse_web_match(m: re.Match, ordinal: int) -> "WebProvenanceRecord":
     url_hash = m.group("url_hash").lower()
     domain = m.group("domain").lower()
     accessed_date = m.group("date")
+    # T11.P4 — populate trust_tier at parse time from the shared-
+    # baseline classifier. Per-tenant + per-industry overrides are
+    # applied at persistence time (create_artifact.py) and land in
+    # provenance_detail.trust_tier for the FE. The shared baseline
+    # is enough for the rendered badge in DOCX/PDF/Markdown body.
+    try:
+        from cyrenza.tools._backends._trust import classify_domain
+        trust_tier = classify_domain(domain, industry=None)
+    except Exception:
+        trust_tier = 3
     return WebProvenanceRecord(
         marker_id=_stable_web_marker_id(url_hash, domain, accessed_date),
         url_hash=url_hash,
         domain=domain,
         accessed_date=accessed_date,
         ordinal=ordinal,
+        trust_tier=trust_tier,
     )
 
 
