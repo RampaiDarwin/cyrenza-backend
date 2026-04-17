@@ -220,6 +220,73 @@ async def list_artifact_versions(
     ]
 
 
+@router.get("/artifacts/{artifact_id}/revisions-diff")
+async def artifact_revisions_diff(
+    artifact_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """T12.P5 — walk the artifact's parent chain and return one
+    diff entry per (parent, child) transition. Each entry carries:
+
+      * size_bytes_delta
+      * quality_score_delta
+      * review_status_transition (e.g. ``"failed → passed"``)
+      * review_issue_count_delta (difference in total issues)
+      * title_changed (bool)
+
+    Useful for FE "view what changed between retries" widgets.
+    Cross-tenant access is denied by filtering on tenant_id."""
+    from cyrenza.models import ArtifactRow
+
+    head = await session.get(ArtifactRow, artifact_id)
+    if not head or head.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Artifact not found")
+
+    chain: list[ArtifactRow] = [head]
+    current = head
+    while current.parent_artifact_id:
+        parent = await session.get(ArtifactRow, current.parent_artifact_id)
+        if not parent or parent.tenant_id != auth.tenant_id:
+            break
+        chain.append(parent)
+        current = parent
+    chain.reverse()  # oldest first
+
+    def _issue_count(a) -> int:
+        return len(a.review_issues or [])
+
+    transitions: list[dict] = []
+    for i in range(1, len(chain)):
+        prev = chain[i - 1]
+        cur = chain[i]
+        prev_status = (prev.review_status or "not_reviewed").lower()
+        cur_status = (cur.review_status or "not_reviewed").lower()
+        transitions.append({
+            "from_artifact_id": prev.id,
+            "to_artifact_id": cur.id,
+            "from_version": prev.version,
+            "to_version": cur.version,
+            "size_bytes_delta": (cur.size_bytes or 0) - (prev.size_bytes or 0),
+            "quality_score_delta": (
+                (cur.quality_score or 0.0) - (prev.quality_score or 0.0)
+            ),
+            "review_status_transition": (
+                f"{prev_status} → {cur_status}"
+                if prev_status != cur_status else prev_status
+            ),
+            "review_issue_count_delta": (
+                _issue_count(cur) - _issue_count(prev)
+            ),
+            "title_changed": (prev.title or "") != (cur.title or ""),
+        })
+    return {
+        "artifact_id": artifact_id,
+        "chain_length": len(chain),
+        "transitions": transitions,
+    }
+
+
 @router.get("/conversations/{conversation_id}/artifacts")
 async def list_conversation_artifacts(
     conversation_id: str,
