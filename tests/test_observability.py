@@ -17,6 +17,16 @@ from cyrenza.observability.metrics import (
     record_provider_error,
     stream_started,
     stream_ended,
+    # Remediation Phase 0 recorders
+    record_artifact_prov_marker_orphan,
+    record_artifact_reviewer_fallback_prompt_used,
+    record_artifact_reviewer_verdict_contradiction,
+    record_artifact_provenance_gate_exception,
+    record_artifact_reviewer_failure_class,
+    record_web_search_provider_error,
+    record_web_search_rate_limit_block,
+    record_artifact_firm_knowledge_ingest_outcome,
+    record_artifact_citation_shadow_diff,
 )
 from cyrenza.observability.circuit_breaker import (
     AsyncCircuitBreaker,
@@ -65,6 +75,39 @@ class TestMetrics:
         output = generate_latest()
         assert isinstance(output, bytes)
         assert b"cyrenza_requests_total" in output
+
+    def test_remediation_phase0_counters_registered(self):
+        """Every Phase 0 counter is visible in /metrics output after
+        at least one tick. Guards against a counter being defined but
+        never wired — the metric name only appears in the scrape after
+        its first observation."""
+        # Tick each recorder exactly once.
+        record_artifact_prov_marker_orphan(format="docx", marker_type="prov")
+        record_artifact_prov_marker_orphan(format="html", marker_type="web")
+        record_artifact_reviewer_fallback_prompt_used()
+        record_artifact_reviewer_verdict_contradiction()
+        record_artifact_provenance_gate_exception(stage="coverage")
+        record_artifact_reviewer_failure_class(failure_class="outage")
+        record_web_search_provider_error(provider="parallel_ai", error_class="timeout")
+        record_web_search_rate_limit_block(reason="tenant_rpm")
+        record_artifact_firm_knowledge_ingest_outcome(outcome="enqueued")
+        record_artifact_citation_shadow_diff(stage="render")
+
+        from prometheus_client import generate_latest
+        output = generate_latest()
+        expected_names = [
+            b"cyrenza_artifact_prov_marker_orphan_total",
+            b"cyrenza_artifact_reviewer_fallback_prompt_used_total",
+            b"cyrenza_artifact_reviewer_verdict_contradiction_total",
+            b"cyrenza_artifact_provenance_gate_exception_total",
+            b"cyrenza_artifact_reviewer_failure_class_total",
+            b"cyrenza_web_search_provider_error_total",
+            b"cyrenza_web_search_rate_limit_block_total",
+            b"cyrenza_artifact_firm_knowledge_ingest_outcome_total",
+            b"cyrenza_artifact_citation_shadow_diff_total",
+        ]
+        for name in expected_names:
+            assert name in output, f"Counter not visible in /metrics: {name!r}"
 
 
 # =============================================================================

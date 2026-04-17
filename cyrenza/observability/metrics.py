@@ -628,6 +628,126 @@ try:
         registry=_REGISTRY,
     )
 
+    # ---------------------------------------------------------------
+    # Remediation Phase 0 — counters installed to validate the silent-
+    # failure fixes that land in Phases 1-6. Each SLO below is the
+    # threshold a Prometheus alert should use; non-zero where SLO=0 is
+    # always a bug; sustained breach of a % SLO is an SRE page.
+    # ---------------------------------------------------------------
+
+    # A1. Orphan [PROV:...] / [WEB:...] markers that the render pass
+    # could not resolve to a ProvenanceRecord. Non-zero = Phase 1 fix
+    # is firing. SLO: < 0.1% of rendered artifacts carry an orphan
+    # marker (measured as rate(orphan_total) / rate(renders)).
+    ARTIFACT_PROV_MARKER_ORPHAN_TOTAL = Counter(
+        "cyrenza_artifact_prov_marker_orphan_total",
+        "Citation markers whose target was not resolvable at render "
+        "time. Rendered as '[?]' sentinel and surfaced as a major "
+        "review issue (Remediation A1).",
+        ["format", "marker_type"],  # format: docx|pdf|html|markdown|pptx|xlsx|csv|json|txt ; marker_type: prov|web
+        registry=_REGISTRY,
+    )
+
+    # A6. Times the reviewer fell back to the generic prompt because
+    # the industry-specialised reviewer YAML was missing from the
+    # registry. The generic reviewer is still the real reviewer — this
+    # just tracks specialist coverage. SLO: 0 in prod.
+    ARTIFACT_REVIEWER_FALLBACK_PROMPT_USED_TOTAL = Counter(
+        "cyrenza_artifact_reviewer_fallback_prompt_used_total",
+        "Reviewer invocations that used the inline fallback system "
+        "prompt (reviewer YAML missing from registry). Remediation "
+        "A6 replaces this with a load-time assertion; non-zero here "
+        "means a deploy is missing required agent definitions.",
+        registry=_REGISTRY,
+    )
+
+    # B8. Reviewer returned a logically-contradictory verdict —
+    # ``passed=false`` with no blocking/major issues (or vice versa).
+    # Current handling silently recomputes; Phase 2b turns this into
+    # a typed error. SLO: < 0.5% of reviewer calls.
+    ARTIFACT_REVIEWER_VERDICT_CONTRADICTION_TOTAL = Counter(
+        "cyrenza_artifact_reviewer_verdict_contradiction_total",
+        "Reviewer verdicts where the ``passed`` boolean disagrees "
+        "with the severity distribution of ``issues`` (Remediation "
+        "B8). Non-zero rate suggests prompt confusion or model "
+        "regression.",
+        registry=_REGISTRY,
+    )
+
+    # A5. Exceptions raised inside the provenance-coverage gate. The
+    # old code swallowed these silently and passed the gate; Phase 1
+    # makes them typed errors. SLO: 0 (any tick is a bug in the gate
+    # or the provenance module).
+    ARTIFACT_PROVENANCE_GATE_EXCEPTION_TOTAL = Counter(
+        "cyrenza_artifact_provenance_gate_exception_total",
+        "Exceptions raised while evaluating the PROV-coverage gate. "
+        "``stage`` is the specific failing step (import | parse | "
+        "coverage | resolve). Remediation A5 — previously swallowed.",
+        ["stage"],
+        registry=_REGISTRY,
+    )
+
+    # A2 / Phase 2a. Classified reviewer-path failures. This is the
+    # baseline the Phase 2b unified-engine contract builds on.
+    # Classes: ``outage`` (LLM/network), ``parse_failed`` (malformed
+    # JSON), ``industry_specialist_missing`` (fallback to generic
+    # reviewer), ``contradiction`` (see B8).
+    ARTIFACT_REVIEWER_FAILURE_CLASS_TOTAL = Counter(
+        "cyrenza_artifact_reviewer_failure_class_total",
+        "Reviewer-path failure attributions by class (Remediation A2 "
+        "/ Phase 2a contract). Feeds the failure-classification "
+        "recovery matrix.",
+        ["class"],
+        registry=_REGISTRY,
+    )
+
+    # A7 / B2. Web search provider errors, bucketed by class to give
+    # ops visibility without logging raw provider exceptions (which
+    # may contain auth material). Visibility-only — no SLO.
+    WEB_SEARCH_PROVIDER_ERROR_TOTAL = Counter(
+        "cyrenza_web_search_provider_error_total",
+        "Web search provider errors by provider and error class "
+        "(Remediation A7 / B2). ``error_class`` values: auth | "
+        "transient_5xx | rate_limit | timeout | network | validation.",
+        ["provider", "error_class"],
+        registry=_REGISTRY,
+    )
+
+    # B1. Web search calls blocked by per-tenant rate limiting.
+    # Visibility-only — no SLO, but spikes should correlate with
+    # admin overrides.
+    WEB_SEARCH_RATE_LIMIT_BLOCK_TOTAL = Counter(
+        "cyrenza_web_search_rate_limit_block_total",
+        "Web search calls rejected by per-tenant rate limits. "
+        "``reason`` values: tenant_rpm | tenant_daily.",
+        ["reason"],
+        registry=_REGISTRY,
+    )
+
+    # B10. Firm-knowledge auto-ingest outcome. Durable queue
+    # lifecycle. SLO: success / (success + dlq) >= 99%.
+    # ``outcome`` values: enqueued | success | retry | dlq.
+    ARTIFACT_FIRM_KNOWLEDGE_INGEST_OUTCOME_TOTAL = Counter(
+        "cyrenza_artifact_firm_knowledge_ingest_outcome_total",
+        "Firm-knowledge ingest lifecycle outcomes (Remediation B10 "
+        "durable queue). success/dlq ratio is the SLO.",
+        ["outcome"],
+        registry=_REGISTRY,
+    )
+
+    # Phase 3 / Phase 4 shadow-diff instrumentation. Ticks when the
+    # new citation render / quality gate would produce a different
+    # result than the old one. Target: 0 structural differences for
+    # artifacts without any [WEB:...] markers, by the end of the
+    # shadow-diff window. ``stage`` values: render | quality_gate.
+    ARTIFACT_CITATION_SHADOW_DIFF_TOTAL = Counter(
+        "cyrenza_artifact_citation_shadow_diff_total",
+        "Dual-emit shadow-diff counter: new vs old pipeline "
+        "output differs (Remediation D2 / Phases 3 & 4 rollout).",
+        ["stage"],
+        registry=_REGISTRY,
+    )
+
     _METRICS_AVAILABLE = True
 
 except ImportError:
@@ -1288,3 +1408,97 @@ def update_agent_artifact_success_gauge(
         AGENT_ARTIFACT_SUCCESS_RATE_24H.labels(
             agent_id=(agent_id or "unknown")[:100],
         ).set(max(0.0, min(100.0, float(rate_pct))))
+
+
+# ---------------------------------------------------------------------------
+# Remediation Phase 0 recorders. Counter definitions live in the
+# prometheus_client import block above; these are the call-site
+# one-liners that the Phase 1-6 fixes wire up.
+# ---------------------------------------------------------------------------
+
+
+def record_artifact_prov_marker_orphan(
+    *, format: str, marker_type: str = "prov",
+) -> None:
+    """A1 — renderer encountered a citation marker with no resolvable
+    ProvenanceRecord. Sentinel is emitted in place; reviewer surfaces
+    the orphan as a major issue."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_PROV_MARKER_ORPHAN_TOTAL.labels(
+            format=(format or "unknown")[:16],
+            marker_type=(marker_type or "prov")[:16],
+        ).inc()
+
+
+def record_artifact_reviewer_fallback_prompt_used() -> None:
+    """A6 — reviewer ran with the inline 2-sentence fallback prompt
+    because the expected YAML was not in the registry. SLO: 0."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_REVIEWER_FALLBACK_PROMPT_USED_TOTAL.inc()
+
+
+def record_artifact_reviewer_verdict_contradiction() -> None:
+    """B8 — reviewer returned passed=false with no blocking/major
+    issues (or inverse). Tick both in Phase 1 (recomputed flip-to-pass)
+    and Phase 2b (typed error)."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_REVIEWER_VERDICT_CONTRADICTION_TOTAL.inc()
+
+
+def record_artifact_provenance_gate_exception(*, stage: str) -> None:
+    """A5 — previously-swallowed exception inside the PROV-coverage
+    gate. ``stage``: import | parse | coverage | resolve."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_PROVENANCE_GATE_EXCEPTION_TOTAL.labels(
+            stage=(stage or "unknown")[:32],
+        ).inc()
+
+
+def record_artifact_reviewer_failure_class(*, failure_class: str) -> None:
+    """A2 / Phase 2a — attribute reviewer-path failures to a class.
+    ``failure_class``: outage | parse_failed | industry_specialist_missing
+    | contradiction."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_REVIEWER_FAILURE_CLASS_TOTAL.labels(
+            **{"class": (failure_class or "unknown")[:32]},
+        ).inc()
+
+
+def record_web_search_provider_error(
+    *, provider: str, error_class: str,
+) -> None:
+    """A7 / B2 — provider-side error bucket. Never pass raw exception
+    text here; map into an error_class first (see _redact helper in
+    web_search.py)."""
+    if _METRICS_AVAILABLE:
+        WEB_SEARCH_PROVIDER_ERROR_TOTAL.labels(
+            provider=(provider or "unknown")[:32],
+            error_class=(error_class or "unknown")[:32],
+        ).inc()
+
+
+def record_web_search_rate_limit_block(*, reason: str) -> None:
+    """B1 — web_search call rejected by per-tenant rate limiter.
+    ``reason``: tenant_rpm | tenant_daily."""
+    if _METRICS_AVAILABLE:
+        WEB_SEARCH_RATE_LIMIT_BLOCK_TOTAL.labels(
+            reason=(reason or "unknown")[:32],
+        ).inc()
+
+
+def record_artifact_firm_knowledge_ingest_outcome(*, outcome: str) -> None:
+    """B10 — durable queue lifecycle tick.
+    ``outcome``: enqueued | success | retry | dlq."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_FIRM_KNOWLEDGE_INGEST_OUTCOME_TOTAL.labels(
+            outcome=(outcome or "unknown")[:16],
+        ).inc()
+
+
+def record_artifact_citation_shadow_diff(*, stage: str) -> None:
+    """Phases 3 & 4 rollout — tick when dual-emit sees a structural
+    diff between old and new behavior. ``stage``: render | quality_gate."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_CITATION_SHADOW_DIFF_TOTAL.labels(
+            stage=(stage or "unknown")[:32],
+        ).inc()
