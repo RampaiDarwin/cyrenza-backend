@@ -227,6 +227,12 @@ class WebSearchTool(BaseTool):
             "EFFICIENCY: Use broad queries that cover multiple sub-topics rather than "
             "one narrow search per question. For a research briefing, 2-4 well-crafted "
             "searches beat 10+ narrow ones. Set num_results=15-20 for comprehensive coverage. "
+            "BACKEND (T11.P3): pass ``search_backend`` to route the query to a specialist "
+            "source — ``regulatory`` for SEC EDGAR + Federal Register, ``news`` / ``legal`` "
+            "/ ``financial`` as additional intents (currently fall back to ``general``; "
+            "dedicated integrations are rolling out). Default is ``general`` (Parallel AI "
+            "+ Serper fallback). When in doubt use ``general``; use a specialist intent "
+            "when your question is clearly in its scope. "
             "CITATIONS: each result row includes a ``citation_marker`` field (format "
             "``[WEB:url_hash:domain:YYYY-MM-DD]``). When you later write an artifact, paste "
             "the marker verbatim immediately after any claim drawn from that result — the "
@@ -237,6 +243,19 @@ class WebSearchTool(BaseTool):
 
     @property
     def parameters(self) -> dict[str, Any]:
+        # T11.P3 — enum populated from the BACKEND_REGISTRY so adding
+        # a new backend is registration-only, no schema edit.
+        from cyrenza.tools._backends import (
+            BACKEND_REGISTRY, register_default_backends,
+        )
+        register_default_backends()
+        backend_intents = list(BACKEND_REGISTRY.intents())
+        if not backend_intents:
+            # Defensive — the registry ships with ``general`` at
+            # minimum. If the import chain broke, exposing an empty
+            # enum would crash the tool-schema serialiser, so fall
+            # back to a single-element list.
+            backend_intents = ["general"]
         return {
             "type": "object",
             "properties": {
@@ -248,6 +267,17 @@ class WebSearchTool(BaseTool):
                     "type": "integer",
                     "description": "Number of results to return (default 10, max 20)",
                     "default": 10,
+                },
+                "search_backend": {
+                    "type": "string",
+                    "description": (
+                        "Which specialist backend to route the query "
+                        "through. Default ``general`` (Parallel AI + "
+                        "Serper fallback). See tool description for "
+                        "per-intent guidance."
+                    ),
+                    "enum": backend_intents,
+                    "default": "general",
                 },
             },
             "required": ["query"],
@@ -300,13 +330,40 @@ class WebSearchTool(BaseTool):
                 code=_code,
             )
 
-        # T11.P1 — cache hop. ``backend`` is the search_backend enum
-        # (currently always ``general``; T11.P3 introduces more). A
-        # hit replays the dict payload verbatim and skips provider
-        # spend entirely; a miss or Redis-down falls through to the
-        # live provider path. ``cache_set`` fires after a successful
-        # provider response below.
-        _backend = "general"
+        # T11.P3 — intent dispatch via BACKEND_REGISTRY.
+        # ``search_backend`` is an enum the agent declares in args;
+        # when absent, the industry-default map picks a smart
+        # fallback based on ctx.agent_industry (e.g. finance →
+        # regulatory). Unknown / invalid intents fall through to
+        # ``general`` with a log line.
+        from cyrenza.tools._backends import (
+            BACKEND_REGISTRY,
+            register_default_backends,
+            resolve_default_backend,
+        )
+        register_default_backends()
+        _explicit = args.get("search_backend")
+        if _explicit:
+            _requested_intent = str(_explicit).strip().lower()
+        else:
+            # Industry-default steering. Agent industry lives on ToolContext
+            # (set by the calling agent's spec); unknown industry → general.
+            _requested_intent = resolve_default_backend(ctx.agent_industry)
+        _backend_entry = BACKEND_REGISTRY.get(_requested_intent)
+        if _backend_entry is None:
+            logger.info(
+                "web_search_unknown_intent",
+                requested=_requested_intent,
+                falling_back_to="general",
+            )
+            _backend_entry = BACKEND_REGISTRY.get("general")
+            _requested_intent = "general"
+        _backend = _requested_intent
+
+        # T11.P1 — cache hop. Cache key is keyed on (query, backend,
+        # num_results), so switching backends gives each its own
+        # cache slot. Hit replays the dict payload verbatim;
+        # miss / Redis-down falls through to the live backend.
         cached = await _cache_get(
             query, backend=_backend, num_results=num_results,
         )
@@ -320,6 +377,7 @@ class WebSearchTool(BaseTool):
                     "total_results": cached.get("total_results", 0),
                     "cache_hit": True,
                     "retry_count": 0,
+                    "search_backend": _backend,
                 },
                 duration_ms=int((perf_counter() - start) * 1000),
                 outcome=OUTCOME_OK,
@@ -327,27 +385,11 @@ class WebSearchTool(BaseTool):
             )
             return ToolResult.success({**cached, "retry_count": 0})
 
-        # Primary: Parallel AI Search API
-        if settings.parallel_api_key:
-            result = await _search_parallel(
-                query, settings.parallel_api_key, num_results,
-            )
-            if result and not result.is_error:
-                retry_count = (result.data or {}).get("retry_count", 0)
-            if result.is_error:
-                last_error = result.error_message
-                logger.warning("parallel_search_failed", error=last_error)
-                result = None
-
-        # Fallback: Serper
-        if result is None and settings.serper_api_key:
-            result = await _search_serper(query, num_results, settings.serper_api_key)
-
-        if result is None:
-            result = ToolResult.error(
-                "Web search not configured. No PARALLEL_API_KEY or SERPER_API_KEY set.",
-                code=ErrorCode.PROVIDER,
-            )
+        # Dispatch to the selected backend. ``search_fn`` returns the
+        # unified ToolResult shape every backend emits.
+        result = await _backend_entry.search_fn(query, num_results)
+        if result and not result.is_error:
+            retry_count = (result.data or {}).get("retry_count", 0)
 
         # T11.P1 — dedup + URL canonicalisation. Runs before the
         # cache write so the cached payload already reflects the
@@ -427,6 +469,47 @@ def _excerpt_to_snippet(excerpts: list, fallback: str = "") -> str:
         text = str(excerpts[0])
         return text[:500].replace("\n", " ").strip()
     return (fallback or "")[:500]
+
+
+async def _dispatch_general_search(
+    query: str, num_results: int,
+) -> ToolResult:
+    """Parallel AI primary + Serper fallback. Called by the
+    ``general`` backend in :mod:`cyrenza.tools._backends.general`
+    and also serves as the fallback path for specialist intents
+    whose real integrations are not yet provisioned (news, legal,
+    financial). The logic here was previously inline in
+    :meth:`WebSearchTool.execute`; extracted as part of T11.P3 so
+    the BACKEND_REGISTRY dispatch has a stable entry point for
+    every intent to call through.
+    """
+    settings = get_settings()
+    result: ToolResult | None = None
+
+    if settings.parallel_api_key:
+        parallel_result = await _search_parallel(
+            query, settings.parallel_api_key, num_results,
+        )
+        if parallel_result and not parallel_result.is_error:
+            result = parallel_result
+        else:
+            logger.warning(
+                "parallel_search_failed",
+                error=getattr(parallel_result, "error_message", None),
+            )
+
+    if result is None and settings.serper_api_key:
+        result = await _search_serper(
+            query, num_results, settings.serper_api_key,
+        )
+
+    if result is None:
+        result = ToolResult.error(
+            "Web search not configured. Set PARALLEL_API_KEY "
+            "or SERPER_API_KEY.",
+            code=ErrorCode.PROVIDER,
+        )
+    return result
 
 
 def _etld_plus_one(domain: str) -> str:
