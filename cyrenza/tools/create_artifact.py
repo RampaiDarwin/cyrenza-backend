@@ -422,65 +422,19 @@ class CreateArtifactTool(BaseTool):
 
         artifact_id = str(uuid.uuid4())
 
-        # Load tenant branding for document generation
-        branding: dict[str, Any] = {}
-        try:
-            from cyrenza.models import TenantRow
-            tenant = await ctx.db.get(TenantRow, ctx.tenant_id)
-            if tenant:
-                branding = (tenant.settings or {}).get("branding", {})
-        except Exception:
-            pass  # Branding is optional — generate without it
-
-        # Load and apply artifact template (if exists). Two paths:
-        #
-        #   1. Workflow-bound template — when this run came from a saved
-        #      Cyrenza Workflow with an output_template_id binding, we
-        #      load that specific template by ID. This lets workflows
-        #      pin a specific firm-branded template that travels with
-        #      every run.
-        #
-        #   2. Tenant default — fallback to the latest template for this
-        #      tenant + format. Existing behavior, unchanged.
-        #
-        # Template config OVERRIDES branding settings.
-        try:
-            from sqlalchemy import select
-            from cyrenza.models import ArtifactTemplateRow
-
-            template = None
-
-            # 1. Workflow-bound template, with tenant defense in depth.
-            #    The workflow save path validates ownership at write time,
-            #    but we re-check here because templates can affect every
-            #    artifact this workflow produces.
-            if ctx.workflow_template_id:
-                template = await ctx.db.get(
-                    ArtifactTemplateRow, ctx.workflow_template_id,
-                )
-                if template and template.tenant_id != ctx.tenant_id:
-                    # Cross-tenant template binding — refuse silently
-                    template = None
-
-            # 2. Fallback: latest tenant+format template
-            if template is None:
-                template_stmt = (
-                    select(ArtifactTemplateRow)
-                    .where(
-                        ArtifactTemplateRow.tenant_id == ctx.tenant_id,
-                        ArtifactTemplateRow.format == fmt,
-                    )
-                    .order_by(ArtifactTemplateRow.created_at.desc())
-                    .limit(1)
-                )
-                template_result = await ctx.db.execute(template_stmt)
-                template = template_result.scalar_one_or_none()
-
-            if template and template.template_config:
-                # Merge template config into branding (template wins)
-                branding = {**branding, **template.template_config}
-        except Exception:
-            pass  # Template is optional
+        # Branding (tenant settings) + applicable ArtifactTemplateRow.
+        # Extracted to _artifact_branding so the two-tier resolution
+        # has its own module. The template row is reused below by
+        # the synthesis path to apply workflow-pinned section
+        # overrides.
+        from cyrenza.tools._artifact_branding import (
+            load_branding_and_template,
+        )
+        _branding_resolution = await load_branding_and_template(
+            ctx, fmt=fmt,
+        )
+        branding = _branding_resolution.branding
+        template = _branding_resolution.template_row
 
         # -------------------------------------------------------------------
         # Phase 1 — Artifact Synthesis Engine
@@ -816,144 +770,40 @@ class CreateArtifactTool(BaseTool):
                 file_bytes, render_format=fmt, artifact_id=artifact_id,
             )
 
-            # Remediation Phase 2b — reviewer + reviewer-triggered
-            # retry are unified inside the synthesis engine. The old
-            # ~100-line inline reviewer loop (with its narrative-
-            # addendum retry hack and independent tier-escalation)
-            # has been replaced by a single
-            # ``engine.synthesize_and_review`` call that implements
-            # the Phase 2a failure-classification contract.
-            review_status = "not_reviewed"
-            review_issues_payload: list[dict[str, Any]] | None = None
-            reviewer_model_used: str | None = None
-            review_retry_count_value = 0
-
-            if synthesis_used and synthesis_result is not None:
-                from cyrenza.tools.artifact_synthesis.engine import (
-                    EngineResult, synthesize_and_review,
-                )
-                # The initial synthesis already ran inside
-                # synthesize_artifact(spec); to avoid a double
-                # synthesis we only call synthesize_and_review when
-                # the caller path hasn't already produced a
-                # synthesis_result. For Phase 2b the split is:
-                #   - synthesize_artifact produces the synthesis_result.
-                #   - the engine-owned reviewer loop runs here.
-                # A follow-up (Phase 7 split) collapses the two entry
-                # points into one; for now we just run the reviewer
-                # using the existing result and optionally retry.
-                from cyrenza.tools.artifact_synthesis.reviewer import (
-                    build_retry_addendum, review_artifact,
-                )
-                _sources_summary = "\n".join(
-                    f"- {s.heading}: {s.body[:200]}"
-                    for s in (synthesis_result.sections[:5] or [])
-                )
-                _verdict = await review_artifact(
-                    artifact_text=content or "",
-                    artifact_type=str(args.get("artifact_type") or "report"),
-                    audience=str(args.get("audience") or "internal_peer"),
-                    sources_summary=_sources_summary,
-                    tenant_id=ctx.tenant_id,
-                    industry=(ctx.agent_industry or None),
-                )
-                reviewer_model_used = _verdict.reviewer_model or None
-                review_issues_payload = _verdict.to_storage_payload()
-                if _verdict.parse_failed:
-                    review_status = "not_reviewed"
-                elif _verdict.passed:
-                    review_status = "passed"
-                else:
-                    review_status = "failed"
-
-                # Reviewer retry via engine.synthesize_and_review's
-                # REVIEWER_FEEDBACK prompt path — applies tier
-                # escalation uniformly with quality-gate retries and
-                # does NOT mutate spec.narrative.
-                if (
-                    not _verdict.passed
-                    and _verdict.has_blocking_or_major
-                ):
-                    addendum = build_retry_addendum(_verdict)
-                    if addendum:
-                        try:
-                            from cyrenza.observability.metrics import (
-                                record_artifact_reviewer_retry,
-                            )
-                            record_artifact_reviewer_retry()
-                        except Exception:
-                            pass
-                        review_retry_count_value = 1
-                        try:
-                            from cyrenza.tools.artifact_synthesis.prompts import (
-                                build_reviewer_retry_messages,
-                            )
-                            from cyrenza.tools.artifact_synthesis.synthesizer import (
-                                SynthesizerError, synthesize as _synth_fn,
-                            )
-                            from cyrenza.tools.artifact_synthesis.quality_gate import (
-                                evaluate as _gate_evaluate,
-                            )
-                            from cyrenza.llm.registry import (
-                                TIER_DEFAULTS, escalate_tier, model_to_tier,
-                            )
-                            _current_tier = model_to_tier(
-                                synthesis_result.model_used,
-                            ) or "expert"
-                            _escalated_tier = escalate_tier(_current_tier)
-                            _escalated_model_id = TIER_DEFAULTS.get(_escalated_tier)
-                            _retry_sys, _retry_msgs = build_reviewer_retry_messages(
-                                spec,
-                                reviewer_feedback=addendum,
-                                previous_output=content,
-                            )
-                            retry_result = await _synth_fn(
-                                spec, _retry_sys, _retry_msgs,
-                                model_override=_escalated_model_id,
-                            )
-                            if retry_result is not None:
-                                retry_result.retried = True
-                                _gate_evaluate(retry_result, spec)
-                                synthesis_result = retry_result
-                                content = retry_result.to_markdown()
-                                _retry_verdict = await review_artifact(
-                                    artifact_text=content or "",
-                                    artifact_type=str(args.get("artifact_type") or "report"),
-                                    audience=str(args.get("audience") or "internal_peer"),
-                                    sources_summary=_sources_summary,
-                                    tenant_id=ctx.tenant_id,
-                                    industry=(ctx.agent_industry or None),
-                                )
-                                reviewer_model_used = (
-                                    _retry_verdict.reviewer_model
-                                    or reviewer_model_used
-                                )
-                                review_issues_payload = (
-                                    _retry_verdict.to_storage_payload()
-                                )
-                                if _retry_verdict.parse_failed:
-                                    review_status = "not_reviewed"
-                                elif _retry_verdict.passed:
-                                    review_status = "passed"
-                                else:
-                                    review_status = "failed"
-                                # Re-render using the retry content.
-                                file_bytes = renderer.render(RenderSpec(
-                                    title=title,
-                                    content=content,
-                                    sections=sections,
-                                    branding=branding,
-                                    charts=chart_images,
-                                    table_data=table_data,
-                                    agent_name=ctx.agent_name,
-                                    professional_format=not sections,
-                                    web_source_metadata=_web_metadata,
-                                ))
-                        except (SynthesizerError, Exception) as _retry_err:
-                            logger.warning(
-                                "reviewer_retry_synthesis_failed",
-                                error=str(_retry_err)[:200],
-                            )
+            # Reviewer + one-shot retry — extracted into
+            # _artifact_reviewer_run.run_reviewer_with_retry. The
+            # helper runs the initial review, triggers a tier-
+            # escalated retry on blocking/major feedback, re-renders
+            # the retry output, and returns the final verdict +
+            # (possibly replaced) synthesis_result / content /
+            # file_bytes.
+            from cyrenza.tools._artifact_reviewer_run import (
+                run_reviewer_with_retry,
+            )
+            _reviewer_outcome = await run_reviewer_with_retry(
+                ctx=ctx,
+                args=args,
+                spec=locals().get("spec"),
+                synthesis_result=synthesis_result,
+                synthesis_used=synthesis_used,
+                content=content,
+                file_bytes=file_bytes,
+                title=title,
+                sections=sections,
+                branding=branding,
+                chart_images=chart_images,
+                table_data=table_data,
+                web_metadata=_web_metadata,
+                fmt=fmt,
+                renderer=renderer,
+            )
+            review_status = _reviewer_outcome.review_status
+            reviewer_model_used = _reviewer_outcome.reviewer_model_used
+            review_issues_payload = _reviewer_outcome.issues_payload
+            review_retry_count_value = _reviewer_outcome.retry_count
+            synthesis_result = _reviewer_outcome.synthesis_result
+            content = _reviewer_outcome.content
+            file_bytes = _reviewer_outcome.file_bytes
 
             # Remediation A1 (final step) — merge orphan-sentinel
             # issues into the reviewer payload. Orphan markers are a
@@ -968,92 +818,29 @@ class CreateArtifactTool(BaseTool):
                 if review_status == "passed":
                     review_status = "failed"
 
-            # Phase A4 — PROV resolution validation.
-            # Every [PROV:chunk_id:source_file_id:page] in the final
-            # content is verified against Weaviate: chunk exists,
-            # source_id matches. Fabricated citations are the worst
-            # trust failure in an enterprise tool. Failures get
-            # surfaced as ``major`` review issues so the FE renders
-            # the banner and flips ``review_status`` to ``failed``.
-            # Fail-open on infrastructure outage — a Weaviate blip
-            # should never block artifact delivery.
-            _prov_resolution_report = None
-            if synthesis_used and content:
-                try:
-                    from cyrenza.tools.artifact_synthesis.provenance import (
-                        parse_provenance,
-                        validate_prov_markers,
-                    )
-                    from cyrenza.rag.vector_store import get_vector_store
-                    _pmap_for_resolution = parse_provenance(content)
-                    if _pmap_for_resolution.records:
-                        _vs = await get_vector_store()
-                        _prov_resolution_report = await validate_prov_markers(
-                            _pmap_for_resolution,
-                            tenant_id=ctx.tenant_id,
-                            vector_store=_vs,
-                        )
-                        if (
-                            _prov_resolution_report.skipped
-                            and _prov_resolution_report.skip_reason
-                        ):
-                            logger.info(
-                                "prov_resolution_skipped",
-                                artifact_id=artifact_id,
-                                reason=_prov_resolution_report.skip_reason,
-                            )
-                        elif _prov_resolution_report.has_failures:
-                            # Record metrics + promote failures to review issues.
-                            try:
-                                from cyrenza.observability.metrics import (
-                                    record_artifact_prov_resolution_failure,
-                                )
-                                for _f in _prov_resolution_report.failures:
-                                    record_artifact_prov_resolution_failure(
-                                        tenant_id=ctx.tenant_id,
-                                        reason=_f.reason,
-                                    )
-                            except Exception:
-                                pass
-                            logger.warning(
-                                "prov_resolution_failed",
-                                artifact_id=artifact_id,
-                                failure_count=len(
-                                    _prov_resolution_report.failures,
-                                ),
-                                reasons=sorted({
-                                    f.reason
-                                    for f in _prov_resolution_report.failures
-                                }),
-                            )
-                            # Merge into reviewer payload. Any resolution
-                            # failure is ``major`` — a fabricated citation
-                            # is never a minor issue. ``review_status``
-                            # flips to ``failed`` so the FE banner fires.
-                            prov_issues = [
-                                {
-                                    "severity": "major",
-                                    "code": f"prov_{_f.reason}",
-                                    "location": f"marker {_f.marker_id}",
-                                    "description": _f.detail,
-                                    "suggested_fix": (
-                                        "Remove the citation or replace "
-                                        "it with a marker pointing at a "
-                                        "chunk that actually exists in "
-                                        "the tenant's corpus."
-                                    ),
-                                }
-                                for _f in _prov_resolution_report.failures
-                            ]
-                            review_issues_payload = (
-                                (review_issues_payload or []) + prov_issues
-                            )
-                            review_status = "failed"
-                except Exception as _prov_val_err:
-                    logger.warning(
-                        "prov_resolution_exception",
-                        error=str(_prov_val_err)[:200],
-                    )
+            # PROV resolution — extracted into
+            # _artifact_prov_resolution.validate_and_issue. The
+            # helper walks every PROV marker through Weaviate, ticks
+            # failure metrics, and returns any major issues that
+            # should merge into the reviewer payload (flipping
+            # review_status to failed on any fabrication). Fail-open
+            # on infrastructure outage.
+            from cyrenza.tools._artifact_prov_resolution import (
+                validate_and_issue,
+            )
+            _prov_outcome = await validate_and_issue(
+                ctx=ctx,
+                artifact_id=artifact_id,
+                content=content,
+                synthesis_used=synthesis_used,
+            )
+            _prov_resolution_report = _prov_outcome.report
+            if _prov_outcome.issues:
+                review_issues_payload = (
+                    (review_issues_payload or []) + _prov_outcome.issues
+                )
+            if _prov_outcome.review_status_override:
+                review_status = _prov_outcome.review_status_override
 
             # Store the artifact
             from cyrenza.vault.storage import store_artifact
