@@ -782,16 +782,16 @@ try:
         registry=_REGISTRY,
     )
 
-    # T11.P0 — per-backend provider call counter. Drives the
-    # "which specialist do agents actually reach for" view.
-    # ``provider`` values: parallel_ai | serper | news_api |
-    # federal_register | sec_edgar | court_listener | fred | iex.
+    # Per-backend provider call counter. Drives the "which
+    # specialist do agents actually reach for" view.
+    # ``provider`` values: parallel_ai | serper | federal_register
+    # | sec_edgar.
     # ``intent`` values match the ``search_backend`` enum: general
-    # | regulatory | legal | news | financial.
+    # | regulatory.
     WEB_SEARCH_PROVIDER_CALL_TOTAL = Counter(
         "cyrenza_web_search_provider_call_total",
-        "Every web_search provider dispatch (T11.P3). One tick "
-        "per upstream call; retries do NOT double-count.",
+        "Every web_search provider dispatch. One tick per upstream "
+        "call; retries do NOT double-count.",
         ["provider", "intent"],
         registry=_REGISTRY,
     )
@@ -1654,10 +1654,9 @@ def record_web_search_dedup_collapsed(count: int = 1) -> None:
 
 
 def record_web_search_provider_call(*, provider: str, intent: str) -> None:
-    """T11.P0 — one tick per upstream provider dispatch.
-    ``provider``: parallel_ai | serper | news_api | federal_register |
-    sec_edgar | court_listener | fred | iex.
-    ``intent``: general | regulatory | legal | news | financial."""
+    """One tick per upstream provider dispatch.
+    ``provider``: parallel_ai | serper | federal_register | sec_edgar.
+    ``intent``: general | regulatory."""
     if _METRICS_AVAILABLE:
         WEB_SEARCH_PROVIDER_CALL_TOTAL.labels(
             provider=(provider or "unknown")[:32],

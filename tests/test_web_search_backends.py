@@ -1,16 +1,15 @@
-"""Tests for T11.P3 — BackendRegistry + specialist backends +
-industry-default dispatch.
+"""Tests for BackendRegistry + specialist backends + industry-default
+dispatch.
 
 Covers:
   * BackendRegistry API (register / get / intents / contains).
-  * All five intents register at import time and are callable.
+  * Both registered intents (general + regulatory) register at
+    import time and are callable.
   * Registry rejects duplicate registration (prevents silent
     shadowing of a built-in).
   * Industry-default map resolves to a registered intent for every
     industry Cyrenza ships.
   * search_backend enum on the tool schema matches the registry.
-  * Stub backends (news / legal / financial) dispatch transparently
-    to general and tick the telemetry counter.
   * Unknown search_backend falls through to general with a log.
   * SEC EDGAR + Federal Register result-shape contracts hold.
 """
@@ -91,14 +90,11 @@ class TestDefaultBackendsRegistered:
     import. Missing intents would leave agents' search_backend
     declarations silently falling through."""
 
-    def test_five_default_intents(self):
+    def test_registered_intents(self):
         intents = set(BACKEND_REGISTRY.intents())
-        assert {"general", "regulatory", "news", "legal", "financial"} <= intents
+        assert intents == {"general", "regulatory"}
 
-    @pytest.mark.parametrize(
-        "intent",
-        ["general", "regulatory", "news", "legal", "financial"],
-    )
+    @pytest.mark.parametrize("intent", ["general", "regulatory"])
     def test_each_backend_callable(self, intent):
         be = BACKEND_REGISTRY.get(intent)
         assert be is not None
@@ -134,17 +130,17 @@ class TestIndustryDefault:
 
     def test_legal_defaults_to_regulatory(self):
         """Legal agents hit the regulatory composite by default
-        because the ``legal`` backend is still stubbed. When the
-        real CourtListener integration lands this test should
-        update to assert legal→legal."""
+        (SEC EDGAR + Federal Register). A dedicated case-law
+        backend (e.g. CourtListener) will register its own intent
+        when the real integration ships; until then legal routes
+        through regulatory."""
         assert resolve_default_backend("legal") == "regulatory"
 
-    def test_marketing_defaults_to_news(self):
-        """Marketing agents want fresh news routing. Even though
-        ``news`` currently falls back to general, declaring the
-        intent seeds the telemetry so ops can prioritise the real
-        NewsAPI integration."""
-        assert resolve_default_backend("marketing") == "news"
+    def test_marketing_defaults_to_general(self):
+        """Marketing and every non-legal/finance industry default
+        to general. When a real news/trend-monitoring backend
+        ships, this test updates to reflect the new routing."""
+        assert resolve_default_backend("marketing") == "general"
 
 
 class TestToolSchemaEnum:
@@ -157,55 +153,13 @@ class TestToolSchemaEnum:
         params = WebSearchTool().parameters
         enum = set(params["properties"]["search_backend"]["enum"])
         assert enum == set(BACKEND_REGISTRY.intents())
+        # Guard against future stub reintroduction.
+        assert enum == {"general", "regulatory"}
 
     def test_default_is_general(self):
         from cyrenza.tools.web_search import WebSearchTool
         params = WebSearchTool().parameters
         assert params["properties"]["search_backend"]["default"] == "general"
-
-
-class TestStubFallback:
-    """News, legal, financial stubs must dispatch to the general
-    backend while ticking a telemetry label that identifies the
-    declared intent."""
-
-    @pytest.mark.asyncio
-    async def test_news_stub_falls_back(self):
-        # Patch the general backend's search_fn so we can observe
-        # that the fallback actually reaches it.
-        from cyrenza.tools._backends.news import _search_news
-
-        with patch(
-            "cyrenza.tools._backends.BACKEND_REGISTRY"
-        ) as mock_reg:
-            fake_general = Backend(
-                intent="general", description="",
-                search_fn=AsyncMock(
-                    return_value=ToolResult.success({"results": [], "provider": "mock"})
-                ),
-            )
-            mock_reg.get.return_value = fake_general
-            out = await _search_news("anything", 5)
-            assert out is not None
-            assert not out.is_error
-            fake_general.search_fn.assert_awaited_once_with("anything", 5)
-
-    @pytest.mark.asyncio
-    async def test_legal_stub_falls_back(self):
-        from cyrenza.tools._backends.legal import _search_legal
-
-        with patch(
-            "cyrenza.tools._backends.BACKEND_REGISTRY"
-        ) as mock_reg:
-            mock_reg.get.return_value = Backend(
-                intent="general", description="",
-                search_fn=AsyncMock(
-                    return_value=ToolResult.success({"results": []})
-                ),
-            )
-            out = await _search_legal("statute X", 5)
-            assert out is not None
-            assert not out.is_error
 
 
 class TestRegulatoryComposite:

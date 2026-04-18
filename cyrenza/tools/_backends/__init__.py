@@ -1,25 +1,26 @@
-"""Search-backend registry (T11.P3).
+"""Search-backend registry.
 
-The original ``web_search`` tool routed every query to the same
-general-purpose provider (Parallel AI primary, Serper fallback). For
-a platform that sells vertical expertise, that's a weakness: a
-regulatory-research query should hit Federal Register / SEC EDGAR
-first; case-law queries belong on CourtListener; macro-finance
-queries want FRED; breaking news wants NewsAPI. Building eight
-specialist integrations as hardcoded branches would metastasise
-quickly; the :class:`BackendRegistry` pattern centralises dispatch.
+Two backends are currently registered:
 
-The registry mirrors :data:`MARKER_REGISTRY` from the artifact
-pipeline: backends register themselves at import time with a stable
-``intent`` key; the tool orchestrator looks up by intent; adding a
-new specialist is a single :meth:`BackendRegistry.register` call in
-a new module, not an edit of every dispatch site.
+  * ``general`` — Parallel AI (primary) + Serper (fallback).
+  * ``regulatory`` — composite of SEC EDGAR full-text + Federal
+    Register public API. Both free; both real HTTP integrations.
+
+The registry pattern is here so a third/fourth backend can land
+later as a single :meth:`BackendRegistry.register` call in a new
+module — not an edit of every dispatch site. It mirrors
+:data:`MARKER_REGISTRY` from the artifact pipeline.
 
 **Stability contract** — once a backend is registered with an
 ``intent`` string, that string is frozen. It appears in the
 ``search_backend`` enum exposed to agents, and an agent YAML that
 declares ``search_backend: regulatory`` must continue to work
-forever.
+forever. The corollary: we do not pre-register stub intents for
+not-yet-built backends. When a news / legal / financial integration
+is real (actual HTTP client + recorded-fixture tests), it
+registers a new intent at that point. Until then, those queries
+route through ``general`` via the industry-default map — no silent
+stub layer.
 """
 
 from __future__ import annotations
@@ -111,55 +112,37 @@ def register_default_backends() -> None:
     modules are sources, not backends — the composite ``regulatory``
     module imports them and registers the composite backend.
     """
-    # Importing the modules below triggers their registration.
-    # Order here doesn't matter — intents are keyed by string.
     from cyrenza.tools._backends import (  # noqa: F401
         general,     # intent=general — Parallel AI + Serper fallback
-        regulatory,  # intent=regulatory — composite of SEC EDGAR + FR
-        news,        # intent=news — stub, falls back to general
-        legal,       # intent=legal — stub, falls back to general
-        financial,   # intent=financial — stub, falls back to general
+        regulatory,  # intent=regulatory — SEC EDGAR + Federal Register
     )
 
 
-# Industry → default-backend map (T11.P3). When an agent calls
-# web_search without an explicit ``search_backend``, the tool picks
-# the industry-appropriate default via this table. The value MUST be
-# a registered intent (validation check runs at import time in a
-# test). The defaults reflect where each industry's agents most
-# often benefit from a specialist source — a finance agent doing
-# 10-K analysis should default to ``regulatory`` (SEC EDGAR), a
-# marketing agent following brand chatter should default to
-# ``news``, etc.
+# Industry → default-backend map. When an agent calls web_search
+# without an explicit ``search_backend``, the tool picks the
+# industry-appropriate default via this table. Every value is a
+# real, registered intent; no stub routing.
 #
 # Agents can still override per-call via the ``search_backend``
 # parameter; the map is a smart default, not a policy.
 INDUSTRY_DEFAULT_BACKEND: dict[str, str] = {
     # Legal agents research case law + regulatory filings; the
-    # ``regulatory`` backend (SEC EDGAR + Federal Register) is a
-    # better default than general web search for most turns.
+    # ``regulatory`` backend (SEC EDGAR + Federal Register) is the
+    # best free default for most turns. Case-law-specific work
+    # (CourtListener etc.) will get its own intent when the
+    # integration is real.
     "legal": "regulatory",
     # Finance agents run valuation, credit, treasury, forecasting —
     # SEC EDGAR is the highest-signal default source for public-
-    # company research. The ``financial`` stub will become FRED / IEX
-    # when the integrations land.
+    # company research.
     "finance": "regulatory",
-    # Insurance agents touch NAIC / state-DOI rules + claims
-    # analytics; Federal Register coverage of state-level filings
-    # is mediocre, so ``general`` is the best default today.
+    # Everything else routes through general web search until we
+    # ship real specialist integrations.
     "insurance": "general",
-    # Real estate (commercial + residential): local comps + market
-    # data live on the open web; no specialist backend yet.
     "commercial_real_estate": "general",
     "residential_real_estate": "general",
-    # Consulting: broad-horizon research; general is right.
     "consulting": "general",
-    # Marketing: brand/campaign pulse benefits from news-freshness
-    # routing once the real NewsAPI integration ships; today the
-    # stub falls back to general, but the declared intent primes
-    # the telemetry so we can prioritise the real integration.
-    "marketing": "news",
-    # Business ops: process + HR + procurement — general is right.
+    "marketing": "general",
     "business": "general",
 }
 

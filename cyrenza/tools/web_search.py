@@ -227,12 +227,11 @@ class WebSearchTool(BaseTool):
             "EFFICIENCY: Use broad queries that cover multiple sub-topics rather than "
             "one narrow search per question. For a research briefing, 2-4 well-crafted "
             "searches beat 10+ narrow ones. Set num_results=15-20 for comprehensive coverage. "
-            "BACKEND (T11.P3): pass ``search_backend`` to route the query to a specialist "
-            "source — ``regulatory`` for SEC EDGAR + Federal Register, ``news`` / ``legal`` "
-            "/ ``financial`` as additional intents (currently fall back to ``general``; "
-            "dedicated integrations are rolling out). Default is ``general`` (Parallel AI "
-            "+ Serper fallback). When in doubt use ``general``; use a specialist intent "
-            "when your question is clearly in its scope. "
+            "BACKEND: pass ``search_backend`` to route the query to a specialist "
+            "source — ``regulatory`` for SEC EDGAR + Federal Register (US filings + "
+            "notices). Default is ``general`` (Parallel AI + Serper fallback). When in "
+            "doubt use ``general``; use ``regulatory`` when your question is clearly "
+            "about a US filing or notice. "
             "CITATIONS: each result row includes a ``citation_marker`` field (format "
             "``[WEB:url_hash:domain:YYYY-MM-DD]``). When you later write an artifact, paste "
             "the marker verbatim immediately after any claim drawn from that result — the "
@@ -538,13 +537,7 @@ async def _dispatch_general_search(
     query: str, num_results: int,
 ) -> ToolResult:
     """Parallel AI primary + Serper fallback. Called by the
-    ``general`` backend in :mod:`cyrenza.tools._backends.general`
-    and also serves as the fallback path for specialist intents
-    whose real integrations are not yet provisioned (news, legal,
-    financial). The logic here was previously inline in
-    :meth:`WebSearchTool.execute`; extracted as part of T11.P3 so
-    the BACKEND_REGISTRY dispatch has a stable entry point for
-    every intent to call through.
+    ``general`` backend in :mod:`cyrenza.tools._backends.general`.
     """
     settings = get_settings()
     result: ToolResult | None = None

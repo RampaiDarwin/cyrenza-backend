@@ -99,9 +99,9 @@ cyrenza/
 ├── tools/
 │   ├── base.py                     # BaseTool protocol, ToolResult, ToolContext
 │   ├── registry.py                 # Register, lookup, execute
-│   ├── web_search.py               # Routed by `search_backend` enum: general (Parallel AI → Serper fallback), news (NewsAPI), regulatory (Federal Register + SEC EDGAR), legal (CourtListener), financial (FRED/IEX). Redis cache (3600s general / 86400s regulatory+legal). Cross-result dedup via Jaccard ≥ 0.9 on canonicalised URLs. Per-result `trust_tier` + `citation_marker` + `fact_marker`.
+│   ├── web_search.py               # Routed by `search_backend` enum: `general` (Parallel AI → Serper fallback) and `regulatory` (SEC EDGAR + Federal Register composite). Redis cache (3600s general / 86400s regulatory). Cross-result dedup via Jaccard ≥ 0.9 on canonicalised URLs. Per-result `trust_tier` + `citation_marker` + `fact_marker`. No stub backends — every registered intent is backed by a real HTTP integration.
 │   ├── web_fetch.py                # Full-page fetch tool (SSRF via sidecar proxy, 5MB cap, 10s timeout, trafilatura extraction). Registered alongside web_search in every agent YAML that does research.
-│   ├── _backends/                  # Provider sub-package: general.py, news.py, regulatory.py, legal.py, financial.py, _trust.py (industry trust map), _trust_resolver.py (per-tenant overrides)
+│   ├── _backends/                  # Provider sub-package: general.py (Parallel AI + Serper), regulatory.py + regulatory_sec_edgar.py + regulatory_federal_register.py, _trust.py (industry trust map), _trust_resolver.py (per-tenant overrides)
 │   ├── _web_search_cache.py        # Redis cache keyed by (normalized_query, backend, num_results)
 │   ├── calculator.py               # AST-validated safe math eval
 │   ├── vault_fetch_file.py         # Read one file from vault by ID
