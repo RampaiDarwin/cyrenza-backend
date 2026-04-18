@@ -1,27 +1,23 @@
 """Quality gate for synthesis output.
 
 Responsibilities:
-  1. Confirm every required section is present with the correct heading.
+  1. Confirm every required section is present with the correct heading
+     (token-set Jaccard or Levenshtein ratio match — no substring
+     evasion).
   2. Confirm the document meets the audience-specific minimum word count.
-  3. Confirm the document is substantially longer than the narrative (not a
-     reformatted copy-paste).
-  4. Confirm provenance coverage — at least 80% of numeric claims carry a
-     ``[PROV:chunk_id:source_file_id:page]`` marker within 80 chars.
+  3. Confirm every required section clears its own per-section word floor.
+  4. Confirm the document is substantially longer than the narrative (not
+     a reformatted copy-paste).
+  5. Confirm provenance coverage — at least 80% of numeric claims carry
+     a ``[PROV:...]`` / ``[WEB:...]`` / ``[FACT:...]`` marker within 80
+     chars. Threshold triggers at ≥ 2 numeric claims.
+  6. Confirm hedge-verb factual sentences carry a citation marker;
+     reject when > 30% of hedge sentences are uncited.
+  7. Confirm filler-phrase density is under 3 per 1000 words, keyed by
+     industry so legal/insurance boilerplate doesn't false-positive.
 
-Each check returns a QualityIssue. If ANY required check fails, the gate
-returns pass=False and the engine retries once with the failure reasons
-in the prompt.
-
-Design:
-  * Regex-level heading detection is deliberate. LLMs rarely render section
-    titles with perfect case/punctuation parity; we normalize aggressively
-    before comparing.
-  * The ratio check uses a narrative-vs-artifact floor of 3x. Below that we
-    reject as likely copy-paste. Above 3x is acceptable even if the
-    narrative is unusually terse.
-  * PROV is the only citation format. The old permissive regex gate
-    (``[source: ...]`` / ``[CITE]`` / ``[REF]``) is gone — one format,
-    one gate, one bar.
+Each check produces a ``QualityIssue``. Any ``error``-severity issue
+fails the gate and triggers one engine retry at escalated tier.
 """
 
 from __future__ import annotations
@@ -44,21 +40,14 @@ logger = structlog.get_logger(__name__)
 
 
 class QualityGateError(RuntimeError):
-    """Raised when the quality gate itself fails to evaluate (not when
-    the gate evaluated successfully and found issues — that's a
-    normal :class:`QualityReport`).
-
-    Remediation A5 — previously the provenance-coverage branch wrapped
-    its whole body in a bare ``except Exception: pass`` so any import
-    or parser error silently passed the gate with ``prov_cov=1.0``.
-    This subclass gives the engine a specific type to attribute the
-    failure to and the operator a log line to act on.
-    """
+    """Raised when the quality gate fails to evaluate (distinct from a
+    successful evaluation that found issues). Gate-internal failures
+    attribute to a specific label on
+    :func:`record_artifact_provenance_gate_exception` so we know what
+    part of the gate broke."""
 
 
 def _record_gate_exception(stage: str) -> None:
-    """Best-effort counter tick for A5 gate-internal failures.
-    ``stage``: import | coverage | parse (see QualityGateError)."""
     try:
         from cyrenza.observability.metrics import (
             record_artifact_provenance_gate_exception,
@@ -68,112 +57,113 @@ def _record_gate_exception(stage: str) -> None:
         pass
 
 
-# Numeric-claim regex V1 (Tranche 10). Deliberately crude — currency,
-# percentages, multiples (3.5x), thousands-separated, years.
-_NUMERIC_CLAIM = re.compile(
-    r"(?:\$|€|£|R\s?)\s?\d[\d,]*(?:\.\d+)?"
-    r"|\d+(?:\.\d+)?\s?(?:%|bps|bp|x|×|million|billion|M|B|m|bn)"
-    r"|\b\d{4}\b"  # years
-    r"|\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b"  # thousands-separated
-)
+# ---------------------------------------------------------------------------
+# Numeric-claim detection.
+#
+# Currency, percentages, multiples, thousands-separated numbers, years,
+# and bare-integer + domain-context-noun claims ("50 employees",
+# "12 markets"). Threshold of 2 triggers enforcement — any document
+# with ≥ 2 numbers should carry citations.
+# ---------------------------------------------------------------------------
 
-
-# Remediation Phase 4 (B5) — expanded numeric-claim regex.
-#
-# V1 missed bare integers that a human reader would obviously treat
-# as a numeric claim (e.g. "50 employees", "across 12 markets",
-# "100 basis points" when the suffix is the full word). The V2
-# pattern keeps every V1 shape and adds:
-#
-#   * currency / percent / multiple / thousands-separated    — unchanged
-#   * bare integer immediately followed by a domain-context noun
-#     (employees, customers, markets, countries, jurisdictions,
-#     deals, transactions, regions, branches, offices, properties,
-#     basis points spelled out, years spelled out)
-#   * leading currency letter only (eg. "R500" with no space)
-#
-# Examples V1 missed and V2 catches:
-#   "50 employees"            -> V2 counts
-#   "across 12 markets"       -> V2 counts
-#   "100 basis points"        -> V2 counts
-#   "3 jurisdictions"         -> V2 counts
-#
-# Examples BOTH match (and must continue to match — regression list):
-#   "5%", "$4.2M", "8x EBITDA", "1,234,567", "2024" (year)
-#
-# Rollout: V2 runs in shadow mode alongside V1 until the diff
-# counter shows parity; V1 gets deleted in the Phase 4 sunset PR.
-_NUMERIC_CLAIM_V2_CONTEXT_NOUNS = (
+_NUMERIC_CLAIM_CONTEXT_NOUNS = (
     r"employees|customers|users|clients|markets|countries|"
     r"jurisdictions|deals|transactions|regions|branches|offices|"
     r"properties|units|bedrooms|bathrooms|projects|patents|"
     r"basis\s+points|percentage\s+points|years|months|days|"
     r"quarters|weeks"
 )
-_NUMERIC_CLAIM_V2 = re.compile(
-    # Original V1 shapes — currency + unit suffixes + year + thousands.
+_NUMERIC_CLAIM = re.compile(
     r"(?:\$|€|£|R\s?)\s?\d[\d,]*(?:\.\d+)?"
     r"|\d+(?:\.\d+)?\s?(?:%|bps|bp|x|×|million|billion|M|B|m|bn)"
     r"|\b\d{4}\b"
     r"|\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b"
-    # V2 additions — bare integer + domain-context noun.
-    r"|\b\d+(?:\.\d+)?\s+(?:" + _NUMERIC_CLAIM_V2_CONTEXT_NOUNS + r")\b",
+    r"|\b\d+(?:\.\d+)?\s+(?:" + _NUMERIC_CLAIM_CONTEXT_NOUNS + r")\b",
     re.IGNORECASE,
 )
 
-
-# Remediation Phase 4 (B5) — minimum-numeric-claim threshold.
-#
-# V1 short-circuited the provenance-coverage gate when
-# numeric_claims < 4 (i.e. documents with 3 numbers skipped
-# enforcement entirely). V2 lowers to 2 — a CMA that cites two
-# comparables without a PROV marker is still a trust failure.
-# Below the threshold the gate vacuously passes (no numeric claims
-# to gate).
-_NUMERIC_CLAIM_MIN_V1 = 4
-_NUMERIC_CLAIM_MIN_V2 = 2
+_NUMERIC_CLAIM_MIN = 2
 
 
 # ---------------------------------------------------------------------------
-# T12.P2 — V2 rules (shadow mode).
-#
-# Three new rules that catch the "passes-but-mediocre" failure mode
-# the user flagged in the artifact critique:
-#
-#   1. Per-section word floor — each required section must clear its
-#      own declared ``min_words`` from the template, not just the
-#      sum. V1 only checks the total, so a 3-section template with
-#      a 50-word Methodology + bloated Executive Summary passed V1
-#      but reads like the author skipped Methodology.
-#
-#   2. Heuristic non-numeric citation gate — factual-assertion
-#      sentences with a hedge verb but no citation marker within
-#      the same sentence are flagged as ``claim_uncited``. Density
-#      > 0.3 of hedge-verb sentences blocks under V2. This is
-#      deliberately a heuristic (D6) — one LLM call per artifact
-#      at 10K+/day is expensive; the heuristic is deterministic
-#      and testable. Promotion to classifier deferred to T13 if
-#      the false-negative rate on real artifacts exceeds 10%.
-#
-#   3. Per-industry filler pattern list — base 35-pattern filler
-#      list applies everywhere, MINUS a small exclusion set for
-#      legal/regulatory/compliance where phrases like
-#      "including but not limited to" are legitimate boilerplate.
-#      Hit rate > 3 per 1000 words blocks under V2 (D7).
-#
-# All three rules run in shadow mode — they contribute to
-# ``_evaluate_v2_pass`` so the citation-shadow-diff counter ticks
-# when V2 would block what V1 lets through. Canonical verdict
-# stays V1 until the sunset PR.
+# Heading match — token-set Jaccard OR Levenshtein ratio. No substring
+# containment fallback; "Key" does not match "Key Findings & Recommendations".
 # ---------------------------------------------------------------------------
 
 
-# Hedge verbs that flag a sentence as making a factual claim
-# warranting a citation. Picked for high precision on real-world
-# review output — verbs that are almost always used in a factual-
-# assertion mode ("the company acquired...", "the fund pursued...")
-# rather than opinion-only mode ("we think...", "we believe..."),
-# which would have a much higher false-positive rate.
+@dataclass
+class QualityIssue:
+    code: str
+    message: str
+    severity: str = "error"  # "error" blocks; "warning" is logged
+
+
+@dataclass
+class QualityReport:
+    passed: bool
+    score: float
+    issues: list[QualityIssue] = field(default_factory=list)
+
+    def error_messages(self) -> list[str]:
+        return [i.message for i in self.issues if i.severity == "error"]
+
+
+def _normalize(heading: str) -> str:
+    stripped = re.sub(r"[^a-z0-9 ]+", " ", heading.lower())
+    return re.sub(r"\s+", " ", stripped).strip()
+
+
+def _token_set(s: str) -> set[str]:
+    return set(s.split()) if s else set()
+
+
+def _jaccard(a: set[str], b: set[str]) -> float:
+    if not a and not b:
+        return 1.0
+    union = a | b
+    if not union:
+        return 0.0
+    return len(a & b) / len(union)
+
+
+def _ratio(a: str, b: str) -> float:
+    from difflib import SequenceMatcher
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def _headings_match(
+    expected: str, actual: str,
+    *,
+    jaccard_floor: float = 0.8,
+    ratio_floor: float = 0.85,
+) -> bool:
+    """Strict heading match — exact, ampersand-normalised, numeric-
+    prefix-stripped, OR fuzzy (Jaccard >= 0.8 / ratio >= 0.85). No
+    substring containment."""
+    e = _normalize(expected)
+    a = _normalize(actual)
+    if not e or not a:
+        return False
+    if e == a:
+        return True
+    e2 = e.replace(" and ", " ").replace(" & ", " ")
+    a2 = a.replace(" and ", " ").replace(" & ", " ")
+    if e2 == a2:
+        return True
+    a3 = re.sub(r"^\d+[\.\)]\s*", "", a).strip()
+    if e == a3:
+        return True
+    if _jaccard(_token_set(e2), _token_set(a2)) >= jaccard_floor:
+        return True
+    if _ratio(e, a) >= ratio_floor:
+        return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Hedge-verb uncited-density + per-industry filler rate
+# ---------------------------------------------------------------------------
+
 _HEDGE_VERBS = frozenset({
     "demonstrated", "demonstrates", "demonstrate",
     "achieved", "achieves", "achieve",
@@ -205,26 +195,15 @@ _HEDGE_VERBS = frozenset({
     "employed", "employs", "employ",
     "controlled", "controls", "control",
     "owns", "owned", "own",
-    "ruled", "rules", "rule",     # legal verdicts
-    "held", "holds", "hold",       # legal holdings
+    "ruled", "rules", "rule",
+    "held", "holds", "hold",
     "filed", "files", "file",
     "enacted", "enacts", "enact",
     "issued", "issues", "issue",
 })
 
-
-# Sentence splitter — conservative. Splits on .!? followed by
-# whitespace + uppercase letter, plus line breaks between headings.
-# Handles abbreviations poorly ("Dr. Smith ...") but the failure
-# mode is generous (one long sentence) not harmful (phantom split).
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[\.\!\?])\s+(?=[A-Z\[])")
 
-
-# Base filler-pattern list — hedging / padding / empty-transition
-# phrases that professional writing consistently avoids. Kept to
-# patterns with high precision: rare in quality output and
-# overrepresented in the synthesiser's padded-passing-artifact
-# failure mode.
 _FILLER_PATTERNS_BASE: tuple[re.Pattern, ...] = tuple(
     re.compile(p, re.IGNORECASE) for p in (
         r"\bit is important to note\b",
@@ -265,12 +244,6 @@ _FILLER_PATTERNS_BASE: tuple[re.Pattern, ...] = tuple(
     )
 )
 
-
-# Patterns excluded for legal / regulatory / compliance industries —
-# phrases that read as fluff in marketing but are legitimate legal
-# boilerplate. Source-pattern strings here must match the RE text
-# above exactly (before compilation) so the exclusion actually
-# removes the right entry.
 _FILLER_EXCLUSIONS_BY_INDUSTRY: dict[str, set[str]] = {
     "legal": {
         r"\bas stated (?:above|earlier|previously)\b",
@@ -280,19 +253,19 @@ _FILLER_EXCLUSIONS_BY_INDUSTRY: dict[str, set[str]] = {
         r"\bas stated (?:above|earlier|previously)\b",
         r"\bas mentioned (?:above|earlier|previously)\b",
     },
-    # ``commercial_real_estate`` lease / financing docs use similar
-    # boilerplate; keep the narrower list for them too.
     "commercial_real_estate": {
         r"\bas stated (?:above|earlier|previously)\b",
     },
 }
 
+_HEDGE_UNCITED_DENSITY_MAX = 0.3
+_FILLER_RATE_PER_1000_MAX = 3.0
+
 
 def _filler_patterns_for_industry(industry: str) -> tuple[re.Pattern, ...]:
-    """Return filler regexes for a given industry — base list minus
-    the industry's legitimate-boilerplate exclusions. Unknown industry
-    → full base list."""
-    excluded = _FILLER_EXCLUSIONS_BY_INDUSTRY.get((industry or "").lower(), set())
+    excluded = _FILLER_EXCLUSIONS_BY_INDUSTRY.get(
+        (industry or "").lower(), set(),
+    )
     if not excluded:
         return _FILLER_PATTERNS_BASE
     return tuple(
@@ -303,14 +276,8 @@ def _filler_patterns_for_industry(industry: str) -> tuple[re.Pattern, ...]:
 def _per_section_floor_failures(
     result: SynthesisResult, spec: ArtifactSpec,
 ) -> list[tuple[str, int, int]]:
-    """T12.P2 rule 1 — return (heading, actual_words, required_min) for
-    every required section whose word count is below its own declared
-    ``min_words``. Empty list = all required sections clear their
-    floor.
-
-    Template resolution: uses the pre-resolved per-tenant template if
-    present, else the registry's baseline. Sections without a
-    declared min_words inherit the SectionSpec default (100)."""
+    """Return (heading, actual_words, required_min) for each required
+    section whose word count is below its declared ``min_words``."""
     if spec.resolved_template is not None:
         sections_spec = tuple(spec.resolved_template)
     else:
@@ -327,12 +294,10 @@ def _per_section_floor_failures(
         min_words = getattr(sec, "min_words", 100)
         matched = None
         for heading, actual in by_heading.items():
-            if _headings_match_v2(sec.heading, heading):
+            if _headings_match(sec.heading, heading):
                 matched = actual
                 break
         if matched is None:
-            # Missing section — V1 already catches this via
-            # missing_sections; don't double-flag here.
             continue
         wc = matched.word_count()
         if wc < min_words:
@@ -341,18 +306,11 @@ def _per_section_floor_failures(
 
 
 def _hedge_verb_uncited_density(full_text: str) -> float:
-    """T12.P2 rule 2 — fraction of hedge-verb sentences that carry
-    no citation marker within the same sentence. Hedge-verb
-    sentences = sentences containing at least one token from
-    ``_HEDGE_VERBS``. A sentence counts as cited if any marker from
-    MARKER_REGISTRY (PROV/WEB/FACT) appears in it, OR if an existing
-    hedge flag ([ESTIMATE], [ASSUMPTION], [UNVERIFIED]) appears.
-
-    Returns 0.0 when no hedge-verb sentences exist (vacuous pass).
-    Density > 0.3 blocks under V2."""
+    """Fraction of hedge-verb sentences lacking a citation marker.
+    A sentence is cited when a PROV/WEB/FACT marker or a hedge flag
+    ([ESTIMATE], [ASSUMPTION], [UNVERIFIED]) appears in it."""
     if not full_text:
         return 0.0
-
     sentences = _SENTENCE_SPLIT_RE.split(full_text)
 
     try:
@@ -363,8 +321,6 @@ def _hedge_verb_uncited_density(full_text: str) -> float:
     except Exception:
         marker_regexes = []
 
-    # Hedge-flag markers. These aren't citations but they signal the
-    # author flagged the claim as non-factual — not a citation miss.
     hedge_flag_re = re.compile(
         r"\[(?:ESTIMATE|ASSUMPTION|UNVERIFIED)(?::[^\]]+)?\]",
         re.IGNORECASE,
@@ -377,8 +333,6 @@ def _hedge_verb_uncited_density(full_text: str) -> float:
         if not s:
             continue
         low = s.lower()
-        # Tokenise on word boundaries — cheap + catches inflected
-        # forms that are in the verb set.
         tokens = set(re.findall(r"[a-z]+(?:ing|ed|s|es)?", low))
         if not tokens & _HEDGE_VERBS:
             continue
@@ -396,14 +350,6 @@ def _hedge_verb_uncited_density(full_text: str) -> float:
 def _filler_hit_rate_per_1000(
     full_text: str, industry: str,
 ) -> tuple[int, float]:
-    """T12.P2 rule 3 — count filler hits and return
-    ``(hits, hits_per_1000_words)`` for the per-industry list.
-    Rate > 3.0 blocks under V2.
-
-    When ``full_text`` is empty or the document is < 50 words the
-    rate is vacuously 0 — this keeps the rule from firing on
-    deliberately short outputs (e.g. the legacy-path ops-review
-    where the floor is the artefact's own word count)."""
     if not full_text:
         return 0, 0.0
     words = len([w for w in full_text.split() if w.strip()])
@@ -417,139 +363,21 @@ def _filler_hit_rate_per_1000(
     return hits, rate
 
 
-@dataclass
-class QualityIssue:
-    code: str
-    message: str
-    severity: str = "error"  # "error" blocks; "warning" is logged but permitted
-
-
-@dataclass
-class QualityReport:
-    passed: bool
-    score: float                           # 0.0 - 1.0
-    issues: list[QualityIssue] = field(default_factory=list)
-
-    def error_messages(self) -> list[str]:
-        return [i.message for i in self.issues if i.severity == "error"]
-
-
-def _normalize(heading: str) -> str:
-    """Reduce heading to a comparable form — lower, alphanumeric + single
-    spaces. Collapses runs of whitespace so 'Risks & Mitigants' and 'Risks
-    and Mitigants' compare cleanly after the ampersand is stripped."""
-    stripped = re.sub(r"[^a-z0-9 ]+", " ", heading.lower())
-    return re.sub(r"\s+", " ", stripped).strip()
-
-
-def _headings_match(expected: str, actual: str) -> bool:
-    """Fuzzy heading match V1 tolerant of slight wording drift.
-
-    The substring-containment fallback (``e in a or a in e``) at the
-    end of this function is the B4 evasion surface the Phase 4
-    remediation tightens. See :func:`_headings_match_v2` for the
-    replacement; V1 stays here during the shadow-diff rollout.
-    """
-    e = _normalize(expected)
-    a = _normalize(actual)
-    if not e or not a:
-        return False
-    if e == a:
-        return True
-    # Model sometimes drops trailing article words ("Risks & Mitigants" vs "Risks and Mitigants")
-    # Normalize ampersands and "and"
-    e2 = e.replace(" and ", " ").replace(" & ", " ")
-    a2 = a.replace(" and ", " ").replace(" & ", " ")
-    if e2 == a2:
-        return True
-    # Tolerate the model prefixing with a section number
-    a3 = re.sub(r"^\d+[\.\)]\s*", "", a).strip()
-    if e == a3:
-        return True
-    # Substring containment tolerates small embellishments
-    if e in a or a in e:
-        return True
-    return False
-
-
-# Remediation Phase 4 (B4) — tighter heading match.
-#
-# V1 accepted "Key Findings & Recommendations" as a match for the
-# required heading "Key" because the substring fallback said "e in a".
-# That made every required heading trivially evadable by prefixing
-# it onto a longer name. V2 replaces the substring fallback with:
-#
-#   * token-set Jaccard similarity >= 0.8, OR
-#   * Levenshtein ratio (SequenceMatcher) >= 0.85
-#
-# Both operate on the _normalize()-cleaned strings. Token-set handles
-# reordering ("Risks and Mitigants" <=> "Mitigants and Risks"); the
-# ratio handles single-word additions / drops that token-set would
-# reject when the heading has few tokens.
-
-
-def _token_set(s: str) -> set[str]:
-    return set(s.split()) if s else set()
-
-
-def _jaccard(a: set[str], b: set[str]) -> float:
-    if not a and not b:
-        return 1.0
-    union = a | b
-    if not union:
-        return 0.0
-    return len(a & b) / len(union)
-
-
-def _ratio(a: str, b: str) -> float:
-    """Levenshtein-style similarity via difflib (no external dep)."""
-    from difflib import SequenceMatcher
-    return SequenceMatcher(None, a, b).ratio()
-
-
-def _headings_match_v2(
-    expected: str, actual: str,
-    *,
-    jaccard_floor: float = 0.8,
-    ratio_floor: float = 0.85,
-) -> bool:
-    """Stricter heading match — exact, ampersand-normalised, numeric-
-    prefix-stripped, OR fuzzy (Jaccard >= 0.8 / ratio >= 0.85).
-    Substring containment is gone.
-    """
-    e = _normalize(expected)
-    a = _normalize(actual)
-    if not e or not a:
-        return False
-    if e == a:
-        return True
-    e2 = e.replace(" and ", " ").replace(" & ", " ")
-    a2 = a.replace(" and ", " ").replace(" & ", " ")
-    if e2 == a2:
-        return True
-    a3 = re.sub(r"^\d+[\.\)]\s*", "", a).strip()
-    if e == a3:
-        return True
-    # Fuzzy — token-set Jaccard OR character-sequence ratio.
-    if _jaccard(_token_set(e2), _token_set(a2)) >= jaccard_floor:
-        return True
-    if _ratio(e, a) >= ratio_floor:
-        return True
-    return False
+# ---------------------------------------------------------------------------
+# evaluate()
+# ---------------------------------------------------------------------------
 
 
 def evaluate(
     result: SynthesisResult,
     spec: ArtifactSpec,
 ) -> QualityReport:
-    """Score a synthesis result. Returns QualityReport with pass/fail and
-    detailed issues. The engine uses the issue messages when retrying."""
+    """Score a synthesis result. Every failing rule is an ``error`` that
+    blocks delivery until the engine retries at the escalated tier."""
     issues: list[QualityIssue] = []
     score = 1.0
 
-    # --- 1. Required sections present --------------------------------------
-    # Phase 7 Stage 4: use the pre-resolved per-tenant template when set;
-    # fall back to the base registry via required_headings().
+    # 1. Required sections present ------------------------------------------
     if spec.resolved_template is not None:
         required = [s.heading for s in spec.resolved_template if s.required]
     else:
@@ -560,7 +388,6 @@ def evaluate(
     for req in required:
         if not any(_headings_match(req, a) for a in actual_headings):
             missing.append(req)
-
     if missing:
         issues.append(QualityIssue(
             code="missing_sections",
@@ -571,7 +398,7 @@ def evaluate(
         ))
         score -= 0.15 * len(missing)
 
-    # --- 2. Word count meets audience floor --------------------------------
+    # 2. Audience word floor ------------------------------------------------
     total_words = result.total_words()
     min_words = Audience.MIN_WORDS.get(spec.audience, 2000)
     if total_words < min_words:
@@ -579,79 +406,71 @@ def evaluate(
             code="below_word_floor",
             message=(
                 f"Document is {total_words} words; {spec.audience} audience "
-                f"requires at least {min_words}. Expand thin sections — "
-                f"the findings support more depth."
+                f"requires at least {min_words}. Expand thin sections."
             ),
         ))
         score -= 0.25
 
-    # --- 3. Ratio vs. narrative (anti copy-paste) --------------------------
+    # 3. Per-section word floor --------------------------------------------
+    per_section_fail = _per_section_floor_failures(result, spec)
+    if per_section_fail:
+        preview = ", ".join(
+            f"{h} ({got}/{need})" for h, got, need in per_section_fail[:5]
+        )
+        issues.append(QualityIssue(
+            code="per_section_floor",
+            message=(
+                f"Sections below their minimum word count: {preview}. "
+                f"Each required section must clear its declared floor — "
+                f"a padded Exec Summary doesn't compensate for a thin "
+                f"Methodology."
+            ),
+        ))
+        score -= 0.15
+
+    # 4. Narrative ratio (anti copy-paste) ---------------------------------
     narrative_words = _count_words(spec.narrative)
-    if narrative_words >= 50:  # only meaningful when there IS a narrative
+    if narrative_words >= 50:
         ratio = total_words / max(1, narrative_words)
         if ratio < 3.0:
             issues.append(QualityIssue(
                 code="insufficient_depth_vs_narrative",
                 message=(
-                    f"Document is only {ratio:.1f}x the narrative length; minimum is 3x. "
-                    f"The artifact must be substantially deeper than the chat analysis. "
-                    f"Add methodology, appendix detail, and expanded reasoning."
+                    f"Document is only {ratio:.1f}x the narrative length; "
+                    f"minimum is 3x."
                 ),
             ))
             score -= 0.2
 
-    # --- 4. Provenance coverage (single citation gate) --------------------
-    # PROV + WEB are the citation formats. Numeric claims without a paired
-    # ``[PROV:chunk_id:source_file_id:page]`` or
-    # ``[WEB:url_hash:domain:YYYY-MM-DD]`` marker within 80 chars count as
-    # uncited. Gate triggers at the configured minimum so trivial
-    # documents aren't penalised.
-    #
-    # Remediation A5 — the whole branch used to be wrapped in
-    # ``try/except Exception: pass``, which turned a broken import or
-    # parser into a silent free pass with prov_cov=1.0 implicit. Each
-    # subsection below now attributes its failure stage to a counter
-    # label and re-raises as :class:`QualityGateError` so the engine
-    # attributes the run to a real failure rather than shipping.
+    # 5. Provenance coverage (≥ 2 numeric claims trigger) ------------------
     full_text = "\n\n".join(s.body for s in result.sections)
     numeric_claims = _count_numeric_claims(full_text)
-    if numeric_claims >= _NUMERIC_CLAIM_MIN_V1:
+    if numeric_claims >= _NUMERIC_CLAIM_MIN:
         try:
             from cyrenza.config import get_settings
             from cyrenza.tools.artifact_synthesis.provenance import (
-                NUMERIC_CLAIM_RE, PROV_RE, provenance_coverage,
+                NUMERIC_CLAIM_RE, provenance_coverage,
             )
         except ImportError as exc:
             _record_gate_exception("import")
-            logger.error(
-                "quality_gate_provenance_import_failed",
-                error=str(exc)[:200],
-            )
             raise QualityGateError(
                 "Provenance module import failed"
             ) from exc
-
         try:
             min_cov = float(
-                getattr(get_settings(), "artifact_provenance_coverage_min", 0.80)
+                getattr(
+                    get_settings(),
+                    "artifact_provenance_coverage_min", 0.80,
+                )
             )
             prov_cov = provenance_coverage(full_text)
         except Exception as exc:
             _record_gate_exception("coverage")
-            logger.error(
-                "quality_gate_provenance_coverage_failed",
-                error=str(exc)[:200],
-            )
             raise QualityGateError(
                 "Provenance coverage computation failed"
             ) from exc
 
         if prov_cov < min_cov:
-            # Find UNCITED claims for the retry hint. Phase 3 — a
-            # claim followed by EITHER a [PROV:...] or a [WEB:...]
-            # within 80 chars counts as cited; merge both marker
-            # position sets so the uncited list matches the coverage
-            # calculation above.
             try:
                 from cyrenza.tools.artifact_synthesis.provenance import (
                     MARKER_REGISTRY,
@@ -659,23 +478,21 @@ def evaluate(
                 _starts: list[int] = []
                 for _marker_type in MARKER_REGISTRY:
                     _starts.extend(
-                        m.start() for m in _marker_type.regex.finditer(full_text)
+                        m.start()
+                        for m in _marker_type.regex.finditer(full_text)
                     )
                 marker_starts = sorted(_starts)
                 uncited: list[str] = []
                 for cm in NUMERIC_CLAIM_RE.finditer(full_text):
                     end = cm.end()
                     near = next(
-                        (p for p in marker_starts if 0 <= p - end <= 80), None,
+                        (p for p in marker_starts if 0 <= p - end <= 80),
+                        None,
                     )
                     if near is None:
                         uncited.append(cm.group(0))
             except Exception as exc:
                 _record_gate_exception("parse")
-                logger.error(
-                    "quality_gate_provenance_parse_failed",
-                    error=str(exc)[:200],
-                )
                 raise QualityGateError(
                     "Uncited-claim extraction failed"
                 ) from exc
@@ -686,11 +503,8 @@ def evaluate(
                 message=(
                     f"Provenance coverage {prov_cov:.0%} is below the "
                     f"required {min_cov:.0%}. Add a citation marker "
-                    "immediately after each uncited claim — "
-                    "[PROV:chunk_id:source_file_id:page] for vault "
-                    "sources or [WEB:url_hash:domain:YYYY-MM-DD] for "
-                    "web_search results. Uncited: "
-                    f"{preview}."
+                    "immediately after each uncited claim. "
+                    f"Uncited: {preview}."
                 ),
             ))
             score -= 0.20
@@ -702,75 +516,53 @@ def evaluate(
             except Exception:
                 pass
 
-    # --- 5. Heuristic anti-filler (warning only) ---------------------------
-    filler_patterns = [
-        r"it is important to note",
-        r"needless to say",
-        r"in conclusion[,\.]",
-        r"in summary[,\.]",
-        r"at the end of the day",
-    ]
-    filler_hits = sum(
-        len(re.findall(p, full_text, re.IGNORECASE)) for p in filler_patterns
-    )
-    if filler_hits >= 3:
+    # 6. Hedge-verb uncited density ----------------------------------------
+    uncited_density = _hedge_verb_uncited_density(full_text)
+    if uncited_density > _HEDGE_UNCITED_DENSITY_MAX:
         issues.append(QualityIssue(
-            code="filler_language",
+            code="claim_uncited",
             message=(
-                f"Detected {filler_hits} filler phrases. Professional register "
-                f"avoids 'it is important to note', 'needless to say', etc."
+                f"{uncited_density:.0%} of factual-assertion sentences "
+                "lack a citation. Add [PROV:...] / [WEB:...] / "
+                "[FACT:...] or an [ESTIMATE] / [ASSUMPTION] / "
+                "[UNVERIFIED] flag for each hedge-verb claim."
             ),
-            severity="warning",
         ))
-        score -= 0.05
+        score -= 0.2
 
-    # --- 6. No empty sections ----------------------------------------------
+    # 7. Per-industry filler rate ------------------------------------------
+    industry = (getattr(spec, "domain", "") or "").lower()
+    hits, filler_rate = _filler_hit_rate_per_1000(full_text, industry)
+    if filler_rate > _FILLER_RATE_PER_1000_MAX:
+        issues.append(QualityIssue(
+            code="filler_density",
+            message=(
+                f"Filler density {filler_rate:.1f} per 1000 words "
+                f"({hits} hits) exceeds the professional-register "
+                f"ceiling. Strip phrases like 'it is important to "
+                f"note' / 'needless to say' / 'at the end of the day'."
+            ),
+        ))
+        score -= 0.1
+
+    # 8. No empty sections --------------------------------------------------
     empty = [s.heading for s in result.sections if s.word_count() < 20]
     if empty:
         issues.append(QualityIssue(
             code="empty_sections",
             message=(
-                f"These sections are effectively empty: {', '.join(empty)}. "
-                f"Each section must meet its minimum word count."
+                f"These sections are effectively empty: "
+                f"{', '.join(empty)}."
             ),
         ))
         score -= 0.1
 
     score = max(0.0, min(1.0, score))
     errors_present = any(i.severity == "error" for i in issues)
-    v1_passed = not errors_present
-
-    # Remediation Phase 4 shadow-diff — compute what the V2 gate
-    # WOULD have decided and tick the diff counter when it disagrees
-    # with V1. Canonical verdict stays V1 for this release; the
-    # sunset PR flips to V2 + deletes V1 after the counter confirms
-    # parity (low, expected-bounded diff rate).
-    try:
-        v2_passed = _evaluate_v2_pass(result, spec, full_text)
-    except Exception as exc:
-        # V2 evaluation failing must never derail the V1 verdict.
-        logger.warning(
-            "quality_gate_v2_shadow_error",
-            error=str(exc)[:200],
-        )
-        v2_passed = v1_passed
-    if v2_passed != v1_passed:
-        try:
-            from cyrenza.observability.metrics import (
-                record_artifact_citation_shadow_diff,
-            )
-            record_artifact_citation_shadow_diff(stage="quality_gate")
-        except Exception:
-            pass
-        logger.info(
-            "quality_gate_v2_diff",
-            v1_passed=v1_passed,
-            v2_passed=v2_passed,
-            artifact_type=spec.artifact_type,
-        )
+    passed = not errors_present
 
     return QualityReport(
-        passed=v1_passed,
+        passed=passed,
         score=score,
         issues=issues,
     )
@@ -787,146 +579,3 @@ def _count_words(text: str) -> int:
 
 def _count_numeric_claims(text: str) -> int:
     return len(_NUMERIC_CLAIM.findall(text or ""))
-
-
-def _count_numeric_claims_v2(text: str) -> int:
-    """Phase 4 B5 expanded counter — see ``_NUMERIC_CLAIM_V2``."""
-    return len(_NUMERIC_CLAIM_V2.findall(text or ""))
-
-
-# ---------------------------------------------------------------------------
-# Remediation Phase 4 — V2 shadow evaluator.
-#
-# _evaluate_v2_pass computes the pass/fail a strict-gate v2 would
-# return WITHOUT producing the full QualityReport. Only pass/fail is
-# compared against v1 because issue text will differ across versions
-# anyway (different regex captures different claims). The sunset PR
-# collapses v1 + v2 into one evaluate() after parity is confirmed.
-# ---------------------------------------------------------------------------
-
-
-# T12.P2 — V2 hedge-verb density threshold. Above this fraction of
-# hedge-verb sentences being uncited, the V2 gate blocks. Calibrated
-# on the mediocre-pass fixtures; real artifacts typically land
-# under 0.15.
-_HEDGE_UNCITED_DENSITY_MAX = 0.3
-
-# T12.P2 — V2 filler hit rate per 1000 words. Above this the V2 gate
-# blocks. Based on the base + industry-exclusion list.
-_FILLER_RATE_PER_1000_MAX = 3.0
-
-
-def _evaluate_v2_pass(
-    result: SynthesisResult, spec: ArtifactSpec, full_text: str,
-) -> bool:
-    """Return True iff the V2 gate would pass this result.
-
-    V2 layers on top of V1 with four additional tightening rules:
-
-      1. Required-section heading match (V2 uses token-set Jaccard
-         or Levenshtein ratio instead of substring containment).
-      2. Numeric-claim coverage minimum (V2 threshold 2 instead of 4).
-      3. Numeric-claim set (V2 regex catches bare-integer + context
-         nouns that V1 missed).
-      4. T12.P2 — per-section word floor, hedge-verb citation
-         density, per-industry filler rate.
-
-    Rules 1, 2, 3 of V1 (word floor, narrative-ratio, empty-section)
-    behave identically under V2 — they're V1 issues that V1 already
-    catches, so V2 can't newly reject an artifact on those rules.
-
-    Per-rule metric ticks fire via
-    :func:`record_artifact_quality_gate_v2_rule_triggered` so an ops
-    dashboard can see which T12.P2 rule is driving the V1/V2 verdict
-    diff.
-    """
-    # --- Required sections (V2 matcher) --------------------------------
-    if spec.resolved_template is not None:
-        required = [s.heading for s in spec.resolved_template if s.required]
-    else:
-        required = required_headings(spec.artifact_type)
-    actual_headings = [s.heading for s in result.sections]
-    for req in required:
-        if not any(_headings_match_v2(req, a) for a in actual_headings):
-            return False
-
-    # --- Word floor / narrative ratio / empty sections (V1 parity) -----
-    # These rules are identical under V2. If V1 would fail them, V1 has
-    # already produced a blocking issue and v1_passed is already False —
-    # which means we'd tick the diff only if V2 DOES pass them. Since
-    # V2 uses the same logic, V2 fails them too. So: re-check here.
-    total_words = result.total_words()
-    min_words = Audience.MIN_WORDS.get(spec.audience, 2000)
-    if total_words < min_words:
-        return False
-    narrative_words = _count_words(spec.narrative)
-    if narrative_words >= 50:
-        ratio = total_words / max(1, narrative_words)
-        if ratio < 3.0:
-            return False
-    if any(s.word_count() < 20 for s in result.sections):
-        return False
-
-    # --- Provenance coverage (V2 regex + lower threshold) --------------
-    numeric_claims_v2 = _count_numeric_claims_v2(full_text)
-    if numeric_claims_v2 >= _NUMERIC_CLAIM_MIN_V2:
-        try:
-            from cyrenza.config import get_settings
-            from cyrenza.tools.artifact_synthesis.provenance import (
-                provenance_coverage,
-            )
-            min_cov = float(
-                getattr(get_settings(), "artifact_provenance_coverage_min", 0.80)
-            )
-            prov_cov = provenance_coverage(full_text)
-        except Exception:
-            # V2 shadow must never break V1. Treat errors as V2 pass
-            # so the diff counter doesn't spuriously tick.
-            return True
-        if prov_cov < min_cov:
-            return False
-
-    # --- T12.P2 rule 1 — per-section word floor ------------------------
-    per_section_fail = _per_section_floor_failures(result, spec)
-    if per_section_fail:
-        try:
-            from cyrenza.observability.metrics import (
-                record_artifact_quality_gate_v2_rule_triggered,
-            )
-            record_artifact_quality_gate_v2_rule_triggered(
-                rule="per_section_floor",
-            )
-        except Exception:
-            pass
-        return False
-
-    # --- T12.P2 rule 2 — hedge-verb citation density -------------------
-    uncited_density = _hedge_verb_uncited_density(full_text)
-    if uncited_density > _HEDGE_UNCITED_DENSITY_MAX:
-        try:
-            from cyrenza.observability.metrics import (
-                record_artifact_quality_gate_v2_rule_triggered,
-            )
-            record_artifact_quality_gate_v2_rule_triggered(
-                rule="claim_uncited",
-            )
-        except Exception:
-            pass
-        return False
-
-    # --- T12.P2 rule 3 — per-industry filler rate ----------------------
-    industry = (spec.domain or "").lower()
-    _hits, filler_rate = _filler_hit_rate_per_1000(full_text, industry)
-    if filler_rate > _FILLER_RATE_PER_1000_MAX:
-        try:
-            from cyrenza.observability.metrics import (
-                record_artifact_quality_gate_v2_rule_triggered,
-            )
-            record_artifact_quality_gate_v2_rule_triggered(
-                rule="filler_density",
-            )
-        except Exception:
-            pass
-        return False
-
-    return True

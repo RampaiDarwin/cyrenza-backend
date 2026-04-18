@@ -427,10 +427,7 @@ async def _run_reviewer_rollup() -> None:
                 window_start=window_start.isoformat(),
                 window_end=window_end.isoformat(),
                 rollup_rows=written,
-                drift_alerts=len([a for a in alerts
-                                  if not a.get("suppressed_warmup")]),
-                suppressed_warmup=len([a for a in alerts
-                                       if a.get("suppressed_warmup")]),
+                drift_alerts=len(alerts),
             )
     except Exception as e:
         logger.warning("reviewer_rollup_failed", error=str(e))

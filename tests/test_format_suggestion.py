@@ -191,3 +191,79 @@ class TestOptionalSectionPicker:
     def test_empty_input_tolerant(self):
         assert pick_optional_sections([], None) == []
         assert pick_optional_sections([], {}) == []
+
+
+class TestOptionalSectionLLMPicker:
+    """The LLM-driven variant reads findings + section guidance and
+    returns the model's picks. Fails open to the heuristic when the
+    LLM fails (any exception, bad JSON, empty response)."""
+
+    @pytest.mark.asyncio
+    async def test_llm_success_returns_llm_picks(self, monkeypatch):
+        from cyrenza.tools import _artifact_advisor as mod
+
+        async def fake_pick(**kwargs):
+            return ["Recommendations"]
+
+        monkeypatch.setattr(mod, "_llm_pick_headings", fake_pick)
+        sections = [
+            _Sec("Summary"),
+            _Sec("Risk Assessment", required=False),
+            _Sec("Recommendations", required=False),
+        ]
+        picked = await mod.pick_optional_sections_llm(
+            sections, {"risks": [{"r": "r"}]},
+        )
+        headings = [s.heading for s in picked]
+        assert "Summary" in headings           # required always survives
+        assert "Recommendations" in headings   # LLM picked
+        assert "Risk Assessment" not in headings
+
+    @pytest.mark.asyncio
+    async def test_llm_returns_none_falls_back_to_heuristic(
+        self, monkeypatch,
+    ):
+        from cyrenza.tools import _artifact_advisor as mod
+
+        async def fake_pick(**kwargs):
+            return None
+
+        monkeypatch.setattr(mod, "_llm_pick_headings", fake_pick)
+        sections = [
+            _Sec("Summary"),
+            _Sec("Risk Assessment", required=False),
+        ]
+        picked = await mod.pick_optional_sections_llm(
+            sections, {"risks": [{"r": "r"}]},
+        )
+        # Heuristic keyword matches "Risk Assessment" → kept.
+        assert "Risk Assessment" in [s.heading for s in picked]
+
+    @pytest.mark.asyncio
+    async def test_llm_exception_falls_back(self, monkeypatch):
+        from cyrenza.tools import _artifact_advisor as mod
+
+        async def fake_pick(**kwargs):
+            raise RuntimeError("provider down")
+
+        monkeypatch.setattr(mod, "_llm_pick_headings", fake_pick)
+        sections = [
+            _Sec("Summary"),
+            _Sec("Risk Assessment", required=False),
+        ]
+        picked = await mod.pick_optional_sections_llm(
+            sections, {"risks": [{"r": "r"}]},
+        )
+        # Heuristic fallback still produces a valid template.
+        assert "Summary" in [s.heading for s in picked]
+
+    @pytest.mark.asyncio
+    async def test_no_optional_sections_returns_unchanged(
+        self, monkeypatch,
+    ):
+        from cyrenza.tools import _artifact_advisor as mod
+        sections = [_Sec("Summary"), _Sec("Findings")]
+        picked = await mod.pick_optional_sections_llm(
+            sections, {"risks": [{"r": "r"}]},
+        )
+        assert [s.heading for s in picked] == ["Summary", "Findings"]

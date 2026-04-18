@@ -618,22 +618,28 @@ class CreateArtifactTool(BaseTool):
                     )
 
                 # T12.P7 — pick optional sections based on findings
-                # content. The resolver returns all sections (required
-                # + optional); this filter drops optional sections
-                # whose heuristic keywords don't match any non-empty
-                # findings bucket. Required sections always survive.
+                # content via a standard-tier (Haiku-class) LLM call.
+                # The picker reads each optional section's heading +
+                # guidance + a digest of the findings and returns
+                # only sections the findings genuinely support.
+                # Falls through to the deterministic keyword
+                # heuristic on any LLM failure (empty response, bad
+                # JSON, provider outage) so the synthesiser always
+                # has a template.
                 if spec.resolved_template is not None:
                     try:
                         from cyrenza.tools._artifact_advisor import (
-                            pick_optional_sections,
+                            pick_optional_sections_llm,
                         )
                         findings_payload = (
                             spec.findings.to_prompt_json()
                             if spec.findings else {}
                         )
-                        filtered = pick_optional_sections(
+                        filtered = await pick_optional_sections_llm(
                             list(spec.resolved_template),
                             findings_payload,
+                            narrative=spec.narrative or "",
+                            model_tier="standard",
                         )
                         spec.resolved_template = tuple(filtered)
                     except Exception as _opt_err:
@@ -1064,208 +1070,27 @@ class CreateArtifactTool(BaseTool):
                     "Cannot create artifact without a conversation context",
                     code="validation_error",
                 )
-            artifact = ArtifactRow(
-                id=artifact_id,
-                tenant_id=ctx.tenant_id,
-                conversation_id=ctx.conversation_id,
-                message_id=ctx.message_id,
-                title=title,
-                format=fmt,
-                storage_path=storage_path,
-                size_bytes=len(file_bytes),
-                download_url=download_url,
-                # Phase 1 — synthesis instrumentation. Populated when the
-                # synthesis engine produced this artifact; left null for
-                # spreadsheets and legacy calls.
-                artifact_type=(args.get("artifact_type") if synthesis_used else None),
-                audience=(args.get("audience") if synthesis_used else None),
-                synthesis_model=(
-                    synthesis_result.model_used if synthesis_result else None
-                ),
-                synthesis_input_tokens=(
-                    synthesis_result.input_tokens if synthesis_result else None
-                ),
-                synthesis_output_tokens=(
-                    synthesis_result.output_tokens if synthesis_result else None
-                ),
-                quality_score=(
-                    synthesis_result.quality_score if synthesis_result else None
-                ),
-                # Tranche 10 10A — reviewer fields. ``review_status``
-                # is ``not_reviewed`` when the feature is off; ``passed``
-                # / ``failed`` when the reviewer ran.
-                review_status=review_status,
-                reviewed_at=(
-                    datetime.now(timezone.utc)
-                    if review_status != "not_reviewed" else None
-                ),
-                reviewed_by=reviewer_model_used,
-                review_issues=review_issues_payload,
-                review_retry_count=review_retry_count_value,
+            from cyrenza.tools._artifact_persistence import (
+                persist_artifact,
             )
-            ctx.db.add(artifact)
-            await ctx.db.flush()
-
-            # Tranche 10 10B — persist ProvenanceRecords so the FE
-            # can deep-link via GET /v1/artifacts/{id}/provenance.
-            # Phase A4: per-marker ``resolution_status`` is also stamped
-            # here from the validation report computed above.
-            # Remediation Phase 3: web records are persisted in the
-            # same table with ``source_type='web'`` and the url / title
-            # / accessed_at payload in ``provenance_detail`` JSONB.
-            try:
-                from cyrenza.models import ArtifactProvenanceRow
-                from cyrenza.tools.artifact_synthesis.provenance import (
-                    SOURCE_TYPE_VAULT, SOURCE_TYPE_WEB, parse_provenance,
-                )
-                _pmap = parse_provenance(content or "")
-                if _pmap.records or _pmap.web_records:
-                    try:
-                        from cyrenza.observability.metrics import (
-                            record_artifact_provenance_records,
-                        )
-                        record_artifact_provenance_records(
-                            tenant_id=ctx.tenant_id,
-                            count=_pmap.count,
-                        )
-                    except Exception:
-                        pass
-                    # Build a marker_id → resolution_status map from the
-                    # A4 validation report. Defaults to ``resolved`` when
-                    # the report ran cleanly, ``validation_skipped`` when
-                    # it couldn't run. Vault-only: web markers don't go
-                    # through Weaviate resolution, so they're stamped
-                    # ``validation_skipped`` unconditionally.
-                    _resolution_by_marker: dict[str, str] = {}
-                    if _prov_resolution_report is not None:
-                        if _prov_resolution_report.skipped:
-                            _resolution_by_marker = {
-                                r.marker_id: "validation_skipped"
-                                for r in _pmap.records
-                            }
-                        else:
-                            _resolution_by_marker = {
-                                r.marker_id: "resolved"
-                                for r in _pmap.records
-                            }
-                            for _f in _prov_resolution_report.failures:
-                                _resolution_by_marker[_f.marker_id] = _f.reason
-                    for rec in _pmap.records:
-                        ctx.db.add(ArtifactProvenanceRow(
-                            artifact_id=artifact_id,
-                            tenant_id=ctx.tenant_id,
-                            marker_id=rec.marker_id,
-                            chunk_id=rec.chunk_id,
-                            source_file_id=rec.source_file_id,
-                            source_type=SOURCE_TYPE_VAULT,
-                            quoted_text=rec.quoted_text or None,
-                            page=rec.page or None,
-                            line_range=rec.line_range or None,
-                            ordinal=rec.ordinal,
-                            resolution_status=_resolution_by_marker.get(
-                                rec.marker_id, "validation_skipped",
-                            ),
-                        ))
-                    for web_rec in _pmap.web_records:
-                        # Phase 3: ``source_file_id`` column gets the
-                        # url_hash (it's the web equivalent of a stable
-                        # source identifier — same column, different
-                        # source_type, so admin queries can still
-                        # cluster "rows about source X" uniformly).
-                        # The full URL + title + published_at live in
-                        # ``provenance_detail`` (populated by a
-                        # follow-up once tool-result metadata is
-                        # threaded through the engine — Phase 3 stores
-                        # the minimum available at render time).
-                        # T11.P4 — resolve trust_tier for this
-                        # domain using per-tenant overrides
-                        # (TenantTrustOverrideRow) with fall-back to
-                        # the industry-default map. Fail-open: on
-                        # any error the tier defaults to 3
-                        # (unclassified) and the row still writes.
-                        try:
-                            from cyrenza.tools._backends._trust_resolver import (
-                                resolve_trust_tier,
-                            )
-                            _tier = await resolve_trust_tier(
-                                web_rec.domain,
-                                industry=(ctx.agent_industry or None),
-                                tenant_id=ctx.tenant_id,
-                                db=ctx.db,
-                            )
-                        except Exception:
-                            _tier = 3
-                        # T12.P1 — join against the turn-level tool
-                        # results to pick up {url, title, snippet,
-                        # published_at} that would otherwise be lost
-                        # after parse time. Match by url_hash so the
-                        # lookup is O(N) over at most ~20-40 hits
-                        # for the whole turn.
-                        _url: str | None = None
-                        _title: str | None = None
-                        _snippet: str | None = None
-                        _published_at: str | None = None
-                        try:
-                            _join_rows = (
-                                ctx.tool_results_this_turn.get(
-                                    "web_search", []
-                                )
-                                + ctx.tool_results_this_turn.get(
-                                    "web_fetch_url", []
-                                )
-                            )
-                            for _row in _join_rows:
-                                if (_row.get("url_hash") or "") == web_rec.url_hash:
-                                    _url = _row.get("url") or None
-                                    _title = _row.get("title") or None
-                                    _snippet = _row.get("snippet") or None
-                                    _published_at = _row.get("published_at")
-                                    break
-                        except Exception as _join_err:
-                            logger.debug(
-                                "provenance_detail_tool_result_join_failed",
-                                error=str(_join_err)[:200],
-                            )
-
-                        # Build provenance_detail — always include the
-                        # T11.P4 fields; tack on the tool-result join
-                        # fields whenever the lookup succeeded.
-                        _detail: dict[str, Any] = {
-                            "domain": web_rec.domain,
-                            "url_hash": web_rec.url_hash,
-                            "accessed_at": web_rec.accessed_date,
-                            # T11.P4 — persist for the FE / Sources appendix.
-                            "trust_tier": _tier,
-                        }
-                        if _url:
-                            _detail["url"] = _url
-                        if _title:
-                            _detail["title"] = _title
-                        if _snippet:
-                            _detail["snippet"] = _snippet
-                        if _published_at:
-                            _detail["published_at"] = _published_at
-
-                        ctx.db.add(ArtifactProvenanceRow(
-                            artifact_id=artifact_id,
-                            tenant_id=ctx.tenant_id,
-                            marker_id=web_rec.marker_id,
-                            chunk_id=None,
-                            source_file_id=web_rec.url_hash,
-                            source_type=SOURCE_TYPE_WEB,
-                            quoted_text=None,
-                            page=None,
-                            line_range=None,
-                            ordinal=web_rec.ordinal,
-                            resolution_status="validation_skipped",
-                            provenance_detail=_detail,
-                        ))
-                    await ctx.db.flush()
-            except Exception as _prov_err:
-                logger.debug(
-                    "artifact_provenance_persist_failed",
-                    error=str(_prov_err)[:200],
-                )
+            await persist_artifact(
+                ctx=ctx,
+                artifact_id=artifact_id,
+                title=title,
+                fmt=fmt,
+                storage_path=storage_path,
+                download_url=download_url,
+                file_bytes=file_bytes,
+                content=content,
+                args=args,
+                synthesis_used=synthesis_used,
+                synthesis_result=synthesis_result,
+                review_status=review_status,
+                reviewer_model_used=reviewer_model_used,
+                review_issues_payload=review_issues_payload,
+                review_retry_count_value=review_retry_count_value,
+                prov_resolution_report=_prov_resolution_report,
+            )
 
             # Fire async preview generation (non-blocking)
             import asyncio

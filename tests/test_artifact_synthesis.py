@@ -358,9 +358,11 @@ class TestQualityGate:
             "artifact_type": "memo",
             "audience": "internal_peer",  # lowest floor (1500)
         })
-        # All required memo sections, each generously staffed.
+        # Memo Analysis section needs ≥ 600 words per template; give
+        # every section at least 700 so the per-section floor is
+        # comfortably cleared.
         sections = [
-            (h, _rich_memo_body(500)) for h in required_headings("memo")
+            (h, _rich_memo_body(700)) for h in required_headings("memo")
         ]
         result = _make_result(sections, narrative="short chat")
         report = evaluate(result, spec)
@@ -547,7 +549,7 @@ class TestEngine:
         raw = _mock_synthesis_response(
             title="IC Memo",
             headings=headings,
-            body_per_section=_rich_memo_body(400),
+            body_per_section=_rich_memo_body(700),
         )
         mock_resp = MagicMock(
             raw_text=raw,
@@ -583,7 +585,7 @@ class TestEngine:
         )
         rich_raw = _mock_synthesis_response(
             title="x", headings=headings,
-            body_per_section=_rich_memo_body(400),
+            body_per_section=_rich_memo_body(700),
         )
         from cyrenza.tools.artifact_synthesis.engine import synthesize_artifact as _entry
         # Sequence: first call returns thin; second (retry) returns rich.

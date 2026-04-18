@@ -112,6 +112,7 @@ model:
   temperature: 0.4
 tools:
 - tool_id: web_search
+- tool_id: web_fetch_url
 - tool_id: rag_query
 - tool_id: vault_fetch
 - tool_id: vault_search

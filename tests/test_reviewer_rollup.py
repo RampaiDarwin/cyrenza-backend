@@ -23,8 +23,8 @@ from cyrenza.models import (
     ArtifactRow,
 )
 from cyrenza.observability.drift import (
+    REVIEWER_DRIFT_BASELINE_WEEKS,
     REVIEWER_DRIFT_SIGMA,
-    REVIEWER_DRIFT_WARMUP_WEEKS,
     reviewer_drift_check,
 )
 from cyrenza.observability.rollups import (
@@ -185,16 +185,17 @@ class TestRollupAggregation:
         )
 
 
-class TestReviewerDriftWarmup:
-    """During the 8-week warmup, any alert shape is marked
-    ``suppressed_warmup=True`` so the scheduler knows to log but
-    not fire. After the warmup, alerts surface normally."""
+class TestReviewerDrift:
+    """Drift alerts fire whenever a reviewer's pass rate regresses
+    more than 2σ below its rolling 8-week baseline. No warmup
+    suppression — any regression with ≥ 8 baseline rows is a real
+    signal."""
 
-    async def test_requires_baseline_window_plus_latest(
+    async def test_requires_baseline_plus_latest(
         self, db_session, setup_tenant,
     ):
         tenant, _ = setup_tenant
-        # Seed only 3 rollups — far short of the 8 required.
+        # Seed only 3 rollups — short of the 8 required baseline.
         for i in range(3):
             db_session.add(ArtifactReviewRollupRow(
                 id=f"r-{i}",
@@ -210,66 +211,10 @@ class TestReviewerDriftWarmup:
                 failure_class_distribution={},
             ))
         await db_session.commit()
-        alerts = await reviewer_drift_check(
-            db_session,
-            now=datetime(2026, 2, 1, tzinfo=timezone.utc),
-        )
+        alerts = await reviewer_drift_check(db_session)
         assert alerts == []
 
-    async def test_alert_suppressed_during_warmup(
-        self, db_session, setup_tenant,
-    ):
-        tenant, _ = setup_tenant
-        # Rollups are dated in the future relative to ``now`` so
-        # first_rollup_at is near-simultaneous with now — the
-        # warmup cutoff (+8w) hasn't passed yet.
-        base = datetime(2030, 1, 1, tzinfo=timezone.utc)
-        for i in range(8):
-            db_session.add(ArtifactReviewRollupRow(
-                id=f"r-b-{i}",
-                tenant_id=tenant.id,
-                reviewer_model="reviewer-opus",
-                window_start=base + timedelta(weeks=i),
-                window_end=base + timedelta(weeks=i + 1),
-                total_reviews=20, passed_count=19, failed_count=1,
-                not_reviewed_count=0,
-                blocking_issues=0, major_issues=0, minor_issues=0,
-                failure_class_distribution={},
-            ))
-        # Latest rollup with a dramatic pass-rate drop.
-        db_session.add(ArtifactReviewRollupRow(
-            id="r-latest",
-            tenant_id=tenant.id,
-            reviewer_model="reviewer-opus",
-            window_start=base + timedelta(weeks=8),
-            window_end=base + timedelta(weeks=9),
-            total_reviews=20, passed_count=10, failed_count=10,
-            not_reviewed_count=0,
-            blocking_issues=5, major_issues=5, minor_issues=0,
-            failure_class_distribution={"prov_orphan": 5},
-        ))
-        await db_session.commit()
-
-        # now = base + 4 weeks → first_rollup_at = base, warmup
-        # cutoff = base + 8w. now < cutoff → inside warmup window.
-        alerts = await reviewer_drift_check(
-            db_session,
-            now=base + timedelta(weeks=4),
-        )
-        # The drift is real, but the warmup suppresses the alert.
-        matching = [
-            a for a in alerts if a["reviewer_model"] == "reviewer-opus"
-        ]
-        assert matching, (
-            "Drift check must detect the pass-rate crash, even when "
-            "it's going to be suppressed — we need the signal in the "
-            "log."
-        )
-        assert all(
-            a["suppressed_warmup"] is True for a in matching
-        )
-
-    async def test_alert_fires_after_warmup(
+    async def test_alert_fires_on_regression(
         self, db_session, setup_tenant,
     ):
         tenant, _ = setup_tenant
@@ -286,6 +231,7 @@ class TestReviewerDriftWarmup:
                 blocking_issues=0, major_issues=0, minor_issues=0,
                 failure_class_distribution={},
             ))
+        # Latest rollup — dramatic pass-rate drop.
         db_session.add(ArtifactReviewRollupRow(
             id="r-latest",
             tenant_id=tenant.id,
@@ -298,21 +244,11 @@ class TestReviewerDriftWarmup:
             failure_class_distribution={"prov_orphan": 5},
         ))
         await db_session.commit()
-        # Now is ≥8 weeks past the first rollup (base) — warmup
-        # has elapsed.
-        alerts = await reviewer_drift_check(
-            db_session,
-            now=base + timedelta(weeks=20),
-        )
+        alerts = await reviewer_drift_check(db_session)
         matching = [
             a for a in alerts if a["reviewer_model"] == "reviewer-opus"
         ]
         assert matching
-        assert all(
-            a["suppressed_warmup"] is False for a in matching
-        )
-        # The pass rate really did tank from ~95% to 50%; sigmas_below
-        # should be comfortably above the 2.0 threshold.
         assert matching[0]["sigmas_below"] >= REVIEWER_DRIFT_SIGMA
 
     async def test_stable_reviewer_no_alert(
@@ -320,7 +256,6 @@ class TestReviewerDriftWarmup:
     ):
         tenant, _ = setup_tenant
         base = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        # 9 rollups all with the same stable pass rate.
         for i in range(9):
             db_session.add(ArtifactReviewRollupRow(
                 id=f"r-s-{i}",
@@ -334,17 +269,13 @@ class TestReviewerDriftWarmup:
                 failure_class_distribution={},
             ))
         await db_session.commit()
-        alerts = await reviewer_drift_check(
-            db_session,
-            now=base + timedelta(weeks=20),
-        )
+        alerts = await reviewer_drift_check(db_session)
         matching = [
             a for a in alerts if a["reviewer_model"] == "reviewer-opus"
         ]
-        # No drift — no alert.
         assert matching == []
 
 
-async def test_warmup_constants_sensible():
-    assert REVIEWER_DRIFT_WARMUP_WEEKS == 8
+async def test_drift_constants_sensible():
+    assert REVIEWER_DRIFT_BASELINE_WEEKS == 8
     assert REVIEWER_DRIFT_SIGMA == 2.0

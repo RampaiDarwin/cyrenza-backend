@@ -212,8 +212,166 @@ def pick_optional_sections(
     return [s for s in template_sections if id(s) in selected_set]
 
 
+async def pick_optional_sections_llm(
+    template_sections: list,
+    findings: dict[str, Any] | None,
+    *,
+    narrative: str = "",
+    model_tier: str = "standard",
+) -> list:
+    """LLM-driven optional-section picker. Falls back to the
+    deterministic :func:`pick_optional_sections` on any error so the
+    synthesiser always has a template to work with.
+
+    The LLM reads each optional section's heading + guidance plus a
+    brief findings digest, and returns a JSON list of headings to
+    include. ~300ms at the ``standard`` tier (Haiku) — cheap enough
+    to run on every artifact without gating.
+
+    Preserves original section ordering. Required sections always
+    survive regardless of the LLM verdict.
+    """
+    if not template_sections:
+        return []
+    findings = findings or {}
+
+    required = [
+        s for s in template_sections
+        if getattr(s, "required", True)
+    ]
+    optional = [
+        s for s in template_sections
+        if not getattr(s, "required", True)
+    ]
+    if not optional:
+        return list(template_sections)
+
+    try:
+        include_headings = await _llm_pick_headings(
+            optional_sections=optional,
+            findings=findings,
+            narrative=narrative,
+            model_tier=model_tier,
+        )
+    except Exception as exc:
+        logger.debug(
+            "optional_section_llm_failed_fallback_heuristic",
+            error=str(exc)[:200],
+        )
+        return pick_optional_sections(template_sections, findings)
+
+    if include_headings is None:
+        # LLM returned nothing usable — fall back.
+        return pick_optional_sections(template_sections, findings)
+
+    include_norm = {h.strip().lower() for h in include_headings}
+    selected_optional = [
+        s for s in optional
+        if (getattr(s, "heading", "") or "").strip().lower() in include_norm
+    ]
+    selected_set = set(id(s) for s in (required + selected_optional))
+    return [s for s in template_sections if id(s) in selected_set]
+
+
+async def _llm_pick_headings(
+    *,
+    optional_sections: list,
+    findings: dict[str, Any],
+    narrative: str,
+    model_tier: str,
+) -> list[str] | None:
+    """Single LLM call — standard (Haiku-class) tier. Returns the
+    optional-section headings the model wants included, or None on
+    any parse/call failure (caller falls back to heuristic).
+
+    Uses the streaming provider interface the artifact synthesizer
+    already relies on, so this helper runs on the same provider
+    registry + fallback chain as every other LLM call in the
+    pipeline.
+    """
+    import json
+    import time
+    from cyrenza.llm.providers import BlockDelta, MessageEnd, get_provider
+    from cyrenza.llm.registry import get_fallback_models, resolve_model
+
+    opt_payload = [
+        {
+            "heading": getattr(s, "heading", ""),
+            "guidance": (getattr(s, "guidance", "") or "")[:300],
+            "min_words": getattr(s, "min_words", 100),
+        }
+        for s in optional_sections
+    ]
+    findings_keys = [k for k, v in findings.items() if v]
+    digest = {
+        "findings_buckets_present": findings_keys,
+        "narrative_excerpt": (narrative or "")[:800],
+    }
+    prompt = (
+        "You are selecting which OPTIONAL sections to include in an "
+        "enterprise artifact. Return STRICT JSON: "
+        "{\"include\": [\"<heading>\", ...]}. Include a heading "
+        "only when the findings genuinely support the section "
+        "content — do NOT pad. An empty list is valid.\n\n"
+        f"Optional sections:\n{json.dumps(opt_payload, indent=2)}\n\n"
+        f"Findings digest:\n{json.dumps(digest, indent=2)}\n\n"
+        "JSON response:"
+    )
+
+    primary = resolve_model(model_tier)
+    models_to_try = [primary] + get_fallback_models(primary.provider)
+
+    raw_text: str | None = None
+    for model in models_to_try:
+        try:
+            provider = get_provider(model.provider)
+            text_parts: list[str] = []
+            started = time.monotonic()
+            async for event in provider.stream(
+                model=model,
+                system_prompt="",
+                messages=[{"role": "user", "content": prompt}],
+                tools=None,
+                temperature=0.0,
+                max_tokens=min(400, model.max_output_tokens),
+            ):
+                if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
+                    text_parts.append(event.text)
+                elif isinstance(event, MessageEnd):
+                    pass
+            _ = time.monotonic() - started
+            raw_text = "".join(text_parts).strip()
+            if raw_text:
+                break
+        except Exception as exc:
+            logger.debug(
+                "optional_section_llm_provider_error",
+                model=getattr(model, "model_id", "?"),
+                error=str(exc)[:200],
+            )
+            continue
+    if not raw_text:
+        return None
+
+    if raw_text.startswith("```"):
+        parts = raw_text.split("```", 2)
+        if len(parts) >= 2:
+            raw_text = parts[1].strip()
+        if raw_text.startswith("json"):
+            raw_text = raw_text[4:].strip()
+    try:
+        parsed = json.loads(raw_text)
+        include = parsed.get("include")
+        if not isinstance(include, list):
+            return None
+        return [str(h) for h in include if h]
+    except Exception:
+        return None
+
+
 __all__ = [
     "FormatSuggestion",
     "pick_optional_sections",
+    "pick_optional_sections_llm",
     "suggest_better_format",
 ]
