@@ -147,48 +147,16 @@ def _sub_cluster_by_similarity(
 # ---------------------------------------------------------------------------
 # LLM refiner — Haiku tier
 # ---------------------------------------------------------------------------
-
-
-_REFINER_SYSTEM = (
-    "You turn a sample of user-edited professional outputs into ONE concise "
-    "directive that, when added to an agent's system prompt, would make "
-    "future outputs match the edit pattern.\n\n"
-    "Rules:\n"
-    "- ONE sentence, imperative mood. Max 40 words.\n"
-    "- No references to this prompt, the user's name, or past conversations.\n"
-    "- No URLs, no base64, no code blocks.\n"
-    "- If the pattern is ambiguous or trivial, reply exactly: NO OVERRIDE.\n\n"
-    "Return the directive text directly — no markdown, no preamble."
+#
+# PR8 — the LLM call + cluster→candidate adaptation moved to
+# cyrenza/learning/prompt_refiner.py. We re-export the names that
+# tests historically reached at this module path so the move is a
+# pure refactor; new code should import from prompt_refiner directly.
+from cyrenza.learning.prompt_refiner import (  # noqa: E402, F401
+    REFINER_SYSTEM_PROMPT as _REFINER_SYSTEM,
+    cluster_to_candidate as _cluster_to_candidate,
+    llm_refine_cluster as _llm_refine,
 )
-
-
-async def _llm_refine(samples: list[str], *, edit_type: str) -> str:
-    """Single non-streaming Haiku call. Returns raw directive text or
-    the string ``"NO OVERRIDE"`` when the samples don't support a
-    confident directive."""
-    from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
-
-    model = get_model(BACKGROUND_MODEL)
-    provider = get_provider(model.provider)
-    user = (
-        f"Edit type: {edit_type}. Samples of the edited outputs "
-        f"(user-produced text that replaced the agent's draft):\n\n"
-        + "\n\n---\n\n".join(s[:1500] for s in samples[:5])
-    )
-    parts: list[str] = []
-    try:
-        async for event in provider.stream(
-            model=model, system_prompt=_REFINER_SYSTEM,
-            messages=[{"role": "user", "content": user}],
-            tools=None, temperature=0.1, max_tokens=200,
-        ):
-            if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
-                parts.append(event.text)
-    except Exception as e:
-        logger.warning("refiner_llm_failed", error=str(e)[:200])
-        return "NO OVERRIDE"
-    return "".join(parts).strip() or "NO OVERRIDE"
 
 
 # ---------------------------------------------------------------------------
@@ -244,51 +212,14 @@ async def refine_tenant_edits(
         for sub_indexes in _sub_cluster_by_similarity(
             cluster.sample_edited_messages,
         ):
-            if len(sub_indexes) < 2:
-                # One-sample sub-cluster can't support a pattern.
-                continue
-            sub_samples = [
-                cluster.sample_edited_messages[i] for i in sub_indexes
-            ]
-            override_text = await _llm_refine(
-                sub_samples, edit_type=cluster.edit_type,
-            )
-            if override_text == "NO OVERRIDE":
-                continue
-
-            pattern = (
-                f"edit_type={cluster.edit_type} supporting={len(sub_indexes)} "
-                f"(workflow {cluster.workflow_id})"
-            )
-            confidence = confidence_from_count(len(sub_indexes))
-            verdict = validate_override_candidate(
-                pattern=pattern,
-                override_text=override_text,
-                confidence=confidence,
-            )
-            if not verdict.ok:
-                logger.info(
-                    "refinement_candidate_rejected",
-                    tenant_id=tenant_id, reason=verdict.reason,
-                )
-                continue
-
-            agent_pattern = await _load_workflow_agent_pattern(
-                tenant_id, cluster.workflow_id, db,
-            )
-            cluster_hash = _cluster_hash(
-                cluster.workflow_id, cluster.edit_type, sub_indexes,
-            )
-            candidates.append(RefinementCandidate(
-                cluster_id=cluster_hash,
+            candidate = await _cluster_to_candidate(
+                cluster=cluster,
+                sub_indexes=sub_indexes,
                 tenant_id=tenant_id,
-                workflow_id=cluster.workflow_id,
-                agent_id_pattern=agent_pattern,
-                pattern=pattern,
-                override_text=override_text,
-                confidence=confidence,
-                supporting_edit_count=len(sub_indexes),
-            ))
+                db=db,
+            )
+            if candidate is not None:
+                candidates.append(candidate)
 
     if not dry_run and candidates:
         await _persist_candidates(candidates, db)
@@ -348,5 +279,6 @@ async def _persist_candidates(
         )
         for c in candidates:
             record_edit_cluster_created(tenant_id=c.tenant_id)
+    # rationale: refinement pipeline best-effort; per-tenant failure must not halt the sweep
     except Exception:
         pass

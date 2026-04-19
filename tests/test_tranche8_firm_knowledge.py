@@ -706,9 +706,13 @@ async def test_store_correction_happy_path(db_session, monkeypatch):
         is_correction=True, correct_fact="Fiscal year ends March 31.",
         scope="tenant", confidence=0.9,
     )
+    # PR2.B2 — non-admin tenant-scope corrections get downgraded
+    # to workspace. Pass user_role="admin" to keep the legacy
+    # tenant-scope assertion below valid.
     memory_id = await store_correction(
         detection=detection, tenant_id=TENANT, user_id=USER,
         workspace_id=WORKSPACE, conversation_id=None, agent_id="cy-x",
+        user_role="admin",
         db=db_session,
     )
     assert memory_id is not None
