@@ -723,6 +723,68 @@ class ShadowTestRow(Base):
     )
 
 
+class TenantRoutingThresholdRow(Base):
+    """Per-tenant override of routing decision thresholds (PR7).
+
+    The router reads this row first; falls through to
+    ``settings.routing_*_threshold`` when no row exists. NULL columns
+    fall through individually — a tenant can override only
+    ``relative_margin`` without touching the others.
+    """
+    __tablename__ = "tenant_routing_thresholds"
+
+    tenant_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    high_threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
+    medium_threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
+    noisy_threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
+    relative_margin: Mapped[float | None] = mapped_column(Float, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_by_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+
+class RoutingThresholdProposalRow(Base):
+    """Append-only proposal queue from the routing tuner (PR7).
+
+    Populated by the weekly job. Admins approve / reject; approval
+    writes the matching :class:`TenantRoutingThresholdRow`.
+    Lifecycle: ``pending`` → ``approved`` | ``rejected``.
+    """
+    __tablename__ = "routing_threshold_proposals"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    # Shape: {"high_threshold": -0.02, "medium_threshold": null, ...}.
+    # Only keys with non-null deltas are present; admin can edit
+    # before approving.
+    proposed_deltas: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Shape: {"window_days": 7, "audit_count": 1234, "metrics": {...},
+    # "sample_audits": [{"stream_id": ..., "tier": ...}, ...]}.
+    evidence: Mapped[dict] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False,
+        server_default="pending", default="pending",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    decided_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    decision_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_routing_threshold_proposals_tenant_status",
+            "tenant_id", "status",
+        ),
+    )
+
+
 class ShadowDiffRow(Base):
     """One dual-emit observation under a shadow test (PR6).
 

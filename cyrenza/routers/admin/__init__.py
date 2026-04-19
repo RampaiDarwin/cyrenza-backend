@@ -87,6 +87,14 @@ from cyrenza.routers.admin.shadow_tests import (
     promote_shadow_test,
 )
 from cyrenza.routers.admin.shadow_tests import router as _shadow_tests_router
+# PR7 — routing tuner workflow.
+from cyrenza.routers.admin.routing import (
+    approve_routing_proposal,
+    get_routing_thresholds,
+    list_routing_proposals,
+    reject_routing_proposal,
+)
+from cyrenza.routers.admin.routing import router as _routing_tuner_router
 
 
 router = APIRouter(tags=["admin"])
@@ -97,6 +105,7 @@ router.include_router(_templates_router)
 router.include_router(_debug_router)
 router.include_router(_corpus_budgets_router)
 router.include_router(_shadow_tests_router)
+router.include_router(_routing_tuner_router)
 
 
 __all__ = [
@@ -151,4 +160,9 @@ __all__ = [
     "list_shadow_diffs",
     "list_shadow_tests",
     "promote_shadow_test",
+    # routing tuner (PR7)
+    "approve_routing_proposal",
+    "get_routing_thresholds",
+    "list_routing_proposals",
+    "reject_routing_proposal",
 ]

@@ -51,6 +51,8 @@ async def scheduler_loop(interval: int = 60) -> None:
     last_agent_drift_check = datetime.now(timezone.utc)
     # T12.P6 — reviewer-rollup nightly tick.
     last_reviewer_rollup = datetime.now(timezone.utc)
+    # PR7 — weekly routing-tuner aggregation (Sundays 04:00 UTC).
+    last_routing_tuner = datetime.now(timezone.utc)
     # Phase C — nightly agent smoke runner + 115-artifact smoke.
     # Agent smoke runs the 5-prompt ``smoke_test`` subset against
     # every active agent with a dataset. Artifact smoke exercises
@@ -176,6 +178,18 @@ async def scheduler_loop(interval: int = 60) -> None:
             ):
                 await _run_agent_baseline_recompute()
                 last_agent_baseline_recompute = now
+
+            # PR7 — weekly routing-tuner aggregation (Sundays 04:00
+            # UTC). Walks every active tenant, runs the heuristic,
+            # writes a RoutingThresholdProposalRow if any deltas
+            # trigger. No LLM calls — pure aggregation, cheap.
+            if (
+                _utc_now.weekday() == 6        # Sunday UTC
+                and _utc_now.hour == 4
+                and (now - last_routing_tuner).total_seconds() >= 6 * 86400
+            ):
+                await _run_routing_tuner_aggregation()
+                last_routing_tuner = now
 
             # Phase B3 — daily drift check at 02:30 UTC (after the
             # Sunday baseline recompute; every other day the existing
@@ -565,6 +579,41 @@ async def _run_daily_purges() -> None:
             logger.warning("activity_log_purge_failed", error=str(e))
 
         await session.commit()
+
+
+async def _run_routing_tuner_aggregation() -> None:
+    """PR7 — weekly walk of every active tenant. For each, run the
+    routing-tuner heuristic and persist a proposal if any deltas
+    trigger. Best-effort per tenant: one tenant's failure must not
+    stop the others."""
+    from cyrenza.db import _session_factory
+    from cyrenza.learning.routing_tuner import propose_deltas_for_tenant
+    from cyrenza.models import TenantRow
+    if not _session_factory:
+        return
+    logger.info("routing_tuner_aggregation_started")
+    proposals_written = 0
+    async with _session_factory() as session:
+        tenants = list((await session.execute(
+            select(TenantRow.id).where(TenantRow.status == "active")
+        )).scalars().all())
+        for tenant_id in tenants:
+            try:
+                proposal = await propose_deltas_for_tenant(
+                    tenant_id=tenant_id, db=session,
+                )
+                if proposal is not None:
+                    proposals_written += 1
+            # rationale: scheduler best-effort — one tenant's failure must not kill the tick loop
+            except Exception as e:
+                logger.warning(
+                    "routing_tuner_tenant_failed",
+                    tenant_id=tenant_id, error=str(e)[:200],
+                )
+    logger.info(
+        "routing_tuner_aggregation_complete",
+        tenants_evaluated=len(tenants), proposals_written=proposals_written,
+    )
 
 
 async def _purge_activity_logs(session) -> None:

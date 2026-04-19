@@ -268,6 +268,7 @@ def compute_agent_embeddings(
 
     try:
         embeddings = embed_fn(texts)
+    # rationale: routing guard; falls back to deterministic routing on any error
     except Exception as e:
         mark_embeddings_degraded(f"{type(e).__name__}: {e}")
         logger.error(
@@ -279,6 +280,7 @@ def compute_agent_embeddings(
 
     try:
         matrix = np.asarray(embeddings, dtype=np.float64)
+    # rationale: routing guard; falls back to deterministic routing on any error
     except Exception as e:
         mark_embeddings_degraded(f"matrix conversion failed: {e}")
         return
@@ -324,6 +326,7 @@ def _embed_query(message: str) -> np.ndarray | None:
         # cache probe in a future pass.
         _metrics.record_routing_embedding_cache(hit=False)
         vec = embed_text(message)
+    # rationale: routing guard; falls back to deterministic routing on any error
     except Exception as e:
         logger.warning(
             "routing_query_embed_failed",
@@ -334,6 +337,7 @@ def _embed_query(message: str) -> np.ndarray | None:
 
     try:
         return np.asarray(vec, dtype=np.float64)
+    # rationale: routing guard; falls back to deterministic routing on any error
     except Exception:
         return None
 
@@ -567,6 +571,7 @@ async def _route_by_llm(
             max_requests=settings_obj.routing_llm_rate_limit_rpm,
             window_seconds=60,
         )
+    # rationale: routing guard; falls back to deterministic routing on any error
     except Exception as e:
         # Rate limit exceeded -> skip LLM, don't fail routing
         _metrics.record_routing_llm_outcome("rate_limited")
@@ -628,12 +633,14 @@ async def _route_by_llm(
 
         try:
             parsed = _json.loads(clean)
+        # rationale: routing guard; falls back to deterministic routing on any error
         except Exception:
             # Try to extract the first JSON object from the response
             m = re.search(r"\{.*?\}", clean, re.DOTALL)
             if m:
                 try:
                     parsed = _json.loads(m.group(0))
+                # rationale: routing guard; falls back to deterministic routing on any error
                 except Exception:
                     _metrics.record_routing_llm_outcome("rejected_parse")
                     return None
@@ -667,6 +674,7 @@ async def _route_by_llm(
         _metrics.record_routing_llm_outcome("accepted")
         return matched
 
+    # rationale: routing guard; falls back to deterministic routing on any error
     except Exception as e:
         _metrics.record_routing_llm_outcome("rejected_parse")
         logger.debug(
@@ -834,11 +842,32 @@ async def route_to_agent(
         )
 
     # Threshold snapshot: frozen for this decision; persisted to audit.
+    # PR7 — per-tenant overrides take precedence over the global
+    # settings. NULL columns fall through to settings, so a tenant
+    # can override only ``relative_margin`` without touching the
+    # rest. Cached 60s by routing_tuner so the per-request lookup
+    # is cheap.
+    tenant_overrides: dict[str, float | None] = {}
+    if db is not None:
+        try:
+            from cyrenza.learning.routing_tuner import (
+                get_tenant_threshold_overrides,
+            )
+            tenant_overrides = await get_tenant_threshold_overrides(
+                tenant_id=tenant_ctx.tenant_id, db=db,
+            )
+        # rationale: per-tenant override lookup best-effort; fall back to global on any failure
+        except Exception:
+            tenant_overrides = {}
     thresholds = GateThresholds(
-        high=settings_obj.routing_high_threshold,
-        medium=settings_obj.routing_medium_threshold,
-        noisy=settings_obj.routing_noisy_threshold,
-        relative_margin=settings_obj.routing_relative_margin,
+        high=tenant_overrides.get("high_threshold")
+            or settings_obj.routing_high_threshold,
+        medium=tenant_overrides.get("medium_threshold")
+            or settings_obj.routing_medium_threshold,
+        noisy=tenant_overrides.get("noisy_threshold")
+            or settings_obj.routing_noisy_threshold,
+        relative_margin=tenant_overrides.get("relative_margin")
+            or settings_obj.routing_relative_margin,
     )
 
     # --- Empty after sanitization -> fallback (no routing signal) ---
