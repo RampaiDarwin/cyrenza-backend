@@ -62,6 +62,7 @@ from cyrenza.pipeline.events import (
     message_start,
     message_stop,
     ping,
+    safety_warning,
 )
 from cyrenza.pipeline.prompt import build_few_shot_messages, build_system_prompt
 from cyrenza.pipeline.prov_streaming import StreamCitationBuffer
@@ -2081,9 +2082,18 @@ async def run_pipeline(
                     thinking_budget=_round_thinking_budget,
                     thinking_effort=_round_thinking_effort,
                 )
+                # PR4.E1 — defensive: tools=None means the provider
+                # MUST NOT emit tool_use blocks. If a future provider
+                # quirk emits one anyway, we'd silently drop the call;
+                # log + meter + emit a safety_warning so the regression
+                # is visible. Tracked across all events in this final
+                # round; non-zero on exit triggers the warning.
+                _unexpected_tool_use_seen = 0
                 async for event in event_iter:
                     if isinstance(event, BlockStart) and event.block_type == "text":
                         yield content_block_start(stream_id, block_index, ContentBlockType.TEXT).to_sse()
+                    elif isinstance(event, BlockStart) and event.block_type == "tool_use":
+                        _unexpected_tool_use_seen += 1
                     elif isinstance(event, BlockDelta) and event.delta_type == "text_delta":
                         # Phase 1 — same citation-buffer treatment as
                         # the main streaming path above. Forced
@@ -2111,6 +2121,32 @@ async def run_pipeline(
                     elif isinstance(event, MessageEnd):
                         total_input_tokens += event.input_tokens
                         total_output_tokens += event.output_tokens
+                if _unexpected_tool_use_seen:
+                    logger.warning(
+                        "max_rounds_unexpected_tool_use",
+                        agent_id=agent.agent_id,
+                        count=_unexpected_tool_use_seen,
+                    )
+                    try:
+                        from cyrenza.observability.metrics import (
+                            record_max_rounds_unexpected_tool_use,
+                        )
+                        record_max_rounds_unexpected_tool_use(
+                            agent_id=agent.agent_id,
+                            count=_unexpected_tool_use_seen,
+                        )
+                    # rationale: metric tick best-effort; never block the stream
+                    except Exception:
+                        pass
+                    yield safety_warning(
+                        stream_id,
+                        warning_type="max_rounds_tool_use_dropped",
+                        message=(
+                            f"Provider emitted {_unexpected_tool_use_seen} "
+                            "tool_use block(s) on the forced final round "
+                            "(tools=None). Tool calls were not executed."
+                        ),
+                    ).to_sse()
             # rationale: agentic loop — optional feature failures must degrade, not crash the stream
             except Exception as e:
                 logger.warning("forced_completion_failed", error=str(e))

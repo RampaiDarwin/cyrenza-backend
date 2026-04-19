@@ -32,7 +32,7 @@ logger = structlog.get_logger(__name__)
 
 REVIEWER_AGENT_ID = "system-reviewer"
 
-# D2: industry-specialised reviewers. Four reference verticals have
+# D2: industry-specialised reviewers. Reference verticals have
 # hand-authored YAMLs under ``agents/definitions/_system/``; every
 # other industry falls through to the generic ``system-reviewer``.
 INDUSTRY_REVIEWER_AGENT_IDS: dict[str, str] = {
@@ -40,6 +40,10 @@ INDUSTRY_REVIEWER_AGENT_IDS: dict[str, str] = {
     "finance": "system-reviewer-finance",
     "residential_real_estate": "system-reviewer-residential-re",
     "commercial_real_estate": "system-reviewer-commercial-re",
+    "insurance": "system-reviewer-insurance",
+    "consulting": "system-reviewer-consulting",
+    "marketing": "system-reviewer-marketing",
+    "business": "system-reviewer-business",
 }
 
 
@@ -68,15 +72,62 @@ class ReviewerContractError(RuntimeError):
 def _record_reviewer_failure_class(failure_class: str) -> None:
     """Best-effort counter tick for Remediation A2 / Phase 2a reviewer
     failure attribution. ``failure_class``:
-    outage | parse_failed | industry_specialist_missing | yaml_missing
-    | contradiction."""
+    outage_timeout | outage_network | outage_5xx | outage_other |
+    parse_failed | industry_specialist_missing | yaml_missing |
+    contradiction.
+
+    PR4.G1 — the historical ``outage`` bucket is now split four ways
+    (timeout / network / 5xx / other) so a flapping provider is
+    distinguishable from a total outage on the same dashboard."""
     try:
         from cyrenza.observability.metrics import (
             record_artifact_reviewer_failure_class,
         )
         record_artifact_reviewer_failure_class(failure_class=failure_class)
+    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
     except Exception:
         pass
+
+
+def _classify_reviewer_outage(exc: BaseException) -> str:
+    """Map an exception raised during the reviewer LLM call to one of
+    the ``outage_*`` failure classes. Optional dependency imports
+    are guarded so a missing httpx / aiohttp doesn't break the
+    classifier."""
+    import asyncio as _asyncio
+    if isinstance(exc, _asyncio.TimeoutError):
+        return "outage_timeout"
+    # httpx / aiohttp connect + timeout types — guard import in case
+    # the deps aren't present in the call-site environment.
+    try:
+        import httpx as _httpx
+        if isinstance(exc, _httpx.TimeoutException):
+            return "outage_timeout"
+        if isinstance(exc, _httpx.ConnectError):
+            return "outage_network"
+        if isinstance(exc, _httpx.HTTPStatusError):
+            try:
+                code = exc.response.status_code
+            except Exception:
+                code = None
+            if code is not None and 500 <= code < 600:
+                return "outage_5xx"
+    except ImportError:
+        pass
+    try:
+        import aiohttp as _aiohttp
+        if isinstance(exc, _aiohttp.ClientConnectorError):
+            return "outage_network"
+    except ImportError:
+        pass
+    # Fall back: try to read a status_code attribute for SDKs that
+    # raise their own 5xx wrappers (anthropic / openai).
+    code = getattr(getattr(exc, "response", None), "status_code", None)
+    if code is None:
+        code = getattr(exc, "status_code", None)
+    if isinstance(code, int) and 500 <= code < 600:
+        return "outage_5xx"
+    return "outage_other"
 
 
 def _pick_reviewer_agent_id(industry: str | None) -> str:
@@ -97,13 +148,19 @@ def _pick_reviewer_agent_id(industry: str | None) -> str:
     try:
         from cyrenza.agents.registry import get_registry
         registry = get_registry()
+    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
     except Exception:
         registry = None
     if registry is not None and registry.get(specialised):
         return specialised
     # Specialist expected but missing — tick the attribution counter.
+    # PR4.G2 — log level is WARNING (not INFO) so a missing
+    # specialist YAML in production paginates an alert. The CI gate
+    # tests/test_all_specialists_present.py prevents this in code
+    # review by failing the build when INDUSTRY_REVIEWER_AGENT_IDS
+    # references a YAML that doesn't exist on disk.
     _record_reviewer_failure_class("industry_specialist_missing")
-    logger.info(
+    logger.warning(
         "reviewer_industry_specialist_missing",
         industry=industry,
         expected_agent_id=specialised,
@@ -198,11 +255,21 @@ async def review_artifact(
             parse_failed=True,
             reviewer_model="setup_error",
         )
+    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
     except Exception as e:
-        # Any other exception — provider outage, timeout, network —
-        # classified as ``outage`` and fail-open.
-        _record_reviewer_failure_class("outage")
-        logger.warning("reviewer_call_failed", error=str(e)[:300])
+        # PR4.G1 — split the catch-all ``outage`` class so ops can
+        # tell flapping-provider from total-outage from network from
+        # 5xx-burst. Detection by exception type / module of origin
+        # (we can't always import provider exception classes here
+        # because they're optional dependencies).
+        failure_class = _classify_reviewer_outage(e)
+        _record_reviewer_failure_class(failure_class)
+        logger.warning(
+            "reviewer_call_failed",
+            failure_class=failure_class,
+            error=str(e)[:300],
+            error_type=e.__class__.__name__,
+        )
         return ReviewerVerdict(
             passed=True,   # fail-open — don't block on reviewer outage
             parse_failed=True,
@@ -235,6 +302,7 @@ async def review_artifact(
         )
         for issue in verdict.issues:
             record_artifact_reviewer_issues(severity=issue.severity)
+    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
     except Exception:
         pass
     if verdict.parse_failed:
@@ -300,6 +368,7 @@ async def _call_reviewer(
 
     try:
         registry = get_registry()
+    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
     except Exception as exc:
         _record_reviewer_failure_class("yaml_missing")
         raise ReviewerSetupError(
@@ -437,6 +506,7 @@ def _parse_reviewer_output(raw: str, *, reviewer_model: str) -> ReviewerVerdict:
                 record_artifact_reviewer_verdict_contradiction,
             )
             record_artifact_reviewer_verdict_contradiction()
+        # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
         except Exception:
             pass
         _record_reviewer_failure_class("contradiction")
@@ -451,6 +521,7 @@ def _parse_reviewer_output(raw: str, *, reviewer_model: str) -> ReviewerVerdict:
                 record_artifact_reviewer_verdict_contradiction,
             )
             record_artifact_reviewer_verdict_contradiction()
+        # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
         except Exception:
             pass
         _record_reviewer_failure_class("contradiction")

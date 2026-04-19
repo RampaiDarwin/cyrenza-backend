@@ -232,52 +232,26 @@ class VaultAnalyzeCorpusTool(BaseTool):
             )
 
             # Roll cluster metadata up onto the parent row.
+            from cyrenza.tools._vault_analyze_corpus_helpers import (
+                build_corpus_run_completion_state,
+                build_corpus_success_payload,
+            )
             corpus_run.cluster_count = corpus.cluster_count
             corpus_run.cluster_batch_run_ids = [
                 bid for cr in corpus.clusters for bid in cr.batch_run_ids
             ]
             corpus_run.status = "completed"
-            corpus_run.result_data = {
-                "total_documents": corpus.total_documents,
-                "cluster_count": corpus.cluster_count,
-                "recursion_depth": corpus.recursion_depth,
-                "aggregate": corpus.aggregate,
-                "timings_ms": corpus.timings_ms,
-            }
+            corpus_run.result_data = build_corpus_run_completion_state(corpus)
             await ctx.db.flush()
             await finalise_meta(
                 ctx.redis, stream_id=corpus_stream_id,
                 status="completed",
             )
-            return ToolResult.success({
-                "corpus_run_id": corpus_run.id,
-                "total_documents": corpus.total_documents,
-                "cluster_count": corpus.cluster_count,
-                "recursion_depth": corpus.recursion_depth,
-                "aggregate": corpus.aggregate,
-                "clusters": [
-                    {
-                        "cluster_id": cr.cluster_id,
-                        "file_count": len(cr.file_ids),
-                        "batch_run_ids": cr.batch_run_ids,
-                        "error": cr.error,
-                        "narrative": cr.narrative,
-                        "total_processed": (
-                            (cr.batch_result or {}).get("total_processed", 0)
-                            if cr.batch_result else 0
-                        ),
-                        "total_failed": (
-                            (cr.batch_result or {}).get("total_failed", 0)
-                            if cr.batch_result else 0
-                        ),
-                    }
-                    for cr in corpus.clusters
-                ],
-                "timings_ms": corpus.timings_ms,
-                # Tier E4 — FE subscribes here for live progress.
-                "stream_id": corpus_stream_id,
-                "stream_url": f"/v1/batches/{corpus_stream_id}/events",
-            })
+            return ToolResult.success(build_corpus_success_payload(
+                corpus=corpus,
+                corpus_run_id=corpus_run.id,
+                corpus_stream_id=corpus_stream_id,
+            ))
         # rationale: corpus run guard — per-cluster failures are captured
         # inside ClusterResult.error; only an orchestrator-level blow-up
         # reaches this except path.

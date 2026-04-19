@@ -1042,6 +1042,28 @@ try:
         registry=_REGISTRY,
     )
 
+    # PR4.E1 — provider emitted tool_use blocks on the forced final
+    # round of the agentic loop (tools=None). Should be 0 in steady
+    # state; non-zero indicates a provider-side regression that's
+    # silently dropping tool calls.
+    MAX_ROUNDS_UNEXPECTED_TOOL_USE_TOTAL = Counter(
+        "cyrenza_max_rounds_unexpected_tool_use_total",
+        "tool_use blocks emitted on the forced final round (where "
+        "tools=None was passed). Counts the number of dropped calls.",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+
+    # PR4.E4 — non-English content detected; the English-specific
+    # quality checks would otherwise pass vacuously. Tracked so we
+    # can size the multilingual roadmap by actual demand.
+    QUALITY_GATE_LOCALE_UNSUPPORTED_TOTAL = Counter(
+        "cyrenza_quality_gate_locale_unsupported_total",
+        "Synthesis quality-gate evaluations that hit non-English "
+        "content the gate cannot vouch for.",
+        registry=_REGISTRY,
+    )
+
     # A7 / B2. Web search provider errors, bucketed by class to give
     # ops visibility without logging raw provider exceptions (which
     # may contain auth material). Visibility-only — no SLO.
@@ -2392,6 +2414,21 @@ def record_notification_rate_limited(*, channel: str) -> None:
         NOTIFICATION_RATE_LIMITED_TOTAL.labels(
             channel=(channel or "unknown")[:32],
         ).inc()
+
+
+def record_max_rounds_unexpected_tool_use(*, agent_id: str, count: int) -> None:
+    """PR4.E1 — a provider emitted tool_use blocks on the forced final
+    round of the agentic loop. Should never fire in steady state."""
+    if _METRICS_AVAILABLE:
+        MAX_ROUNDS_UNEXPECTED_TOOL_USE_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:64],
+        ).inc(int(count or 1))
+
+
+def record_quality_gate_locale_unsupported() -> None:
+    """PR4.E4 — quality gate detected non-English content."""
+    if _METRICS_AVAILABLE:
+        QUALITY_GATE_LOCALE_UNSUPPORTED_TOTAL.inc()
 
 
 def record_web_search_provider_error(

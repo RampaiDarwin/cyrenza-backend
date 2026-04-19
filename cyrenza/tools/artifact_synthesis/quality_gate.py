@@ -53,6 +53,7 @@ def _record_gate_exception(stage: str) -> None:
             record_artifact_provenance_gate_exception,
         )
         record_artifact_provenance_gate_exception(stage=stage)
+    # rationale: quality gate internal guard; ultimate fallback is to accept with warnings rather than fail the turn
     except Exception:
         pass
 
@@ -318,6 +319,7 @@ def _hedge_verb_uncited_density(full_text: str) -> float:
             MARKER_REGISTRY,
         )
         marker_regexes = [m.regex for m in MARKER_REGISTRY]
+    # rationale: quality gate internal guard; ultimate fallback is to accept with warnings rather than fail the turn
     except Exception:
         marker_regexes = []
 
@@ -442,8 +444,47 @@ def evaluate(
             ))
             score -= 0.2
 
-    # 5. Provenance coverage (≥ 2 numeric claims trigger) ------------------
+    # 4b. Locale check ------------------------------------------------------
+    # PR4.E4 — every English-specific check below this point (numeric
+    # claim regex, hedge-verb set, filler patterns) silently passes
+    # vacuously on non-English content because their patterns don't
+    # match. Detect non-English content and emit one explicit major
+    # issue so the limitation is visible: the reviewer treats it as
+    # blocking, the engine retries once at the escalated tier, and a
+    # second failure flips review_status='failed' with this code on
+    # the issue list.
     full_text = "\n\n".join(s.body for s in result.sections)
+    if _looks_non_english(full_text):
+        issues.append(QualityIssue(
+            code="quality_gate_locale_unsupported",
+            message=(
+                "Quality gate detected non-English content; the "
+                "English-specific provenance, hedge-verb, and filler "
+                "checks would otherwise pass vacuously. Multilingual "
+                "support is on the roadmap; today the gate cannot "
+                "vouch for this artifact's quality."
+            ),
+        ))
+        score -= 0.10
+        try:
+            from cyrenza.observability.metrics import (
+                record_quality_gate_locale_unsupported,
+            )
+            record_quality_gate_locale_unsupported()
+        # rationale: metric tick best-effort; never block the gate
+        except Exception:
+            pass
+        # Skip checks 5–7 (numeric claim coverage, hedge-verb density,
+        # filler rate) — they're English-only and would muddy the
+        # signal. Empty-section check (8) is locale-agnostic and
+        # still runs below.
+        return QualityReport(
+            passed=False,
+            score=max(0.0, score),
+            issues=issues,
+        )
+
+    # 5. Provenance coverage (≥ 2 numeric claims trigger) ------------------
     numeric_claims = _count_numeric_claims(full_text)
     if numeric_claims >= _NUMERIC_CLAIM_MIN:
         try:
@@ -464,6 +505,7 @@ def evaluate(
                 )
             )
             prov_cov = provenance_coverage(full_text)
+        # rationale: quality gate internal guard; ultimate fallback is to accept with warnings rather than fail the turn
         except Exception as exc:
             _record_gate_exception("coverage")
             raise QualityGateError(
@@ -491,6 +533,7 @@ def evaluate(
                     )
                     if near is None:
                         uncited.append(cm.group(0))
+            # rationale: quality gate internal guard; ultimate fallback is to accept with warnings rather than fail the turn
             except Exception as exc:
                 _record_gate_exception("parse")
                 raise QualityGateError(
@@ -513,6 +556,7 @@ def evaluate(
                     record_artifact_provenance_coverage_gated,
                 )
                 record_artifact_provenance_coverage_gated()
+            # rationale: quality gate internal guard; ultimate fallback is to accept with warnings rather than fail the turn
             except Exception:
                 pass
 
@@ -571,6 +615,50 @@ def evaluate(
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+# PR4.E4 — language-detection heuristic.
+#
+# We don't pull in ``langdetect`` (extra dep + slow on long docs).
+# Two fast signals on the first ~500 chars:
+#   1. ASCII ratio — Latin-derived languages are nearly all ASCII.
+#      Below 0.85 strongly suggests CJK / Cyrillic / Arabic / etc.
+#   2. English stop-word density — a real English document hits at
+#      least one of the most common stop-words every ~30 words. A
+#      French / Spanish / German document usually does not.
+# Either signal failing flips us to non-English. Designed for
+# precision (don't false-positive on English with code blocks or
+# numeric tables) at the cost of recall (some Latin-script
+# non-English documents may slip through; the issue list will then
+# show the relevant English-only checks vacuously passing — same as
+# pre-fix, no worse).
+_ENGLISH_STOPWORDS = frozenset({
+    "the", "and", "of", "to", "in", "is", "that", "for", "on",
+    "with", "as", "this", "by", "are", "it", "be", "an", "or",
+    "from", "at", "we", "have", "has", "but", "not", "their",
+})
+
+
+def _looks_non_english(text: str) -> bool:
+    if not text:
+        return False
+    sample = text[:500]
+    if not sample.strip():
+        return False
+    # Signal 1 — ASCII ratio.
+    letters = [c for c in sample if c.isalpha()]
+    if letters:
+        ascii_ratio = sum(1 for c in letters if c.isascii()) / len(letters)
+        if ascii_ratio < 0.85:
+            return True
+    # Signal 2 — English stop-word density.
+    words = re.findall(r"[A-Za-z]+", sample.lower())
+    if len(words) < 20:
+        # Too short to judge; assume English so we don't false-flag
+        # very short artifacts.
+        return False
+    hits = sum(1 for w in words if w in _ENGLISH_STOPWORDS)
+    return hits == 0
 
 
 def _count_words(text: str) -> int:
