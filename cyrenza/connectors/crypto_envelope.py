@@ -207,10 +207,214 @@ def rewrap_dek(
         )
 
 
+async def backfill_legacy_rows(
+    *,
+    dry_run: bool,
+    batch_size: int,
+    registry: KEKRegistry,
+    db: Any,
+) -> dict[str, int]:
+    """PR-F2 — convert every connector_config row with
+    ``key_version IS NULL`` to envelope form at the active version.
+
+    Per-batch transactional: a failure mid-sweep leaves the DB
+    consistent (already-converted rows stay converted; the rest
+    stay legacy and the next run picks them up).
+
+    Returns ``{"converted": N, "skipped": M, "failed": F}``.
+    """
+    from sqlalchemy import select, update
+
+    from cyrenza.config import get_settings
+    from cyrenza.models import ConnectorConfigRow
+
+    if not registry.is_envelope_active:
+        raise ConnectorError(
+            "Envelope encryption is disabled (active_version=0). "
+            "Enable it before backfilling."
+        )
+
+    settings = get_settings()
+    legacy_kek = getattr(settings, "connector_encryption_key", "") or ""
+    if not legacy_kek:
+        raise ConnectorError(
+            "settings.connector_encryption_key is empty — cannot decrypt "
+            "legacy rows for backfill."
+        )
+
+    converted = 0
+    skipped = 0
+    failed = 0
+
+    while True:
+        stmt = (
+            select(ConnectorConfigRow)
+            .where(ConnectorConfigRow.key_version.is_(None))
+            .where(ConnectorConfigRow.credentials_encrypted.isnot(None))
+            .limit(batch_size)
+        )
+        rows = list((await db.execute(stmt)).scalars().all())
+        if not rows:
+            break
+
+        for row in rows:
+            try:
+                # Legacy decrypt: single-KEK Fernet over the credentials.
+                creds = _legacy_decrypt(row.credentials_encrypted, legacy_kek)
+                # Re-encrypt under the active envelope.
+                ct, dek_wrapped, version = encrypt_credentials_envelope(
+                    creds, registry,
+                )
+                if dry_run:
+                    skipped += 1
+                    continue
+                await db.execute(
+                    update(ConnectorConfigRow)
+                    .where(ConnectorConfigRow.id == row.id)
+                    .values(
+                        credentials_encrypted=ct,
+                        dek_wrapped=dek_wrapped,
+                        key_version=version,
+                    )
+                )
+                converted += 1
+            # rationale: backfill best-effort; one row's decrypt failure
+            # must not stop the sweep — a corrupt row is logged and
+            # left as-is for operator inspection
+            except Exception as e:
+                failed += 1
+                logger.warning(
+                    "envelope_backfill_row_failed",
+                    row_id=row.id, error=str(e)[:200],
+                )
+
+        if not dry_run:
+            await db.commit()
+        # If dry-run, the SELECT will keep returning the same rows;
+        # break after one batch.
+        if dry_run:
+            break
+
+    logger.info(
+        "envelope_backfill_complete",
+        converted=converted, skipped=skipped, failed=failed,
+        dry_run=dry_run,
+    )
+    return {"converted": converted, "skipped": skipped, "failed": failed}
+
+
+async def rotate_kek_version(
+    *,
+    from_version: int,
+    to_version: int,
+    dry_run: bool,
+    batch_size: int,
+    registry: KEKRegistry,
+    db: Any,
+) -> dict[str, int]:
+    """PR-F2 — re-wrap every row at ``from_version`` to
+    ``to_version``. Credentials ciphertext is never touched — only
+    ``dek_wrapped`` and ``key_version`` move.
+
+    Both versions must be in the registry; the rotation tool
+    refuses to start otherwise. After this completes, the operator
+    can remove ``from_version`` from
+    ``connector_encryption_keks_extra``.
+
+    Returns ``{"converted": N, "skipped": M, "failed": F}``.
+    """
+    from sqlalchemy import select, update
+
+    from cyrenza.models import ConnectorConfigRow
+
+    # Pre-flight: both versions must resolve.
+    registry.get(from_version)
+    registry.get(to_version)
+    if from_version == to_version:
+        return {"converted": 0, "skipped": 0, "failed": 0}
+
+    converted = 0
+    skipped = 0
+    failed = 0
+
+    while True:
+        stmt = (
+            select(ConnectorConfigRow)
+            .where(ConnectorConfigRow.key_version == from_version)
+            .where(ConnectorConfigRow.dek_wrapped.isnot(None))
+            .limit(batch_size)
+        )
+        rows = list((await db.execute(stmt)).scalars().all())
+        if not rows:
+            break
+
+        for row in rows:
+            try:
+                new_wrapped, new_version = rewrap_dek(
+                    dek_wrapped=row.dek_wrapped,
+                    from_version=from_version,
+                    to_version=to_version,
+                    registry=registry,
+                )
+                if dry_run:
+                    skipped += 1
+                    continue
+                await db.execute(
+                    update(ConnectorConfigRow)
+                    .where(ConnectorConfigRow.id == row.id)
+                    .values(
+                        dek_wrapped=new_wrapped,
+                        key_version=new_version,
+                    )
+                )
+                converted += 1
+            # rationale: rotation best-effort per row; a corrupt
+            # dek_wrapped is logged and left for operator inspection
+            except Exception as e:
+                failed += 1
+                logger.warning(
+                    "envelope_rotate_row_failed",
+                    row_id=row.id, error=str(e)[:200],
+                )
+
+        if not dry_run:
+            await db.commit()
+        if dry_run:
+            break
+
+    logger.info(
+        "envelope_rotate_complete",
+        from_version=from_version, to_version=to_version,
+        converted=converted, skipped=skipped, failed=failed,
+        dry_run=dry_run,
+    )
+    return {"converted": converted, "skipped": skipped, "failed": failed}
+
+
+def _legacy_decrypt(ciphertext: str, kek: str) -> dict[str, Any]:
+    """Single-KEK Fernet decrypt for backfill of legacy rows. Lives
+    here (not in crypto.py) so the backfill is self-contained and
+    crypto.py's public ``decrypt_credentials`` doesn't grow a
+    "force legacy mode" parameter."""
+    try:
+        return json.loads(
+            Fernet(
+                kek.encode() if isinstance(kek, str) else kek,
+            ).decrypt(ciphertext.encode())
+        )
+    except InvalidToken:
+        raise ConnectorError(
+            "Legacy credentials decrypt failed — KEK rotated before "
+            "backfill ran or row is corrupt."
+        )
+
+
 __all__ = [
     "KEKRegistry",
+    "backfill_legacy_rows",
     "decrypt_credentials_envelope",
     "encrypt_credentials_envelope",
     "load_kek_registry",
     "rewrap_dek",
+    "rotate_kek_version",
 ]

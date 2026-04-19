@@ -95,6 +95,13 @@ from cyrenza.routers.admin.routing import (
     reject_routing_proposal,
 )
 from cyrenza.routers.admin.routing import router as _routing_tuner_router
+# PR-F2 — connector KEK rotation workflow.
+from cyrenza.routers.admin.connectors import (
+    backfill_envelope,
+    kek_status,
+    rotate_kek,
+)
+from cyrenza.routers.admin.connectors import router as _connectors_admin_router
 
 
 router = APIRouter(tags=["admin"])
@@ -106,6 +113,7 @@ router.include_router(_debug_router)
 router.include_router(_corpus_budgets_router)
 router.include_router(_shadow_tests_router)
 router.include_router(_routing_tuner_router)
+router.include_router(_connectors_admin_router)
 
 
 __all__ = [
@@ -165,4 +173,8 @@ __all__ = [
     "get_routing_thresholds",
     "list_routing_proposals",
     "reject_routing_proposal",
+    # connector KEK rotation (PR-F2)
+    "backfill_envelope",
+    "kek_status",
+    "rotate_kek",
 ]

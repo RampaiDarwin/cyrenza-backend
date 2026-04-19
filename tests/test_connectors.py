@@ -73,25 +73,76 @@ def _make_ctx(**overrides) -> ConnectorContext:
 
 
 class TestCredentialEncryption:
+    """PR-F1 widened the encrypt_credentials return to a 3-tuple
+    (ciphertext, dek_wrapped, key_version). The keyword-only
+    dek_wrapped + key_version on decrypt route to envelope vs
+    legacy. These tests pin the round-trip on both paths."""
 
-    def test_encrypt_decrypt_roundtrip(self):
+    def test_encrypt_decrypt_roundtrip_envelope(self, monkeypatch):
         key = generate_encryption_key()
         data = {"access_token": "abc123", "refresh_token": "xyz789"}
-        encrypted = encrypt_credentials(data, key)
+
+        # Stub settings so the envelope registry sees the test key as v1.
+        class _S:
+            connector_encryption_key = key
+            connector_encryption_keks_extra = []
+            connector_encryption_active_version = 1
+        monkeypatch.setattr("cyrenza.config.get_settings", lambda: _S)
+
+        encrypted, dek_wrapped, version = encrypt_credentials(data, key)
+        assert version == 1
+        assert dek_wrapped is not None
+        decrypted = decrypt_credentials(
+            encrypted, key,
+            dek_wrapped=dek_wrapped, key_version=version,
+        )
+        assert decrypted == data
+
+    def test_encrypt_decrypt_roundtrip_legacy(self, monkeypatch):
+        key = generate_encryption_key()
+        data = {"access_token": "abc123", "refresh_token": "xyz789"}
+
+        # Disable envelope so the write returns legacy shape.
+        class _S:
+            connector_encryption_key = key
+            connector_encryption_keks_extra = []
+            connector_encryption_active_version = 0
+        monkeypatch.setattr("cyrenza.config.get_settings", lambda: _S)
+
+        encrypted, dek_wrapped, version = encrypt_credentials(data, key)
+        assert dek_wrapped is None
+        assert version is None
         decrypted = decrypt_credentials(encrypted, key)
         assert decrypted == data
 
-    def test_encrypted_is_not_plaintext(self):
+    def test_encrypted_is_not_plaintext(self, monkeypatch):
         key = generate_encryption_key()
         data = {"api_key": "secret-key-value"}
-        encrypted = encrypt_credentials(data, key)
+
+        class _S:
+            connector_encryption_key = key
+            connector_encryption_keks_extra = []
+            connector_encryption_active_version = 1
+        monkeypatch.setattr("cyrenza.config.get_settings", lambda: _S)
+
+        encrypted, _, _ = encrypt_credentials(data, key)
         assert "secret-key-value" not in encrypted
 
-    def test_wrong_key_raises(self):
+    def test_wrong_key_raises(self, monkeypatch):
+        """In legacy mode (active_version=0), decrypting with a
+        different KEK raises the existing 'key may have been rotated'
+        ConnectorError."""
         key1 = generate_encryption_key()
         key2 = generate_encryption_key()
         data = {"token": "abc"}
-        encrypted = encrypt_credentials(data, key1)
+
+        class _S:
+            connector_encryption_key = key1
+            connector_encryption_keks_extra = []
+            connector_encryption_active_version = 0
+        monkeypatch.setattr("cyrenza.config.get_settings", lambda: _S)
+
+        encrypted, _, _ = encrypt_credentials(data, key1)
         with pytest.raises(ConnectorError, match="decrypt"):
             decrypt_credentials(encrypted, key2)
 
