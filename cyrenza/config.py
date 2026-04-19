@@ -500,6 +500,19 @@ class Settings(BaseSettings):
     # GDPR / compliance audit trail survives. Set to 0 to disable
     # the purge entirely (not recommended in production).
     activity_log_retention_days: int = 365
+    # PR6 — cap on simultaneous active shadow tests sampled per chat
+    # turn for one (tenant, agent_id). When more than this many
+    # tests are active, only the first N (by created_at) get a
+    # candidate run on the current turn. Each candidate run is one
+    # extra LLM call, so this directly bounds shadow-test cost. Set
+    # to 0 to disable shadow-test dual-emit entirely without having
+    # to flip every active test to abandoned.
+    shadow_test_max_concurrent_per_tenant: int = 5
+    # PR6 — cap on the candidate-run text length. Bounded so a
+    # runaway candidate doesn't burn through the same token budget
+    # as the user-visible response. Diffs are usually decisive in
+    # the first ~500 tokens.
+    shadow_test_candidate_max_tokens: int = 2000
     # High-severity firings can optionally email the user. Uses the
     # existing SMTP config if set; otherwise a no-op.
     watcher_email_for_high_severity: bool = False

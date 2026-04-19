@@ -41,7 +41,9 @@ def _strip_markers_in_cells(table_data: dict | None) -> dict | None:
         cleaned = value
         for marker_type in MARKER_REGISTRY:
             cleaned = marker_type.regex.sub("", cleaned)
-        return cleaned
+        # Trim whitespace orphaned by the strip — e.g. "Revenue [PROV:...]"
+        # would otherwise become "Revenue " with a trailing space.
+        return cleaned.strip()
 
     def _walk(node: Any) -> None:
         if isinstance(node, dict):

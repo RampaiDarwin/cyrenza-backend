@@ -296,6 +296,112 @@ def _estimate_messages_tokens(messages: list[dict], system_prompt: str) -> int:
     return total
 
 
+async def _schedule_shadow_test_candidates(
+    *,
+    tenant_id: str,
+    agent_spec: dict,
+    agent_id: str,
+    baseline_text: str,
+    baseline_tool_calls: list[str],
+    baseline_citation_count: int,
+    message_id: str | None,
+    request_context: list,
+    workflow_context: Any,
+    firm_knowledge_enabled: bool,
+    memory_context: str | None,
+    compiled_system_context: str,
+    messages: list[dict],
+    active_model_info: Any,
+    llm_temperature: float,
+    db: Any,
+) -> None:
+    """PR6 — schedule background candidate runs for every active
+    shadow test against ``(tenant_id, agent_id)``. Bounded by
+    ``settings.shadow_test_max_concurrent_per_tenant``; ``0`` disables.
+
+    Each candidate run reuses the live ``messages`` list (so tool
+    results stay in scope) and the same model, but rebuilds the
+    system prompt with the test's ``candidate_overrides``. Tools are
+    disabled on the candidate path — the diff captures TEXT
+    divergence under the same input, not a parallel tool execution.
+    """
+    settings = get_settings()
+    max_concurrent = int(
+        getattr(settings, "shadow_test_max_concurrent_per_tenant", 5) or 0
+    )
+    if max_concurrent <= 0:
+        return
+
+    from cyrenza.db import _session_factory
+    from cyrenza.learning.shadow_tester import (
+        get_active_tests, schedule_candidate_run,
+    )
+
+    if _session_factory is None:
+        return
+
+    active = await get_active_tests(
+        tenant_id=tenant_id, agent_id=agent_id, db=db,
+    )
+    if not active:
+        return
+
+    candidate_max_tokens = int(
+        getattr(settings, "shadow_test_candidate_max_tokens", 2000) or 2000
+    )
+
+    for test in active[:max_concurrent]:
+        candidate_prompt = build_system_prompt(
+            agent_spec, [], request_context,
+            workflow_context=workflow_context,
+            firm_knowledge_enabled=firm_knowledge_enabled,
+            prompt_overrides=list(test.candidate_overrides or []),
+            memory_context=memory_context,
+        )
+        if compiled_system_context:
+            candidate_prompt += "\n\n## CONTEXT\n" + compiled_system_context
+
+        # Bind everything by default-arg so the closure captures the
+        # current values, not the loop's last iteration (classic
+        # closure-over-loop-variable trap).
+        async def _runner(
+            _candidate_prompt: str = candidate_prompt,
+        ) -> tuple[str, list[str], int]:
+            from cyrenza.llm.providers import (
+                BlockDelta as _BD,
+                stream_with_fallback as _swf,
+            )
+            text_parts: list[str] = []
+            try:
+                event_iter, _, _ = await _swf(
+                    model=active_model_info,
+                    system_prompt=_candidate_prompt,
+                    messages=messages,
+                    tools=None,
+                    temperature=llm_temperature,
+                    max_tokens=candidate_max_tokens,
+                    thinking_budget=None,
+                    thinking_effort=None,
+                )
+                async for ev in event_iter:
+                    if isinstance(ev, _BD) and ev.delta_type == "text_delta":
+                        text_parts.append(ev.text)
+            # rationale: candidate run best-effort; failures must not affect user-visible delivery
+            except Exception:
+                pass
+            return "".join(text_parts), [], 0
+
+        await schedule_candidate_run(
+            test=test,
+            candidate_runner=_runner(),
+            baseline_text=baseline_text,
+            baseline_tool_calls=baseline_tool_calls,
+            baseline_citation_count=baseline_citation_count,
+            message_id=message_id,
+            db_factory=_session_factory,
+        )
+
+
 def _compact_old_tool_results(messages: list[dict]) -> None:
     """Truncate tool results from older rounds to free context space.
 
@@ -2552,6 +2658,50 @@ async def run_pipeline(
                 _spawn_task(
                     f"memory_extract:{request.conversation_id or 'no-conv'}",
                     _extract_with_digest(),
+                )
+
+            # PR6 — shadow-test dual-emit. After the user-visible
+            # response completes, find every active shadow test for
+            # (tenant, agent_id) and schedule a background candidate
+            # run per test. The candidate uses the SAME messages
+            # (tool calls already executed) and the SAME model, but
+            # with the test's candidate_overrides applied to the
+            # system prompt. The diff is recorded on
+            # ShadowDiffRow + ticks
+            # cyrenza_shadow_diff_recorded_total{test_id}.
+            #
+            # Bounded by settings.shadow_test_max_concurrent_per_tenant
+            # (default 5). Set to 0 to disable.
+            try:
+                if accumulated_text and conv:
+                    await _schedule_shadow_test_candidates(
+                        tenant_id=auth.tenant_id,
+                        agent_spec=agent.spec,
+                        agent_id=agent.agent_id,
+                        baseline_text=accumulated_text,
+                        baseline_tool_calls=[
+                            tc.get("name", "") for tc in all_tool_calls
+                        ],
+                        baseline_citation_count=(
+                            len(citation_buffer.citations_as_dicts())
+                            if citation_buffer is not None else 0
+                        ),
+                        message_id=message_id,
+                        request_context=request.context,
+                        workflow_context=_wf_ctx,
+                        firm_knowledge_enabled=_t8_firm_knowledge_enabled,
+                        memory_context=_t8_memory_context,
+                        compiled_system_context=compiled.system_context,
+                        messages=messages,
+                        active_model_info=active_model_info,
+                        llm_temperature=_llm_temp,
+                        db=db,
+                    )
+            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+            except Exception as _shadow_err:
+                logger.debug(
+                    "shadow_test_schedule_failed",
+                    error=str(_shadow_err)[:200],
                 )
         # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as e:
