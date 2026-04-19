@@ -25,6 +25,7 @@ from cyrenza.routers import (
     workflows, connectors, firm_knowledge,
     eval as eval_router,          # Tranche 9 9A
     watchers as watchers_router,  # Tranche 9 9B
+    batches as batches_router,    # Tier A2 — batch-run status
 )
 
 logger = structlog.get_logger(__name__)
@@ -60,25 +61,73 @@ async def lifespan(app: FastAPI):
     )
     logging.basicConfig(format="%(message)s", level=logging.getLevelName(settings.log_level.upper()))
 
+    # PR-I2: production-only guard against placeholder / short secrets.
+    # Runs before lifespan_db() so a misconfigured deploy fails fast
+    # without ever opening a database connection.
+    from cyrenza.security.secret_guard import assert_production_secrets_configured
+    assert_production_secrets_configured(settings)
+
     async with lifespan_db():
         # Initialize centralized tracing
         from cyrenza.observability.tracing import init_tracing
         init_tracing(otel_enabled=settings.otel_enabled, endpoint=settings.otel_endpoint)
 
+        # PR-I7 follow-up: verify Redis maxmemory-policy won't silently
+        # evict refresh tokens + rate-limit counters under memory pressure.
+        # Non-fatal — logs a warning on unsafe policies.
+        try:
+            from cyrenza.db import get_redis
+            from cyrenza.observability.redis_config_check import (
+                check_redis_eviction_policy,
+            )
+            await check_redis_eviction_policy(get_redis())
+        # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
+        except Exception as _redis_chk_err:  # rationale: startup check is informational; failure must not block boot
+            logger.debug(
+                "redis_config_check_skipped",
+                error=str(_redis_chk_err)[:200],
+            )
+
+        from cyrenza.db import _engine, Base
+        is_postgres = "postgresql" in settings.database_url
+
+        if settings.environment == "production" and not is_postgres:
+            raise RuntimeError(
+                "Production requires PostgreSQL (RLS is the multi-tenant "
+                "boundary and is PostgreSQL-only). Got "
+                f"{settings.database_url.split('://')[0] or 'unknown'}."
+            )
+
+        if _engine and settings.environment == "development":
+            # PR-I3: dev boot applies Alembic migrations instead of calling
+            # Base.metadata.create_all(). One code path for schema evolution
+            # in dev matches production, so schema drift surfaces locally
+            # before it can land in a PR.
+            from pathlib import Path
+
+            from alembic import command as _alembic_command
+            from alembic.config import Config as _AlembicConfig
+
+            def _run_upgrade() -> None:
+                ini_path = Path(__file__).resolve().parent.parent / "alembic.ini"
+                cfg = _AlembicConfig(str(ini_path))
+                cfg.set_main_option("sqlalchemy.url", settings.database_url)
+                _alembic_command.upgrade(cfg, "head")
+
+            await asyncio.to_thread(_run_upgrade)
+            logger.info("Dev mode: alembic upgrade head applied")
+
+        # RLS policies apply in every environment that uses PostgreSQL —
+        # not just dev. The startup audit fails the boot if any expected
+        # policy is missing, so a misconfigured deploy never serves traffic.
+        if _engine and is_postgres:
+            from cyrenza.security.rls import apply_rls_policies
+            from cyrenza.security.rls_audit import verify_rls_policies
+            rls_count = await apply_rls_policies(_engine)
+            logger.info("rls_policies_applied", count=rls_count)
+            await verify_rls_policies(_engine)
+
         if settings.environment == "development":
-            from cyrenza.db import _engine, Base
-            if _engine:
-                async with _engine.begin() as conn:
-                    await conn.run_sync(Base.metadata.create_all)
-                logger.info("Dev mode: database tables created")
-
-                # Apply RLS policies (PostgreSQL only, no-op for SQLite)
-                if "postgresql" in settings.database_url:
-                    from cyrenza.security.rls import apply_rls_policies
-                    rls_count = await apply_rls_policies(_engine)
-                    if rls_count:
-                        logger.info(f"RLS policies applied to {rls_count} tables")
-
             await _seed_dev_user()
 
         # Load agents
@@ -107,6 +156,27 @@ async def lifespan(app: FastAPI):
         # Init tool registry
         from cyrenza.tools.registry import init_tool_registry
         init_tool_registry()
+
+        # Phase 4 — startup-only tokenizer drift check. Logs the ratio
+        # of the legacy char/4 heuristic to the real tokeniser on a
+        # canonical audit-gate fixture. A ratio far from 1.0 means
+        # the thinking-vs-visible gate was likely false-positiving
+        # against itself. One line per boot, not per request.
+        try:
+            from cyrenza.llm.tokenizer import heuristic_vs_tokenizer_ratio
+            _benchmark = (
+                "I reviewed the Sea Point CMA comps: six sales between "
+                "8.2M and 11.5M ZAR, median R/sqm 95200. The subject at "
+                "95sqm with partial sea view and 8th-floor placement "
+                "supports a listing of R10.8-11.2M, allowing 3-4% "
+                "negotiation room. Adjustments: +4% for floor level, "
+                "-2% for age (2012 vs 2018 median), +1% for partial sea."
+            )
+            _ratio = heuristic_vs_tokenizer_ratio(_benchmark)
+            logger.info("tokenizer_drift_check", heuristic_over_tokenizer=round(_ratio, 3))
+        # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
+        except Exception as _exc:  # pragma: no cover — never fatal
+            logger.warning("tokenizer_drift_check_failed", error=str(_exc))
 
         # Init connector + adapter registries
         from cyrenza.connectors.registry import init_connector_registry
@@ -162,6 +232,7 @@ async def lifespan(app: FastAPI):
                     mode="embeddings",
                     agent_count=registry.count,
                 )
+        # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
         except Exception as e:
             # Don't fail startup — log loud and rely on the retry loop.
             logger.error(
@@ -192,6 +263,7 @@ async def lifespan(app: FastAPI):
         except RuntimeError:
             # Explicit fail-fast — propagate.
             raise
+        # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
         except Exception as e:
             if weaviate_settings.require_weaviate_at_startup:
                 raise RuntimeError(
@@ -202,43 +274,37 @@ async def lifespan(app: FastAPI):
         # Retry pending ingestions
         try:
             await _retry_pending_ingestions()
+        # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
         except Exception as e:
             logger.warning(f"Pending ingestion retry failed: {e}")
 
         # Start scheduler
+        from cyrenza.observability.task_manager import spawn as _spawn_task
         from cyrenza.scheduler.runner import scheduler_loop
-        scheduler_task = asyncio.create_task(scheduler_loop(interval=60))
+        scheduler_task = _spawn_task("scheduler_loop", scheduler_loop(interval=60))
         logger.info("Scheduler started")
 
         # Start connector sync engine
         from cyrenza.connectors.sync_engine import sync_engine_loop
-        sync_engine_task = asyncio.create_task(
-            sync_engine_loop(interval=settings.connector_sync_interval)
+        sync_engine_task = _spawn_task(
+            "connector_sync_engine",
+            sync_engine_loop(interval=settings.connector_sync_interval),
         )
 
         # Phase 4: event-loop lag sampler. Reports
         # `cyrenza_event_loop_lag_seconds` every second so ops can tell
         # when the loop is saturated.
         from cyrenza.observability.metrics import event_loop_lag_sampler
-        lag_task = asyncio.create_task(event_loop_lag_sampler(interval=1.0))
+        lag_task = _spawn_task(
+            "event_loop_lag_sampler", event_loop_lag_sampler(interval=1.0),
+        )
 
         yield
 
-        lag_task.cancel()
-        sync_engine_task.cancel()
-        scheduler_task.cancel()
-        try:
-            await scheduler_task
-        except asyncio.CancelledError:
-            pass
-        try:
-            await sync_engine_task
-        except asyncio.CancelledError:
-            pass
-        try:
-            await lag_task
-        except asyncio.CancelledError:
-            pass
+        # Drain every supervised background task — cancels any that are
+        # still running and waits briefly for them to exit cleanly.
+        from cyrenza.observability.task_manager import shutdown_task_manager
+        await shutdown_task_manager(timeout=10.0)
 
 
 def create_app() -> FastAPI:
@@ -341,6 +407,7 @@ def create_app() -> FastAPI:
             trace.set_tracer_provider(provider)
             FastAPIInstrumentor.instrument_app(app)
             logger.info("OpenTelemetry initialized", endpoint=settings.otel_endpoint)
+        # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
         except Exception as e:
             logger.warning("OpenTelemetry initialization failed", error=str(e))
 
@@ -387,6 +454,7 @@ def create_app() -> FastAPI:
     app.include_router(eval_router.router, prefix="/v1")
     # Tranche 9 9B — Watchers CRUD + firings feed.
     app.include_router(watchers_router.router, prefix="/v1")
+    app.include_router(batches_router.router, prefix="/v1")
 
     # Prometheus metrics endpoint
     if settings.metrics_enabled:
@@ -415,55 +483,65 @@ async def _seed_dev_user() -> None:
     try:
         from cyrenza.db import _session_factory
         from cyrenza.models import TenantRow, UserRow, WorkspaceRow
+        from sqlalchemy import text
         import bcrypt
 
         if not _session_factory:
             return
 
+        is_postgres = "postgresql" in settings.database_url
+
         async with _session_factory() as session:
-            existing = await session.get(TenantRow, "dev-tenant")
-            if existing:
-                return
+            async with session.begin():
+                if is_postgres:
+                    # Startup runs without a request tenant context; RLS is
+                    # active in every environment now, so the seed inserts
+                    # need admin bypass to pass the WITH CHECK predicate.
+                    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
 
-            tenant = TenantRow(
-                id="dev-tenant",
-                name="Cyrenza Dev",
-                slug="cyrenza-dev",
-                plan="enterprise",
-                enabled_industries=[
-                    "business", "commercial_real_estate", "consulting", "finance",
-                    "insurance", "legal", "marketing", "residential_real_estate",
-                ],
-            )
-            session.add(tenant)
+                existing = await session.get(TenantRow, "dev-tenant")
+                if existing:
+                    return
 
-            password_hash = bcrypt.hashpw(b"CyrenzaDev2026!", bcrypt.gensalt()).decode()
-            user = UserRow(
-                id="dev-user",
-                tenant_id="dev-tenant",
-                email="dev@cyrenza.com",
-                username="dev",
-                password_hash=password_hash,
-                role="owner",
-                status="active",
-                email_verified=True,
-                profile={"first_name": "Dev", "last_name": "User"},
-            )
-            session.add(user)
+                tenant = TenantRow(
+                    id="dev-tenant",
+                    name="Cyrenza Dev",
+                    slug="cyrenza-dev",
+                    plan="enterprise",
+                    enabled_industries=[
+                        "business", "commercial_real_estate", "consulting", "finance",
+                        "insurance", "legal", "marketing", "residential_real_estate",
+                    ],
+                )
+                session.add(tenant)
 
-            workspace = WorkspaceRow(
-                id="dev-workspace",
-                tenant_id="dev-tenant",
-                name="Dev Workspace",
-                slug="dev-workspace",
-                owner_id="dev-user",
-                is_personal=True,
-            )
-            session.add(workspace)
+                password_hash = bcrypt.hashpw(b"CyrenzaDev2026!", bcrypt.gensalt()).decode()
+                user = UserRow(
+                    id="dev-user",
+                    tenant_id="dev-tenant",
+                    email="dev@cyrenza.com",
+                    username="dev",
+                    password_hash=password_hash,
+                    role="owner",
+                    status="active",
+                    email_verified=True,
+                    profile={"first_name": "Dev", "last_name": "User"},
+                )
+                session.add(user)
 
-            await session.commit()
+                workspace = WorkspaceRow(
+                    id="dev-workspace",
+                    tenant_id="dev-tenant",
+                    name="Dev Workspace",
+                    slug="dev-workspace",
+                    owner_id="dev-user",
+                    is_personal=True,
+                )
+                session.add(workspace)
+
             logger.info("Dev user seeded", email="dev@cyrenza.com", password="CyrenzaDev2026!")
 
+    # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
     except Exception as e:
         logger.warning(f"Dev user seeding failed: {e}")
 

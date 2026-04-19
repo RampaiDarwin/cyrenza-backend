@@ -253,6 +253,7 @@ async def pick_optional_sections_llm(
             narrative=narrative,
             model_tier=model_tier,
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as exc:
         logger.debug(
             "optional_section_llm_failed_fallback_heuristic",
@@ -343,6 +344,7 @@ async def _llm_pick_headings(
             raw_text = "".join(text_parts).strip()
             if raw_text:
                 break
+        # rationale: defensive guard; failure is logged at this site, user path unaffected
         except Exception as exc:
             logger.debug(
                 "optional_section_llm_provider_error",
@@ -365,6 +367,7 @@ async def _llm_pick_headings(
         if not isinstance(include, list):
             return None
         return [str(h) for h in include if h]
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         return None
 

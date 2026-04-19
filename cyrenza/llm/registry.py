@@ -22,6 +22,14 @@ class ModelInfo:
     supports_streaming: bool = True
     supports_thinking: bool = False
     supports_adaptive_thinking: bool = False  # Opus 4.6 / Sonnet 4.6 — uses effort instead of budget_tokens
+    # Tier F1 — provider-level ephemeral prompt-prefix cache.
+    # Anthropic ≥ 0.40 supports the cache_control block; OpenAI +
+    # Google don't have an equivalent we rely on here (OpenAI's
+    # implicit prompt cache + Google's context caching are separate
+    # plans). Setting this True has no behaviour impact on its own —
+    # it gates callers that decide whether to build a cacheable
+    # block-list system_prompt.
+    supports_prompt_cache: bool = False
 
 
 # =============================================================================
@@ -40,6 +48,7 @@ MODELS: dict[str, ModelInfo] = {
         output_price_per_m=25.0,
         supports_thinking=True,
         supports_adaptive_thinking=True,
+        supports_prompt_cache=True,
     ),
     "claude-sonnet-4-6": ModelInfo(
         model_id="claude-sonnet-4-6",
@@ -51,6 +60,7 @@ MODELS: dict[str, ModelInfo] = {
         output_price_per_m=15.0,
         supports_thinking=True,
         supports_adaptive_thinking=True,
+        supports_prompt_cache=True,
     ),
     "claude-haiku-4-5-20251001": ModelInfo(
         model_id="claude-haiku-4-5-20251001",
@@ -61,6 +71,7 @@ MODELS: dict[str, ModelInfo] = {
         input_price_per_m=1.0,
         output_price_per_m=5.0,
         supports_thinking=True,
+        supports_prompt_cache=True,
     ),
     # Legacy — still available, kept for backward compat
     "claude-sonnet-4-20250514": ModelInfo(
@@ -72,6 +83,7 @@ MODELS: dict[str, ModelInfo] = {
         input_price_per_m=3.0,
         output_price_per_m=15.0,
         supports_thinking=True,
+        supports_prompt_cache=True,
     ),
     "claude-opus-4-20250514": ModelInfo(
         model_id="claude-opus-4-20250514",
@@ -82,6 +94,7 @@ MODELS: dict[str, ModelInfo] = {
         input_price_per_m=15.0,
         output_price_per_m=75.0,
         supports_thinking=True,
+        supports_prompt_cache=True,
     ),
 
     # --- OpenAI (GPT-5.4 / 4.1 / o-series) ---

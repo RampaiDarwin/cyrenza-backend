@@ -79,6 +79,7 @@ async def _search_federal_register(
         return ToolResult.error(
             "Federal Register timed out", code=ErrorCode.TIMEOUT,
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as exc:
         logger.warning("federal_register_failed", error=_redact(exc))
         return ToolResult.error(
@@ -129,6 +130,7 @@ async def _search_federal_register(
         record_web_search_provider_call(
             provider="federal_register", intent="regulatory",
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         pass
 

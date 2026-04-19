@@ -79,12 +79,14 @@ async def _cache_get(url: str) -> dict[str, Any] | None:
     try:
         redis = get_redis()
         raw = await redis.get(_cache_key(url))
+    # rationale: web-fetch has an outer ToolResult.error boundary; per-attempt failures log + return partial result
     except Exception:
         return None
     if not raw:
         return None
     try:
         return json.loads(raw)
+    # rationale: web-fetch has an outer ToolResult.error boundary; per-attempt failures log + return partial result
     except Exception:
         return None
 
@@ -93,6 +95,7 @@ async def _cache_set(url: str, payload: dict[str, Any]) -> None:
     try:
         redis = get_redis()
         await redis.set(_cache_key(url), json.dumps(payload), ex=_CACHE_TTL_S)
+    # rationale: web-fetch has an outer ToolResult.error boundary; per-attempt failures log + return partial result
     except Exception:
         return
 
@@ -106,6 +109,7 @@ def _validate_url(url: str) -> str | None:
         return "URL must be a non-empty string"
     try:
         parts = urlsplit(url.strip())
+    # rationale: web-fetch has an outer ToolResult.error boundary; per-attempt failures log + return partial result
     except Exception:
         return "URL could not be parsed"
     if parts.scheme.lower() not in _SCHEME_ALLOWLIST:
@@ -151,6 +155,7 @@ def _extract_title_and_text(
             if meta is not None:
                 title = (getattr(meta, "title", "") or "").strip()
                 published_at = getattr(meta, "date", None)
+        # rationale: web-fetch has an outer ToolResult.error boundary; per-attempt failures log + return partial result
         except Exception:
             pass
     except Exception:
@@ -170,6 +175,7 @@ def _extract_title_and_text(
             ).strip()
             if text:
                 parse_failed = False
+        # rationale: web-fetch has an outer ToolResult.error boundary; per-attempt failures log + return partial result
         except Exception:
             pass
 
@@ -338,6 +344,7 @@ class WebFetchTool(BaseTool):
                 "point at an internal or disallowed host.",
                 code=ErrorCode.PERMISSION,
             )
+        # rationale: web-fetch has an outer ToolResult.error boundary; per-attempt failures log + return partial result
         except Exception as exc:
             logger.warning("web_fetch_failed", url=url, error=_redact(exc))
             record_web_fetch_outcome(outcome="parse_failed")

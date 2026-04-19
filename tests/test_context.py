@@ -69,64 +69,64 @@ class TestTokenEstimation:
 class TestPIIRedaction:
     def test_redact_email(self):
         text = "Contact john.doe@example.com for details"
-        redacted, count = redact_pii(text)
+        redacted, count, _ = redact_pii(text)
         assert "[EMAIL_REDACTED]" in redacted
         assert "john.doe@example.com" not in redacted
         assert count == 1
 
     def test_redact_ssn(self):
         text = "SSN: 123-45-6789"
-        redacted, count = redact_pii(text)
+        redacted, count, _ = redact_pii(text)
         assert "[SSN_REDACTED]" in redacted
         assert "123-45-6789" not in redacted
         assert count == 1
 
     def test_redact_credit_card_visa(self):
         text = "Card: 4111111111111111"
-        redacted, count = redact_pii(text)
+        redacted, count, _ = redact_pii(text)
         assert "[CARD_REDACTED]" in redacted
         assert "4111111111111111" not in redacted
 
     def test_redact_credit_card_mastercard(self):
         text = "Card: 5500000000000004"
-        redacted, count = redact_pii(text)
+        redacted, count, _ = redact_pii(text)
         assert "[CARD_REDACTED]" in redacted
 
     def test_redact_phone(self):
         text = "Call (555) 123-4567"
-        redacted, count = redact_pii(text)
+        redacted, count, _ = redact_pii(text)
         assert "[PHONE_REDACTED]" in redacted
         assert count == 1
 
     def test_redact_api_key(self):
         text = "Key: sk-abcdefghijklmnopqrstuvwxyz123456789"
-        redacted, count = redact_pii(text)
+        redacted, count, _ = redact_pii(text)
         assert "[KEY_REDACTED]" in redacted
 
     def test_redact_multiple_types(self):
         text = "Email: test@test.com, SSN: 123-45-6789, Phone: 555-123-4567"
-        redacted, count = redact_pii(text)
+        redacted, count, _ = redact_pii(text)
         assert count >= 3
         assert "test@test.com" not in redacted
         assert "123-45-6789" not in redacted
 
     def test_redact_preserves_non_pii(self):
         text = "Revenue was $5.2M with EBITDA of $1.1M"
-        redacted, count = redact_pii(text)
+        redacted, count, _ = redact_pii(text)
         assert count == 0
         assert redacted == text
 
     def test_redaction_policy_disabled(self):
         text = "Email: test@test.com"
         policy = RedactionPolicy(enabled=False)
-        redacted, count = redact_pii(text, policy)
+        redacted, count, _ = redact_pii(text, policy)
         assert count == 0
         assert redacted == text  # Nothing redacted
 
     def test_redaction_policy_selective(self):
         text = "Email: test@test.com, SSN: 123-45-6789"
         policy = RedactionPolicy(enabled=True, redact_types={PIIType.SSN})
-        redacted, count = redact_pii(text, policy)
+        redacted, count, _ = redact_pii(text, policy)
         assert "test@test.com" in redacted  # Email preserved
         assert "[SSN_REDACTED]" in redacted  # SSN redacted
         assert count == 1
@@ -144,7 +144,7 @@ class TestPIIRedaction:
                 provenance=Provenance(source_type="rag", source_id="2"),
             ),
         ]
-        redacted, total = redact_fragments(fragments)
+        redacted, total, _ = redact_fragments(fragments)
         assert total >= 2
         assert "[EMAIL_REDACTED]" in redacted[0].content
         assert "[SSN_REDACTED]" in redacted[1].content

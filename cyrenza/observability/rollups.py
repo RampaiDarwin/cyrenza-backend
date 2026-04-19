@@ -881,6 +881,7 @@ async def refresh_prometheus_gauges(db: AsyncSession) -> None:
                 watcher_id=a.watcher_id,
                 count=a.firing_count_7d,
             )
+    # rationale: rollup computation best-effort; partial rollup better than no rollup
     except Exception as e:  # pragma: no cover
         logger.warning("prometheus_gauge_refresh_failed", error=str(e))
 

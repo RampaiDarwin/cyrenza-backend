@@ -50,6 +50,7 @@ async def generate_oauth_state(
             context,
             ex=OAUTH_STATE_TTL_SECONDS,
         )
+    # rationale: OAuth flow best-effort; typed ConnectorError surfaced to the router on any failure
     except Exception as e:
         logger.error("oauth_state_store_failed", error=str(e)[:200])
         raise ConnectorError("Failed to initiate OAuth flow")
@@ -75,6 +76,7 @@ async def validate_oauth_state(state: str, redis) -> dict:
         return json.loads(raw)
     except ConnectorError:
         raise
+    # rationale: OAuth flow best-effort; typed ConnectorError surfaced to the router on any failure
     except Exception as e:
         logger.error("oauth_state_validation_failed", error=str(e)[:200])
         raise ConnectorError("OAuth state validation failed")

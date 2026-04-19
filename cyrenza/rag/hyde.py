@@ -51,8 +51,11 @@ async def generate_hypothetical_answer(
             "'the document says' — write as if you ARE the document."
         )
 
+        # Phase D4 — model-tier discipline: HyDE uses the shared
+        # background-task model so the concrete ID stays in registry.py.
+        from cyrenza.llm.registry import BACKGROUND_MODEL
         response = await client.messages.create(
-            model="claude-haiku-4-5-20251001",
+            model=BACKGROUND_MODEL,
             max_tokens=300,
             system=system,
             messages=[{"role": "user", "content": query}],
@@ -62,6 +65,7 @@ async def generate_hypothetical_answer(
         logger.debug("hyde_generated", query_len=len(query), answer_len=len(hypothetical))
         return hypothetical
 
+    # rationale: HyDE best-effort; absence of hypothetical document falls back to raw query
     except Exception as e:
         logger.warning("hyde_generation_failed", error=str(e))
         return None

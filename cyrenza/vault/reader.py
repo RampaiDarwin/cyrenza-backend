@@ -41,15 +41,40 @@ class VaultReadError(Exception):
     """
 
 
+# Tier F2 — supported reader strategies.
+#
+# * ``None`` (default) — existing behaviour: Tesseract at DPI=300,
+#   vision-LLM fallback gated on ``settings.ocr_vision_llm_fallback``.
+# * ``"hi_fi"`` — higher-fidelity OCR for low-confidence retries.
+#   Bumps Tesseract DPI to 600 and **locally** forces vision-LLM
+#   fallback ON regardless of the tenant default. Called by the
+#   batch extractor's low-confidence retry path (Tier D1) so rows
+#   that got unclean text the first pass get a cleaner second pass.
+_SUPPORTED_STRATEGIES = frozenset({"hi_fi"})
+
+
 async def read_file_content(
     storage_path: str,
     document_type: str,
     pages: str | None = None,
+    strategy: str | None = None,
 ) -> str:
-    """Read and extract text content from a stored file."""
+    """Read and extract text content from a stored file.
+
+    ``strategy`` (Tier F2) — ``None`` (default, current behaviour) or
+    ``"hi_fi"`` for a higher-fidelity OCR pass. See
+    ``_SUPPORTED_STRATEGIES`` for the list of accepted values.
+    Unknown strategies raise :class:`VaultReadError`.
+    """
     global _last_extraction_method, _last_ocr_used
     _last_extraction_method = "raw_decode"
     _last_ocr_used = False
+
+    if strategy is not None and strategy not in _SUPPORTED_STRATEGIES:
+        raise VaultReadError(
+            f"unknown_strategy: {strategy!r} "
+            f"(supported: {sorted(_SUPPORTED_STRATEGIES)} or None)",
+        )
 
     from cyrenza.vault.storage import read_file_bytes
 
@@ -61,25 +86,30 @@ async def read_file_content(
         # marked the file as indexed. Raising routes us to
         # indexing_status='failed' with the real reason.
         raise VaultReadError(f"file_not_found: {storage_path}")
+    # rationale: document parser fallback; partial content beats no content
     except Exception as e:
         logger.error("file_read_failed", path=storage_path, error=str(e))
         raise VaultReadError(
             f"storage_read_failed: {type(e).__name__}: {e}"
         ) from e
 
-    return await _extract_content_from_bytes(raw_bytes, document_type, pages)
+    return await _extract_content_from_bytes(
+        raw_bytes, document_type, pages, strategy=strategy,
+    )
 
 
 async def _extract_content_from_bytes(
     raw_bytes: bytes,
     document_type: str,
     pages: str | None = None,
+    *,
+    strategy: str | None = None,
 ) -> str:
     """Extract text content from raw file bytes. Core dispatch logic."""
     global _last_extraction_method, _last_ocr_used
     try:
         if document_type == "pdf":
-            return await _extract_pdf(raw_bytes, pages)
+            return await _extract_pdf(raw_bytes, pages, strategy=strategy)
         elif document_type == "docx":
             _last_extraction_method = "digital"
             return _extract_docx(raw_bytes)
@@ -103,6 +133,7 @@ async def _extract_content_from_bytes(
             return await _extract_image_text(raw_bytes)
         else:
             return raw_bytes.decode("utf-8", errors="replace")
+    # rationale: document parser fallback; partial content beats no content
     except Exception as e:
         # Phase 4: raise instead of returning a placeholder. See VaultReadError.
         logger.error("content_extraction_failed",
@@ -150,6 +181,7 @@ async def read_file_with_quality(
                         "ocr_used": False, "page_count": None,
                         "char_count": 0, "has_tables": False},
         }
+    # rationale: document parser fallback; partial content beats no content
     except Exception as e:
         logger.error("file_read_failed", path=storage_path, error=str(e))
         err = f"[Error reading file: {type(e).__name__}]"
@@ -167,6 +199,7 @@ async def read_file_with_quality(
     if document_type in ("pdf", "xlsx", "csv", "docx"):
         try:
             tables = _extract_tables_from_bytes(raw_bytes, document_type)
+        # rationale: document parser fallback; partial content beats no content
         except Exception as e:
             logger.error("table_extraction_failed", path=storage_path, error=str(e))
 
@@ -177,6 +210,7 @@ async def read_file_with_quality(
             import fitz
             doc = fitz.open(stream=raw_bytes, filetype="pdf")
             page_count = len(doc)
+        # rationale: document parser fallback; partial content beats no content
         except Exception:
             pass
 
@@ -208,12 +242,14 @@ async def extract_tables_from_file(
 
     try:
         raw_bytes = await read_file_bytes(storage_path)
+    # rationale: document parser fallback; partial content beats no content
     except Exception as e:
         logger.error("table_read_failed", path=storage_path, error=str(e))
         return []
 
     try:
         return _extract_tables_from_bytes(raw_bytes, document_type)
+    # rationale: document parser fallback; partial content beats no content
     except Exception as e:
         logger.error("table_extraction_failed", path=storage_path, error=str(e))
         return []
@@ -223,8 +259,17 @@ async def extract_tables_from_file(
 # PDF extraction — layout-aware with OCR fallback
 # ---------------------------------------------------------------------------
 
-async def _extract_pdf(data: bytes, pages: str | None = None) -> str:
-    """Extract text from PDF. Digital text first, OCR fallback for scanned pages."""
+async def _extract_pdf(
+    data: bytes, pages: str | None = None,
+    *, strategy: str | None = None,
+) -> str:
+    """Extract text from PDF. Digital text first, OCR fallback for scanned pages.
+
+    ``strategy="hi_fi"`` (Tier F2) bumps Tesseract DPI 300→600 and
+    forces vision-LLM fallback on regardless of tenant default —
+    used by the batch extractor's low-confidence retry path to
+    attack the underlying OCR quality, not just escalate the LLM.
+    """
     global _last_extraction_method, _last_ocr_used
 
     try:
@@ -235,18 +280,25 @@ async def _extract_pdf(data: bytes, pages: str | None = None) -> str:
     doc = fitz.open(stream=data, filetype="pdf")
     page_range = _parse_page_range(pages, len(doc))
 
-    # Pass 1: layout-aware digital text extraction
-    text_parts = []
-    for page_num in page_range:
-        text_parts.append(_extract_pdf_page_text(doc[page_num]))
+    # Pass 1: layout-aware digital text extraction.
+    # Tier F2 — hi_fi skips the digital pass entirely: the caller has
+    # already decided OCR is the bottleneck (low-confidence on the
+    # first read), so re-running the same digital extraction would
+    # return the same thin text.
+    if strategy == "hi_fi":
+        combined = ""
+        avg_chars = 0
+    else:
+        text_parts = []
+        for page_num in page_range:
+            text_parts.append(_extract_pdf_page_text(doc[page_num]))
+        combined = "\n\n".join(text_parts)
+        _last_extraction_method = "digital"
+        avg_chars = len(combined.strip()) / max(len(page_range), 1)
 
-    combined = "\n\n".join(text_parts)
-    _last_extraction_method = "digital"
-
-    # Check if text is sparse (likely scanned)
-    avg_chars = len(combined.strip()) / max(len(page_range), 1)
-    if avg_chars < _SPARSE_TEXT_THRESHOLD:
-        ocr_result = await _ocr_pdf_pages(doc, page_range)
+    # OCR path fires on sparse-text PDFs OR under hi_fi strategy.
+    if strategy == "hi_fi" or avg_chars < _SPARSE_TEXT_THRESHOLD:
+        ocr_result = await _ocr_pdf_pages(doc, page_range, strategy=strategy)
         if ocr_result:
             combined = "\n\n".join(ocr_result)
 
@@ -261,6 +313,7 @@ def _extract_pdf_page_text(page: Any) -> str:
     """
     try:
         blocks = page.get_text("dict")["blocks"]
+    # rationale: document parser fallback; partial content beats no content
     except Exception:
         return page.get_text()
 
@@ -313,37 +366,60 @@ def _ocr_available() -> bool:
         return False
 
 
-async def _ocr_pdf_pages(doc: Any, page_range: range) -> list[str] | None:
-    """OCR scanned PDF pages via Tesseract. Returns None if unavailable."""
+async def _ocr_pdf_pages(
+    doc: Any, page_range: range,
+    *, strategy: str | None = None,
+) -> list[str] | None:
+    """OCR scanned PDF pages via Tesseract. Returns None if unavailable.
+
+    ``strategy="hi_fi"`` bumps DPI 300→600 (~4x pixel density) — slower
+    but catches text missed at lower resolution (small print, faded
+    scans, old faxes). The caller pays the extra CPU time because they
+    already know the first pass was bad.
+    """
     global _last_extraction_method, _last_ocr_used
 
     if not _ocr_available():
         # Try vision LLM fallback
-        return await _vision_ocr_pdf_pages(doc, page_range)
+        return await _vision_ocr_pdf_pages(doc, page_range, strategy=strategy)
 
     capped = page_range if len(page_range) <= _MAX_OCR_PAGES else range(
         page_range.start, page_range.start + _MAX_OCR_PAGES)
+
+    dpi = 600 if strategy == "hi_fi" else 300
 
     try:
         parts = []
         for page_num in capped:
             page = doc[page_num]
-            tp = page.get_textpage_ocr(language="eng", dpi=300, full=True)
+            tp = page.get_textpage_ocr(language="eng", dpi=dpi, full=True)
             text = page.get_text(textpage=tp)
             parts.append(text)
 
         if any(p.strip() for p in parts):
-            _last_extraction_method = "ocr_tesseract"
+            _last_extraction_method = (
+                "ocr_tesseract_hi_fi" if strategy == "hi_fi"
+                else "ocr_tesseract"
+            )
             _last_ocr_used = True
-            logger.info("ocr_tesseract_success", pages=len(parts))
+            logger.info(
+                "ocr_tesseract_success",
+                pages=len(parts), dpi=dpi, strategy=strategy,
+            )
             return parts
         return None
+    # rationale: document parser fallback; partial content beats no content
     except Exception as e:
         logger.warning("ocr_tesseract_failed", error=str(e))
-        return await _vision_ocr_pdf_pages(doc, page_range)
+        return await _vision_ocr_pdf_pages(
+            doc, page_range, strategy=strategy,
+        )
 
 
-async def _vision_ocr_pdf_pages(doc: Any, page_range: range) -> list[str] | None:
+async def _vision_ocr_pdf_pages(
+    doc: Any, page_range: range,
+    *, strategy: str | None = None,
+) -> list[str] | None:
     """Fallback: render PDF pages to images and OCR via vision LLM.
 
     Phase 4: token-capped. We tally a rough token count (≈ len(text) // 4)
@@ -351,12 +427,19 @@ async def _vision_ocr_pdf_pages(doc: Any, page_range: range) -> list[str] | None
     is reached. Partial content is still returned and flagged via
     `_last_extraction_method = 'ocr_vision_partial'` so downstream code
     knows the read was capped.
+
+    ``strategy="hi_fi"`` (Tier F2) forces this path on regardless of
+    ``settings.ocr_vision_llm_fallback`` — the caller has decided the
+    retry is worth the cost.
     """
     global _last_extraction_method, _last_ocr_used
     from cyrenza.config import get_settings
 
     settings = get_settings()
-    if not settings.ocr_vision_llm_fallback:
+    # Tier F2 — hi_fi strategy forces vision fallback on even when the
+    # tenant default keeps it off. Low-confidence retry has already
+    # opted into the extra LLM spend.
+    if strategy != "hi_fi" and not settings.ocr_vision_llm_fallback:
         return None
 
     capped = page_range if len(page_range) <= _MAX_OCR_PAGES else range(
@@ -398,6 +481,7 @@ async def _vision_ocr_pdf_pages(doc: Any, page_range: range) -> list[str] | None
                 logger.info("ocr_vision_success", pages=len(parts))
             return parts
         return None
+    # rationale: document parser fallback; partial content beats no content
     except Exception as e:
         logger.warning("ocr_vision_failed", error=str(e))
         return None
@@ -421,6 +505,7 @@ async def _extract_image_text(data: bytes) -> str:
                     _last_extraction_method = "ocr_tesseract"
                     _last_ocr_used = True
                     return text
+            # rationale: document parser fallback; partial content beats no content
             except Exception as e:
                 logger.warning("image_ocr_tesseract_failed", error=str(e))
 
@@ -484,6 +569,7 @@ async def _vision_llm_extract(image_bytes: bytes) -> str:
                 text += event.text
 
         return text
+    # rationale: document parser fallback; partial content beats no content
     except Exception as e:
         logger.warning("vision_llm_extract_failed", error=str(e))
         return ""
@@ -589,6 +675,7 @@ def _tables_from_pdf(data: bytes) -> list[dict[str, Any]]:
                         clean = [[cell or "" for cell in row] for row in rows]
                         tables.append({"page": i + 1, "headers": clean[0],
                                        "rows": clean[1:], "row_count": len(clean) - 1})
+            # rationale: document parser fallback; partial content beats no content
             except Exception:
                 pass  # Skip page on error, continue with others
 

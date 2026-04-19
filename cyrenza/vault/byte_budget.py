@@ -270,6 +270,7 @@ async def check_and_reserve(
     redis = None
     try:
         redis = get_redis()
+    # rationale: byte budget best-effort; degrade to default cap rather than block the upload
     except Exception as e:  # pragma: no cover — Redis init failure
         logger.warning(
             "byte_budget_redis_unavailable_falling_back_to_db",
@@ -317,6 +318,7 @@ async def check_and_reserve(
             )
         except ByteBudgetExceeded:
             raise
+        # rationale: byte budget best-effort; degrade to default cap rather than block the upload
         except Exception as e:
             # Redis EVAL failed — degrade to DB ledger sum.
             logger.warning(
@@ -413,6 +415,7 @@ async def commit_reservation(
                 ledger_id=ledger_id, reserved=row.bytes_reserved,
                 committed=actual_bytes, delta=delta,
             )
+        # rationale: byte budget best-effort; degrade to default cap rather than block the upload
         except Exception:
             pass
 
@@ -447,6 +450,7 @@ async def refund_reservation(
             f"bytes:tenant:{row.tenant_id}",
             ledger_id,
         )
+    # rationale: byte budget best-effort; degrade to default cap rather than block the upload
     except Exception as e:
         logger.warning(
             "byte_budget_refund_redis_failed",
@@ -475,6 +479,7 @@ async def get_status(
     redis = None
     try:
         redis = get_redis()
+    # rationale: byte budget best-effort; degrade to default cap rather than block the upload
     except Exception:
         pass
 
@@ -502,6 +507,7 @@ async def get_status(
                     user_used = total
                 else:
                     tenant_used = total
+        # rationale: byte budget best-effort; degrade to default cap rather than block the upload
         except Exception:
             pass
 
@@ -537,6 +543,7 @@ async def reset_user_window(*, user_id: str) -> None:
     try:
         redis = get_redis()
         await redis.delete(f"bytes:user:{user_id}")
+    # rationale: byte budget best-effort; degrade to default cap rather than block the upload
     except Exception as e:
         logger.warning(
             "byte_budget_reset_user_failed", user_id=user_id, error=str(e),

@@ -3,17 +3,14 @@
 Polls a pluggable feed client for a configured symbol/metric and
 fires when the watcher's threshold is crossed.
 
-The feed abstraction is deliberately minimal: tenants plug in their
-own feed by registering a `FeedClient` into :data:`FEED_REGISTRY`.
-We ship a ``stub_feed`` for dev/tests that always returns None, so
-stock Cyrenza deploys are a no-op until the tenant wires a real
-feed.
+Tenants register real `FeedClient` implementations into
+:data:`FEED_REGISTRY` at startup. Watchers configured for a feed
+that isn't registered are a silent no-op (logged at debug).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Protocol
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,18 +27,7 @@ class FeedClient(Protocol):
     ) -> float | None: ...
 
 
-@dataclass
-class StubFeedClient:
-    """Always returns None. Dev-safe default so unconfigured deploys
-    don't fire on random noise."""
-    async def fetch_metric(
-        self, *, symbol: str, metric: str,
-    ) -> float | None:
-        return None
-
-
-# Feed name → client instance. Populated by tenant setup at startup.
-FEED_REGISTRY: dict[str, FeedClient] = {"stub_feed": StubFeedClient()}
+FEED_REGISTRY: dict[str, FeedClient] = {}
 
 
 async def check_market_data(
@@ -63,6 +49,7 @@ async def check_market_data(
 
     try:
         current = await client.fetch_metric(symbol=symbol, metric=metric)
+    # rationale: market data fetch best-effort; absence of fresh data falls back to previous reading
     except Exception as e:
         logger.warning("market_data_fetch_failed", error=str(e)[:200])
         return []

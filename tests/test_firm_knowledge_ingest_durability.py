@@ -440,3 +440,72 @@ class TestDurabilitySurvivesProviderFailure:
         assert row.attempts == 2
         assert row.last_error is None
         assert call_count["n"] == 2
+
+
+class TestEnqueueIdempotency:
+    """Tier A1 #10 — enqueue is idempotent on artifact_id. Covers the
+    race where batch_process + the T10 auto-reindex both try to
+    enqueue the same artifact."""
+
+    @pytest.mark.asyncio
+    async def test_duplicate_enqueue_returns_existing_id_without_second_row(self):
+        from unittest.mock import AsyncMock, MagicMock
+
+        seen_ids = ["existing-row-123"]
+        added_rows: list = []
+
+        class _DedupSession:
+            async def execute(self, stmt):
+                # First call: the live-row SELECT. Return the existing id.
+                result = MagicMock()
+                result.scalar_one_or_none = lambda: (
+                    seen_ids[0] if seen_ids else None
+                )
+                return result
+
+            def add(self, row):
+                added_rows.append(row)
+
+            async def flush(self):
+                pass
+
+        input_ = ArtifactIngestInput(
+            artifact_id="a-1", tenant_id="t-1", user_id="u-1",
+            workspace_id="ws-1", agent_id="batch_process", title="t",
+            content="x", artifact_type="batch_analysis",
+            audience="internal", format="xlsx",
+        )
+        returned = await enqueue_firm_knowledge_ingest(input_, _DedupSession())
+        assert returned == "existing-row-123"
+        # Crucially: no new row was added. The second enqueue is a no-op.
+        assert added_rows == []
+
+    @pytest.mark.asyncio
+    async def test_no_live_row_triggers_normal_insert(self):
+        from unittest.mock import MagicMock
+
+        added_rows: list = []
+
+        class _EmptySession:
+            async def execute(self, stmt):
+                # No live row — scalar returns None.
+                result = MagicMock()
+                result.scalar_one_or_none = lambda: None
+                return result
+
+            def add(self, row):
+                added_rows.append(row)
+
+            async def flush(self):
+                pass
+
+        input_ = ArtifactIngestInput(
+            artifact_id="a-1", tenant_id="t-1", user_id="u-1",
+            workspace_id="ws-1", agent_id="batch_process", title="t",
+            content="x", artifact_type="batch_analysis",
+            audience="internal", format="xlsx",
+        )
+        returned = await enqueue_firm_knowledge_ingest(input_, _EmptySession())
+        # One row was created and returned.
+        assert len(added_rows) == 1
+        assert returned == added_rows[0].id

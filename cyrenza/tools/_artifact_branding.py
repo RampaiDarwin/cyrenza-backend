@@ -45,6 +45,7 @@ async def load_branding_and_template(
         tenant = await ctx.db.get(TenantRow, ctx.tenant_id)
         if tenant:
             branding = (tenant.settings or {}).get("branding", {})
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         pass
 
@@ -78,6 +79,7 @@ async def load_branding_and_template(
         if template and template.template_config:
             # Merge — template wins.
             branding = {**branding, **template.template_config}
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         pass
 

@@ -180,6 +180,7 @@ async def run_edit_clustering(
                 edit_type=cluster.edit_type,
                 count=cluster.count,
             )
+    # rationale: cluster computation best-effort; absence of clusters falls back silently
     except Exception:
         # Metric emission must never fail the clustering job.
         pass

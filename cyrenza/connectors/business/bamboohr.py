@@ -92,6 +92,7 @@ class BambooHRConnector(BaseConnector):
                 )
         except ConnectorError:
             raise
+        # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
         except Exception as exc:
             logger.warning("bamboohr_connection_test_failed", error=str(exc))
             return ConnectionStatus(connected=False, message=str(exc))
@@ -161,6 +162,7 @@ class BambooHRConnector(BaseConnector):
                     logger.warning("bamboohr_sync_failed", report=report_key, error=msg)
                     result.errors.append(msg)
                     result.files_failed += 1
+                # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
                 except Exception as exc:
                     msg = f"{report_key}: {exc}"
                     logger.warning("bamboohr_sync_failed", report=report_key, error=msg)

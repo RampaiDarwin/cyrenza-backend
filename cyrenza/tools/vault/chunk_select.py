@@ -41,12 +41,14 @@ async def top_chunks_for_query(
 
     try:
         from cyrenza.rag.vector_store import get_vector_store
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         logger.warning("chunk_select_vector_store_unavailable", error=str(e))
         return []
 
     try:
         query_vector = await async_embed_text(query)
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         logger.warning("chunk_select_embed_failed", error=str(e))
         return []
@@ -61,6 +63,7 @@ async def top_chunks_for_query(
             source_ids=[file_id],
             min_score=min_score,
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         logger.warning(
             "chunk_select_search_failed", file_id=file_id, error=str(e),

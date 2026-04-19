@@ -144,6 +144,7 @@ class RememberTool(BaseTool):
                 trigger="remember_tool",
                 auto_generated=False,
             )
+        # rationale: memory-save best-effort; absence of a new memory is acceptable
         except Exception as e:
             await record_invocation(
                 ctx=ctx, tool_name="remember",

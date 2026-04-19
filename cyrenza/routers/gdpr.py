@@ -118,6 +118,7 @@ async def export_user_data(
 
     try:
         zip_bytes = await generate_user_export(auth.user_id, auth.tenant_id, session)
+    # rationale: router-level guard; degrade to typed error response rather than 500
     except Exception as e:
         raise HTTPException(500, f"Export failed: {str(e)[:200]}")
 

@@ -95,6 +95,7 @@ async def _search_sec_edgar(
     except httpx.TimeoutException as exc:
         logger.warning("sec_edgar_timeout", error=_redact(exc))
         return ToolResult.error("SEC EDGAR timed out", code=ErrorCode.TIMEOUT)
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as exc:
         logger.warning("sec_edgar_failed", error=_redact(exc))
         return ToolResult.error(
@@ -176,6 +177,7 @@ async def _search_sec_edgar(
         record_web_search_provider_call(
             provider="sec_edgar", intent="regulatory",
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         pass
 

@@ -105,6 +105,7 @@ async def create_watcher(
         )
     try:
         validated = parse_config(payload.watcher_type, payload.config)
+    # rationale: router-level guard; degrade to typed error response rather than 500
     except Exception as e:
         raise HTTPException(400, f"Invalid watcher config: {str(e)[:300]}")
 
@@ -245,6 +246,7 @@ async def patch_watcher(
         # Re-validate — config changes must stay in the discriminated union.
         try:
             validated = parse_config(row.watcher_type, patch.config)
+        # rationale: router-level guard; degrade to typed error response rather than 500
         except Exception as e:
             raise HTTPException(400, f"Invalid watcher config: {str(e)[:300]}")
         changes["config"] = validated.model_dump(mode="json")

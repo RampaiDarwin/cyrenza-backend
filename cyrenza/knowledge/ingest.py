@@ -116,6 +116,7 @@ async def ingest_artifact(
         stored = await _ingest_to_vector_store(
             input_, quality=quality, settings=settings, db=db,
         )
+    # rationale: firm-knowledge ingest best-effort; failures retried via FirmKnowledgeIngestRow DLQ
     except Exception as e:
         logger.warning(
             "firm_knowledge_ingest_failed",
@@ -135,6 +136,7 @@ async def ingest_artifact(
         record_firm_knowledge_artifact_indexed(
             tenant_id=input_.tenant_id, quality=quality.value,
         )
+    # rationale: firm-knowledge ingest best-effort; failures retried via FirmKnowledgeIngestRow DLQ
     except Exception:
         pass
 
@@ -259,6 +261,7 @@ def _strip_citation_markers(text: str) -> str:
         from cyrenza.tools.artifact_synthesis.provenance import (
             MARKER_REGISTRY,
         )
+    # rationale: firm-knowledge ingest best-effort; failures retried via FirmKnowledgeIngestRow DLQ
     except Exception:
         return text
     out = text
@@ -290,10 +293,37 @@ async def enqueue_firm_knowledge_ingest(
     blocked by a queue-write problem. The counter
     ``cyrenza_artifact_firm_knowledge_ingest_outcome_total{outcome=\"enqueued\"}``
     ticks on success.
+
+    Idempotent on ``artifact_id``: if a row with the same artifact_id
+    is already live in the queue (``pending | retrying | processing``)
+    we return its existing id instead of enqueuing a duplicate. Covers
+    retries, re-runs of batch_process on the same artifact, and the
+    scheduler racing create_artifact on the auto-reindex path.
     """
+    from sqlalchemy import select
+
     from cyrenza.models import FirmKnowledgeIngestRow
 
     try:
+        live_stmt = select(FirmKnowledgeIngestRow.id).where(
+            FirmKnowledgeIngestRow.artifact_id == input_.artifact_id,
+            FirmKnowledgeIngestRow.status.in_(
+                ("pending", "retrying", "processing"),
+            ),
+        ).limit(1)
+        existing_id = (await db.execute(live_stmt)).scalar_one_or_none()
+        if existing_id is not None:
+            try:
+                from cyrenza.observability.metrics import (
+                    record_artifact_firm_knowledge_ingest_outcome,
+                )
+                record_artifact_firm_knowledge_ingest_outcome(
+                    outcome="deduplicated",
+                )
+            # rationale: metric emission best-effort; never blocks enqueue
+            except Exception:
+                pass
+            return existing_id
         payload = {
             "artifact_id": input_.artifact_id,
             "tenant_id": input_.tenant_id,
@@ -321,9 +351,11 @@ async def enqueue_firm_knowledge_ingest(
                 record_artifact_firm_knowledge_ingest_outcome,
             )
             record_artifact_firm_knowledge_ingest_outcome(outcome="enqueued")
+        # rationale: firm-knowledge ingest best-effort; failures retried via FirmKnowledgeIngestRow DLQ
         except Exception:
             pass
         return row.id
+    # rationale: firm-knowledge ingest best-effort; failures retried via FirmKnowledgeIngestRow DLQ
     except Exception as e:
         logger.warning(
             "firm_knowledge_ingest_enqueue_failed",
@@ -404,6 +436,7 @@ async def drain_firm_knowledge_ingest_queue(
                 record_artifact_firm_knowledge_ingest_outcome(
                     outcome="success",
                 )
+            # rationale: firm-knowledge ingest best-effort; failures retried via FirmKnowledgeIngestRow DLQ
             except Exception:
                 pass
         except Exception as e:
@@ -423,6 +456,7 @@ async def drain_firm_knowledge_ingest_queue(
                     record_artifact_firm_knowledge_ingest_outcome(
                         outcome="dlq",
                     )
+                # rationale: firm-knowledge ingest best-effort; failures retried via FirmKnowledgeIngestRow DLQ
                 except Exception:
                     pass
             else:
@@ -445,6 +479,7 @@ async def drain_firm_knowledge_ingest_queue(
                     record_artifact_firm_knowledge_ingest_outcome(
                         outcome="retry",
                     )
+                # rationale: firm-knowledge ingest best-effort; failures retried via FirmKnowledgeIngestRow DLQ
                 except Exception:
                     pass
         await db.flush()

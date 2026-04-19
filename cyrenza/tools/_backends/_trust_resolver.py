@@ -72,6 +72,7 @@ async def _load_tenant_overrides(
             TenantTrustOverrideRow.tier,
         ).where(TenantTrustOverrideRow.tenant_id == tenant_id)
         rows = (await db.execute(stmt)).all()
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as exc:
         # DB unreachable, table missing (fresh env), or any ORM
         # glitch — return empty override set. The industry default

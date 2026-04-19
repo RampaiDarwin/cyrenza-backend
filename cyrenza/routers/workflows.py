@@ -44,6 +44,10 @@ from cyrenza.models import (
 # Module-level import so tests can patch `cyrenza.routers.workflows.run_pipeline_sync`
 from cyrenza.pipeline.stream import run_pipeline_sync
 from cyrenza.app_utils import log_activity
+from cyrenza.security.prompt_guard import (
+    detect_injection_attempt,
+    sanitize_user_input,
+)
 
 logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["workflows"])
@@ -189,6 +193,7 @@ async def _find_execution_plan_for_conversation(
             "phases_json": plan_row.phases_json,
             "complexity_score": plan_row.complexity_score,
         }
+    # rationale: router-level guard; degrade to typed error response rather than 500
     except Exception as e:
         logger.warning(
             "save_workflow_execution_plan_lookup_failed",
@@ -638,6 +643,7 @@ async def patch_workflow(
         # Validate the new spec via the Pydantic model
         try:
             WorkflowSpec.model_validate(spec_dict)
+        # rationale: router-level guard; degrade to typed error response rather than 500
         except Exception as e:
             raise HTTPException(422, f"Invalid spec after patch: {str(e)[:300]}")
 
@@ -778,6 +784,7 @@ async def run_workflow(
     spec_dict = revision.spec
     try:
         spec = WorkflowSpec.model_validate(spec_dict)
+    # rationale: router-level guard; degrade to typed error response rather than 500
     except Exception as e:
         raise HTTPException(
             500, f"Workflow spec is invalid: {str(e)[:300]}",
@@ -801,6 +808,27 @@ async def run_workflow(
         if body.message_override and body.message_override.strip()
         else spec.intent
     )
+
+    # PR-I2: prompt-injection guard on the override path. The spec.intent
+    # was authored by the workflow creator and is treated as trusted; only
+    # the user-supplied override needs sanitisation. Defense-in-depth — the
+    # run still proceeds; the warning lands in the activity log.
+    if body.message_override:
+        injection_in_override = detect_injection_attempt(body.message_override)
+        sanitized_override = sanitize_user_input(effective_message)
+        if sanitized_override != effective_message:
+            effective_message = sanitized_override
+        if injection_in_override:
+            await log_activity(
+                auth, "prompt_injection_detected", "workflow_run",
+                resource_id=workflow_id,
+                details={
+                    "preview": body.message_override[:200],
+                    "length": len(body.message_override),
+                },
+                db=session,
+            )
+
     effective_vault_file_ids = (
         body.vault_file_ids
         if body.vault_file_ids is not None
@@ -892,6 +920,7 @@ async def run_workflow(
             # comes from the UsageEventRow billing path. Leave 0.0 here
             # and revisit when the billing pipeline exposes per-run cost.
             run_row.cost_usd = getattr(chat_response.usage, "cost_usd", 0.0) or 0.0
+    # rationale: router-level guard; degrade to typed error response rather than 500
     except Exception as e:
         logger.warning(
             "workflow_run_failed",

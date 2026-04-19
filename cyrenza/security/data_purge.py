@@ -126,6 +126,7 @@ async def execute_data_purge(
         # unblocks the user's uploads immediately.
         try:
             await release_purge_lock(db, user_id)
+        # rationale: cascading purge best-effort; partial purge logs incomplete records for retry
         except Exception as e:
             logger.warning(
                 "data_purge_lock_release_failed",
@@ -170,6 +171,7 @@ async def _execute_data_purge_body(
                 # ArtifactRow pre-Phase-7 doesn't carry a per-file
                 # backend; dispatch on the current default.
                 await _delete_blob(a.storage_path, backend=None)
+            # rationale: cascading purge best-effort; partial purge logs incomplete records for retry
             except Exception as e:
                 blob_failures += 1
                 logger.warning(
@@ -216,6 +218,7 @@ async def _execute_data_purge_body(
             for fid in file_ids:
                 total_chunks += await store.delete_by_source(fid, tenant_id)
             counts["vector_chunks"] = total_chunks
+        # rationale: cascading purge best-effort; partial purge logs incomplete records for retry
         except Exception as e:  # pragma: no cover — surfaces as GDPR failure
             raise RuntimeError(
                 f"GDPR purge: vector store cascade failed for {len(file_ids)} "
@@ -235,6 +238,7 @@ async def _execute_data_purge_body(
                 await _delete_blob(
                     f.storage_path, backend=f.storage_backend,
                 )
+            # rationale: cascading purge best-effort; partial purge logs incomplete records for retry
             except Exception as e:
                 vault_blob_failures += 1
                 logger.warning(
@@ -338,6 +342,7 @@ async def check_and_run_pending_purges(db: AsyncSession) -> int:
         try:
             await execute_data_purge(user.id, user.tenant_id, db)
             purged += 1
+        # rationale: cascading purge best-effort; partial purge logs incomplete records for retry
         except Exception as e:
             logger.error("purge_failed", user_id=user.id, error=str(e))
 

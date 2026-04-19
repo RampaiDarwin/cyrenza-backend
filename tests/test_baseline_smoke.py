@@ -84,9 +84,14 @@ class TestBulkUploadPendingId:
             "regression: bulk upload is passing file_id to _ingest_vault_file again"
         )
 
-        # And tasks must be scheduled from the captured IDs:
+        # And tasks must be scheduled from the captured IDs. Accepts either
+        # the original `asyncio.create_task(...)` shape or the PR-I5
+        # supervised-task `_spawn_task(name, ...)` replacement — both
+        # correctly schedule _ingest_vault_file(pending_id=pid).
         assert re.search(
-            r"for pid in pending_ids:\s*\n\s*asyncio\.create_task\(\s*_ingest_vault_file\(pending_id=pid\)",
+            r"for pid in pending_ids:\s*\n"
+            r"\s*(?:asyncio\.create_task|_spawn_task\(\"[^\"]+\",)\s*[\s\S]{0,80}?"
+            r"_ingest_vault_file\(pending_id=pid\)",
             source,
         ), "bulk upload must schedule _ingest_vault_file(pending_id=pid) for each captured id"
 

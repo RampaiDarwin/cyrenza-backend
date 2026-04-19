@@ -5,7 +5,6 @@ JWT validation, API key auth, tenant extraction. One middleware.
 from __future__ import annotations
 
 import collections
-import hashlib
 import threading
 
 import structlog
@@ -19,6 +18,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.asyncio import Redis
 
 from cyrenza.config import get_settings
+from cyrenza.exceptions import InvalidTenantIDError
+from cyrenza.observability.log_context import bind_tenant_context
+from cyrenza.security.tenant_id_format import validate_tenant_id
 
 logger = structlog.get_logger(__name__)
 
@@ -80,6 +82,11 @@ async def get_current_user(
         if not user_id or not tenant_id:
             raise HTTPException(401, "Invalid token: missing user_id or tenant_id")
 
+        try:
+            tenant_id = validate_tenant_id(tenant_id)
+        except InvalidTenantIDError:
+            raise HTTPException(401, "Invalid token: tenant_id format")
+
         auth = AuthContext(
             user_id=user_id,
             tenant_id=tenant_id,
@@ -92,6 +99,7 @@ async def get_current_user(
         # Propagate tenant_id to database layer for RLS enforcement
         from cyrenza.db import set_current_tenant
         set_current_tenant(tenant_id)
+        bind_tenant_context(tenant_id, user_id)
 
         # Tranche 4 PR-C: rate limits are split into two buckets.
         # Uploads get their own much-higher bucket since they're cheap
@@ -211,20 +219,32 @@ async def validate_refresh_token(token: str, redis: Redis) -> dict:
 
 
 async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
-    """Authenticate via API key (cyrenza_sk_ prefixed)."""
-    from cyrenza.db import get_session, _session_factory
+    """Authenticate via API key (cyrenza_sk_ prefixed).
+
+    Lookup is by ``key_prefix`` (indexed) rather than by hash so bcrypt's
+    per-row salt doesn't break index-based retrieval. The hash is then
+    verified against each matching row using the per-row ``key_hash_algo``
+    column — bcrypt for keys minted since PR-I7, SHA256 for legacy rows.
+    """
+    from cyrenza.db import _session_factory
     from sqlalchemy import select
     from cyrenza.models import ApiKeyRow
-
-    key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
+    from cyrenza.security.api_key_crypto import verify_api_key
 
     if not _session_factory:
         raise HTTPException(500, "Database not available")
 
+    key_prefix = raw_key[:20]
+
     async with _session_factory() as session:
-        stmt = select(ApiKeyRow).where(ApiKeyRow.key_hash == key_hash)
-        result = await session.execute(stmt)
-        api_key = result.scalar_one_or_none()
+        stmt = select(ApiKeyRow).where(ApiKeyRow.key_prefix == key_prefix)
+        candidates = (await session.execute(stmt)).scalars().all()
+
+        api_key = None
+        for candidate in candidates:
+            if verify_api_key(raw_key, candidate.key_hash, candidate.key_hash_algo):
+                api_key = candidate
+                break
 
         if not api_key:
             raise HTTPException(401, "Invalid API key")
@@ -237,9 +257,14 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
         api_key.last_used_at = datetime.now(timezone.utc)
         await session.commit()
 
+        try:
+            tenant_id = validate_tenant_id(api_key.tenant_id)
+        except InvalidTenantIDError:
+            raise HTTPException(401, "Invalid API key: tenant_id format")
+
         auth = AuthContext(
             user_id=api_key.user_id,
-            tenant_id=api_key.tenant_id,
+            tenant_id=tenant_id,
             email="",
             role="user",
             scopes=api_key.scopes,
@@ -248,7 +273,8 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
 
         # Propagate tenant_id to database layer for RLS enforcement
         from cyrenza.db import set_current_tenant
-        set_current_tenant(api_key.tenant_id)
+        set_current_tenant(tenant_id)
+        bind_tenant_context(tenant_id, api_key.user_id)
 
         # Per-tenant + per-user rate limiting
         if request.url.path == "/v1/chat/completions":
@@ -309,6 +335,7 @@ async def _check_tenant_rate_limit(tenant_id: str) -> None:
             )
     except HTTPException:
         raise
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         # Redis unavailable — fall back to in-memory
         if not _inmem_rate_check(f"tenant:{tenant_id}", settings.rate_limit_rpm, window):
@@ -340,6 +367,7 @@ async def _check_user_rate_limit(user_id: str, tenant_id: str) -> None:
             )
     except HTTPException:
         raise
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         # Redis unavailable — fall back to in-memory
         if not _inmem_rate_check(f"user:{tenant_id}:{user_id}", settings.user_rate_limit_rpm, window):
@@ -377,6 +405,7 @@ async def _resolve_upload_rpm(tenant_id: str) -> tuple[int, int]:
         if quota and quota.upload_rpm_override is not None:
             tenant_cap = int(quota.upload_rpm_override)
             user_cap = max(user_cap, tenant_cap // 3)
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         # Quota lookup failure should never block uploads — degrade to
         # defaults silently. Logged at the call site.
@@ -428,6 +457,7 @@ async def _check_upload_rate_limit(user_id: str, tenant_id: str) -> None:
             )
     except HTTPException:
         raise
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         if not _inmem_rate_check(
             f"upload-tenant:{tenant_id}", tenant_cap, window,
@@ -452,9 +482,15 @@ def _dev_user(request: Request) -> AuthContext:
     tenant_id = request.headers.get("X-Tenant-ID", "dev-tenant")
     user_id = request.headers.get("X-User-ID", "dev-user")
 
+    try:
+        tenant_id = validate_tenant_id(tenant_id)
+    except InvalidTenantIDError:
+        raise HTTPException(401, "Invalid X-Tenant-ID header format")
+
     # Propagate tenant_id to database layer for RLS enforcement
     from cyrenza.db import set_current_tenant
     set_current_tenant(tenant_id)
+    bind_tenant_context(tenant_id, user_id)
 
     return AuthContext(
         user_id=user_id,

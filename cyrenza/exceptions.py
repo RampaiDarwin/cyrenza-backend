@@ -71,3 +71,15 @@ class AdapterError(CyrenzaError):
     def __init__(self, message: str, adapter_type: str = "", code: str = "adapter_error"):
         self.adapter_type = adapter_type
         super().__init__(message, code)
+
+
+class InvalidTenantIDError(CyrenzaError):
+    """tenant_id from a JWT, API key, or header failed format validation."""
+    def __init__(self, message: str = "Invalid tenant_id format"):
+        super().__init__(message, code="invalid_tenant_id")
+
+
+class RLSConfigError(CyrenzaError):
+    """Startup integrity check found missing or malformed RLS policies."""
+    def __init__(self, message: str):
+        super().__init__(message, code="rls_config_error")

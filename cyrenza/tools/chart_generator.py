@@ -136,10 +136,12 @@ def generate_chart(
         plt.close(fig)
         return buf.getvalue()
 
+    # rationale: chart rendering best-effort; failure degrades to a text summary rather than breaking the artifact
     except Exception as e:
         logger.warning("chart_generation_failed", chart_type=chart_type, error=str(e)[:200])
         try:
             plt.close("all")
+        # rationale: chart rendering best-effort; failure degrades to a text summary rather than breaking the artifact
         except Exception:
             pass
         return None

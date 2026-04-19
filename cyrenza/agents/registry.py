@@ -113,6 +113,7 @@ class AgentRegistry:
                 self._agents[agent.agent_id] = agent
                 self._by_industry.setdefault(agent.industry, []).append(agent)
                 loaded += 1
+            # rationale: registry lookup guard; falls back to empty result on load error
             except Exception as e:
                 logger.error(f"Failed to load {filepath}: {e}")
                 errors += 1
@@ -210,6 +211,7 @@ class AgentRegistry:
                 new_agents[agent.agent_id] = agent
                 new_by_industry.setdefault(agent.industry, []).append(agent)
                 loaded += 1
+            # rationale: registry lookup guard; falls back to empty result on load error
             except Exception as e:
                 logger.error(f"Failed to reload {filepath}: {e}")
                 errors += 1
@@ -245,6 +247,7 @@ def _load_agent_file(filepath: Path) -> LoadedAgent | None:
     from cyrenza.agents.spec import AgentSpec
     try:
         AgentSpec(**spec)
+    # rationale: registry lookup guard; falls back to empty result on load error
     except Exception as e:
         logger.error(f"Agent '{agent_id}' REJECTED — failed validation: {e}")
         return None

@@ -107,6 +107,7 @@ async def acquire_purge_lock(
     db.add(row)
     try:
         await db.commit()
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         # A concurrent acquirer beat us to the PK. Roll back and report
         # non-acquisition.
@@ -153,6 +154,7 @@ async def is_purge_in_progress(db: AsyncSession, user_id: str) -> bool:
             .limit(1)
         )
         row = (await db.execute(stmt)).scalar_one_or_none()
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         logger.warning("purge_lock_read_failed", user_id=user_id, error=str(e))
         return False

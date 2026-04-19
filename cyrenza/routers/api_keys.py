@@ -2,7 +2,8 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
+from cyrenza.security.api_key_crypto import hash_new_api_key
 
 router = APIRouter(tags=["api_keys"])
 
@@ -14,7 +15,6 @@ async def create_api_key(
     session=Depends(get_session),
 ):
     import secrets
-    import hashlib
     from cyrenza.models import ApiKeyRow
 
     body = await request.json()
@@ -22,7 +22,7 @@ async def create_api_key(
     scopes = body.get("scopes", [])
 
     raw_key = f"cyrenza_sk_{secrets.token_urlsafe(32)}"
-    key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
+    key_hash, key_hash_algo = hash_new_api_key(raw_key)
     key_prefix = raw_key[:20]
 
     api_key = ApiKeyRow(
@@ -30,6 +30,7 @@ async def create_api_key(
         user_id=auth.user_id,
         key_prefix=key_prefix,
         key_hash=key_hash,
+        key_hash_algo=key_hash_algo,
         name=name,
         scopes=scopes,
     )

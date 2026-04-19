@@ -145,6 +145,7 @@ async def synthesize_user_profile(
             if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
                 parts.append(event.text)
         profile_text = "".join(parts).strip()
+    # rationale: profile synthesis best-effort; absence of profile is acceptable
     except Exception as e:
         logger.warning(
             "user_profile_synthesis_failed",
@@ -193,6 +194,7 @@ async def synthesize_user_profile(
                 memory_type="user_profile",
                 vector=vector,
             )
+        # rationale: profile synthesis best-effort; absence of profile is acceptable
         except Exception as e:
             logger.warning(
                 "user_profile_reembed_failed",
@@ -274,6 +276,7 @@ async def run_global_profile_sync(
                         synthesized += 1
                     else:
                         skipped += 1
+            # rationale: profile synthesis best-effort; absence of profile is acceptable
             except Exception as e:
                 failed += 1
                 logger.warning(

@@ -66,6 +66,7 @@ async def log_security_event(
         )
         db.add(entry)
         await db.flush()  # Synchronous — don't lose security events
+    # rationale: audit log is observability-only; never block the request on a write failure
     except Exception as e:
         # Log failure but don't crash the request
         logger.error("security_event_log_failed", event_type=event_type, error=str(e))

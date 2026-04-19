@@ -199,6 +199,7 @@ async def classify_intent(
             message=(user_message or "")[:_PREVIEW_CHARS],
             available_tools=sorted(available_set),
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as exc:
         logger.debug("intent_classifier_llm_failed", error=str(exc)[:200])
         result = IntentClassification(source="fallback")
@@ -251,5 +252,6 @@ def _record_metrics(
             source=result.source,
             latency_seconds=latency_seconds,
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         pass

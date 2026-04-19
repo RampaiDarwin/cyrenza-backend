@@ -21,6 +21,7 @@ Usage (from inside a tool's ``execute``):
             outcome="ok",
         )
         return result
+    # rationale: tool audit is observability-only; never block on a write failure
     except Exception as e:
         await record_invocation(
             ctx=ctx, tool_name="vault_search",
@@ -125,6 +126,7 @@ async def record_invocation(
                 outcome=outcome,
                 duration_seconds=max(0, int(duration_ms)) / 1000.0,
             )
+        # rationale: tool audit is observability-only; never block on a write failure
         except Exception:
             pass
     except Exception as e:  # pragma: no cover — audit must never cascade

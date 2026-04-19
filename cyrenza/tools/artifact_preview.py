@@ -80,6 +80,7 @@ async def generate_preview(
                      format=format, preview_size=len(preview_bytes))
         return preview_url
 
+    # rationale: preview generation best-effort; absence of preview is acceptable
     except Exception as e:
         logger.warning("artifact_preview_failed", artifact_id=artifact_id,
                         error=str(e)[:200])
@@ -106,6 +107,7 @@ def _preview_pdf(content: bytes) -> bytes | None:
     except ImportError:
         logger.debug("pymupdf_not_available_for_preview")
         return None
+    # rationale: preview generation best-effort; absence of preview is acceptable
     except Exception as e:
         logger.debug("pdf_preview_failed", error=str(e)[:100])
         return None
@@ -132,6 +134,7 @@ def _preview_text_fallback(content: bytes, format: str) -> bytes | None:
             wb.close()
             return "\n".join(rows).encode("utf-8") if rows else None
 
+    # rationale: preview generation best-effort; absence of preview is acceptable
     except Exception as e:
         logger.debug("office_preview_failed", format=format, error=str(e)[:100])
     return None

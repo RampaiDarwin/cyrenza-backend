@@ -96,6 +96,7 @@ def apply_provenance_text_pass(
                 record_artifact_citation_shadow_diff,
             )
             record_artifact_citation_shadow_diff(stage="render")
+        # rationale: provenance rendering best-effort; orphan markers render as [?] sentinel
         except Exception:
             pass
         # T11.P4 — badge the trust tier so readers can distinguish

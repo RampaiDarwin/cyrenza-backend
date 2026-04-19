@@ -324,7 +324,8 @@ async def trigger_sync(
         raise HTTPException(409, "Connector is disabled")
 
     from cyrenza.connectors.sync_engine import _execute_connector_sync
-    asyncio.create_task(_execute_connector_sync(connector_id))
+    from cyrenza.observability.task_manager import spawn as _spawn_task
+    _spawn_task("connector_sync", _execute_connector_sync(connector_id))
 
     await log_activity(auth, "connector.sync.triggered", "connector", connector_id, db=session)
 

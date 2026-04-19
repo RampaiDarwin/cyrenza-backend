@@ -37,6 +37,7 @@ async def _resolve_workspace_domain(
         from cyrenza.models import WorkspaceRow
         ws = await db.get(WorkspaceRow, workspace_id)
         return (ws.industry or "") if ws else ""
+    # rationale: reindex best-effort; partial reindex better than aborted sweep
     except Exception:
         return ""
 
@@ -120,11 +121,13 @@ async def reindex_all_documents(
                 # successful reindexes.
                 await db.commit()
 
+            # rationale: reindex best-effort; partial reindex better than aborted sweep
             except Exception as e:
                 # Roll back anything uncommitted for this file and
                 # continue to the next one.
                 try:
                     await db.rollback()
+                # rationale: reindex best-effort; partial reindex better than aborted sweep
                 except Exception:
                     pass
                 logger.error(

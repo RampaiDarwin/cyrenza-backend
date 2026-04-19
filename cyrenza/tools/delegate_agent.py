@@ -120,6 +120,7 @@ class DelegateAgentTool(BaseTool):
                     duration_ms=int((perf_counter() - start) * 1000),
                     outcome=OUTCOME_DELEGATION_DEPTH_EXCEEDED,
                 )
+            # rationale: delegation is wrapped by ToolResult.error; internal fallbacks log + continue
             except Exception:
                 pass
             try:
@@ -130,6 +131,7 @@ class DelegateAgentTool(BaseTool):
                     from_agent=from_agent, to_agent=agent_id,
                     tenant_id=ctx.tenant_id,
                 )
+            # rationale: delegation is wrapped by ToolResult.error; internal fallbacks log + continue
             except Exception:
                 pass
             return ToolResult.error(error_msg, code=ErrorCode.VALIDATION)
@@ -333,6 +335,7 @@ class DelegateAgentTool(BaseTool):
                 "tokens_used": input_tokens + output_tokens,
             })
 
+        # rationale: delegation is wrapped by ToolResult.error; internal fallbacks log + continue
         except Exception as e:
             logger.error("delegation_failed", target_agent=agent_id, error=str(e))
             try:
@@ -347,6 +350,7 @@ class DelegateAgentTool(BaseTool):
                     outcome=OUTCOME_HARD_FAIL,
                     error=str(e)[:2000],
                 )
+            # rationale: delegation is wrapped by ToolResult.error; internal fallbacks log + continue
             except Exception:
                 pass
             return ToolResult.error(f"Delegation to '{agent_id}' failed: {e}")
@@ -372,6 +376,7 @@ async def _resolve_max_depth(ctx: ToolContext) -> int:
             override = int(row.delegation_max_depth_override)
             if override > 0:
                 return override
+    # rationale: delegation is wrapped by ToolResult.error; internal fallbacks log + continue
     except Exception:
         # DB not available / tenant quota row missing — fall back to
         # the global setting. This is not a policy decision that

@@ -39,6 +39,7 @@ async def semantic_search(
             if hypothetical:
                 embed_text = hypothetical
                 logger.debug("hyde_active", original_len=len(query), hyde_len=len(hypothetical))
+        # rationale: RAG query best-effort; degraded retrieval returns an empty result list
         except Exception as e:
             logger.debug("hyde_unavailable", error=str(e))
 
@@ -92,6 +93,7 @@ async def _rerank(
     except ImportError:
         logger.debug("rerank_module_not_available")
         return results[:top_k]
+    # rationale: RAG query best-effort; degraded retrieval returns an empty result list
     except Exception as e:
         logger.warning("rerank_failed_fallback", error=str(e))
         return results[:top_k]

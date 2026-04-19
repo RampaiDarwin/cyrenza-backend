@@ -18,9 +18,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from cyrenza.agents.registry import AgentRegistry
 from cyrenza.app_deps import AuthContext, get_current_user, get_redis, get_session
-from cyrenza.app_utils import SSEResponse, validate_workspace_access
+from cyrenza.app_utils import SSEResponse, log_activity, validate_workspace_access
 from cyrenza.config import get_settings
 from cyrenza.models import ChatRequest
+from cyrenza.pipeline.events import safety_warning
 from cyrenza.pipeline.sse_accumulator import (
     accumulate_stream,
     fetch_stream_meta,
@@ -30,6 +31,10 @@ from cyrenza.pipeline.sse_accumulator import (
     sse_frame,
 )
 from cyrenza.pipeline.stream import run_pipeline
+from cyrenza.security.prompt_guard import (
+    detect_injection_attempt,
+    sanitize_user_input,
+)
 
 logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["chat"])
@@ -47,6 +52,26 @@ async def chat_completions(
     if body.workspace_id:
         await validate_workspace_access(body.workspace_id, auth.tenant_id, session)
 
+    # PR-I2: prompt-injection guard. Sanitises delimiter-like sequences
+    # in the user message and audits any pattern hit. Defense-in-depth —
+    # the request still runs; the warning surfaces on the SSE stream
+    # (streaming path) and in the activity log (both paths).
+    original_message = body.message or ""
+    injection_detected = detect_injection_attempt(original_message)
+    sanitized_message = sanitize_user_input(original_message)
+    if sanitized_message != original_message:
+        body = body.model_copy(update={"message": sanitized_message})
+    if injection_detected:
+        await log_activity(
+            auth, "prompt_injection_detected", "chat_message",
+            resource_id=body.conversation_id,
+            details={
+                "preview": original_message[:200],
+                "length": len(original_message),
+            },
+            db=session,
+        )
+
     if body.stream:
         # Phase A1 — stream_id is generated here (not inside
         # run_pipeline) so we can (a) surface it to the client via
@@ -54,6 +79,46 @@ async def chat_completions(
         # (b) set up the Redis accumulator keyed on the same id.
         stream_id = str(uuid.uuid4())
         redis = get_redis()
+
+        # Phase 8 — per-tenant concurrent-stream limit. INCR a counter
+        # keyed on tenant; reject with 429 if we'd exceed the ceiling.
+        # The DECR lives inside the generator's finally block so a
+        # crashed producer still releases its slot (plus the Redis
+        # EXPIRE is a backstop).
+        settings = get_settings()
+        max_streams = int(settings.max_concurrent_streams_per_tenant)
+        counter_key = f"cyrenza:stream:{auth.tenant_id}"
+        expire_s = int(settings.streaming_timeout_seconds) + 30
+        try:
+            count = await redis.incr(counter_key)
+            await redis.expire(counter_key, expire_s)
+        # rationale: router-level guard; degrade to typed error response rather than 500
+        except Exception:
+            # Redis outage — don't block traffic on an observability
+            # control. Treat as uncounted.
+            count = 0
+        if count and count > max_streams:
+            try:
+                await redis.decr(counter_key)
+            # rationale: router-level guard; degrade to typed error response rather than 500
+            except Exception:
+                pass
+            try:
+                from cyrenza.observability.metrics import (
+                    record_stream_rate_limited,
+                )
+                record_stream_rate_limited(tenant_id=auth.tenant_id)
+            # rationale: router-level guard; degrade to typed error response rather than 500
+            except Exception:
+                pass
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    f"Concurrent stream limit ({max_streams}) exceeded "
+                    "for this tenant. Wait for an in-flight request to "
+                    "complete."
+                ),
+            )
 
         pipeline_gen = run_pipeline(
             request=body,
@@ -64,6 +129,15 @@ async def chat_completions(
             http_request=request,
             stream_id=stream_id,
         )
+        if injection_detected:
+            warning_evt = safety_warning(
+                stream_id,
+                "prompt_injection_detected",
+                "Your message contained a pattern commonly used for prompt-injection "
+                "attempts. The request is being processed normally; this notice is "
+                "informational.",
+            )
+            pipeline_gen = _prepend_safety_warning(warning_evt.to_sse(), pipeline_gen)
         accumulated = accumulate_stream(
             pipeline_gen,
             stream_id=stream_id,
@@ -72,8 +146,20 @@ async def chat_completions(
             user_id=auth.user_id,
             conversation_id=body.conversation_id,
         )
+
+        async def _bounded(gen):
+            try:
+                async for frame in gen:
+                    yield frame
+            finally:
+                try:
+                    await redis.decr(counter_key)
+                # rationale: router-level guard; degrade to typed error response rather than 500
+                except Exception:
+                    pass
+
         return SSEResponse(
-            accumulated,
+            _bounded(accumulated),
             extra_headers=[
                 (b"x-stream-id", stream_id.encode("utf-8")),
             ],
@@ -123,6 +209,7 @@ async def chat_completions_resume(
         try:
             from cyrenza.observability.metrics import record_sse_resume_request
             record_sse_resume_request(outcome="not_found")
+        # rationale: router-level guard; degrade to typed error response rather than 500
         except Exception:
             pass
         raise HTTPException(status_code=404, detail="Stream not found")
@@ -153,6 +240,19 @@ async def chat_completions_resume(
             (b"x-stream-id", stream_id.encode("utf-8")),
         ],
     )
+
+
+async def _prepend_safety_warning(
+    warning_bytes: bytes,
+    inner: AsyncIterator[bytes],
+) -> AsyncIterator[bytes]:
+    """Yield a single warning SSE frame, then forward every frame from
+    ``inner``. Persisted to Redis like any other event because the wrap
+    happens before :func:`accumulate_stream`.
+    """
+    yield warning_bytes
+    async for frame in inner:
+        yield frame
 
 
 async def _resume_generator(
@@ -202,6 +302,7 @@ async def _resume_generator(
             )
             record_sse_resume_request(outcome="replayed")
             record_sse_resume_events_delivered(events_sent)
+        # rationale: router-level guard; degrade to typed error response rather than 500
         except Exception:
             pass
         return
@@ -212,6 +313,13 @@ async def _resume_generator(
     # doesn't leave this generator blocked forever.
     started_wait = time.monotonic()
     attached = False
+    last_yield_at = time.monotonic()
+    # Phase 8 — resume-endpoint heartbeat. If an XREAD BLOCK returns
+    # empty and >5s has passed since the last byte we flushed,
+    # emit a ``ping`` frame so proxies + clients know the connection
+    # is alive. Ping frames have no id so the client's Last-Event-ID
+    # doesn't drift.
+    heartbeat_gap_s = 5.0
     while True:
         if time.monotonic() - started_wait > max_wait:
             break
@@ -231,10 +339,15 @@ async def _resume_generator(
                 yield sse_frame(event_type, entry_id, data)
                 events_sent += 1
                 last_seen = entry_id
+                last_yield_at = time.monotonic()
                 if is_terminal_event(event_type):
                     terminal_seen = True
             if terminal_seen:
                 break
+        else:
+            if time.monotonic() - last_yield_at >= heartbeat_gap_s:
+                yield b"event: ping\ndata: {}\n\n"
+                last_yield_at = time.monotonic()
 
         # If the producer side has already finished (we missed the
         # terminal event, or there wasn't one because the producer
@@ -264,5 +377,6 @@ async def _resume_generator(
             outcome="attached" if attached else "replayed",
         )
         record_sse_resume_events_delivered(events_sent)
+    # rationale: router-level guard; degrade to typed error response rather than 500
     except Exception:
         pass

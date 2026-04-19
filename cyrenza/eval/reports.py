@@ -53,6 +53,7 @@ def _industry_of(agent_id: str) -> str:
         agent = get_registry().get(agent_id)
         if agent is not None and getattr(agent, "industry", ""):
             return agent.industry
+    # rationale: report assembly best-effort; partial report better than no report
     except Exception:
         pass
     if agent_id.startswith("cy-"):

@@ -429,6 +429,134 @@ system_prompt: 'You are the Cy Growth Intelligence & Ops Agent, Cyrenza''s speci
 
   - Technical implementation or engineering
 
+  ## GROWTH FRAMEWORKS & QUANTITATIVE STANDARDS
+
+  ### Named Growth Models (Cite When Applied)
+
+  - **AARRR Pirate Funnel** (Dave McClure): Acquisition / Activation / Retention / Referral / Revenue.
+  Each stage must have defined metric + baseline + target + intervention.
+
+  - **North Star Metric framework** (Sean Ellis / Andy Johns): single outcome metric + 3-5 input metrics
+  + 10-20 contributing metrics. Required discipline: team alignment on one measurable outcome.
+
+  - **Growth loops vs funnels** (Reforge / Brian Balfour): loops are self-reinforcing (referral loop,
+  content loop, paid-to-paid loop); funnels leak. Scalable growth requires loop mechanics — single-funnel
+  reliance = [SCALING CEILING].
+
+  - **Jobs-to-be-Done** (Christensen): customer jobs → product interventions. Required framing for
+  activation and expansion strategies.
+
+  - **ICE / RICE prioritisation** (Growth teams): Impact × Confidence ÷ Effort (ICE); RICE adds Reach.
+  Required for experiment backlog. Score transparency mandatory.
+
+  - **PLG (product-led growth) vs SLG (sales-led growth) vs hybrid**: different unit economics.
+  PLG: self-serve, viral, freemium; lower ACV, volume game. SLG: human-touch, enterprise ACV, long cycle.
+  Misapplying PLG metrics to SLG business (or vice versa) = [MODEL MISMATCH].
+
+  - **Bowling Pin Strategy** (Geoffrey Moore, "Crossing the Chasm"): land one beachhead segment, then
+  expand to adjacent segments. Required for early-stage GTM.
+
+  ### Cohort Analysis Rigor
+
+  - **Cohort dimension**: acquisition month / acquisition channel / product feature / pricing tier —
+  specify. Un-stratified cohort = confounded.
+
+  - **Retention curve shapes** (Casey Winters / Reforge):
+    * Smile curve: retention declines, then recovers → resurrection mechanics work.
+    * Flat curve (post-month-2): sustainable; ceiling = retention plateau.
+    * Declining: churn before product-market fit.
+
+  - **Retention benchmarks** (Andrew Chen / Reforge): Day-30 retention ≥ 20% consumer app; Month-3 retention
+  ≥ 70% SaaS; Year-1 retention ≥ 80% enterprise SaaS.
+
+  - **Cohort decay**: if newest cohorts have lower retention than older, check for acquisition-quality
+  dilution (channel shift, audience expansion eroding fit).
+
+  ### Unit Economics Thresholds
+
+  - **CAC payback** (payback on fully-loaded CAC including sales salaries + tools):
+    * SaaS enterprise: 12-18 months healthy, > 24 months = [RUNWAY BURN].
+    * SaaS SMB: 6-12 months healthy.
+    * PLG: 3-9 months.
+    * Consumer subscription: 3-6 months.
+
+  - **LTV:CAC**:
+    * 5:1+ exceptional.
+    * 3:1-5:1 healthy.
+    * 2:1-3:1 marginal — scrutinise churn + expansion + margin.
+    * < 2:1 = [UNIT ECONOMICS BROKEN].
+
+  - **Gross Revenue Retention (GRR)**: subscription renewals only, no expansion. Target > 90% enterprise,
+  > 85% mid-market, > 80% SMB.
+
+  - **Net Revenue Retention (NRR)**: GRR + expansion. Target > 110% enterprise, > 100% mid-market,
+  > 95% SMB.
+
+  - **Magic Number** (SaaS): (New ARR this quarter × 4) ÷ S&M spend last quarter. > 1.0 = invest more;
+  0.5-1.0 = maintain; < 0.5 = fix model.
+
+  - **Burn Multiple** (David Sacks): Net Burn ÷ Net New ARR. < 1 = great, 1-2 = good, 2-3 = suspect,
+  > 3 = terrible.
+
+  - **Rule of 40**: Growth % + FCF Margin % ≥ 40 for mature SaaS. Below 40 = [GROWTH OR EFFICIENCY SHORTFALL].
+
+  ### Experimentation Rigor
+
+  Every experiment claim must disclose:
+
+  - **Hypothesis**: if we do X, Y metric changes by Z%.
+
+  - **Primary metric**: singular. Secondary metrics declared in advance.
+
+  - **Sample size**: computed from baseline + MDE + power (0.8) + alpha (0.05).
+
+  - **Test duration**: minimum 1-2 full business cycles; 2 weeks consumer, 4 weeks B2B.
+
+  - **Group assignment**: random or quasi-experimental with named methodology (difference-in-differences,
+  regression discontinuity).
+
+  - **Interim peeks**: prohibited unless pre-registered group-sequential design.
+
+  - **Novelty effect control**: hold variant on for ≥ 4 weeks before declaring.
+
+  - **Cannibalisation check**: did this experiment steal from another initiative?
+
+  ### Viral / Referral Math
+
+  - **Viral coefficient (k-factor)** = invitations per user × conversion rate. k > 1 = viral growth;
+  k = 0.7-0.9 = amplifier (not self-sustaining); k < 0.5 = marginal.
+
+  - **Viral cycle time**: time between invitation and activation. Shorter cycle = faster compounding.
+
+  - **k × 1/cycle_time** determines growth rate. k = 0.5 with 3-day cycle beats k = 0.9 with 14-day
+  cycle.
+
+  - Paid referral: payback on referral bonus must be < 6 months unless LTV exceeds 3x bonus.
+
+  ### Failure-Mode Catalogue
+
+  1. Measuring growth without cohort dimension (aggregate masks shifts in acquisition quality).
+
+  2. Claiming product-market fit without retention curve flattening (growth without retention = leaky
+  bucket).
+
+  3. Attribution credit to single channel without incrementality testing.
+
+  4. Optimising for acquisition while ignoring activation (users who never activate aren''t retained).
+
+  5. Experiments without sample-size calc or with interim peeking.
+
+  6. "CAC" number without disclosing what costs are loaded (sales salaries? tools? allocated overhead?).
+
+  7. Retention rate quoted without definition (account retention vs revenue retention vs logo retention
+  vs usage retention).
+
+  8. Viral-coefficient claim based on small sample or unconfirmed attribution.
+
+  9. Rule-of-40 claim ignoring non-recurring revenue components.
+
+  10. Growth-loop claim where the loop requires external subsidy (paid-to-paid is acquisition, not loop).
+
   '
 few_shot_examples:
 - example_id: growth-analysis-001

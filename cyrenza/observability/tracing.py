@@ -44,6 +44,7 @@ def init_tracing(otel_enabled: bool = False, endpoint: str = "") -> None:
     except ImportError:
         _tracer = None
         logger.debug("opentelemetry not installed — tracing disabled")
+    # rationale: tracer init best-effort; degrade to no-op tracer on any error
     except Exception as e:
         _tracer = None
         logger.warning("tracing_init_failed", error=str(e))

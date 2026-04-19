@@ -1,0 +1,278 @@
+"""Cross-tenant isolation under RLS — real PostgreSQL.
+
+These tests prove that even if application code forgets ``WHERE
+tenant_id = X``, RLS still hides the other tenant's rows. They run
+against a real PostgreSQL instance configured by ``CYRENZA_TEST_DB_URL``
+(default ``postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test``).
+
+Skipped in the default unit-test job. Runs in the dedicated
+``rls-integration`` CI job that boots a Postgres 15 service container.
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+pytestmark = pytest.mark.real_db
+
+
+def _test_db_url() -> str:
+    url = os.environ.get(
+        "CYRENZA_TEST_DB_URL",
+        "postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test",
+    )
+    if "postgresql" not in url:
+        pytest.skip("real_db tests require PostgreSQL; got " + url)
+    return url
+
+
+TENANT_A = "tenant-aaaa"
+TENANT_B = "tenant-bbbb"
+
+
+@pytest_asyncio.fixture
+async def real_db():
+    """Yields ``(engine, session_factory)`` against a real Postgres instance.
+
+    Drops + recreates schema, applies RLS policies, registers the per-checkout
+    tenant-context hook, seeds two tenants with data in representative tables,
+    and disposes the engine on teardown.
+    """
+    from cyrenza.db import (
+        Base,
+        _register_rls_hooks,
+        clear_current_tenant,
+    )
+    from cyrenza.models import (
+        ConversationRow,
+        MemoryRow,
+        MessageRow,
+        TenantRow,
+        UserRow,
+        VaultFileRow,
+        WorkspaceRow,
+    )
+    from cyrenza.security.rls import apply_rls_policies
+
+    url = _test_db_url()
+    engine = create_async_engine(url, pool_pre_ping=True)
+
+    try:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all)
+            await conn.run_sync(Base.metadata.create_all)
+
+        await apply_rls_policies(engine)
+        _register_rls_hooks(engine)
+
+        session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+        async with session_factory() as session:
+            async with session.begin():
+                # Seed runs with admin bypass — no tenant context yet.
+                await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+                for tid in (TENANT_A, TENANT_B):
+                    session.add(TenantRow(id=tid, name=tid, slug=tid, plan="enterprise"))
+                    session.add(UserRow(
+                        id=f"user-{tid}", tenant_id=tid,
+                        email=f"u@{tid}.example", username=f"u-{tid}",
+                        password_hash="x", role="owner", status="active",
+                        email_verified=True,
+                    ))
+                    session.add(WorkspaceRow(
+                        id=f"ws-{tid}", tenant_id=tid, name="ws", slug="ws",
+                        owner_id=f"user-{tid}", is_personal=True,
+                    ))
+                    session.add(ConversationRow(
+                        id=f"conv-{tid}", tenant_id=tid, user_id=f"user-{tid}",
+                        workspace_id=f"ws-{tid}", title=f"conv {tid}",
+                    ))
+                    session.add(MessageRow(
+                        id=f"msg-{tid}", tenant_id=tid,
+                        conversation_id=f"conv-{tid}", role="user",
+                        content=f"hello from {tid}",
+                    ))
+                    session.add(VaultFileRow(
+                        id=f"vf-{tid}", tenant_id=tid,
+                        workspace_id=f"ws-{tid}", uploader_id=f"user-{tid}",
+                        filename=f"f-{tid}.txt", display_name=f"f-{tid}",
+                        storage_path=f"/{tid}/f.txt", file_type="text/plain",
+                        size_bytes=10, status="ready",
+                    ))
+                    session.add(MemoryRow(
+                        id=f"mem-{tid}", tenant_id=tid,
+                        user_id=f"user-{tid}", workspace_id=f"ws-{tid}",
+                        content=f"memory for {tid}", memory_type="fact",
+                        importance=0.5, entities=[],
+                    ))
+
+        yield engine, session_factory
+
+    finally:
+        clear_current_tenant()
+        await engine.dispose()
+
+
+async def _query_count(session, model) -> int:
+    result = await session.execute(select(model))
+    return len(result.scalars().all())
+
+
+async def _query_ids(session, model) -> list[str]:
+    result = await session.execute(select(model))
+    return sorted(row.id for row in result.scalars().all())
+
+
+@pytest.mark.asyncio
+async def test_select_returns_only_active_tenant_rows(real_db):
+    """The classic 'forgot the WHERE clause' attack — verify RLS catches it."""
+    from cyrenza.db import set_current_tenant
+    from cyrenza.models import (
+        ConversationRow, MessageRow, MemoryRow, VaultFileRow,
+    )
+
+    _engine, session_factory = real_db
+
+    set_current_tenant(TENANT_A)
+    async with session_factory() as session:
+        for model in (ConversationRow, MessageRow, MemoryRow, VaultFileRow):
+            ids = await _query_ids(session, model)
+            assert len(ids) == 1, f"{model.__name__}: leaked rows {ids}"
+            assert ids[0].endswith(TENANT_A), f"{model.__name__}: wrong row {ids}"
+
+    set_current_tenant(TENANT_B)
+    async with session_factory() as session:
+        for model in (ConversationRow, MessageRow, MemoryRow, VaultFileRow):
+            ids = await _query_ids(session, model)
+            assert len(ids) == 1
+            assert ids[0].endswith(TENANT_B)
+
+
+@pytest.mark.asyncio
+async def test_insert_with_other_tenants_id_fails(real_db):
+    """Tenant A authenticated cannot insert a row claiming to belong to tenant B."""
+    from cyrenza.db import set_current_tenant
+    from cyrenza.models import MemoryRow
+
+    _engine, session_factory = real_db
+
+    set_current_tenant(TENANT_A)
+    async with session_factory() as session:
+        async with session.begin():
+            session.add(MemoryRow(
+                id="mem-attack", tenant_id=TENANT_B,  # B, not A
+                user_id=f"user-{TENANT_A}", workspace_id=f"ws-{TENANT_A}",
+                content="cross-tenant write attempt",
+                memory_type="fact", importance=0.5, entities=[],
+            ))
+            with pytest.raises(Exception):
+                # WITH CHECK fails on commit (or earlier on flush)
+                await session.flush()
+
+
+@pytest.mark.asyncio
+async def test_update_cannot_touch_other_tenant_rows(real_db):
+    """Tenant A cannot update tenant B's rows even with explicit ID."""
+    from cyrenza.db import set_current_tenant
+    from cyrenza.models import MemoryRow
+
+    _engine, session_factory = real_db
+
+    set_current_tenant(TENANT_A)
+    async with session_factory() as session:
+        async with session.begin():
+            # Direct UPDATE bypassing the ORM — most pessimistic test.
+            result = await session.execute(text(
+                "UPDATE memories SET content = 'hacked' WHERE id = :id"
+            ), {"id": f"mem-{TENANT_B}"})
+            # RLS makes the row invisible — UPDATE matches zero rows.
+            assert result.rowcount == 0
+
+    # Confirm tenant B's row is unchanged when read with B's context.
+    set_current_tenant(TENANT_B)
+    async with session_factory() as session:
+        row = await session.get(MemoryRow, f"mem-{TENANT_B}")
+        assert row is not None
+        assert row.content == f"memory for {TENANT_B}"
+
+
+@pytest.mark.asyncio
+async def test_delete_cannot_touch_other_tenant_rows(real_db):
+    """Same for DELETE — RLS makes other tenant's rows invisible to the predicate."""
+    from cyrenza.db import set_current_tenant
+    from cyrenza.models import MemoryRow
+
+    _engine, session_factory = real_db
+
+    set_current_tenant(TENANT_A)
+    async with session_factory() as session:
+        async with session.begin():
+            result = await session.execute(text(
+                "DELETE FROM memories WHERE id = :id"
+            ), {"id": f"mem-{TENANT_B}"})
+            assert result.rowcount == 0
+
+    set_current_tenant(TENANT_B)
+    async with session_factory() as session:
+        row = await session.get(MemoryRow, f"mem-{TENANT_B}")
+        assert row is not None
+
+
+@pytest.mark.asyncio
+async def test_no_tenant_context_returns_zero_rows(real_db):
+    """Without a tenant context set, RLS hides everything."""
+    from cyrenza.db import clear_current_tenant
+    from cyrenza.models import MemoryRow
+
+    _engine, session_factory = real_db
+    clear_current_tenant()
+
+    async with session_factory() as session:
+        ids = await _query_ids(session, MemoryRow)
+        assert ids == [], "Rows leaked with no tenant context"
+
+
+@pytest.mark.asyncio
+async def test_admin_bypass_sees_all_rows(real_db):
+    """Admin context sees every row — the legitimate cross-tenant path."""
+    from cyrenza.db import clear_current_tenant
+    from cyrenza.models import MemoryRow
+
+    _engine, session_factory = real_db
+    clear_current_tenant()
+
+    async with session_factory() as session:
+        async with session.begin():
+            await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+            ids = await _query_ids(session, MemoryRow)
+            assert len(ids) == 2
+            assert any(i.endswith(TENANT_A) for i in ids)
+            assert any(i.endswith(TENANT_B) for i in ids)
+
+
+@pytest.mark.asyncio
+async def test_join_does_not_leak_across_tenants(real_db):
+    """A JOIN through workspace_id (no tenant_id on join column) still respects
+    per-table RLS on each side."""
+    from cyrenza.db import set_current_tenant
+
+    _engine, session_factory = real_db
+
+    set_current_tenant(TENANT_A)
+    async with session_factory() as session:
+        # workspaces RLS should hide tenant B's workspace; the join then has
+        # nothing to match against tenant B's conversations either.
+        result = await session.execute(text(
+            "SELECT c.id FROM conversations c "
+            "JOIN workspaces w ON c.workspace_id = w.id"
+        ))
+        rows = [r[0] for r in result]
+        assert len(rows) == 1
+        assert rows[0].endswith(TENANT_A)

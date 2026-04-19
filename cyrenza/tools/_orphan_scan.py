@@ -79,6 +79,7 @@ def scan_orphan_sentinels(
             format=render_format,
             orphan_count=orphan_count,
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as exc:
         logger.debug(
             "orphan_sentinel_scan_failed",

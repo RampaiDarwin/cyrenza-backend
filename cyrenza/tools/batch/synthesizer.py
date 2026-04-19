@@ -13,7 +13,12 @@ from typing import Any
 
 import structlog
 
-from cyrenza.tools.batch.models import DocumentResult, DocumentRole, ExtractionPlan
+from cyrenza.tools.batch.models import (
+    EXTRACTED_META_FIELDS,
+    DocumentResult,
+    DocumentRole,
+    ExtractionPlan,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -52,14 +57,13 @@ async def generate_xlsx(
         ws.title = "Extracted Data"
 
         # Collect all field names across results
-        meta_fields = {"confidence", "risk_assessment", "extracted_fields"}
         all_fields = ["filename", "category", "completeness"]
         for r in successful:
             ed = r.extracted_data or {}
             data = ed.get("extracted_fields", ed)
             if isinstance(data, dict):
                 for k in data:
-                    if k not in all_fields and k not in meta_fields:
+                    if k not in all_fields and k not in EXTRACTED_META_FIELDS:
                         all_fields.append(k)
 
         # Header row with styling
@@ -126,6 +130,7 @@ async def generate_xlsx(
     except ImportError:
         logger.warning("openpyxl_unavailable_csv_fallback")
         return _generate_csv_fallback(results, plan)
+    # rationale: batch synthesis guard; single-document failure must not abort the batch
     except Exception as e:
         logger.warning("xlsx_generation_failed", error=str(e))
         return _generate_csv_fallback(results, plan)
@@ -146,14 +151,13 @@ def _generate_csv_fallback(
     if not successful:
         return b"No data extracted"
 
-    meta_fields = {"confidence", "risk_assessment", "extracted_fields"}
     all_fields = ["filename", "category", "completeness"]
     for r in successful:
         ed = r.extracted_data or {}
         data = ed.get("extracted_fields", ed)
         if isinstance(data, dict):
             for k in data:
-                if k not in all_fields and k not in meta_fields:
+                if k not in all_fields and k not in EXTRACTED_META_FIELDS:
                     all_fields.append(k)
 
     writer = csv.DictWriter(output, fieldnames=all_fields, extrasaction="ignore")
@@ -168,7 +172,7 @@ def _generate_csv_fallback(
         }
         if isinstance(data, dict):
             csv_row.update({
-                k: v for k, v in data.items() if k not in meta_fields
+                k: v for k, v in data.items() if k not in EXTRACTED_META_FIELDS
             })
         writer.writerow(csv_row)
 

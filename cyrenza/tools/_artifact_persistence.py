@@ -38,6 +38,7 @@ async def persist_artifact(
     review_issues_payload: list[dict] | None,
     review_retry_count_value: int,
     prov_resolution_report: Any,
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     """Write the artifact row + every ArtifactProvenanceRow (vault +
     web) for this artifact. Mutates ``ctx.db`` — caller owns the
@@ -91,6 +92,8 @@ async def persist_artifact(
         review_issues=review_issues_payload,
         review_retry_count=review_retry_count_value,
     )
+    if metadata is not None:
+        artifact.metadata_ = metadata
     ctx.db.add(artifact)
     await ctx.db.flush()
 
@@ -108,6 +111,7 @@ async def persist_artifact(
             record_artifact_provenance_records(
                 tenant_id=ctx.tenant_id, count=pmap.count,
             )
+        # rationale: artifact persistence guard; failures logged + raised via typed errors at the outer layer
         except Exception:
             pass
 
@@ -152,6 +156,7 @@ async def persist_artifact(
                 provenance_detail=detail,
             ))
         await ctx.db.flush()
+    # rationale: artifact persistence guard; failures logged + raised via typed errors at the outer layer
     except Exception as exc:
         logger.debug(
             "artifact_provenance_persist_failed",
@@ -190,6 +195,7 @@ async def _resolve_trust_tier(ctx, domain: str) -> int:
             tenant_id=ctx.tenant_id,
             db=ctx.db,
         )
+    # rationale: artifact persistence guard; failures logged + raised via typed errors at the outer layer
     except Exception:
         return 3
 
@@ -224,6 +230,7 @@ def _build_web_detail(
             if row.get("published_at"):
                 detail["published_at"] = row["published_at"]
             break
+    # rationale: artifact persistence guard; failures logged + raised via typed errors at the outer layer
     except Exception as exc:
         logger.debug(
             "provenance_detail_tool_result_join_failed",

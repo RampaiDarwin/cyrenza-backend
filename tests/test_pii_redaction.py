@@ -143,7 +143,7 @@ async def test_every_fixture_round_trips(seeded_fixtures):
     policy = _full_policy()
     failures: list[str] = []
     for f in seeded_fixtures:
-        redacted, _count = redact_pii(f.raw, policy=policy)
+        redacted, _count, _ = redact_pii(f.raw, policy=policy)
         if redacted != f.expected_redacted:
             failures.append(
                 f"[{f.id}] expected={f.expected_redacted!r} "
@@ -160,7 +160,7 @@ async def test_every_fixture_round_trips(seeded_fixtures):
 async def test_ssn_dot_separator_now_redacted(seeded_fixtures):
     """Tranche 7 extended the SSN regex to include dots."""
     policy = _full_policy()
-    redacted, count = redact_pii("Social 123.45.6789 please.", policy)
+    redacted, count, _ = redact_pii("Social 123.45.6789 please.", policy)
     assert count == 1
     assert redacted == "Social [SSN_REDACTED] please."
 
@@ -168,7 +168,7 @@ async def test_ssn_dot_separator_now_redacted(seeded_fixtures):
 async def test_non_pii_never_redacted(seeded_fixtures):
     policy = _full_policy()
     for f in [fx for fx in seeded_fixtures if fx.pii_kind == "non_pii"]:
-        redacted, count = redact_pii(f.raw, policy=policy)
+        redacted, count, _ = redact_pii(f.raw, policy=policy)
         assert count == 0, f"[{f.id}] was redacted when it shouldn't be"
         assert redacted == f.raw
 
@@ -176,7 +176,7 @@ async def test_non_pii_never_redacted(seeded_fixtures):
 async def test_multi_pii_redacts_all(seeded_fixtures):
     policy = _full_policy()
     for f in [fx for fx in seeded_fixtures if fx.pii_kind == "multi"]:
-        redacted, count = redact_pii(f.raw, policy=policy)
+        redacted, count, _ = redact_pii(f.raw, policy=policy)
         assert count >= 2, f"[{f.id}] should redact ≥2 PII, got {count}"
         assert redacted == f.expected_redacted
 
@@ -187,6 +187,6 @@ async def test_ssn_invalid_area_not_redacted():
     policy = _full_policy()
     for area in ("000", "666", "900", "999"):
         raw = f"Ticket {area}-45-6789 processed."
-        redacted, count = redact_pii(raw, policy=policy)
+        redacted, count, _ = redact_pii(raw, policy=policy)
         assert count == 0, f"area {area} wrongly matched as SSN"
         assert redacted == raw

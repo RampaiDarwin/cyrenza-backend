@@ -17,23 +17,53 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 logger = structlog.get_logger(__name__)
 
-# All tables with tenant_id that need RLS policies
+# All tables with a tenant_id column. Every entry gets a tenant-isolation
+# policy and an admin-bypass policy at startup. The list is mechanically
+# derived from `grep tenant_id cyrenza/models.py`; the CI integrity test
+# (tests/test_rls_audit.py) re-derives it and fails if these drift.
 _TENANT_SCOPED_TABLES = [
-    "users",
-    "workspaces",
-    "conversations",
-    "messages",
-    "vault_files",
-    "artifacts",
-    "usage_events",
-    "tenant_quotas",
-    "api_keys",
-    "pending_ingestions",
-    "memories",
-    "invitations",
     "activity_log",
+    "agent_behavior_drift_alerts",
+    "agent_eval_runs",
+    "agent_smoke_runs",
+    "agent_watchers",
+    "api_keys",
+    "artifact_provenance",
+    "artifact_review_rollups",
+    "artifact_templates",
+    "artifacts",
+    "connector_configs",
+    "connector_sync_logs",
+    "conversations",
+    "execution_phase_logs",
+    "execution_plans",
+    "failure_rate_daily",
+    "firm_house_style",
+    "firm_knowledge_ingest_queue",
+    "invitations",
+    "memories",
+    "messages",
+    "pending_ingestions",
+    "routing_decisions",
     "scheduled_runs",
+    "tenant_embedding_budgets",
+    "tenant_feature_flags",
+    "tenant_prompt_overrides",
+    "tenant_quotas",
+    "tenant_template_overrides",
+    "tenant_trust_overrides",
+    "tool_invocation_audit",
+    "upload_byte_ledger",
+    "usage_events",
+    "users",
+    "vault_files",
+    "vault_folders",
+    "watcher_firings",
     "webhooks",
+    "workflow_output_edits",
+    "workflow_runs",
+    "workflows",
+    "workspaces",
 ]
 
 
@@ -94,6 +124,7 @@ async def apply_rls_policies(engine: AsyncEngine) -> int:
                 applied += 1
                 logger.debug("rls_policy_applied", table=table)
 
+            # rationale: RLS apply guard; logged + reported via verify_rls_policies integrity check
             except Exception as e:
                 logger.warning("rls_policy_failed", table=table, error=str(e)[:200])
 

@@ -128,6 +128,7 @@ def run_one_artifact_smoke(
         flat_markdown, rendered_sections = build_synthetic_content(
             artifact_type,
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         entry.error = f"content_build_failed: {str(e)[:300]}"
         entry.duration_ms = int((time.monotonic() - started) * 1000)
@@ -148,6 +149,7 @@ def run_one_artifact_smoke(
     )
     try:
         file_bytes = renderer.render(render_spec)
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         entry.error = f"render_raised: {str(e)[:300]}"
         entry.duration_ms = int((time.monotonic() - started) * 1000)
@@ -193,6 +195,7 @@ def run_one_artifact_smoke(
             )
         else:
             verdict = _stub_reviewer_verdict(flat_markdown)
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         entry.error = f"reviewer_crashed: {str(e)[:300]}"
         entry.duration_ms = int((time.monotonic() - started) * 1000)
@@ -214,6 +217,7 @@ def run_all_artifact_smoke(
             entry = run_one_artifact_smoke(
                 art_type, use_live_reviewer=use_live_reviewer,
             )
+        # rationale: defensive guard; failure is logged at this site, user path unaffected
         except Exception as e:
             entry = ArtifactSmokeEntry(
                 artifact_type=art_type,

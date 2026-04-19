@@ -114,6 +114,7 @@ async def _poll_rag(
             (r.get("content") or "")[:max_chars]
             for r in results if r.get("content")
         ]
+    # rationale: watcher evaluation best-effort; one watcher's failure must not stop the tick
     except Exception as e:
         logger.debug("topic_change_rag_poll_failed", error=str(e)[:200])
         return []
@@ -135,6 +136,7 @@ async def _poll_web(query: str, max_chars: int) -> list[str]:
             if snippet:
                 out.append(snippet[:max_chars])
         return out
+    # rationale: watcher evaluation best-effort; one watcher's failure must not stop the tick
     except Exception as e:
         logger.debug("topic_change_web_poll_failed", error=str(e)[:200])
         return []

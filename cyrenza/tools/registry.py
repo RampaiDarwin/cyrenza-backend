@@ -49,6 +49,8 @@ class ToolRegistry:
         agent_industry: str = "",
         workflow_template_id: str | None = None,
         tool_results_this_turn: dict | None = None,
+        progress_queue: Any = None,
+        tool_use_id: str | None = None,
     ) -> ToolResult:
         """Execute a tool by ID with context.
 
@@ -85,8 +87,18 @@ class ToolRegistry:
             agent_industry=agent_industry,
             workflow_template_id=workflow_template_id,
             tool_results_this_turn=tool_results_this_turn or {},
+            progress_queue=progress_queue,
+            _tool_use_id=tool_use_id,
+            _tool_name_hint=tool_id,
         )
-        return await tool.safe_execute(args, ctx)
+        from cyrenza.observability.tracing import span as _span
+        with _span("tool.execute", {
+            "cyrenza.tool_name": tool_id,
+            "cyrenza.tenant_id": tenant_id,
+            "cyrenza.workspace_id": workspace_id,
+            "cyrenza.delegation_depth": delegation_depth,
+        }):
+            return await tool.safe_execute(args, ctx)
 
     def get_anthropic_tools(self, tool_ids: list[str]) -> list[dict[str, Any]]:
         """Get Anthropic API tool definitions for the given tool IDs."""
@@ -121,10 +133,18 @@ def init_tool_registry() -> ToolRegistry:
     from cyrenza.tools.delegate_agent import DelegateAgentTool
     # Tranche 6 Phase C: folder-wide analysis shortcut.
     from cyrenza.tools.vault_analyze_folder import VaultAnalyzeFolderTool
+    # Tier B1: corpus-scale analysis (100–10K docs via map-reduce).
+    from cyrenza.tools.vault_analyze_corpus import VaultAnalyzeCorpusTool
     # Tranche 8 Loop C: agent-facing memory-save tool.
     from cyrenza.tools.remember import RememberTool
     # Tranche 9 9B: agent-facing watcher-setup tool.
     from cyrenza.tools.create_watcher import CreateWatcherTool
+    # Tier C1: entity-graph search (legal discovery).
+    from cyrenza.tools.vault_entity_search import VaultEntitySearchTool
+    # Tier E3: drill into one cluster inside a corpus run.
+    from cyrenza.tools.vault_corpus_cluster_details import (
+        VaultCorpusClusterDetailsTool,
+    )
 
     _registry = ToolRegistry()
 
@@ -142,8 +162,11 @@ def init_tool_registry() -> ToolRegistry:
         BatchProcessTool,
         DelegateAgentTool,
         VaultAnalyzeFolderTool,
+        VaultAnalyzeCorpusTool,
         RememberTool,
         CreateWatcherTool,
+        VaultEntitySearchTool,
+        VaultCorpusClusterDetailsTool,
     ]:
         _registry.register(tool_cls())
 

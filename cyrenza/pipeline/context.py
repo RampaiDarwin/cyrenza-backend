@@ -9,6 +9,7 @@ no budget compression, no 4-database persistence.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
 import re
@@ -16,6 +17,29 @@ import time
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
+
+# Phase 6 — degraded-mode signals propagate from deep helpers
+# (``_fetch_vault_documents``, ``pack_fragments_to_budget``,
+# ``redact_fragments``) up to ``compile_context`` without churning
+# every helper signature. ``compile_context`` snapshots the ContextVar
+# at entry and reads it before returning. The Var is async-safe;
+# concurrent ``compile_context`` calls each see their own flags.
+_CTX_DEGRADED_FLAGS: contextvars.ContextVar[dict[str, Any] | None] = (
+    contextvars.ContextVar("_CTX_DEGRADED_FLAGS", default=None)
+)
+
+
+def _mark_ctx_degraded(reason: str, **detail: Any) -> None:
+    """Record a degraded-mode signal for the current ``compile_context``
+    call. First-writer-wins for the headline reason; detail keys
+    accumulate across all writers."""
+    flags = _CTX_DEGRADED_FLAGS.get()
+    if flags is None:
+        # Outside a compile_context call — silently no-op.
+        return
+    if not flags.get("reason"):
+        flags["reason"] = reason
+    flags.setdefault("detail", {}).update(detail)
 
 import structlog
 from sqlalchemy import select
@@ -32,6 +56,53 @@ from cyrenza.models import (
 )
 
 logger = structlog.get_logger(__name__)
+
+
+# Phase 6 — request-hash cache constants. The key prefix is isolated
+# so ops can FLUSH this namespace if a schema change invalidates cached
+# shapes. 30s TTL trades freshness (pending vault uploads appear on
+# the next turn) for a material hit rate on retry / refresh patterns.
+_CTX_CACHE_KEY_PREFIX = "cyrenza:ctx_cache:"
+_CTX_CACHE_TTL_SECONDS = 30
+
+
+async def _try_read_ctx_cache(request_hash: str) -> "CompiledContext | None":
+    """Redis-backed read of a previously-compiled context. Returns None
+    on miss or on any Redis/deserialization error — the caller proceeds
+    with a full compile.
+    """
+    try:
+        import pickle
+        from cyrenza.db import get_redis
+        redis = get_redis()
+        raw = await redis.get(_CTX_CACHE_KEY_PREFIX + request_hash)
+        if not raw:
+            return None
+        return pickle.loads(raw)
+    # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
+    except Exception:
+        # Redis unavailable, schema mismatch, or pickle error — fail
+        # open so a broken cache never blocks context compilation.
+        return None
+
+
+async def _try_write_ctx_cache(request_hash: str, compiled: "CompiledContext") -> None:
+    """Fire-and-forget cache write with 30s TTL. Any failure is swallowed;
+    a cache that cannot be written is not a request-level error.
+    """
+    try:
+        import pickle
+        from cyrenza.db import get_redis
+        redis = get_redis()
+        payload = pickle.dumps(compiled)
+        await redis.set(
+            _CTX_CACHE_KEY_PREFIX + request_hash,
+            payload,
+            ex=_CTX_CACHE_TTL_SECONDS,
+        )
+    # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
+    except Exception:
+        return
 
 
 # =============================================================================
@@ -115,7 +186,15 @@ class RedactionPolicy:
 
 @dataclass
 class CompiledContext:
-    """The final compiled context envelope."""
+    """The final compiled context envelope.
+
+    Phase 6 — carries degraded-mode signals so the stream layer can
+    emit ``safety_warning`` / ``token_budget_warning`` SSE events the
+    FE renders as banners. Previously the pipeline silently served a
+    reduced context (budget exhaustion, vault-RAG timeout, heavy PII
+    redaction) and the user saw a weirdly thin answer with no clue
+    why. Now every degradation is a first-class field here.
+    """
     fragments: list[ContextFragment]
     system_context: str           # Formatted context string for the system prompt
     total_tokens: int
@@ -125,6 +204,14 @@ class CompiledContext:
     request_hash: str = ""
     compile_time_ms: float = 0.0
     sources_fetched: dict[str, int] = field(default_factory=dict)
+    # Phase 6 — degraded-mode envelope. ``degraded_reason`` is the
+    # single headline the stream layer branches on; ``degraded_detail``
+    # carries the structured payload (tokens trimmed, vault path, the
+    # redaction kind-counts) so the SSE event and the persisted row
+    # both have the full picture.
+    degraded_reason: str | None = None
+    degraded_detail: dict[str, Any] = field(default_factory=dict)
+    redaction_report: dict[str, int] = field(default_factory=dict)
 
 
 # =============================================================================
@@ -132,8 +219,14 @@ class CompiledContext:
 # =============================================================================
 
 def _estimate_tokens(text: str) -> int:
-    """Approximate token count. ~4 chars per token for English."""
-    return max(1, len(text) // 4)
+    """Approximate token count. Phase 4 — routes through the real BPE
+    tokeniser when available; degrades to the legacy char/4 proxy if
+    tiktoken is missing or raises. Caller contract unchanged: always
+    returns a positive int.
+    """
+    from cyrenza.llm.tokenizer import token_count as _token_count
+
+    return _token_count(text or "")
 
 
 def _message_tokens(msg: dict[str, Any]) -> int:
@@ -206,6 +299,7 @@ async def fetch_context_parallel(
             except asyncio.TimeoutError:
                 logger.warning("context_fetch_timeout", source=name)
                 return name, []
+            # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
             except Exception as e:
                 logger.warning("context_fetch_error", source=name, error=str(e))
                 return name, []
@@ -519,8 +613,19 @@ async def _fetch_vault_documents(
                     importance_score=0.85,
                     recency_score=0.8,
                 ))
+        # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
         except Exception as e:
             logger.warning("vault_rag_search_failed", error=str(e))
+            # Phase 6 — surface the outage to the client. The fallback
+            # below still returns file metadata so the agent can call
+            # vault_fetch_file and read raw bytes; the user needs to
+            # know the semantic search layer is bypassed so they can
+            # interpret a less-precise answer.
+            _mark_ctx_degraded(
+                "vault_rag_unavailable",
+                indexed_file_count=len(indexed_ids),
+                error=str(e)[:200],
+            )
             # Fall back: treat indexed files as unindexed
             unindexed_rows.extend(
                 row for row in rows if row.id in indexed_ids
@@ -629,6 +734,7 @@ async def _fetch_rag_context(
             ))
 
         return fragments
+    # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
     except Exception as e:
         logger.debug("rag_context_unavailable", error=str(e))
         return []
@@ -661,6 +767,7 @@ async def _fetch_memory(
         )
 
         return format_memories_for_context(memories, query=query)
+    # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
     except Exception as e:
         logger.debug("memory_fetch_unavailable", error=str(e))
         return []
@@ -790,6 +897,7 @@ async def _process_inline_files(
         # Decode base64
         try:
             raw_bytes = base64.b64decode(content_b64)
+        # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
         except Exception as e:
             logger.warning("inline_file_decode_failed", filename=filename, error=str(e))
             fragments.append(ContextFragment(
@@ -861,6 +969,7 @@ async def _process_inline_files(
 
         try:
             text = await _extract_content_from_bytes(raw_bytes, doc_type)
+        # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
         except Exception as e:
             logger.warning("inline_file_extract_failed", filename=filename, error=str(e))
             text = f"[Failed to extract content from {filename}: {type(e).__name__}]"
@@ -936,6 +1045,21 @@ def pack_fragments_to_budget(
                        budget=token_budget,
                        system_prompt=system_prompt_tokens,
                        new_message=new_message_tokens)
+        # Phase 6 — the user sent a request so large (or picked a
+        # system prompt so heavy) that there is no room for any
+        # context fragments. Previously we silently returned an empty
+        # list and the agent ran with just system-prompt+message; now
+        # the stream layer shows a token_budget_warning banner.
+        _mark_ctx_degraded(
+            "budget_exhausted",
+            budget=token_budget,
+            system_prompt_tokens=system_prompt_tokens,
+            new_message_tokens=new_message_tokens,
+            # Alias used by stream.py:token_budget_warning — saves the
+            # reader an extra add when it just wants "how much did we
+            # blow through the budget by."
+            used_tokens=system_prompt_tokens + new_message_tokens,
+        )
         return []
 
     # Score and sort descending
@@ -1037,17 +1161,24 @@ PII_REPLACEMENTS: dict[PIIType, str] = {
 }
 
 
-def redact_pii(text: str, policy: RedactionPolicy | None = None) -> tuple[str, int]:
+def redact_pii(
+    text: str, policy: RedactionPolicy | None = None,
+) -> tuple[str, int, dict[str, int]]:
     """
     Detect and redact PII from text. Policy controls which types are redacted.
-    Returns (redacted_text, count_redacted).
+    Returns (redacted_text, count_redacted, per_kind_counts).
+    Phase 6 — the per-kind map is surfaced on CompiledContext so the
+    FE can render a redaction banner ("2 emails redacted"). Previous
+    signature returned only the total, which the stream layer could
+    not turn into a user-visible message.
     """
     if policy and not policy.enabled:
-        return text, 0
+        return text, 0, {}
 
     active_types = policy.redact_types if policy else set(PIIType)
 
     total_redacted = 0
+    per_kind: dict[str, int] = {}
     result = text
 
     for pii_type, pattern in PII_PATTERNS.items():
@@ -1056,26 +1187,35 @@ def redact_pii(text: str, policy: RedactionPolicy | None = None) -> tuple[str, i
         replacement = PII_REPLACEMENTS[pii_type]
         matches = pattern.findall(result)
         if matches:
-            total_redacted += len(matches)
+            count = len(matches)
+            total_redacted += count
+            per_kind[pii_type.value if hasattr(pii_type, "value") else str(pii_type)] = count
             result = pattern.sub(replacement, result)
 
-    return result, total_redacted
+    return result, total_redacted, per_kind
 
 
 def redact_fragments(
     fragments: list[ContextFragment],
     policy: RedactionPolicy | None = None,
-) -> tuple[list[ContextFragment], int]:
-    """Apply PII redaction to all fragments. Returns (redacted_fragments, total_pii_count)."""
+) -> tuple[list[ContextFragment], int, dict[str, int]]:
+    """Apply PII redaction to all fragments. Returns
+    (redacted_fragments, total_pii_count, per_kind_counts).
+    Phase 6 — the per-kind dict aggregates across fragments so
+    CompiledContext can carry one top-level report.
+    """
     if policy and not policy.enabled:
-        return fragments, 0
+        return fragments, 0, {}
 
     total_pii = 0
+    combined_report: dict[str, int] = {}
     redacted = []
 
     for f in fragments:
-        clean_content, count = redact_pii(f.content, policy)
+        clean_content, count, per_kind = redact_pii(f.content, policy)
         total_pii += count
+        for kind, n in per_kind.items():
+            combined_report[kind] = combined_report.get(kind, 0) + n
         redacted.append(ContextFragment(
             content=clean_content,
             fragment_type=f.fragment_type,
@@ -1088,9 +1228,9 @@ def redact_fragments(
         ))
 
     if total_pii > 0:
-        logger.info("pii_redacted", total_items=total_pii)
+        logger.info("pii_redacted", total_items=total_pii, per_kind=combined_report)
 
-    return redacted, total_pii
+    return redacted, total_pii, combined_report
 
 
 # =============================================================================
@@ -1148,10 +1288,45 @@ def order_fragments_deterministic(fragments: list[ContextFragment]) -> list[Cont
     return sorted(fragments, key=sort_key)
 
 
+_CITABLE_SOURCE_TYPES = {"rag", "vault_rag"}
+# Allowed characters for ids inside a [SRC:...] / [PROV:...] marker — mirrors
+# the regex in cyrenza/tools/artifact_synthesis/provenance.py::PROV_RE.
+_ID_SAFE_RE = re.compile(r"^[A-Za-z0-9._\-]+$")
+
+
+def _src_tag(provenance: "Provenance") -> str:
+    """Return a ``[SRC:chunk_id:source_file_id:page]`` tag for citable
+    fragments, or ``""`` when the fragment can't be cited (e.g. identity,
+    workspace, raw conversation history).
+
+    The agent is told to copy these ids verbatim into ``[PROV:...]``
+    markers when stating a fact from the fragment. RAG chunks carry no
+    page today, so we anchor at page 0 — the marker format reserves
+    position 0 for "page unknown".
+    """
+    if provenance is None:
+        return ""
+    if provenance.source_type not in _CITABLE_SOURCE_TYPES:
+        return ""
+    chunk_id = (provenance.chunk_id or provenance.source_id or "").strip()
+    source_file_id = (provenance.document_id or "").strip()
+    if not chunk_id or not source_file_id:
+        return ""
+    if not _ID_SAFE_RE.match(chunk_id) or not _ID_SAFE_RE.match(source_file_id):
+        return ""
+    return f"[SRC:{chunk_id}:{source_file_id}:0]"
+
+
 def format_context_structured(fragments: list[ContextFragment]) -> str:
     """
     Format fragments into structured context with section headers.
     Groups by type, adds headers, so the LLM knows what each piece is.
+
+    Citable fragments (RAG / vault-RAG chunks) are suffixed with a
+    ``[SRC:chunk_id:source_file_id:page]`` tag so the agent has the
+    exact values it must drop into a ``[PROV:...]`` citation marker
+    when quoting the fragment. Non-citable fragments (identity,
+    workspace, conversation history) flow through unchanged.
     """
     if not fragments:
         return ""
@@ -1160,7 +1335,11 @@ def format_context_structured(fragments: list[ContextFragment]) -> str:
     for f in fragments:
         if f.fragment_type not in sections:
             sections[f.fragment_type] = []
-        sections[f.fragment_type].append(f.content)
+        content = f.content
+        tag = _src_tag(f.provenance)
+        if tag:
+            content = f"{content}\n{tag}"
+        sections[f.fragment_type].append(content)
 
     parts: list[str] = []
     for ftype in TYPE_ORDER:
@@ -1221,67 +1400,129 @@ async def compile_context(
     settings = get_settings()
     budget = settings.model_context_window
 
-    # 1. Parallel fetch from all sources (including inline files if present)
-    fragments, source_counts = await fetch_context_parallel(
-        tenant_id=tenant_id,
-        workspace_id=workspace_id,
-        user_id=user_id,
-        conversation_id=conversation_id,
-        vault_file_ids=vault_file_ids,
-        query=query,
-        db=db,
-        token_budget=budget,
-        inline_files=inline_files,
-        agent_id=agent_id,
+    # Phase 6 — request-hash cache. Computed first (cheap hash) so a
+    # repeat-within-30s request (page refresh, retry, A/B click) hits
+    # Redis instead of re-running the 6-source parallel fetch. 30s TTL
+    # keeps data-staleness bounded: a user who uploads a vault file
+    # and immediately asks about it sees the fresh fetch on the *next*
+    # turn, not a cached earlier result.
+    _req_hash = compute_request_hash(
+        tenant_id, workspace_id, user_id, query, vault_file_ids, budget,
     )
+    _cached = await _try_read_ctx_cache(_req_hash)
+    if _cached is not None:
+        try:
+            from cyrenza.observability import metrics as _metrics
+            _metrics.record_context_cache_hit()
+        # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
+        except Exception:
+            pass
+        return _cached
 
-    # 2. PII redaction
-    fragments, pii_count = redact_fragments(fragments, redaction_policy)
+    # Phase 6 — set up the degraded-mode collector for this call.
+    # ContextVar is async-safe: concurrent compile_context calls each
+    # see their own flags. Token here resets on exit so we never leak
+    # a flag dict across calls.
+    _degraded: dict[str, Any] = {}
+    _cv_token = _CTX_DEGRADED_FLAGS.set(_degraded)
 
-    # 3. Pack to budget
-    system_tokens = _estimate_tokens(system_prompt)
-    query_tokens = _estimate_tokens(query)
-    packed = pack_fragments_to_budget(
-        fragments=fragments,
-        token_budget=budget,
-        system_prompt_tokens=system_tokens,
-        new_message_tokens=query_tokens,
-    )
+    try:
+        # 1. Parallel fetch from all sources (including inline files if present)
+        fragments, source_counts = await fetch_context_parallel(
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            conversation_id=conversation_id,
+            vault_file_ids=vault_file_ids,
+            query=query,
+            db=db,
+            token_budget=budget,
+            inline_files=inline_files,
+            agent_id=agent_id,
+        )
 
-    # 4. Deterministic ordering
-    ordered = order_fragments_deterministic(packed)
+        # 2. PII redaction
+        fragments, pii_count, redaction_report = redact_fragments(
+            fragments, redaction_policy,
+        )
 
-    # 5. Structured formatting
-    system_context = format_context_structured(ordered)
-    total_tokens = _estimate_tokens(system_context)
+        # 3. Pack to budget
+        system_tokens = _estimate_tokens(system_prompt)
+        query_tokens = _estimate_tokens(query)
+        packed = pack_fragments_to_budget(
+            fragments=fragments,
+            token_budget=budget,
+            system_prompt_tokens=system_tokens,
+            new_message_tokens=query_tokens,
+        )
 
-    # Collect provenance
-    provenance_records = collect_provenance(ordered)
+        # 4. Deterministic ordering
+        ordered = order_fragments_deterministic(packed)
 
-    compile_time = (time.monotonic() - start) * 1000
+        # 5. Structured formatting
+        system_context = format_context_structured(ordered)
+        total_tokens = _estimate_tokens(system_context)
 
-    logger.info("context_compiled",
-                sources=source_counts,
-                fragments_fetched=len(fragments),
-                fragments_packed=len(ordered),
-                pii_redacted=pii_count,
-                total_tokens=total_tokens,
-                budget_tokens=budget,
-                compile_time_ms=round(compile_time, 1))
+        # Collect provenance
+        provenance_records = collect_provenance(ordered)
 
-    return CompiledContext(
-        fragments=ordered,
-        system_context=system_context,
-        total_tokens=total_tokens,
-        token_budget=budget,
-        pii_redacted_count=pii_count,
-        provenance_records=provenance_records,
-        request_hash=compute_request_hash(
-            tenant_id, workspace_id, user_id, query, vault_file_ids, budget,
-        ),
-        compile_time_ms=compile_time,
-        sources_fetched=source_counts,
-    )
+        compile_time = (time.monotonic() - start) * 1000
+
+        # Phase 6 — if PII was redacted, record it as a degraded-mode
+        # signal too. The *why* matters: the user should see a banner
+        # saying "N items redacted per org policy" so they understand
+        # the slight drop in answer quality when a sensitive term was
+        # replaced with a placeholder.
+        if pii_count > 0:
+            _mark_ctx_degraded(
+                "pii_redacted",
+                pii_count=pii_count,
+                per_kind=redaction_report,
+            )
+
+        logger.info("context_compiled",
+                    sources=source_counts,
+                    fragments_fetched=len(fragments),
+                    fragments_packed=len(ordered),
+                    pii_redacted=pii_count,
+                    total_tokens=total_tokens,
+                    budget_tokens=budget,
+                    compile_time_ms=round(compile_time, 1),
+                    degraded_reason=_degraded.get("reason"))
+
+        compiled = CompiledContext(
+            fragments=ordered,
+            system_context=system_context,
+            total_tokens=total_tokens,
+            token_budget=budget,
+            pii_redacted_count=pii_count,
+            provenance_records=provenance_records,
+            request_hash=_req_hash,
+            compile_time_ms=compile_time,
+            sources_fetched=source_counts,
+            degraded_reason=_degraded.get("reason"),
+            degraded_detail=_degraded.get("detail", {}),
+            redaction_report=redaction_report,
+        )
+        if compiled.degraded_reason:
+            try:
+                from cyrenza.observability import metrics as _metrics
+                _metrics.record_context_degraded(reason=compiled.degraded_reason)
+            # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
+            except Exception:
+                pass
+        # Phase 6 — cache the compiled result so a repeat-within-30s
+        # request hits it. We only cache *non-degraded* results: a
+        # degraded compile was the product of transient infra (vault
+        # RAG timeout, budget exhaustion from system-prompt bloat)
+        # which should re-run rather than serve the same thin answer
+        # twice. PII redaction still caches — the redaction is
+        # deterministic and the user-visible behaviour is unchanged.
+        if not _degraded.get("reason") or _degraded.get("reason") == "pii_redacted":
+            await _try_write_ctx_cache(_req_hash, compiled)
+        return compiled
+    finally:
+        _CTX_DEGRADED_FLAGS.reset(_cv_token)
 
 
 # =============================================================================

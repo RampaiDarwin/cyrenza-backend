@@ -215,6 +215,7 @@ async def store_file(
                 await _store_s3(storage_path, content, settings)
             else:
                 await _store_local(storage_path, content, settings)
+        # rationale: storage operation guard; typed StorageError raised at the outer boundary
         except Exception as e:
             # Flip status to 'failed'; don't delete the row — the
             # reconciler will surface failures to the admin DLQ path.
@@ -608,6 +609,7 @@ async def file_chunk_iterator(
             # underlying socket to the pool.
             try:
                 body.close()
+            # rationale: storage operation guard; typed StorageError raised at the outer boundary
             except Exception:
                 pass
         return

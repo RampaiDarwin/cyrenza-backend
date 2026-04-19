@@ -11,7 +11,11 @@ from typing import Any
 import structlog
 
 from cyrenza.tools.batch.models import DocumentCategory, DocumentRole, ExtractionPlan
-from cyrenza.tools.batch.prompts import PLANNING_SYSTEM_PROMPT, build_planning_user_prompt
+from cyrenza.tools.batch.prompts import (
+    PLANNING_SYSTEM_PROMPT,
+    build_planning_user_prompt,
+    strip_json_fences,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -43,6 +47,204 @@ _LINKING_PATTERNS = re.compile(
     r")(?:[_\-\s.]|$)",
     re.IGNORECASE,
 )
+
+
+_GENERIC_FAST_PATH_SCHEMA: dict[str, str] = {
+    "title": "string",
+    "date": "date",
+    "summary": "string",
+    "key_findings": "list",
+    "risk_flags": "list",
+}
+
+# Industry-tailored fast-path schemas. Unknown / missing industry falls
+# back to the generic schema above.
+FAST_PATH_SCHEMAS: dict[str, dict[str, str]] = {
+    "legal": {
+        "parties": "list",
+        "effective_date": "date",
+        "term_months": "number",
+        "governing_law": "string",
+        "key_obligations": "list",
+        "risk_flags": "list",
+        "summary": "string",
+    },
+    "finance": {
+        "period": "string",
+        "revenue": "currency",
+        "ebitda": "currency",
+        "net_income": "currency",
+        "currency": "string",
+        "key_metrics": "list",
+        "summary": "string",
+    },
+    "insurance": {
+        "policy_number": "string",
+        "insured_party": "string",
+        "effective_date": "date",
+        "expiration_date": "date",
+        "coverage_limit": "currency",
+        "premium": "currency",
+        "exclusions": "list",
+        "summary": "string",
+    },
+    "commercial_real_estate": {
+        "property_address": "string",
+        "property_type": "string",
+        "size_sqft": "number",
+        "price": "currency",
+        "cap_rate": "number",
+        "tenancy_status": "string",
+        "key_risks": "list",
+        "summary": "string",
+    },
+    "residential_real_estate": {
+        "property_address": "string",
+        "bedrooms": "number",
+        "bathrooms": "number",
+        "size_sqft": "number",
+        "list_price": "currency",
+        "year_built": "number",
+        "key_features": "list",
+        "summary": "string",
+    },
+    "consulting": {
+        "client": "string",
+        "engagement_type": "string",
+        "scope": "string",
+        "key_findings": "list",
+        "recommendations": "list",
+        "risks": "list",
+        "summary": "string",
+    },
+    "marketing": {
+        "campaign_name": "string",
+        "channel": "string",
+        "audience": "string",
+        "spend": "currency",
+        "key_metrics": "list",
+        "performance_summary": "string",
+    },
+    "business": {
+        "subject": "string",
+        "date": "date",
+        "key_decisions": "list",
+        "action_items": "list",
+        "risks": "list",
+        "summary": "string",
+    },
+}
+
+
+def _fast_path_schema(agent_industry: str) -> dict[str, str]:
+    """Return the fast-path extraction schema for the given agent industry,
+    falling back to the generic schema when missing or unknown."""
+    slug = (agent_industry or "").strip().lower()
+    return FAST_PATH_SCHEMAS.get(slug, _GENERIC_FAST_PATH_SCHEMA)
+
+
+async def _retrieve_prior_patterns(
+    *, user_instruction: str, agent_industry: str,
+    tenant_id: str | None, user_id: str | None,
+    workspace_id: str | None, db: Any | None,
+    top_k: int = 3,
+) -> str:
+    """Tier D1 #14 — cross-batch learning.
+
+    Embed the user instruction (prefixed with the agent industry for
+    discriminative lookup) and query firm-knowledge RAG for prior
+    batches' XLSX summaries. The top-K matching snippets get
+    returned as a newline-joined string the extractor injects into
+    its analysis prompt under "prior firm patterns".
+
+    Best-effort: every failure path returns ``""`` so a broken
+    retrieval never blocks extraction. Tick
+    ``cyrenza_batch_prior_patterns_injected_total`` on a non-empty
+    result for ops visibility.
+    """
+    if not tenant_id or db is None:
+        return ""
+    query_text = (agent_industry + " " + user_instruction).strip()
+    if not query_text:
+        return ""
+    try:
+        from cyrenza.knowledge.retrieval import firm_knowledge_search
+        from cyrenza.rag.embeddings import async_embed_text
+
+        vector = await async_embed_text(query_text)
+        hits = await firm_knowledge_search(
+            query_vector=vector, query_text=query_text,
+            tenant_id=tenant_id,
+            user_id=user_id or "",
+            workspace_id=workspace_id or "",
+            top_k=top_k, firm_only=True, db=db,
+        )
+    # rationale: retrieval is best-effort — a broken query never blocks extraction
+    except Exception as exc:
+        logger.debug(
+            "batch_prior_patterns_retrieval_failed",
+            error=str(exc)[:200],
+        )
+        return ""
+
+    if not hits:
+        return ""
+
+    # Each hit is a vector_store search result; take the snippet-ish
+    # body field that's most stable across providers.
+    snippets: list[str] = []
+    for hit in hits[:top_k]:
+        body = (
+            hit.get("content")
+            or hit.get("text")
+            or hit.get("snippet")
+            or hit.get("preview")
+            or ""
+        )
+        body = str(body).strip()
+        if not body:
+            continue
+        # Per-snippet cap — keeps the combined block under the
+        # extractor's reference budget (20000 chars).
+        snippets.append(body[:3000])
+
+    if not snippets:
+        return ""
+
+    try:
+        from cyrenza.observability.metrics import (
+            record_batch_prior_patterns_injected,
+        )
+        record_batch_prior_patterns_injected(agent_industry=agent_industry)
+    # rationale: metric best-effort
+    except Exception:
+        pass
+
+    return "\n\n---\n\n".join(snippets)
+
+
+def _compute_dedup_groups(
+    file_rows: list[Any], target_ids: set[str],
+) -> dict[str, list[str]]:
+    """Tier A3 #12 — group target files by ``VaultFileRow.content_hash``.
+
+    Returns ``{hash: [file_id_1, file_id_2, ...]}`` for every hash
+    shared by two or more target files. Files with no content_hash
+    (legacy rows) are excluded. Non-target files are not grouped
+    — they don't go through the LLM so there's nothing to save.
+
+    Groups of 1 are omitted so the extractor's "if file_id in any group"
+    check can skip the group lookup entirely when no duplicates exist.
+    """
+    by_hash: dict[str, list[str]] = {}
+    for row in file_rows:
+        fid = getattr(row, "id", None)
+        content_hash = getattr(row, "content_hash", None)
+        if not fid or not content_hash or fid not in target_ids:
+            continue
+        by_hash.setdefault(content_hash, []).append(fid)
+    # Keep only groups with ≥ 2 members.
+    return {h: ids for h, ids in by_hash.items() if len(ids) >= 2}
 
 
 def detect_document_roles(
@@ -142,6 +344,12 @@ async def create_extraction_plan(
     file_rows: list[Any],
     user_instruction: str,
     agent_prompt: str = "",
+    agent_industry: str = "",
+    *,
+    tenant_id: str | None = None,
+    user_id: str | None = None,
+    workspace_id: str | None = None,
+    db: Any | None = None,
 ) -> ExtractionPlan:
     """Classify documents and create extraction schemas."""
     manifest = [
@@ -164,6 +372,9 @@ async def create_extraction_plan(
                      refs=len(roles["reference"]), ctx=len(roles["context"]),
                      linking=len(roles["linking"]))
         categories: list[DocumentCategory] = []
+        # Fast-path assumption: one amendment applies to every target (most
+        # common pattern). Per-target linkage requires dropping the fast-path
+        # by breaking homogeneity or using the full-path LLM planner.
         _supporting_roles = [
             ("reference", DocumentRole.REFERENCE, "Reference Documents",
              "Criteria, specs, or templates to screen against"),
@@ -174,22 +385,42 @@ async def create_extraction_plan(
         ]
         for key, role_enum, display, desc in _supporting_roles:
             if roles[key]:
+                linked_to = roles["target"] if key == "linking" else []
                 categories.append(DocumentCategory(
                     category_id=key, display_name=display, description=desc,
-                    file_ids=roles[key], extraction_schema={}, role=role_enum))
+                    file_ids=roles[key], extraction_schema={}, role=role_enum,
+                    linked_to=linked_to))
         categories.append(DocumentCategory(
             category_id="target_documents", display_name="Target Documents",
             description="Documents to extract and analyze", file_ids=roles["target"],
-            extraction_schema={"title": "string", "date": "date", "summary": "string",
-                               "key_findings": "list", "risk_flags": "list"},
+            extraction_schema=_fast_path_schema(agent_industry),
             role=DocumentRole.TARGET))
 
         non_target = sum(len(roles[k]) for k in ("reference", "context", "linking"))
         summary = f"{len(roles['target'])} target documents"
         if non_target:
             summary += f", {non_target} supporting documents"
-        return ExtractionPlan(categories=categories, total_documents=len(file_ids),
-                              summary=summary)
+        dedup_groups = _compute_dedup_groups(
+            file_rows, set(roles["target"]),
+        )
+        if dedup_groups:
+            saved = sum(len(ids) - 1 for ids in dedup_groups.values())
+            logger.info(
+                "batch_dedup_groups_detected",
+                groups=len(dedup_groups), docs_saved=saved,
+                total_targets=len(roles["target"]),
+            )
+        prior_patterns = await _retrieve_prior_patterns(
+            user_instruction=user_instruction,
+            agent_industry=agent_industry,
+            tenant_id=tenant_id, user_id=user_id,
+            workspace_id=workspace_id, db=db,
+        )
+        return ExtractionPlan(
+            categories=categories, total_documents=len(file_ids),
+            summary=summary, dedup_groups=dedup_groups,
+            prior_patterns=prior_patterns,
+        )
 
     # Full-path: LLM planning for mixed/complex batches
     document_samples: list[dict[str, str]] = []
@@ -203,13 +434,15 @@ async def create_extraction_plan(
                 document_samples.append({
                     "file_id": row.id, "filename": row.filename, "sample": content[:2000],
                 })
+        # rationale: plan generation best-effort; degraded plan better than no plan
         except Exception:
             pass
 
     from cyrenza.llm.registry import resolve_model
     from cyrenza.llm.providers import get_provider, BlockDelta
 
-    model = resolve_model("basic")
+    # Standard tier (claude-haiku-4.5) — reliable JSON output, still cheap.
+    model = resolve_model("standard")
     provider = get_provider(model.provider)
 
     _system = PLANNING_SYSTEM_PROMPT
@@ -240,17 +473,16 @@ async def create_extraction_plan(
         if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
             response_text += event.text
 
-    # Parse plan JSON
+    # Parse plan JSON (tolerate ```json … ``` fences)
     try:
-        plan_data = json.loads(response_text)
+        plan_data = json.loads(strip_json_fences(response_text))
     except json.JSONDecodeError:
         logger.error("planning_invalid_json", response_len=len(response_text))
         return ExtractionPlan(
             categories=[DocumentCategory(
                 category_id="documents", display_name="Documents",
                 description="All uploaded documents", file_ids=file_ids,
-                extraction_schema={"title": "string", "date": "date",
-                                   "summary": "string", "key_findings": "list"},
+                extraction_schema=_fast_path_schema(agent_industry),
             )],
             total_documents=len(file_ids),
             summary=f"{len(file_ids)} documents to process",
@@ -281,12 +513,35 @@ async def create_extraction_plan(
             category_id="uncategorized", display_name="Other Documents",
             description="Documents that didn't fit a specific category",
             file_ids=uncategorized,
-            extraction_schema={"title": "string", "date": "date", "summary": "string"},
+            extraction_schema=_fast_path_schema(agent_industry),
         ))
+
+    # Tier A3 #12 — dedup across every target-role category.
+    target_ids: set[str] = set()
+    for cat in categories:
+        if cat.role == DocumentRole.TARGET:
+            target_ids.update(cat.file_ids)
+    dedup_groups = _compute_dedup_groups(file_rows, target_ids)
+    if dedup_groups:
+        saved = sum(len(ids) - 1 for ids in dedup_groups.values())
+        logger.info(
+            "batch_dedup_groups_detected",
+            groups=len(dedup_groups), docs_saved=saved,
+            total_targets=len(target_ids),
+        )
+
+    prior_patterns = await _retrieve_prior_patterns(
+        user_instruction=user_instruction,
+        agent_industry=agent_industry,
+        tenant_id=tenant_id, user_id=user_id,
+        workspace_id=workspace_id, db=db,
+    )
 
     return ExtractionPlan(
         categories=categories,
         total_documents=len(file_ids),
         summary=plan_data.get("summary", f"{len(file_ids)} documents in {len(categories)} categories"),
         uncategorized_file_ids=uncategorized,
+        dedup_groups=dedup_groups,
+        prior_patterns=prior_patterns,
     )

@@ -111,6 +111,7 @@ class GoogleAnalyticsConnector(BaseConnector):
                 )
         except ConnectorError:
             raise
+        # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
         except Exception as exc:
             logger.warning("ga4_connection_test_failed", error=str(exc))
             return ConnectionStatus(connected=False, message=str(exc))
@@ -219,6 +220,7 @@ class GoogleAnalyticsConnector(BaseConnector):
                     logger.warning("ga4_report_failed", report=key, error=msg)
                     result.errors.append(msg)
                     result.files_failed += 1
+                # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
                 except Exception as exc:
                     msg = f"{config['name']}: {exc}"
                     logger.warning("ga4_report_failed", report=key, error=msg)

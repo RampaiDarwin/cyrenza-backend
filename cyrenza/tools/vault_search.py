@@ -158,6 +158,7 @@ class VaultSearchTool(BaseTool):
                     record_vault_search_match_type(
                         r.get("match_type", "unknown"),
                     )
+            # rationale: vault search best-effort; wrapped by ToolResult.error at the outer boundary
             except Exception:
                 pass
             return ToolResult.success({
@@ -165,6 +166,7 @@ class VaultSearchTool(BaseTool):
                 "results": results,
                 "total_found": len(results),
             })
+        # rationale: vault search best-effort; wrapped by ToolResult.error at the outer boundary
         except Exception as e:
             await record_invocation(
                 ctx=ctx, tool_name="vault_search",

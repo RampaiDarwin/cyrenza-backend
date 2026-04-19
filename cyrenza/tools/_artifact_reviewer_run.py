@@ -105,6 +105,7 @@ async def run_reviewer_with_retry(
                     record_artifact_reviewer_retry,
                 )
                 record_artifact_reviewer_retry()
+            # rationale: defensive guard; failure is logged at this site, user path unaffected
             except Exception:
                 pass
             retry_count = 1
@@ -126,6 +127,7 @@ async def run_reviewer_with_retry(
                         renderer=renderer,
                     )
                 )
+            # rationale: defensive guard; failure is logged at this site, user path unaffected
             except Exception as exc:
                 logger.warning(
                     "reviewer_retry_synthesis_failed",

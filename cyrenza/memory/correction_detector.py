@@ -92,6 +92,7 @@ async def detect_correction(
         raw = await _call_classifier(
             user_message=text, assistant_previous=assistant_previous or "",
         )
+    # rationale: correction detector best-effort; absence of corrections falls back silently
     except Exception as e:
         logger.debug("correction_detector_llm_failed", error=str(e)[:200])
         return CorrectionDetection(is_correction=False)

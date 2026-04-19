@@ -262,6 +262,7 @@ async def run_one_smoke_prompt(
             agent, prompt.as_eval_prompt(), model_id=agent_model_id,
         )
         responded = bool((response or "").strip())
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         return _persist_and_return(
             db=db, persist=persist,
@@ -367,6 +368,7 @@ async def run_agent_smoke(
                 agent=agent, prompt=prompt,
                 db=db, tenant_id=tenant_id,
             )
+        # rationale: defensive guard; failure is logged at this site, user path unaffected
         except Exception as e:
             logger.warning(
                 "smoke_prompt_crashed",
@@ -386,6 +388,7 @@ async def run_nightly_smoke_across_all_agents(
 
     try:
         registry = get_registry()
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         logger.warning("smoke_registry_unavailable", error=str(e)[:200])
         return {
@@ -411,6 +414,7 @@ async def run_nightly_smoke_across_all_agents(
                 agents_run += 1
                 prompts_run += len(results)
                 prompts_passed += sum(1 for r in results if r.all_passed)
+        # rationale: defensive guard; failure is logged at this site, user path unaffected
         except Exception as e:
             logger.warning(
                 "smoke_agent_failed",

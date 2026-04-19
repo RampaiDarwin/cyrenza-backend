@@ -96,6 +96,7 @@ class QuickBooksConnector(BaseConnector):
                 )
         except ConnectorError:
             raise
+        # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
         except Exception as exc:
             logger.warning("quickbooks_connection_test_failed", error=str(exc))
             return ConnectionStatus(connected=False, message=str(exc))
@@ -171,6 +172,7 @@ class QuickBooksConnector(BaseConnector):
                     logger.warning("quickbooks_report_failed", report=report_key, error=msg)
                     result.errors.append(msg)
                     result.files_failed += 1
+                # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
                 except Exception as exc:
                     msg = f"{label}: {exc}"
                     logger.warning("quickbooks_report_failed", report=report_key, error=msg)

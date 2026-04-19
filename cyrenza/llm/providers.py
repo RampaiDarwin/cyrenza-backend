@@ -95,7 +95,14 @@ class LLMProvider(ABC):
     async def stream(
         self,
         model: ModelInfo,
-        system_prompt: str,
+        # Tier F1 — ``system_prompt`` accepts either a plain string
+        # (legacy, every call site today) or a list of Anthropic-
+        # shaped content blocks with optional
+        # ``cache_control: {type: "ephemeral"}`` tags on the cacheable
+        # prefix. Non-Anthropic providers flatten the list back to a
+        # string via :func:`cyrenza.llm.cache_control.coerce_system_prompt_to_text`
+        # — the cache_control metadata is silently dropped there.
+        system_prompt: str | list[dict[str, Any]],
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
         temperature: float,
@@ -128,7 +135,7 @@ class AnthropicProvider(LLMProvider):
     async def stream(
         self,
         model: ModelInfo,
-        system_prompt: str,
+        system_prompt: str | list[dict[str, Any]],
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
         temperature: float,
@@ -139,6 +146,9 @@ class AnthropicProvider(LLMProvider):
     ) -> AsyncIterator[StreamEvent]:
         client = self._get_client()
 
+        # Tier F1 — system_prompt may be a block-list with
+        # ``cache_control`` tags. Anthropic accepts both shapes on
+        # the ``system`` kwarg; the SDK forwards the list verbatim.
         kwargs: dict[str, Any] = {
             "model": model.model_id,
             "max_tokens": max_tokens,
@@ -224,6 +234,32 @@ class AnthropicProvider(LLMProvider):
 
             final = await stream.get_final_message()
             sr = final.stop_reason or "end_turn"
+            # Tier F1 — emit prompt-cache usage when the response
+            # reports it. The Anthropic SDK exposes
+            # ``usage.cache_read_input_tokens`` and
+            # ``usage.cache_creation_input_tokens`` on Messages
+            # requests that included a ``cache_control`` block; both
+            # are zero / absent when no caching was attempted.
+            try:
+                cache_read = int(
+                    getattr(final.usage, "cache_read_input_tokens", 0) or 0,
+                )
+                cache_creation = int(
+                    getattr(final.usage, "cache_creation_input_tokens", 0) or 0,
+                )
+                if cache_read or cache_creation:
+                    from cyrenza.observability.metrics import (
+                        record_llm_prompt_cache,
+                    )
+                    record_llm_prompt_cache(
+                        provider="anthropic",
+                        cache_read=cache_read,
+                        cache_creation=cache_creation,
+                    )
+            # rationale: cache-metric emission best-effort; never block
+            # the primary stream completion on a metric import failure.
+            except Exception:
+                pass
             yield MessageEnd(
                 stop_reason=sr,
                 input_tokens=final.usage.input_tokens,
@@ -253,7 +289,7 @@ class OpenAIProvider(LLMProvider):
     async def stream(
         self,
         model: ModelInfo,
-        system_prompt: str,
+        system_prompt: str | list[dict[str, Any]],
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
         temperature: float,
@@ -263,6 +299,13 @@ class OpenAIProvider(LLMProvider):
         tool_choice: Any = None,
     ) -> AsyncIterator[StreamEvent]:
         client = self._get_client()
+
+        # Tier F1 — OpenAI has no Anthropic-style cache_control. When
+        # the caller passes a block-list shape, collapse it to a plain
+        # string at the edge. Cache-control metadata is silently
+        # dropped — the text survives.
+        from cyrenza.llm.cache_control import coerce_system_prompt_to_text
+        system_prompt = coerce_system_prompt_to_text(system_prompt)
 
         # Convert Anthropic format → OpenAI format
         oai_messages = _anthropic_to_openai_messages(system_prompt, messages)
@@ -321,7 +364,21 @@ class OpenAIProvider(LLMProvider):
 
         raw_stream = await client.chat.completions.create(**kwargs)
 
-        tool_calls_buffer: dict[int, dict[str, str]] = {}
+        # Phase 3 — incremental tool-call deltas.
+        #
+        # OpenAI streams a tool call's JSON arguments in pieces
+        # (``delta.tool_calls[].function.arguments`` arrives over
+        # several chunks). The pre-fix loop hoarded those strings in
+        # ``tool_calls_buffer[idx]["args"]`` and flushed one big
+        # ``input_json_delta`` only when ``finish_reason`` fired. That
+        # meant the agentic loop could not render a progressive
+        # ``input_json_delta`` stream the way the Anthropic provider
+        # does, and it added end-of-turn latency equal to the
+        # arguments' serialisation size. Now we emit ``BlockStart``
+        # on first-sighting of each tool_call index (once its name
+        # is known) and ``BlockDelta`` for every ``arguments``
+        # fragment, preserving observable stream parity.
+        tool_calls_buffer: dict[int, dict[str, Any]] = {}
         input_tokens = 0
         output_tokens = 0
         text_started = False
@@ -340,20 +397,56 @@ class OpenAIProvider(LLMProvider):
                         text_started = True
                     yield BlockDelta("text_delta", text=delta.content)
 
-                # Tool calls
+                # Tool calls — incremental
                 if delta.tool_calls:
                     if text_started:
                         yield BlockStop()
                         text_started = False
                     for tc in delta.tool_calls:
                         idx = tc.index
-                        if idx not in tool_calls_buffer:
-                            tool_calls_buffer[idx] = {"id": tc.id or f"call_{idx}", "name": "", "args": ""}
+                        entry = tool_calls_buffer.get(idx)
+                        if entry is None:
+                            entry = {
+                                "id": tc.id or f"call_{idx}",
+                                "name": "",
+                                "started": False,
+                                # Buffer arguments that arrive before the
+                                # name does — OpenAI *usually* sends name
+                                # first but we cannot rely on it.
+                                "pending_args": "",
+                            }
+                            tool_calls_buffer[idx] = entry
+                        if tc.id and not entry["id"]:
+                            entry["id"] = tc.id
                         if tc.function:
                             if tc.function.name:
-                                tool_calls_buffer[idx]["name"] = tc.function.name
+                                entry["name"] = tc.function.name
+                            # Open the tool_use block the moment we know
+                            # the name. All subsequent argument fragments
+                            # for this index flow as BlockDelta.
+                            if not entry["started"] and entry["name"]:
+                                yield BlockStart(
+                                    "tool_use",
+                                    block_id=entry["id"],
+                                    tool_name=entry["name"],
+                                )
+                                entry["started"] = True
+                                # Flush any arguments that arrived before
+                                # the name did (rare but legal).
+                                if entry["pending_args"]:
+                                    yield BlockDelta(
+                                        "input_json_delta",
+                                        partial_json=entry["pending_args"],
+                                    )
+                                    entry["pending_args"] = ""
                             if tc.function.arguments:
-                                tool_calls_buffer[idx]["args"] += tc.function.arguments
+                                if entry["started"]:
+                                    yield BlockDelta(
+                                        "input_json_delta",
+                                        partial_json=tc.function.arguments,
+                                    )
+                                else:
+                                    entry["pending_args"] += tc.function.arguments
 
                 # Finish
                 if choice.finish_reason:
@@ -361,11 +454,25 @@ class OpenAIProvider(LLMProvider):
                         yield BlockStop()
                         text_started = False
 
-                    # Emit accumulated tool calls
+                    # Close every open (or still-pending) tool block.
                     had_tool_calls = bool(tool_calls_buffer)
-                    for tc_data in tool_calls_buffer.values():
-                        yield BlockStart("tool_use", block_id=tc_data["id"], tool_name=tc_data["name"])
-                        yield BlockDelta("input_json_delta", partial_json=tc_data["args"])
+                    for entry in tool_calls_buffer.values():
+                        if not entry["started"]:
+                            # Name never arrived — emit best-effort
+                            # open + any buffered args so the caller
+                            # still sees a structurally valid block.
+                            yield BlockStart(
+                                "tool_use",
+                                block_id=entry["id"],
+                                tool_name=entry.get("name", ""),
+                            )
+                            entry["started"] = True
+                            if entry["pending_args"]:
+                                yield BlockDelta(
+                                    "input_json_delta",
+                                    partial_json=entry["pending_args"],
+                                )
+                                entry["pending_args"] = ""
                         yield BlockStop()
                     tool_calls_buffer.clear()
 
@@ -403,7 +510,7 @@ class GoogleProvider(LLMProvider):
     async def stream(
         self,
         model: ModelInfo,
-        system_prompt: str,
+        system_prompt: str | list[dict[str, Any]],
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]] | None,
         temperature: float,
@@ -423,6 +530,13 @@ class GoogleProvider(LLMProvider):
         ``allowed_function_names``.
         """
         settings = get_settings()
+
+        # Tier F1 — Google has no Anthropic-style cache_control
+        # mechanism we use here (context caching is a separate API
+        # per follow-up plan). Collapse block-list to plain string
+        # at the edge; cache_control metadata dropped.
+        from cyrenza.llm.cache_control import coerce_system_prompt_to_text
+        system_prompt = coerce_system_prompt_to_text(system_prompt)
 
         try:
             from google.genai import types
@@ -466,6 +580,7 @@ class GoogleProvider(LLMProvider):
                                 allowed_function_names=[tool_choice["name"]],
                             )
                         )
+                # rationale: provider error surfaced to the fallback chain; catch-all is the last stop before AllProvidersFailedError
                 except Exception:
                     # If the types module doesn't accept these shapes on
                     # this google-genai version, fall back to default.
@@ -529,7 +644,17 @@ class GoogleProvider(LLMProvider):
         self, model: ModelInfo, system_prompt: str, messages: list[dict], tools: list[dict] | None,
         temperature: float, max_tokens: int,
     ) -> AsyncIterator[StreamEvent]:
-        """Fallback REST streaming for Gemini when SDK not installed."""
+        """Fallback REST streaming for Gemini when SDK not installed.
+
+        Phase 3 — tool-call parity with the SDK path. The pre-fix
+        fallback took ``tools`` but silently dropped them, so any
+        agent whose round needed a tool call while the SDK was
+        unavailable produced only text. Now the body carries
+        ``tools`` (REST JSON shape) and the SSE loop parses
+        ``functionCall`` parts alongside text, emitting the same
+        BlockStart / BlockDelta / BlockStop / MessageEnd sequence
+        the agentic loop expects.
+        """
         import httpx
 
         settings = get_settings()
@@ -547,33 +672,78 @@ class GoogleProvider(LLMProvider):
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
         }
+        if tools:
+            # REST shape differs from SDK: dict, not types.Tool.
+            gemini_tools_rest = _anthropic_to_gemini_tools_rest(tools)
+            if gemini_tools_rest:
+                body["tools"] = gemini_tools_rest
 
         input_tokens = 0
         output_tokens = 0
+        text_started = False
+        had_tool_calls = False
 
         async with httpx.AsyncClient(timeout=120) as client:
             async with client.stream(
                 "POST", url, json=body, params={"key": settings.google_api_key, "alt": "sse"},
             ) as response:
-                yield BlockStart("text")
                 async for line in response.aiter_lines():
-                    if line.startswith("data: "):
-                        try:
-                            data = json.loads(line[6:])
-                            candidates = data.get("candidates", [])
-                            if candidates:
-                                parts = candidates[0].get("content", {}).get("parts", [])
-                                for part in parts:
-                                    if "text" in part:
-                                        yield BlockDelta("text_delta", text=part["text"])
-                            usage = data.get("usageMetadata", {})
-                            input_tokens = usage.get("promptTokenCount", input_tokens)
-                            output_tokens = usage.get("candidatesTokenCount", output_tokens)
-                        except json.JSONDecodeError:
-                            pass
-                yield BlockStop()
+                    if not line.startswith("data: "):
+                        continue
+                    try:
+                        data = json.loads(line[6:])
+                    except json.JSONDecodeError:
+                        continue
 
-        yield MessageEnd(stop_reason="end_turn", input_tokens=input_tokens, output_tokens=output_tokens)
+                    candidates = data.get("candidates", [])
+                    if candidates:
+                        parts = candidates[0].get("content", {}).get("parts", [])
+                        for part in parts:
+                            if "text" in part and part["text"]:
+                                if not text_started:
+                                    yield BlockStart("text")
+                                    text_started = True
+                                yield BlockDelta("text_delta", text=part["text"])
+                            elif "functionCall" in part and part["functionCall"]:
+                                fc = part["functionCall"]
+                                name = fc.get("name") or ""
+                                args = fc.get("args") or {}
+                                # Close any open text block before the tool_use
+                                # block opens — content-block protocol is
+                                # strict about nesting.
+                                if text_started:
+                                    yield BlockStop()
+                                    text_started = False
+                                # Gemini REST does not stream tool-call JSON
+                                # incrementally; the whole object arrives in
+                                # one SSE frame. Emit once as a single
+                                # ``input_json_delta`` so the pipeline's
+                                # accumulator sees the full payload in one
+                                # chunk — same observable behaviour as the
+                                # SDK path.
+                                yield BlockStart(
+                                    "tool_use", block_id=name, tool_name=name,
+                                )
+                                try:
+                                    args_json = json.dumps(args)
+                                except (TypeError, ValueError):
+                                    args_json = "{}"
+                                yield BlockDelta(
+                                    "input_json_delta", partial_json=args_json,
+                                )
+                                yield BlockStop()
+                                had_tool_calls = True
+
+                    usage = data.get("usageMetadata", {})
+                    if usage:
+                        input_tokens = usage.get("promptTokenCount", input_tokens)
+                        output_tokens = usage.get("candidatesTokenCount", output_tokens)
+
+                if text_started:
+                    yield BlockStop()
+
+        sr = "tool_use" if had_tool_calls else "end_turn"
+        yield MessageEnd(stop_reason=sr, input_tokens=input_tokens, output_tokens=output_tokens)
 
 
 # =============================================================================
@@ -665,79 +835,108 @@ async def stream_with_fallback(
     """
     from cyrenza.observability.circuit_breaker import get_breaker, CircuitOpenError
     from cyrenza.observability.metrics import record_provider_fallback, record_provider_error
+    from cyrenza.observability.tracing import start_span as _start_span
 
     provider = get_provider(model.provider)
     breaker = get_breaker(f"llm:{model.provider}")
 
+    # PR-I4: one span per stream_with_fallback call. Covers primary attempt,
+    # retries, and fallback chain. Attributes capture the active provider
+    # so operators can distinguish "primary succeeded" from "fallback
+    # rescued the turn" when looking at span traces.
+    _llm_span = _start_span("llm.stream", {
+        "cyrenza.model_id": model.model_id,
+        "cyrenza.primary_provider": model.provider,
+        "cyrenza.max_tokens": max_tokens,
+    })
+
+    def _set_active(provider_name: str, model_id: str, outcome: str) -> None:
+        if _llm_span is None:
+            return
+        _llm_span.set_attribute("cyrenza.active_provider", provider_name)
+        _llm_span.set_attribute("cyrenza.active_model_id", model_id)
+        _llm_span.set_attribute("cyrenza.outcome", outcome)
+
     try:
-        events = await breaker.call(
-            _validated_stream, provider, model, system_prompt, messages, tools,
-            temperature, max_tokens, thinking_budget=thinking_budget,
-            thinking_effort=thinking_effort, tool_choice=tool_choice,
-        )
-        return events, model, model.provider
-    except CircuitOpenError:
-        logger.warning("circuit_open_skipping_retries", provider=model.provider)
-        # Skip retries — go straight to fallback chain
-    except Exception as primary_error:
-        record_provider_error(model.provider)
-        logger.warning("primary_provider_failed", provider=model.provider,
-                        error=str(primary_error))
-
-        # Exponential backoff retry
-        settings = get_settings()
-        for attempt in range(settings.llm_retry_max_attempts):
-            delay = settings.llm_retry_base_delay * (2 ** attempt)
-            await asyncio.sleep(delay)
-            try:
-                events = await breaker.call(
-                    _validated_stream, provider, model, system_prompt, messages,
-                    tools, temperature, max_tokens, thinking_budget=thinking_budget,
-                    thinking_effort=thinking_effort, tool_choice=tool_choice,
-                )
-                logger.info("retry_succeeded", attempt=attempt + 1, delay_s=delay)
-                return events, model, model.provider
-            except CircuitOpenError:
-                break  # Circuit opened during retries — fall through to fallback
-            except Exception:
-                if attempt == settings.llm_retry_max_attempts - 1:
-                    break
-
-    # Walk fallback chain (circuit breaker per provider)
-    for fallback_model in get_fallback_models(model.provider):
-        fb_breaker = get_breaker(f"llm:{fallback_model.provider}")
         try:
-            fb_provider = get_provider(fallback_model.provider)
-            logger.warning(
-                "falling_back",
-                from_provider=model.provider,
-                to_provider=fallback_model.provider,
-                to_model=fallback_model.model_id,
+            events = await breaker.call(
+                _validated_stream, provider, model, system_prompt, messages, tools,
+                temperature, max_tokens, thinking_budget=thinking_budget,
+                thinking_effort=thinking_effort, tool_choice=tool_choice,
             )
-            record_provider_fallback(model.provider, fallback_model.provider)
-            events = await fb_breaker.call(
-                _validated_stream, fb_provider, fallback_model, system_prompt,
-                messages, tools, temperature, max_tokens,
-                thinking_budget=thinking_budget if fallback_model.supports_thinking else None,
-                thinking_effort=thinking_effort if fallback_model.supports_thinking else None,
-                tool_choice=tool_choice,
-            )
-            return events, fallback_model, fallback_model.provider
+            _set_active(model.provider, model.model_id, "primary")
+            return events, model, model.provider
         except CircuitOpenError:
-            logger.warning("fallback_circuit_open", provider=fallback_model.provider)
-            continue
-        except Exception as fb_error:
-            record_provider_error(fallback_model.provider)
-            logger.warning("fallback_failed", provider=fallback_model.provider,
-                           error=str(fb_error))
-            continue
+            logger.warning("circuit_open_skipping_retries", provider=model.provider)
+            # Skip retries — go straight to fallback chain
+        # rationale: provider error surfaced to the fallback chain; catch-all is the last stop before AllProvidersFailedError
+        except Exception as primary_error:
+            record_provider_error(model.provider)
+            logger.warning("primary_provider_failed", provider=model.provider,
+                            error=str(primary_error))
 
-    # All providers failed — loop exhausted without returning
-    from cyrenza.exceptions import AllProvidersFailedError
-    raise AllProvidersFailedError(
-        f"All LLM providers failed for model {model.model_id}",
-        provider=model.provider,
-    )
+            # Exponential backoff retry
+            settings = get_settings()
+            for attempt in range(settings.llm_retry_max_attempts):
+                delay = settings.llm_retry_base_delay * (2 ** attempt)
+                await asyncio.sleep(delay)
+                try:
+                    events = await breaker.call(
+                        _validated_stream, provider, model, system_prompt, messages,
+                        tools, temperature, max_tokens, thinking_budget=thinking_budget,
+                        thinking_effort=thinking_effort, tool_choice=tool_choice,
+                    )
+                    logger.info("retry_succeeded", attempt=attempt + 1, delay_s=delay)
+                    _set_active(model.provider, model.model_id, "retry")
+                    return events, model, model.provider
+                except CircuitOpenError:
+                    break  # Circuit opened during retries — fall through to fallback
+                # rationale: provider error surfaced to the fallback chain; catch-all is the last stop before AllProvidersFailedError
+                except Exception:
+                    if attempt == settings.llm_retry_max_attempts - 1:
+                        break
+
+        # Walk fallback chain (circuit breaker per provider)
+        for fallback_model in get_fallback_models(model.provider):
+            fb_breaker = get_breaker(f"llm:{fallback_model.provider}")
+            try:
+                fb_provider = get_provider(fallback_model.provider)
+                logger.warning(
+                    "falling_back",
+                    from_provider=model.provider,
+                    to_provider=fallback_model.provider,
+                    to_model=fallback_model.model_id,
+                )
+                record_provider_fallback(model.provider, fallback_model.provider)
+                events = await fb_breaker.call(
+                    _validated_stream, fb_provider, fallback_model, system_prompt,
+                    messages, tools, temperature, max_tokens,
+                    thinking_budget=thinking_budget if fallback_model.supports_thinking else None,
+                    thinking_effort=thinking_effort if fallback_model.supports_thinking else None,
+                    tool_choice=tool_choice,
+                )
+                _set_active(fallback_model.provider, fallback_model.model_id, "fallback")
+                return events, fallback_model, fallback_model.provider
+            except CircuitOpenError:
+                logger.warning("fallback_circuit_open", provider=fallback_model.provider)
+                continue
+            # rationale: provider error surfaced to the fallback chain; catch-all is the last stop before AllProvidersFailedError
+            except Exception as fb_error:
+                record_provider_error(fallback_model.provider)
+                logger.warning("fallback_failed", provider=fallback_model.provider,
+                               error=str(fb_error))
+                continue
+
+        # All providers failed — loop exhausted without returning
+        _set_active("", "", "all_providers_failed")
+        from cyrenza.exceptions import AllProvidersFailedError
+        raise AllProvidersFailedError(
+            f"All LLM providers failed for model {model.model_id}",
+            provider=model.provider,
+        )
+    finally:
+        if _llm_span is not None:
+            _llm_span.end()
 
 
 # =============================================================================
@@ -851,6 +1050,7 @@ def _anthropic_to_gemini_tools(tools: list[dict[str, Any]]) -> list[Any]:
             try:
                 if schema:
                     schema = _strip_unsupported_schema_fields(schema)
+            # rationale: provider error surfaced to the fallback chain; catch-all is the last stop before AllProvidersFailedError
             except Exception:
                 schema = None  # Drop schema rather than crash fallback
             declarations.append(types.FunctionDeclaration(
@@ -861,3 +1061,35 @@ def _anthropic_to_gemini_tools(tools: list[dict[str, Any]]) -> list[Any]:
         return [types.Tool(function_declarations=declarations)]
     except ImportError:
         return []
+
+
+def _anthropic_to_gemini_tools_rest(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Phase 3 — plain-JSON variant for the REST fallback path.
+
+    The SDK helper above returns ``google.genai.types.Tool`` objects
+    which can only be serialised inside the SDK. The REST fallback
+    speaks raw HTTP, so it needs the dict shape Gemini's
+    ``streamGenerateContent`` accepts:
+    ``[{"functionDeclarations": [{name, description, parameters}]}]``.
+    Schema stripping matches the SDK path so the same tool list
+    cannot pass the SDK but fail the REST fallback.
+    """
+    declarations: list[dict[str, Any]] = []
+    for t in tools:
+        schema = t.get("input_schema") or {}
+        try:
+            if schema:
+                schema = _strip_unsupported_schema_fields(schema)
+        # rationale: provider error surfaced to the fallback chain; catch-all is the last stop before AllProvidersFailedError
+        except Exception:
+            schema = {}  # Drop schema rather than crash fallback.
+        decl: dict[str, Any] = {
+            "name": t["name"],
+            "description": t.get("description", ""),
+        }
+        if schema:
+            decl["parameters"] = schema
+        declarations.append(decl)
+    if not declarations:
+        return []
+    return [{"functionDeclarations": declarations}]

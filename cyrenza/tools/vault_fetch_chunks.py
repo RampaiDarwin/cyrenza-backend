@@ -143,6 +143,7 @@ class VaultFetchChunksTool(BaseTool):
                 outcome=OUTCOME_OK if chunks else OUTCOME_SOFT_FAIL,
             )
             return result
+        # rationale: vault chunk read best-effort; wrapped by ToolResult.error at the outer boundary
         except Exception as e:
             await record_invocation(
                 ctx=ctx, tool_name="vault_fetch_chunks",

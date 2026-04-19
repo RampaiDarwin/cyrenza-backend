@@ -112,6 +112,7 @@ async def run_tenant_consolidation(
                 )
             else:
                 summary["skipped"] += 1
+        # rationale: nightly consolidation best-effort; log + continue on individual failures
         except Exception as e:
             summary["failed"] += 1
             _metrics.record_memory_consolidation_failure(tenant_id)
@@ -177,6 +178,7 @@ async def run_global_consolidation(
                     await session.commit()
                 for k in totals:
                     totals[k] += summary.get(k, 0)
+            # rationale: nightly consolidation best-effort; log + continue on individual failures
             except Exception as e:
                 logger.error("tenant_consolidation_crashed", tenant_id=tid, error=str(e))
 

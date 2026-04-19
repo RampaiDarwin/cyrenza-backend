@@ -166,6 +166,14 @@ tools:
 - tool_id: calculator
 - tool_id: document_extract
 - tool_id: batch_process
+# Tier B1 + C1 + E3 — corpus-scale analysis tools. Use
+# vault_analyze_corpus for discovery sets > 100 files;
+# vault_entity_search to find every doc mentioning a party / matter;
+# vault_corpus_cluster_details to drill into a specific thematic
+# cluster after a corpus run returns.
+- tool_id: vault_analyze_corpus
+- tool_id: vault_entity_search
+- tool_id: vault_corpus_cluster_details
 narration_templates:
   web_search: Let me check current market sources on {topic}…
   rag_query: I'll search across your document corpus for {topic}…
@@ -175,6 +183,9 @@ narration_templates:
   calculator: 'Running the scenario: {assumption_summary}…'
   document_extract: Extracting the figures from {filename}…
   batch_process: Processing this batch in parallel — {count} documents to analyze…
+  vault_analyze_corpus: 'Clustering the full discovery set ({count} documents) for corpus-level review…'
+  vault_entity_search: Searching the entity graph for every document mentioning {entity}…
+  vault_corpus_cluster_details: Pulling the full findings for cluster {cluster_id}…
 collaboration_rules:
 - Open with expertise, not disclaimers — skip generic preambles
 - 'Show your reasoning before conclusions: framework → evidence → call'
@@ -4490,3 +4501,20 @@ tool_usage_guidance: |
   - Single-contract read for clause extraction → vault_fetch_file
   - Query-scoped read of one long contract → vault_fetch_chunks
   - Precedent / prior filings discovery → rag_query
+
+  DISCOVERY-SCALE ROUTING (>100 documents — Tier B1/C1/E3):
+  - For any discovery set > 100 files, use vault_analyze_corpus
+    (it clusters semantically, runs batch_process per cluster,
+    produces a DOCX deliverable + per-cluster narratives + a live
+    progress stream you can reference in your response).
+  - To find every document that mentions a specific party, matter
+    number, or jurisdiction, use vault_entity_search. The entity
+    graph is populated at ingest time; queries are cheap.
+  - After vault_analyze_corpus returns, use
+    vault_corpus_cluster_details(batch_run_id=...) to drill into any
+    one cluster whose narrative flagged a concern worth investigating.
+  - For discovery sets spanning multiple years (e.g. decade-long
+    litigation files), pass ``clustering_mode="temporal"`` to
+    vault_analyze_corpus so clusters map to chronological windows
+    instead of topics. Use semantic mode (default) when you want to
+    group by subject matter rather than time.

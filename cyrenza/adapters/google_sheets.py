@@ -57,6 +57,7 @@ class GoogleSheetsAdapter(BaseAdapter):
         fmt = artifact_metadata.get("format", "csv")
         try:
             rows = self._parse_to_rows(artifact_bytes, fmt)
+        # rationale: adapter push best-effort; typed AdapterError surfaced to caller
         except Exception as exc:
             return PushResult(success=False, message=f"Failed to parse artifact: {exc}")
 
@@ -127,6 +128,7 @@ class GoogleSheetsAdapter(BaseAdapter):
                 msg = f"Sheets API error: HTTP {exc.response.status_code}"
                 logger.warning("google_sheets_push_failed", error=msg)
                 return PushResult(success=False, message=msg)
+            # rationale: adapter push best-effort; typed AdapterError surfaced to caller
             except Exception as exc:
                 msg = f"Google Sheets push failed: {exc}"
                 logger.warning("google_sheets_push_failed", error=msg)
@@ -153,6 +155,7 @@ class GoogleSheetsAdapter(BaseAdapter):
                     params={"fields": "spreadsheetId"},
                 )
                 return resp.status_code == 200
+        # rationale: adapter push best-effort; typed AdapterError surfaced to caller
         except Exception:
             return False
 

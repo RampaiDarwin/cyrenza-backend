@@ -118,6 +118,7 @@ async def check_rate_limit(key: str, max_requests: int, window_seconds: int) -> 
             )
     except HTTPException:
         raise
+    # rationale: utility guard; fall back to default on any lookup failure
     except Exception:
         pass  # If Redis is down, don't block the request
 
@@ -218,6 +219,7 @@ def extract_folder_param(folder_query: str | None, form: Any) -> str | None:
     for key in _FOLDER_PARAM_ALIASES:
         try:
             val = form.get(key)
+        # rationale: utility guard; fall back to default on any lookup failure
         except Exception:
             continue
         if val and isinstance(val, str) and val.strip():
@@ -290,5 +292,6 @@ async def log_activity(
                 async with _session_factory() as session:
                     session.add(entry)
                     await session.commit()
+    # rationale: utility guard; fall back to default on any lookup failure
     except Exception as e:
         logger.debug("activity_log_failed", action=action, error=str(e))

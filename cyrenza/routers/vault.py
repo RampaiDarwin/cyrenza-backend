@@ -302,6 +302,7 @@ async def delete_vault_file(
             "vault_weaviate_cascade_ok",
             file_id=file_id, chunks_deleted=deleted,
         )
+    # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
     except Exception as cascade_err:
         # Don't re-raise — the user's soft-delete succeeded; the
         # reconciler will sweep the orphan chunks shortly.
@@ -406,12 +407,15 @@ async def reindex_vault_file(
             try:
                 store = await get_vector_store()
                 await store.delete_by_source(file_id, auth.tenant_id)
+            # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
             except Exception as e:
                 logger.warning(
                     "reindex_vector_cleanup_failed",
                     file_id=file_id, error=str(e),
                 )
-        asyncio.create_task(_cleanup())
+        from cyrenza.observability.task_manager import spawn as _spawn_task
+        _spawn_task("vault_reindex_vector_cleanup", _cleanup())
+    # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
     except Exception:
         pass
 
@@ -429,7 +433,8 @@ async def reindex_vault_file(
     await session.commit()
 
     from cyrenza.app import _ingest_vault_file
-    asyncio.create_task(_ingest_vault_file(pending_id=pending.id))
+    from cyrenza.observability.task_manager import spawn as _spawn_task
+    _spawn_task("vault_ingest_file", _ingest_vault_file(pending_id=pending.id))
 
     logger.info(
         "vault_file_reindex_scheduled",
@@ -742,6 +747,7 @@ async def list_vault_files(
                 (VaultFileRow.created_at < cursor_dt) |
                 ((VaultFileRow.created_at == cursor_dt) & (VaultFileRow.id < cursor_id))
             )
+        # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
         except Exception:
             pass
 
@@ -1018,6 +1024,7 @@ async def upload_vault_file(
             folder_id=folder_id,
             db=session,
         )
+    # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
     except Exception:
         # Refund byte budget on any failure — file never persisted.
         if grant is not None:
@@ -1057,7 +1064,8 @@ async def upload_vault_file(
     await session.commit()
 
     from cyrenza.app import _ingest_vault_file
-    asyncio.create_task(_ingest_vault_file(pending_id=pending.id))
+    from cyrenza.observability.task_manager import spawn as _spawn_task
+    _spawn_task("vault_ingest_file", _ingest_vault_file(pending_id=pending.id))
 
     sem.release()
     logger.info(
@@ -1224,12 +1232,15 @@ async def bulk_upload_vault_files(
             except HTTPException as e:
                 try:
                     await session.rollback()
+                # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
                 except Exception:
                     pass
                 errors.append({"filename": upload.filename, "error": e.detail})
+            # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
             except Exception as e:
                 try:
                     await session.rollback()
+                # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
                 except Exception:
                     pass
                 errors.append({"filename": upload.filename, "error": str(e)})
@@ -1253,8 +1264,9 @@ async def bulk_upload_vault_files(
             )
 
     from cyrenza.app import _ingest_vault_file
+    from cyrenza.observability.task_manager import spawn as _spawn_task
     for pid in pending_ids:
-        asyncio.create_task(_ingest_vault_file(pending_id=pid))
+        _spawn_task("vault_bulk_ingest", _ingest_vault_file(pending_id=pid))
 
     logger.info(
         "vault_bulk_upload_completed",

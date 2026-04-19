@@ -429,6 +429,7 @@ def _parse_web_match(m: re.Match, ordinal: int) -> "WebProvenanceRecord":
     try:
         from cyrenza.tools._backends._trust import classify_domain
         trust_tier = classify_domain(domain, industry=None)
+    # rationale: provenance parsing best-effort; orphan markers render as [?] sentinel rather than breaking the artifact
     except Exception:
         trust_tier = 3
     return WebProvenanceRecord(
@@ -602,6 +603,7 @@ def _tick_orphan(render_format: str, marker_type: str) -> None:
         record_artifact_prov_marker_orphan(
             format=render_format, marker_type=marker_type,
         )
+    # rationale: provenance parsing best-effort; orphan markers render as [?] sentinel rather than breaking the artifact
     except Exception:
         pass
 
@@ -724,6 +726,7 @@ def replace_markers(
                 record_artifact_fact_marker_resolved,
             )
             record_artifact_fact_marker_resolved(kind=kind)
+        # rationale: provenance parsing best-effort; orphan markers render as [?] sentinel rather than breaking the artifact
         except Exception:
             pass
         return fact_formatter(rec)
@@ -819,6 +822,7 @@ async def validate_prov_markers(
         found = await vector_store.get_chunks_by_ids(
             chunk_ids=chunk_ids, tenant_id=tenant_id,
         )
+    # rationale: provenance parsing best-effort; orphan markers render as [?] sentinel rather than breaking the artifact
     except Exception as exc:  # pragma: no cover — infra-level failure
         report.skipped = True
         report.skip_reason = f"weaviate_error: {str(exc)[:120]}"

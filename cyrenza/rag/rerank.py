@@ -71,6 +71,7 @@ async def rerank(
         logger.info("rerank_complete", input_count=len(documents), output_count=len(reranked))
         return reranked
 
+    # rationale: reranker best-effort; absence of rerank falls back to original order
     except Exception as e:
         logger.warning("rerank_failed_fallback", error=str(e))
         return documents[:top_k]

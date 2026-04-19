@@ -213,6 +213,7 @@ async def _resolve_template_db(
             .limit(1)
         )
         row = (await db.execute(stmt)).scalar_one_or_none()
+    # rationale: template resolution best-effort; fall back to base template on any override failure
     except Exception as e:
         logger.debug(
             "template_override_lookup_failed",
@@ -231,6 +232,7 @@ async def _resolve_template_db(
                 _parse_override_section(s) for s in row.override_sections
             )
         return _merge_patch(base, list(row.override_sections))
+    # rationale: template resolution best-effort; fall back to base template on any override failure
     except Exception as e:
         logger.warning(
             "template_override_parse_failed",
@@ -267,6 +269,7 @@ async def get_house_style(
             .limit(1)
         )
         row = (await db.execute(stmt)).scalar_one_or_none()
+    # rationale: template resolution best-effort; fall back to base template on any override failure
     except Exception as e:
         logger.debug(
             "house_style_lookup_failed",
@@ -331,6 +334,7 @@ async def resolve_type_guidance_for(
             .limit(1)
         )
         row = (await db.execute(stmt)).scalar_one_or_none()
+    # rationale: template resolution best-effort; fall back to base template on any override failure
     except Exception:
         row = None
 
@@ -385,6 +389,7 @@ def apply_label_aliases(
             # Dataclass-like — use dataclasses.replace when possible.
             try:
                 out.append(_dc_replace(sec, heading=_rename(sec.heading)))
+            # rationale: template resolution best-effort; fall back to base template on any override failure
             except Exception:
                 out.append(sec)
     return out

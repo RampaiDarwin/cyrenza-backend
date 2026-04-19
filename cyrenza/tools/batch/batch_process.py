@@ -1,17 +1,41 @@
-"""Batch document processing — orchestrates Plan → Extract → Synthesize → Intelligence."""
+"""Batch document processing — thin wrapper around the orchestrator.
+
+The heavy lifting (plan → extract → xlsx → cross-intel) moved to
+``cyrenza.tools.batch.orchestrator`` in Tier A2 so both the tool
+(happy path) and the scheduler (recovery path) can drive the same
+pipeline.
+
+Tool responsibilities here:
+
+* Validate inputs + per-turn cap + admission gate (Tier A1).
+* Create a :class:`BatchRunRow` with ``status='processing'`` so a
+  mid-pipeline crash leaves a recoverable row behind.
+* Invoke the orchestrator and await its return.
+* Finalise the row (``status='completed'`` or ``'failed'``) + return
+  the full :class:`ToolResult` the agent expects.
+
+The scheduler picks up rows whose producer crashed — status stays
+``processing`` + stale ``updated_at`` — and resumes via the same
+orchestrator with the already-written
+:class:`BatchExtractionRow` checkpoints.
+"""
 
 from __future__ import annotations
-
-import time
-import uuid
 
 import structlog
 from typing import Any
 
-from sqlalchemy import select
-
-from cyrenza.models import VaultFileRow
+from cyrenza.models import BatchRunRow
 from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
+from cyrenza.tools.batch.admission import (
+    check_batch_admission,
+    release_batch_slot,
+)
+from cyrenza.tools.batch.orchestrator import (
+    IntegrityGateFailure,
+    OrchestratorContext,
+    run_batch_pipeline,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -43,7 +67,12 @@ class BatchProcessTool(BaseTool):
                 },
                 "instruction": {
                     "type": "string",
-                    "description": "What to extract or analyze from the documents",
+                    "description": (
+                        "Specific extraction or analysis goal for the batch "
+                        "(e.g., 'extract key contract terms and flag "
+                        "unfavorable clauses'). Drives schema design in "
+                        "the planning phase — must be concrete, not empty."
+                    ),
                 },
                 "generate_spreadsheet": {
                     "type": "boolean",
@@ -51,12 +80,13 @@ class BatchProcessTool(BaseTool):
                     "default": True,
                 },
             },
-            "required": ["file_ids"],
+            "required": ["file_ids", "instruction"],
         }
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         file_ids = args["file_ids"]
-        instruction = args.get("instruction", "")
+        instruction = args["instruction"]
+        generate_spreadsheet = args.get("generate_spreadsheet", True)
 
         if not file_ids:
             return ToolResult.error("No file IDs provided")
@@ -66,116 +96,112 @@ class BatchProcessTool(BaseTool):
                 f"Split into smaller batches for best results."
             )
 
-        # Fetch all file rows with workspace isolation
-        stmt = select(VaultFileRow).where(
-            VaultFileRow.id.in_(file_ids),
-            VaultFileRow.tenant_id == ctx.tenant_id,
-            VaultFileRow.workspace_id == ctx.workspace_id,
+        # Tier A1 #5 — per-turn cap. batch_process does the work of up
+        # to 100 tool calls; a second invocation in one turn is always
+        # a design smell.
+        from cyrenza.pipeline.tool_routing import per_turn_cap_exceeded
+        prior_calls_this_turn: list[dict] = (
+            (ctx.tool_results_this_turn or {}).get("batch_process", [])
         )
-        result = await ctx.db.execute(stmt)
-        file_rows = {row.id: row for row in result.scalars().all()}
+        synthetic_history = [{"name": "batch_process"}] * len(prior_calls_this_turn)
+        if per_turn_cap_exceeded(synthetic_history, "batch_process"):
+            return ToolResult.error(
+                "batch_process already ran once in this turn. Combine the "
+                "file_ids into a single call instead of issuing a second "
+                "batch.",
+                code="per_turn_cap_exceeded",
+            )
 
-        progress_log: list[dict[str, Any]] = []
+        # Tier A1 — pre-flight admission gate.
+        admission = await check_batch_admission(
+            tenant_id=ctx.tenant_id, file_count=len(file_ids),
+            db=ctx.db, redis=ctx.redis,
+        )
+        if not admission.ok:
+            return ToolResult.error(
+                admission.message or "Batch admission rejected.",
+                code=f"admission_{admission.reason or 'unknown'}",
+            )
+
+        # Tier A2 — create a durable BatchRunRow. Marks status
+        # 'processing' so a pod crash between here and the orchestrator
+        # return leaves a row the scheduler can recover.
+        batch_run = BatchRunRow(
+            tenant_id=ctx.tenant_id,
+            workspace_id=ctx.workspace_id,
+            user_id=ctx.user_id,
+            conversation_id=ctx.conversation_id,
+            status="processing",
+            attempts=1,
+            payload={
+                "file_ids": list(file_ids),
+                "instruction": instruction,
+                "generate_spreadsheet": generate_spreadsheet,
+            },
+            agent_context={
+                "agent_name": ctx.agent_name,
+                "agent_industry": ctx.agent_industry,
+                "agent_prompt": ctx.agent_prompt,
+            },
+        )
+        ctx.db.add(batch_run)
+        await ctx.db.flush()
+
+        orchestrator_ctx = OrchestratorContext(
+            tenant_id=ctx.tenant_id,
+            workspace_id=ctx.workspace_id,
+            user_id=ctx.user_id,
+            conversation_id=ctx.conversation_id,
+            message_id=ctx.message_id,
+            db=ctx.db,
+            redis=ctx.redis,
+            agent_prompt=ctx.agent_prompt,
+            agent_name=ctx.agent_name,
+            agent_industry=ctx.agent_industry,
+            tool_results_this_turn=ctx.tool_results_this_turn or {},
+            emit_progress=ctx.emit_progress,
+        )
 
         try:
-            # Phase 1: Plan
-            phase_start = time.monotonic()
-            from cyrenza.tools.batch.planner import create_extraction_plan
-
-            plan = await create_extraction_plan(
-                file_rows=list(file_rows.values()),
-                user_instruction=instruction,
-                agent_prompt=ctx.agent_prompt,
+            result_data = await run_batch_pipeline(
+                batch_run_id=batch_run.id,
+                ctx=orchestrator_ctx,
+                file_ids=list(file_ids),
+                instruction=instruction,
+                generate_spreadsheet=generate_spreadsheet,
             )
-            plan_ms = round((time.monotonic() - phase_start) * 1000, 1)
-            progress_log.append({"phase": "plan", "ms": plan_ms,
-                                  "categories": len(plan.categories)})
-            logger.info("batch_plan_complete", categories=len(plan.categories),
-                         total=plan.total_documents, summary=plan.summary,
-                         duration_ms=plan_ms)
-
-            # Phase 2: Extract
-            phase_start = time.monotonic()
-            from cyrenza.tools.batch.extractor import extract_all_documents
-
-            results = await extract_all_documents(
-                plan=plan,
-                file_rows=file_rows,
-                agent_prompt=ctx.agent_prompt,
+            batch_run.status = "completed"
+            batch_run.result_data = result_data
+            await ctx.db.flush()
+            return ToolResult.success(result_data)
+        except IntegrityGateFailure as exc:
+            batch_run.status = "failed"
+            batch_run.last_error = str(exc)[:500]
+            await ctx.db.flush()
+            logger.error(
+                "batch_integrity_gate_failed",
+                batch_run_id=batch_run.id, detail=str(exc)[:300],
             )
-            extract_ms = round((time.monotonic() - phase_start) * 1000, 1)
-            successful = [r for r in results if r.extracted_data]
-            failed = [r for r in results if r.error]
-            progress_log.append({"phase": "extract", "ms": extract_ms,
-                                  "successful": len(successful), "failed": len(failed)})
-
-            # Phase 3a: XLSX generation
-            phase_start = time.monotonic()
-            from cyrenza.tools.batch.synthesizer import generate_xlsx
-
-            xlsx_url = None
-            if args.get("generate_spreadsheet", True):
-                xlsx_bytes = await generate_xlsx(results, plan)
-                if xlsx_bytes and len(xlsx_bytes) > 100:
-                    try:
-                        from cyrenza.vault.storage import upload_bytes, get_download_url
-                        path = f"batch-results/{ctx.tenant_id}/{uuid.uuid4()}.xlsx"
-                        await upload_bytes(xlsx_bytes, path)
-                        xlsx_url = await get_download_url(path)
-                    except Exception as e:
-                        logger.warning("xlsx_upload_failed", error=str(e))
-            xlsx_ms = round((time.monotonic() - phase_start) * 1000, 1)
-            progress_log.append({"phase": "xlsx", "ms": xlsx_ms})
-
-            # Phase 3b: Cross-document intelligence
-            phase_start = time.monotonic()
-            from cyrenza.tools.batch.cross_intel import run_cross_document_intelligence
-
-            cross_intel = await run_cross_document_intelligence(
-                results, plan, ctx.agent_prompt,
+            return ToolResult.error(
+                f"Batch XLSX failed integrity check: {exc}",
             )
-            intel_ms = round((time.monotonic() - phase_start) * 1000, 1)
-            progress_log.append({"phase": "cross_intel", "ms": intel_ms})
-
-            # Build cross-document intelligence section
-            ci: dict[str, Any] = {}
-            if cross_intel.statistical:
-                s = cross_intel.statistical
-                ci["statistical_summary"] = {
-                    "field_distributions": s.field_distributions,
-                    "categorical_frequencies": s.categorical_frequencies,
-                    "completeness_by_document": s.completeness_by_document,
-                }
-            if cross_intel.comparative:
-                ci["comparison_matrix"] = {"fields": cross_intel.comparative.fields,
-                    "documents": cross_intel.comparative.documents,
-                    "rankings": cross_intel.comparative.rankings}
-            if cross_intel.insights:
-                ci["insights"] = cross_intel.insights
-
-            flags = cross_intel.statistical.consistency_flags[:50] if cross_intel.statistical else []
-
-            return ToolResult.success({
-                "plan_summary": plan.summary,
-                "categories": [{"id": c.category_id, "name": c.display_name,
-                    "file_count": len(c.file_ids),
-                    "role": c.role.value if hasattr(c.role, "value") else c.role,
-                } for c in plan.categories],
-                "total_processed": len(successful),
-                "total_failed": len(failed),
-                "results": [{"file_id": r.file_id, "filename": r.filename,
-                    "category": r.category_id, "extracted_data": r.extracted_data,
-                    "confidence": r.confidence, "risk_assessment": r.risk_assessment,
-                    "completeness_score": r.completeness_score,
-                } for r in successful],
-                "errors": [{"file_id": r.file_id, "filename": r.filename,
-                    "error": r.error} for r in failed],
-                "cross_document_intelligence": ci,
-                "consistency_flags": flags,
-                "spreadsheet_url": xlsx_url,
-                "progress_log": progress_log,
-            })
-
-        except Exception as e:
-            logger.error("batch_extract_failed", error=str(e))
-            return ToolResult.error(f"Batch extraction failed: {e}")
+        # rationale: batch orchestrator guard — a pipeline exception leaves
+        # the row in 'processing' for the scheduler's drain tick to recover.
+        # We still return a typed error so the agent knows this turn failed.
+        except Exception as exc:
+            batch_run.last_error = str(exc)[:500]
+            # Leave status='processing' + attempts=1 so the drainer
+            # picks it up (bump attempts + set retrying). Deterministic
+            # unrecoverable errors still land via last_error.
+            await ctx.db.flush()
+            logger.error(
+                "batch_extract_failed",
+                batch_run_id=batch_run.id, error=str(exc)[:300],
+            )
+            return ToolResult.error(
+                f"Batch extraction failed: {exc}. "
+                f"Recovery queued under batch_run_id={batch_run.id}.",
+            )
+        finally:
+            # Tier A1 — release the per-tenant admission slot.
+            await release_batch_slot(tenant_id=ctx.tenant_id, redis=ctx.redis)

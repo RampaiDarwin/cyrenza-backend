@@ -26,6 +26,7 @@ class EventType(str, Enum):
     ROUTING_AMBIGUOUS = "routing_ambiguous"
     TOOL_RESULT = "tool_result"
     TOOL_EXECUTING = "tool_executing"
+    TOOL_PROGRESS = "tool_progress"
     CONVERSATION_TITLE = "conversation_title"
     TOKEN_BUDGET_WARNING = "token_budget_warning"
     PROVIDER_SWITCH = "provider_switch"
@@ -215,17 +216,28 @@ def message_delta(
     stop_reason: StopReason,
     input_tokens: int = 0,
     output_tokens: int = 0,
+    citations: list[dict[str, Any]] | None = None,
 ) -> StreamEvent:
+    """Final message metadata frame.
+
+    Phase E2: carries the aggregated inline-citation list when the
+    assistant emitted ``[PROV:...]`` markers in its visible text. Each
+    citation in the list matches one ``[^N]`` superscript in the text
+    deltas so the client can render a source drawer.
+    """
+    payload: dict[str, Any] = {
+        "delta": {"stop_reason": stop_reason.value},
+        "usage": {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+        },
+    }
+    if citations:
+        payload["citations"] = citations
     return StreamEvent(
         event_type=EventType.MESSAGE_DELTA,
         stream_id=stream_id,
-        data={
-            "delta": {"stop_reason": stop_reason.value},
-            "usage": {
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-            },
-        },
+        data=payload,
     )
 
 
@@ -323,6 +335,43 @@ def tool_executing_event(
     )
 
 
+def tool_progress_event(
+    stream_id: str,
+    tool_use_id: str,
+    tool_name: str,
+    phase: str,
+    percent: float | None = None,
+    message: str | None = None,
+) -> StreamEvent:
+    """Phase 7 — intra-tool progress signal for long-running work.
+
+    Tools that take > ~5s (batch_process, vault_analyze_folder,
+    rag_query's multi-step reranking) put events on a bounded queue;
+    the stream layer drains the queue alongside execution and yields
+    each as a ``tool_progress`` SSE so the FE can swap the spinner for
+    a staged progress indicator.
+
+    ``phase`` is a short, stable string the FE branches on ("plan",
+    "extract", "synthesize", "rerank", ...). ``percent`` is the
+    fraction of the current phase (0..100) when known. ``message`` is
+    optional free-form text for a one-liner like "12 of 47 documents".
+    """
+    data: dict[str, Any] = {
+        "tool_use_id": tool_use_id,
+        "tool_name": tool_name,
+        "phase": phase,
+    }
+    if percent is not None:
+        data["percent"] = max(0.0, min(100.0, float(percent)))
+    if message is not None:
+        data["message"] = str(message)[:200]
+    return StreamEvent(
+        event_type=EventType.TOOL_PROGRESS,
+        stream_id=stream_id,
+        data=data,
+    )
+
+
 def tool_result_event(
     stream_id: str,
     tool_use_id: str,
@@ -410,6 +459,19 @@ def error_event(
     recoverable: bool = True,
     partial_content: bool = False,
 ) -> StreamEvent:
+    """Emit a fatal stream error.
+
+    Payload carries BOTH a flat form (``error_code`` / ``error_message``)
+    and a nested ``error.{type,message}`` object. The nested form is
+    DEPRECATED — kept only so older frontend builds that read
+    ``data.error.type`` / ``data.error.message`` keep rendering. New
+    consumers should read the flat ``error_code`` / ``error_message``
+    fields directly.
+
+    The nested ``error`` block will be removed in a future release once
+    FE telemetry confirms no client still reads it. Do not add new
+    fields there.
+    """
     return StreamEvent(
         event_type=EventType.ERROR,
         stream_id=stream_id,
@@ -418,7 +480,7 @@ def error_event(
             "error_message": message,
             "recoverable": recoverable,
             "partial_content": partial_content,
-            # Legacy nested format for backward compat
+            # DEPRECATED — nested legacy shape. See docstring.
             "error": {"type": code, "message": message},
         },
     )

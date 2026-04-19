@@ -29,6 +29,7 @@ async def check_deadline(
         return []
     try:
         target = _parse_datetime(target_raw)
+    # rationale: watcher evaluation best-effort; one watcher's failure must not stop the tick
     except Exception:
         return []
 

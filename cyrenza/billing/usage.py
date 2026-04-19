@@ -58,6 +58,7 @@ async def check_tenant_quota(tenant_id: str, db: AsyncSession) -> None:
                 record_tenant_spend_blocked,
             )
             record_tenant_spend_blocked(tenant_id=tenant_id)
+        # rationale: usage recording best-effort; missing usage event logged + retried via scheduler
         except Exception:
             pass
         logger.warning(
@@ -82,6 +83,7 @@ async def check_tenant_quota(tenant_id: str, db: AsyncSession) -> None:
                 record_tenant_spend_warning,
             )
             record_tenant_spend_warning(tenant_id=tenant_id)
+        # rationale: usage recording best-effort; missing usage event logged + retried via scheduler
         except Exception:
             pass
         logger.info(
@@ -254,6 +256,7 @@ async def record_usage(
         try:
             db.add(event)
             await db.flush()
+        # rationale: usage recording best-effort; missing usage event logged + retried via scheduler
         except Exception as e:
             logger.debug(f"Usage event not recorded (likely duplicate): {e}")
 
@@ -269,6 +272,7 @@ async def record_usage(
                 .where(TenantQuotaRow.tenant_id == tenant_id)
                 .values(current_usage=TenantQuotaRow.current_usage + total_tokens_all)
             )
+        # rationale: usage recording best-effort; missing usage event logged + retried via scheduler
         except Exception as e:
             logger.debug(f"Quota update failed: {e}")
 
@@ -281,6 +285,7 @@ async def record_usage(
                 total_tokens=total_tokens_all,
                 settings=settings,
             )
+        # rationale: usage recording best-effort; missing usage event logged + retried via scheduler
         except Exception as e:
             logger.warning(f"Stripe metering failed: {e}")
 

@@ -168,6 +168,7 @@ async def phase7_active_for(
             .limit(1)
         )
         row = (await db.execute(stmt)).scalar_one_or_none()
+    # rationale: flag bootstrap best-effort; missing seed row logs + continues
     except Exception as e:
         logger.debug(
             "phase7_gate_lookup_failed",

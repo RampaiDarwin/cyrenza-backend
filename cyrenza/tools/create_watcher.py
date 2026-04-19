@@ -142,6 +142,7 @@ class CreateWatcherTool(BaseTool):
 
         try:
             validated = parse_config(watcher_type, config)
+        # rationale: watcher-setup best-effort; absence of a new watcher is acceptable
         except Exception as e:
             return ToolResult.error(
                 f"Invalid watcher config: {str(e)[:300]}",
@@ -167,6 +168,7 @@ class CreateWatcherTool(BaseTool):
             )
             ctx.db.add(row)
             await ctx.db.flush()
+        # rationale: watcher-setup best-effort; absence of a new watcher is acceptable
         except Exception as e:
             await record_invocation(
                 ctx=ctx, tool_name="create_watcher",

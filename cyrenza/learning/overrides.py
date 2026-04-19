@@ -43,6 +43,7 @@ async def load_live_overrides_for_agent(
             .order_by(TenantPromptOverrideRow.confidence.desc())
         )
         rows = list((await db.execute(stmt)).scalars().all())
+    # rationale: overrides lookup best-effort; fall back to base prompt on lookup failure
     except Exception as e:
         logger.debug(
             "live_overrides_query_failed",
@@ -65,6 +66,7 @@ async def load_live_overrides_for_agent(
             record_prompt_overrides_active(
                 tenant_id=tenant_id, count=len(applicable),
             )
+        # rationale: overrides lookup best-effort; fall back to base prompt on lookup failure
         except Exception:
             pass
     return applicable

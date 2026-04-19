@@ -74,6 +74,7 @@ class MarkdownRenderer:
                     record_artifact_citation_shadow_diff,
                 )
                 record_artifact_citation_shadow_diff(stage="render")
+            # rationale: renderer guard; wrapped by artifact_integrity.verify_artifact_produced at the outer boundary
             except Exception:
                 pass
             from cyrenza.tools._backends._trust import (

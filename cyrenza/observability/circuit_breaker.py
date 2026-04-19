@@ -98,6 +98,7 @@ class AsyncCircuitBreaker:
             result = await coro_func(*args, **kwargs)
             await self._on_success()
             return result
+        # rationale: breaker state machine guard; defaults to OPEN on any internal error
         except Exception as e:
             await self._on_failure()
             raise
@@ -151,6 +152,45 @@ class AsyncCircuitBreaker:
         self._half_open_calls = 0
         set_circuit_breaker_state(self.name, 0)
 
+    def force_state(self, state: CircuitState) -> None:
+        """Operator break-glass: force the breaker into a specific state.
+
+        Used by admin endpoints when automated recovery isn't enough —
+        e.g. force OPEN to drain traffic from a known-bad provider before
+        the failure-threshold fires, or force CLOSED to bypass an
+        erroneously-opened breaker after fixing the upstream issue.
+        """
+        logger.warning(
+            "circuit_breaker_force_state",
+            name=self.name,
+            from_state=self._state.name,
+            to_state=state.name,
+        )
+        self._state = state
+        if state == CircuitState.CLOSED:
+            self._failure_count = 0
+            self._half_open_calls = 0
+        elif state == CircuitState.OPEN:
+            # Anchor the reset timer on "now" so the standard probe path
+            # takes over after ``reset_timeout`` elapses.
+            self._last_failure_time = time.monotonic()
+        set_circuit_breaker_state(self.name, int(state))
+
+    def snapshot(self) -> dict[str, Any]:
+        """Return a JSON-serialisable view for the admin list endpoint."""
+        return {
+            "name": self.name,
+            "state": self._state.name,
+            "failure_count": self._failure_count,
+            "failure_threshold": self.failure_threshold,
+            "reset_timeout_seconds": self.reset_timeout,
+            "half_open_calls": self._half_open_calls,
+            "seconds_since_last_failure": (
+                round(time.monotonic() - self._last_failure_time, 1)
+                if self._last_failure_time else None
+            ),
+        }
+
 
 # ---------------------------------------------------------------------------
 # Global breaker instances — one per external dependency
@@ -172,6 +212,11 @@ def get_breaker(
             reset_timeout_seconds=reset_timeout_seconds,
         )
     return _breakers[name]
+
+
+def list_breakers() -> list[dict[str, Any]]:
+    """Return snapshots of every registered breaker (sorted by name)."""
+    return [b.snapshot() for b in sorted(_breakers.values(), key=lambda b: b.name)]
 
 
 def reset_all_breakers() -> None:

@@ -294,6 +294,7 @@ async def _semantic_recall(
 
         return ordered
 
+    # rationale: memory recall best-effort; absence of memories is acceptable
     except Exception as e:
         logger.debug("semantic_recall_failed", error=str(e))
         return []

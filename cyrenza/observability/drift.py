@@ -669,6 +669,7 @@ async def _refresh_drift_gauges(db: AsyncSession) -> None:
                     agent_id=agent_id,
                     rate_pct=current.artifact_success_rate_pct,
                 )
+    # rationale: drift detection best-effort; absence of alerts is acceptable
     except Exception as e:  # pragma: no cover
         logger.warning("drift_gauge_refresh_failed", error=str(e))
 

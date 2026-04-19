@@ -170,8 +170,8 @@ Nothing. Tranche 8 is additive.
   subsystem (16 files). The orchestration engine was flag-gated,
   default OFF, with no production tenant opted in. The pipeline is
   now a single agentic loop (`pipeline/stream.py`). `ExecutionPlanRow`
-  and `PhaseLogRow` are preserved so the workflow router can replay
-  past runs.
+  and `ExecutionPhaseLogRow` are preserved so the workflow router can
+  replay past runs.
 * `citation_semantic_validation` — never wired into a tenant; the
   PROV coverage gate replaced the ambition.
 * `routing_v2_enabled` — the v2 matcher was the only path for two

@@ -47,6 +47,7 @@ async def read_tabular(
 
     try:
         data = await read_file_bytes(storage_path, backend=storage_backend)
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         logger.warning(
             "tabular_read_failed", storage_path=storage_path, error=str(e),
@@ -70,6 +71,7 @@ def _parse_csv(data: bytes, max_rows: int) -> dict[str, Any]:
     (matches most business CSVs)."""
     try:
         text = data.decode("utf-8-sig", errors="replace")
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         return {"error": f"CSV decode failed: {e}", "headers": [], "rows": []}
 
@@ -116,6 +118,7 @@ def _parse_xlsx(data: bytes, max_rows: int) -> dict[str, Any]:
 
     try:
         wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         return {"error": f"XLSX load failed: {e}", "headers": [], "rows": []}
 

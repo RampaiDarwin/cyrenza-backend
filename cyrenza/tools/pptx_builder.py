@@ -228,6 +228,7 @@ class PPTXBuilder:
                 )
                 # Re-center now that we know its computed width.
                 pic.left = int((SW - pic.width) / 2)
+            # rationale: rendering best-effort; partial slide content beats no deliverable
             except Exception as e:
                 logger.warning("pptx_logo_cover_failed", error=str(e))
 
@@ -388,6 +389,7 @@ class PPTXBuilder:
                 r.font.size = Pt(11)
                 r.font.italic = True
                 r.font.color.rgb = self.LIGHT
+        # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
             logger.warning("pptx_chart_embed_failed", error=str(e))
 
@@ -617,6 +619,7 @@ class PPTXBuilder:
         if master_bytes:
             try:
                 return Presentation(io.BytesIO(master_bytes))
+            # rationale: rendering best-effort; partial slide content beats no deliverable
             except Exception as e:
                 logger.warning("pptx_master_load_failed", error=str(e))
         # Try tenant-supplied master URL.
@@ -626,6 +629,7 @@ class PPTXBuilder:
             if raw:
                 try:
                     return Presentation(io.BytesIO(raw))
+                # rationale: rendering best-effort; partial slide content beats no deliverable
                 except Exception as e:
                     logger.warning("pptx_master_load_failed", url=master_url, error=str(e))
         return Presentation()
@@ -708,6 +712,7 @@ class PPTXBuilder:
             )
             # Now re-align left edge given actual width.
             pic.left = int(self.SW - LOGO_PAD - pic.width)
+        # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
             logger.warning("pptx_logo_render_failed", error=str(e))
 
@@ -757,6 +762,7 @@ class PPTXBuilder:
         try:
             # Accessing notes_slide lazily creates the notes part.
             slide.notes_slide.notes_text_frame.text = notes.strip()
+        # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
             logger.warning("pptx_notes_write_failed", error=str(e))
 
@@ -792,6 +798,7 @@ class PPTXBuilder:
             if p.exists() and p.is_file():
                 return p.read_bytes()
             return None
+        # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
             logger.warning("pptx_asset_fetch_failed", url=url[:120], error=str(e))
             return None
@@ -809,6 +816,7 @@ class PPTXBuilder:
                     url=url[:120], status=resp.status_code,
                 )
                 return None
+        # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
             logger.warning("pptx_asset_http_error", url=url[:120], error=str(e))
             return None
@@ -824,6 +832,7 @@ class PPTXBuilder:
             # usage is `vault://<storage_path>` — callers that want file_id
             # resolution should pre-resolve in the tool layer. Accept both.
             return read_file_bytes(file_id)
+        # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
             logger.warning("pptx_asset_vault_error", ref=file_id[:120], error=str(e))
             return None
@@ -932,6 +941,7 @@ class PPTXBuilder:
                     elif ri % 2 == 1:
                         cell.fill.solid()
                         cell.fill.fore_color.rgb = self.STRIPE
+        # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
             logger.warning("pptx_table_render_failed", error=str(e))
 

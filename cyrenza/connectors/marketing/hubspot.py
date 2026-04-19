@@ -116,6 +116,7 @@ class HubSpotConnector(BaseConnector):
                 )
         except ConnectorError:
             raise
+        # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
         except Exception as exc:
             logger.warning("hubspot_connection_test_failed", error=str(exc))
             return ConnectionStatus(connected=False, message=str(exc))
@@ -189,6 +190,7 @@ class HubSpotConnector(BaseConnector):
                     logger.warning("hubspot_sync_failed", object_type=obj_type, error=msg)
                     result.errors.append(msg)
                     result.files_failed += 1
+                # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
                 except Exception as exc:
                     msg = f"{config['name']}: {exc}"
                     logger.warning("hubspot_sync_failed", object_type=obj_type, error=msg)

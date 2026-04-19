@@ -87,6 +87,7 @@ class ClioConnector(BaseConnector):
                 )
         except ConnectorError:
             raise
+        # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
         except Exception as exc:
             logger.warning("clio_connection_test_failed", error=str(exc))
             return ConnectionStatus(connected=False, message=str(exc))
@@ -160,6 +161,7 @@ class ClioConnector(BaseConnector):
                     await self._sync_matter_documents(
                         client, creds, matter_id, ctx, result, options.since
                     )
+                # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
                 except Exception as exc:
                     msg = f"Matter {matter_id}: {exc}"
                     logger.warning("clio_matter_sync_failed", matter_id=matter_id, error=msg)
@@ -253,6 +255,7 @@ class ClioConnector(BaseConnector):
                 logger.warning("clio_doc_download_failed", doc_id=doc_id, error=msg)
                 result.errors.append(msg)
                 result.files_failed += 1
+            # rationale: connector sync best-effort; typed ConnectorError surfaced + retried on next tick
             except Exception as exc:
                 msg = f"Doc {doc_id} ({doc_name}): {exc}"
                 logger.warning("clio_doc_download_failed", doc_id=doc_id, error=msg)

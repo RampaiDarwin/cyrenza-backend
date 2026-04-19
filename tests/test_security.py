@@ -286,16 +286,23 @@ class TestRLS:
 
     def test_rls_tables_list(self):
         from cyrenza.security.rls import _TENANT_SCOPED_TABLES
-        assert len(_TENANT_SCOPED_TABLES) == 15
-        assert "conversations" in _TENANT_SCOPED_TABLES
-        assert "messages" in _TENANT_SCOPED_TABLES
-        assert "users" in _TENANT_SCOPED_TABLES
-        assert "vault_files" in _TENANT_SCOPED_TABLES
-        assert "memories" in _TENANT_SCOPED_TABLES
-        # tenants table should NOT be in the list
+        # Every table in the allowlist has a tenant_id column in models.py.
+        # Spot-check coverage rather than asserting an exact count so adding
+        # a new tenant-scoped table doesn't require updating two places.
+        for required in (
+            "conversations", "messages", "users", "vault_files", "vault_folders",
+            "memories", "artifacts", "artifact_provenance", "workflows",
+            "workflow_runs", "agent_watchers", "tenant_feature_flags",
+            "tool_invocation_audit", "firm_knowledge_ingest_queue",
+            "connector_configs",
+        ):
+            assert required in _TENANT_SCOPED_TABLES, f"{required} missing from RLS allowlist"
+        # Sanity: deduplicated
+        assert len(_TENANT_SCOPED_TABLES) == len(set(_TENANT_SCOPED_TABLES))
+        # Negative: parent / non-tenant-scoped tables stay out
         assert "tenants" not in _TENANT_SCOPED_TABLES
-        # webhook_deliveries should NOT be in the list (no tenant_id)
         assert "webhook_deliveries" not in _TENANT_SCOPED_TABLES
+        assert "workspace_members" not in _TENANT_SCOPED_TABLES
 
     @pytest.mark.asyncio
     async def test_apply_rls_noop_on_sqlite(self):

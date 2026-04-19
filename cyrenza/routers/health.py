@@ -24,6 +24,7 @@ async def health(request: Request):
         async for session in get_session():
             await session.execute(__import__("sqlalchemy").text("SELECT 1"))
             checks["postgres"] = {"status": "up", "latency_ms": round((_time.monotonic() - start) * 1000, 1)}
+    # rationale: health probe best-effort; single-dependency failure degrades overall status, not the probe itself
     except Exception as e:
         checks["postgres"] = {"status": "down", "error": str(e)[:100]}
 
@@ -33,6 +34,7 @@ async def health(request: Request):
         redis = get_redis()
         await redis.ping()
         checks["redis"] = {"status": "up", "latency_ms": round((_time.monotonic() - start) * 1000, 1)}
+    # rationale: health probe best-effort; single-dependency failure degrades overall status, not the probe itself
     except Exception as e:
         checks["redis"] = {"status": "down", "error": str(e)[:100]}
 
@@ -44,6 +46,7 @@ async def health(request: Request):
             checks["weaviate"] = {"status": "up"}
         else:
             checks["weaviate"] = {"status": "down", "error": "Not connected"}
+    # rationale: health probe best-effort; single-dependency failure degrades overall status, not the probe itself
     except Exception as e:
         checks["weaviate"] = {"status": "down", "error": str(e)[:100]}
 
@@ -55,6 +58,7 @@ async def health(request: Request):
         from cyrenza.agents.routing_pre_and_post import get_routing_health
         routing_health = get_routing_health()
         checks["routing"] = routing_health
+    # rationale: health probe best-effort; single-dependency failure degrades overall status, not the probe itself
     except Exception as e:
         checks["routing"] = {"mode": "unknown", "ready": False, "error": str(e)[:100]}
 

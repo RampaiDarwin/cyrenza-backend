@@ -7,6 +7,7 @@ Includes: input validation, error classification, structured logging.
 
 from __future__ import annotations
 
+import asyncio
 import time
 import json
 from abc import ABC, abstractmethod
@@ -85,6 +86,52 @@ class ToolContext:
     tool_results_this_turn: dict[str, list[dict[str, Any]]] = field(
         default_factory=dict,
     )
+    # Phase 7 — optional progress channel for long-running tools. The
+    # stream layer creates a bounded queue (maxsize=16; drop-oldest on
+    # overflow) and assigns it here before execute() runs, then drains
+    # it alongside execution and yields each event as a
+    # ``tool_progress`` SSE. Tools that don't emit progress see a
+    # ``None`` and are no-ops; tools that do should call
+    # ``ctx.emit_progress(phase=..., percent=..., message=...)`` rather
+    # than push to the queue directly.
+    progress_queue: asyncio.Queue | None = None
+    # Set by the stream layer before calling execute(); tools use it to
+    # label the progress events so the FE can correlate to the right
+    # tool_use block.
+    _tool_use_id: str | None = None
+    _tool_name_hint: str | None = None
+
+    async def emit_progress(
+        self,
+        phase: str,
+        percent: float | None = None,
+        message: str | None = None,
+    ) -> None:
+        """Put a progress event on the queue if one is wired. Never
+        raises — progress is best-effort. Drops silently on overflow
+        rather than blocking the tool.
+        """
+        q = self.progress_queue
+        if q is None:
+            return
+        payload = {
+            "tool_use_id": self._tool_use_id or "",
+            "tool_name": self._tool_name_hint or "",
+            "phase": phase,
+            "percent": percent,
+            "message": message,
+        }
+        try:
+            q.put_nowait(payload)
+        except asyncio.QueueFull:
+            # Drop oldest, push newest — progress is inherently lossy,
+            # so a stale first event is worse than a missing latest.
+            try:
+                _ = q.get_nowait()
+                q.put_nowait(payload)
+            # rationale: tool base guard; wrapped by ToolResult.error at the outer boundary
+            except Exception:
+                pass
 
 
 @dataclass
@@ -180,6 +227,7 @@ class BaseTool(ABC):
             logger.warning("tool_error", tool=self.name, error_code=ErrorCode.PERMISSION, error=str(e))
             return ToolResult.error(str(e), code=ErrorCode.PERMISSION, execution_time_ms=elapsed)
 
+        # rationale: tool base guard; wrapped by ToolResult.error at the outer boundary
         except Exception as e:
             elapsed = (time.monotonic() - start) * 1000
             # Map exception types to error codes

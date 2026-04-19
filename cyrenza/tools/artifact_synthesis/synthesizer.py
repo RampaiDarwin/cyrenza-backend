@@ -77,10 +77,13 @@ async def synthesize(
     ``settings.artifact_synthesis_model``.
     """
     settings = get_settings()
+    # Phase D4 — model-tier discipline: synthesis runs at the "expert"
+    # tier by default. Resolve through the registry so concrete model
+    # IDs do not get hard-coded in this file.
     primary_id = (
         model_override
         or settings.artifact_synthesis_model
-        or "claude-opus-4-6"
+        or resolve_model("expert").model_id
     )
     primary = get_model(primary_id)
     fallbacks = get_fallback_models(primary.provider)
@@ -135,6 +138,7 @@ async def synthesize(
             raise SynthesizerError(
                 f"Failed to parse synthesis output from {model.model_id}: {e}"
             ) from e
+        # rationale: synthesis model dispatch guard; tier-escalation retry drives recovery
         except Exception as e:
             errors.append(f"{model.model_id}: {type(e).__name__}: {e}")
             logger.warning(
@@ -168,9 +172,20 @@ async def _complete_once(
     # No tools — synthesis is pure text-in text-out. Moderate temp for
     # structured writing; higher temps produce more creative but less
     # faithful documents.
+    #
+    # Tier F1 — cache the synthesis system prompt. The synthesis
+    # framework + section template is stable across retries and
+    # across corpus-scale runs that render N cluster artifacts with
+    # the same type; cache hits amortise.
+    cacheable_system: Any = system_prompt
+    if getattr(model, "supports_prompt_cache", False):
+        from cyrenza.llm.cache_control import build_cacheable_system_prompt
+        cacheable_system = build_cacheable_system_prompt(
+            cached_prefix=system_prompt,
+        )
     event_iter = provider.stream(
         model=model,
-        system_prompt=system_prompt,
+        system_prompt=cacheable_system,
         messages=messages,
         tools=None,
         temperature=0.4,

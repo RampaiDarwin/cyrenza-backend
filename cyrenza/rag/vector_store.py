@@ -65,6 +65,32 @@ class VectorStoreUnavailable(Exception):
     """
 
 
+class TenantIsolationError(RuntimeError):
+    """Raised when a vector-store call is missing the tenant_id filter.
+
+    Phase D3 turns cross-tenant leakage into a loud runtime failure: any
+    :class:`VectorStore` method that accepts a ``tenant_id`` validates it
+    is a non-empty string BEFORE building any filter. A missing / empty /
+    ``None`` tenant_id is a product-ending bug class — we'd rather crash
+    the request than let a search scan across tenants.
+    """
+
+
+def _require_tenant_id(tenant_id: Any, method: str) -> None:
+    """Hard assertion: the caller passed a real, non-empty tenant_id.
+
+    Catches ``None``, ``""``, and non-string values. Raises
+    :class:`TenantIsolationError` with the offending method name so the
+    stack trace points directly at the call site.
+    """
+    if not isinstance(tenant_id, str) or not tenant_id.strip():
+        raise TenantIsolationError(
+            f"VectorStore.{method}() called without a tenant_id "
+            f"(got {tenant_id!r}) — refusing to execute a search "
+            "that could cross tenant boundaries."
+        )
+
+
 class _CircuitBreaker:
     """In-process breaker. Opens after `threshold` consecutive failures and
     blocks further calls for `reset_seconds` before allowing one probe.
@@ -137,6 +163,7 @@ class VectorStore:
             )
             self._ensure_collections()
             logger.info("Connected to Weaviate")
+        # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
             logger.warning(f"Weaviate connection failed: {e}. RAG will be unavailable.")
 
@@ -175,6 +202,7 @@ class VectorStore:
                     ],
                     vectorizer_config=wvc_config.Configure.Vectorizer.none(),
                 )
+        # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
             logger.error(f"Failed to create/migrate collection: {e}")
 
@@ -189,6 +217,7 @@ class VectorStore:
                         wvc_config.Property(name=prop_name, data_type=dt_map[dtype])
                     )
                     logger.info(f"Added property '{prop_name}' to {name}")
+        # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
             logger.warning(f"Collection migration failed for {name}: {e}")
 
@@ -210,6 +239,7 @@ class VectorStore:
         the network — ingestion tasks catch that and keep their files
         queued for the retry loop.
         """
+        _require_tenant_id(tenant_id, "store")
         # Circuit breaker gate — fail fast when open.
         if self._breaker.is_open():
             raise VectorStoreUnavailable("vector store circuit open")
@@ -297,6 +327,7 @@ class VectorStore:
             result = await asyncio.to_thread(_sync_store)
             self._breaker.record_success()
             return result
+        # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
             self._breaker.record_failure()
             # Re-raise so the caller (ingestion task) can distinguish infra
@@ -335,6 +366,7 @@ class VectorStore:
             alpha: Semantic vs keyword weight (0=pure BM25, 1=pure vector)
             chunk_types: Optional filter for chunk_type (e.g. ["child", "standard"])
         """
+        _require_tenant_id(tenant_id, "search")
         if self._client is None:
             await self.connect()
             if self._client is None:
@@ -391,6 +423,7 @@ class VectorStore:
                         limit=top_k,
                         return_metadata=wq.MetadataQuery(distance=True),
                     )
+            # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
             except Exception as hybrid_err:
                 logger.warning(f"Hybrid search failed, falling back to vector: {hybrid_err}")
                 response = collection.query.near_vector(
@@ -456,6 +489,7 @@ class VectorStore:
 
         try:
             return await asyncio.to_thread(_sync_search)
+        # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
             logger.error(f"Vector search failed: {e}")
             return []
@@ -476,6 +510,7 @@ class VectorStore:
         Search child chunks, then expand to parent chunks for richer context.
         Falls back to standard search if no hierarchical chunks exist.
         """
+        _require_tenant_id(tenant_id, "search_with_parent_expansion")
         # Search children first (over-fetch 2x to ensure enough unique parents)
         child_results = await self.search(
             query_vector=query_vector,
@@ -546,6 +581,7 @@ class VectorStore:
         ``chunk_type`` — a PROV marker may point at a parent, child,
         or standard chunk and all are legitimate citation anchors.
         """
+        _require_tenant_id(tenant_id, "get_chunks_by_ids")
         if self._client is None or not chunk_ids:
             return {}
 
@@ -583,6 +619,7 @@ class VectorStore:
                             obj.properties.get("content", "")[:200]
                         ),
                     }
+            # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
             except Exception as e:
                 logger.warning(
                     "get_chunks_by_ids_failed",
@@ -608,6 +645,7 @@ class VectorStore:
         returned. Protects against a crafted ``parent_chunk_id`` on a
         child chunk pulling a parent from a different document.
         """
+        _require_tenant_id(tenant_id, "_fetch_by_chunk_ids")
         if self._client is None or not chunk_ids:
             return []
 
@@ -651,6 +689,7 @@ class VectorStore:
                         "context_header": obj.properties.get("context_header", ""),
                         "section_path": obj.properties.get("section_path", ""),
                     })
+            # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
             except Exception as e:
                 logger.warning(f"Parent chunk fetch failed: {e}")
 
@@ -664,6 +703,7 @@ class VectorStore:
 
     async def delete_by_source(self, source_id: str, tenant_id: str) -> int:
         """Delete all chunks for a given source document."""
+        _require_tenant_id(tenant_id, "delete_by_source")
         if self._client is None:
             return 0
 
@@ -678,6 +718,7 @@ class VectorStore:
 
         try:
             return await asyncio.to_thread(_sync_delete)
+        # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
             logger.error(f"Failed to delete vectors: {e}")
             return 0
@@ -694,6 +735,7 @@ class VectorStore:
         live source-id count for the tenant, which is far below
         per-worker RAM budgets.
         """
+        _require_tenant_id(tenant_id, "list_source_ids")
         if self._client is None:
             return set()
 
@@ -724,6 +766,7 @@ class VectorStore:
 
         try:
             return await asyncio.to_thread(_sync_list)
+        # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
             logger.warning(f"list_source_ids failed: {e}")
             return set()
@@ -742,6 +785,7 @@ class VectorStore:
         vector: list[float],
     ) -> bool:
         """Store a single memory embedding in the memories collection."""
+        _require_tenant_id(tenant_id, "store_memory_vector")
         if self._client is None:
             await self.connect()
             if self._client is None:
@@ -763,6 +807,7 @@ class VectorStore:
                 return True
 
             return await asyncio.to_thread(_sync)
+        # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
             logger.error("memory_vector_store_failed", memory_id=memory_id, error=str(e))
             return False
@@ -776,6 +821,7 @@ class VectorStore:
         min_score: float = 0.2,
     ) -> list[dict[str, Any]]:
         """Semantic search across user's memories. Filtered by tenant + user."""
+        _require_tenant_id(tenant_id, "search_memories")
         if self._client is None:
             await self.connect()
             if self._client is None:
@@ -810,6 +856,7 @@ class VectorStore:
                 return results
 
             return await asyncio.to_thread(_sync)
+        # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
             logger.error("memory_vector_search_failed", error=str(e))
             return []

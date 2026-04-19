@@ -115,6 +115,7 @@ async def firm_knowledge_search(
             record_firm_knowledge_retrieval_hit(
                 tenant_id=tenant_id, boost_applied=True,
             )
+        # rationale: firm-knowledge retrieval best-effort; absence of firm context falls back to general RAG
         except Exception:
             pass
 

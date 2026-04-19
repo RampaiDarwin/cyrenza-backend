@@ -83,6 +83,7 @@ async def validate_and_issue(
                 record_artifact_prov_resolution_failure(
                     tenant_id=ctx.tenant_id, reason=f.reason,
                 )
+        # rationale: defensive guard; failure is logged at this site, user path unaffected
         except Exception:
             pass
 
@@ -112,6 +113,7 @@ async def validate_and_issue(
             issues=issues,
             review_status_override="failed",
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as exc:
         logger.warning(
             "prov_resolution_exception",

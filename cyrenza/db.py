@@ -65,13 +65,19 @@ def _register_rls_hooks(engine: AsyncEngine) -> None:
 
     @event.listens_for(engine.sync_engine, "checkout")
     def _set_tenant_on_checkout(dbapi_conn, connection_record, connection_proxy):
-        """Set tenant_id when a connection is checked out from the pool."""
+        """Set tenant_id when a connection is checked out from the pool.
+
+        Uses ``set_config(name, value, is_local=true)`` rather than ``SET LOCAL``
+        because the latter does not accept parameter binding for the value;
+        ``set_config`` does, so the tenant_id never enters the SQL string.
+        """
         tenant_id = _current_tenant_id.get(None)
         if tenant_id:
-            # Sanitize: tenant_id comes from JWT but strip any quotes to be safe
-            safe_id = tenant_id.replace("'", "").replace("\\", "")
             cursor = dbapi_conn.cursor()
-            cursor.execute(f"SET LOCAL app.current_tenant_id = '{safe_id}'")
+            cursor.execute(
+                "SELECT set_config('app.current_tenant_id', %s, true)",
+                (tenant_id,),
+            )
             cursor.close()
 
     logger.info("rls_hooks_registered")
@@ -135,6 +141,7 @@ async def init_redis() -> aioredis.Redis:
     # Test connection — log warning if Redis unavailable (rate limiting + refresh tokens will be disabled)
     try:
         await _redis.ping()
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         import logging
         logging.getLogger(__name__).warning("Redis not available — rate limiting and refresh tokens will be disabled")

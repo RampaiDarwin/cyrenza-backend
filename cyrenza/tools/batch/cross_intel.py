@@ -10,6 +10,7 @@ from typing import Any
 import structlog
 
 from cyrenza.tools.batch.models import (
+    EXTRACTED_META_FIELDS,
     ComparisonMatrix,
     CrossDocumentIntelligence,
     DocumentResult,
@@ -31,13 +32,11 @@ def statistical_analysis(
     if len(successful) < MIN_DOCS_FOR_ANALYSIS:
         return StatisticalSummary({}, {}, {}, [])
 
-    _META = {"confidence", "summary", "risk_flags", "risk_assessment",
-             "analysis", "extracted_fields"}
     all_fields: set[str] = set()
     for r in successful:
         data = (r.extracted_data or {}).get("extracted_fields", r.extracted_data or {})
         if isinstance(data, dict):
-            all_fields.update(k for k in data if k not in _META)
+            all_fields.update(k for k in data if k not in EXTRACTED_META_FIELDS)
 
     flags: list[dict[str, Any]] = []
     field_distributions: dict[str, dict[str, float]] = {}
@@ -94,7 +93,10 @@ def statistical_analysis(
         data = (r.extracted_data or {}).get("extracted_fields", r.extracted_data or {})
         if not isinstance(data, dict):
             continue
-        kf = sorted((k, str(v)) for k, v in data.items() if k not in _META and v is not None)
+        kf = sorted(
+            (k, str(v)) for k, v in data.items()
+            if k not in EXTRACTED_META_FIELDS and v is not None
+        )
         if not kf:
             continue
         h = hashlib.md5(str(kf).encode()).hexdigest()
@@ -105,7 +107,11 @@ def statistical_analysis(
         else:
             seen_hashes[h] = r.file_id
 
-    completeness_by_doc = {r.file_id: r.completeness_score for r in successful}
+    completeness_by_doc = {
+        r.file_id: r.completeness_score
+        for r in successful
+        if r.completeness_score is not None
+    }
 
     # Confidence aggregation
     conf_agg: dict[str, list[float]] = {}
@@ -132,14 +138,16 @@ def comparative_matrix(
     if len(successful) < MIN_DOCS_FOR_ANALYSIS:
         return ComparisonMatrix(fields=[], documents=[], grid=[])
 
-    _META = {"confidence", "summary", "risk_flags", "risk_assessment",
-             "analysis", "extracted_fields"}
     field_set: set[str] = set()
     for r in successful:
         data = (r.extracted_data or {}).get("extracted_fields", r.extracted_data or {})
         if isinstance(data, dict):
             for k, v in data.items():
-                if k not in _META and isinstance(v, (int, float, str)) and not isinstance(v, bool):
+                if (
+                    k not in EXTRACTED_META_FIELDS
+                    and isinstance(v, (int, float, str))
+                    and not isinstance(v, bool)
+                ):
                     field_set.add(k)
 
     fields = sorted(field_set)
@@ -176,13 +184,16 @@ async def insight_synthesis(
     if len(successful) < MIN_DOCS_FOR_ANALYSIS:
         return {"patterns": [], "anomalies": [], "recommendations": []}
 
-    from cyrenza.tools.batch.prompts import build_insight_prompt
+    from cyrenza.tools.batch.prompts import build_insight_prompt, strip_json_fences
+    completeness_values = [
+        v for v in statistical.completeness_by_document.values() if v is not None
+    ]
     stat_highlights = json.dumps({
         "distributions": {k: v for k, v in statistical.field_distributions.items()
                           if not k.endswith("_confidence")},
         "top_flags": statistical.consistency_flags[:10],
-        "avg_completeness": round(mean(statistical.completeness_by_document.values()), 2)
-            if statistical.completeness_by_document else 0,
+        "avg_completeness": round(mean(completeness_values), 2)
+            if completeness_values else None,
     }, default=str, indent=1)
     comp_highlights = json.dumps({
         "fields_compared": comparative.fields[:20],
@@ -200,22 +211,30 @@ async def insight_synthesis(
         from cyrenza.llm.providers import get_provider, BlockDelta
         model = resolve_model("standard")
         provider = get_provider(model.provider)
+        # Tier F1 — cache the insight-synthesis system prompt. In the
+        # pyramid reduce (E2) this runs once per cluster, so every
+        # cluster after the first hits the Anthropic cache.
+        cacheable_system = system_prompt
+        if getattr(model, "supports_prompt_cache", False):
+            from cyrenza.llm.cache_control import (
+                build_cacheable_system_prompt,
+            )
+            cacheable_system = build_cacheable_system_prompt(
+                cached_prefix=system_prompt,
+            )
         response_text = ""
         async for event in provider.stream(
-            model=model, system_prompt=system_prompt,
+            model=model, system_prompt=cacheable_system,
             messages=[{"role": "user", "content": user_prompt}],
             tools=None, temperature=0.2, max_tokens=2048,
         ):
             if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
                 response_text += event.text
-        raw = response_text.strip()
-        if raw.startswith("```"):
-            lines = raw.split("\n")
-            raw = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
-        parsed = json.loads(raw)
+        parsed = json.loads(strip_json_fences(response_text))
         return {"patterns": parsed.get("patterns", [])[:15],
                 "anomalies": parsed.get("anomalies", [])[:15],
                 "recommendations": parsed.get("recommendations", [])[:15]}
+    # rationale: cross-intel layer best-effort; statistical layer always ships even if insight layer fails
     except Exception as e:
         logger.warning("insight_synthesis_failed", error=str(e))
         return {"patterns": [], "anomalies": [], "recommendations": []}
@@ -231,12 +250,14 @@ async def run_cross_document_intelligence(
     stat: StatisticalSummary | None = None
     try:
         stat = statistical_analysis(results, plan)
+    # rationale: cross-intel layer best-effort; statistical layer always ships even if insight layer fails
     except Exception as e:
         logger.warning("statistical_analysis_failed", error=str(e))
 
     comp: ComparisonMatrix | None = None
     try:
         comp = comparative_matrix(results, plan)
+    # rationale: cross-intel layer best-effort; statistical layer always ships even if insight layer fails
     except Exception as e:
         logger.warning("comparative_matrix_failed", error=str(e))
 
@@ -244,6 +265,7 @@ async def run_cross_document_intelligence(
     if stat and comp:
         try:
             insights = await insight_synthesis(results, plan, stat, comp, agent_prompt)
+        # rationale: cross-intel layer best-effort; statistical layer always ships even if insight layer fails
         except Exception as e:
             logger.warning("insight_synthesis_failed", error=str(e))
     return CrossDocumentIntelligence(statistical=stat, comparative=comp, insights=insights)

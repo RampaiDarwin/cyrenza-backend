@@ -16,6 +16,9 @@ anthropic>=0.40.0
 openai>=1.55.0
 google-genai>=1.0.0
 
+# Tokenizer (Phase 4 — audit-gate token counts)
+tiktoken>=0.8.0
+
 # Auth
 PyJWT>=2.9.0
 bcrypt>=4.2.0

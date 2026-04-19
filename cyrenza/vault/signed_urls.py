@@ -83,6 +83,7 @@ def issue_signed_url_token(
     try:
         from cyrenza.observability.metrics import record_signed_url_issued
         record_signed_url_issued(tenant_id=tenant_id)
+    # rationale: signed URL generation guard; alternate path (local download) covers failures
     except Exception:
         pass
     return token, exp

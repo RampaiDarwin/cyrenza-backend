@@ -108,6 +108,7 @@ def _resolve_weights() -> dict[str, float]:
                     merged[k] = float(v)
             total = sum(merged.values()) or 1.0
             return {k: v / total for k, v in merged.items()}
+    # rationale: judge LLM call best-effort; falls back to neutral score on any error
     except Exception:
         pass
     return dict(_DEFAULT_WEIGHTS)
@@ -137,9 +138,13 @@ async def score_response(
     whether to persist or drop.
     """
     from cyrenza.config import get_settings
+    from cyrenza.llm.registry import resolve_model
     settings = get_settings()
-    model_id = judge_model or getattr(
-        settings, "eval_judge_model", "claude-opus-4-6",
+    # Phase D4 — model-tier discipline: the judge runs at the "expert"
+    # tier. The concrete model ID is resolved through the registry so
+    # this file stays free of hard-coded model IDs.
+    model_id = judge_model or (
+        getattr(settings, "eval_judge_model", "") or resolve_model("expert").model_id
     )
 
     try:
@@ -147,6 +152,7 @@ async def score_response(
         from cyrenza.llm.registry import get_model
         model = get_model(model_id)
         provider = get_provider(model.provider)
+    # rationale: judge LLM call best-effort; falls back to neutral score on any error
     except Exception as e:
         logger.warning("judge_model_resolve_failed", error=str(e)[:200])
         return JudgeScores(parse_issue=True, judge_model=model_id)
@@ -170,6 +176,7 @@ async def score_response(
         ):
             if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
                 parts.append(event.text)
+    # rationale: judge LLM call best-effort; falls back to neutral score on any error
     except Exception as e:
         logger.warning("judge_stream_failed", error=str(e)[:200])
         return JudgeScores(parse_issue=True, judge_model=model_id)

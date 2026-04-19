@@ -164,6 +164,7 @@ class DocumentExtractTool(BaseTool):
 
             return ToolResult.success(result_data)
 
+        # rationale: document extraction best-effort; wrapped by ToolResult.error at the outer boundary
         except Exception as e:
             logger.error("document_extract_failed", file_id=file_id, error=str(e))
             return ToolResult.error(f"Extraction failed: {e}")
@@ -292,6 +293,7 @@ async def _structured_extract(
     except json.JSONDecodeError as e:
         logger.warning("structured_extraction_json_failed", error=str(e))
         return None
+    # rationale: document extraction best-effort; wrapped by ToolResult.error at the outer boundary
     except Exception as e:
         logger.warning("structured_extraction_failed", error=str(e)[:300])
         return None

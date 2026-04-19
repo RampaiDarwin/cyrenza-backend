@@ -92,7 +92,7 @@ def test_parse_deadline_rejects_empty_alert_days():
 
 def test_parse_market_data_config():
     cfg = parse_config("market_data", {
-        "feed": "stub_feed", "symbol": "AAPL",
+        "feed": "test_feed", "symbol": "AAPL",
         "metric": "price", "operator": ">=",
         "threshold": 200.0,
     })
@@ -260,9 +260,9 @@ async def test_market_data_no_firing_when_feed_missing(db_session):
 @pytest.mark.asyncio
 async def test_market_data_threshold_fires(db_session, monkeypatch):
     await _seed_tenant(db_session)
-    from cyrenza.watchers.market_data import FEED_REGISTRY, StubFeedClient
+    from cyrenza.watchers.market_data import FEED_REGISTRY
 
-    class _Fake(StubFeedClient):
+    class _Fake:
         async def fetch_metric(self, *, symbol, metric):
             return 210.0
     FEED_REGISTRY["fake_feed"] = _Fake()
@@ -287,9 +287,9 @@ async def test_market_data_threshold_fires(db_session, monkeypatch):
 @pytest.mark.asyncio
 async def test_market_data_crosses_above(db_session):
     await _seed_tenant(db_session)
-    from cyrenza.watchers.market_data import FEED_REGISTRY, StubFeedClient
+    from cyrenza.watchers.market_data import FEED_REGISTRY
 
-    class _Fake(StubFeedClient):
+    class _Fake:
         async def fetch_metric(self, *, symbol, metric):
             return 205.0
 

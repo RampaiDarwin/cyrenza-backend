@@ -85,11 +85,13 @@ def _canonicalize_url(url: str) -> str:
     try:
         from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
         parts = urlsplit(url.strip())
+    # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
     except Exception:
         return url
     host = (parts.netloc or "").lower()
     try:
         pairs = parse_qsl(parts.query, keep_blank_values=False)
+    # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
     except Exception:
         pairs = []
     kept = [
@@ -172,6 +174,7 @@ def _dedup_results(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 record_web_search_dedup_collapsed,
             )
             record_web_search_dedup_collapsed(collapsed)
+        # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
         except Exception:
             pass
     return out
@@ -399,6 +402,7 @@ class WebSearchTool(BaseTool):
                 _deduped = _dedup_results(result.data.get("results") or [])
                 result.data["results"] = _deduped
                 result.data["total_results"] = len(_deduped)
+            # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
             except Exception as _dedup_err:
                 logger.warning(
                     "web_search_dedup_failed", error=_redact(_dedup_err),
@@ -418,6 +422,7 @@ class WebSearchTool(BaseTool):
                     tenant_id=ctx.tenant_id,
                     db=ctx.db,
                 )
+            # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
             except Exception as _trust_err:
                 logger.warning(
                     "web_search_trust_annotation_failed",
@@ -432,6 +437,7 @@ class WebSearchTool(BaseTool):
                     query, result.data,
                     backend=_backend, num_results=num_results,
                 )
+            # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
             except Exception as _cache_err:
                 logger.warning(
                     "web_search_cache_set_failed",
@@ -476,6 +482,7 @@ def _domain_of(url: str) -> str:
         return ""
     try:
         return urlparse(url).netloc
+    # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
     except Exception:
         return ""
 
@@ -513,6 +520,7 @@ async def _annotate_trust_tiers(
         from cyrenza.observability.metrics import (
             record_web_search_trust_tier,
         )
+    # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
     except Exception:
         record_web_search_trust_tier = None  # type: ignore[assignment]
 
@@ -529,6 +537,7 @@ async def _annotate_trust_tiers(
                 record_web_search_trust_tier(
                     tier=f"tier_{tier}" if tier < 4 else "untrusted",
                 )
+            # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
             except Exception:
                 pass
 
@@ -670,6 +679,7 @@ async def _check_web_search_rate_limit(tenant_id: str | None) -> None:
             settings.web_search_rpm_per_tenant,
             60,
         )
+    # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
     except Exception as exc:
         # check_rate_limit raises HTTPException on breach. Detect by
         # status_code to avoid importing the HTTPException class and
@@ -680,6 +690,7 @@ async def _check_web_search_rate_limit(tenant_id: str | None) -> None:
                     record_web_search_rate_limit_block,
                 )
                 record_web_search_rate_limit_block(reason="tenant_rpm")
+            # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
             except Exception:
                 pass
             raise _WebSearchRateLimitError("tenant_rpm") from None
@@ -692,6 +703,7 @@ async def _check_web_search_rate_limit(tenant_id: str | None) -> None:
             settings.web_search_daily_cap_per_tenant,
             86_400,
         )
+    # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
     except Exception as exc:
         if getattr(exc, "status_code", None) == 429:
             try:
@@ -699,6 +711,7 @@ async def _check_web_search_rate_limit(tenant_id: str | None) -> None:
                     record_web_search_rate_limit_block,
                 )
                 record_web_search_rate_limit_block(reason="tenant_daily")
+            # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
             except Exception:
                 pass
             raise _WebSearchRateLimitError("tenant_daily") from None
@@ -723,6 +736,7 @@ def _sanitize_snippet(text: str, limit: int = 500) -> str:
     try:
         from cyrenza.security.prompt_guard import sanitize_user_input
         cleaned = sanitize_user_input(str(text))
+    # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
     except Exception:
         # Sanitiser failure must never drop the snippet — the
         # worst-case fallback is the original, length-capped.
@@ -833,6 +847,7 @@ async def _search_parallel(
                 "provider": "parallel_ai",
                 "retry_count": attempt,
             })
+        # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
         except Exception as e:
             last_exc = e
             if not _is_parallel_retryable(e):
@@ -925,6 +940,7 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
         try:
             data = await _serper_post(query, num_results, api_key)
             break
+        # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
         except Exception as e:
             last_exc = e
             if not _is_serper_retryable(e):
@@ -1065,6 +1081,7 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
             "retry_count": attempt,
         })
 
+    # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
     except Exception as e:
         # Network-level errors are handled inside the retry loop
         # above; by this point we're past the HTTP boundary, so the

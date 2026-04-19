@@ -61,7 +61,9 @@ jobs:
         #   * quality_beats: real LLM quality (nightly-quality-beats.yml)
         #   * replay_smoke / replay_full: dedicated jobs below / nightly
         #   * chaos: weekly fault-injection suite (chaos-weekly.yml)
-        run: pytest tests/ -m "not integration and not quality_beats and not replay_smoke and not replay_full and not chaos" --tb=short
+        #   * real_db: needs PostgreSQL service container (rls-integration job below)
+        #   * real_redis: needs Redis service container (rate-limit-integration job below)
+        run: pytest tests/ -m "not integration and not quality_beats and not replay_smoke and not replay_full and not chaos and not real_db and not real_redis" --tb=short
 
   replay-smoke:
     # Phase B5 — representative request subset through the real
@@ -83,6 +85,80 @@ jobs:
           pip install -e ".[dev]"
       - name: Run replay smoke
         run: pytest tests/replay_corpus/ -m replay_smoke --tb=short
+
+  rls-integration:
+    # PR-I1: real-PostgreSQL Row-Level Security tests. Spins up Postgres 15
+    # as a service container, applies RLS policies, then runs cross-tenant
+    # attack scenarios that the SQLite-backed unit suite cannot exercise
+    # (RLS is PostgreSQL-only).
+    name: RLS integration (real Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cyrenza_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CYRENZA_TEST_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Apply Alembic migrations (schema baseline for real_db tests)
+        run: python -m alembic upgrade head
+      - name: Run RLS integration tests
+        run: pytest tests/ -m real_db --tb=short
+
+  rate-limit-integration:
+    # PR-I4: real-Redis rate-limit tests. The middleware's Redis-with-
+    # in-memory-fallback path can't be validated against AsyncMock; this
+    # job spins up Redis 7 so we can hit the real atomic INCR + key-expiry
+    # behaviour that production depends on.
+    name: Rate-limit integration (real Redis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CYRENZA_TEST_REDIS_URL: redis://localhost:6379/15
+      REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run rate-limit integration tests
+        run: pytest tests/ -m real_redis --tb=short
 
   cma-bellwether:
     # CLAUDE.md: "the benchmark for does Cyrenza work?"

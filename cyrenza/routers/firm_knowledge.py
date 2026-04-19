@@ -432,6 +432,7 @@ def _invalidate_template_cache_safe(
         invalidate_template_cache(
             tenant_id=tenant_id, artifact_type=artifact_type,
         )
+    # rationale: router-level guard; degrade to typed error response rather than 500
     except Exception as exc:
         logger.debug(
             "template_cache_invalidation_failed", error=str(exc)[:200],

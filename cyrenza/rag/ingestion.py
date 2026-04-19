@@ -89,6 +89,7 @@ async def ingest_document(
         try:
             from cyrenza.rag.budget import check_and_reserve
             await check_and_reserve(tenant_id, est_tokens, db)
+        # rationale: RAG ingestion best-effort; failures logged + retried via PendingIngestionRow
         except Exception as budget_err:
             # Re-raise enforcement errors so the caller (bulk reindex,
             # etc.) gets a 429. Non-budget errors (DB down) fall
@@ -100,6 +101,7 @@ async def ingest_document(
 
     try:
         vectors = await async_embed_batch(embed_texts)
+    # rationale: RAG ingestion best-effort; failures logged + retried via PendingIngestionRow
     except Exception:
         # Refund the reservation — the tenant didn't actually consume
         # these tokens since the embedding call failed.
@@ -107,6 +109,7 @@ async def ingest_document(
             try:
                 from cyrenza.rag.budget import refund
                 await refund(tenant_id, est_tokens, db)
+            # rationale: RAG ingestion best-effort; failures logged + retried via PendingIngestionRow
             except Exception:
                 pass
         raise

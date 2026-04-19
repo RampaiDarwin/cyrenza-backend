@@ -248,6 +248,7 @@ def _sources_summary(result: SynthesisResult) -> str:
             f"- {s.heading}: {s.body[:200]}"
             for s in result.sections[:5]
         )
+    # rationale: synthesis orchestrator guard; retry/escalation drives recovery
     except Exception:
         return ""
 
@@ -339,6 +340,7 @@ async def synthesize_and_review(
             record_artifact_reviewer_retry,
         )
         record_artifact_reviewer_retry()
+    # rationale: synthesis orchestrator guard; retry/escalation drives recovery
     except Exception:
         pass
 

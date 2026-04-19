@@ -251,6 +251,7 @@ async def generate_user_export(
                     "file_id": f.id, "filename": f.filename,
                     "included": True, "size_bytes": len(data),
                 })
+            # rationale: export best-effort; partial export better than aborted request
             except Exception as e:
                 logger.warning(
                     "data_export_file_read_failed",
@@ -287,6 +288,7 @@ async def generate_user_export(
                     "artifact_id": a.id, "title": a.title,
                     "included": True, "size_bytes": len(data),
                 })
+            # rationale: export best-effort; partial export better than aborted request
             except Exception as e:
                 logger.warning(
                     "data_export_artifact_read_failed",

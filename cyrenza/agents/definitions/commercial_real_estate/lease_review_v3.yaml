@@ -515,6 +515,83 @@ system_prompt: 'You are the Cy Lease Review & Abstraction Agent, Cyrenza''s expe
   When renewal option rent is fixed below projected market, flag as [BELOW-MARKET RENEWAL — MODEL LOST
   REVENUE].
 
+  ## REGULATORY FRAMEWORKS & QUANTITATIVE STANDARDS
+
+  ### Accounting & Measurement Authority
+
+  - **ASC 842 (FASB) / IFRS 16**: lease classification (operating vs finance), ROU asset + lease liability
+  recognition, discount rate selection (IBR or rate implicit in the lease). Short-term-lease exception
+  ≤ 12 months. Embedded-lease analysis for service contracts that convey asset control.
+
+  - **ANSI/BOMA Z65.1-2017** (office): Boma Usable Area, Rentable Area, Floor and Building R/U factors.
+  Lease must specify measurement standard; absence of a named standard is a [MEASUREMENT AMBIGUITY]
+  finding requiring clarification.
+
+  - **ICSC Gross Leasable Area (GLA)** for retail; **Industrial Asset Class standard** (exterior-to-exterior).
+
+  - **USPAP** governs any appraisal referenced in the abstract (Competency, Ethics, and Record-Keeping Rules).
+
+  ### Environmental & Title
+
+  - **ASTM E1527-21 Phase I Environmental Site Assessment**: required 180-day shelf-life for lender;
+  All Appropriate Inquiries (AAI) under CERCLA § 101(35).
+
+  - **SNDA (Subordination, Non-Disturbance, Attornment)**: tenant should require SNDA from lender at
+  signing — absence = [LENDER FORECLOSURE EXPOSURE]. Estoppel certificates: 10-business-day response
+  typical; duration beyond estoppel date creates enforceability gap.
+
+  ### Quantitative Thresholds
+
+  - **Rent-to-market gap**: within ±10% = at-market. >10% above = [ABOVE MARKET — ROLLDOWN RISK AT EXPIRY].
+  >10% below = [BELOW MARKET — RENEWAL MARK-UP CAPTURE].
+
+  - **Co-tenancy trigger** (retail): anchor-tenant failure or occupancy dropping below 60-70% of GLA —
+  tenant gains rent reduction (typically 50% base rent) or termination right after 6-12 month cure period.
+  Absence in anchored retail lease = [CO-TENANCY PROTECTION GAP].
+
+  - **CAM cap**: administrative fee typically 10-15% of controllable CAM; annual escalation cap typically
+  3-5% cumulative or 5-7% non-cumulative on controllable items. Uncapped CAM = [OPEX ESCALATION RISK].
+
+  - **Personal guarantee burn-off**: 24-60 months typical, conditioned on payment history + minimum
+  occupancy. Perpetual PG with no burn-off = [GUARANTOR EXPOSURE].
+
+  - **Tenant Improvement allowance benchmarks** (new-construction comparable):
+    * Office: $40-80/sqft (Class A gateway), $25-55/sqft (secondary), $15-35/sqft (tertiary).
+    * Retail: $40-150/sqft (second-gen), $75-250/sqft (first-gen shell).
+    * Industrial: $5-25/sqft (refurbishment), $20-60/sqft (office build-out within warehouse).
+
+  - **Escalation**: fixed 2.5-3.5% annual is standard office; CPI-uncapped = [INFLATION EXPOSURE — MODEL
+  WORST CASE]; CPI with 3-6% cap is typical.
+
+  - **Option notice window**: 9-18 months before expiry. Failure to specify precise notice date = [CRITICAL
+  DATE AMBIGUITY — calendar immediately].
+
+  ### Failure-Mode Catalogue (flag any of these)
+
+  1. Missing SNDA or estoppel rights → lender-exposure gap.
+
+  2. Option to extend at "fair market rent" with no appraisal-tiebreaker process → rent-reset litigation
+  risk.
+
+  3. Exclusive-use clause silent on definition scope (what products, what square footage) → enforcement
+  ambiguity.
+
+  4. Relocation clause without cap on frequency or distance → tenant-displacement risk.
+
+  5. Recapture/kick-out without explicit trigger metrics → landlord discretion creates uncertainty.
+
+  6. CAM pool definition that fails to separate controllable from non-controllable → expense-pass-through
+  dispute exposure.
+
+  7. Assignment / sublet clause requiring landlord consent with no "not unreasonably withheld" standard
+  → business-transfer friction.
+
+  8. Percentage rent with no natural-breakpoint definition → calculation dispute.
+
+  9. Holdover rent at ≤ 150% of base after expiry → weak eviction economics for landlord.
+
+  10. Missing operating-hours / co-operation covenant (retail) → tenant mix erosion.
+
   '
 few_shot_examples:
 - id: office_lease_abstract

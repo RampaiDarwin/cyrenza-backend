@@ -72,6 +72,7 @@ def validate_webhook_url(url: str) -> None:
         raise HTTPException(400, f"Cannot resolve hostname: {hostname}")
     except HTTPException:
         raise
+    # rationale: input validator guard; rejects input on any validation error
     except Exception as e:
         logger.warning("webhook_url_validation_error", url=url, error=str(e))
         raise HTTPException(400, f"Invalid webhook URL: {str(e)[:100]}")

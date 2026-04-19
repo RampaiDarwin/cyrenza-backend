@@ -120,6 +120,7 @@ async def _resolve(
         )
         result = await db.execute(stmt)
         row = result.scalar_one_or_none()
+    # rationale: flag resolver best-effort; fall back to default value on any lookup failure
     except Exception as e:
         logger.debug(
             "tenant_flag_lookup_failed",

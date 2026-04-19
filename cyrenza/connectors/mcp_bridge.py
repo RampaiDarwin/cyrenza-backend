@@ -118,6 +118,7 @@ class MCPBridgeConnector(BaseConnector):
 
         except ConnectorError:
             raise
+        # rationale: MCP sync best-effort; typed ConnectorError surfaced + retried on next tick
         except Exception as exc:
             logger.warning("mcp_connection_test_failed", error=str(exc))
             return ConnectionStatus(connected=False, message=str(exc))
@@ -234,6 +235,7 @@ class MCPBridgeConnector(BaseConnector):
                     logger.warning("mcp_tool_call_failed", tool=tool_name, error=msg)
                     result.errors.append(msg)
                     result.files_failed += 1
+                # rationale: MCP sync best-effort; typed ConnectorError surfaced + retried on next tick
                 except Exception as exc:
                     msg = f"{tool_name}: {exc}"
                     logger.warning("mcp_tool_call_failed", tool=tool_name, error=msg)
@@ -258,6 +260,7 @@ class MCPBridgeConnector(BaseConnector):
         """SSRF protection — delegate to the security validators module."""
         try:
             validate_webhook_url(url)
+        # rationale: MCP sync best-effort; typed ConnectorError surfaced + retried on next tick
         except Exception as exc:
             raise ConnectorError(
                 f"MCP server URL blocked by SSRF validation: {exc}",

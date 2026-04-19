@@ -124,14 +124,19 @@ def test_regen_script_is_idempotent():
 def test_all_80_agents_load_via_registry():
     """Phase D didn't break any agent's YAML structure.
 
-    Tranche 10: also count internal ``_system`` agents. The total is
-    80 user-facing + 1 system-reviewer = 81. Production callers
-    filter via ``get_for_tenant`` which excludes ``_system`` agents.
+    The total is 80 user-facing + generic ``system-reviewer`` + one
+    specialist reviewer per vertical in ``INDUSTRY_REVIEWER_AGENT_IDS``.
+    Production callers filter via ``get_for_tenant`` which excludes
+    ``_system`` agents.
     """
     from cyrenza.agents.registry import AgentRegistry
+    from cyrenza.tools.artifact_synthesis.reviewer import (
+        INDUSTRY_REVIEWER_AGENT_IDS,
+    )
     r = AgentRegistry(definitions_path="cyrenza/agents/definitions")
     r.load()
-    assert r.count == 81  # 80 user-facing + 1 system-reviewer
+    expected_system = 1 + len(INDUSTRY_REVIEWER_AGENT_IDS)
+    assert r.count == 80 + expected_system
     user_facing = r.get_for_tenant(enabled_industries=[])
     assert len(user_facing) == 80
 

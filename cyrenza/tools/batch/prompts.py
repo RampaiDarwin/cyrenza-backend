@@ -5,6 +5,19 @@ from __future__ import annotations
 import json
 from typing import Any
 
+
+def strip_json_fences(text: str) -> str:
+    """Strip markdown ```json ... ``` fences from LLM output."""
+    raw = text.strip()
+    if raw.startswith("```"):
+        lines = raw.split("\n")
+        if lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == "```":
+            lines = lines[:-1]
+        raw = "\n".join(lines)
+    return raw
+
 PLANNING_SYSTEM_PROMPT = """\
 You are a document processing planner. Given a manifest of documents \
 (filenames, types, sizes), classify each document into categories and \
@@ -61,16 +74,22 @@ Rules:
 - Include a "confidence" object mapping each field to a 0.0-1.0 score
 - Include a brief "summary" field (1-2 sentences)
 - Include a "risk_flags" list of any concerns or anomalies
-- Comply with all organizational policies below (if any)
 
-Respond ONLY with valid JSON.
-{policy_section}"""
+Respond ONLY with valid JSON."""
 
 
+# Prompt order: task, schema, required JSON shape, prior patterns,
+# reference, context, content. Prior patterns sit between shape and
+# reference because they're retrospective context (what the firm has
+# seen before) that should tune interpretation but not override the
+# hard reference criteria.
 ANALYSIS_EXTRACTION_PROMPT = """\
 Apply your full analytical framework to this {category_name} document.
 
-{reference_section}{context_section}Respond ONLY with valid JSON containing:
+Extract these specific fields:
+{schema}
+
+Respond ONLY with valid JSON containing:
 {{
   "extracted_fields": {{ ... }},
   "analysis": "Your complete domain analysis per your professional framework",
@@ -82,10 +101,7 @@ Apply your full analytical framework to this {category_name} document.
   "summary": "2-3 sentence executive summary"
 }}
 
-Extract these specific fields:
-{schema}
-
-Document content:
+{prior_patterns_section}{reference_section}{context_section}Document content:
 ---
 {content}
 ---"""
@@ -154,24 +170,44 @@ def build_analysis_extraction_prompt(
     category_name: str,
     reference_content: str = "",
     context_content: str = "",
+    prior_patterns: str = "",
 ) -> str:
-    """Build the user prompt for agent-driven analysis extraction."""
+    """Build the user prompt for agent-driven analysis extraction.
+
+    Reference / context content caps are enforced by the caller (extractor.py
+    load limits) — this function trusts whatever is handed in so there is
+    one documented budget per role, not two layered caps.
+
+    ``prior_patterns`` (Tier D1 #14) is a newline-joined block of prior-
+    batch summaries retrieved from firm-knowledge RAG. Prepended with a
+    cue so the model treats them as retrospective context, not new
+    evidence.
+    """
+    prior_section = ""
+    if prior_patterns:
+        prior_section = (
+            "Prior firm patterns (retrieved from past batches, "
+            "advisory only — do not cite as evidence):\n"
+            f"{prior_patterns}\n\n"
+        )
+
     ref_section = ""
     if reference_content:
         ref_section = (
             f"Reference criteria (screen against this):\n"
-            f"{reference_content[:20000]}\n\n"
+            f"{reference_content}\n\n"
         )
 
     ctx_section = ""
     if context_content:
         ctx_section = (
             f"Background context (use to inform your analysis):\n"
-            f"{context_content[:15000]}\n\n"
+            f"{context_content}\n\n"
         )
 
     return ANALYSIS_EXTRACTION_PROMPT.format(
         category_name=category_name,
+        prior_patterns_section=prior_section,
         reference_section=ref_section,
         context_section=ctx_section,
         schema=json.dumps(schema, indent=2),

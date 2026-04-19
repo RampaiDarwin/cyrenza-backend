@@ -148,6 +148,7 @@ class VaultFetchFileTool(BaseTool):
                 error=result.error_message if result.is_error else None,
             )
             return result
+        # rationale: vault read best-effort; wrapped by ToolResult.error at the outer boundary
         except Exception as e:
             await record_invocation(
                 ctx=ctx, tool_name="vault_fetch_file",
@@ -275,5 +276,6 @@ class VaultFetchFileTool(BaseTool):
                 "size_bytes": file_row.size_bytes,
                 "download_url": download_url,
             })
+        # rationale: vault read best-effort; wrapped by ToolResult.error at the outer boundary
         except Exception as e:
             return ToolResult.error(f"Failed to fetch indexed chunks: {e}")

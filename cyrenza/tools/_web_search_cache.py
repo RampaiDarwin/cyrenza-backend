@@ -83,6 +83,7 @@ async def cache_get(
     """
     try:
         redis = get_redis()
+    # rationale: cache read best-effort; fall back to source backend on any read failure
     except Exception:
         # Redis not initialised — treat as bypass, don't tick hit/miss.
         record_web_search_cache(result="bypass")
@@ -91,6 +92,7 @@ async def cache_get(
     key = _cache_key(query, backend, num_results)
     try:
         raw = await redis.get(key)
+    # rationale: cache read best-effort; fall back to source backend on any read failure
     except Exception as exc:
         logger.warning("web_search_cache_get_failed", error=str(exc)[:200])
         record_web_search_cache(result="bypass")
@@ -102,6 +104,7 @@ async def cache_get(
 
     try:
         payload: dict[str, Any] = json.loads(raw)
+    # rationale: cache read best-effort; fall back to source backend on any read failure
     except Exception as exc:
         logger.warning(
             "web_search_cache_decode_failed",
@@ -123,6 +126,7 @@ async def cache_set(
     doesn't inflate the cached signal. No-ops on Redis-down."""
     try:
         redis = get_redis()
+    # rationale: cache read best-effort; fall back to source backend on any read failure
     except Exception:
         return
 
@@ -136,6 +140,7 @@ async def cache_set(
     to_store = {k: v for k, v in payload.items() if k != "retry_count"}
     try:
         await redis.set(key, json.dumps(to_store), ex=ttl)
+    # rationale: cache read best-effort; fall back to source backend on any read failure
     except Exception as exc:
         logger.warning(
             "web_search_cache_set_failed",

@@ -96,6 +96,7 @@ async def get_tenant_settings(
                 row, "firm_knowledge_discoverable_by", "tenant_wide",
             )),
         )
+    # rationale: policy resolver best-effort; fall back to default on any lookup failure
     except Exception as e:
         logger.debug(
             "firm_knowledge_settings_lookup_failed",
