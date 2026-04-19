@@ -1402,26 +1402,14 @@ async def run_pipeline(
                 # a provider drop mid-continuation can still leave
                 # duplicated text from the previous round.
                 if continuation_count > 0 or _thinking_visible_retries_used > 0:
-                    accumulated_text, _trim = _join_continuation(
-                        accumulated_text, round_text,
+                    from cyrenza.pipeline._continuation import (
+                        apply_continuation_join as _apply_join,
                     )
-                    if _trim:
-                        logger.info(
-                            "continuation_join_trim_interrupt",
-                            **_trim,
-                        )
-                        try:
-                            from cyrenza.observability.metrics import (
-                                record_continuation_join_trim,
-                            )
-                            record_continuation_join_trim(
-                                agent_id=getattr(agent, "agent_id", "unknown"),
-                                preamble_chars=int(_trim.get("preamble_chars", 0)),
-                                overlap_chars=int(_trim.get("overlap_chars", 0)),
-                            )
-                        # rationale: metric tick best-effort; never block stream finalisation
-                        except Exception:
-                            pass
+                    accumulated_text = _apply_join(
+                        accumulated_text, round_text,
+                        agent_id=getattr(agent, "agent_id", "unknown"),
+                        on_interrupt=True,
+                    )
                 else:
                     accumulated_text += round_text
                 if round_thinking:
@@ -1437,23 +1425,14 @@ async def run_pipeline(
             # plain concat — the model's NEW analysis after a tool
             # result is genuinely new text.
             if continuation_count > 0 or _thinking_visible_retries_used > 0:
-                accumulated_text, _trim = _join_continuation(
-                    accumulated_text, round_text,
+                from cyrenza.pipeline._continuation import (
+                    apply_continuation_join as _apply_join,
                 )
-                if _trim:
-                    logger.info("continuation_join_trim", **_trim)
-                    try:
-                        from cyrenza.observability.metrics import (
-                            record_continuation_join_trim,
-                        )
-                        record_continuation_join_trim(
-                            agent_id=getattr(agent, "agent_id", "unknown"),
-                            preamble_chars=int(_trim.get("preamble_chars", 0)),
-                            overlap_chars=int(_trim.get("overlap_chars", 0)),
-                        )
-                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-                    except Exception:
-                        pass
+                accumulated_text = _apply_join(
+                    accumulated_text, round_text,
+                    agent_id=getattr(agent, "agent_id", "unknown"),
+                    on_interrupt=False,
+                )
             else:
                 accumulated_text += round_text
             if round_thinking:
@@ -1491,24 +1470,15 @@ async def run_pipeline(
                                 round=_round,
                                 continuation=continuation_count,
                                 text_len=len(round_text))
-                    # Append partial assistant message so model has context
-                    cont_content: list[dict[str, Any]] = []
-                    if round_thinking:
-                        _tb: dict[str, Any] = {
-                            "type": "thinking", "thinking": round_thinking,
-                        }
-                        if round_thinking_signature:
-                            _tb["signature"] = round_thinking_signature
-                        cont_content.append(_tb)
-                    cont_content.append({"type": "text", "text": round_text})
-                    messages.append({"role": "assistant", "content": cont_content})
-                    messages.append({
-                        "role": "user",
-                        "content": (
-                            "Continue your response exactly where you left off. "
-                            "Do not repeat what you already said."
-                        ),
-                    })
+                    # Append partial assistant + continuation user-turn.
+                    from cyrenza.pipeline._continuation import (
+                        build_continuation_messages as _build_cont,
+                    )
+                    messages.extend(_build_cont(
+                        round_thinking=round_thinking,
+                        round_thinking_signature=round_thinking_signature,
+                        round_text=round_text,
+                    ))
                     continue  # Next iteration of the agentic loop
 
                 # Exhausted continuations — output is truncated but we can't
@@ -1578,27 +1548,16 @@ async def run_pipeline(
                     # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                     except Exception:
                         pass
-                    # Append the just-finished assistant turn and the
-                    # remediation user message, then continue the loop.
-                    _retry_assistant: list[dict[str, Any]] = []
-                    if round_thinking:
-                        _rt_tb: dict[str, Any] = {
-                            "type": "thinking", "thinking": round_thinking,
-                        }
-                        if round_thinking_signature:
-                            _rt_tb["signature"] = round_thinking_signature
-                        _retry_assistant.append(_rt_tb)
-                    if round_text:
-                        _retry_assistant.append(
-                            {"type": "text", "text": round_text}
-                        )
-                    messages.append({
-                        "role": "assistant", "content": _retry_assistant,
-                    })
-                    messages.append({
-                        "role": "user",
-                        "content": _THINKING_VISIBLE_REMEDIATION,
-                    })
+                    # Append assistant turn + thinking-visible remediation.
+                    from cyrenza.pipeline._continuation import (
+                        build_thinking_visible_retry_messages as _build_retry,
+                    )
+                    messages.extend(_build_retry(
+                        round_thinking=round_thinking,
+                        round_thinking_signature=round_thinking_signature,
+                        round_text=round_text,
+                        remediation_text=_THINKING_VISIBLE_REMEDIATION,
+                    ))
                     continue  # Loop for the retry turn.
                 break
 
