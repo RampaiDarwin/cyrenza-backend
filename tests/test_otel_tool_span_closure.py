@@ -23,16 +23,18 @@ import ast
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-STREAM = REPO_ROOT / "cyrenza" / "pipeline" / "stream.py"
+# PR-S1 — the tool-execution block (and with it the OTel span
+# lifecycle) moved from stream.py into _tool_execution.py.
+TOOL_EXECUTION = REPO_ROOT / "cyrenza" / "pipeline" / "_tool_execution.py"
 
 
 def test_tool_span_has_idempotency_flag():
     """``_tool_span_closed = False`` must initialise alongside
-    every ``_tool_span = _tracer.start_span(...)``. Without the
+    every ``_tool_span = tracer.start_span(...)``. Without the
     flag, the close-in-except branch runs even after the happy-path
     close already ran (or vice versa) and the span ends twice."""
-    src = STREAM.read_text()
-    assert "_tool_span = _tracer.start_span" in src
+    src = TOOL_EXECUTION.read_text()
+    assert "tracer.start_span" in src
     assert "_tool_span_closed = False" in src
 
 
@@ -43,7 +45,7 @@ def test_tool_execution_has_except_branch_that_closes_span():
       * Sets ``_tool_span_closed = True``
       * Re-raises so the caller still sees the failure.
     """
-    src = STREAM.read_text()
+    src = TOOL_EXECUTION.read_text()
     tree = ast.parse(src)
     found_pattern = False
     for node in ast.walk(tree):
@@ -77,5 +79,5 @@ def test_happy_path_close_is_idempotent_against_exception_close():
     """The happy-path close (``_tool_span.set_attribute(tool.success, ...)``)
     must guard on ``not _tool_span_closed`` so it doesn't double-end
     after the except branch ran."""
-    src = STREAM.read_text()
+    src = TOOL_EXECUTION.read_text()
     assert "if _tool_span and not _tool_span_closed:" in src
