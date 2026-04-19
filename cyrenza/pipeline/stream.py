@@ -1631,153 +1631,83 @@ async def run_pipeline(
                 break
 
         else:
-            # The for loop exhausted MAX_TOOL_ROUNDS without a normal break.
-            # This means the agent is stuck in a tool loop. Force one final
-            # round with tools disabled so the model MUST produce a text response.
-            logger.warning("max_tool_rounds_reached", rounds=MAX_TOOL_ROUNDS, agent_id=agent.agent_id)
-            try:
-                event_iter, active_model_info, active_provider = await stream_with_fallback(
-                    model=active_model_info,
-                    system_prompt=system_prompt,
-                    messages=messages,
-                    tools=None,  # No tools — force text output
-                    temperature=_llm_temp,
-                    max_tokens=_llm_max,
-                    thinking_budget=_round_thinking_budget,
-                    thinking_effort=_round_thinking_effort,
-                )
-                # PR4.E1 — defensive: tools=None means the provider
-                # MUST NOT emit tool_use blocks. If a future provider
-                # quirk emits one anyway, we'd silently drop the call;
-                # log + meter + emit a safety_warning so the regression
-                # is visible. Tracked across all events in this final
-                # round; non-zero on exit triggers the warning.
-                _unexpected_tool_use_seen = 0
-                async for event in event_iter:
-                    if isinstance(event, BlockStart) and event.block_type == "text":
-                        yield content_block_start(stream_id, block_index, ContentBlockType.TEXT).to_sse()
-                    elif isinstance(event, BlockStart) and event.block_type == "tool_use":
-                        _unexpected_tool_use_seen += 1
-                    elif isinstance(event, BlockDelta) and event.delta_type == "text_delta":
-                        # Phase 1 — same citation-buffer treatment as
-                        # the main streaming path above. Forced
-                        # completion is still the model's visible
-                        # output, so any markers it emits need the
-                        # same substitution + aggregation.
-                        clean_text, new_citations = citation_buffer.feed(event.text)
-                        if clean_text:
-                            accumulated_text += clean_text
-                            output_tokens_delivered += _estimate_tokens(clean_text)
-                            yield content_block_delta(stream_id, block_index, "text_delta", text=clean_text).to_sse()
-                        for _cit in new_citations:
-                            yield content_block_delta(
-                                stream_id, block_index, "citation_delta",
-                                citation=_cit.as_dict(),
-                            ).to_sse()
-                            try:
-                                _metrics.record_stream_citation_emitted(kind=_cit.kind)
-                            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-                            except Exception:
-                                pass
-                    elif isinstance(event, BlockStop):
-                        yield content_block_stop(stream_id, block_index).to_sse()
-                        block_index += 1
-                    elif isinstance(event, MessageEnd):
-                        total_input_tokens += event.input_tokens
-                        total_output_tokens += event.output_tokens
-                if _unexpected_tool_use_seen:
-                    logger.warning(
-                        "max_rounds_unexpected_tool_use",
-                        agent_id=agent.agent_id,
-                        count=_unexpected_tool_use_seen,
-                    )
-                    try:
-                        from cyrenza.observability.metrics import (
-                            record_max_rounds_unexpected_tool_use,
-                        )
-                        record_max_rounds_unexpected_tool_use(
-                            agent_id=agent.agent_id,
-                            count=_unexpected_tool_use_seen,
-                        )
-                    # rationale: metric tick best-effort; never block the stream
-                    except Exception:
-                        pass
-                    yield safety_warning(
-                        stream_id,
-                        warning_type="max_rounds_tool_use_dropped",
-                        message=(
-                            f"Provider emitted {_unexpected_tool_use_seen} "
-                            "tool_use block(s) on the forced final round "
-                            "(tools=None). Tool calls were not executed."
-                        ),
-                    ).to_sse()
-            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-            except Exception as e:
-                logger.warning("forced_completion_failed", error=str(e))
+            # PR-S3 — forced-completion round extracted to
+            # _finalization.py. The for loop exhausted
+            # MAX_TOOL_ROUNDS without a normal break, so we force
+            # one final stream with tools=None and the helper
+            # yields the SSE frames + a sentinel carrying updated
+            # token + block_index state.
+            from cyrenza.pipeline._finalization import (
+                ForcedCompletionOutcome as _FCO,
+                run_forced_completion_round as _run_fc,
+            )
+            # Stash MAX_TOOL_ROUNDS on the agent object so the helper's
+            # log line stays informative without inventing a parameter.
+            agent._max_tool_rounds_for_log = MAX_TOOL_ROUNDS  # noqa: SLF001
+            _fc_outcome: _FCO | None = None
+            async for _fc_ev in _run_fc(
+                active_model_info=active_model_info,
+                system_prompt=system_prompt,
+                messages=messages,
+                llm_temp=_llm_temp,
+                llm_max=_llm_max,
+                thinking_budget=_round_thinking_budget,
+                thinking_effort=_round_thinking_effort,
+                citation_buffer=citation_buffer,
+                accumulated_text=accumulated_text,
+                output_tokens_delivered=output_tokens_delivered,
+                total_input_tokens=total_input_tokens,
+                total_output_tokens=total_output_tokens,
+                block_index=block_index,
+                stream_id=stream_id,
+                agent=agent,
+                estimate_tokens=_estimate_tokens,
+                metrics=_metrics,
+                stream_with_fallback=stream_with_fallback,
+            ):
+                if isinstance(_fc_ev, _FCO):
+                    _fc_outcome = _fc_ev
+                    break
+                yield _fc_ev
+            if _fc_outcome is not None:
+                block_index = _fc_outcome.new_block_index
+                accumulated_text = _fc_outcome.new_accumulated_text
+                output_tokens_delivered = _fc_outcome.new_output_tokens_delivered
+                total_input_tokens = _fc_outcome.new_total_input_tokens
+                total_output_tokens = _fc_outcome.new_total_output_tokens
 
-        # Phase 1 — drain the citation buffer. Any text that was held
-        # back as a possibly-incomplete marker gets one more chance to
-        # close; genuinely truncated markers surface as raw text so the
-        # user doesn't lose visible tokens.
-        _tail_clean, _tail_citations = citation_buffer.flush()
-        if _tail_clean:
-            accumulated_text += _tail_clean
-            output_tokens_delivered += _estimate_tokens(_tail_clean)
-            yield content_block_delta(stream_id, block_index, "text_delta", text=_tail_clean).to_sse()
-        for _cit in _tail_citations:
-            yield content_block_delta(
-                stream_id, block_index, "citation_delta",
-                citation=_cit.as_dict(),
-            ).to_sse()
-            try:
-                _metrics.record_stream_citation_emitted(kind=_cit.kind)
-            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-            except Exception:
-                pass
-
-        # Aggregate citation list for message_delta + persistence.
-        _inline_citations: list[dict[str, Any]] = citation_buffer.citations_as_dicts()
-
-        # Orphan detection — chunk_id (PROV) / url_hash (WEB) / fact_id
-        # (FACT) cross-check against every tool result returned this turn.
-        # A marker whose identifier didn't appear in any tool result means
-        # the model invented the reference. Flagged on the citation dict
-        # so the FE can render [?] and the metric lets ops chart the rate.
-        if _inline_citations:
-            _seen_ids: dict[str, set[str]] = {
-                "prov": set(), "web": set(), "fact": set(),
-            }
-            for _results in _turn_tool_results.values():
-                for _r in _results:
-                    if not isinstance(_r, dict):
-                        continue
-                    if (_cid := _r.get("chunk_id")):
-                        _seen_ids["prov"].add(str(_cid))
-                    if (_uh := _r.get("url_hash")):
-                        _seen_ids["web"].add(str(_uh))
-                    if (_fid := _r.get("fact_id")):
-                        _seen_ids["fact"].add(str(_fid))
-            for _cit_dict in _inline_citations:
-                _kind = _cit_dict.get("kind", "prov")
-                _ident = (
-                    _cit_dict.get("chunk_id") if _kind == "prov"
-                    else _cit_dict.get("url_hash") if _kind == "web"
-                    else _cit_dict.get("fact_id")
-                )
-                if _ident and _ident not in _seen_ids.get(_kind, set()):
-                    _cit_dict["orphan"] = True
-                    try:
-                        _metrics.record_stream_citation_orphan(kind=_kind)
-                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-                    except Exception:
-                        pass
-                    logger.warning(
-                        "stream_citation_orphan",
-                        kind=_kind,
-                        identifier=str(_ident)[:16],
-                        marker_id=_cit_dict.get("marker_id", ""),
-                        agent_id=agent.agent_id,
-                    )
+        # PR-S3 — citation flush + orphan detection extracted to
+        # _finalization.py. Drains the citation buffer's held-back
+        # text, emits final citation_delta frames, then cross-checks
+        # every emitted marker's identifier against tool results
+        # this turn. Orphan markers get ``orphan=True`` on the
+        # citation dict + tick cyrenza_stream_citation_orphan_total.
+        from cyrenza.pipeline._finalization import (
+            CitationFlushOutcome as _CFO,
+            flush_citation_buffer_with_orphan_detection as _flush_cit,
+        )
+        _cit_outcome: _CFO | None = None
+        async for _cit_ev in _flush_cit(
+            citation_buffer=citation_buffer,
+            accumulated_text=accumulated_text,
+            output_tokens_delivered=output_tokens_delivered,
+            block_index=block_index,
+            stream_id=stream_id,
+            agent=agent,
+            turn_tool_results=_turn_tool_results,
+            estimate_tokens=_estimate_tokens,
+            metrics=_metrics,
+        ):
+            if isinstance(_cit_ev, _CFO):
+                _cit_outcome = _cit_ev
+                break
+            yield _cit_ev
+        if _cit_outcome is not None:
+            accumulated_text = _cit_outcome.new_accumulated_text
+            output_tokens_delivered = _cit_outcome.new_output_tokens_delivered
+            _inline_citations: list[dict[str, Any]] = _cit_outcome.inline_citations
+        else:
+            _inline_citations = []
 
         # Phase 2 — persist + commit BEFORE message_stop. The pre-Phase-2
         # order put persist after message_stop, so a generator tear-down
