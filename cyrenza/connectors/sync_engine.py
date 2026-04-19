@@ -128,12 +128,17 @@ async def _execute_connector_sync(connector_id: str) -> None:
                 )
                 return
 
-            # Decrypt credentials
+            # Decrypt credentials. PR-F1 — pass dek_wrapped +
+            # key_version so envelope-wrapped rows resolve via the
+            # KEK registry; legacy rows (key_version=NULL) hit the
+            # single-KEK fallback inside decrypt_credentials.
             credentials = {}
             if config_row.credentials_encrypted:
                 credentials = decrypt_credentials(
                     config_row.credentials_encrypted,
                     settings.connector_encryption_key,
+                    dek_wrapped=config_row.dek_wrapped,
+                    key_version=config_row.key_version,
                 )
 
             # Build context

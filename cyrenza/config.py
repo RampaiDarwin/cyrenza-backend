@@ -9,6 +9,7 @@ higher priority than env_file.
 
 import os
 from functools import lru_cache
+from typing import Any
 from dotenv import dotenv_values
 from pydantic_settings import BaseSettings
 from pydantic import Field
@@ -513,6 +514,20 @@ class Settings(BaseSettings):
     # as the user-visible response. Diffs are usually decisive in
     # the first ~500 tokens.
     shadow_test_candidate_max_tokens: int = 2000
+    # PR-F1 — connector credential envelope encryption versioning.
+    # The active version wraps NEW writes. Older rows continue to
+    # decrypt with their recorded version. Setting to 0 disables
+    # envelope (writes fall back to legacy single-KEK path) — emergency
+    # escape hatch only; not recommended in production.
+    connector_encryption_active_version: int = 1
+    # Versioned KEK registry for v2+. v1 always lives in
+    # ``connector_encryption_key`` (the existing setting). Format:
+    # ``[{"version": 2, "key": "base64-fernet-key=="}]``.
+    # Operators add an entry here BEFORE bumping
+    # ``connector_encryption_active_version``; rotation re-wraps DEKs
+    # from the old version to the new active version. The old KEK
+    # stays in this list until rotation completes for every row.
+    connector_encryption_keks_extra: list[dict[str, Any]] = []
     # High-severity firings can optionally email the user. Uses the
     # existing SMTP config if set; otherwise a no-op.
     watcher_email_for_high_severity: bool = False

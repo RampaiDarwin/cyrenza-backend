@@ -2854,7 +2854,21 @@ class ConnectorConfigRow(Base):
     )
     connector_type: Mapped[str] = mapped_column(String(50), nullable=False)
     display_name: Mapped[str] = mapped_column(String(200), default="")
+    # Pre-PR-F1 — single-KEK Fernet ciphertext over the credentials
+    # dict. Rows with key_version IS NULL still use this shape and
+    # the legacy decrypt path. PR-F1 onward writes envelope-encrypted
+    # ciphertext (Fernet(DEK).encrypt(json(creds))) here, with the
+    # DEK wrapped in dek_wrapped at key_version.
     credentials_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # PR-F1 — envelope encryption: per-row data encryption key
+    # wrapped with the active KEK. NULL = legacy single-KEK row.
+    dek_wrapped: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # PR-F1 — KEK version that wraps dek_wrapped. NULL = legacy row.
+    # Rotation re-wraps the DEK and bumps this column without
+    # touching credentials_encrypted.
+    key_version: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, index=True,
+    )
     sync_schedule: Mapped[str | None] = mapped_column(String(100), nullable=True)
     last_sync_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True,

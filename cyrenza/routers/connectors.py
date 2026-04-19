@@ -131,9 +131,14 @@ async def connect_api_key(
     if connector.auth_method != "api_key":
         raise HTTPException(400, f"Connector {connector_type} uses OAuth2, not API key")
 
-    # Encrypt credentials
+    # Encrypt credentials. PR-F1 — encrypt_credentials returns a
+    # 3-tuple now: (ciphertext, dek_wrapped, key_version). New rows
+    # land in envelope shape; legacy single-KEK fallback returns
+    # (ct, None, None) when active_version=0.
     credentials = {"api_key": body.api_key, **body.config}
-    encrypted = encrypt_credentials(credentials, settings.connector_encryption_key)
+    encrypted, dek_wrapped, key_version = encrypt_credentials(
+        credentials, settings.connector_encryption_key,
+    )
 
     # Test connection
     from cyrenza.db import get_redis
@@ -163,6 +168,8 @@ async def connect_api_key(
         connector_type=connector_type,
         display_name=body.display_name or connector.display_name,
         credentials_encrypted=encrypted,
+        dek_wrapped=dek_wrapped,
+        key_version=key_version,
         sync_schedule=body.sync_schedule,
         next_sync_at=next_sync_at,
         config=body.config,
@@ -280,8 +287,10 @@ async def oauth_callback(
         redirect_uri=redirect_uri,
     )
 
-    # Encrypt and store
-    encrypted = encrypt_credentials(tokens, settings.connector_encryption_key)
+    # Encrypt and store. PR-F1 envelope returns (ct, dek_wrapped, version).
+    encrypted, dek_wrapped, key_version = encrypt_credentials(
+        tokens, settings.connector_encryption_key,
+    )
 
     config_row = ConnectorConfigRow(
         tenant_id=tenant_id,
@@ -289,6 +298,8 @@ async def oauth_callback(
         connector_type=connector_type,
         display_name=connector.display_name,
         credentials_encrypted=encrypted,
+        dek_wrapped=dek_wrapped,
+        key_version=key_version,
         created_by=user_id,
     )
     session.add(config_row)
