@@ -494,6 +494,12 @@ class Settings(BaseSettings):
     # delivery. Prevents a flapping watcher from sending hundreds of
     # emails / Slack messages in an hour.
     notification_max_per_hour: int = 30
+    # PR5.F1 — ActivityLogRow retention. The daily purge job at 03:00
+    # UTC deletes non-immutable rows older than this many days, and
+    # moves immutable=true rows to ``activity_log_archive`` so the
+    # GDPR / compliance audit trail survives. Set to 0 to disable
+    # the purge entirely (not recommended in production).
+    activity_log_retention_days: int = 365
     # High-severity firings can optionally email the user. Uses the
     # existing SMTP config if set; otherwise a no-op.
     watcher_email_for_high_severity: bool = False

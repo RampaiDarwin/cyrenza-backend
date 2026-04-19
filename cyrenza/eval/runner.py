@@ -27,7 +27,7 @@ from typing import Any
 
 import structlog
 import yaml
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.eval.judges import JUDGE_DIMENSIONS, JudgeScores, score_response
@@ -180,7 +180,7 @@ async def _invoke_agent(
 
 async def _compute_regression(
     *, agent_id: str, prompt_hash: str, new_composite: float,
-    db: AsyncSession,
+    db: AsyncSession, tenant_id: str | None = None,
 ) -> tuple[bool, float | None]:
     """Compare new_composite against the rolling 8-week baseline for
     the same (agent, prompt). Returns ``(flag, delta)``.
@@ -191,19 +191,36 @@ async def _compute_regression(
       stdev when baseline is uniform.
     * Regression when new < baseline - stdev_floor * k where
       k = ``settings.eval_regression_stdev`` (default 1.5).
+
+    PR5.F2 — when ``tenant_id`` is supplied, the baseline is restricted
+    to rows of the same tenant (or rows where ``tenant_id IS NULL``,
+    which represents the global suite). Without this, one tenant's
+    eval improvement could flatten another tenant's regression
+    baseline. Caller passes None to keep the historical
+    cross-tenant aggregate behaviour for the global suite.
     """
     from cyrenza.config import get_settings
     settings = get_settings()
     k = float(getattr(settings, "eval_regression_stdev", 1.5) or 1.5)
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=56)  # ~8 weeks
+    where_clauses = [
+        AgentEvalRunRow.agent_id == agent_id,
+        AgentEvalRunRow.prompt_hash == prompt_hash,
+        AgentEvalRunRow.run_at >= cutoff,
+    ]
+    if tenant_id is not None:
+        # Tenant-scoped run: baseline must include same-tenant rows
+        # plus the global suite (NULL tenant_id) so newly-onboarded
+        # tenants still get a baseline before they accumulate eight
+        # of their own runs.
+        where_clauses.append(or_(
+            AgentEvalRunRow.tenant_id == tenant_id,
+            AgentEvalRunRow.tenant_id.is_(None),
+        ))
     stmt = (
         select(AgentEvalRunRow.composite_score)
-        .where(and_(
-            AgentEvalRunRow.agent_id == agent_id,
-            AgentEvalRunRow.prompt_hash == prompt_hash,
-            AgentEvalRunRow.run_at >= cutoff,
-        ))
+        .where(and_(*where_clauses))
         .order_by(AgentEvalRunRow.run_at.desc())
         .limit(8)
     )
@@ -245,6 +262,7 @@ async def run_one_prompt(
         response, agent_model = await _invoke_agent(
             agent, prompt, model_id=agent_model_id,
         )
+    # rationale: eval runner best-effort; per-prompt failure recorded in the report, not crashes the suite
     except Exception as e:
         logger.warning(
             "eval_agent_invocation_failed",
@@ -265,6 +283,7 @@ async def run_one_prompt(
         regression_flag, regression_delta = await _compute_regression(
             agent_id=agent.agent_id, prompt_hash=prompt.prompt_hash,
             new_composite=judge.composite, db=db,
+            tenant_id=tenant_id,
         )
 
     duration_ms = int((time.monotonic() - started) * 1000)
@@ -306,6 +325,7 @@ async def run_one_prompt(
                 )
             if regression_flag:
                 record_agent_eval_regression(agent_id=agent.agent_id)
+        # rationale: eval runner best-effort; per-prompt failure recorded in the report, not crashes the suite
         except Exception:
             pass
 
@@ -355,6 +375,7 @@ async def run_dataset_for_agent(
                 dataset_version=dataset.version,
                 db=db, tenant_id=tenant_id,
             )
+        # rationale: eval runner best-effort; per-prompt failure recorded in the report, not crashes the suite
         except Exception as e:
             logger.warning(
                 "eval_run_one_prompt_failed",

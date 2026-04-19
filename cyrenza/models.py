@@ -25,6 +25,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 
 # Use JSON (works on both Postgres and SQLite) instead of postgresql.JSONB
@@ -213,10 +214,22 @@ class MessageRow(Base):
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
     attachments: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    # Phase 2 — turn-level idempotency. sha256(conv|role|seq|tenant|
+    # content_hash[:32])[:32]. NULL on legacy rows; the unique partial
+    # index excludes NULLs so backfill is not required. Populated by
+    # ``_persist`` on every insert; an IntegrityError is caught and
+    # resolved by re-selecting the existing row.
+    idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
         Index("ix_msg_conversation_sequence", "conversation_id", "sequence"),
+        Index(
+            "ux_messages_idempotency_key",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
     )
 
 
@@ -992,7 +1005,13 @@ class ApiKeyRow(Base):
     tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     user_id: Mapped[str] = mapped_column(String(36), nullable=False)
     key_prefix: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
-    key_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    key_hash: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    # Tracks which algorithm produced key_hash so the auth path can
+    # dispatch verification. ``bcrypt`` for keys minted since PR-I7,
+    # ``sha256`` for anything older (migration 045 backfilled the column).
+    key_hash_algo: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="sha256", server_default="sha256",
+    )
     name: Mapped[str] = mapped_column(String(100), default="")
     scopes: Mapped[list] = mapped_column(JSONB, default=list)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -1099,6 +1118,378 @@ class FirmKnowledgeIngestRow(Base):
     )
 
 
+class BatchRunRow(Base):
+    """Tier A2 — durable record of a batch_process invocation.
+
+    Mirrors :class:`FirmKnowledgeIngestRow`'s queue shape so the
+    scheduler's existing drain pattern can recover runs whose
+    producer crashed mid-pipeline. The tool itself drives the
+    happy-path execution (preserving agent-call semantics — tool call
+    still returns full results in one round); the scheduler's tick
+    is the safety net for pod restarts + cancellations that leave a
+    row stuck in ``processing``.
+
+    The per-doc checkpoint lives in :class:`BatchExtractionRow`. On
+    retry the worker reads those rows and skips already-extracted
+    docs so a 95/100 crash resumes the remaining 5 instead of
+    re-running all 100.
+
+    Not FK'd to ``artifacts`` — a batch can complete without producing
+    an artifact (agent passed ``generate_spreadsheet=false``), and an
+    artifact delete shouldn't orphan an in-flight run.
+    """
+    __tablename__ = "batch_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    # Nullable — an admin-triggered batch may have no conversation
+    # context (e.g. a backfill run).
+    conversation_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True,
+    )
+    # SSE stream key so a FE can subscribe to progress events
+    # separately from the chat stream (Tier A2 resume endpoint).
+    stream_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    # One of: pending | processing | completed | retrying | failed.
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", server_default="pending",
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default="3",
+    )
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    # Tool-call args verbatim (file_ids, instruction, flags) so the
+    # worker can reconstruct the run on retry.
+    payload: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Agent context captured at enqueue time — prompt + industry +
+    # display name. Needed by the worker to recreate the extraction
+    # framework without re-entering the agentic loop.
+    agent_context: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Final ToolResult.data when status='completed', NULL otherwise.
+    # Read by the status endpoint for polling-based clients.
+    result_data: Mapped[dict | None] = mapped_column(
+        JSONB, nullable=True,
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_batch_runs_retry", "status", "next_retry_at"),
+    )
+
+
+class DocumentEntityMentionRow(Base):
+    """Tier C1 — entity-graph adjacency list.
+
+    One row per ``(document_id, entity_text)`` pair. Populated during
+    vault ingestion by ``cyrenza.knowledge.document_graph.extract_and_store_entities``
+    using a Haiku-tier classifier. Backs the "every document that
+    mentions Acme Corp" query pattern for legal discovery agents.
+
+    Normalised: ``entity_text`` is lowercase + punctuation-stripped
+    for exact-match lookup. ``entity_text_display`` preserves the
+    original surface form for the UI.
+
+    ACL is enforced at query time via the joined
+    :class:`VaultFileRow` + ``apply_vault_acl``; no workspace_id on
+    this row so one tenant can still surface entities across
+    workspaces the user has access to.
+    """
+    __tablename__ = "document_entity_mentions"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("vault_files.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    entity_text: Mapped[str] = mapped_column(
+        String(300), nullable=False,
+    )
+    entity_text_display: Mapped[str] = mapped_column(
+        String(300), nullable=False,
+    )
+    # One of: person | org | contract | matter | jurisdiction | other.
+    entity_type: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="other",
+    )
+    confidence: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.7,
+    )
+    extracted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        # Query 1: "docs mentioning entity X" — most common path.
+        Index(
+            "ix_document_entity_mentions_lookup",
+            "tenant_id", "entity_text",
+        ),
+        # Query 2: "entities in doc Y" — inverse lookup.
+        Index(
+            "ix_document_entity_mentions_inverse",
+            "document_id", "tenant_id",
+        ),
+        # Dedup guard — re-ingestion shouldn't produce duplicates.
+        UniqueConstraint(
+            "document_id", "entity_text", "entity_type",
+            name="uq_document_entity_mentions_triple",
+        ),
+    )
+
+
+class BatchExtractionRow(Base):
+    """Tier A2 — per-document checkpoint inside a ``batch_runs`` row.
+
+    One row per (batch_run_id, file_id). Written as each extraction
+    completes (success or terminal failure); on resume, the worker
+    reads these rows and skips already-processed docs.
+
+    Unique ``(batch_run_id, file_id)`` constraint makes the resume
+    write idempotent — a crash between "result returned" and "row
+    committed" leaves no duplicate on the retry.
+    """
+    __tablename__ = "batch_extractions"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    batch_run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("batch_runs.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    file_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    category_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    filename: Mapped[str] = mapped_column(String(500), nullable=False)
+    # Extracted data or NULL on terminal failure.
+    extracted_data: Mapped[dict | None] = mapped_column(
+        JSONB, nullable=True,
+    )
+    confidence: Mapped[dict] = mapped_column(JSONB, default=dict)
+    risk_assessment: Mapped[dict | None] = mapped_column(
+        JSONB, nullable=True,
+    )
+    # None when schema was empty (not applicable) — see
+    # DocumentResult.completeness_score contract.
+    completeness_score: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    content_truncated: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false",
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    processing_time_ms: Mapped[float] = mapped_column(
+        Float, default=0.0, server_default="0",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        # Resume lookup: "which files have I already done for this run?"
+        Index(
+            "uq_batch_extractions_run_file",
+            "batch_run_id", "file_id", unique=True,
+        ),
+    )
+
+
+class CorpusRunRow(Base):
+    """Tier E1 — parent row for a ``vault_analyze_corpus`` invocation.
+
+    Mirrors :class:`BatchRunRow`'s queue shape, but corpus runs:
+
+    * Don't auto-retry (``max_attempts = 1``) — they're too
+      expensive to silently re-run on a transient error.
+    * Track child ``BatchRunRow.id``s (one per cluster) on
+      ``cluster_batch_run_ids`` so the drill-down tool + UI can
+      navigate into per-cluster results.
+    * Record corpus-specific metadata: cluster count, approved
+      budget, total spend.
+
+    Status sequence (happy path):
+
+        pending → clustering → mapping → reducing → completed
+
+    Terminal states: ``completed``, ``failed``, ``rejected`` (admission).
+    The SSE stream on ``stream_id`` carries live phase events; this
+    row is the durable source of truth for status + final payload.
+    """
+    __tablename__ = "corpus_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    conversation_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True, index=True,
+    )
+    # SSE key for ``/v1/batches/{stream_id}/events`` (Tier E4).
+    stream_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+        default=lambda: str(uuid.uuid4()),
+    )
+    # One of: pending | clustering | mapping | reducing | completed | failed | rejected
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", server_default="pending",
+    )
+    # Corpus runs don't auto-retry — too expensive.
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1",
+    )
+    # Tool-call args verbatim (file_ids, instruction, clustering_mode).
+    payload: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Agent context at dispatch time (agent_name, agent_industry,
+    # agent_prompt). The scheduler-recovery path rehydrates from this.
+    agent_context: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Populated after clustering.
+    cluster_count: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
+    )
+    # Child ``BatchRunRow.id``s for per-cluster drill-down navigation.
+    cluster_batch_run_ids: Mapped[list] = mapped_column(
+        JSONB, default=list,
+    )
+    # Final ``CorpusResult`` serialised (plan_summary, aggregate,
+    # cluster narratives, etc). Read by ``GET /v1/batches/{id}``
+    # polling fallback.
+    result_data: Mapped[dict | None] = mapped_column(
+        JSONB, nullable=True,
+    )
+    # Tier E5 — approved corpus budget that this run was admitted
+    # against. None when no override was needed.
+    budget_usd_approved: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    # Cumulative spend tracked as clusters complete. Informational
+    # only — the admission gate still reads ``TenantQuotaRow`` +
+    # approvals for the hard cap.
+    budget_usd_spent: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        # Admin + UI scans: "what's running for this tenant?"
+        Index("ix_corpus_runs_status", "tenant_id", "status"),
+    )
+
+
+class CorpusBudgetApprovalRow(Base):
+    """Tier E5 — per-run LLM-spend approval for corpus-scale batches.
+
+    A 10K–100K document corpus run projects thousands of dollars in
+    LLM spend, which the default daily-spend cap ($50/tenant) rejects
+    many times over. This row is the admin's explicit "yes, this one
+    corpus run may spend up to $X" that the admission gate honours
+    in place of the daily cap.
+
+    Lifecycle:
+
+    * Admin posts ``POST /v1/admin/corpus-budgets`` with a
+      tenant_id + budget_usd. Row lands ``status='active'`` with a
+      7-day default expiry.
+    * First ``vault_analyze_corpus`` call from that tenant consumes
+      the row — admission gate flips ``status='consumed'`` and writes
+      ``consumed_at``. The row can't be used twice.
+    * Admin can ``DELETE`` a pending row to revoke — flips
+      ``status='revoked'``.
+    * After expiry, the admission path treats the row as inactive
+      (no explicit status flip needed; a background sweeper handles
+      eventual cleanup).
+
+    ``corpus_run_id`` is nullable: when set, the approval matches
+    exactly one run; when ``NULL``, any next corpus run from that
+    tenant consumes it. Most admin flows use the nullable form because
+    the corpus_run_id isn't known until the tool call lands.
+    """
+    __tablename__ = "corpus_budget_approvals"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), nullable=False, index=True,
+    )
+    # When set, limits consumption to that specific corpus run. NULL
+    # allows the next corpus run from the tenant to pick it up.
+    corpus_run_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+    budget_usd: Mapped[float] = mapped_column(Float, nullable=False)
+    approved_by_user_id: Mapped[str] = mapped_column(
+        String(36), nullable=False,
+    )
+    # One of: active | consumed | expired | revoked.
+    status: Mapped[str] = mapped_column(
+        String(20), default="active", server_default="active",
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        # Admission-path scan: "do I have an active approval for
+        # this tenant that hasn't expired?"
+        Index(
+            "ix_corpus_budget_approvals_active",
+            "tenant_id", "status", "expires_at",
+        ),
+    )
+
+
 class MemoryRow(Base):
     __tablename__ = "memories"
 
@@ -1181,10 +1572,19 @@ class ActivityLogRow(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
+    # PR5.F1 — set when the daily retention job archives a row. Live
+    # rows have ``archived_at IS NULL``; rows older than the
+    # retention window are deleted (or moved to activity_log_archive
+    # when ``immutable=true``).
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
     __table_args__ = (
         Index("ix_activity_tenant_created", "tenant_id", "created_at"),
         Index("ix_activity_tenant_action", "tenant_id", "action"),
         Index("ix_activity_log_immutable", "tenant_id", "immutable"),
+        Index("ix_activity_log_archived_at", "archived_at"),
     )
 
 
@@ -1245,6 +1645,14 @@ class AgentEvalRunRow(Base):
     __table_args__ = (
         Index("ix_agent_eval_runs_agent_run_at", "agent_id", "run_at"),
         Index("ix_agent_eval_runs_dataset", "dataset_version"),
+        # PR5.F2 — composite index for tenant-scoped regression
+        # detection. Without this, _compute_regression's tenant-filter
+        # would force a full-table scan on every prompt's baseline
+        # window.
+        Index(
+            "ix_agent_eval_runs_tenant_agent_prompt_run_at",
+            "tenant_id", "agent_id", "prompt_hash", "run_at",
+        ),
     )
 
 

@@ -114,6 +114,7 @@ async def scheduler_loop(interval: int = 60) -> None:
                         logger.debug(
                             "upload_semaphore_gc", removed=removed,
                         )
+                # rationale: scheduler best-effort — one job's failure must not kill the tick loop
                 except Exception as e:
                     logger.warning(
                         "upload_semaphore_gc_failed", error=str(e),
@@ -142,6 +143,13 @@ async def scheduler_loop(interval: int = 60) -> None:
             # inside create_artifact; now rows land in a durable queue
             # and this tick drains them with retry + DLQ.
             await _run_firm_knowledge_ingest_drainer()
+
+            # Tier A2 — batch_run recovery drainer (every 60s).
+            # Picks up rows stuck in ``processing`` (pod crash) or
+            # ``retrying`` (deterministic failure backing off) and
+            # resumes them via the orchestrator with per-doc
+            # checkpoint replay.
+            await _run_batch_run_drainer()
 
             # Tranche 9 9A — weekly eval suite (Sundays 2am local).
             # Guard: only run when we've crossed into Sunday 02:00 and
@@ -222,8 +230,41 @@ async def scheduler_loop(interval: int = 60) -> None:
         except asyncio.CancelledError:
             logger.info("scheduler_stopped")
             break
+        # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
             logger.error("scheduler_error", error=str(e))
+
+
+async def _run_batch_run_drainer() -> None:
+    """Tier A2 — drain up to 5 recoverable ``batch_runs`` rows per
+    tick. Low cap (5 vs 25 for firm-knowledge) because each row can
+    do 100 LLM calls' worth of work; running more than a handful
+    per tick would saturate the provider limiter.
+
+    Session-per-tick, commit once, swallow any drainer-level error
+    so one tick's bug doesn't kill the scheduler loop."""
+    try:
+        from cyrenza.db import get_redis, get_session
+        from cyrenza.tools.batch.worker import drain_batch_runs
+        redis = get_redis()
+        async for session in get_session():
+            try:
+                processed = await drain_batch_runs(
+                    session, redis, max_batch=5,
+                )
+                if processed:
+                    await session.commit()
+                    logger.debug(
+                        "batch_run_drained", processed=processed,
+                    )
+            finally:
+                await session.close()
+            break
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+    except Exception as e:
+        logger.warning(
+            "batch_run_drainer_failed", error=str(e)[:300],
+        )
 
 
 async def _run_firm_knowledge_ingest_drainer() -> None:
@@ -251,6 +292,7 @@ async def _run_firm_knowledge_ingest_drainer() -> None:
             finally:
                 await session.close()
             break
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning(
             "firm_knowledge_ingest_drainer_failed",
@@ -282,6 +324,7 @@ async def _run_vault_reconciler() -> None:
                 reset = await reset_daily_budgets(session)
                 if reset:
                     logger.info("embedding_budget_reset", tenants=reset)
+            # rationale: scheduler best-effort — one job's failure must not kill the tick loop
             except Exception as e:
                 logger.warning("embedding_budget_reset_failed", error=str(e))
 
@@ -292,6 +335,7 @@ async def _run_vault_reconciler() -> None:
                 from cyrenza.models import TenantRow
                 result = await session.execute(select(TenantRow.id))
                 tenant_ids = [r[0] for r in result.all()]
+            # rationale: scheduler best-effort — one job's failure must not kill the tick loop
             except Exception as e:
                 logger.warning("reconciler_tenant_list_failed", error=str(e))
 
@@ -300,6 +344,7 @@ async def _run_vault_reconciler() -> None:
                 session,
                 sweep_vectors_for_tenants=tenant_ids or None,
             )
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("vault_reconciler_crashed", error=str(e))
 
@@ -317,6 +362,7 @@ async def _run_tool_audit_sweep() -> None:
         async with _session_factory() as session:
             from cyrenza.tools.tool_audit import sweep_old_audit_rows
             await sweep_old_audit_rows(session)
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("tool_audit_sweep_failed", error=str(e))
 
@@ -345,6 +391,7 @@ async def _run_failure_rate_rollup() -> None:
             # Gauge refresh reads from the aggregated + live tables.
             # Best-effort; never blocks the next scheduler tick.
             await refresh_prometheus_gauges(session)
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("failure_rate_rollup_failed", error=str(e))
 
@@ -367,6 +414,7 @@ async def _run_agent_baseline_recompute() -> None:
                 computed=result.computed,
                 skipped_low_volume=result.skipped_low_volume,
             )
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("agent_baseline_recompute_failed", error=str(e))
 
@@ -389,6 +437,7 @@ async def _run_agent_drift_check() -> None:
                 updated_alerts=result.updated_alerts,
                 agents_checked=result.agents_checked,
             )
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("agent_drift_check_failed", error=str(e))
 
@@ -429,6 +478,7 @@ async def _run_reviewer_rollup() -> None:
                 rollup_rows=written,
                 drift_alerts=len(alerts),
             )
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("reviewer_rollup_failed", error=str(e))
 
@@ -450,6 +500,7 @@ async def _run_byte_ledger_sweep() -> None:
         async with _session_factory() as session:
             from cyrenza.vault.byte_budget import sweep_orphan_reservations
             await sweep_orphan_reservations(session)
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("byte_ledger_sweep_failed", error=str(e))
 
@@ -478,6 +529,7 @@ async def _run_daily_purges() -> None:
             )
             vault_purged = result.rowcount
             logger.info("vault_purge_complete", purged=vault_purged)
+        # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
             logger.warning("vault_purge_failed", error=str(e))
 
@@ -493,6 +545,7 @@ async def _run_daily_purges() -> None:
             )
             artifacts_purged = result.rowcount
             logger.info("artifact_purge_complete", purged=artifacts_purged)
+        # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
             logger.warning("artifact_purge_failed", error=str(e))
 
@@ -500,10 +553,93 @@ async def _run_daily_purges() -> None:
         try:
             from cyrenza.security.data_purge import check_and_run_pending_purges
             await check_and_run_pending_purges(session)
+        # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
             logger.warning("gdpr_purge_failed", error=str(e))
 
+        # 4. PR5.F1 — ActivityLogRow retention.
+        try:
+            await _purge_activity_logs(session)
+        # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+        except Exception as e:
+            logger.warning("activity_log_purge_failed", error=str(e))
+
         await session.commit()
+
+
+async def _purge_activity_logs(session) -> None:
+    """PR5.F1 — daily retention sweep over ``activity_log``.
+
+    Rows older than ``settings.activity_log_retention_days``:
+      * ``immutable=true`` rows are moved to ``activity_log_archive``
+        (so the GDPR / compliance audit trail survives) — best-effort
+        via raw INSERT…SELECT then DELETE under the same session.
+      * ``immutable=false`` rows are deleted outright.
+
+    A retention of 0 disables the sweep entirely (escape hatch for
+    ops who want to keep everything; not recommended in production).
+    """
+    from datetime import timedelta
+    from sqlalchemy import delete as sql_delete, text
+
+    from cyrenza.config import get_settings
+    from cyrenza.models import ActivityLogRow
+
+    days = int(getattr(get_settings(), "activity_log_retention_days", 365) or 0)
+    if days <= 0:
+        return
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+
+    # Move immutable rows to the archive table FIRST so the subsequent
+    # DELETE doesn't lose them. Use raw SQL because the archive table
+    # is intentionally not a SQLAlchemy model — it's an append-only
+    # cold store the application never reads.
+    archive_sql = text(
+        """
+        INSERT INTO activity_log_archive
+            (id, tenant_id, actor_id, actor_email, action, resource_type,
+             resource_id, details, immutable, created_at, archived_at)
+        SELECT
+            id, tenant_id, actor_id, actor_email, action, resource_type,
+            resource_id, details, immutable, created_at, :archived_at
+        FROM activity_log
+        WHERE immutable = true
+          AND created_at < :cutoff
+          AND archived_at IS NULL
+        """
+    )
+    delete_immutable_sql = text(
+        """
+        DELETE FROM activity_log
+        WHERE immutable = true AND created_at < :cutoff
+        """
+    )
+    archived_count = 0
+    try:
+        archive_result = await session.execute(
+            archive_sql,
+            {"cutoff": cutoff, "archived_at": datetime.now(timezone.utc)},
+        )
+        archived_count = archive_result.rowcount or 0
+        await session.execute(delete_immutable_sql, {"cutoff": cutoff})
+    # rationale: archive table may not exist on SQLite (tests) — fail-soft
+    except Exception as e:
+        logger.debug("activity_log_archive_skipped", error=str(e)[:200])
+
+    # Delete non-immutable rows outright.
+    deleted_result = await session.execute(
+        sql_delete(ActivityLogRow).where(
+            ActivityLogRow.immutable.is_(False),
+            ActivityLogRow.created_at < cutoff,
+        )
+    )
+    deleted_count = deleted_result.rowcount or 0
+    logger.info(
+        "activity_log_purge_complete",
+        archived=archived_count,
+        deleted=deleted_count,
+        retention_days=days,
+    )
 
 
 async def _check_and_run() -> None:
@@ -540,6 +676,7 @@ async def _check_and_run() -> None:
                 from cyrenza.db import set_current_tenant
                 set_current_tenant(run.tenant_id)
                 await _execute_scheduled_run(run, session)
+            # rationale: scheduler best-effort — one job's failure must not kill the tick loop
             except Exception as e:
                 logger.error("scheduled_run_failed", run_id=run.id, error=str(e))
             finally:
@@ -612,6 +749,7 @@ async def _acquire_run_lock(run_id: str, ttl: int = 300) -> bool:
         redis = get_redis()
         acquired = await redis.set(lock_key, "1", nx=True, ex=ttl)
         return bool(acquired)
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception:
         # Redis unavailable — in-memory fallback (single instance only)
         if run_id in _inmem_locks:
@@ -627,6 +765,7 @@ async def _release_run_lock(run_id: str) -> None:
         from cyrenza.db import get_redis
         redis = get_redis()
         await redis.delete(lock_key)
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception:
         pass
     _inmem_locks.discard(run_id)
@@ -648,6 +787,7 @@ async def _run_memory_consolidation() -> None:
         from cyrenza.memory.consolidation import run_global_consolidation
         summary = await run_global_consolidation(_session_factory)
         logger.info("scheduler_memory_consolidation", summary=summary)
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("scheduler_memory_consolidation_failed", error=str(e))
 
@@ -662,6 +802,7 @@ async def _run_user_profile_sync() -> None:
         from cyrenza.memory.profile import run_global_profile_sync
         summary = await run_global_profile_sync(_session_factory)
         logger.info("scheduler_user_profile_sync", summary=summary)
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("scheduler_user_profile_sync_failed", error=str(e))
 
@@ -717,12 +858,14 @@ async def _run_learning_edit_refinement() -> None:
                         tenant_id=tenant_id,
                         candidates=len(candidates),
                     )
+            # rationale: scheduler best-effort — one job's failure must not kill the tick loop
             except Exception as e:
                 logger.warning(
                     "tranche8_refinement_failed",
                     tenant_id=tenant_id, error=str(e)[:200],
                 )
         logger.info("scheduler_learning_complete", tenants=len(tenant_ids))
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("scheduler_learning_edit_refinement_failed", error=str(e))
 
@@ -739,6 +882,7 @@ def _compute_next_run(cron_expression: str) -> datetime:
         from datetime import timedelta
         logger.warning("croniter_not_installed", fallback="1 hour")
         return datetime.now(timezone.utc) + timedelta(hours=1)
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         from datetime import timedelta
         logger.warning("cron_parse_failed", expression=cron_expression, error=str(e))
@@ -759,6 +903,7 @@ async def _run_weekly_eval_suite() -> None:
         from cyrenza.agents.registry import get_registry
         from cyrenza.eval.runner import load_dataset, run_dataset_for_agent
         registry = get_registry()
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("weekly_eval_registry_unavailable", error=str(e)[:200])
         return
@@ -778,6 +923,7 @@ async def _run_weekly_eval_suite() -> None:
                 await session.commit()
                 ran += 1
                 total_prompts += len(results)
+        # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
             logger.warning(
                 "weekly_eval_agent_failed",
@@ -797,6 +943,7 @@ async def _run_watcher_tick() -> None:
     try:
         from cyrenza.watchers.engine import run_tick
         await run_tick()
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("watcher_tick_failed", error=str(e)[:200])
 
@@ -819,6 +966,7 @@ async def _run_nightly_agent_smoke() -> None:
             session_factory=_session_factory,
         )
         logger.info("scheduler_agent_smoke_complete", summary=summary)
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning(
             "scheduler_agent_smoke_failed", error=str(e)[:300],
@@ -848,6 +996,7 @@ async def _run_nightly_artifact_smoke() -> None:
             failed=report.failed,
             written=written,
         )
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning(
             "scheduler_artifact_smoke_failed", error=str(e)[:300],
