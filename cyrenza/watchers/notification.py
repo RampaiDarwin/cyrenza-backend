@@ -35,20 +35,24 @@ async def dispatch_firing_notifications(
         firing.severity == "high"
         and getattr(settings, "watcher_email_for_high_severity", False)
     ):
-        try:
-            await _send_email(watcher, firing)
-        except Exception as e:
-            logger.debug("watcher_email_failed", error=str(e)[:200])
+        if await _consume_rate_token(watcher.user_id, watcher.id, "email"):
+            try:
+                await _send_email(watcher, firing)
+            # rationale: notification delivery fire-and-forget; failures logged + swallowed
+            except Exception as e:
+                logger.debug("watcher_email_failed", error=str(e)[:200])
 
     # Slack amplification — high severity + tenant opted in + adapter configured.
     if (
         firing.severity == "high"
         and getattr(settings, "watcher_slack_for_high_severity", False)
     ):
-        try:
-            await _send_slack(watcher, firing, db=db)
-        except Exception as e:
-            logger.debug("watcher_slack_failed", error=str(e)[:200])
+        if await _consume_rate_token(watcher.user_id, watcher.id, "slack"):
+            try:
+                await _send_slack(watcher, firing, db=db)
+            # rationale: notification delivery fire-and-forget; failures logged + swallowed
+            except Exception as e:
+                logger.debug("watcher_slack_failed", error=str(e)[:200])
 
     # Metric — one tick per delivery attempt (regardless of outcome).
     try:
@@ -58,8 +62,85 @@ async def dispatch_firing_notifications(
             severity=firing.severity,
             channel="firing_row",
         )
+    # rationale: notification delivery fire-and-forget; failures logged + swallowed
     except Exception:
         pass
+
+
+# PR3.D4 — sliding-window per-(user, watcher) rate limit.
+#
+# Lua script atomically prunes entries older than the window, counts
+# remaining, and conditionally adds the new entry. Returns 1 if the
+# token was granted, 0 if the window is full. Mirrors the byte-budget
+# pattern in cyrenza/vault/byte_budget.py.
+_RATE_LIMIT_LUA = """
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window_seconds = tonumber(ARGV[2])
+local cap = tonumber(ARGV[3])
+local cutoff = now - window_seconds
+
+redis.call('ZREMRANGEBYSCORE', key, '-inf', cutoff)
+local count = redis.call('ZCARD', key)
+if count >= cap then
+    return 0
+end
+redis.call('ZADD', key, now, now .. ':' .. tostring(math.random(1, 1000000)))
+redis.call('EXPIRE', key, window_seconds + 1)
+return 1
+"""
+
+
+async def _consume_rate_token(
+    user_id: str, watcher_id: str, channel: str,
+    *, window_seconds: int = 3600,
+) -> bool:
+    """Return True if a notification slot was granted, False if the
+    per-(user, watcher) sliding window is already full.
+
+    Fail-open on Redis errors — a Redis outage must not silence
+    legitimate high-severity alerts. The metric is ticked on rejection
+    (not on Redis errors) so dashboards reflect the policy and not
+    the outage.
+    """
+    settings = get_settings()
+    cap_raw = getattr(settings, "notification_max_per_hour", 30)
+    cap = int(cap_raw if cap_raw is not None else 30)
+    if cap <= 0:
+        # 0 disables the gate — for ops who want unbounded fan-out.
+        return True
+    try:
+        from cyrenza.db import get_redis
+        redis = get_redis()
+    # rationale: notification rate limit best-effort; fail-open on Redis lookup
+    except Exception:
+        return True
+    import time as _time
+    key = f"notif:rate:{user_id}:{watcher_id}:{channel}"
+    try:
+        granted = await redis.eval(
+            _RATE_LIMIT_LUA, 1, key,
+            str(int(_time.time())), str(window_seconds), str(cap),
+        )
+    # rationale: notification rate limit best-effort; fail-open on Redis errors
+    except Exception:
+        return True
+    if int(granted) == 1:
+        return True
+    try:
+        from cyrenza.observability.metrics import (
+            record_notification_rate_limited,
+        )
+        record_notification_rate_limited(channel=channel)
+    # rationale: metric tick best-effort
+    except Exception:
+        pass
+    logger.info(
+        "notification_rate_limited",
+        user_id=user_id, watcher_id=watcher_id, channel=channel,
+        cap=cap, window_seconds=window_seconds,
+    )
+    return False
 
 
 async def _send_email(

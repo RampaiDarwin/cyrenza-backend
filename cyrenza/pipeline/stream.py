@@ -832,6 +832,7 @@ async def run_pipeline(
         )
         if _needs_title:
             _title_task_start = _time.monotonic()
+            # noqa: supervised — result awaited below; failure surfaces via _title_task.exception()
             _title_task = asyncio.create_task(
                 _generate_title_inline(request.message, settings.anthropic_api_key)
             )
@@ -1737,7 +1738,12 @@ async def run_pipeline(
                     ).to_sse()
                     continue
 
+                # PR3.D2 — span lifetime is bracketed by try/finally below
+                # so cancellation, tool exceptions, and the happy path all
+                # close the span. Mirrors the LLM-span pattern in
+                # llm/providers.py where _llm_span.end() runs in finally.
                 _tool_span = _tracer.start_span(f"tool:{tc['name']}", attributes={"tool.name": tc["name"]}) if _tracer else None
+                _tool_span_closed = False
 
                 # Phase 7 — per-invocation progress channel. Bounded
                 # maxsize=16 (drop-oldest on overflow in emit_progress)
@@ -1761,6 +1767,7 @@ async def run_pipeline(
                             continue
                         _progress_events.append(ev)
 
+                # noqa: supervised — _drain_task is awaited via cancel/wait_for in the finally block
                 _drain_task = asyncio.create_task(_drain_progress())
 
                 try:
@@ -1796,6 +1803,25 @@ async def run_pipeline(
                         progress_queue=_progress_q,
                         tool_use_id=tc["id"],
                     )
+                except BaseException:
+                    # PR3.D2 — close the OTel span on the exception
+                    # path before propagating. The happy-path close
+                    # below also runs through the same _tool_span_closed
+                    # idempotency guard, so the span ends exactly once
+                    # regardless of which path we took.
+                    if _tool_span and not _tool_span_closed:
+                        try:
+                            _tool_span.set_attribute("tool.success", False)
+                            _tool_span.set_attribute("tool.error", "exception_or_cancel")
+                        except Exception:
+                            pass
+                        try:
+                            _tool_span.end()
+                        # rationale: span end best-effort; never escalate observability failures
+                        except Exception:
+                            pass
+                        _tool_span_closed = True
+                    raise
                 finally:
                     _drain_stop.set()
                     try:
@@ -1824,10 +1850,20 @@ async def run_pipeline(
                             percent=_pev.get("percent"),
                             message=_pev.get("message"),
                         ).to_sse()
-                if _tool_span:
-                    _tool_span.set_attribute("tool.success", not result.is_error)
-                    _tool_span.set_attribute("tool.duration_ms", result.execution_time_ms)
-                    _tool_span.end()
+                if _tool_span and not _tool_span_closed:
+                    try:
+                        _tool_span.set_attribute("tool.success", not result.is_error)
+                        _tool_span.set_attribute("tool.duration_ms", result.execution_time_ms)
+                    # rationale: span attribute set best-effort; span must still close in finally
+                    except Exception:
+                        pass
+                    finally:
+                        try:
+                            _tool_span.end()
+                        # rationale: span end best-effort; never escalate observability failures
+                        except Exception:
+                            pass
+                        _tool_span_closed = True
                 # Truncate for LLM context — full result already sent to
                 # frontend via tool_result_event SSE above.
                 result_str = _truncate_tool_result(result.to_content_string())
@@ -2464,7 +2500,11 @@ async def run_pipeline(
                     except Exception as e:
                         logger.warning("memory_extraction_background_failed", error=str(e))
 
-                asyncio.create_task(_extract_with_digest())
+                from cyrenza.observability.task_manager import spawn as _spawn_task
+                _spawn_task(
+                    f"memory_extract:{request.conversation_id or 'no-conv'}",
+                    _extract_with_digest(),
+                )
         # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as e:
             logger.warning("background_task_launch_failed", error=str(e))

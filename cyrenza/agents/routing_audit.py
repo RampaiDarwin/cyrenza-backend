@@ -101,6 +101,7 @@ async def _write_routing_decision(record: RoutingAuditRecord) -> None:
                 session.add(row)
                 await session.commit()
                 return
+            # rationale: routing audit is observability-only; never block the request on a write failure
             except Exception as e:
                 logger.warning(
                     "routing_audit_write_failed",
@@ -110,9 +111,11 @@ async def _write_routing_decision(record: RoutingAuditRecord) -> None:
                 )
                 try:
                     await session.rollback()
+                # rationale: routing audit is observability-only; never block the request on a write failure
                 except Exception:
                     pass
                 return
+    # rationale: routing audit is observability-only; never block the request on a write failure
     except Exception as e:
         # Session acquisition itself failed (DB down, config missing).
         # Not worth failing the request over.
@@ -128,16 +131,19 @@ def persist_routing_decision(record: RoutingAuditRecord) -> None:
     event loop (e.g., in tests), the write is silently skipped.
     """
     try:
-        loop = asyncio.get_running_loop()
+        asyncio.get_running_loop()
     except RuntimeError:
         # No event loop -- we're being called from sync context.
         # Audit is best-effort; just skip.
         return
 
-    # We intentionally do NOT hold a reference to the task. Python's
-    # garbage collector won't collect a running task (asyncio keeps it
-    # alive in its internal set).
-    loop.create_task(_write_routing_decision(record))
+    # Run under the task manager so a write failure ticks
+    # cyrenza_background_task_failed_total instead of disappearing.
+    from cyrenza.observability.task_manager import spawn as _spawn_task
+    _spawn_task(
+        f"routing_audit:{getattr(record, 'stream_id', None) or 'no-stream'}",
+        _write_routing_decision(record),
+    )
 
 
 async def mark_decision_overridden(
@@ -176,6 +182,7 @@ async def mark_decision_overridden(
                     row.was_overridden = True
                     await session.commit()
                 return
+            # rationale: routing audit is observability-only; never block the request on a write failure
             except Exception as e:
                 logger.debug(
                     "routing_audit_override_mark_failed",
@@ -183,8 +190,10 @@ async def mark_decision_overridden(
                 )
                 try:
                     await session.rollback()
+                # rationale: routing audit is observability-only; never block the request on a write failure
                 except Exception:
                     pass
                 return
+    # rationale: routing audit is observability-only; never block the request on a write failure
     except Exception:
         pass

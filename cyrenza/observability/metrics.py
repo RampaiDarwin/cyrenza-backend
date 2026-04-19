@@ -1020,6 +1020,28 @@ try:
         registry=_REGISTRY,
     )
 
+    # PR3.D3 — watcher handler exceeded per-handler timeout. Spikes
+    # indicate a handler whose underlying provider client is missing
+    # an inner timeout — chase down by ``kind`` label.
+    WATCHER_HANDLER_TIMEOUT_TOTAL = Counter(
+        "cyrenza_watcher_handler_timeout_total",
+        "Watcher handler invocations that exceeded "
+        "settings.watcher_handler_timeout_seconds.",
+        ["kind"],
+        registry=_REGISTRY,
+    )
+
+    # PR3.D4 — notification dispatch dropped because the per-(user,
+    # watcher) sliding window was already full. Spikes indicate a
+    # flapping watcher; users would otherwise be carpet-bombed.
+    NOTIFICATION_RATE_LIMITED_TOTAL = Counter(
+        "cyrenza_notification_rate_limited_total",
+        "Notification deliveries dropped by the per-(user, watcher) "
+        "sliding-window rate limit.",
+        ["channel"],
+        registry=_REGISTRY,
+    )
+
     # A7 / B2. Web search provider errors, bucketed by class to give
     # ops visibility without logging raw provider exceptions (which
     # may contain auth material). Visibility-only — no SLO.
@@ -2352,6 +2374,24 @@ def record_synthesis_narrative_injection_detected() -> None:
     is visibility-only."""
     if _METRICS_AVAILABLE:
         SYNTHESIS_NARRATIVE_INJECTION_DETECTED_TOTAL.inc()
+
+
+def record_watcher_handler_timeout(*, kind: str) -> None:
+    """PR3.D3 — a watcher handler exceeded the per-handler timeout.
+    Visibility-only — the tick continues with the remaining watchers."""
+    if _METRICS_AVAILABLE:
+        WATCHER_HANDLER_TIMEOUT_TOTAL.labels(
+            kind=(kind or "unknown")[:32],
+        ).inc()
+
+
+def record_notification_rate_limited(*, channel: str) -> None:
+    """PR3.D4 — a notification was dropped by the per-(user, watcher)
+    sliding-window rate limit. Visibility-only."""
+    if _METRICS_AVAILABLE:
+        NOTIFICATION_RATE_LIMITED_TOTAL.labels(
+            channel=(channel or "unknown")[:32],
+        ).inc()
 
 
 def record_web_search_provider_error(

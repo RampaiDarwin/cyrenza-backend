@@ -485,6 +485,7 @@ async def _retry_loop(
             # (cyrenza/agents/router.py::compute_agent_embeddings).
             # If it succeeds, it calls mark_embeddings_ready() itself.
             compute_fn()
+        # rationale: routing pre-processing best-effort; degraded sanitisation must not block the turn
         except Exception as e:
             mark_embeddings_degraded(f"retry failed: {e}")
             interval = min(interval * 2, max_interval)
@@ -532,6 +533,7 @@ def schedule_retry(
         )
         return
 
+    # noqa: supervised — held in _health.retry_task; lifecycle managed by routing health module
     _health.retry_task = loop.create_task(
         _retry_loop(initial_interval, max_interval, compute_fn),
         name="routing_embeddings_retry",

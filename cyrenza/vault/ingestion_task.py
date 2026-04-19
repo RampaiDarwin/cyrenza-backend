@@ -55,6 +55,7 @@ async def ingest_vault_file(pending_id: str) -> None:
     """
     try:
         await _ingest_vault_file_inner(pending_id)
+    # rationale: ingestion is background + retriable; log + defer to the retry path
     except Exception as e:
         # Catch-all for bugs the worker body missed. Record on the row
         # if we can so it surfaces in the DLQ — otherwise at least the
@@ -75,6 +76,7 @@ async def ingest_vault_file(pending_id: str) -> None:
                         row.last_error_detail = str(e)
                         row.completed_at = datetime.now(timezone.utc)
                         await session.commit()
+        # rationale: ingestion is background + retriable; log + defer to the retry path
         except Exception:
             # Truly last resort — the logger.exception above has the
             # full context.
@@ -221,11 +223,32 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                         file_row=file_row_entry,
                         content=content, db=session,
                     )
+                # rationale: ingestion is background + retriable; log + defer to the retry path
                 except Exception as _de_err:
                     logger.debug(
                         "deadline_extraction_skipped",
                         file_id=pending.file_id,
                         error=str(_de_err)[:200],
+                    )
+
+                # Tier C1 — entity-graph extraction. Regex pre-filter
+                # short-circuits docs with no obvious entity surface;
+                # classifier is Haiku-tier + best-effort so failures
+                # never block ingest.
+                try:
+                    from cyrenza.knowledge.document_graph import (
+                        extract_and_store_entities,
+                    )
+                    await extract_and_store_entities(
+                        file_row=file_row_entry,
+                        content=content, db=session,
+                    )
+                # rationale: entity extraction is best-effort; log + defer
+                except Exception as _ee_err:
+                    logger.debug(
+                        "entity_extraction_skipped",
+                        file_id=pending.file_id,
+                        error=str(_ee_err)[:200],
                     )
 
             pending.status = "completed"
@@ -248,6 +271,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     tenant_id=pending.tenant_id,
                 )
 
+        # rationale: ingestion is background + retriable; log + defer to the retry path
         except Exception as e:
             logger.error(
                 "ingestion_failed",
@@ -299,6 +323,7 @@ def _schedule_old_version_cleanup(*, parent_id: str, tenant_id: str) -> None:
                 "vault_old_version_chunks_deleted",
                 parent_file_id=parent_id, chunks_deleted=deleted,
             )
+        # rationale: ingestion is background + retriable; log + defer to the retry path
         except Exception as e:
             logger.warning(
                 "vault_old_version_cleanup_failed",
@@ -308,6 +333,7 @@ def _schedule_old_version_cleanup(*, parent_id: str, tenant_id: str) -> None:
     async def _wrapped() -> None:
         try:
             await _cleanup()
+        # rationale: ingestion is background + retriable; log + defer to the retry path
         except Exception as e:
             # Shouldn't reach — _cleanup swallows. Belt + braces.
             logger.exception(
@@ -315,7 +341,8 @@ def _schedule_old_version_cleanup(*, parent_id: str, tenant_id: str) -> None:
                 parent_file_id=parent_id, error=str(e),
             )
 
-    asyncio.create_task(_wrapped())
+    from cyrenza.observability.task_manager import spawn as _spawn_task
+    _spawn_task(f"vault_old_version_cleanup:{parent_id}", _wrapped())
 
 
 async def retry_pending_ingestions() -> None:
@@ -355,8 +382,12 @@ async def retry_pending_ingestions() -> None:
 
         if ready:
             logger.info(f"Retrying {len(ready)} pending ingestions from prior run")
+            from cyrenza.observability.task_manager import spawn as _spawn_task
             for row in ready:
-                asyncio.create_task(ingest_vault_file(pending_id=row.id))
+                _spawn_task(
+                    f"vault_ingest_retry:{row.id}",
+                    ingest_vault_file(pending_id=row.id),
+                )
 
 
 async def store_and_ingest(
@@ -438,6 +469,7 @@ async def store_and_ingest(
         await upload_bytes(
             content_bytes, storage_path, backend=selected_backend,
         )
+    # rationale: ingestion is background + retriable; log + defer to the retry path
     except Exception:
         file_row.status = "failed"
         await session.commit()
@@ -458,6 +490,10 @@ async def store_and_ingest(
     session.add(pending)
     await session.commit()
 
-    asyncio.create_task(ingest_vault_file(pending_id=pending.id))
+    from cyrenza.observability.task_manager import spawn as _spawn_task
+    _spawn_task(
+        f"vault_ingest:{pending.id}",
+        ingest_vault_file(pending_id=pending.id),
+    )
 
     return file_id

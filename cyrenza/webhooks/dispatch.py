@@ -93,14 +93,22 @@ async def dispatch_webhook(
             result = await session.execute(stmt)
             webhooks = result.scalars().all()
 
+            from cyrenza.observability.task_manager import spawn as _spawn_task
+
             for webhook in webhooks:
                 # Check if this webhook subscribes to this event type
                 if event_type not in (webhook.events or []):
                     continue
 
-                # Deliver asynchronously
-                asyncio.create_task(
-                    _deliver_webhook(webhook.id, webhook.url, webhook.secret, event_type, payload)
+                # Deliver asynchronously under supervision so a crashed
+                # delivery ticks cyrenza_background_task_failed_total
+                # instead of disappearing silently.
+                _spawn_task(
+                    f"webhook_deliver:{webhook.id}",
+                    _deliver_webhook(
+                        webhook.id, webhook.url, webhook.secret,
+                        event_type, payload,
+                    ),
                 )
 
     # rationale: webhook delivery is fire-and-forget; all errors recorded + swallowed

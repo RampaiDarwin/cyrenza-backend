@@ -46,7 +46,11 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # --- Auth ---
-    jwt_secret: str = "change-me-in-production"
+    # The dev default matches Cyrenza-Platform-Vite/apps/workspace/src/lib/auth/devToken.ts
+    # so locally-signed dev JWTs validate against this backend without any env wiring.
+    # The lifespan guard in app.py rejects this exact value (and the legacy
+    # placeholder) when environment == "production".
+    jwt_secret: str = "cyrenza-dev-secret-key-change-in-production-2026"
     jwt_algorithm: str = "HS256"
     jwt_expiry_seconds: int = 3600
     auth0_domain: str = ""
@@ -135,6 +139,79 @@ class Settings(BaseSettings):
     # waiting. Protects against zombie client connections hanging on
     # streams whose producer is silently stuck.
     sse_resume_max_wait_seconds: int = 180
+    # Per-tenant concurrent-stream limit. One request runs on an LLM
+    # provider + a DB connection + the accumulator Redis stream; a
+    # runaway tenant can trivially exhaust connection pools. INCR/DECR
+    # a Redis counter around each streaming request; reject new starts
+    # with HTTP 429 when the count exceeds this ceiling. The expiry is
+    # sized to streaming_timeout_seconds + a 30s grace so a crashed
+    # producer's counter self-heals rather than pinning a tenant at
+    # the limit forever.
+    max_concurrent_streams_per_tenant: int = 10
+
+    # --- Batch processor admission / runtime caps (Tier A1) ---
+    # Per-tenant ceiling on simultaneously-running batch_process jobs.
+    # Enforced via a Redis counter at ``batch:tenant:{tenant_id}`` with
+    # the same INCR/DECR pattern as max_concurrent_streams_per_tenant.
+    # A tenant that tries to kick off a 4th concurrent batch gets a
+    # typed admission rejection (``reason=concurrency``) rather than
+    # racing for connection-pool slots.
+    max_concurrent_batches_per_tenant: int = 3
+    # Overall timeout for a single batch_process run. Protects against
+    # a provider that streams tokens slow-but-not-timing-out; the
+    # per-document 120s timeout can't catch this on its own. 20 min
+    # covers a realistic 100-doc batch with retries; hits the return
+    # path with ``truncated_by_timeout=True`` and whatever's already
+    # been extracted.
+    batch_total_timeout_seconds: int = 1200
+    # Rough tokens-per-document estimate used by the admission
+    # pre-flight to project LLM spend before any work starts. Skewed
+    # high (input context + output analysis) so we fail-fast on the
+    # budget side rather than mid-batch.
+    batch_estimated_tokens_per_doc: int = 8000
+
+    # --- Provider capacity limiters (Tier A1) ---
+    # Shared semaphore sizes per (provider, tier). Scoped process-wide
+    # so the 25-slot budget is split across all in-flight batches +
+    # tools, not per-batch (which is how the raw asyncio.Semaphore(25)
+    # used to starve siblings). Anthropic's Sonnet tier has ~500rpm in
+    # production; 25 concurrent × ~6s p50 latency ≈ 250 rpm headroom.
+    llm_capacity_anthropic_advanced: int = 25
+    llm_capacity_anthropic_standard: int = 40
+    llm_capacity_anthropic_expert: int = 10
+    llm_capacity_openai_default: int = 30
+    llm_capacity_google_default: int = 20
+
+    # --- Corpus-scale analysis (Tier B1) ---
+    # Ceiling on ``vault_analyze_corpus`` file_ids. 10K v1; the
+    # hierarchical.py map-reduce layer scales past this without code
+    # change but the storage + embedding IO budget gets steep past
+    # 10K. Raise per-tenant via TenantQuotaRow when needed.
+    corpus_max_file_ids: int = 10_000
+    # Target cluster size for the embedding-based grouping step. k is
+    # computed as ``ceil(N / target_cluster_size)`` so at 10K docs we
+    # get ~50 clusters, each ≤ 100 after the +/-1.5× fuzz the
+    # mini-batch k-means allows. Each cluster becomes one batch_process
+    # invocation (≤ 100 docs — matches existing batch_process ceiling).
+    corpus_target_cluster_size: int = 200
+    # Concurrency ceiling for preview reads when building the
+    # embedding matrix. Vault reads are IO-bound; 25 concurrent is
+    # the same budget as the provider limiter so we don't starve
+    # downstream LLM slots.
+    corpus_preview_read_concurrency: int = 25
+    # Concurrency ceiling for per-cluster batch_process dispatches.
+    # Kept low (3) because each cluster does up to 100 LLM calls of
+    # its own; 3 concurrent clusters × 100 docs ≈ 300 concurrent
+    # extractions — at the upper bound of the Anthropic limiter's
+    # practical throughput.
+    corpus_cluster_concurrency: int = 3
+    # Tier E2 — pyramid synthesis fires when the cluster count crosses
+    # this threshold. Below it, the flat per-cluster narratives + stats
+    # aggregate is already readable. Above it (typically 500+ clusters
+    # from a 100K-doc corpus), a second-pass reduce collapses the
+    # cluster summaries into meta-clusters so the reviewer isn't staring
+    # at 500 flat rows.
+    corpus_pyramid_threshold: int = 50
 
     # --- Agent-to-agent delegation (Tranche 7) ---
     # Global ceiling for the delegate_to_agent call chain. Per-tenant
@@ -163,18 +240,7 @@ class Settings(BaseSettings):
     # How many quality-gate retries to allow before giving up (0 = no retries,
     # fail fast; 1 = one retry with escalation prompt, the default).
     artifact_synthesis_max_retries: int = 1
-    # NOTE: Remediation Phase 2b (April 2026) removed two flags that used
-    # to live here:
-    #   * artifact_synthesis_escalation_enabled — tier escalation on
-    #     retry is now unconditional. The flag's existence meant a
-    #     single config edit silently disabled escalation for the
-    #     whole org, which made the quality-gate retry a no-op.
-    #   * artifact_synthesis_aggressive_retry — never wired up; the
-    #     Phase 2a failure-classification contract caps synthesis at
-    #     two attempts (first + one retry), so the planned third
-    #     Opus attempt had no code path. Deleted rather than
-    #     permanently dormant-flagged.
-    # If you need to put a cap back, add it to max_retries above.
+
     # --- Rate Limiting ---
     rate_limit_rpm: int = 60
     user_rate_limit_rpm: int = 20  # Per-user limit (tenant limit is 60)
@@ -419,6 +485,15 @@ class Settings(BaseSettings):
     # Per-minute engine tick. When False, the scheduler skips the
     # watcher tick entirely (useful for dev / cost control).
     watchers_enabled: bool = True
+    # PR3.D3 — per-handler timeout (seconds). A hung handler used to
+    # block the whole 60s tick; bounded so one bad watcher can't
+    # starve the rest. 10s is generous for the existing handlers
+    # (rag_query, web_search diff, document scan).
+    watcher_handler_timeout_seconds: int = 10
+    # PR3.D4 — per-(user, watcher) sliding-window cap on notification
+    # delivery. Prevents a flapping watcher from sending hundreds of
+    # emails / Slack messages in an hour.
+    notification_max_per_hour: int = 30
     # High-severity firings can optionally email the user. Uses the
     # existing SMTP config if set; otherwise a no-op.
     watcher_email_for_high_severity: bool = False

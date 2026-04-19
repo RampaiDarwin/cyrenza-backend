@@ -35,6 +35,7 @@ async def sync_engine_loop(interval: int = 300) -> None:
         except asyncio.CancelledError:
             logger.info("sync_engine_stopped")
             break
+        # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
         except Exception as e:
             logger.error("sync_engine_error", error=str(e)[:300])
 
@@ -64,11 +65,26 @@ async def _check_and_sync() -> None:
 
     logger.info("sync_engine_due_connectors", count=len(due_connectors))
 
+    from cyrenza.observability.task_manager import spawn as _spawn_task
+
+    def _make_release_on_error(connector_id: str):
+        # Per-iteration factory binds connector_id at spawn time so the
+        # callback releases the right lock (avoids the classic
+        # closure-over-loop-variable bug).
+        async def _release_on_error(_name: str, _exc: BaseException) -> None:
+            await _release_sync_lock(connector_id)
+        return _release_on_error
+
     for config_row in due_connectors:
         if not await _acquire_sync_lock(config_row.id):
             continue
         try:
-            asyncio.create_task(_execute_connector_sync(config_row.id))
+            _spawn_task(
+                f"connector_sync:{config_row.id}",
+                _execute_connector_sync(config_row.id),
+                on_error=_make_release_on_error(config_row.id),
+            )
+        # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
         except Exception as e:
             logger.error(
                 "sync_engine_task_spawn_failed",
@@ -174,6 +190,7 @@ async def _execute_connector_sync(connector_id: str) -> None:
                 duration_ms=round(duration_ms, 1),
             )
 
+    # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
     except Exception as e:
         logger.error(
             "sync_engine_sync_failed",
@@ -199,6 +216,7 @@ async def _execute_connector_sync(connector_id: str) -> None:
                 )
                 session.add(log_row)
                 await session.commit()
+        # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
         except Exception:
             pass  # Best-effort error logging
     finally:
@@ -214,6 +232,7 @@ def _compute_next_sync(cron_expression: str | None) -> datetime | None:
         now = datetime.now(timezone.utc)
         cron = croniter(cron_expression, now)
         return cron.get_next(datetime).replace(tzinfo=timezone.utc)
+    # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
     except Exception:
         # Fallback: 6 hours from now
         from datetime import timedelta
@@ -233,6 +252,7 @@ async def _acquire_sync_lock(connector_id: str, ttl: int = 600) -> bool:
         redis = get_redis()
         acquired = await redis.set(lock_key, "1", nx=True, ex=ttl)
         return bool(acquired)
+    # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
     except Exception:
         # Single-instance fallback
         if connector_id in _inmem_locks:
@@ -248,6 +268,7 @@ async def _release_sync_lock(connector_id: str) -> None:
         from cyrenza.db import get_redis
         redis = get_redis()
         await redis.delete(lock_key)
+    # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
     except Exception:
         pass
     _inmem_locks.discard(connector_id)

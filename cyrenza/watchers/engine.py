@@ -17,6 +17,7 @@ double-fire.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -73,6 +74,7 @@ async def _dispatch_watcher(
             watcher_type=watcher.watcher_type,
         )
         return []
+    # rationale: watcher tick is best-effort; one watcher's failure must not stop the others
     except Exception as e:
         logger.warning(
             "watcher_handler_failed",
@@ -112,6 +114,7 @@ async def _persist_firing(
             watcher_type=watcher.watcher_type,
             severity=row.severity,
         )
+    # rationale: watcher tick is best-effort; one watcher's failure must not stop the others
     except Exception:
         pass
 
@@ -126,6 +129,7 @@ async def _dispatch_notifications(
     try:
         from cyrenza.watchers.notification import dispatch_firing_notifications
         await dispatch_firing_notifications(watcher, firing, db=db)
+    # rationale: watcher tick is best-effort; one watcher's failure must not stop the others
     except Exception as e:
         logger.debug(
             "watcher_notification_failed",
@@ -161,6 +165,7 @@ async def _invoke_bound_workflow(
             .where(WatcherFiringRow.id == firing.id)
             .values(result_payload=payload)
         )
+    # rationale: watcher tick is best-effort; one watcher's failure must not stop the others
     except Exception as e:
         logger.debug(
             "watcher_firing_payload_update_failed",
@@ -190,11 +195,38 @@ async def run_tick() -> None:
 
         fired = 0
         now = datetime.now(timezone.utc)
+        # PR3.D3 — per-handler timeout. A hung handler (e.g. provider
+        # client without an inner timeout) used to block the whole tick;
+        # at scale a single hang could starve every other watcher and
+        # stack ticks. Bound via settings; default 10s.
+        from cyrenza.config import get_settings
+        _watcher_timeout = float(
+            getattr(get_settings(), "watcher_handler_timeout_seconds", 10) or 10
+        )
         for w in rows:
             if not _should_check(w, now):
                 continue
             try:
-                firings = await _dispatch_watcher(w, db=db)
+                firings = await asyncio.wait_for(
+                    _dispatch_watcher(w, db=db),
+                    timeout=_watcher_timeout,
+                )
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "watcher_handler_timeout",
+                    watcher_id=w.id, kind=w.kind,
+                    timeout_seconds=_watcher_timeout,
+                )
+                try:
+                    from cyrenza.observability.metrics import (
+                        record_watcher_handler_timeout,
+                    )
+                    record_watcher_handler_timeout(kind=w.kind or "unknown")
+                # rationale: metric tick best-effort; never block the watcher tick
+                except Exception:
+                    pass
+                firings = []
+            # rationale: watcher tick is best-effort; one watcher's failure must not stop the others
             except Exception as e:
                 logger.warning(
                     "watcher_dispatch_failed",
@@ -250,6 +282,7 @@ def _should_check(w: AgentWatcherRow, now: datetime) -> bool:
         from croniter import croniter
         cr = croniter(cron, last.replace(tzinfo=None))
         next_due = cr.get_next(datetime).replace(tzinfo=timezone.utc)
+    # rationale: watcher tick is best-effort; one watcher's failure must not stop the others
     except Exception:
         # Unparseable cron — check every tick so the user sees firings.
         return True

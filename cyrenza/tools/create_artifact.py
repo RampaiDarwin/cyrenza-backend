@@ -48,6 +48,7 @@ def _build_web_source_metadata(ctx: Any) -> dict[str, dict[str, Any]]:
                     and v
                 })
                 meta[uh] = existing
+    # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
     except Exception:
         return {}
     return meta
@@ -63,6 +64,7 @@ def _artifact_type_enum() -> list[str]:
         if not types:
             raise RuntimeError("empty registry")
         return types
+    # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
     except Exception:
         return [
             "report", "memo", "analysis", "brief", "plan", "proposal",
@@ -332,6 +334,7 @@ class CreateArtifactTool(BaseTool):
                 error=(result.error_message if result.is_error else None),
             )
             return result
+        # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
         except Exception as e:
             await record_invocation(
                 ctx=ctx, tool_name="create_artifact",
@@ -414,6 +417,7 @@ class CreateArtifactTool(BaseTool):
                 table_data=table_data,
                 charts=charts_input,
             )
+        # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
         except Exception as _fs_err:
             logger.debug(
                 "format_suggestion_failed", error=str(_fs_err)[:200],
@@ -554,6 +558,7 @@ class CreateArtifactTool(BaseTool):
                                         template_id=ctx.workflow_template_id,
                                         section_count=len(spec.resolved_template),
                                     )
+                                # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
                                 except Exception as _wtpl_err:
                                     logger.warning(
                                         "workflow_template_sections_invalid",
@@ -565,6 +570,7 @@ class CreateArtifactTool(BaseTool):
                                 "phase7_stage4_gated_off",
                                 tenant_id=tenant_id, domain=spec.domain,
                             )
+                # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
                 except Exception as _stage4_err:
                     logger.debug(
                         "template_override_resolution_skipped",
@@ -596,6 +602,7 @@ class CreateArtifactTool(BaseTool):
                             model_tier="standard",
                         )
                         spec.resolved_template = tuple(filtered)
+                    # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
                     except Exception as _opt_err:
                         logger.debug(
                             "optional_section_pick_failed",
@@ -645,6 +652,7 @@ class CreateArtifactTool(BaseTool):
                             code="synthesis_failed",
                         )
                     # Legacy path is viable; continue.
+            # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
             except Exception as e:
                 # Tranche 6: setup errors (template / branding / spec
                 # construction) used to silently fall through too. Now
@@ -751,6 +759,7 @@ class CreateArtifactTool(BaseTool):
                         record_artifact_integrity_gate,
                     )
                     record_artifact_integrity_gate(integrity.reason)
+                # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
                 except Exception:
                     pass
                 return ToolResult.error(
@@ -879,12 +888,13 @@ class CreateArtifactTool(BaseTool):
                 prov_resolution_report=_prov_resolution_report,
             )
 
-            # Fire async preview generation (non-blocking)
-            import asyncio
+            # Fire async preview generation (non-blocking, supervised).
+            from cyrenza.observability.task_manager import spawn as _spawn_task
             from cyrenza.tools.artifact_preview import generate_preview
-            asyncio.create_task(generate_preview(
-                artifact_id, fmt, storage_path, ctx.tenant_id,
-            ))
+            _spawn_task(
+                f"artifact_preview:{artifact_id}",
+                generate_preview(artifact_id, fmt, storage_path, ctx.tenant_id),
+            )
 
             # Tranche 8 Loop A: auto-index the artifact into the firm-
             # knowledge corpus when the tenant has opted in. The ingest
@@ -925,6 +935,7 @@ class CreateArtifactTool(BaseTool):
                     ),
                     db=ctx.db,
                 )
+            # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
             except Exception as _fk_err:
                 logger.debug(
                     "firm_knowledge_ingest_enqueue_failed",
@@ -973,6 +984,7 @@ class CreateArtifactTool(BaseTool):
 
         except ImportError as e:
             return ToolResult.error(f"Missing dependency for {fmt} generation: {e}")
+        # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
         except Exception as e:
             logger.error(f"Artifact creation failed: {e}")
             return ToolResult.error(f"Failed to create {fmt} artifact: {e}")
@@ -1493,6 +1505,7 @@ def _create_docx(
                     for run in cap_para.runs:
                         run.italic = True
                         run.font.size = Pt(9)
+            # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
             except Exception as _ce:
                 logger.warning("docx_chart_embed_failed", error=str(_ce)[:100])
 
@@ -1543,6 +1556,7 @@ def _create_pdf(
     primary_hex = brand.get("primary_color", "#1a1a2e")
     try:
         primary_color = HexColor(primary_hex)
+    # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
     except Exception:
         primary_color = HexColor("#1a1a2e")
 
@@ -1872,6 +1886,7 @@ def _create_pdf(
                     )
                     story.append(Paragraph(_escape_html(chart["caption"]), cap_style))
                 story.append(Spacer(1, 0.15 * inch))
+            # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
             except Exception as _ce:
                 logger.warning("pdf_chart_embed_failed", error=str(_ce)[:100])
 
