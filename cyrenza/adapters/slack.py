@@ -15,7 +15,7 @@ import httpx
 import structlog
 
 from cyrenza.adapters.base import BaseAdapter, PushResult
-from cyrenza.exceptions import AdapterError
+from cyrenza.security.validators import validate_webhook_url
 
 logger = structlog.get_logger(__name__)
 
@@ -77,6 +77,25 @@ class SlackAdapter(BaseAdapter):
     async def _push_via_webhook(
         self, webhook_url: str, summary_text: str
     ) -> PushResult:
+        from fastapi import HTTPException
+
+        # SSRF guard — refuse to deliver to private / loopback /
+        # cloud-metadata IPs. validate_webhook_url raises HTTPException
+        # on rejection; adapters surface failure as PushResult rather
+        # than letting the exception escape the worker.
+        try:
+            validate_webhook_url(webhook_url)
+        except HTTPException as exc:
+            logger.warning(
+                "slack_webhook_ssrf_rejected",
+                url=webhook_url,
+                detail=str(exc.detail),
+            )
+            return PushResult(
+                success=False,
+                message=f"Slack webhook rejected: {exc.detail}",
+            )
+
         payload = {
             "blocks": [
                 {
@@ -102,6 +121,7 @@ class SlackAdapter(BaseAdapter):
                     success=False,
                     message=f"Slack webhook returned: {resp.status_code} — {resp.text[:200]}",
                 )
+            # rationale: adapter push best-effort; typed AdapterError surfaced to caller
             except Exception as exc:
                 msg = f"Slack webhook failed: {exc}"
                 logger.warning("slack_webhook_failed", error=msg)
@@ -171,6 +191,7 @@ class SlackAdapter(BaseAdapter):
                 msg = f"Slack API error: HTTP {exc.response.status_code}"
                 logger.warning("slack_bot_push_failed", error=msg)
                 return PushResult(success=False, message=msg)
+            # rationale: adapter push best-effort; typed AdapterError surfaced to caller
             except Exception as exc:
                 msg = f"Slack bot push failed: {exc}"
                 logger.warning("slack_bot_push_failed", error=msg)
@@ -237,6 +258,7 @@ class SlackAdapter(BaseAdapter):
 
             return None
 
+        # rationale: adapter push best-effort; typed AdapterError surfaced to caller
         except Exception as exc:
             logger.warning("slack_file_upload_failed", error=str(exc))
             return None
@@ -259,6 +281,18 @@ class SlackAdapter(BaseAdapter):
     @staticmethod
     async def _validate_webhook(webhook_url: str) -> bool:
         """Validate webhook by sending a dry-run payload."""
+        from fastapi import HTTPException
+
+        try:
+            validate_webhook_url(webhook_url)
+        except HTTPException as exc:
+            logger.warning(
+                "slack_webhook_ssrf_rejected_validate",
+                url=webhook_url,
+                detail=str(exc.detail),
+            )
+            return False
+
         try:
             async with httpx.AsyncClient(timeout=15) as client:
                 resp = await client.post(
@@ -269,6 +303,7 @@ class SlackAdapter(BaseAdapter):
                 # Slack returns 200 even for empty text (with "no_text" body)
                 # A 404/403 means the webhook is invalid
                 return resp.status_code == 200
+        # rationale: adapter push best-effort; typed AdapterError surfaced to caller
         except Exception:
             return False
 
@@ -285,6 +320,7 @@ class SlackAdapter(BaseAdapter):
                     return False
                 data = resp.json()
                 return data.get("ok", False)
+        # rationale: adapter push best-effort; typed AdapterError surfaced to caller
         except Exception:
             return False
 

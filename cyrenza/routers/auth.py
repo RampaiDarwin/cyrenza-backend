@@ -1,23 +1,27 @@
 """Auth endpoints — login, signup, token refresh, accept invite."""
 
 import uuid
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from cyrenza.app_deps import get_session, get_redis, settings
+from cyrenza.app_deps import get_redis, get_session, settings
 from cyrenza.app_utils import check_rate_limit
-from cyrenza.auth.models import LoginRequest, SignupRequest, TokenResponse, RefreshRequest
+from cyrenza.auth.models import LoginRequest, RefreshRequest, SignupRequest, TokenResponse
 
 router = APIRouter(tags=["auth"])
 
 
 @router.post("/auth/login", response_model=TokenResponse)
 async def login(body: LoginRequest, session=Depends(get_session)):
-    from sqlalchemy import select
-    from cyrenza.models import UserRow
-    from cyrenza.auth.middleware import create_token, create_refresh_token
     import bcrypt
+    from sqlalchemy import select
+
+    from cyrenza.auth.middleware import create_refresh_token, create_token
+    from cyrenza.db import set_current_tenant
+    from cyrenza.exceptions import InvalidTenantIDError
+    from cyrenza.models import UserRow
+    from cyrenza.security.tenant_id_format import validate_tenant_id
 
     await check_rate_limit(f"login:{body.email}", max_requests=5, window_seconds=60)
 
@@ -34,18 +38,25 @@ async def login(body: LoginRequest, session=Depends(get_session)):
     if user.status != "active":
         raise HTTPException(403, "Account is not active")
 
-    user.last_login_at = datetime.now(timezone.utc)
+    try:
+        login_tenant_id = validate_tenant_id(user.tenant_id)
+    except InvalidTenantIDError:
+        raise HTTPException(401, "Account has invalid tenant binding")
+
+    set_current_tenant(login_tenant_id)
+
+    user.last_login_at = datetime.now(UTC)
     await session.commit()
 
     token = create_token(
         user_id=user.id,
-        tenant_id=user.tenant_id,
+        tenant_id=login_tenant_id,
         email=user.email,
         role=user.role,
     )
     refresh = await create_refresh_token(
         user_id=user.id,
-        tenant_id=user.tenant_id,
+        tenant_id=login_tenant_id,
         redis=get_redis(),
     )
     return TokenResponse(
@@ -53,22 +64,24 @@ async def login(body: LoginRequest, session=Depends(get_session)):
         refresh_token=refresh,
         expires_in=settings.jwt_expiry_seconds,
         user_id=user.id,
-        tenant_id=user.tenant_id,
+        tenant_id=login_tenant_id,
     )
 
 
 @router.post("/auth/signup", response_model=TokenResponse, status_code=201)
 async def signup(body: SignupRequest, session=Depends(get_session)):
-    from sqlalchemy import select
-    from sqlalchemy.exc import IntegrityError
-    from cyrenza.models import UserRow, TenantRow, WorkspaceRow
-    from cyrenza.auth.middleware import create_token, create_refresh_token
     import bcrypt
+    from sqlalchemy.exc import IntegrityError
+
+    from cyrenza.auth.middleware import create_refresh_token, create_token
+    from cyrenza.db import set_current_tenant
+    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
 
     await check_rate_limit(f"signup:{body.email}", max_requests=3, window_seconds=60)
 
     try:
         tenant_id = str(uuid.uuid4())
+        set_current_tenant(tenant_id)
         tenant = TenantRow(
             id=tenant_id,
             name=body.tenant_name or f"{body.first_name or body.email.split('@')[0]}'s Organization",
@@ -133,19 +146,31 @@ async def refresh_token(
     body: RefreshRequest,
     session=Depends(get_session),
 ):
-    from cyrenza.auth.middleware import create_token, create_refresh_token, validate_refresh_token
+    from cyrenza.auth.middleware import create_refresh_token, create_token, validate_refresh_token
+    from cyrenza.db import set_current_tenant
+    from cyrenza.exceptions import InvalidTenantIDError
+    from cyrenza.security.tenant_id_format import validate_tenant_id
 
     payload = await validate_refresh_token(body.refresh_token, get_redis())
 
     user_id = payload.get("sub")
-    tenant_id = payload.get("tenant_id")
-    if not user_id or not tenant_id:
+    raw_tenant_id = payload.get("tenant_id")
+    if not user_id or not raw_tenant_id:
         raise HTTPException(401, "Invalid refresh token")
+
+    try:
+        tenant_id = validate_tenant_id(raw_tenant_id)
+    except InvalidTenantIDError:
+        raise HTTPException(401, "Invalid refresh token: tenant_id format")
+
+    set_current_tenant(tenant_id)
 
     from cyrenza.models import UserRow
     user = await session.get(UserRow, user_id)
     if not user or user.status != "active":
         raise HTTPException(401, "User not found or inactive")
+    if user.tenant_id != tenant_id:
+        raise HTTPException(401, "Token-user tenant mismatch")
 
     token = create_token(
         user_id=user.id,
@@ -172,25 +197,36 @@ async def accept_invite(
     body: __import__("cyrenza.auth.models", fromlist=["AcceptInviteRequest"]).AcceptInviteRequest,
     session=Depends(get_session),
 ):
-    from sqlalchemy import select
-    from cyrenza.models import InvitationRow, UserRow, WorkspaceRow
-    from cyrenza.auth.middleware import create_token, create_refresh_token
     import bcrypt
+    from sqlalchemy import select
+
+    from cyrenza.auth.middleware import create_refresh_token, create_token
+    from cyrenza.db import set_current_tenant
+    from cyrenza.exceptions import InvalidTenantIDError
+    from cyrenza.models import InvitationRow, UserRow, WorkspaceRow
+    from cyrenza.security.tenant_id_format import validate_tenant_id
 
     stmt = select(InvitationRow).where(InvitationRow.token == body.token, InvitationRow.status == "pending")
     result = await session.execute(stmt)
     inv = result.scalar_one_or_none()
     if not inv:
         raise HTTPException(400, "Invalid or expired invitation")
-    if inv.expires_at < datetime.now(timezone.utc):
+    if inv.expires_at < datetime.now(UTC):
         inv.status = "expired"
         await session.commit()
         raise HTTPException(400, "Invitation has expired")
 
+    try:
+        invite_tenant_id = validate_tenant_id(inv.tenant_id)
+    except InvalidTenantIDError:
+        raise HTTPException(400, "Invitation has invalid tenant binding")
+
+    set_current_tenant(invite_tenant_id)
+
     user_id = str(uuid.uuid4())
     password_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt()).decode()
     user = UserRow(
-        id=user_id, tenant_id=inv.tenant_id, email=inv.email,
+        id=user_id, tenant_id=invite_tenant_id, email=inv.email,
         username=inv.email.split("@")[0], password_hash=password_hash,
         role=inv.role, status="active",
         profile={"first_name": body.first_name, "last_name": body.last_name},
@@ -198,16 +234,16 @@ async def accept_invite(
     session.add(user)
 
     ws = WorkspaceRow(
-        tenant_id=inv.tenant_id, name=f"{body.first_name or inv.email.split('@')[0]}'s Workspace",
+        tenant_id=invite_tenant_id, name=f"{body.first_name or inv.email.split('@')[0]}'s Workspace",
         slug=f"personal-{user_id[:8]}", owner_id=user_id, is_personal=True,
     )
     session.add(ws)
 
     inv.status = "accepted"
-    inv.accepted_at = datetime.now(timezone.utc)
+    inv.accepted_at = datetime.now(UTC)
     await session.commit()
 
-    token = create_token(user_id=user_id, tenant_id=inv.tenant_id, email=inv.email, role=inv.role)
-    refresh = await create_refresh_token(user_id=user_id, tenant_id=inv.tenant_id, redis=get_redis())
+    token = create_token(user_id=user_id, tenant_id=invite_tenant_id, email=inv.email, role=inv.role)
+    refresh = await create_refresh_token(user_id=user_id, tenant_id=invite_tenant_id, redis=get_redis())
     return TokenResponse(access_token=token, refresh_token=refresh, expires_in=settings.jwt_expiry_seconds,
-                         user_id=user_id, tenant_id=inv.tenant_id)
+                         user_id=user_id, tenant_id=invite_tenant_id)

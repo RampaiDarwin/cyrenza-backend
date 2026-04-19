@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from cyrenza.agents.registry import AgentRegistry
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.models import AgentInfo
 
 router = APIRouter(tags=["agents"])
@@ -71,12 +71,24 @@ async def list_agents(
 async def get_agent(
     agent_id: str,
     request: Request,
-    _: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
 ):
+    from cyrenza.models import TenantRow
     registry: AgentRegistry = request.app.state.agent_registry
-    agent = registry.get(agent_id)
-    if not agent:
+
+    tenant = await session.get(TenantRow, auth.tenant_id)
+    enabled = tenant.enabled_industries if tenant else []
+    disabled = (tenant.settings or {}).get("disabled_agents", []) if tenant else []
+    allowed_ids = {a.agent_id for a in registry.get_for_tenant(enabled, disabled)}
+
+    if agent_id not in allowed_ids:
+        # Same 404 the registry would raise — never leak that the agent
+        # exists in some other tenant's enabled industries (or that it
+        # exists at all as an internal `_system` reviewer).
         raise HTTPException(404, f"Agent '{agent_id}' not found")
+
+    agent = registry.get(agent_id)
     return AgentInfo(
         agent_id=agent.agent_id,
         name=agent.name,

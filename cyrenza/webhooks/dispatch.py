@@ -10,7 +10,7 @@ import hashlib
 import hmac
 import json
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import structlog
 
@@ -20,6 +20,51 @@ MAX_RETRIES = 3
 RETRY_DELAYS = [1, 5, 25]  # Exponential backoff in seconds
 DELIVERY_TIMEOUT = 10  # Seconds per attempt
 AUTO_DISABLE_THRESHOLD = 10  # Disable webhook after N consecutive failures
+
+# Receivers must reject signatures whose ``X-Webhook-Timestamp`` falls
+# outside this window (in seconds). Bounds replay attacks where an
+# attacker who captured a signed request later re-sends it.
+SIGNATURE_MAX_AGE_SECONDS = 300
+
+
+def _compute_signature(secret: str, timestamp: str, body: str) -> str:
+    """HMAC-SHA256 over ``f"{timestamp}.{body}"``.
+
+    The timestamp prefix means a captured signature only authenticates
+    that exact ``(timestamp, body)`` pair — a replay against a different
+    window or a body tweak both invalidate it.
+    """
+    msg = f"{timestamp}.{body}".encode()
+    return hmac.new(secret.encode(), msg, hashlib.sha256).hexdigest()
+
+
+def verify_webhook_signature(
+    body: str,
+    timestamp: str,
+    signature: str,
+    secret: str,
+    *,
+    max_age_seconds: int = SIGNATURE_MAX_AGE_SECONDS,
+    now: float | None = None,
+) -> bool:
+    """Constant-time signature verification for webhook receivers.
+
+    Returns False if:
+      * timestamp is non-numeric / not parseable as int seconds since
+        the unix epoch
+      * timestamp is outside ``±max_age_seconds`` of the current time
+      * the recomputed signature does not match (compared with
+        :func:`hmac.compare_digest`, never ``==``)
+    """
+    try:
+        ts = int(timestamp)
+    except (TypeError, ValueError):
+        return False
+    current = now if now is not None else time.time()
+    if abs(current - ts) > max_age_seconds:
+        return False
+    expected = _compute_signature(secret, timestamp, body)
+    return hmac.compare_digest(expected, signature)
 
 
 async def dispatch_webhook(
@@ -32,9 +77,10 @@ async def dispatch_webhook(
     tenant + event type and delivers asynchronously.
     """
     try:
+        from sqlalchemy import select
+
         from cyrenza.db import _session_factory
         from cyrenza.models import WebhookRow
-        from sqlalchemy import select
 
         if not _session_factory:
             return
@@ -57,6 +103,7 @@ async def dispatch_webhook(
                     _deliver_webhook(webhook.id, webhook.url, webhook.secret, event_type, payload)
                 )
 
+    # rationale: webhook delivery is fire-and-forget; all errors recorded + swallowed
     except Exception as e:
         logger.warning("webhook_dispatch_failed", tenant_id=tenant_id, event_type=event_type, error=str(e))
 
@@ -73,7 +120,7 @@ async def _deliver_webhook(
 
     body = json.dumps({
         "event": event_type,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "data": payload,
     }, default=str)
 
@@ -84,16 +131,15 @@ async def _deliver_webhook(
                       event_type=event_type)
         return
 
-    # HMAC-SHA256 signature
-    signature = hmac.new(
-        secret.encode(),
-        body.encode(),
-        hashlib.sha256,
-    ).hexdigest()
+    # HMAC-SHA256 signature, prefixed by a unix-second timestamp so the
+    # receiver can window-check the signing time and reject replays.
+    timestamp = str(int(time.time()))
+    signature = _compute_signature(secret, timestamp, body)
 
     headers = {
         "Content-Type": "application/json",
         "X-Webhook-Signature": signature,
+        "X-Webhook-Timestamp": timestamp,
         "X-Webhook-Event": event_type,
         "User-Agent": "Cyrenza-Webhooks/4.0",
     }
@@ -127,6 +173,7 @@ async def _deliver_webhook(
         except httpx.TimeoutException:
             last_error = "Timeout"
             logger.warning("webhook_timeout", webhook_id=webhook_id, attempt=attempt + 1)
+        # rationale: webhook delivery is fire-and-forget; all errors recorded + swallowed
         except Exception as e:
             last_error = str(e)[:200]
             logger.warning("webhook_delivery_error",
@@ -160,7 +207,7 @@ async def _record_delivery(webhook_id: str, success: bool) -> None:
                 return
 
             if success:
-                webhook.last_delivered_at = datetime.now(timezone.utc)
+                webhook.last_delivered_at = datetime.now(UTC)
                 webhook.failure_count = 0
             else:
                 webhook.failure_count = (webhook.failure_count or 0) + 1
@@ -172,6 +219,7 @@ async def _record_delivery(webhook_id: str, success: bool) -> None:
 
             await session.commit()
 
+    # rationale: webhook delivery is fire-and-forget; all errors recorded + swallowed
     except Exception as e:
         logger.debug("webhook_record_failed", webhook_id=webhook_id, error=str(e))
 
@@ -179,9 +227,10 @@ async def _record_delivery(webhook_id: str, success: bool) -> None:
 async def _check_already_delivered(webhook_id: str, payload_hash: str) -> bool:
     """Check if this exact payload was already successfully delivered."""
     try:
+        from sqlalchemy import and_, select
+
         from cyrenza.db import _session_factory
         from cyrenza.models import WebhookDeliveryRow
-        from sqlalchemy import select, and_
 
         if not _session_factory:
             return False
@@ -195,6 +244,7 @@ async def _check_already_delivered(webhook_id: str, payload_hash: str) -> bool:
             result = await session.execute(stmt)
             return result.scalar_one_or_none() is not None
 
+    # rationale: webhook delivery is fire-and-forget; all errors recorded + swallowed
     except Exception:
         return False  # Can't check — proceed with delivery
 
@@ -223,12 +273,13 @@ async def _log_delivery(
                 payload_hash=payload_hash,
                 status=status,
                 attempts=attempts,
-                last_attempt_at=datetime.now(timezone.utc),
+                last_attempt_at=datetime.now(UTC),
                 response_status=response_status,
                 error_message=error_message[:500] if error_message else None,
             )
             session.add(row)
             await session.commit()
 
+    # rationale: webhook delivery is fire-and-forget; all errors recorded + swallowed
     except Exception as e:
         logger.debug("delivery_log_failed", webhook_id=webhook_id, error=str(e))
