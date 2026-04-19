@@ -1304,6 +1304,18 @@ async def run_pipeline(
                             "continuation_join_trim_interrupt",
                             **_trim,
                         )
+                        try:
+                            from cyrenza.observability.metrics import (
+                                record_continuation_join_trim,
+                            )
+                            record_continuation_join_trim(
+                                agent_id=getattr(agent, "agent_id", "unknown"),
+                                preamble_chars=int(_trim.get("preamble_chars", 0)),
+                                overlap_chars=int(_trim.get("overlap_chars", 0)),
+                            )
+                        # rationale: metric tick best-effort; never block stream finalisation
+                        except Exception:
+                            pass
                 else:
                     accumulated_text += round_text
                 if round_thinking:

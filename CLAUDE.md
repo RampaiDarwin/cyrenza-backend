@@ -2,7 +2,7 @@
 
 ## What Cyrenza Is
 
-Enterprise AI platform. 80 specialist agents across 8 industries (Legal, Finance, Insurance, Commercial Real Estate, Residential Real Estate, Consulting, Marketing, Business Operations) plus 1 system-level reviewer agent. Each industry agent has domain expertise, access to tools, and produces professional deliverables. Multi-tenant. Streaming SSE. Deployed to GCP Cloud Run.
+Enterprise AI platform. 80 specialist agents across 8 industries (Legal, Finance, Insurance, Commercial Real Estate, Residential Real Estate, Consulting, Marketing, Business Operations) plus 9 system-level agents (1 generic `system-reviewer` + 8 industry-specialised reviewers, one per vertical). Each industry agent has domain expertise, access to tools, and produces professional deliverables. Multi-tenant. Streaming SSE. Deployed to GCP Cloud Run.
 
 Go-to-market is vertical-by-vertical: sell one industry's 10 agents to a firm, then expand into adjacent verticals. One platform, per-vertical adoption.
 
@@ -36,7 +36,14 @@ cyrenza/
 │   ├── billing.py                  # /v1/billing/* — usage summary
 │   ├── org.py                      # /v1/org/* — invitations, users, settings, industries
 │   ├── api_keys.py                 # /v1/api-keys/* — create/revoke
-│   ├── admin.py                    # /v1/admin/* — tenant mgmt, quotas, reindex, feature flags
+│   ├── admin/                      # /v1/admin/* — split into 5 focused sub-routers:
+│   │   ├── __init__.py             #   aggregator; re-exports handlers for test imports
+│   │   ├── _common.py              #   shared require_admin_role helper
+│   │   ├── tenants.py              #   tenant CRUD + quotas + spend-limit
+│   │   ├── quotas.py               #   upload-budget + daily-spend + embedding-budget
+│   │   ├── feature_flags.py        #   per-tenant flag overrides
+│   │   ├── templates.py            #   artifact-template overrides + firm house style
+│   │   └── debug.py                #   traces, metrics rollups, ingestion DLQ, ops
 │   ├── schedules.py                # /v1/schedules/* — cron-style agent runs
 │   ├── webhooks.py                 # /v1/webhooks/* — registration + delivery
 │   ├── workflows.py                # /v1/workflows/* — save, run, revisions, edit capture
@@ -81,7 +88,7 @@ cyrenza/
 │   ├── routing_pre_and_post.py     # Input sanitisation + attachment hints + embedding health
 │   ├── routing_confidence.py       # Routing confidence tier classification
 │   ├── routing_audit.py            # Routing decision audit trail
-│   └── definitions/                # 81 YAML files: 80 industry + 1 _system
+│   └── definitions/                # 89 YAML files: 80 industry + 9 _system (generic + 8 specialist reviewers)
 │       ├── legal/                  # 10 agents
 │       ├── finance/                # 10 agents
 │       ├── insurance/              # 10 agents
@@ -238,7 +245,9 @@ cyrenza/
 
 ## Tests
 
-118 test files covering every module. Organised by concern; run `pytest` for the default suite.
+232 test files covering every module. Organised by concern; run `pytest` for the default suite.
+
+CI runs five jobs per PR: `lint`, `unit-tests` (mocked LLM + SQLite), `rls-integration` (real Postgres + Alembic upgrade + `@pytest.mark.real_db` suite), `rate-limit-integration` (real Redis + `@pytest.mark.real_redis` suite), and `cma-bellwether` (the Sea Point pipeline beat from CLAUDE.md's bottom-of-file test).
 
 Key coverage areas:
 
@@ -322,7 +331,7 @@ Every `create_artifact` call runs through the same pass:
 3. **Template resolution + optional-section picker** — resolver returns required + optional sections for the artifact type. `pick_optional_sections_llm()` makes a standard-tier (Haiku-class) call reading each optional section's guidance plus a findings digest and returns only the optional sections the findings genuinely support. Falls through to the deterministic keyword heuristic on any LLM error.
 4. **Synthesize** — prompted LLM call (default `claude-opus-4-6`). `SYSTEM_PROMPT` rule #2 requires every numeric claim carry one of the three citation markers. Agents copy `citation_marker` from `web_search` results verbatim — no reconstruction.
 5. **Quality gate** — single-path (no V1/V2 dual code). Rejects on: missing required sections (fuzzy match — Jaccard ≥ 0.8 or Levenshtein ≥ 0.85, no substring fallback), audience word floor, per-section word floor (each required section clears its own `min_words`), narrative ratio < 3x, provenance coverage < 80% triggered at ≥ 2 numeric claims, hedge-verb uncited density > 30%, per-industry filler rate > 3 per 1000 words, any empty section. Retry once at escalated tier on any error.
-6. **Reviewer agent (always on)** — industry-specialised `system-reviewer-{legal,finance,commercial-re,residential-re}` or the generic `system-reviewer` reads the output and returns `{passed, issues}`. Major/blocking issues trigger one synthesis retry via a dedicated `REVIEWER_FEEDBACK` user-turn prompt block (never mutating `spec.narrative`); escalation is unconditional. Reviewer outages, parse failures, contradictory verdicts (`passed=False` with no blocking/major — typed `ReviewerContractError`), and missing specialist YAMLs all fail open to `review_status='not_reviewed'` with a stable failure-class label on `cyrenza_artifact_reviewer_failure_class_total`.
+6. **Reviewer agent (always on)** — industry-specialised `system-reviewer-{legal,finance,commercial-re,residential-re,insurance,consulting,marketing,business}` or the generic `system-reviewer` reads the output and returns `{passed, issues}`. Every vertical has a specialist reviewer via `INDUSTRY_REVIEWER_AGENT_IDS` in [cyrenza/tools/artifact_synthesis/reviewer.py](cyrenza/tools/artifact_synthesis/reviewer.py). Major/blocking issues trigger one synthesis retry via a dedicated `REVIEWER_FEEDBACK` user-turn prompt block (never mutating `spec.narrative`); escalation is unconditional. Reviewer outages, parse failures, contradictory verdicts (`passed=False` with no blocking/major — typed `ReviewerContractError`), and missing specialist YAMLs all fail open to `review_status='not_reviewed'` with a stable failure-class label on `cyrenza_artifact_reviewer_failure_class_total`.
 7. **Render** — format-specific renderer (`artifact_renderers/{docx,pdf,pptx,markdown,html,...}.py`) produces bytes. Vault markers render as `[1]`, web markers as `[W1]`, fact markers as `[F1]`. PPTX emits dedicated Key Facts and two-column Sources slides at the end of the deck (T12.P3). Orphaned markers (target missing from the `ProvenanceMap`) render as the visible `[?]` sentinel and tick `cyrenza_artifact_prov_marker_orphan_total` — never vanish silently.
 8. **Integrity gate** — `artifact_integrity.verify_artifact_produced` rejects tiny or empty output. `scan_orphan_sentinels` promotes any `[?]` sentinel to a `major` review issue with code `prov_marker_orphan_rendered` and flips `review_status` to `failed`.
 9. **Persist (cyrenza/tools/_artifact_persistence.py)** — writes `ArtifactRow` + one `ArtifactProvenanceRow` per marker. Web rows carry trust tier + title + url + snippet + published_at (joined from `ctx.tool_results_this_turn`) in `provenance_detail` JSONB.
@@ -401,7 +410,7 @@ Fallback chains: anthropic → openai → google (automatic on provider failure)
 IDP-level (Intelligent Document Processing) bulk analysis. 4-phase pipeline:
 
 1. **Plan** — Classify documents into 4 roles (target, reference, context, linking) + generate extraction schemas
-2. **Extract** — Parallel extraction with agent-driven analysis (semaphore=25, model tier escalation on retry)
+2. **Extract** — Parallel extraction with agent-driven analysis (event-loop semaphore=100, real per-tenant rate-limit via `CapacityLimiter`, model tier escalation on retry)
 3. **Synthesize** — XLSX spreadsheet generation (target documents only)
 4. **Cross-Document Intelligence** — 3 layers: statistical (no LLM), comparative (no LLM), insight (1 LLM call)
 
@@ -409,7 +418,7 @@ Key: the calling agent's `system_prompt` IS the extraction intelligence. The bat
 
 Only target documents appear in results/XLSX. Reference, context, and linking documents inform extraction but are not standalone results.
 
-## API Surface (23 router modules, 80+ endpoints)
+## API Surface (24 router modules, 90+ endpoints)
 
 | Group | Router | Purpose |
 |-------|--------|---------|
@@ -422,12 +431,13 @@ Only target documents appear in results/XLSX. Reference, context, and linking do
 | Workspaces | workspaces.py | CRUD, members, settings |
 | Vault | vault.py | Files, folders, trash, versioning, access control, signed URLs |
 | Artifacts | artifacts.py | Download, preview, provenance |
+| Batches | batches.py | GET `/v1/batches/{id}` polling + GET `/v1/batches/{stream_id}/events` SSE resume (Tier A2 + E4) |
 | Billing | billing.py | Usage summary |
 | Org | org.py | Invitations, users, settings, industries, activity log |
 | API Keys | api_keys.py | Create/revoke |
-| Admin | admin.py | Tenant mgmt, quotas, agent health, reindex, feature flags |
+| Admin | admin/ (8 sub-routers) | Tenant mgmt, quotas, agent health, reindex, feature flags, templates, debug traces, metrics rollups, corpus budgets, **shadow tests (PR6)**, **routing tuner (PR7)** |
 | Schedules | schedules.py | Cron-style agent runs |
-| Webhooks | webhooks.py | Webhook registration |
+| Webhooks | webhooks.py | Webhook registration. Outbound delivery is HMAC-SHA256 signed over `f"{timestamp}.{body}"`; receivers verify via `cyrenza.webhooks.dispatch.verify_webhook_signature` (uses `hmac.compare_digest`, ±300s replay window). Headers: `X-Webhook-Signature`, `X-Webhook-Timestamp`, `X-Webhook-Event`. |
 | Workflows | workflows.py | Save, run, patch, archive, run history, edit capture |
 | Templates | templates.py | Artifact output templates |
 | GDPR | gdpr.py | Data export, data purge |
@@ -452,6 +462,10 @@ All tables have `tenant_id` for multi-tenant isolation. Indexes on common query 
 - Tranche 9 — agent_eval_runs, agent_watchers, watcher_firings
 - Feature flags — TenantFeatureFlagRow (per-tenant resolver rows)
 
+### Migrations
+
+Schema evolution is managed by Alembic (`alembic/versions/`, 53 migrations, head `053`). Dev startup and CI both run `alembic upgrade head`; `metadata.create_all()` is no longer invoked anywhere except the in-memory SQLite unit fixtures. The CI gate `tests/test_migrations_match_models.py` confirms the revision graph is continuous + single-headed, and the `@pytest.mark.real_db` suite applies `alembic upgrade head` against fresh Postgres and asserts schema parity with `Base.metadata` — a model change without a paired migration fails CI.
+
 ## Integration Framework (connectors/ + adapters/)
 
 Three-layer architecture for external system integration:
@@ -467,18 +481,23 @@ OAuth2 flows with CSRF-safe state tokens stored in Redis.
 
 ## Security (security/)
 
-- **RLS** — Row-level security policies applied to PostgreSQL tables at startup
-- **Audit logging** — Security events (file access, permission changes) logged to ActivityLogRow
-- **Prompt guard** — Prompt injection detection on user inputs
-- **File validation** — Upload sanitization (type, size, content checks)
-- **GDPR** — Data export + purge endpoints with full cascade
+- **RLS** — Row-level security policies applied to every `tenant_id`-bearing PostgreSQL table at startup, in **every environment** (dev-only gate removed in PR-I1). The startup integrity check in `security/rls_audit.py` queries `pg_policies` and refuses to serve traffic if any expected policy is missing. SET LOCAL uses parameter binding via `set_config('app.current_tenant_id', %s, true)` — no f-string interpolation anywhere in the tenant-context path.
+- **tenant_id format validator** — `security/tenant_id_format.py` accepts UUIDs and slug-style IDs (`[a-zA-Z0-9_-]{1,64}`); every auth path (JWT, API key, dev X-Tenant-ID header) runs it at ingress and returns 401 on bad format before any DB read.
+- **Production secret guard** — `security/secret_guard.py` refuses boot in `environment=production` if `JWT_SECRET` is a known placeholder / shorter than 32 bytes, or if `CONNECTOR_ENCRYPTION_KEY` is empty.
+- **Prompt guard** — `security/prompt_guard.py` `sanitize_user_input` + `detect_injection_attempt` are wired into `routers/chat.py` and the workflow-run input path. Detection is non-blocking (defense-in-depth) — the request still runs; the streaming path prepends a `safety_warning` SSE frame and every path writes an `ActivityLogRow` with `action='prompt_injection_detected'`.
+- **Audit logging** — Security events (file access, permission changes, injection hits, RLS config failures) logged via `app_utils.log_activity` → `ActivityLogRow`.
+- **File validation** — Upload sanitization (type, size, content checks, filename path-traversal protection).
+- **GDPR** — Data export + purge endpoints with full cascade.
+- **CI gates** — `tests/test_protected_routers_have_auth.py` introspects every `/v1/` route and fails if one lacks `Depends(get_current_user)`; `tests/test_endpoint_security_matrix.py` auto-generates 3 regression checks (missing / expired / forged token) for every protected route; `tests/test_no_raw_sql_in_routers.py` freezes per-router `session.execute(` counts; `tests/test_exception_discipline.py` baselines unjustified `except Exception` clauses (opt-out via `# rationale:` comment).
 
 ## Observability (observability/)
 
-- **Prometheus metrics** — exposed at `/metrics` when `metrics_enabled=true`
-- **OpenTelemetry tracing** — OTLP export, FastAPI auto-instrumentation
-- **Circuit breaker** — per-provider circuit breaker for LLM calls
-- **Structured logging** — structlog with JSON output in production, console in dev
+- **Prometheus metrics** — exposed at `/metrics` when `metrics_enabled=true`. Tenant-sliced parallels exist for the highest-value series (requests, pipeline duration, tool duration, LLM tokens) and every `tenant_id` label passes through `observability/cardinality.py` `TenantLabelCap` (default N=200) so an unbounded tenant population can't blow up label cardinality — overflow buckets to `_other_`. New metrics: `cyrenza_rag_query_duration_seconds`, `cyrenza_scheduler_queue_depth`, `cyrenza_background_task_failed_total`.
+- **OpenTelemetry tracing** — OTLP export (configurable via `OTEL_ENDPOINT`). Spans instrumented at: tool execution (`tools/registry.py`) and LLM provider call (`llm/providers.py` `stream_with_fallback`, end-to-end with try/finally so spans close on every path including `all_providers_failed`). Attributes: `cyrenza.tenant_id`, `cyrenza.agent_id`, `cyrenza.tool_name`, `cyrenza.model_id`, `cyrenza.active_provider`, `cyrenza.outcome`.
+- **Tenant log context** — `observability/log_context.py` binds `tenant_id` + `user_id` to `structlog.contextvars` the moment auth resolves, so every downstream log line in the request-scoped task auto-includes them without the call site having to thread them in.
+- **Circuit breaker** — per-provider breaker for LLM calls.
+- **Supervised background tasks** — `observability/task_manager.py` `spawn(name, coro, on_error=?)` replaces fire-and-forget `asyncio.create_task`. Unhandled exceptions are caught, logged structurally, ticked on `cyrenza_background_task_failed_total{task_name}`, and optionally handed to `on_error`. Shutdown drain via `shutdown_task_manager(timeout=10)` in the lifespan `finally` block.
+- **Structured logging** — structlog with JSON output in production, console in dev. Signed-URL query strings are redacted at render time so breadcrumb URLs inside stack traces never leak signatures.
 
 ## Ports
 
@@ -486,6 +505,10 @@ OAuth2 flows with CSRF-safe state tokens stored in Redis.
 - PostgreSQL: **5432**
 - Redis: **6379**
 - Weaviate: **8080**
+
+### Redis `maxmemory-policy`
+
+Cyrenza stores refresh-token JTIs, SSE accumulator events, and rate-limit counters in Redis — every key carries an explicit TTL. Configure `maxmemory-policy` as **`noeviction`** (preferred — write failures are loud when memory is under-provisioned) or one of the **`volatile-*`** variants (evicts only TTL-bearing keys). The `allkeys-*` variants can evict refresh tokens ahead of their expiry, causing spurious "Refresh token revoked" errors for users under memory pressure. The startup check in `cyrenza/observability/redis_config_check.py` logs a warning when it detects an unsafe policy.
 
 ## Dev Credentials
 

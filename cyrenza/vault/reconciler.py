@@ -136,6 +136,14 @@ async def sweep_orphan_vectors(
     Safe on transient failure: any chunk we failed to delete this
     round gets retried on the next cadence.
 
+    Invariant (PR9.H5): this is safe ONLY because the
+    re-ingestion path is idempotent — if the Weaviate snapshot
+    misses an in-flight write we delete its chunks here; the next
+    ingest re-creates them with the same deterministic UUIDs. A
+    future "purge orphans immediately on file delete" optimisation
+    would break that recovery path. Don't tighten the timing
+    without re-thinking the invariant.
+
     Returns the number of distinct source_ids whose chunks were
     deleted (not the chunk count — one ``delete_by_source`` call may
     remove many).
@@ -159,6 +167,7 @@ async def sweep_orphan_vectors(
         try:
             await store.delete_by_source(source_id, tenant_id)
             deleted += 1
+        # rationale: reconciler best-effort; partial reconciliation better than aborted sweep
         except Exception as e:
             logger.warning(
                 "vault_reconciler_vector_delete_failed",
@@ -197,6 +206,7 @@ async def run_reconciler(
         report.pending_rows_deleted = await sweep_orphan_pending_rows(
             db, max_age_minutes=pending_max_age_minutes,
         )
+    # rationale: reconciler best-effort; partial reconciliation better than aborted sweep
     except Exception as e:
         msg = f"sweep_orphan_pending_rows failed: {e}"
         report.errors.append(msg)
@@ -204,6 +214,7 @@ async def run_reconciler(
 
     try:
         report.expired_locks_deleted = await sweep_expired_purge_locks(db)
+    # rationale: reconciler best-effort; partial reconciliation better than aborted sweep
     except Exception as e:
         msg = f"sweep_expired_purge_locks failed: {e}"
         report.errors.append(msg)
@@ -214,6 +225,7 @@ async def run_reconciler(
             try:
                 n = await sweep_orphan_vectors(db, tenant_id)
                 report.orphan_vector_sources_deleted += n
+            # rationale: reconciler best-effort; partial reconciliation better than aborted sweep
             except Exception as e:
                 msg = f"sweep_orphan_vectors[{tenant_id}] failed: {e}"
                 report.errors.append(msg)

@@ -90,11 +90,47 @@ async def extract_and_register_deadlines(
 
     try:
         deadlines = await _classify_deadlines(content)
+    # rationale: deadline extractor best-effort; absence of extracted deadlines is acceptable
     except Exception as e:
         logger.debug("deadline_classifier_failed", error=str(e)[:200])
         return []
     if not deadlines:
         return []
+
+    # PR9.H4 — defensive cross-check against the document's own
+    # creation date. The classifier's tense check (system prompt) is
+    # the primary defence against past-date false positives, but a
+    # date strictly before the document existed cannot be a deadline
+    # the document is ASKING for. Drop those silently.
+    doc_date = getattr(file_row, "created_at", None)
+    if doc_date is not None:
+        from datetime import date as _date
+        try:
+            doc_dateonly: _date | None = doc_date.date()
+        # rationale: created_at may be a naive datetime in legacy rows
+        except Exception:
+            doc_dateonly = None
+        if doc_dateonly is not None:
+            kept: list[ExtractedDeadline] = []
+            dropped = 0
+            for d in deadlines:
+                try:
+                    iso = datetime.strptime(d.iso_date, "%Y-%m-%d").date()
+                except ValueError:
+                    continue
+                if iso <= doc_dateonly:
+                    dropped += 1
+                    continue
+                kept.append(d)
+            if dropped:
+                logger.info(
+                    "deadline_past_date_dropped",
+                    file_id=file_row.id, dropped=dropped,
+                    doc_date=doc_dateonly.isoformat(),
+                )
+            deadlines = kept
+            if not deadlines:
+                return []
 
     # 1. Write extracted_deadlines onto the file row.
     payload = [d.to_dict() for d in deadlines]
@@ -104,6 +140,7 @@ async def extract_and_register_deadlines(
             .where(VaultFileRow.id == file_row.id)
             .values(extracted_deadlines=payload)
         )
+    # rationale: deadline extractor best-effort; absence of extracted deadlines is acceptable
     except Exception as e:
         logger.warning(
             "deadline_vault_file_update_failed",
@@ -116,6 +153,7 @@ async def extract_and_register_deadlines(
         try:
             if await _upsert_deadline_watcher(file_row, d, db=db):
                 created += 1
+        # rationale: deadline extractor best-effort; absence of extracted deadlines is acceptable
         except Exception as e:
             logger.debug(
                 "deadline_watcher_upsert_failed",
@@ -129,6 +167,7 @@ async def extract_and_register_deadlines(
         )
         for _ in deadlines:
             record_deadline_extracted(tenant_id=file_row.tenant_id)
+    # rationale: deadline extractor best-effort; absence of extracted deadlines is acceptable
     except Exception:
         pass
 
@@ -150,6 +189,11 @@ _CLASSIFIER_SYSTEM = (
     "DATE + ACTION pair that represents a real deadline — something "
     "that must happen by that date or a consequence follows. Ignore "
     "sale-closed dates, signing dates, publication dates.\n\n"
+    "**Reject any date referenced in the past tense or in a 'we did "
+    "X in Y' construction.** A deadline is forward-looking; if the "
+    "surrounding language is past-tense ('the filing was submitted in "
+    "Q1 2025', 'we closed the round on August 31, 2026'), the date "
+    "is a historical fact, not a deadline — skip it.\n\n"
     "Return ONLY a fenced JSON array:\n"
     "```json\n"
     '[{"iso_date": "2026-08-31", "date": "August 31, 2026",\n'
