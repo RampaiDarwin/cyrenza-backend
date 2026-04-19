@@ -101,6 +101,7 @@ class RAGQueryTool(BaseTool):
                 from cyrenza.vault.resolver import resolve_folder_to_file_ids
                 folder_file_ids = await resolve_folder_to_file_ids(
                     [folder_id], ctx.tenant_id, ctx.workspace_id, ctx.db,
+                    auth=ctx,
                 )
                 if not folder_file_ids:
                     await record_invocation(
@@ -121,6 +122,10 @@ class RAGQueryTool(BaseTool):
                 else:
                     source_ids = folder_file_ids
 
+            await ctx.emit_progress(
+                phase="searching",
+                message=f"Semantic search for top {top_k}",
+            )
             results = await semantic_search(
                 query=query,
                 tenant_id=ctx.tenant_id,
@@ -128,6 +133,11 @@ class RAGQueryTool(BaseTool):
                 domain=domain,
                 min_score=min_score,
                 source_ids=source_ids,
+            )
+            await ctx.emit_progress(
+                phase="done",
+                percent=100.0,
+                message=f"{len(results)} passages",
             )
 
             passages = [
@@ -160,6 +170,7 @@ class RAGQueryTool(BaseTool):
                 "total_found": len(passages),
             })
 
+        # rationale: RAG query best-effort; degraded retrieval is acceptable when an alternative path exists
         except Exception as e:
             await record_invocation(
                 ctx=ctx, tool_name="rag_query",

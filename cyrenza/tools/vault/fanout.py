@@ -44,6 +44,7 @@ async def fanout_fetch(
     tenant_id: str,
     workspace_id: str,
     db: AsyncSession,
+    auth: Any,
     query: str | None = None,
 ) -> dict[str, Any]:
     """Return a folder overview.
@@ -77,6 +78,7 @@ async def fanout_fetch(
     settings = get_settings()
     all_file_ids = await resolve_folder_to_file_ids(
         [folder_id], tenant_id, workspace_id, db,
+        auth=auth,
         max_files=settings.vault_folder_file_limit,
     )
     total = len(all_file_ids)
@@ -211,6 +213,7 @@ async def _extract_snippet(
             )
             if snippet:
                 return snippet
+        # rationale: defensive guard; failure is logged at this site, user path unaffected
         except Exception as e:
             logger.debug(
                 "fanout_snippet_scoped_failed",
@@ -236,6 +239,7 @@ async def _extract_snippet(
                 if len(text) > SNIPPET_CHARS:
                     return text[:SNIPPET_CHARS - 1].rstrip() + "…"
                 return text or None
+        # rationale: defensive guard; failure is logged at this site, user path unaffected
         except Exception as e:
             logger.debug(
                 "fanout_snippet_first_chunk_failed",

@@ -115,6 +115,7 @@ class VaultAnalyzeFolderTool(BaseTool):
             from cyrenza.vault.resolver import resolve_folder_to_file_ids
             file_ids = await resolve_folder_to_file_ids(
                 [folder_id], ctx.tenant_id, ctx.workspace_id, ctx.db,
+                auth=ctx,
             )
             if not file_ids:
                 await record_invocation(
@@ -133,6 +134,10 @@ class VaultAnalyzeFolderTool(BaseTool):
                     code=ErrorCode.NOT_FOUND,
                 )
 
+            await ctx.emit_progress(
+                phase="resolving", percent=5.0,
+                message=f"Analysing {len(file_ids)} files in folder",
+            )
             # Dispatch to the real batch_process tool — via the
             # registry so any cross-cutting middleware (rate limiting,
             # further audit, etc.) still applies.
@@ -195,10 +200,12 @@ class VaultAnalyzeFolderTool(BaseTool):
                     to_tool="batch_process",
                     agent_id=(ctx.agent_name or None),
                 )
+            # rationale: batch wrapper best-effort; partial results ship with an explicit failure list
             except Exception:
                 pass
             return ToolResult.success(enriched)
 
+        # rationale: batch wrapper best-effort; partial results ship with an explicit failure list
         except Exception as e:
             await record_invocation(
                 ctx=ctx, tool_name="vault_analyze_folder",

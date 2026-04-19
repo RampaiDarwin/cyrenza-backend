@@ -96,6 +96,7 @@ class VaultFetchFolderTool(BaseTool):
                 tenant_id=ctx.tenant_id,
                 workspace_id=ctx.workspace_id,
                 db=ctx.db,
+                auth=ctx,
                 query=query,
             )
 
@@ -129,6 +130,7 @@ class VaultFetchFolderTool(BaseTool):
                         to_tool="batch_process",
                         agent_id=None,
                     )
+                # rationale: vault folder read best-effort; wrapped by ToolResult.error at the outer boundary
                 except Exception:
                     pass
                 result = ToolResult.error(message, code="routing_redirect")
@@ -159,6 +161,7 @@ class VaultFetchFolderTool(BaseTool):
                 outcome=OUTCOME_OK,
             )
             return result
+        # rationale: vault folder read best-effort; wrapped by ToolResult.error at the outer boundary
         except Exception as e:
             await record_invocation(
                 ctx=ctx, tool_name="vault_fetch_folder",

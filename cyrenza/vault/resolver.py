@@ -9,9 +9,16 @@ under any of those folders or their descendants.
 
 Used by the orchestration / batch tools that accept ``folder_id``
 inputs and need to expand them into the file list to operate on.
+
+PR2.B1: every caller MUST pass ``auth`` so :func:`apply_vault_acl` can
+strip ``confidential`` / ``restricted`` files the caller doesn't own.
+Without ACL applied here, vault_analyze_folder / vault_analyze_corpus /
+rag_query were exposing files the per-tool ACL would have hidden.
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 import structlog
 from sqlalchemy import select
@@ -19,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.config import get_settings
 from cyrenza.models import VaultFileRow, VaultFolderRow
+from cyrenza.vault.acl import apply_vault_acl
 
 logger = structlog.get_logger(__name__)
 
@@ -28,6 +36,8 @@ async def resolve_folder_to_file_ids(
     tenant_id: str,
     workspace_id: str,
     db: AsyncSession,
+    *,
+    auth: Any,
     max_files: int | None = None,
 ) -> list[str]:
     """Resolve folder IDs → file IDs, recursively into subfolders.
@@ -36,6 +46,13 @@ async def resolve_folder_to_file_ids(
     ``vault_folders.path`` LIKE prefix) and collects every live
     file's id. Soft-deleted files are excluded. Result is
     deduplicated and capped at ``max_files``.
+
+    The ``auth`` argument is keyword-only and required: it is threaded
+    into :func:`apply_vault_acl` so that confidential and restricted
+    files the caller cannot read are stripped before their IDs are
+    returned. Background / system callers without a user identity must
+    construct an explicit ``_AclCaller`` (see hybrid_search for the
+    pattern) rather than skip the parameter.
     """
     if not folder_ids:
         return []
@@ -71,22 +88,24 @@ async def resolve_folder_to_file_ids(
         )).all()
         descendant_ids.update(c[0] for c in children)
 
-    # Now fetch files in any of those folders, capped.
-    file_ids: list[str] = []
-    stmt = (
-        select(VaultFileRow.id)
-        .where(
-            VaultFileRow.tenant_id == tenant_id,
-            VaultFileRow.workspace_id == workspace_id,
-            VaultFileRow.folder_id.in_(descendant_ids),
-            VaultFileRow.deleted_at.is_(None),
-            VaultFileRow.is_latest == True,  # noqa: E712
-            VaultFileRow.status == "ready",
-        )
-        .limit(max_files)
+    # Build the file selection through apply_vault_acl so confidential
+    # / restricted files are filtered before their IDs leave this
+    # function. Tenant + workspace + soft-delete filters come from the
+    # ACL helper too — keeps a single source of truth for vault read
+    # policy.
+    base = (
+        select(VaultFileRow)
+        .where(VaultFileRow.folder_id.in_(descendant_ids))
+        .where(VaultFileRow.is_latest == True)  # noqa: E712
     )
-    for (fid,) in (await db.execute(stmt)).all():
-        file_ids.append(fid)
+    stmt, py_acl_filter = apply_vault_acl(base, auth)
+    stmt = stmt.limit(max_files)
+
+    file_ids: list[str] = []
+    for row in (await db.execute(stmt)).scalars().all():
+        if not py_acl_filter(row):
+            continue
+        file_ids.append(row.id)
         if len(file_ids) >= max_files:
             logger.warning(
                 "folder_file_limit_reached",

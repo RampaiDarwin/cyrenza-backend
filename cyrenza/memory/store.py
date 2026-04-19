@@ -98,6 +98,7 @@ async def _build_extraction_text(
                 f"User: {user_block}\n\n"
                 f"Assistant (digest of {len(asst):,} chars): {digest.strip()}"
             )
+    # rationale: memory save best-effort; never block the user turn on a memory write
     except Exception as e:
         logger.warning(
             "extraction_digest_failed",
@@ -231,6 +232,7 @@ async def store_memory(
             memory_type=memory_type,
             vector=vector,
         )
+    # rationale: memory save best-effort; never block the user turn on a memory write
     except Exception as e:
         logger.warning("memory_embed_failed", memory_id=memory_id, error=str(e))
 
@@ -305,6 +307,7 @@ async def extract_and_store_memories(
                      total_extracted=len(all_extracted), conversation_id=conversation_id)
         return stored
 
+    # rationale: memory save best-effort; never block the user turn on a memory write
     except Exception as e:
         logger.warning("memory_extraction_failed", error=str(e))
         return 0
@@ -377,6 +380,7 @@ async def consolidate_entity_memories(
                      original_count=len(memories), memory_id=memory_id)
         return memory_id
 
+    # rationale: memory save best-effort; never block the user turn on a memory write
     except Exception as e:
         logger.warning("memory_consolidation_failed", entity=entity_name, error=str(e))
         return None
@@ -446,6 +450,7 @@ async def _extract_from_chunk(chunk: str) -> list[dict]:
         facts = json.loads(clean.strip())
         return facts if isinstance(facts, list) else []
 
+    # rationale: memory save best-effort; never block the user turn on a memory write
     except Exception as e:
         logger.debug("chunk_extraction_failed", error=str(e))
         return []
@@ -512,6 +517,7 @@ async def store_correction(
     workspace_id: str,
     conversation_id: str | None,
     agent_id: str | None,
+    user_role: str = "member",
     db: AsyncSession | None = None,
 ) -> str | None:
     """Persist a user correction as a ``memory_type='user_correction'``
@@ -520,6 +526,13 @@ async def store_correction(
 
     Tranche 8 Loop C entry point. Corrections carry high importance
     (0.9) and are scoped per the detection.
+
+    PR2.B2: ``scope='tenant'`` corrections are firm-wide overrides — a
+    single user phrasing a correction such that the LLM classifier
+    returns ``scope='tenant'`` would otherwise reshape every other
+    user's prompts. We cap the scope to ``workspace`` for callers whose
+    ``user_role`` is not in ``{"admin", "owner"}``. Tick the downgrade
+    metric so the rate is observable.
     """
     if not getattr(detection, "is_correction", False):
         return None
@@ -532,6 +545,26 @@ async def store_correction(
     if confidence < 0.3:
         return None
     scope = str(getattr(detection, "scope", "workspace") or "workspace")
+    requested_scope = scope
+    if scope == "tenant" and user_role not in ("admin", "owner"):
+        scope = "workspace"
+        try:
+            from cyrenza.observability.metrics import (
+                record_memory_scope_downgraded,
+            )
+            record_memory_scope_downgraded(
+                from_scope=requested_scope,
+                to_scope=scope,
+                reason="non_admin_tenant_scope_blocked",
+            )
+        # rationale: metric save best-effort; never block the user turn on a metric write
+        except Exception:
+            pass
+        logger.info(
+            "memory_scope_downgraded",
+            tenant_id=tenant_id, user_id=user_id, user_role=user_role,
+            requested=requested_scope, applied=scope,
+        )
     memory_id = await store_memory(
         tenant_id=tenant_id,
         user_id=user_id,
@@ -554,6 +587,7 @@ async def store_correction(
         record_correction_memory_saved(
             tenant_id=tenant_id, scope=scope,
         )
+    # rationale: memory save best-effort; never block the user turn on a memory write
     except Exception:
         pass
     logger.info(

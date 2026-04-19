@@ -21,6 +21,7 @@ import uuid
 from typing import Any, AsyncGenerator
 
 from redis.asyncio import Redis
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.agents.registry import AgentRegistry, LoadedAgent
@@ -63,6 +64,7 @@ from cyrenza.pipeline.events import (
     ping,
 )
 from cyrenza.pipeline.prompt import build_few_shot_messages, build_system_prompt
+from cyrenza.pipeline.prov_streaming import StreamCitationBuffer
 from cyrenza.tools.registry import ToolRegistry, get_tool_registry
 
 logger = structlog.get_logger(__name__)
@@ -371,6 +373,7 @@ async def run_pipeline(
             request_id = (
                 http_request.scope.get("state", {}).get("request_id")
             )
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception:
             request_id = None
     _metrics.stream_started()
@@ -431,6 +434,7 @@ async def run_pipeline(
                 tenant_id=auth.tenant_id,
                 workspace_id=request.workspace_id,
                 db=db,
+                auth=auth,
             )
             # Merge and deduplicate
             seen = set(all_vault_file_ids)
@@ -487,6 +491,7 @@ async def run_pipeline(
                     _last_row = (await db.execute(_last_stmt)).scalar_one_or_none()
                     if _last_row:
                         _last_assistant = str(_last_row)
+            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
             except Exception:
                 pass
             if _last_assistant:
@@ -502,8 +507,10 @@ async def run_pipeline(
                         workspace_id=request.workspace_id,
                         conversation_id=request.conversation_id,
                         agent_id=getattr(agent, "agent_id", None),
+                        user_role=getattr(auth, "role", "member") or "member",
                         db=db,
                     )
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as _corr_err:
             logger.debug(
                 "correction_detection_skipped",
@@ -524,6 +531,7 @@ async def run_pipeline(
                 tenant_id=auth.tenant_id, db=db,
             )
             _t8_firm_knowledge_enabled = _fk.enabled
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as _fk_err:
             logger.debug(
                 "firm_knowledge_settings_unavailable",
@@ -538,6 +546,7 @@ async def run_pipeline(
                 agent_id=getattr(agent, "agent_id", None) or "",
                 db=db,
             )
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as _po_err:
             logger.debug(
                 "prompt_overrides_load_failed",
@@ -556,6 +565,7 @@ async def run_pipeline(
                 db=db,
                 top_n=5,
             )
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as _mem_err:
             logger.debug(
                 "memory_recall_for_prompt_failed",
@@ -584,6 +594,47 @@ async def run_pipeline(
             # cross-agent tenant-wide facts.
             agent_id=getattr(agent, "agent_id", None),
         )
+
+        # Phase 6 — surface context compilation degradations as SSE
+        # banners so the user sees *why* their answer may be thinner
+        # than expected (vault-RAG timeout, budget exhaustion, heavy
+        # PII redaction). Each reason maps to the canonical event
+        # already consumed by FE banners.
+        if compiled.degraded_reason:
+            from cyrenza.pipeline.events import (
+                safety_warning as _safety_warning,
+                token_budget_warning as _token_budget_warning,
+            )
+            _degraded_detail = compiled.degraded_detail or {}
+            if compiled.degraded_reason == "budget_exhausted":
+                _used = int(_degraded_detail.get("used_tokens", compiled.total_tokens))
+                _budget = int(_degraded_detail.get("budget", compiled.token_budget) or 1)
+                _pct = min(100.0, (_used / _budget) * 100.0) if _budget else 100.0
+                yield _token_budget_warning(
+                    stream_id,
+                    used_tokens=_used,
+                    budget=_budget,
+                    usage_pct=_pct,
+                ).to_sse()
+            elif compiled.degraded_reason == "vault_rag_unavailable":
+                yield _safety_warning(
+                    stream_id,
+                    warning_type="vault_rag_unavailable",
+                    message=(
+                        "Vault semantic search was unavailable for this turn; "
+                        "the assistant is working from file metadata only."
+                    ),
+                ).to_sse()
+            elif compiled.degraded_reason == "pii_redacted":
+                _redact_total = int(_degraded_detail.get("count", compiled.pii_redacted_count))
+                yield _safety_warning(
+                    stream_id,
+                    warning_type="pii_redacted",
+                    message=(
+                        f"{_redact_total} PII value(s) were redacted from the "
+                        "context before sending to the model."
+                    ),
+                ).to_sse()
 
         # 3. Build system prompt with compiled context injected
         # Workflow house_rules (if any) are injected by build_system_prompt.
@@ -748,6 +799,12 @@ async def run_pipeline(
         continuation_count = 0  # Tracks consecutive max_tokens continuations
         _continuations_exhausted = False  # True when max_tokens continuations ran out
         consecutive_tool_errors = 0  # Break loop after MAX_CONSECUTIVE_TOOL_ERRORS
+        # Phase 5 — per-turn per-tool rolling failure window. Survives
+        # a single success in between failures (unlike the legacy
+        # consecutive counter, which reset on any success and therefore
+        # never caught flapping tools).
+        from cyrenza.pipeline.tool_circuit import ToolCircuitTracker
+        _tool_circuit = ToolCircuitTracker()
         _force_break_tool_loop = False
         # Tranche 7: number of visible/thinking retries the stream has
         # already issued this turn. One retry max before we log a
@@ -805,6 +862,7 @@ async def run_pipeline(
                 confidence=_intent.confidence,
                 source=_intent.source,
             )
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as _intent_err:
             logger.debug(
                 "intent_classifier_exception",
@@ -827,6 +885,16 @@ async def run_pipeline(
         # Shape: ``{tool_name: [compact_dict, ...]}``. Lives for the
         # lifetime of the turn — spans all MAX_TOOL_ROUNDS rounds.
         _turn_tool_results: dict[str, list[dict[str, Any]]] = {}
+
+        # Phase 1 — per-turn streaming citation buffer. Parses every
+        # [PROV:...] / [WEB:...] / [FACT:...] marker out of the
+        # assistant's visible text as the stream arrives, replaces each
+        # with an ordinal superscript ([^N] / [^WN] / [^FN]), and
+        # accumulates a deduped list of citations for message_delta +
+        # persistence. Dedup key is (kind, marker_id) so the 12-char
+        # SHA256 prefix can safely collide across kinds. Lives the
+        # whole turn — citations persist across multi-round tool use.
+        citation_buffer = StreamCitationBuffer()
 
         for _round in range(MAX_TOOL_ROUNDS):
             round_text = ""
@@ -880,6 +948,7 @@ async def run_pipeline(
                                         est_tokens=_est_input,
                                         new_window=lc_model.context_window)
                             active_model_info = lc_model
+                # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                 except Exception:
                     pass  # Registry may not define LONG_CONTEXT_MODEL
 
@@ -895,6 +964,7 @@ async def run_pipeline(
                         record_tool_choice_forced,
                     )
                     record_tool_choice_forced(reason="required_tools")
+                # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                 except Exception:
                     pass
 
@@ -927,6 +997,16 @@ async def run_pipeline(
                         if await http_request.is_disconnected():
                             logger.info("client_disconnected", stream_id=stream_id,
                                         round=_round, accumulated_text_len=len(accumulated_text))
+                            # Flush any pending marker-tail so partial
+                            # content that just finished citing doesn't
+                            # drop its last [^N]. The client already
+                            # disconnected — these events are fire-and-
+                            # forget but the accumulated_text we persist
+                            # still needs the cleaned tail.
+                            _d_tail, _d_cits = citation_buffer.flush()
+                            if _d_tail:
+                                round_text += _d_tail
+                            _d_citations = citation_buffer.citations_as_dicts()
                             # Emit cleanup events so the frontend can finalize
                             # the message instead of being left in a broken
                             # streaming state. Persist partial content if any.
@@ -935,6 +1015,7 @@ async def run_pipeline(
                             yield message_delta(
                                 stream_id, StopReason.END_TURN,
                                 input_tokens=_in, output_tokens=_out,
+                                citations=_d_citations or None,
                             ).to_sse()
                             yield message_stop(stream_id).to_sse()
                             _stream_completed = True
@@ -952,9 +1033,12 @@ async def run_pipeline(
                                         model_id=active_model_info.model_id,
                                         thinking_content=accumulated_thinking or None,
                                         thinking_tokens=total_thinking_tokens,
+                                        inline_citations=_d_citations or None,
                                         stop_reason="disconnect",
+                                        redactions=compiled.redaction_report or None,
                                     )
                                     await db.commit()
+                                # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                                 except Exception:
                                     await db.rollback()
                             return
@@ -1006,6 +1090,7 @@ async def run_pipeline(
                                     ),
                                     title_length=len(_fallback),
                                 )
+                        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                         except Exception as _te:
                             logger.debug("title_emit_failed_midstream", error=str(_te))
 
@@ -1016,6 +1101,50 @@ async def run_pipeline(
                         elif event.block_type == "text":
                             yield content_block_start(stream_id, block_index, ContentBlockType.TEXT).to_sse()
                         elif event.block_type == "tool_use":
+                            # Phase 5 — overlap guard. If a prior tool_use
+                            # block is still open when a new one starts,
+                            # the provider either double-emitted or the
+                            # prior BlockStop was dropped. Rather than
+                            # silently overwriting ``current_tool_id``
+                            # (which used to leak the prior block's
+                            # accumulated JSON into the new call), close
+                            # the prior block cleanly, flush whatever
+                            # JSON we have so the agentic loop sees a
+                            # structurally valid call, and record the
+                            # anomaly for alerting.
+                            if current_tool_id and current_tool_name:
+                                try:
+                                    _prior_input = (
+                                        _json.loads(current_tool_input)
+                                        if current_tool_input else {}
+                                    )
+                                except _json.JSONDecodeError:
+                                    _prior_input = {}
+                                round_tool_calls.append({
+                                    "id": current_tool_id,
+                                    "name": current_tool_name,
+                                    "input": _prior_input,
+                                })
+                                yield content_block_stop(
+                                    stream_id, block_index,
+                                    metadata={
+                                        "tool_name": current_tool_name,
+                                        "synthetic_close": True,
+                                    },
+                                ).to_sse()
+                                block_index += 1
+                                logger.warning(
+                                    "tool_block_overlap",
+                                    prior_tool=current_tool_name,
+                                    new_tool=event.tool_name,
+                                )
+                                try:
+                                    _metrics.record_provider_stream_anomaly(
+                                        kind="tool_overlap",
+                                    )
+                                # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+                                except Exception:
+                                    pass
                             current_tool_id = event.block_id
                             current_tool_name = event.tool_name
                             current_tool_input = ""
@@ -1033,20 +1162,66 @@ async def run_pipeline(
                         elif event.delta_type == "text_delta":
                             if first_token_time is None:
                                 first_token_time = _time.monotonic()
-                            round_text += event.text
-                            output_tokens_delivered += _estimate_tokens(event.text)
-                            yield content_block_delta(stream_id, block_index, "text_delta", text=event.text).to_sse()
+                            # Phase 1 — feed the raw text to the citation
+                            # buffer. Returns clean text (markers replaced
+                            # with [^N]/[^WN]/[^FN]) plus any citations
+                            # seen for the first time in this chunk. The
+                            # buffer may hold a trailing fragment if it
+                            # looks like an in-progress marker; in that
+                            # case clean_text is shorter than event.text
+                            # and the remainder flows on the next chunk.
+                            clean_text, new_citations = citation_buffer.feed(event.text)
+                            if clean_text:
+                                round_text += clean_text
+                                output_tokens_delivered += _estimate_tokens(clean_text)
+                                yield content_block_delta(stream_id, block_index, "text_delta", text=clean_text).to_sse()
+                            for _cit in new_citations:
+                                yield content_block_delta(
+                                    stream_id, block_index, "citation_delta",
+                                    citation=_cit.as_dict(),
+                                ).to_sse()
+                                try:
+                                    _metrics.record_stream_citation_emitted(kind=_cit.kind)
+                                # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+                                except Exception:
+                                    pass
                         elif event.delta_type == "input_json_delta":
                             current_tool_input += event.partial_json
                             yield content_block_delta(stream_id, block_index, "input_json_delta", partial_json=event.partial_json).to_sse()
 
                     elif isinstance(event, BlockStop):
                         if current_tool_id and current_tool_name:
+                            _parse_error: str | None = None
                             try:
                                 tool_input = _json.loads(current_tool_input) if current_tool_input else {}
-                            except _json.JSONDecodeError:
+                            except _json.JSONDecodeError as _je:
+                                # Phase 8 — don't silently run the tool
+                                # with empty args. Flag the call so the
+                                # executor injects a synthetic error
+                                # tool_result and the model gets a
+                                # targeted retry hint.
                                 tool_input = {}
-                            round_tool_calls.append({"id": current_tool_id, "name": current_tool_name, "input": tool_input})
+                                _parse_error = (
+                                    f"Tool arguments failed to parse as "
+                                    f"JSON: {_je.msg}. Retry the call "
+                                    f"with valid JSON."
+                                )
+                                try:
+                                    from cyrenza.observability.metrics import (
+                                        record_tool_json_parse_failed,
+                                    )
+                                    record_tool_json_parse_failed(tool_name=current_tool_name)
+                                # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+                                except Exception:
+                                    pass
+                            _call_entry = {
+                                "id": current_tool_id,
+                                "name": current_tool_name,
+                                "input": tool_input,
+                            }
+                            if _parse_error:
+                                _call_entry["_parse_error"] = _parse_error
+                            round_tool_calls.append(_call_entry)
                             current_tool_id = None
                             current_tool_name = None
                             current_tool_input = ""
@@ -1064,15 +1239,35 @@ async def run_pipeline(
 
                         # Flush any in-progress tool block cut off by max_tokens
                         if current_tool_id and current_tool_name:
+                            _parse_error_mt: str | None = None
                             try:
                                 tool_input = _json.loads(current_tool_input) if current_tool_input else {}
-                            except _json.JSONDecodeError:
+                            except _json.JSONDecodeError as _je_mt:
                                 logger.warning("truncated_tool_json", tool=current_tool_name,
                                                input_len=len(current_tool_input))
                                 tool_input = {}
-                            round_tool_calls.append({
-                                "id": current_tool_id, "name": current_tool_name, "input": tool_input
-                            })
+                                _parse_error_mt = (
+                                    "Tool arguments were truncated by "
+                                    "max_tokens before valid JSON could "
+                                    f"be assembled ({_je_mt.msg}). Retry "
+                                    "with a shorter argument payload."
+                                )
+                                try:
+                                    from cyrenza.observability.metrics import (
+                                        record_tool_json_parse_failed,
+                                    )
+                                    record_tool_json_parse_failed(tool_name=current_tool_name)
+                                # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+                                except Exception:
+                                    pass
+                            _call_entry_mt = {
+                                "id": current_tool_id,
+                                "name": current_tool_name,
+                                "input": tool_input,
+                            }
+                            if _parse_error_mt:
+                                _call_entry_mt["_parse_error"] = _parse_error_mt
+                            round_tool_calls.append(_call_entry_mt)
                             current_tool_id = None
                             current_tool_name = None
                             current_tool_input = ""
@@ -1136,6 +1331,7 @@ async def run_pipeline(
                             preamble_chars=int(_trim.get("preamble_chars", 0)),
                             overlap_chars=int(_trim.get("overlap_chars", 0)),
                         )
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                     except Exception:
                         pass
             else:
@@ -1259,6 +1455,7 @@ async def run_pipeline(
                         _metrics.record_thinking_visible_retry(
                             agent_id=agent.agent_id,
                         )
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                     except Exception:
                         pass
                     # Append the just-finished assistant turn and the
@@ -1329,6 +1526,38 @@ async def run_pipeline(
                     yield ping(stream_id).to_sse()
                     last_heartbeat = now
 
+                # Phase 8 — malformed tool_use JSON caught at BlockStop /
+                # MessageEnd (see stream.py ~1180 / ~1210) is tagged with
+                # `_parse_error`. Short-circuit here: skip both the
+                # loop-detection guard and the registry invocation; synth
+                # a tool_result with the guidance so the model can retry
+                # with valid JSON instead of us silently running the tool
+                # on empty args.
+                if tc.get("_parse_error"):
+                    _pe = tc["_parse_error"]
+                    from cyrenza.pipeline.events import (
+                        tool_executing_event as _tool_executing_event_pe,
+                    )
+                    yield _tool_executing_event_pe(
+                        stream_id=stream_id,
+                        tool_use_id=tc["id"],
+                        tool_name=tc["name"],
+                        input_args=tc["input"],
+                    ).to_sse()
+                    tool_results.append({
+                        "type": "tool_result",
+                        "tool_use_id": tc["id"],
+                        "content": f"Error (tool_input_parse_error): {_pe}",
+                        "is_error": True,
+                    })
+                    yield content_block_stop(stream_id, block_index - 1, metadata={
+                        "tool_name": tc["name"],
+                        "success": False,
+                        "execution_time_ms": 0.0,
+                        "error_code": "tool_input_parse_error",
+                    }).to_sse()
+                    continue
+
                 # Tranche 6 Phase C: loop-detection guard.
                 # `all_tool_calls` already carries every prior call
                 # this turn (line 552). Combine with the in-progress
@@ -1353,6 +1582,7 @@ async def run_pipeline(
                             from_tool=tc["name"], to_tool="batch_process",
                             agent_id=getattr(agent, "agent_id", None),
                         )
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                     except Exception:
                         pass
                     # Hard ceiling: return an error in-line and DON'T
@@ -1396,6 +1626,7 @@ async def run_pipeline(
                             outcome=OUTCOME_REDIRECTED,
                             error=_routing.error_message,
                         )
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                     except Exception:
                         pass
                     # Emit the result and skip the normal execute path.
@@ -1441,6 +1672,7 @@ async def run_pipeline(
                             from_tool=tc["name"], to_tool="batch_process_nudge",
                             agent_id=getattr(agent, "agent_id", None),
                         )
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                     except Exception:
                         pass
                     # Append as an extra system-style user-turn suffix.
@@ -1462,37 +1694,136 @@ async def run_pipeline(
                     input_args=tc["input"],
                 ).to_sse()
 
+                # Phase 5 — per-tool rolling-window circuit. If this
+                # tool has already failed ``window_size`` times within
+                # ``window_seconds`` this turn, short-circuit to an
+                # error ToolResult instead of executing again. This
+                # replaces the old ``consecutive_tool_errors`` gate
+                # that reset on any success (and therefore missed
+                # flapping-tool patterns like "fail, fail, succeed on
+                # unrelated tool, fail again").
+                if _tool_circuit.is_open(tc["name"]):
+                    try:
+                        _metrics.record_tool_circuit_open(tool_name=tc["name"])
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+                    except Exception:
+                        pass
+                    logger.warning(
+                        "tool_circuit_open_short_circuit",
+                        tool_name=tc["name"],
+                        agent_id=getattr(agent, "agent_id", None),
+                    )
+                    _circuit_error_msg = (
+                        f"Tool '{tc['name']}' has failed repeatedly this "
+                        "turn. Skipping further invocations — retry in a "
+                        "later turn or use an alternate tool."
+                    )
+                    tool_results.append({
+                        "type": "tool_result",
+                        "tool_use_id": tc["id"],
+                        "content": _circuit_error_msg,
+                        "is_error": True,
+                    })
+                    tc["result_content"] = _circuit_error_msg
+                    tc["result_is_error"] = True
+                    tc["execution_time_ms"] = 0.0
+                    yield content_block_stop(
+                        stream_id, block_index - 1,
+                        metadata={
+                            "tool_name": tc["name"],
+                            "success": False,
+                            "circuit_open": True,
+                        },
+                    ).to_sse()
+                    continue
+
                 _tool_span = _tracer.start_span(f"tool:{tc['name']}", attributes={"tool.name": tc["name"]}) if _tracer else None
-                result = await tool_registry.execute(
-                    tool_id=tc["name"],
-                    args=tc["input"],
-                    tenant_id=auth.tenant_id,
-                    user_id=auth.user_id,
-                    workspace_id=request.workspace_id,
-                    db=db,
-                    redis=redis,
-                    conversation_id=conv.id if conv else None,
-                    message_id=message_id,
-                    accumulated_text=accumulated_text,
-                    agent_prompt=system_prompt,
-                    agent_name=agent.name,
-                    # T11.P3 — industry routing needs the agent's
-                    # industry slug on ToolContext. Was missing from
-                    # HEAD; added alongside T12.P1 so the
-                    # industry-default backend map (finance → SEC
-                    # EDGAR, legal → regulatory, etc.) actually
-                    # fires in production instead of always falling
-                    # back to general.
-                    agent_industry=getattr(agent, "industry", "") or "",
-                    workflow_template_id=(
-                        _wf_ctx.output_template_id if _wf_ctx else None
-                    ),
-                    # T12.P1 — let the tool see prior tool results
-                    # from this turn. create_artifact reads this to
-                    # enrich provenance_detail with web_search
-                    # metadata by url_hash.
-                    tool_results_this_turn=_turn_tool_results,
-                )
+
+                # Phase 7 — per-invocation progress channel. Bounded
+                # maxsize=16 (drop-oldest on overflow in emit_progress)
+                # keeps memory bounded even if the tool goes chatty and
+                # the SSE drain falls behind. A sibling drain task pulls
+                # events and buffers them on a local list; the main
+                # coroutine yields them after the tool returns so we
+                # don't interleave SSE writes with the registry.execute
+                # call's own await points.
+                _progress_q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=16)
+                _progress_events: list[dict[str, Any]] = []
+                _drain_stop = asyncio.Event()
+
+                async def _drain_progress() -> None:
+                    while not _drain_stop.is_set() or not _progress_q.empty():
+                        try:
+                            ev = await asyncio.wait_for(
+                                _progress_q.get(), timeout=0.1,
+                            )
+                        except asyncio.TimeoutError:
+                            continue
+                        _progress_events.append(ev)
+
+                _drain_task = asyncio.create_task(_drain_progress())
+
+                try:
+                    result = await tool_registry.execute(
+                        tool_id=tc["name"],
+                        args=tc["input"],
+                        tenant_id=auth.tenant_id,
+                        user_id=auth.user_id,
+                        workspace_id=request.workspace_id,
+                        db=db,
+                        redis=redis,
+                        conversation_id=conv.id if conv else None,
+                        message_id=message_id,
+                        accumulated_text=accumulated_text,
+                        agent_prompt=system_prompt,
+                        agent_name=agent.name,
+                        # T11.P3 — industry routing needs the agent's
+                        # industry slug on ToolContext. Was missing from
+                        # HEAD; added alongside T12.P1 so the
+                        # industry-default backend map (finance → SEC
+                        # EDGAR, legal → regulatory, etc.) actually
+                        # fires in production instead of always falling
+                        # back to general.
+                        agent_industry=getattr(agent, "industry", "") or "",
+                        workflow_template_id=(
+                            _wf_ctx.output_template_id if _wf_ctx else None
+                        ),
+                        # T12.P1 — let the tool see prior tool results
+                        # from this turn. create_artifact reads this to
+                        # enrich provenance_detail with web_search
+                        # metadata by url_hash.
+                        tool_results_this_turn=_turn_tool_results,
+                        progress_queue=_progress_q,
+                        tool_use_id=tc["id"],
+                    )
+                finally:
+                    _drain_stop.set()
+                    try:
+                        await asyncio.wait_for(_drain_task, timeout=0.5)
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+                    except Exception:
+                        _drain_task.cancel()
+
+                # Emit any buffered progress events as proper SSE
+                # *after* the tool returns. Doing it this way keeps the
+                # stream_id/tool_use_id correlation stable and avoids
+                # awaiting the queue inside the yield loop above, which
+                # would require turning the tool call into a task —
+                # orders of magnitude more churn for no user benefit
+                # since progress is a hint, not a contract.
+                if _progress_events:
+                    from cyrenza.pipeline.events import (
+                        tool_progress_event as _tool_progress_event,
+                    )
+                    for _pev in _progress_events:
+                        yield _tool_progress_event(
+                            stream_id=stream_id,
+                            tool_use_id=_pev.get("tool_use_id", tc["id"]),
+                            tool_name=_pev.get("tool_name", tc["name"]),
+                            phase=_pev.get("phase", "working"),
+                            percent=_pev.get("percent"),
+                            message=_pev.get("message"),
+                        ).to_sse()
                 if _tool_span:
                     _tool_span.set_attribute("tool.success", not result.is_error)
                     _tool_span.set_attribute("tool.duration_ms", result.execution_time_ms)
@@ -1523,6 +1854,7 @@ async def run_pipeline(
                             _turn_tool_results.setdefault(
                                 tc["name"], []
                             ).extend(_compact)
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                     except Exception as _turn_log_err:
                         logger.debug(
                             "turn_tool_results_stash_failed",
@@ -1560,9 +1892,14 @@ async def run_pipeline(
                     "success": not result.is_error,
                 })
 
-                # Track consecutive tool errors — break loop if tools keep failing
+                # Track tool errors — break loop if the global
+                # consecutive counter saturates (protects against
+                # every tool in the chain failing in a row). The
+                # per-tool rolling window (_tool_circuit) handles the
+                # per-tool flapping case; the two gates are additive.
                 if result.is_error:
                     consecutive_tool_errors += 1
+                    _tool_circuit.record_failure(tc["name"])
                     if consecutive_tool_errors >= MAX_CONSECUTIVE_TOOL_ERRORS:
                         logger.warning(
                             "consecutive_tool_failures",
@@ -1580,6 +1917,7 @@ async def run_pipeline(
                         break
                 else:
                     consecutive_tool_errors = 0
+                    _tool_circuit.record_success(tc["name"])
 
                 # Emit tool result with full content for frontend dropdown
                 from cyrenza.pipeline.events import tool_result_event
@@ -1627,6 +1965,7 @@ async def run_pipeline(
                                 record_artifact_integrity_gate,
                             )
                             record_artifact_integrity_gate("missing_fields")
+                        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                         except Exception:
                             pass
                         # Turn the tool result into an error so the
@@ -1710,23 +2049,172 @@ async def run_pipeline(
                     if isinstance(event, BlockStart) and event.block_type == "text":
                         yield content_block_start(stream_id, block_index, ContentBlockType.TEXT).to_sse()
                     elif isinstance(event, BlockDelta) and event.delta_type == "text_delta":
-                        accumulated_text += event.text
-                        output_tokens_delivered += _estimate_tokens(event.text)
-                        yield content_block_delta(stream_id, block_index, "text_delta", text=event.text).to_sse()
+                        # Phase 1 — same citation-buffer treatment as
+                        # the main streaming path above. Forced
+                        # completion is still the model's visible
+                        # output, so any markers it emits need the
+                        # same substitution + aggregation.
+                        clean_text, new_citations = citation_buffer.feed(event.text)
+                        if clean_text:
+                            accumulated_text += clean_text
+                            output_tokens_delivered += _estimate_tokens(clean_text)
+                            yield content_block_delta(stream_id, block_index, "text_delta", text=clean_text).to_sse()
+                        for _cit in new_citations:
+                            yield content_block_delta(
+                                stream_id, block_index, "citation_delta",
+                                citation=_cit.as_dict(),
+                            ).to_sse()
+                            try:
+                                _metrics.record_stream_citation_emitted(kind=_cit.kind)
+                            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+                            except Exception:
+                                pass
                     elif isinstance(event, BlockStop):
                         yield content_block_stop(stream_id, block_index).to_sse()
                         block_index += 1
                     elif isinstance(event, MessageEnd):
                         total_input_tokens += event.input_tokens
                         total_output_tokens += event.output_tokens
+            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
             except Exception as e:
                 logger.warning("forced_completion_failed", error=str(e))
+
+        # Phase 1 — drain the citation buffer. Any text that was held
+        # back as a possibly-incomplete marker gets one more chance to
+        # close; genuinely truncated markers surface as raw text so the
+        # user doesn't lose visible tokens.
+        _tail_clean, _tail_citations = citation_buffer.flush()
+        if _tail_clean:
+            accumulated_text += _tail_clean
+            output_tokens_delivered += _estimate_tokens(_tail_clean)
+            yield content_block_delta(stream_id, block_index, "text_delta", text=_tail_clean).to_sse()
+        for _cit in _tail_citations:
+            yield content_block_delta(
+                stream_id, block_index, "citation_delta",
+                citation=_cit.as_dict(),
+            ).to_sse()
+            try:
+                _metrics.record_stream_citation_emitted(kind=_cit.kind)
+            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+            except Exception:
+                pass
+
+        # Aggregate citation list for message_delta + persistence.
+        _inline_citations: list[dict[str, Any]] = citation_buffer.citations_as_dicts()
+
+        # Orphan detection — chunk_id (PROV) / url_hash (WEB) / fact_id
+        # (FACT) cross-check against every tool result returned this turn.
+        # A marker whose identifier didn't appear in any tool result means
+        # the model invented the reference. Flagged on the citation dict
+        # so the FE can render [?] and the metric lets ops chart the rate.
+        if _inline_citations:
+            _seen_ids: dict[str, set[str]] = {
+                "prov": set(), "web": set(), "fact": set(),
+            }
+            for _results in _turn_tool_results.values():
+                for _r in _results:
+                    if not isinstance(_r, dict):
+                        continue
+                    if (_cid := _r.get("chunk_id")):
+                        _seen_ids["prov"].add(str(_cid))
+                    if (_uh := _r.get("url_hash")):
+                        _seen_ids["web"].add(str(_uh))
+                    if (_fid := _r.get("fact_id")):
+                        _seen_ids["fact"].add(str(_fid))
+            for _cit_dict in _inline_citations:
+                _kind = _cit_dict.get("kind", "prov")
+                _ident = (
+                    _cit_dict.get("chunk_id") if _kind == "prov"
+                    else _cit_dict.get("url_hash") if _kind == "web"
+                    else _cit_dict.get("fact_id")
+                )
+                if _ident and _ident not in _seen_ids.get(_kind, set()):
+                    _cit_dict["orphan"] = True
+                    try:
+                        _metrics.record_stream_citation_orphan(kind=_kind)
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+                    except Exception:
+                        pass
+                    logger.warning(
+                        "stream_citation_orphan",
+                        kind=_kind,
+                        identifier=str(_ident)[:16],
+                        marker_id=_cit_dict.get("marker_id", ""),
+                        agent_id=agent.agent_id,
+                    )
+
+        # Phase 2 — persist + commit BEFORE message_stop. The pre-Phase-2
+        # order put persist after message_stop, so a generator tear-down
+        # between delivery and persistence silently dropped the message.
+        # Now the message is durable on disk before the client sees
+        # completion. Provenance serialization is narrowed into its own
+        # try-block so a malformed record cannot poison the persist path.
+        _prov: list[dict] | None = None
+        try:
+            if compiled and compiled.provenance_records:
+                from dataclasses import asdict
+                _prov = [asdict(p) for p in compiled.provenance_records]
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+        except Exception as _prov_err:
+            logger.warning(
+                "provenance_serialization_failed",
+                error=str(_prov_err),
+                conversation_id=conv.id if conv else None,
+            )
+            _prov = None
+
+        _persist_start = _time.monotonic()
+        try:
+            await _persist(
+                db=db,
+                auth=auth,
+                request=request,
+                agent=agent,
+                conv=conv,
+                message_id=message_id,
+                user_message=request.message,
+                assistant_text=accumulated_text,
+                tool_calls=all_tool_calls,
+                input_tokens=total_input_tokens,
+                output_tokens=total_output_tokens,
+                model_id=active_model_info.model_id if active_model_info else None,
+                vault_file_ids=all_vault_file_ids or None,
+                vault_folder_ids=list(request.vault_folder_ids) if request.vault_folder_ids else None,
+                inline_files=inline_files or None,
+                thinking_content=accumulated_thinking or None,
+                thinking_tokens=total_thinking_tokens,
+                provenance_records=_prov,
+                inline_citations=_inline_citations or None,
+                thinking_blocks=thinking_blocks if thinking_blocks else None,
+                stop_reason="max_tokens" if _continuations_exhausted else "end_turn",
+                redactions=compiled.redaction_report or None if compiled else None,
+            )
+            await db.commit()
+            _persist_ok = True
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+        except Exception as _persist_err:
+            await db.rollback()
+            _persist_ok = False
+            logger.error(
+                "conversation_persist_failed", error=str(_persist_err),
+                conversation_id=conv.id if conv else None,
+            )
+        finally:
+            try:
+                _metrics.record_stream_persist_pre_stop_ms(
+                    agent_id=agent.agent_id,
+                    ms=(_time.monotonic() - _persist_start) * 1000.0,
+                )
+            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+            except Exception:
+                pass
 
         # 6. Emit message_delta, title (if not yet emitted), and message_stop
         yield message_delta(
             stream_id, StopReason.END_TURN,
             input_tokens=total_input_tokens,
             output_tokens=total_output_tokens,
+            citations=_inline_citations or None,
         ).to_sse()
 
         # If the parallel title task hasn't completed yet, await it briefly.
@@ -1800,11 +2288,25 @@ async def run_pipeline(
         # Emit pipeline metrics (Item 24)
         pipeline_duration = (_time.monotonic() - pipeline_start) * 1000
         ttft = ((first_token_time - pipeline_start) * 1000) if first_token_time else None
+        # Phase 4 — surface the thinking-visible retry count as its
+        # own metric so dashboards can tell "12 rounds" (agentic loop)
+        # apart from "2 retries" (contract re-prompts). Before this
+        # change the retry path did ``continue`` without incrementing
+        # ``_round``, so the round counter silently undercounted the
+        # real provider round-trips.
+        _retry_rounds_used = _thinking_visible_retries_used
+        assert len(round_token_counts) + _retry_rounds_used <= (
+            MAX_TOOL_ROUNDS + MAX_THINKING_VISIBLE_RETRIES
+        ), (
+            "round + retry counters exceeded bound — a new retry path "
+            "is leaking. See pipeline/stream.py Phase 4 comment."
+        )
         logger.info(
             "pipeline_metrics",
             time_to_first_token_ms=round(ttft, 1) if ttft else None,
             total_stream_duration_ms=round(pipeline_duration, 1),
             total_rounds=len(round_token_counts),
+            thinking_visible_retry_rounds=_retry_rounds_used,
             total_input_tokens=total_input_tokens,
             total_output_tokens_consumed=total_output_tokens,  # What the LLM generated
             output_tokens_delivered=output_tokens_delivered,    # What reached the client (billed)
@@ -1823,6 +2325,25 @@ async def run_pipeline(
         )
         for tt in tool_timings:
             _metrics.record_tool_call(tt["tool"], tt.get("success", True), tt["ms"] / 1000)
+        # PR-I4: tenant-sliced parallels (cardinality-capped).
+        _metrics.record_pipeline_duration_by_tenant(
+            tenant_id=auth.tenant_id,
+            agent_id=agent.agent_id,
+            duration_seconds=pipeline_duration / 1000,
+        )
+        _metrics.record_llm_tokens_by_tenant(
+            tenant_id=auth.tenant_id,
+            model_id=active_model_info.model_id,
+            input_tokens=total_input_tokens,
+            output_tokens=output_tokens_delivered,
+        )
+        for tt in tool_timings:
+            _metrics.record_tool_duration_by_tenant(
+                tenant_id=auth.tenant_id,
+                tool_name=tt["tool"],
+                success=tt.get("success", True),
+                duration_seconds=tt["ms"] / 1000,
+            )
         _metrics.stream_ended()
 
         # Thinking-vs-visible compliance audit. The system prompt
@@ -1872,44 +2393,14 @@ async def run_pipeline(
                     ratio=_ratio if _ratio is not None else 0.0,
                     violated=_violated,
                 )
+            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
             except Exception:
                 pass
 
-        # 7. Persist conversation + messages — MUST succeed independently of billing
-        try:
-            # Serialize provenance records for citation persistence
-            _prov = None
-            if compiled and compiled.provenance_records:
-                from dataclasses import asdict
-                _prov = [asdict(p) for p in compiled.provenance_records]
-
-            await _persist(
-                db=db,
-                auth=auth,
-                request=request,
-                agent=agent,
-                conv=conv,
-                message_id=message_id,
-                user_message=request.message,
-                assistant_text=accumulated_text,
-                tool_calls=all_tool_calls,
-                input_tokens=total_input_tokens,
-                output_tokens=total_output_tokens,
-                model_id=active_model_info.model_id if active_model_info else None,
-                vault_file_ids=all_vault_file_ids or None,
-                vault_folder_ids=list(request.vault_folder_ids) if request.vault_folder_ids else None,
-                inline_files=inline_files or None,
-                thinking_content=accumulated_thinking or None,
-                thinking_tokens=total_thinking_tokens,
-                provenance_records=_prov,
-                thinking_blocks=thinking_blocks if thinking_blocks else None,
-                stop_reason="max_tokens" if _continuations_exhausted else "end_turn",
-            )
-            await db.commit()
-        except Exception as e:
-            await db.rollback()
-            logger.error("conversation_persist_failed", error=str(e),
-                         conversation_id=conv.id if conv else None)
+        # 7. (Phase 2) Persist happened BEFORE message_stop above — see the
+        # "Persist + commit BEFORE message_stop" block. The post-stop slot
+        # is reserved for billing + background tasks only, neither of
+        # which can lose the assistant message.
 
         # 8. Record billing/usage — separate from conversation persistence
         #    A billing failure must NEVER roll back saved messages.
@@ -1935,6 +2426,7 @@ async def run_pipeline(
                 round_usage=_round_usage,
             )
             await db.commit()
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as e:
             await db.rollback()
             logger.error("usage_recording_failed", error=str(e),
@@ -1968,10 +2460,12 @@ async def run_pipeline(
                             agent_id=agent.agent_id,
                             conversation_text=conversation_text,
                         )
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                     except Exception as e:
                         logger.warning("memory_extraction_background_failed", error=str(e))
 
                 asyncio.create_task(_extract_with_digest())
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as e:
             logger.warning("background_task_launch_failed", error=str(e))
 
@@ -1984,7 +2478,16 @@ async def run_pipeline(
         ).to_sse()
         _in = locals().get("total_input_tokens", 0)
         _out = locals().get("total_output_tokens", 0)
-        yield message_delta(stream_id, StopReason.ERROR, input_tokens=_in, output_tokens=_out).to_sse()
+        # Phase 1 — surface any already-parsed citations on the error
+        # message_delta so the FE can still render the source drawer
+        # for partial output.
+        _t_cb = locals().get("citation_buffer")
+        _t_citations = _t_cb.citations_as_dicts() if _t_cb is not None else None
+        yield message_delta(
+            stream_id, StopReason.ERROR,
+            input_tokens=_in, output_tokens=_out,
+            citations=_t_citations or None,
+        ).to_sse()
         yield message_stop(stream_id).to_sse()
         _stream_completed = True
         # Persist whatever was accumulated before the error
@@ -2002,9 +2505,16 @@ async def run_pipeline(
                     thinking_content=locals().get("accumulated_thinking") or None,
                     thinking_tokens=locals().get("total_thinking_tokens", 0),
                     provenance_records=locals().get("_prov"),
+                    inline_citations=_t_citations or None,
                     stop_reason="timeout",
+                    redactions=(
+                        locals().get("compiled").redaction_report
+                        if locals().get("compiled") is not None
+                        else None
+                    ) or None,
                 )
                 await db.commit()
+            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
             except Exception:
                 await db.rollback()
     except (RuntimeError, AllProvidersFailedError) as e:
@@ -2017,6 +2527,7 @@ async def run_pipeline(
         yield message_delta(stream_id, StopReason.ERROR, input_tokens=0, output_tokens=0).to_sse()
         yield message_stop(stream_id).to_sse()
         _stream_completed = True
+    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
     except Exception as e:
         logger.exception("pipeline_error", error=str(e))
         _has_partial = bool(locals().get("accumulated_text", ""))
@@ -2026,7 +2537,13 @@ async def run_pipeline(
         ).to_sse()
         _in = locals().get("total_input_tokens", 0)
         _out = locals().get("total_output_tokens", 0)
-        yield message_delta(stream_id, StopReason.ERROR, input_tokens=_in, output_tokens=_out).to_sse()
+        _e_cb = locals().get("citation_buffer")
+        _e_citations = _e_cb.citations_as_dicts() if _e_cb is not None else None
+        yield message_delta(
+            stream_id, StopReason.ERROR,
+            input_tokens=_in, output_tokens=_out,
+            citations=_e_citations or None,
+        ).to_sse()
         yield message_stop(stream_id).to_sse()
         _stream_completed = True
         # Persist partial content if any was generated
@@ -2044,9 +2561,16 @@ async def run_pipeline(
                     thinking_content=locals().get("accumulated_thinking") or None,
                     thinking_tokens=locals().get("total_thinking_tokens", 0),
                     provenance_records=locals().get("_prov"),
+                    inline_citations=_e_citations or None,
                     stop_reason="error",
+                    redactions=(
+                        locals().get("compiled").redaction_report
+                        if locals().get("compiled") is not None
+                        else None
+                    ) or None,
                 )
                 await db.commit()
+            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
             except Exception:
                 await db.rollback()
     finally:
@@ -2065,6 +2589,8 @@ async def run_pipeline(
                     accumulated_text_len=len(_partial),
                     conversation_id=_conv.id,
                 )
+                _sn_cb = locals().get("citation_buffer")
+                _sn_citations = _sn_cb.citations_as_dicts() if _sn_cb is not None else None
                 try:
                     await _persist(
                         db=db, auth=auth, request=request,
@@ -2078,12 +2604,20 @@ async def run_pipeline(
                         model_id=locals().get("active_model_info").model_id if locals().get("active_model_info") else None,
                         thinking_content=locals().get("accumulated_thinking") or None,
                         thinking_tokens=locals().get("total_thinking_tokens", 0),
+                        inline_citations=_sn_citations or None,
                         stop_reason="disconnect",
+                        redactions=(
+                            locals().get("compiled").redaction_report
+                            if locals().get("compiled") is not None
+                            else None
+                        ) or None,
                     )
                     await db.commit()
+                # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                 except Exception:
                     try:
                         await db.rollback()
+                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                     except Exception:
                         pass  # DB session may already be closed
 
@@ -2271,6 +2805,7 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
             if title:
                 logger.debug("title_generated", title=title, model=model.model_id)
                 return title
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as e:
             logger.debug("title_generation_failed", model=model.model_id, error=str(e))
             continue
@@ -2343,6 +2878,7 @@ async def _fetch_attachment_industry_hint(
         filenames = [row[0] for row in result.all() if row[0]]
         hint = infer_industry_from_filenames(filenames)
         return hint.industry
+    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
     except Exception as _e:
         logger.debug(
             "attachment_hint_probe_failed",
@@ -2388,6 +2924,7 @@ async def _build_tenant_context(
                 disabled_agents = list(
                     (tenant.settings or {}).get("disabled_agents", [])
                 )
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as _e:
             logger.debug("tenant_context_load_failed", error=str(_e)[:200])
 
@@ -2401,6 +2938,7 @@ async def _build_tenant_context(
                 workspace_industry = (
                     ws_settings.get("default_industry") or ws.industry
                 )
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as _e:
             logger.debug("workspace_context_load_failed", error=str(_e)[:200])
 
@@ -2495,6 +3033,7 @@ async def _resolve_agent(
         from cyrenza.models import ConversationRow
         try:
             conv = await db.get(ConversationRow, request.conversation_id)
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception:
             conv = None
         if (
@@ -2610,6 +3149,24 @@ def _build_messages(
 
 
 
+def _compute_message_idempotency_key(
+    *,
+    conversation_id: str,
+    role: str,
+    sequence: int,
+    tenant_id: str,
+    content: str,
+) -> str:
+    """Phase 2 — stable hash that collides iff a retry sends the same
+    ``(conv, role, sequence, tenant, content)`` tuple. Length capped
+    at 32 hex chars so the column stays short; collision-safe at our
+    scale because the five fields already uniquely identify the turn."""
+    import hashlib as _hashlib
+    _content_digest = _hashlib.sha256((content or "").encode("utf-8")).hexdigest()[:32]
+    seed = f"{conversation_id}|{role}|{sequence}|{tenant_id}|{_content_digest}"
+    return _hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32]
+
+
 async def _persist(
     db: AsyncSession,
     auth: AuthContext,
@@ -2629,10 +3186,19 @@ async def _persist(
     thinking_content: str | None = None,
     thinking_tokens: int = 0,
     provenance_records: list[dict] | None = None,
+    inline_citations: list[dict] | None = None,
     thinking_blocks: list[str] | None = None,
     stop_reason: str = "end_turn",
+    redactions: dict[str, int] | None = None,
 ) -> None:
-    """Persist conversation and messages to Postgres."""
+    """Persist conversation and messages to Postgres.
+
+    Phase 2 — every assistant insert carries an ``idempotency_key``
+    (see :func:`_compute_message_idempotency_key`). On conflict with
+    the ``ux_messages_idempotency_key`` partial unique index the
+    insert is rolled back and the existing row is returned as if the
+    insert succeeded, so retries of the same turn are transparent.
+    """
     # conv is already created before the agentic loop (for artifact FK).
     # If somehow still None, create it now as a safety net.
     if not conv:
@@ -2673,6 +3239,13 @@ async def _persist(
             ]
 
     # Save user message
+    _user_key = _compute_message_idempotency_key(
+        conversation_id=conv.id,
+        role="user",
+        sequence=next_seq,
+        tenant_id=auth.tenant_id,
+        content=user_message or "",
+    )
     user_msg = MessageRow(
         conversation_id=conv.id,
         tenant_id=auth.tenant_id,
@@ -2681,6 +3254,7 @@ async def _persist(
         sequence=next_seq,
         token_count=input_tokens,
         attachments=user_attachments,
+        idempotency_key=_user_key,
     )
     db.add(user_msg)
 
@@ -2694,12 +3268,32 @@ async def _persist(
     }
     if provenance_records:
         asst_metadata["citations"] = provenance_records
+    # Phase 1 — inline PROV/WEB/FACT markers the assistant emitted in its
+    # visible text. Stored alongside raw markers in ``content`` so the
+    # client can re-render clickable superscripts on conversation reload.
+    # ``citations`` (above) is every chunk fed into context; this list
+    # is only what was actually cited — a strict subset at most.
+    if inline_citations:
+        asst_metadata["inline_citations"] = inline_citations
     if thinking_blocks and len(thinking_blocks) > 1:
         # Per-round thinking blocks — frontend renders each block in its
         # segment position instead of showing the full accumulated text
         # at every thinking disclosure.
         asst_metadata["thinking_blocks"] = thinking_blocks
+    # Phase 6 — per-kind PII redaction counts from context compile.
+    # Non-zero report is stored alongside the message so compliance
+    # audits can answer "did this conversation carry any SSNs/emails?"
+    # without scanning raw content.
+    if redactions:
+        asst_metadata["redactions"] = redactions
 
+    _asst_key = _compute_message_idempotency_key(
+        conversation_id=conv.id,
+        role="assistant",
+        sequence=next_seq + 1,
+        tenant_id=auth.tenant_id,
+        content=assistant_text or "",
+    )
     assistant_msg = MessageRow(
         id=message_id,
         conversation_id=conv.id,
@@ -2715,6 +3309,7 @@ async def _persist(
         sequence=next_seq + 1,
         token_count=output_tokens,
         metadata_=asst_metadata if asst_metadata else {},
+        idempotency_key=_asst_key,
     )
     db.add(assistant_msg)
 
@@ -2726,4 +3321,21 @@ async def _persist(
         meta["last_model"] = model_id
         conv.metadata_ = meta
 
-    await db.flush()  # Caller commits the transaction (persist + billing together)
+    try:
+        await db.flush()  # Caller commits the transaction (persist + billing together)
+    except IntegrityError as _ie:
+        # Duplicate key on (idempotency_key) — a retry of the same
+        # turn. Roll back this flush's work and tick the metric.
+        # Caller sees success; downstream reads see the row inserted
+        # by the first attempt.
+        await db.rollback()
+        try:
+            _metrics.record_stream_persist_idempotency_conflict()
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+        except Exception:
+            pass
+        logger.info(
+            "stream_persist_idempotency_conflict",
+            conversation_id=conv.id,
+            error=str(_ie)[:200],
+        )

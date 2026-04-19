@@ -132,8 +132,19 @@ async def hybrid_search(
     scope_source_ids: list[str] | None = None
     if scope_folder_id:
         from cyrenza.vault.resolver import resolve_folder_to_file_ids
+        # Reuse the same caller hybrid_search constructs below for the
+        # filename ACL pass — keeps a single source of truth.
+        if auth is None:
+            from cyrenza.vault.acl import _AclCaller
+            _scope_caller = _AclCaller(
+                user_id="", tenant_id=tenant_id,
+                workspace_id=workspace_id, role="admin",
+            )
+        else:
+            _scope_caller = auth
         scope_source_ids = await resolve_folder_to_file_ids(
             [scope_folder_id], tenant_id, workspace_id, db,
+            auth=_scope_caller,
         )
         if not scope_source_ids:
             return []
@@ -323,6 +334,7 @@ async def _semantic_search_with_latency(
             query=query, tenant_id=tenant_id, top_k=top_k * 3,
             source_ids=source_ids, min_score=min_score,
         )
+    # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as e:
         logger.warning("vault_hybrid_semantic_failed", error=str(e))
         return []
