@@ -666,6 +666,100 @@ class TenantPromptOverrideRow(Base):
     )
 
 
+class ShadowTestRow(Base):
+    """A/B test wrapping a candidate set of prompt overrides (PR6).
+
+    Created by an admin via ``POST /v1/admin/shadow-tests``. While
+    ``status='active'``, every chat turn for the same
+    ``(tenant_id, agent_id)`` runs the live response on the
+    ``baseline_overrides`` and (background-only, never user-visible)
+    re-runs on the ``candidate_overrides``. The diff between the two
+    is recorded on :class:`ShadowDiffRow` and the admin reviews them
+    before promoting the candidate to live or abandoning it.
+
+    Lifecycle: ``active`` → ``promoted`` (admin accepts;
+    candidate_overrides become the new live
+    TenantPromptOverrideRow set) OR ``abandoned`` (admin rejects).
+    """
+    __tablename__ = "shadow_tests"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    # JSONB list of {"agent_id_pattern": ..., "override_text": ...} dicts
+    # captured at test-creation time so the test is reproducible even
+    # if live overrides change underfoot.
+    baseline_overrides: Mapped[list] = mapped_column(JSONB, default=list)
+    candidate_overrides: Mapped[list] = mapped_column(JSONB, default=list)
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False,
+        server_default="active", default="active",
+    )
+    sample_size_target: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="50", default=50,
+    )
+    samples_recorded: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    created_by_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    ended_by_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    ended_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_shadow_tests_tenant_agent_status",
+            "tenant_id", "agent_id", "status",
+        ),
+    )
+
+
+class ShadowDiffRow(Base):
+    """One dual-emit observation under a shadow test (PR6).
+
+    The structural diff score is a composite of:
+      * Token-level Jaccard distance between baseline and candidate
+        outputs (text divergence).
+      * Length ratio.
+      * Tool-call sequence match (Jaccard over tool ids invoked).
+      * Citation presence parity.
+
+    See :func:`cyrenza.learning.shadow_tester.compute_structural_diff`
+    for the exact formula.
+    """
+    __tablename__ = "shadow_diffs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    shadow_test_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("shadow_tests.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    baseline_output: Mapped[str | None] = mapped_column(Text, nullable=True)
+    candidate_output: Mapped[str | None] = mapped_column(Text, nullable=True)
+    structural_diff_score: Mapped[float] = mapped_column(Float, nullable=False)
+    tool_call_diff: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_shadow_diffs_test_created", "shadow_test_id", "created_at"),
+    )
+
+
 class UploadByteLedgerRow(Base):
     """Persistent audit trail behind the byte-budget rate limiter (Tranche 5).
 

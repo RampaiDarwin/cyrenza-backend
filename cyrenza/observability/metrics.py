@@ -1064,6 +1064,16 @@ try:
         registry=_REGISTRY,
     )
 
+    # PR6 — shadow-test diff recorded. Histogram captures the
+    # composite divergence score [0, 1]; admins watch the median +
+    # tail for the test they're evaluating before promoting.
+    SHADOW_DIFF_RECORDED_TOTAL = Counter(
+        "cyrenza_shadow_diff_recorded_total",
+        "Shadow-test dual-emit diffs persisted.",
+        ["test_id"],
+        registry=_REGISTRY,
+    )
+
     # A7 / B2. Web search provider errors, bucketed by class to give
     # ops visibility without logging raw provider exceptions (which
     # may contain auth material). Visibility-only — no SLO.
@@ -2429,6 +2439,17 @@ def record_quality_gate_locale_unsupported() -> None:
     """PR4.E4 — quality gate detected non-English content."""
     if _METRICS_AVAILABLE:
         QUALITY_GATE_LOCALE_UNSUPPORTED_TOTAL.inc()
+
+
+def record_shadow_diff_recorded(*, test_id: str, composite: float) -> None:
+    """PR6 — a shadow-test dual-emit diff was persisted. ``composite``
+    is the [0, 1] divergence score; not labelled because Prometheus
+    label cardinality on a float would be huge."""
+    _ = composite  # composite goes to logs / DB, not the label set
+    if _METRICS_AVAILABLE:
+        SHADOW_DIFF_RECORDED_TOTAL.labels(
+            test_id=(test_id or "unknown")[:36],
+        ).inc()
 
 
 def record_web_search_provider_error(
