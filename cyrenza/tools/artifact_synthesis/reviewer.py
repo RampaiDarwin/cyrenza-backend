@@ -47,6 +47,100 @@ INDUSTRY_REVIEWER_AGENT_IDS: dict[str, str] = {
 }
 
 
+# ---------------------------------------------------------------------------
+# T-AE Phase 0 P0.7 — Archetype-specialised reviewers.
+#
+# A vertical reviewer like ``system-reviewer-legal`` is reviewing four
+# structurally different deliverables — litigation briefs, M&A contract
+# redlines, regulatory memos, patent prosecution. One checklist can't
+# carry the depth for all four. The archetype layer is additive: an
+# archetype-specialist reviewer is used when present, with graceful
+# fall-through to the vertical reviewer and then the generic.
+#
+# Lookup order (implemented in _pick_reviewer_agent_id):
+#   1. ``system-reviewer-{vertical}-{archetype}`` — if loaded.
+#   2. ``system-reviewer-{vertical}``              — existing behaviour.
+#   3. ``system-reviewer``                         — generic fallback.
+#
+# Archetype mapping is keyed on artifact_type. Unknown types drop to
+# the vertical reviewer (no archetype resolved). Adding a new archetype
+# specialist is a YAML add + one row in this table; no code change.
+# ---------------------------------------------------------------------------
+
+# artifact_type → archetype slug (lowercase, hyphenated). The archetype
+# slug is joined into the agent_id as ``system-reviewer-{vertical}-{slug}``.
+ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
+    # Legal — four sub-practices with distinct review disciplines.
+    "legal": {
+        # Transactional: contracts, M&A diligence, lease reviews, NDAs.
+        "contract_review": "transactional",
+        "due_diligence": "transactional",
+        "merger_agreement": "transactional",
+        "nda_review": "transactional",
+        "msa_review": "transactional",
+        "spa_review": "transactional",
+        "cap_table_memo": "transactional",
+        "lease_abstract": "transactional",
+        # Litigation: briefs, motions, depositions, case memos.
+        "case_memo": "litigation",
+        "motion": "litigation",
+        "motion_in_limine": "litigation",
+        "deposition_outline": "litigation",
+        "pleading_draft": "litigation",
+        "litigation_brief": "litigation",
+        # Regulatory: compliance, privacy, government investigations.
+        "regulatory_compliance_memo": "regulatory",
+        "dpia": "regulatory",
+        "sec_filing_memo": "regulatory",
+        "antitrust_review": "regulatory",
+        # IP: patents, trademarks, copyright.
+        "patent_memo": "ip",
+        "trademark_opinion": "ip",
+        "copyright_analysis": "ip",
+    },
+    # Finance — four sub-practices.
+    "finance": {
+        # M&A: sell-side and buy-side M&A pitchbooks, fairness opinions.
+        "pitch_book": "ma",
+        "fairness_opinion": "ma",
+        "investment_memo": "ma",
+        "valuation": "ma",
+        "deal_memo": "ma",
+        # Private credit / LBO / lender-side underwriting.
+        "credit_memo": "credit",
+        "lbo_analysis": "credit",
+        "covenant_analysis": "credit",
+        "underwriting_memo": "credit",
+        # Equity / debt capital markets — issuer-side.
+        "s1_section": "ecm-dcm",
+        "bond_prospectus_section": "ecm-dcm",
+        "ratings_memo": "ecm-dcm",
+        # Equity research / macro / sector primers.
+        "equity_research": "research",
+        "sector_primer": "research",
+        "market_update": "research",
+        "fpa_plan": "research",
+    },
+}
+
+
+def _resolve_archetype(
+    industry: str | None, artifact_type: str | None,
+) -> str | None:
+    """Map (industry, artifact_type) to an archetype slug, or ``None``
+    if no archetype specialist exists for this combination.
+
+    ``None`` is the signal for "fall through to the vertical reviewer" —
+    not a bug, just the explicit absence of an archetype mapping.
+    """
+    if not industry or not artifact_type:
+        return None
+    table = ARTIFACT_TYPE_TO_ARCHETYPE.get(industry.lower())
+    if not table:
+        return None
+    return table.get(artifact_type.lower())
+
+
 class ReviewerSetupError(RuntimeError):
     """Raised when the reviewer pipeline is misconfigured — specifically
     when the generic ``system-reviewer`` YAML is not loadable from the
@@ -108,6 +202,8 @@ def _classify_reviewer_outage(exc: BaseException) -> str:
         if isinstance(exc, _httpx.HTTPStatusError):
             try:
                 code = exc.response.status_code
+            # rationale: defensive read of a third-party exception
+            # attribute — exc.response may be None or malformed.
             except Exception:
                 code = None
             if code is not None and 500 <= code < 600:
@@ -130,35 +226,71 @@ def _classify_reviewer_outage(exc: BaseException) -> str:
     return "outage_other"
 
 
-def _pick_reviewer_agent_id(industry: str | None) -> str:
-    """Resolve which reviewer YAML to load for this industry.
+def _pick_reviewer_agent_id(
+    industry: str | None,
+    artifact_type: str | None = None,
+) -> str:
+    """Resolve which reviewer YAML to load for this (industry, artifact_type).
 
-    Returns the specialised reviewer id when we have one for the
-    industry AND the registry has it loaded; falls back to the generic
-    ``system-reviewer`` otherwise. Ticks
-    ``artifact_reviewer_failure_class_total{class="industry_specialist_missing"}``
-    on the fallback path so ops can see when a specialist YAML is
-    expected but absent (Remediation A6).
+    Lookup order (T-AE Phase 0 P0.7):
+
+      1. ``system-reviewer-{industry}-{archetype}`` when the artifact_type
+         maps to an archetype in :data:`ARTIFACT_TYPE_TO_ARCHETYPE` AND
+         the archetype YAML is loaded in the registry.
+      2. ``system-reviewer-{industry}`` — the existing vertical reviewer.
+      3. ``system-reviewer`` — the generic fallback.
+
+    The archetype layer is strictly additive — an archetype-specialist
+    that isn't loaded falls through quietly to the vertical reviewer
+    (no counter tick; that is expected during a phased archetype
+    rollout). A vertical specialist that isn't loaded DOES tick
+    ``industry_specialist_missing`` — that is a deploy bug, since every
+    vertical reviewer is supposed to ship by default.
     """
     if not industry:
         return REVIEWER_AGENT_ID
-    specialised = INDUSTRY_REVIEWER_AGENT_IDS.get(industry)
-    if not specialised:
-        return REVIEWER_AGENT_ID
+
     try:
         from cyrenza.agents.registry import get_registry
         registry = get_registry()
     # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
     except Exception:
         registry = None
+
+    # Step 1 — archetype specialist (optional, graceful fallback).
+    archetype = _resolve_archetype(industry, artifact_type)
+    if archetype and registry is not None:
+        vertical_slug = INDUSTRY_REVIEWER_AGENT_IDS.get(industry, "").replace(
+            "system-reviewer-", "", 1,
+        )
+        if vertical_slug:
+            archetype_agent_id = (
+                f"system-reviewer-{vertical_slug}-{archetype}"
+            )
+            if registry.get(archetype_agent_id):
+                return archetype_agent_id
+            # Archetype specialist expected per the mapping but not
+            # loaded — this is NOT the same as industry_specialist_missing
+            # because the archetype layer is phased-rollout. Debug-log
+            # only; no counter tick (that would false-positive during
+            # the rollout).
+            logger.debug(
+                "reviewer_archetype_specialist_missing",
+                industry=industry,
+                artifact_type=artifact_type,
+                archetype=archetype,
+                expected_agent_id=archetype_agent_id,
+                falling_through_to=INDUSTRY_REVIEWER_AGENT_IDS.get(industry),
+            )
+
+    # Step 2 — vertical specialist.
+    specialised = INDUSTRY_REVIEWER_AGENT_IDS.get(industry)
+    if not specialised:
+        return REVIEWER_AGENT_ID
     if registry is not None and registry.get(specialised):
         return specialised
-    # Specialist expected but missing — tick the attribution counter.
-    # PR4.G2 — log level is WARNING (not INFO) so a missing
-    # specialist YAML in production paginates an alert. The CI gate
-    # tests/test_all_specialists_present.py prevents this in code
-    # review by failing the build when INDUSTRY_REVIEWER_AGENT_IDS
-    # references a YAML that doesn't exist on disk.
+
+    # Step 3 — generic fallback (vertical specialist missing).
     _record_reviewer_failure_class("industry_specialist_missing")
     logger.warning(
         "reviewer_industry_specialist_missing",
@@ -194,12 +326,39 @@ class ReviewIssue:
 
 @dataclass
 class ReviewerVerdict:
-    """Outcome of one reviewer call."""
+    """Outcome of one reviewer call.
+
+    Capability 2 (audit follow-up) — two additional graded dimensions
+    that raise the reviewer's ceiling beyond pass/fail:
+
+      * ``conviction_score`` (0–10) — does the artifact commit to a
+        recommendation, or does it lay out options and hedge? High
+        scores reward explicit calls ("approve at 1.45× DSCR",
+        "decline until covenant is tightened"); low scores flag
+        summarisation-without-stance.
+      * ``specificity_score`` (0–10) — does the artifact cite specific
+        numbers, dates, and named entities, or does it use vague
+        phrases ("significant risk", "several sources suggest")?
+        High scores reward precision.
+
+    Both scores are ``None`` when the reviewer did not emit them
+    (parse failure, legacy reviewer prompts, older rows). Absence is
+    always a valid state; the quality gate only penalises when a
+    score is present AND below threshold.
+
+    The scores carry their own short explanations so the FE can
+    surface *why* an artifact scored what it did without re-running
+    the reviewer.
+    """
     passed: bool
     issues: list[ReviewIssue] = field(default_factory=list)
     reviewer_model: str = ""
     parse_failed: bool = False
     raw_text: str = ""
+    conviction_score: int | None = None
+    conviction_rationale: str = ""
+    specificity_score: int | None = None
+    specificity_rationale: str = ""
 
     @property
     def has_blocking_or_major(self) -> bool:
@@ -215,10 +374,134 @@ class ReviewerVerdict:
         """JSONB payload persisted to ``ArtifactRow.review_issues``."""
         return [i.to_dict() for i in self.issues]
 
+    def scores_payload(self) -> dict[str, Any]:
+        """Optional JSONB payload for the conviction/specificity
+        scores. Returns an empty dict when neither score is set so
+        callers can omit the metadata rather than write nulls."""
+        out: dict[str, Any] = {}
+        if self.conviction_score is not None:
+            out["conviction_score"] = int(self.conviction_score)
+            if self.conviction_rationale:
+                out["conviction_rationale"] = self.conviction_rationale[:500]
+        if self.specificity_score is not None:
+            out["specificity_score"] = int(self.specificity_score)
+            if self.specificity_rationale:
+                out["specificity_rationale"] = self.specificity_rationale[:500]
+        return out
+
 
 # ---------------------------------------------------------------------------
 # Public entry points
 # ---------------------------------------------------------------------------
+
+
+def _resolve_primary_tier(artifact_type: str) -> str:
+    """R2 — compute the primary reviewer tier for this artifact type.
+
+    Respects the ``reviewer_tier_override_enabled`` kill-switch: when
+    off, behave like pre-R2 and pin to ``expert``. When on, defer to
+    the per-type map in :mod:`reviewer_tier_map`.
+    """
+    try:
+        settings = get_settings()
+        if not getattr(settings, "reviewer_tier_override_enabled", True):
+            return "expert"
+    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
+    except Exception:
+        return "expert"
+    from cyrenza.tools.artifact_synthesis.reviewer_tier_map import (
+        resolve_reviewer_tier,
+    )
+    return resolve_reviewer_tier(artifact_type)
+
+
+async def _one_reviewer_pass_with_tier(
+    *,
+    artifact_text: str,
+    artifact_type: str,
+    audience: str,
+    sources_summary: str,
+    industry: str | None,
+    tier: str,
+) -> ReviewerVerdict:
+    """Run a single reviewer pass at an explicit tier and return the
+    :class:`ReviewerVerdict`. Fail-open semantics are preserved —
+    any error (setup, outage, parse) returns a ``not_reviewed`` style
+    verdict rather than raising, so both the primary call and the
+    shadow-sample call share identical error handling."""
+    try:
+        raw, model_id = await _call_reviewer(
+            artifact_text=artifact_text,
+            artifact_type=artifact_type,
+            audience=audience,
+            sources_summary=sources_summary,
+            industry=industry,
+            default_tier=tier,
+        )
+    except ReviewerSetupError as e:
+        logger.error("reviewer_setup_error", error=str(e)[:300], tier=tier)
+        return ReviewerVerdict(
+            passed=True, parse_failed=True, reviewer_model="setup_error",
+        )
+    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
+    except Exception as e:
+        failure_class = _classify_reviewer_outage(e)
+        _record_reviewer_failure_class(failure_class)
+        logger.warning(
+            "reviewer_call_failed",
+            failure_class=failure_class,
+            error=str(e)[:300],
+            error_type=e.__class__.__name__,
+            tier=tier,
+        )
+        return ReviewerVerdict(
+            passed=True, parse_failed=True, reviewer_model="error",
+        )
+    try:
+        return _parse_reviewer_output(raw, reviewer_model=model_id)
+    except ReviewerContractError as e:
+        logger.info("reviewer_contract_error_fail_open", error=str(e)[:200])
+        return ReviewerVerdict(
+            passed=True, parse_failed=True,
+            reviewer_model=model_id or "contract_error", raw_text=raw,
+        )
+
+
+def _classify_shadow_diff(
+    primary: ReviewerVerdict, shadow: ReviewerVerdict,
+) -> str:
+    """R2 — compare primary (cheap) vs shadow (expert) verdicts and
+    return the diff outcome label. Semantics (primary = new tier):
+
+    * ``parse_differ`` — exactly one of the two parsed cleanly
+    * ``new_missed_blocking`` — shadow caught a blocking issue the
+      primary didn't (the alarm)
+    * ``new_missed_major`` — shadow caught a major issue the primary
+      didn't (less urgent, still notable)
+    * ``new_caught_extra`` — primary caught any issue shadow didn't
+      (information only — primary isn't necessarily wrong)
+    * ``agree`` — the two verdicts have the same severity profile
+    """
+    if primary.parse_failed != shadow.parse_failed:
+        return "parse_differ"
+
+    primary_sevs = {i.severity for i in primary.issues}
+    shadow_sevs = {i.severity for i in shadow.issues}
+
+    shadow_blocking = any(i.severity == "blocking" for i in shadow.issues)
+    primary_blocking = any(i.severity == "blocking" for i in primary.issues)
+    if shadow_blocking and not primary_blocking:
+        return "new_missed_blocking"
+
+    shadow_major = any(i.severity == "major" for i in shadow.issues)
+    primary_major = any(i.severity == "major" for i in primary.issues)
+    if shadow_major and not primary_major:
+        return "new_missed_major"
+
+    if primary_sevs - shadow_sevs:
+        return "new_caught_extra"
+
+    return "agree"
 
 
 async def review_artifact(
@@ -231,66 +514,115 @@ async def review_artifact(
     industry: str | None = None,
 ) -> ReviewerVerdict:
     """Run the reviewer agent. Returns :class:`ReviewerVerdict` even
-    on failure — caller branches on ``parse_failed``."""
+    on failure — caller branches on ``parse_failed``.
+
+    R2 — chooses the reviewer tier per artifact type and optionally
+    runs a parallel expert-tier shadow pass for diff instrumentation.
+    The primary verdict is the one returned; the shadow result only
+    drives the ``cyrenza_reviewer_shadow_diff_total`` counter."""
     if not (artifact_text or "").strip():
         return ReviewerVerdict(passed=True, parse_failed=False)
 
+    primary_tier = _resolve_primary_tier(artifact_type)
+
+    # Tick tier-used so dashboards show which tier actually ran.
     try:
-        raw, model_id = await _call_reviewer(
+        from cyrenza.observability.metrics import record_reviewer_tier_used
+        record_reviewer_tier_used(
+            artifact_type=artifact_type or "unknown",
+            tier=primary_tier,
+        )
+    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
+    except Exception:
+        pass
+
+    # Decide whether to shadow. Only makes sense when primary != expert
+    # — if we'd already be running expert as primary, a shadow would
+    # be pure duplication.
+    do_shadow = False
+    sample_rate = 0.0
+    if primary_tier != "expert":
+        try:
+            sample_rate = float(
+                getattr(get_settings(), "reviewer_shadow_sample_rate", 0.0)
+            )
+        # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
+        except Exception:
+            sample_rate = 0.0
+        if sample_rate > 0.0:
+            import random as _random
+            do_shadow = _random.random() < sample_rate
+
+    if do_shadow:
+        import asyncio as _asyncio
+        primary_verdict, shadow_verdict = await _asyncio.gather(
+            _one_reviewer_pass_with_tier(
+                artifact_text=artifact_text,
+                artifact_type=artifact_type,
+                audience=audience,
+                sources_summary=sources_summary,
+                industry=industry,
+                tier=primary_tier,
+            ),
+            _one_reviewer_pass_with_tier(
+                artifact_text=artifact_text,
+                artifact_type=artifact_type,
+                audience=audience,
+                sources_summary=sources_summary,
+                industry=industry,
+                tier="expert",
+            ),
+        )
+
+        # Diff + record — best-effort; diff never blocks delivery.
+        try:
+            from cyrenza.observability.metrics import (
+                record_reviewer_shadow_diff,
+                record_reviewer_shadow_sample_cost,
+            )
+            outcome = _classify_shadow_diff(primary_verdict, shadow_verdict)
+            record_reviewer_shadow_diff(
+                artifact_type=artifact_type or "unknown",
+                outcome=outcome,
+            )
+            # Cost bound-check — crude estimate from artifact length.
+            # Avoids coupling to the provider's actual usage so we're
+            # not charging for a partial pass on error.
+            try:
+                from cyrenza.billing.preflight import estimate_request_cost
+                est = estimate_request_cost(
+                    tier="expert",
+                    input_tokens=max(500, len(artifact_text) // 4),
+                    output_tokens=500,
+                )
+                record_reviewer_shadow_sample_cost(
+                    artifact_type=artifact_type or "unknown",
+                    cost_usd=est,
+                )
+            # rationale: cost estimate is optional; any failure degrades silently
+            except Exception:
+                pass
+            logger.info(
+                "reviewer_shadow_diff",
+                artifact_type=artifact_type,
+                outcome=outcome,
+                primary_tier=primary_tier,
+            )
+        # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
+        except Exception:
+            pass
+
+        verdict = primary_verdict
+    else:
+        verdict = await _one_reviewer_pass_with_tier(
             artifact_text=artifact_text,
             artifact_type=artifact_type,
             audience=audience,
             sources_summary=sources_summary,
             industry=industry,
-        )
-    except ReviewerSetupError as e:
-        # ``yaml_missing`` class already ticked at the raise site;
-        # still fail-open so delivery is never blocked on config bug.
-        logger.error(
-            "reviewer_setup_error",
-            error=str(e)[:300],
-        )
-        return ReviewerVerdict(
-            passed=True,
-            parse_failed=True,
-            reviewer_model="setup_error",
-        )
-    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
-    except Exception as e:
-        # PR4.G1 — split the catch-all ``outage`` class so ops can
-        # tell flapping-provider from total-outage from network from
-        # 5xx-burst. Detection by exception type / module of origin
-        # (we can't always import provider exception classes here
-        # because they're optional dependencies).
-        failure_class = _classify_reviewer_outage(e)
-        _record_reviewer_failure_class(failure_class)
-        logger.warning(
-            "reviewer_call_failed",
-            failure_class=failure_class,
-            error=str(e)[:300],
-            error_type=e.__class__.__name__,
-        )
-        return ReviewerVerdict(
-            passed=True,   # fail-open — don't block on reviewer outage
-            parse_failed=True,
-            reviewer_model="error",
+            tier=primary_tier,
         )
 
-    try:
-        verdict = _parse_reviewer_output(raw, reviewer_model=model_id)
-    except ReviewerContractError as e:
-        # Phase 2b (final step) — a contradictory verdict now raises;
-        # we fail-open here so delivery is never blocked. The
-        # ``contradiction`` failure class already ticked at the raise
-        # site; ``parse_failed=True`` flips create_artifact's
-        # review_status to ``not_reviewed`` so the FE banner fires.
-        logger.info("reviewer_contract_error_fail_open", error=str(e)[:200])
-        return ReviewerVerdict(
-            passed=True,
-            parse_failed=True,
-            reviewer_model=model_id or "contract_error",
-            raw_text=raw,
-        )
     # Metric ticks happen here so success + parse failure both count.
     try:
         from cyrenza.observability.metrics import (
@@ -354,17 +686,24 @@ _REVIEW_USER_TEMPLATE = (
 async def _call_reviewer(
     *, artifact_text: str, artifact_type: str, audience: str,
     sources_summary: str, industry: str | None = None,
+    default_tier: str = "expert",
 ) -> tuple[str, str]:
-    """One Opus-tier reviewer pass. Returns (raw_text, model_used)."""
+    """One reviewer pass. Returns (raw_text, model_used).
+
+    ``default_tier`` selects the reviewer tier when the loaded agent
+    YAML doesn't pin its own ``model_id``. R2 — caller passes the
+    tier resolved from the per-type map when the override flag is on;
+    pre-R2 behaviour (``expert``) is preserved when the flag is off."""
     from cyrenza.agents.registry import get_registry
     from cyrenza.llm.providers import BlockDelta, get_provider
     from cyrenza.llm.registry import get_model, resolve_model
     from cyrenza.pipeline.prompt import build_system_prompt
 
-    # Phase D4 — model-tier discipline: reviewers run at the "expert"
-    # tier. Resolve once here so concrete model-ID strings stay out of
-    # this file and the registry remains the single source of truth.
-    _default_reviewer_model_id = resolve_model("expert").model_id
+    # Reviewers resolve their tier from the registry so concrete
+    # model-ID strings stay out of this file. Pre-R2: always
+    # ``expert``. R2: per-artifact-type map with ``expert`` pinned for
+    # high-stakes types, ``advanced`` for everything else.
+    _default_reviewer_model_id = resolve_model(default_tier).model_id
 
     try:
         registry = get_registry()
@@ -381,7 +720,9 @@ async def _call_reviewer(
     temperature = 0.0
     max_tokens = 2000
 
-    reviewer_agent_id = _pick_reviewer_agent_id(industry)
+    reviewer_agent_id = _pick_reviewer_agent_id(
+        industry, artifact_type=artifact_type,
+    )
     agent = registry.get(reviewer_agent_id) if registry is not None else None
     if agent is None:
         # _pick_reviewer_agent_id already falls back to the generic
@@ -423,9 +764,21 @@ async def _call_reviewer(
     model = get_model(model_id)
     provider = get_provider(model.provider)
 
+    # R1 — cache the reviewer system prompt. The specialist reviewer
+    # YAMLs are 6K+ chars (above the 4K cache threshold) and run on
+    # every artifact. build_cacheable_system_prompt no-ops on
+    # sub-threshold prefixes and on providers that don't advertise
+    # ``supports_prompt_cache``, so this is safe for any model.
+    cacheable_system: Any = system_prompt
+    if getattr(model, "supports_prompt_cache", False):
+        from cyrenza.llm.cache_control import build_cacheable_system_prompt
+        cacheable_system = build_cacheable_system_prompt(
+            cached_prefix=system_prompt,
+        )
+
     parts: list[str] = []
     async for event in provider.stream(
-        model=model, system_prompt=system_prompt,
+        model=model, system_prompt=cacheable_system,
         messages=[{"role": "user", "content": user}],
         tools=None, temperature=temperature, max_tokens=max_tokens,
     ):
@@ -539,10 +892,45 @@ def _parse_reviewer_output(raw: str, *, reviewer_model: str) -> ReviewerVerdict:
             "blocking/major issues."
         )
 
+    # Capability 2 — optional graded dimensions. Parser tolerates
+    # absence AND malformed values (out of range / non-int): each
+    # failed extraction leaves the score as None so the quality gate
+    # treats it as "not evaluated".
+    conviction_score, conviction_rationale = _parse_graded_score(
+        data.get("conviction_score"), data.get("conviction_rationale"),
+    )
+    specificity_score, specificity_rationale = _parse_graded_score(
+        data.get("specificity_score"), data.get("specificity_rationale"),
+    )
+
     return ReviewerVerdict(
         passed=passed,
         issues=issues,
         reviewer_model=reviewer_model,
         parse_failed=False,
         raw_text=raw[:8000],
+        conviction_score=conviction_score,
+        conviction_rationale=conviction_rationale,
+        specificity_score=specificity_score,
+        specificity_rationale=specificity_rationale,
     )
+
+
+def _parse_graded_score(
+    raw_score: Any, raw_rationale: Any,
+) -> tuple[int | None, str]:
+    """Coerce a graded 0..10 score + optional rationale from reviewer
+    JSON output. Returns ``(None, "")`` when the score is absent,
+    non-numeric, or out of range."""
+    if raw_score is None:
+        return None, ""
+    try:
+        score = int(raw_score)
+    except (TypeError, ValueError):
+        return None, ""
+    if score < 0 or score > 10:
+        return None, ""
+    rationale = ""
+    if isinstance(raw_rationale, str):
+        rationale = raw_rationale.strip()[:500]
+    return score, rationale
