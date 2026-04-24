@@ -1,20 +1,35 @@
-"""Signed download URL issuance (Tranche 7).
+"""Signed download URL issuance (Tranche 7) + connector callback
+signing (T-AE Phase 1 P1.8).
 
-Issues short-lived, tenant + file-bound download URLs so an agent
-response can embed a link the user clicks without re-authenticating.
-The URL is a JWT (HS256) over ``{tenant_id, file_id, user_id, exp}``.
+Two distinct contracts live here, sharing the same secret
+infrastructure (``settings.jwt_secret``):
 
-Used by:
-* ``GET /v1/vault/files/{file_id}/signed-url`` — issue a token.
-* ``GET /v1/vault/files/{file_id}/download?signed=TOKEN`` — verify
-  the token server-side before releasing the bytes.
+  1. **Vault download tokens** — JWT-bound short-TTL signed URLs a
+     logged-in user can hit without re-authenticating. Used by
+     ``GET /v1/vault/files/{file_id}/signed-url`` →
+     ``GET /v1/vault/files/{file_id}/download?signed=TOKEN``.
+
+  2. **Connector callback URLs (P1.8)** — HMAC-signed callback
+     endpoints that external systems (iManage / NetDocuments /
+     Datasite / Intralinks webhooks) hit to notify Cyrenza of
+     document changes. The URL carries a timestamp, a connector
+     context (``connector_id``, ``tenant_id``, ``event_type``), a
+     nonce, and an HMAC signature. The verifier checks signature
+     freshness + recomputes the HMAC — same ±300s replay-window
+     contract as :mod:`cyrenza.webhooks.dispatch`, which keeps the
+     review surface consistent with the existing webhook delivery
+     path.
 
 Design constraints:
 * TTL clamped to **[300s, 86400s]**. 5 min floor to prevent
   accidentally-leaked tokens from being useful; 24h ceiling to
   limit the blast radius.
-* Token is bound to the tenant AND file AND user. Cross-tenant token
-  reuse is impossible: the verifier rejects any mismatch.
+* Vault tokens are bound to tenant AND file AND user. Cross-tenant
+  token reuse is impossible: the verifier rejects any mismatch.
+* Connector callbacks are bound to tenant AND connector_id AND
+  event_type. A signature valid for Tenant A's QuickBooks
+  connector cannot be replayed against Tenant B's or against a
+  different connector inside the same tenant.
 * Every issue writes a ``tool_invocation_audit`` row +
   increments the ``cyrenza_signed_url_issued_total`` metric.
 
@@ -24,8 +39,12 @@ new secret to rotate.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 import time
 from dataclasses import dataclass
+from urllib.parse import quote, urlencode
 
 import jwt
 import structlog
@@ -38,6 +57,11 @@ logger = structlog.get_logger(__name__)
 # TTL guardrails — any caller who asks for something outside these gets clamped.
 TTL_FLOOR_SECONDS = 300
 TTL_CEILING_SECONDS = 86_400
+
+# Connector callback signature replay window — matches
+# cyrenza.webhooks.dispatch.SIGNATURE_MAX_AGE_SECONDS so the two
+# signing paths share the same review surface.
+CALLBACK_SIGNATURE_MAX_AGE_SECONDS = 300
 
 
 class SignedUrlError(RuntimeError):
@@ -120,3 +144,181 @@ def verify_signed_url_token(
         expires_at=int(payload["exp"]),
         token=token,
     )
+
+
+# ---------------------------------------------------------------------------
+# Connector callback URL signing (T-AE Phase 1 P1.8).
+#
+# Purpose: issue callback URLs for external systems (iManage,
+# NetDocuments, Datasite, Intralinks, etc.) to POST document-change
+# events to. The URL must carry a signature the verifier can check
+# without a DB round-trip, a replay window short enough to bound
+# the damage of a leaked URL, and a binding to the specific
+# (tenant, connector, event_type) it was issued for.
+#
+# Pattern mirrors cyrenza.webhooks.dispatch — HMAC-SHA256 over a
+# canonical form, with a ±300s replay window. Review surface stays
+# consistent with the outbound-webhook signing path.
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class ConnectorCallbackClaims:
+    """Decoded payload of a valid connector callback URL."""
+    tenant_id: str
+    connector_id: str
+    event_type: str
+    nonce: str
+    issued_at: int
+
+
+def _connector_callback_canonical_form(
+    *, tenant_id: str, connector_id: str, event_type: str,
+    nonce: str, timestamp: str,
+) -> bytes:
+    """Canonical byte form that both issuer and verifier HMAC over.
+
+    Order is fixed; separators are ``.`` (newline-free so URL-safe);
+    no optional fields — a future field addition would require a
+    new scheme version. Keep stable.
+    """
+    return (
+        f"cyrenza.connector_callback.v1|"
+        f"{tenant_id}|{connector_id}|{event_type}|"
+        f"{nonce}|{timestamp}"
+    ).encode()
+
+
+def issue_connector_callback_url(
+    *,
+    tenant_id: str,
+    connector_id: str,
+    event_type: str,
+    base_url: str,
+    secret: str | None = None,
+    ttl_seconds: int | None = None,
+) -> tuple[str, ConnectorCallbackClaims]:
+    """Construct a signed callback URL for an external connector.
+
+    The returned URL embeds ``?ts=...&nonce=...&sig=...`` over the
+    caller's ``base_url``; no path mutation. Query-string order is
+    preserved by :mod:`urllib.parse.urlencode` so the returned URL
+    is deterministic for the same inputs.
+
+    Parameters
+    ----------
+    tenant_id, connector_id, event_type
+        Binding scope. The verifier refuses any mismatch.
+    base_url
+        The URL the external system will hit (e.g.
+        ``https://api.cyrenza.com/v1/connectors/webhook/foo``).
+        Must already include the connector-specific path; we only
+        add query parameters.
+    secret
+        HMAC key. Defaults to ``settings.jwt_secret``. A separate
+        per-connector secret can be injected when that connector
+        warrants key isolation.
+    ttl_seconds
+        Informational only — the signature's validity is enforced
+        by :data:`CALLBACK_SIGNATURE_MAX_AGE_SECONDS` on the verify
+        side. ``ttl_seconds`` is NOT embedded (replay window is a
+        platform contract, not a caller choice) but the returned
+        claims include the issued_at so callers can log / display
+        the effective expiry.
+    """
+    # Informational TTL clamp — not applied to the signature.
+    if ttl_seconds is not None:
+        _ = _clamp_ttl(ttl_seconds)
+
+    settings = get_settings()
+    effective_secret = secret or settings.jwt_secret
+
+    now = int(time.time())
+    # 128-bit URL-safe nonce. Replay protection leans primarily on
+    # the timestamp window; the nonce is added so two signatures
+    # issued in the same second with the same binding are still
+    # distinguishable in audit logs.
+    nonce = secrets.token_urlsafe(16)
+    timestamp = str(now)
+
+    canonical = _connector_callback_canonical_form(
+        tenant_id=tenant_id, connector_id=connector_id,
+        event_type=event_type, nonce=nonce, timestamp=timestamp,
+    )
+    signature = hmac.new(
+        effective_secret.encode(), canonical, hashlib.sha256,
+    ).hexdigest()
+
+    sep = "&" if "?" in base_url else "?"
+    qs = urlencode({
+        "ts": timestamp,
+        "nonce": nonce,
+        "connector_id": connector_id,
+        "event_type": event_type,
+        "tenant_id": tenant_id,
+        "sig": signature,
+    }, quote_via=quote)
+    url = f"{base_url}{sep}{qs}"
+
+    try:
+        from cyrenza.observability.metrics import record_signed_url_issued
+        record_signed_url_issued(tenant_id=tenant_id)
+    # rationale: issuance metric best-effort; URL emission must not depend on metrics
+    except Exception:
+        pass
+
+    return url, ConnectorCallbackClaims(
+        tenant_id=tenant_id,
+        connector_id=connector_id,
+        event_type=event_type,
+        nonce=nonce,
+        issued_at=now,
+    )
+
+
+def verify_connector_callback_signature(
+    *,
+    tenant_id: str,
+    connector_id: str,
+    event_type: str,
+    nonce: str,
+    timestamp: str,
+    signature: str,
+    secret: str | None = None,
+    max_age_seconds: int = CALLBACK_SIGNATURE_MAX_AGE_SECONDS,
+    now: float | None = None,
+) -> bool:
+    """Constant-time verification for an incoming connector callback.
+
+    Returns True iff:
+
+      * ``timestamp`` parses as a unix-second integer AND is within
+        ±``max_age_seconds`` of the current clock (replay window).
+      * The recomputed HMAC matches ``signature`` byte-for-byte
+        (via :func:`hmac.compare_digest`; never ``==``).
+
+    Any failure returns False — never raises, so callers can
+    uniformly return HTTP 401 without exception plumbing. Any
+    tampering with tenant_id / connector_id / event_type / nonce /
+    timestamp invalidates the signature.
+    """
+    try:
+        ts = int(timestamp)
+    except (TypeError, ValueError):
+        return False
+
+    current = now if now is not None else time.time()
+    if abs(current - ts) > max_age_seconds:
+        return False
+
+    settings = get_settings()
+    effective_secret = secret or settings.jwt_secret
+
+    canonical = _connector_callback_canonical_form(
+        tenant_id=tenant_id, connector_id=connector_id,
+        event_type=event_type, nonce=nonce, timestamp=timestamp,
+    )
+    expected = hmac.new(
+        effective_secret.encode(), canonical, hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected, signature)
