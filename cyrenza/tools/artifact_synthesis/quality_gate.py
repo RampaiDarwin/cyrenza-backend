@@ -259,8 +259,114 @@ _FILLER_EXCLUSIONS_BY_INDUSTRY: dict[str, set[str]] = {
     },
 }
 
-_HEDGE_UNCITED_DENSITY_MAX = 0.3
-_FILLER_RATE_PER_1000_MAX = 3.0
+# ---------------------------------------------------------------------------
+# Per-industry gate thresholds (T-AE Phase 0 P0.3).
+#
+# The previous single-global thresholds under-fit some verticals:
+#
+#   * Legal and insurance professional writing is structurally
+#     hedge-heavy ("may be subject to", "could be interpreted",
+#     "depending on jurisdiction") — a 0.30 uncited-hedge ceiling
+#     flags legitimate professional prose. Raised to 0.45.
+#   * Legal memos and insurance coverage opinions are denser than CRE
+#     underwriting memos — a 3.0x narrative ratio over-weights the
+#     structured-number verticals where the artifact IS mostly
+#     numbers. Dropped to 2.0 for legal/insurance, 2.5 for consulting
+#     / marketing / residential / business, preserved at 3.0 for
+#     CRE / finance.
+#   * Filler rate stays at 3.0 per 1000 words globally (the existing
+#     per-industry pattern exclusions already tune this via
+#     ``_FILLER_EXCLUSIONS_BY_INDUSTRY``).
+#   * Provenance coverage minimum stays at 0.80 for every vertical —
+#     this is the core quality bar that makes the provenance moat
+#     meaningful, and loosening it would undermine the entire
+#     four-marker story.
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class IndustryGateThresholds:
+    """Per-industry thresholds for the quality gate's soft rules."""
+    narrative_ratio_min: float
+    hedge_uncited_density_max: float
+    provenance_coverage_min: float
+    filler_rate_per_1000_max: float
+
+
+_GATE_THRESHOLDS_BY_INDUSTRY: dict[str, IndustryGateThresholds] = {
+    "legal": IndustryGateThresholds(
+        narrative_ratio_min=2.0,
+        hedge_uncited_density_max=0.45,
+        provenance_coverage_min=0.80,
+        filler_rate_per_1000_max=3.0,
+    ),
+    "insurance": IndustryGateThresholds(
+        narrative_ratio_min=2.0,
+        hedge_uncited_density_max=0.45,
+        provenance_coverage_min=0.80,
+        filler_rate_per_1000_max=3.0,
+    ),
+    "finance": IndustryGateThresholds(
+        narrative_ratio_min=3.0,
+        hedge_uncited_density_max=0.25,
+        provenance_coverage_min=0.80,
+        filler_rate_per_1000_max=3.0,
+    ),
+    "commercial_real_estate": IndustryGateThresholds(
+        narrative_ratio_min=3.0,
+        hedge_uncited_density_max=0.25,
+        provenance_coverage_min=0.80,
+        filler_rate_per_1000_max=3.0,
+    ),
+    "residential_real_estate": IndustryGateThresholds(
+        narrative_ratio_min=2.5,
+        hedge_uncited_density_max=0.30,
+        provenance_coverage_min=0.80,
+        filler_rate_per_1000_max=3.0,
+    ),
+    "consulting": IndustryGateThresholds(
+        narrative_ratio_min=2.5,
+        hedge_uncited_density_max=0.30,
+        provenance_coverage_min=0.80,
+        filler_rate_per_1000_max=3.0,
+    ),
+    "marketing": IndustryGateThresholds(
+        narrative_ratio_min=2.5,
+        hedge_uncited_density_max=0.30,
+        provenance_coverage_min=0.80,
+        filler_rate_per_1000_max=3.0,
+    ),
+    "business": IndustryGateThresholds(
+        narrative_ratio_min=2.5,
+        hedge_uncited_density_max=0.30,
+        provenance_coverage_min=0.80,
+        filler_rate_per_1000_max=3.0,
+    ),
+}
+
+# Default thresholds for unknown industries — the previous single
+# set of global constants. Mid-tier across every axis.
+_DEFAULT_GATE_THRESHOLDS = IndustryGateThresholds(
+    narrative_ratio_min=3.0,
+    hedge_uncited_density_max=0.30,
+    provenance_coverage_min=0.80,
+    filler_rate_per_1000_max=3.0,
+)
+
+
+def resolve_gate_thresholds(industry: str | None) -> IndustryGateThresholds:
+    """Look up the quality-gate thresholds for ``industry``.
+
+    Falls back to :data:`_DEFAULT_GATE_THRESHOLDS` for unknown or
+    missing industries (safe default — the old single-global values).
+    """
+    key = (industry or "").lower()
+    return _GATE_THRESHOLDS_BY_INDUSTRY.get(key, _DEFAULT_GATE_THRESHOLDS)
+
+
+# Preserved for back-compat — callers that read these module-level
+# constants still work, but the gate itself now resolves per industry.
+# New code should use :func:`resolve_gate_thresholds`.
+_HEDGE_UNCITED_DENSITY_MAX = _DEFAULT_GATE_THRESHOLDS.hedge_uncited_density_max
+_FILLER_RATE_PER_1000_MAX = _DEFAULT_GATE_THRESHOLDS.filler_rate_per_1000_max
 
 
 def _filler_patterns_for_industry(industry: str) -> tuple[re.Pattern, ...]:
@@ -304,6 +410,60 @@ def _per_section_floor_failures(
         if wc < min_words:
             failures.append((sec.heading, wc, min_words))
     return failures
+
+
+# Capability 2 — modal / epistemic hedges that the plan flags as
+# indicators of "refused to commit". Matched as whole-word tokens so
+# "potentially" catches the adverb but "potent" doesn't false-hit.
+_CONCLUSION_HEDGE_WORDS: tuple[str, ...] = (
+    "might", "could", "may", "perhaps", "possibly", "seems",
+    "seemingly", "appears", "appear", "arguably", "potentially",
+    "somewhat", "arguable", "maybe", "conceivably",
+)
+# Shadow-mode warn threshold: 35% of sentences in conclusion sections
+# containing a hedge word. Above this, emit a metric + log for the
+# 2-week observation window before flipping to a hard reject.
+_CONCLUSION_HEDGE_DENSITY_WARN = 0.35
+
+
+def _conclusion_hedge_density(result: "SynthesisResult") -> float:
+    """Fraction of sentences in Recommendation / Decision / Conclusion
+    sections that contain at least one hedge word. Returns 0.0 when
+    the artifact has no identifiable conclusion section."""
+    if not result or not getattr(result, "sections", None):
+        return 0.0
+    conclusion_bodies: list[str] = []
+    for sec in result.sections:
+        heading_lc = (getattr(sec, "heading", "") or "").lower()
+        if any(
+            marker in heading_lc
+            for marker in (
+                "recommendation", "decision", "conclusion", "verdict",
+                "call to action", "proposed action",
+            )
+        ):
+            conclusion_bodies.append(getattr(sec, "body", "") or "")
+    if not conclusion_bodies:
+        return 0.0
+
+    pattern = re.compile(
+        r"\b(" + "|".join(re.escape(w) for w in _CONCLUSION_HEDGE_WORDS)
+        + r")\b",
+        re.IGNORECASE,
+    )
+    total_sentences = 0
+    hedge_sentences = 0
+    for body in conclusion_bodies:
+        for raw in _SENTENCE_SPLIT_RE.split(body):
+            s = raw.strip()
+            if not s:
+                continue
+            total_sentences += 1
+            if pattern.search(s):
+                hedge_sentences += 1
+    if total_sentences == 0:
+        return 0.0
+    return hedge_sentences / total_sentences
 
 
 def _hedge_verb_uncited_density(full_text: str) -> float:
@@ -375,9 +535,21 @@ def evaluate(
     spec: ArtifactSpec,
 ) -> QualityReport:
     """Score a synthesis result. Every failing rule is an ``error`` that
-    blocks delivery until the engine retries at the escalated tier."""
+    blocks delivery until the engine retries at the escalated tier.
+
+    Soft-rule thresholds (narrative ratio, hedge density, filler rate)
+    are resolved per-industry via :func:`resolve_gate_thresholds`.
+    Legal / insurance verticals get a more permissive hedge ceiling
+    (0.45 vs 0.30) because professional prose in those domains is
+    structurally hedge-heavy; CRE / finance keep the strictest
+    narrative ratio (3.0x) because those artifacts are expected to be
+    substantially denser than the input narrative. Provenance coverage
+    stays at 0.80 across every vertical — that is the core quality bar
+    that makes the four-marker provenance story meaningful.
+    """
     issues: list[QualityIssue] = []
     score = 1.0
+    gate_thresholds = resolve_gate_thresholds(getattr(spec, "domain", None))
 
     # 1. Required sections present ------------------------------------------
     if spec.resolved_template is not None:
@@ -434,38 +606,41 @@ def evaluate(
     narrative_words = _count_words(spec.narrative)
     if narrative_words >= 50:
         ratio = total_words / max(1, narrative_words)
-        if ratio < 3.0:
+        narrative_floor = gate_thresholds.narrative_ratio_min
+        if ratio < narrative_floor:
             issues.append(QualityIssue(
                 code="insufficient_depth_vs_narrative",
                 message=(
                     f"Document is only {ratio:.1f}x the narrative length; "
-                    f"minimum is 3x."
+                    f"minimum for this vertical is {narrative_floor:.1f}x."
                 ),
             ))
             score -= 0.2
 
     # 4b. Locale check ------------------------------------------------------
-    # PR4.E4 — every English-specific check below this point (numeric
-    # claim regex, hedge-verb set, filler patterns) silently passes
-    # vacuously on non-English content because their patterns don't
-    # match. Detect non-English content and emit one explicit major
-    # issue so the limitation is visible: the reviewer treats it as
-    # blocking, the engine retries once at the escalated tier, and a
-    # second failure flips review_status='failed' with this code on
-    # the issue list.
+    # Plan-3 override Item B — multilingual support shipped via the
+    # GLOBAL_PREAMBLE meta-instruction. Cyrenza now responds in the
+    # user's language; the English-only checks (5–7: numeric coverage,
+    # hedge density, filler density) are skipped for non-English
+    # content. STRUCTURAL checks (1–4 already ran above; 8 runs below)
+    # still apply — a non-English artifact with missing required
+    # sections still fails the gate. The advisory issue is
+    # severity="info" so it doesn't poison the final passed
+    # determination at line ~620.
     full_text = "\n\n".join(s.body for s in result.sections)
-    if _looks_non_english(full_text):
+    _locale_unsupported = _looks_non_english(full_text)
+    if _locale_unsupported:
         issues.append(QualityIssue(
-            code="quality_gate_locale_unsupported",
+            code="quality_gate_locale_advisory",
             message=(
-                "Quality gate detected non-English content; the "
+                "Quality gate detected non-English content. The "
                 "English-specific provenance, hedge-verb, and filler "
-                "checks would otherwise pass vacuously. Multilingual "
-                "support is on the roadmap; today the gate cannot "
-                "vouch for this artifact's quality."
+                "checks were skipped. Cyrenza supports responding in "
+                "any language the model handles natively; per-locale "
+                "quality validation is on the roadmap."
             ),
+            severity="info",
         ))
-        score -= 0.10
         try:
             from cyrenza.observability.metrics import (
                 record_quality_gate_locale_unsupported,
@@ -474,19 +649,24 @@ def evaluate(
         # rationale: metric tick best-effort; never block the gate
         except Exception:
             pass
-        # Skip checks 5–7 (numeric claim coverage, hedge-verb density,
-        # filler rate) — they're English-only and would muddy the
-        # signal. Empty-section check (8) is locale-agnostic and
-        # still runs below.
-        return QualityReport(
-            passed=False,
-            score=max(0.0, score),
-            issues=issues,
-        )
+        try:
+            import structlog as _sl
+            _sl.get_logger(__name__).info(
+                "quality_gate_locale_advisory",
+                section_count=len(result.sections),
+                sample_chars=len(full_text[:500]),
+            )
+        # rationale: log line best-effort; gate decision is what matters
+        except Exception:
+            pass
 
     # 5. Provenance coverage (≥ 2 numeric claims trigger) ------------------
+    # Plan-3 override Item B — checks 5–7 are English-only patterns.
+    # Skip them on non-English content; structural checks (1–4 above,
+    # 8 below) still apply so missing sections / thin sections / empty
+    # sections still flunk a non-English artifact.
     numeric_claims = _count_numeric_claims(full_text)
-    if numeric_claims >= _NUMERIC_CLAIM_MIN:
+    if not _locale_unsupported and numeric_claims >= _NUMERIC_CLAIM_MIN:
         try:
             from cyrenza.config import get_settings
             from cyrenza.tools.artifact_synthesis.provenance import (
@@ -561,8 +741,11 @@ def evaluate(
                 pass
 
     # 6. Hedge-verb uncited density ----------------------------------------
-    uncited_density = _hedge_verb_uncited_density(full_text)
-    if uncited_density > _HEDGE_UNCITED_DENSITY_MAX:
+    uncited_density = (
+        _hedge_verb_uncited_density(full_text)
+        if not _locale_unsupported else 0.0
+    )
+    if uncited_density > gate_thresholds.hedge_uncited_density_max:
         issues.append(QualityIssue(
             code="claim_uncited",
             message=(
@@ -576,8 +759,11 @@ def evaluate(
 
     # 7. Per-industry filler rate ------------------------------------------
     industry = (getattr(spec, "domain", "") or "").lower()
-    hits, filler_rate = _filler_hit_rate_per_1000(full_text, industry)
-    if filler_rate > _FILLER_RATE_PER_1000_MAX:
+    if _locale_unsupported:
+        hits, filler_rate = 0, 0.0
+    else:
+        hits, filler_rate = _filler_hit_rate_per_1000(full_text, industry)
+    if filler_rate > gate_thresholds.filler_rate_per_1000_max:
         issues.append(QualityIssue(
             code="filler_density",
             message=(
@@ -600,6 +786,33 @@ def evaluate(
             ),
         ))
         score -= 0.1
+
+    # 9. Capability 2 — hedging density in CONCLUSION sections (SHADOW MODE).
+    #
+    # Counts modal / epistemic hedges ("might", "could", "perhaps",
+    # "possibly", "seems", "appears", "arguably", "potentially",
+    # "somewhat") inside Recommendation / Decision / Conclusion
+    # sections. Pure observability today — records a metric + logs
+    # a warn when density > 35%. Flip to ``issues.append`` after the
+    # 2-week observation window documented on this check's plan
+    # entry so tenants can first review "would have failed" counts
+    # on the admin dashboard before the gate starts rejecting.
+    hedge_density = _conclusion_hedge_density(result)
+    if hedge_density > _CONCLUSION_HEDGE_DENSITY_WARN:
+        try:
+            from cyrenza.observability.metrics import (
+                record_artifact_conclusion_hedge_shadow,
+            )
+            record_artifact_conclusion_hedge_shadow(density=hedge_density)
+        # rationale: quality gate internal guard; ultimate fallback is to accept with warnings rather than fail the turn
+        except Exception:
+            pass
+        logger.warning(
+            "conclusion_hedge_density_shadow",
+            density=round(hedge_density, 3),
+            threshold=_CONCLUSION_HEDGE_DENSITY_WARN,
+            artifact_type=spec.artifact_type,
+        )
 
     score = max(0.0, min(1.0, score))
     errors_present = any(i.severity == "error" for i in issues)
