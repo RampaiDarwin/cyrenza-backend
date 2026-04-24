@@ -63,6 +63,7 @@ def apply_vault_acl(
     include_pending: bool = False,
     entity_type: str | None = None,
     entity_id: str | None = None,
+    wall_excluded_entity_ids: frozenset[str] | None = None,
 ) -> tuple[Select, Callable[[VaultFileRow], bool]]:
     """Apply tenant, workspace, ACL, status, and soft-delete filters.
 
@@ -106,6 +107,12 @@ def apply_vault_acl(
         entity_id, or a different entity_type) are filtered out.
         When either arg is None, entity filtering is skipped
         (legacy cross-entity behaviour preserved).
+    wall_excluded_entity_ids
+        T-AE Phase 1 P1.2 — pre-computed set of entity_ids the
+        caller is walled-off from for ``entity_type``. Resolve via
+        :func:`cyrenza.security.walls.excluded_entity_ids_for_user`
+        before invoking. Files whose entity_id is in this set are
+        dropped from the result.
     """
     caller = _caller_from(auth)
 
@@ -123,6 +130,20 @@ def apply_vault_acl(
                     VaultFileRow.entity_type == entity_type,
                     VaultFileRow.entity_id == entity_id,
                 ),
+            )
+        )
+
+    # --- T-AE Phase 1 P1.2 — wall exclusion (synchronous path only).
+    # apply_vault_acl is synchronous by contract (returns stmt +
+    # py_filter) so it can't await on the DB-bound wall resolver. The
+    # wall-aware wrapper apply_vault_acl_async() (below) handles the
+    # async resolution and passes in the pre-computed exclusion set.
+    if entity_type is not None and wall_excluded_entity_ids:
+        stmt = stmt.where(
+            or_(
+                VaultFileRow.entity_type.is_(None),
+                VaultFileRow.entity_type != entity_type,
+                VaultFileRow.entity_id.notin_(wall_excluded_entity_ids),
             )
         )
 
@@ -172,3 +193,54 @@ def apply_vault_acl(
         return caller.user_id in allowed
 
     return stmt, py_filter
+
+
+async def apply_vault_acl_with_walls(
+    stmt: Select,
+    auth: Any,
+    db: Any,
+    *,
+    include_deleted: bool = False,
+    include_pending: bool = False,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+) -> tuple[Select, Callable[[VaultFileRow], bool]]:
+    """Async convenience wrapper that resolves the caller's wall
+    exclusions before delegating to :func:`apply_vault_acl` (T-AE
+    Phase 1 P1.2).
+
+    Use this variant in call sites that are already async and have
+    a DB session in hand. Pure-sync call sites continue to use
+    :func:`apply_vault_acl` with a pre-computed
+    ``wall_excluded_entity_ids`` when they need wall enforcement.
+
+    Returns the same ``(stmt, py_filter)`` tuple as the sync helper.
+    When ``entity_type`` is None or the user is not on any wall for
+    the entity_type, no wall filter is added — behaviour is
+    identical to the sync helper.
+    """
+    caller = _caller_from(auth)
+
+    wall_excluded: frozenset[str] = frozenset()
+    if entity_type and caller.user_id and caller.tenant_id:
+        try:
+            from cyrenza.security.walls import excluded_entity_ids_for_user
+            wall_excluded = await excluded_entity_ids_for_user(
+                user_id=caller.user_id,
+                tenant_id=caller.tenant_id,
+                entity_type=entity_type,
+                db=db,
+            )
+        # rationale: walls fail-open on infrastructure errors; vault access
+        # doesn't 500 on a transient DB blip — entity-scope filter still applies.
+        except Exception:
+            wall_excluded = frozenset()
+
+    return apply_vault_acl(
+        stmt, auth,
+        include_deleted=include_deleted,
+        include_pending=include_pending,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        wall_excluded_entity_ids=wall_excluded,
+    )

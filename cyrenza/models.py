@@ -3024,6 +3024,80 @@ class TenantLearningEffectivenessRow(Base):
     )
 
 
+class WallRow(Base):
+    """Ethical-wall / Chinese-wall row (T-AE Phase 1 P1.2).
+
+    A wall is a conflict barrier between two groups of entities
+    (matters / deals / policies / etc.) and their associated users
+    within the same tenant. Users on SIDE A cannot see content
+    scoped to SIDE B's entities, and vice versa.
+
+    The two-sided model keeps the common legal / finance use cases
+    compact:
+
+      * Legal — Matter Alpha vs. Matter Helios (adversarial or same
+        counterparty on opposite sides). entity_type="matter".
+      * Finance — a live M&A deal vs. research coverage of the same
+        issuer. entity_type="deal" (MNPI-driven Chinese wall).
+
+    A user on NEITHER side receives no wall-derived restriction from
+    this row. Multiple walls may apply to a tenant simultaneously;
+    the resolver unions the exclusions across every active wall a
+    user is on.
+
+    The ``active`` column lets compliance toggle walls without
+    losing the audit trail.
+    """
+
+    __tablename__ = "walls"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Entity type the wall operates on (matter, deal, asset, etc. —
+    # see cyrenza.memory.entities for the canonical vocabulary).
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    # User IDs on each side of the wall.
+    side_a_user_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    # Entity IDs that belong to side A. Users on side A may see
+    # these; users on side B may NOT.
+    side_a_entity_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    side_b_user_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    side_b_entity_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true", default=True,
+    )
+    created_by: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_walls_tenant_active", "tenant_id", "active"),
+        Index("ix_walls_tenant_entity_type", "tenant_id", "entity_type"),
+    )
+
+
 class TenantTemplateOverrideRow(Base):
     __tablename__ = "tenant_template_overrides"
 

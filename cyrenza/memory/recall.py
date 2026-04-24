@@ -150,19 +150,37 @@ async def recall_memories(
     out — matter-A recall must not leak into matter-B. When both
     args are None, entity filtering is skipped entirely (legacy
     cross-entity behaviour preserved).
+
+    T-AE Phase 1 P1.2 — when the tenant has active walls on the
+    ``entity_type`` being queried, rows whose entity_id appears in
+    the user's wall-exclusion set are dropped. Opt-in: tenants
+    without walls configured see no behaviour change.
     """
     from cyrenza.config import get_settings
+
+    # T-AE Phase 1 P1.2 — resolve wall exclusions for this user once
+    # per recall so both the semantic and keyword paths apply the
+    # same filter. Empty set when no walls / opt-out tenant.
+    wall_excluded: frozenset[str] = frozenset()
+    if entity_type and user_id:
+        from cyrenza.security.walls import excluded_entity_ids_for_user
+        wall_excluded = await excluded_entity_ids_for_user(
+            user_id=user_id, tenant_id=tenant_id,
+            entity_type=entity_type, db=db,
+        )
 
     # 1. Semantic search (accurate, handles paraphrasing)
     semantic_results = await _semantic_recall(
         query, tenant_id, user_id, limit=20,
         entity_type=entity_type, entity_id=entity_id,
+        wall_excluded_entity_ids=wall_excluded,
     )
 
     # 2. Keyword search (catches exact matches semantic might miss)
     keyword_results = await _keyword_recall(
         query, tenant_id, user_id, db, limit=20,
         entity_type=entity_type, entity_id=entity_id,
+        wall_excluded_entity_ids=wall_excluded,
     )
 
     # 3. Merge and deduplicate by memory_id
@@ -406,6 +424,31 @@ def _entity_scope_filter(
     )
 
 
+def _wall_exclusion_filter(
+    entity_type: str | None,
+    excluded_entity_ids: frozenset[str] | None,
+):
+    """Return a SQLAlchemy WHERE clause enforcing wall exclusions
+    (T-AE Phase 1 P1.2).
+
+    Given an exclusion set resolved by
+    :func:`cyrenza.security.walls.excluded_entity_ids_for_user`,
+    this filter drops every memory whose (entity_type, entity_id)
+    matches the wall-excluded list. Unscoped rows (entity_type IS
+    NULL) are never blocked — walls operate on scoped content only.
+
+    Returns None when no filter should apply (empty exclusion set or
+    no entity_type provided).
+    """
+    if not excluded_entity_ids or not entity_type:
+        return None
+    return or_(
+        MemoryRow.entity_type.is_(None),
+        MemoryRow.entity_type != entity_type,
+        MemoryRow.entity_id.notin_(excluded_entity_ids),
+    )
+
+
 async def _semantic_recall(
     query: str,
     tenant_id: str,
@@ -414,12 +457,18 @@ async def _semantic_recall(
     *,
     entity_type: str | None = None,
     entity_id: str | None = None,
+    wall_excluded_entity_ids: frozenset[str] | None = None,
 ) -> list[MemoryRow]:
     """Recall via embedding similarity in Weaviate CyrenzaMemories collection.
 
     When ``entity_type``+``entity_id`` are both provided, the DB-load
     step filters the Weaviate hits through :func:`_entity_scope_filter`
     so only in-scope + unscoped rows return.
+
+    T-AE Phase 1 P1.2 — ``wall_excluded_entity_ids`` drops wall-blocked
+    rows in the same DB-load step. Applied as a SQL NOT IN rather
+    than a post-fetch Python filter so the index on
+    (tenant_id, entity_type, entity_id) is used.
     """
     if not query:
         return []
@@ -458,6 +507,14 @@ async def _semantic_recall(
             entity_filter = _entity_scope_filter(entity_type, entity_id)
             if entity_filter is not None:
                 stmt = stmt.where(entity_filter)
+            # T-AE Phase 1 P1.2 — wall exclusion applied alongside the
+            # entity scope so a Weaviate hit pointing at a wall-excluded
+            # entity_id never loads into the result set.
+            wall_filter = _wall_exclusion_filter(
+                entity_type, wall_excluded_entity_ids,
+            )
+            if wall_filter is not None:
+                stmt = stmt.where(wall_filter)
             db_result = await session.execute(stmt)
             memories_by_id = {m.id: m for m in db_result.scalars().all()}
 
@@ -485,12 +542,16 @@ async def _keyword_recall(
     *,
     entity_type: str | None = None,
     entity_id: str | None = None,
+    wall_excluded_entity_ids: frozenset[str] | None = None,
 ) -> list[MemoryRow]:
     """Recall via keyword ILIKE matching in Postgres. Cross-agent (no agent_id filter).
 
     T-AE Phase 1 P1.1 — when ``entity_type``+``entity_id`` are both
     provided, the WHERE clause adds an entity-scope filter (in-scope
     OR unscoped rows only).
+
+    T-AE Phase 1 P1.2 — ``wall_excluded_entity_ids`` drops any row
+    whose entity_id is in the caller's wall-exclusion set.
     """
     now = datetime.now(timezone.utc)
 
@@ -504,6 +565,13 @@ async def _keyword_recall(
     entity_filter = _entity_scope_filter(entity_type, entity_id)
     if entity_filter is not None:
         filters.append(entity_filter)
+
+    # T-AE Phase 1 P1.2 — wall exclusion.
+    wall_filter = _wall_exclusion_filter(
+        entity_type, wall_excluded_entity_ids,
+    )
+    if wall_filter is not None:
+        filters.append(wall_filter)
 
     # Extract meaningful keywords from query
     keywords = [w for w in re.findall(r'\b\w{3,}\b', query.lower()) if len(w) >= 3]

@@ -102,6 +102,43 @@ from cyrenza.routers.admin.connectors import (
     rotate_kek,
 )
 from cyrenza.routers.admin.connectors import router as _connectors_admin_router
+# Capability 2 — learning-effectiveness dashboard.
+from cyrenza.routers.admin.learning import (
+    get_learning_effectiveness,
+)
+from cyrenza.routers.admin.learning import router as _learning_router
+# Capability 2 — benchmark triage endpoints.
+from cyrenza.routers.admin.benchmarks import (
+    get_benchmark_run,
+    list_benchmark_runs,
+)
+from cyrenza.routers.admin.benchmarks import router as _benchmarks_admin_router
+# Capability 1 follow-up — embedding-budget flag-flip observation surface.
+from cyrenza.routers.admin.embedding_budget import (
+    flag_flip_readiness,
+    list_embedding_budget_status,
+    set_enforcement_for_tenant,
+)
+from cyrenza.routers.admin.embedding_budget import router as _embedding_budget_router
+# Capability 3 — firm-POV review workflow.
+from cyrenza.routers.admin.firm_pov import (
+    approve_firm_pov,
+    edit_firm_pov,
+    get_firm_pov,
+    list_firm_povs,
+    reject_firm_pov,
+)
+from cyrenza.routers.admin.firm_pov import router as _firm_pov_router
+# T-AE Phase 1 P1.2 — ethical-wall / Chinese-wall CRUD.
+from cyrenza.routers.admin.walls import (
+    create_wall,
+    delete_wall,
+    get_wall,
+    list_walls,
+    toggle_wall,
+    update_wall,
+)
+from cyrenza.routers.admin.walls import router as _walls_router
 
 
 router = APIRouter(tags=["admin"])
@@ -114,6 +151,11 @@ router.include_router(_corpus_budgets_router)
 router.include_router(_shadow_tests_router)
 router.include_router(_routing_tuner_router)
 router.include_router(_connectors_admin_router)
+router.include_router(_learning_router)
+router.include_router(_benchmarks_admin_router)
+router.include_router(_firm_pov_router)
+router.include_router(_embedding_budget_router)
+router.include_router(_walls_router)
 
 
 __all__ = [
@@ -177,4 +219,11 @@ __all__ = [
     "backfill_envelope",
     "kek_status",
     "rotate_kek",
+    # walls (T-AE P1.2)
+    "create_wall",
+    "delete_wall",
+    "get_wall",
+    "list_walls",
+    "toggle_wall",
+    "update_wall",
 ]
