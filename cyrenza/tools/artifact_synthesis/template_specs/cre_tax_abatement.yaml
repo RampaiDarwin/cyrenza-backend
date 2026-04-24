@@ -1,0 +1,57 @@
+id: cre_tax_abatement
+name: CRE Property Tax Abatement Analysis
+guidance: >-
+  This is a property-tax abatement / incentive analysis memo.
+  Evaluates a property's eligibility for named tax programs
+  (e.g. 421-a / NY, J-51 / NY, ICIP / NY, Ch 313 / TX, Opportunity
+  Zone federal + state, TIF / tax-increment financing,
+  Enterprise Zone / state-specific). Every eligibility claim ties
+  to the specific statutory provision + the property's
+  qualifying characteristics. Cite program year and any
+  scheduled expiration or legislative changes — programs sunset
+  or change eligibility criteria frequently. NOI impact +
+  resulting value impact quantified.
+sections:
+  - heading: Executive Summary
+    min_words: 200
+    required: true
+    guidance: Property context (location, type, planned use), program evaluated, eligibility determination (eligible / partially-eligible / not eligible), NOI impact range, recommended action.
+  - heading: Property + Project Profile
+    min_words: 300
+    required: true
+    guidance: Address, block-and-lot / APN, existing use, current assessed value, current property tax bill, planned new use or rehab, projected capital investment, projected post-project assessed value (if public method applies).
+  - heading: Program Analysis
+    min_words: 500
+    required: true
+    guidance: >-
+      Named program (cite statute / city code / ordinance section).
+      Eligibility criteria point-by-point vs the property's
+      characteristics. Material dates — application deadline,
+      benefit-commencement, phase-out schedule, expiration of program
+      legislation. Note any recent legislative changes affecting
+      eligibility (programs get amended, sunsetted, re-authorized
+      frequently).
+  - heading: Economic Impact
+    min_words: 400
+    required: true
+    guidance: Year-by-year tax savings under the abatement vs un-abated base. NOI impact per year. Impact on property value (capitalized NOI uplift). Net present value of the benefit over the abatement term.
+  - heading: Compliance Obligations
+    min_words: 300
+    required: true
+    guidance: Ongoing compliance requirements (affordable-housing set-aside for 421-a; rent regulation if applicable; reporting + audit obligations; construction-period requirements). Consequences of non-compliance (clawback, recapture).
+  - heading: Application Process + Timeline
+    min_words: 300
+    required: true
+    guidance: Application filing steps, required documentation (architectural plans, affordability commitments, cost certifications), typical approval timeline, agency + contact, pre-approval vs post-approval sequencing.
+  - heading: Risk Factors
+    min_words: 250
+    required: true
+    guidance: Legislative risk (program expiration / change), compliance risk, assessment-related risk (assessor disagreement with stated post-project value), appeals-and-certiorari exposure, coordination with construction schedule.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Proceed with application / modify project to qualify / consider alternative program / do not pursue. If proceeding, named timeline + owner of each step.
+  - heading: Appendix
+    min_words: 250
+    required: true
+    guidance: Statutory-provision citations, assessed-value calculation worksheets, NPV calculation, comparable property precedents where applicable.

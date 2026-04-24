@@ -1,0 +1,61 @@
+id: cre_debt_placement
+name: CRE Debt Placement Analysis
+guidance: >-
+  This is a commercial real-estate debt-placement memo used to
+  size and shop a proposed financing (acquisition loan,
+  refinancing, construction loan, bridge loan, mezzanine / pref
+  equity layer). Every sizing calculation ties to the underlying
+  property cash-flow and capital-stack model. Every lender term
+  sheet comparison shows term-by-term pricing + proceeds + covenants
+  on like-for-like basis. No generic "market-rate" language — specific
+  rate + spread + prepayment + recourse terms are stated. For
+  construction loans, draw schedules + budget contingencies
+  addressed explicitly.
+sections:
+  - heading: Executive Summary
+    min_words: 200
+    required: true
+    guidance: Deal context (acquisition / refi / construction), proposed loan size + structure, headline rate range, recommended lender + rationale.
+  - heading: Property / Deal Overview
+    min_words: 300
+    required: true
+    guidance: Property type, location, size, occupancy (stabilized vs lease-up), NOI (trailing 12 / projected Year 1), business plan summary. Sponsor experience in asset class.
+  - heading: Loan Sizing
+    min_words: 400
+    required: true
+    guidance: >-
+      Sizing constraints tested — LTV (max % vs current appraisal),
+      LTC (max % of total capitalization including equity), DSCR
+      (coverage against projected NOI), Debt Yield (NOI / loan
+      amount). Identify the binding constraint. Show math.
+  - heading: Proposed Loan Structure
+    min_words: 400
+    required: true
+    guidance: Loan amount, term (years), amortization (I/O period + amort period), fixed vs floating rate + spread, prepayment terms (lockout, open period, defeasance / yield maintenance, step-downs), recourse (non-recourse / carve-outs / full recourse), reserves (TI/LC / capex / real estate tax / insurance / debt service), covenants (financial + operating).
+  - heading: Lender Comparison
+    min_words: 500
+    required: true
+    guidance: >-
+      Term-by-term matrix comparing 3-5 lender term sheets. Rows
+      include rate / spread / IO / amort / prepayment / recourse /
+      reserves / sizing / timing-to-close / certainty-of-execution.
+      Identify which lender is competitive on rate vs proceeds vs
+      flexibility. "Best overall" depends on sponsor priorities
+      (lowest cost vs maximum proceeds vs fastest close vs most
+      flexibility).
+  - heading: Intercreditor / Subordination
+    min_words: 250
+    required: true
+    guidance: If mezz / pref equity layer is present — standstill periods, payment-blocking triggers, purchase-option mechanics, mezz cap, standby commitments. Non-consolidation opinion requirement and cost.
+  - heading: Sensitivity + Stress
+    min_words: 300
+    required: true
+    guidance: NOI stress scenarios (-10%, -20%), rate-environment moves (+100 bps on floating, +200 bps at refi), vacancy stress. Show DSCR + covenant headroom under each.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Specific lender recommendation + proposed engagement terms. If negotiating term sheet, specific counter-proposals. Alternative financing structure if primary path fails.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Full sizing math, debt-service schedule, lender-contact log, comparable deal financings from the firm's library.

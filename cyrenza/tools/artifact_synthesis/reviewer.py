@@ -129,6 +129,39 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "fpa_plan": "research",
         "lp_letter": "research",
     },
+    # Commercial Real Estate — three archetypes (underwriting / debt /
+    # asset_mgmt). Archetype reviewer YAMLs are forward-compatible:
+    # when an archetype specialist like system-reviewer-commercial-re-
+    # underwriting ships, the lookup routes to it; until then, the
+    # existing system-reviewer-commercial-re catches the fallback.
+    "commercial_real_estate": {
+        # Underwriting — acquisition, valuation, IC-memo, waterfall,
+        # tax abatement (fiscal impact on underwriting).
+        "cre_investment_memo": "underwriting",
+        "cre_valuation": "underwriting",
+        "acquisition_pipeline_summary": "underwriting",
+        "cre_waterfall_promote": "underwriting",
+        "cre_tax_abatement": "underwriting",
+        # Debt — debt-placement memos.
+        "cre_debt_placement": "debt",
+        # Asset management — ongoing stewardship + leasing + zoning.
+        "asset_business_plan": "asset_mgmt",
+        "lease_abstract": "asset_mgmt",
+        "rental_yield_report": "asset_mgmt",
+        "zoning_and_entitlements_memo": "asset_mgmt",
+    },
+    # Residential Real Estate — three archetypes (listing / buyer_side
+    # / tx_coord). Archetype reviewer YAMLs forward-compatible.
+    "residential_real_estate": {
+        # Listing-agent work — CMA, listing presentation, appraisal
+        # rebuttal when the listing side is responding.
+        "cma": "listing",
+        "listing_presentation": "listing",
+        "residential_appraisal_narrative": "listing",
+        # Transaction coordinator work — inspection + title reviews.
+        "residential_inspection_review": "tx_coord",
+        "residential_title_commitment_review": "tx_coord",
+    },
 }
 
 

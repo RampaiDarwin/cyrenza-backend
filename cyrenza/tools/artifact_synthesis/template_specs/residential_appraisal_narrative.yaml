@@ -1,0 +1,82 @@
+id: residential_appraisal_narrative
+name: Residential Appraisal Narrative / Rebuttal
+guidance: >-
+  This is a listing-agent or seller's-agent narrative responding
+  to an appraisal, typically triggered by a low appraisal that
+  puts financing at risk. The memo either (a) substantively
+  challenges the appraisal (reconsideration of value / ROV),
+  identifying factual errors, better comparable sales, or
+  methodological issues; or (b) advises client on response
+  options (price-adjustment, buyer-bring-cash, appeal, re-
+  appraisal via different lender). Every comparable sale cited
+  by full address, sold date, sold price, distance from subject,
+  condition-adjusted value. No pretending an appraisal is wrong
+  when it's defensible — honest assessment is the value.
+sections:
+  - heading: Executive Summary
+    min_words: 150
+    required: true
+    guidance: Subject property, contract price, appraised value, gap, recommended response (challenge via ROV / negotiate pricing / advise buyer on cash-bring / re-appraise). Lender requirement for appraisal resolution timeline.
+  - heading: Appraisal Summary
+    min_words: 300
+    required: true
+    guidance: Appraiser name + license, lender commissioning the appraisal, appraisal date, subject-property characteristics as stated by appraiser, appraiser's value conclusion and methodology (sales comparison / cost / income). Flag any obvious factual errors in subject-property description (wrong square footage, wrong bedroom count, missing features).
+  - heading: Comparable Sales Analysis
+    min_words: 500
+    required: true
+    guidance: >-
+      Appraiser's selected comps reviewed — for each comp, record
+      address, sale date, sale price, distance from subject,
+      condition (per MLS), key adjustments applied. Identify
+      comp-selection issues such as (a) comps too old (> 6 months
+      in moving market); (b) comps too far (> 1 mile in market
+      with neighborhood-specific pricing); (c) comps not
+      condition-equivalent (dated vs renovated); (d) comps missing
+      obvious better matches (adjacent streets, same model in
+      same subdivision).
+  - heading: Better Comparable Sales (ROV case)
+    min_words: 500
+    required: true
+    guidance: >-
+      If challenging, present 3-5 better comparable sales not
+      considered by the appraiser. For each comp, record full
+      address, MLS / public-record cite, sale date, sale price,
+      distance, condition comparison, calculated adjustment-to-
+      subject. Show the implied value range these support and
+      compare to contract price. If no better comps exist, state
+      so explicitly — appraiser may be correct.
+  - heading: Adjustment Analysis
+    min_words: 400
+    required: true
+    guidance: Review appraiser's line-item adjustments — square footage, lot size, bed/bath count, garage, view, age/condition, basement finish, upgrades. Identify any adjustment that's market-unreasonable (either too aggressive or too conservative for the local market). Cite market data supporting a different adjustment magnitude.
+  - heading: Methodological Issues
+    min_words: 250
+    required: true
+    guidance: Flag any methodological concerns — reliance on one approach when multiple are relevant, cost approach inappropriately in a market where it doesn't apply, income approach for an owner-occupied property, failure to reconcile the approaches properly. Note Fannie/Freddie selling-guide requirements if issues apply.
+  - heading: Client Response Options
+    min_words: 400
+    required: true
+    guidance: >-
+      Range of options with trade-offs. (a) ROV (reconsideration
+      of value) — submit this memo to the lender's review-
+      appraiser; outcome binary (raise or deny); typical 3-7
+      business days; cost minimal; doesn't delay close if timed
+      right. (b) Re-appraisal via different lender — buyer
+      switches lender; costs new lender application + appraisal
+      fee; timeline 2-4 weeks; risk contract expiration unless
+      extension granted. (c) Price adjustment — seller reduces
+      price to appraised value; preserves financing and timeline;
+      direct $ to seller. (d) Buyer brings cash — buyer makes up
+      the gap with cash; preserves price + financing but requires
+      buyer liquidity. (e) Combination — seller reduces partially,
+      buyer brings partial cash. (f) Walk — rare, but a buyer's
+      remedy if appraisal contingency is live and gap is too
+      large.
+  - heading: Recommended Response
+    min_words: 200
+    required: true
+    guidance: Specific recommendation based on client's position (seller or buyer), market conditions (seller's-market vs buyer's-market, inventory levels), timeline pressure, and the substance of the appraisal's gap.
+  - heading: Appendix
+    min_words: 200
+    required: true
+    guidance: Full comparable-sales worksheet, adjustment-grid table, appraiser's comp list vs agent's recommended comp list, Fannie / Freddie appraisal-review timeline reference.
