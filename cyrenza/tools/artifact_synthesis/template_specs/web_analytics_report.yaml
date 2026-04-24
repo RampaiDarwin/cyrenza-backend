@@ -1,0 +1,45 @@
+id: web_analytics_report
+name: Web Analytics Report
+guidance: >-
+  Quarterly or monthly web-analytics report covering site traffic,
+  acquisition channels, behaviour + engagement, conversion funnel,
+  and optimization recommendations. Based on GA4 + complementary
+  tools (Heap, Amplitude, Hotjar). Distinct from full marketing
+  performance report — focused specifically on web behaviour.
+sections:
+  - heading: Report Scope + Period
+    min_words: 250
+    required: true
+    guidance: Reporting period, sites covered (main site, marketing domains, product subdomains), primary audience, comparison baseline (period-over-period + year-over-year).
+  - heading: Traffic Overview
+    min_words: 400
+    required: true
+    guidance: Total sessions, users, new vs returning. Traffic trend vs prior periods. Peak-traffic + low-traffic days. Device breakdown (desktop vs mobile vs tablet). Browser + OS breakdown.
+  - heading: Acquisition Channel Performance
+    min_words: 500
+    required: true
+    guidance: Channel-by-channel — organic search, paid search, direct, referral, social organic, social paid, email, display. Per channel — sessions, bounce rate, pages / session, avg session duration, conversion rate. ROI for paid channels.
+  - heading: Content Performance
+    min_words: 450
+    required: true
+    guidance: Top pages by views, by engagement (scroll depth, time on page), by conversion. Content-pillar performance. Blog + resource engagement. Landing-page performance (test variants). Entry-page + exit-page analysis.
+  - heading: User Behaviour + Engagement
+    min_words: 400
+    required: true
+    guidance: Session duration + pages-per-session trends. Engagement-rate (GA4). Scroll depth on key pages. Heatmap + session-recording insights (via Hotjar / Fullstory). Navigation paths + content-consumption patterns.
+  - heading: Conversion Funnel Analysis
+    min_words: 450
+    required: true
+    guidance: Key conversion paths — visitor → lead → demo-request → signup → trial → paid. Per stage — conversion rate, drop-off rate, time-in-stage. Funnel-variance by channel + content-source + user-segment. Funnel-bottleneck identification.
+  - heading: SEO Performance
+    min_words: 400
+    required: true
+    guidance: Organic search performance — impressions, clicks, CTR, average position (via Search Console). Keyword-rank changes. Featured-snippet captures / losses. Indexed-page health. Core-web-vitals performance.
+  - heading: Mobile + Performance
+    min_words: 300
+    required: true
+    guidance: Mobile-specific performance. Core-web-vitals (LCP, FID / INP, CLS) vs thresholds. Page-speed scores. Mobile-specific conversion rate vs desktop.
+  - heading: Optimization Recommendations
+    min_words: 400
+    required: true
+    guidance: Prioritised recommendations — page-level (improve specific page performance), content-level (create / update specific content), channel-level (invest in specific channels), technical-level (fix performance / SEO issues), conversion-rate-optimization tests to run.

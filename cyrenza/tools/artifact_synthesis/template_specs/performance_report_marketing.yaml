@@ -1,0 +1,45 @@
+id: performance_report_marketing
+name: Marketing Performance Report
+guidance: >-
+  Marketing-campaign or full-funnel performance report. Covers
+  channel + campaign attribution, funnel metrics, conversion
+  trends, spend efficiency (CAC, CAC-payback, ROAS), and
+  recommendations. Period-over-period comparison. Distinct from
+  generic performance_report.
+sections:
+  - heading: Reporting Scope + Period
+    min_words: 250
+    required: true
+    guidance: Reporting period, scope (full-funnel / specific-campaign / specific-channel), audience (CMO + marketing-team / cross-functional), comparison baseline.
+  - heading: Top-Line Performance
+    min_words: 400
+    required: true
+    guidance: Spend total, MQLs / SQLs / opportunities / deals / revenue generated, CAC + CAC-payback, ROAS by campaign type. Period-over-period + year-over-year comparison. Performance vs plan.
+  - heading: Channel Performance
+    min_words: 500
+    required: true
+    guidance: Channel-by-channel — paid search, paid social (per platform), content, SEO, email, direct-mail, events, PR, influencer, partner. Per channel — spend, leads generated, CAC, conversion-to-SQL, conversion-to-customer, CAC-payback. Ranked by ROAS.
+  - heading: Campaign Performance
+    min_words: 500
+    required: true
+    guidance: Campaign-by-campaign — launch campaigns, always-on demand-gen, retention campaigns. Per campaign — goals, spend, performance vs goals, key creative + message insights, learnings.
+  - heading: Funnel + Conversion Trends
+    min_words: 400
+    required: true
+    guidance: Funnel-stage analysis — visitor-to-lead, lead-to-MQL, MQL-to-SQL, SQL-to-opp, opp-to-close. Conversion-rate trends + period-over-period changes. Stage-bottleneck identification.
+  - heading: Audience + Segment Performance
+    min_words: 400
+    required: true
+    guidance: Performance by target-segment — industry, firmographic, use-case. Segment-level CAC + LTV. Best-performing + under-performing segment analysis.
+  - heading: Attribution Methodology
+    min_words: 300
+    required: true
+    guidance: Attribution model used (first-touch, last-touch, multi-touch, W-shape, time-decay). Data-source + limitations. Cross-device + cross-channel attribution. Known attribution gaps.
+  - heading: Optimizations + Learnings
+    min_words: 400
+    required: true
+    guidance: Optimization actions taken in period. Performance improvements achieved. Key learnings by channel + campaign. Content + creative insights. Audience-segmentation learnings.
+  - heading: Recommendations + Next Period
+    min_words: 350
+    required: true
+    guidance: Recommended spend reallocation. Campaign adjustments. New-channel or new-campaign launches. Next-period targets + budget. Creative + content direction.
