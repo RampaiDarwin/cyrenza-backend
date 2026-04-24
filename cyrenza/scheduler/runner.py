@@ -53,6 +53,18 @@ async def scheduler_loop(interval: int = 60) -> None:
     last_reviewer_rollup = datetime.now(timezone.utc)
     # PR7 — weekly routing-tuner aggregation (Sundays 04:00 UTC).
     last_routing_tuner = datetime.now(timezone.utc)
+    # Capability 2 — weekly learning-effectiveness rollup per
+    # (tenant, agent). Runs Mondays 04:30 UTC (after the reviewer
+    # rollup's daily 03:00 tick has covered the prior week).
+    last_learning_effectiveness = datetime.now(timezone.utc)
+    # Capability 3 — weekly firm-POV synthesis. Sundays 05:00 UTC,
+    # after the eval suite (02:00) and routing tuner (04:00) so the
+    # POV synthesis sees the week's work product.
+    last_pov_synthesis = datetime.now(timezone.utc)
+    # Capability 5 — daily brief composer. Runs daily 06:00 UTC
+    # (simplified from the plan's per-user local time — initial
+    # build uses a single UTC sweep; localisation lands next).
+    last_daily_brief = datetime.now(timezone.utc)
     # Phase C — nightly agent smoke runner + 115-artifact smoke.
     # Agent smoke runs the 5-prompt ``smoke_test`` subset against
     # every active agent with a dataset. Artifact smoke exercises
@@ -60,6 +72,11 @@ async def scheduler_loop(interval: int = 60) -> None:
     # Offset so the DB write bursts don't collide.
     last_nightly_agent_smoke = datetime.now(timezone.utc)
     last_nightly_artifact_smoke = datetime.now(timezone.utc)
+    # Phase 4 (routing v2) — synthetic LLM provider probes. Each tick
+    # sends a 1-token "ping" per registered (provider, model_id) and
+    # records the outcome into the Redis health aggregator. Default
+    # cadence 300s; 0 disables probing.
+    last_llm_probe = datetime.now(timezone.utc)
 
     while True:
         try:
@@ -191,6 +208,48 @@ async def scheduler_loop(interval: int = 60) -> None:
                 await _run_routing_tuner_aggregation()
                 last_routing_tuner = now
 
+            # Capability 2 — weekly learning-effectiveness rollup
+            # (Mondays 04:30 UTC). Computes per-(tenant, agent)
+            # reviewer_pass_rate / artifact_edit_rate / quality_score
+            # / eval_composite + deltas vs prior week so admin
+            # dashboards can show the "is the loop working?" trend.
+            if (
+                _utc_now.weekday() == 0        # Monday UTC
+                and _utc_now.hour == 4
+                and _utc_now.minute >= 30
+                and (now - last_learning_effectiveness).total_seconds() >= 6 * 86400
+            ):
+                await _run_learning_effectiveness_rollup()
+                last_learning_effectiveness = now
+
+            # Capability 3 — weekly firm-POV synthesis (Sundays
+            # 05:00 UTC). For every (tenant, industry) with ≥10
+            # ingested artifacts in the last 90 days, an expert-
+            # tier LLM distils the firm's current stance on a
+            # closed topic taxonomy. Drafts only — admin approval
+            # gates retrieval-eligibility.
+            if (
+                _utc_now.weekday() == 6        # Sunday UTC
+                and _utc_now.hour == 5
+                and (now - last_pov_synthesis).total_seconds() >= 6 * 86400
+            ):
+                await _run_firm_pov_synthesis()
+                last_pov_synthesis = now
+
+            # Capability 5 — daily brief composer (06:00 UTC).
+            # Walks every opted-in user, assembles watcher firings
+            # + connector syncs + recent edits + POV supersessions,
+            # gates on materiality (≥2 items), fans out to the
+            # user's chosen channels (email stub / Slack via webhook
+            # dispatch / in-app feed). Auto-snoozes on 5 consecutive
+            # unopened briefs.
+            if (
+                _utc_now.hour == 6
+                and (now - last_daily_brief).total_seconds() >= 23 * 3600
+            ):
+                await _run_daily_brief_sweep()
+                last_daily_brief = now
+
             # Phase B3 — daily drift check at 02:30 UTC (after the
             # Sunday baseline recompute; every other day the existing
             # baseline is used). The guard is a 24h floor so we
@@ -241,6 +300,20 @@ async def scheduler_loop(interval: int = 60) -> None:
                 await _run_nightly_artifact_smoke()
                 last_nightly_artifact_smoke = now
 
+            # Phase 4 (routing v2) — synthetic LLM probes. A zero or
+            # negative interval disables probes entirely; the aggregator
+            # still learns from real traffic. Default 300s.
+            from cyrenza.config import get_settings as _gs_probe
+            _probe_interval = int(
+                getattr(_gs_probe(), "probe_interval_seconds", 300) or 0
+            )
+            if (
+                _probe_interval > 0
+                and (now - last_llm_probe).total_seconds() >= _probe_interval
+            ):
+                await _run_llm_probe_tick()
+                last_llm_probe = now
+
         except asyncio.CancelledError:
             logger.info("scheduler_stopped")
             break
@@ -256,13 +329,26 @@ async def _run_batch_run_drainer() -> None:
     per tick would saturate the provider limiter.
 
     Session-per-tick, commit once, swallow any drainer-level error
-    so one tick's bug doesn't kill the scheduler loop."""
+    so one tick's bug doesn't kill the scheduler loop.
+
+    The drainer scans ``batch_runs`` across all tenants to find due
+    rows — this is cross-tenant by design. Admin bypass is set on
+    the session so RLS does not filter the scan to an empty set.
+    Per-row processing inside ``drain_batch_runs`` still uses the
+    row's ``tenant_id`` via ``OrchestratorContext`` for all queries,
+    preserving tenant boundaries at the query level.
+    """
     try:
         from cyrenza.db import get_redis, get_session
+        from cyrenza.security.rls import set_admin_context
         from cyrenza.tools.batch.worker import drain_batch_runs
         redis = get_redis()
         async for session in get_session():
             try:
+                # Cross-tenant scan: needs admin bypass for the discovery query.
+                # Per-row processing inside the drainer uses row.tenant_id
+                # via OrchestratorContext for all tenant-scoped follow-up queries.
+                await set_admin_context(session)
                 processed = await drain_batch_runs(
                     session, redis, max_batch=5,
                 )
@@ -364,18 +450,24 @@ async def _run_vault_reconciler() -> None:
 
 
 async def _run_tool_audit_sweep() -> None:
-    """Tranche 6: drop tool_invocation_audit rows older than 48h.
+    """Tranche 6: drop tool_invocation_audit rows older than the
+    configured retention window (``settings.tool_audit_retention_hours``,
+    default 48).
 
     Observability data, not business data. Hard-delete keeps the
     table bounded so dashboards stay fast.
     """
+    from cyrenza.config import get_settings
     from cyrenza.db import _session_factory
     if not _session_factory:
         return
     try:
+        max_age_hours = int(
+            getattr(get_settings(), "tool_audit_retention_hours", 48) or 48
+        )
         async with _session_factory() as session:
             from cyrenza.tools.tool_audit import sweep_old_audit_rows
-            await sweep_old_audit_rows(session)
+            await sweep_old_audit_rows(session, max_age_hours=max_age_hours)
     # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("tool_audit_sweep_failed", error=str(e))
@@ -578,6 +670,13 @@ async def _run_daily_purges() -> None:
         except Exception as e:
             logger.warning("activity_log_purge_failed", error=str(e))
 
+        # 5. Capability 1 — MemoryRow retention.
+        try:
+            await _purge_expired_memories(session)
+        # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+        except Exception as e:
+            logger.warning("memory_purge_failed", error=str(e))
+
         await session.commit()
 
 
@@ -585,35 +684,138 @@ async def _run_routing_tuner_aggregation() -> None:
     """PR7 — weekly walk of every active tenant. For each, run the
     routing-tuner heuristic and persist a proposal if any deltas
     trigger. Best-effort per tenant: one tenant's failure must not
-    stop the others."""
-    from cyrenza.db import _session_factory
+    stop the others.
+
+    Tenant context is set per iteration so that ``routing_decisions``
+    and ``routing_threshold_proposals`` RLS policies see the expected
+    ``app.current_tenant_id``. Each tenant gets its own session so the
+    DB connection is checked out with the right tenant_id already set
+    (``cyrenza.db._register_rls_hooks`` fires at checkout).
+    """
+    from cyrenza.db import _session_factory, set_current_tenant
     from cyrenza.learning.routing_tuner import propose_deltas_for_tenant
     from cyrenza.models import TenantRow
     if not _session_factory:
         return
     logger.info("routing_tuner_aggregation_started")
     proposals_written = 0
+
+    # Phase 1: discover active tenants. ``tenants`` is not RLS-scoped,
+    # so no per-tenant context is required for this read.
     async with _session_factory() as session:
         tenants = list((await session.execute(
             select(TenantRow.id).where(TenantRow.status == "active")
         )).scalars().all())
-        for tenant_id in tenants:
-            try:
+
+    # Phase 2: per-tenant processing with tenant context set before
+    # each session opens.
+    for tenant_id in tenants:
+        try:
+            set_current_tenant(tenant_id)
+            async with _session_factory() as session:
                 proposal = await propose_deltas_for_tenant(
                     tenant_id=tenant_id, db=session,
                 )
                 if proposal is not None:
                     proposals_written += 1
-            # rationale: scheduler best-effort — one tenant's failure must not kill the tick loop
-            except Exception as e:
-                logger.warning(
-                    "routing_tuner_tenant_failed",
-                    tenant_id=tenant_id, error=str(e)[:200],
-                )
+                await session.commit()
+        # rationale: scheduler best-effort — one tenant's failure must not kill the tick loop
+        except Exception as e:
+            logger.warning(
+                "routing_tuner_tenant_failed",
+                tenant_id=tenant_id, error=str(e)[:200],
+            )
     logger.info(
         "routing_tuner_aggregation_complete",
         tenants_evaluated=len(tenants), proposals_written=proposals_written,
     )
+
+
+async def _run_daily_brief_sweep() -> None:
+    """Capability 5 — daily 06:00 UTC sweep that composes + delivers
+    per-user briefs across every active tenant.
+
+    Cross-tenant scan (needs admin bypass on the session) but every
+    emitted row lands correctly tagged with tenant_id + user_id so
+    the FE endpoints still see the usual per-user scoping."""
+    from cyrenza.db import _session_factory
+    from cyrenza.security.rls import set_admin_context
+    if not _session_factory:
+        return
+    try:
+        async with _session_factory() as session:
+            await set_admin_context(session)
+            from cyrenza.scheduler.daily_brief import run_global_daily_brief
+            totals = await run_global_daily_brief(session)
+            logger.info(
+                "daily_brief_sweep_tick", **totals,
+            )
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+    except Exception as e:
+        logger.warning(
+            "daily_brief_sweep_failed", error=str(e)[:300],
+        )
+
+
+async def _run_firm_pov_synthesis() -> None:
+    """Capability 3 — sweep every (tenant, industry) pair, synthesise
+    the firm's current stance on each topic in the taxonomy, and
+    persist draft rows awaiting admin approval.
+
+    Cross-tenant by design (iterates tenants via admin bypass); every
+    write lands tagged with the correct tenant_id so downstream RLS
+    stays intact once an admin approves a POV and it enters retrieval.
+    """
+    from cyrenza.db import _session_factory
+    from cyrenza.security.rls import set_admin_context
+    if not _session_factory:
+        return
+    try:
+        async with _session_factory() as session:
+            await set_admin_context(session)
+            from cyrenza.knowledge.pov_synthesis import (
+                run_global_pov_synthesis,
+            )
+            written = await run_global_pov_synthesis(session)
+            logger.info(
+                "firm_pov_synthesis_complete", rows_written=written,
+            )
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+    except Exception as e:
+        logger.warning(
+            "firm_pov_synthesis_failed", error=str(e)[:300],
+        )
+
+
+async def _run_learning_effectiveness_rollup() -> None:
+    """Capability 2 — weekly rollup of the per-(tenant, agent)
+    learning-effectiveness metrics that answer "is the firm-learning
+    loop actually making this agent better?"
+
+    Cross-tenant scan of artifacts / edits / eval runs to compute the
+    week's cells; admin bypass set on the session because the scan is
+    global by design, while every cell we write is tenant-scoped on
+    the row itself.
+    """
+    from cyrenza.db import _session_factory
+    from cyrenza.security.rls import set_admin_context
+    if not _session_factory:
+        return
+    try:
+        async with _session_factory() as session:
+            await set_admin_context(session)
+            from cyrenza.learning.effectiveness import run_weekly_rollup
+            written = await run_weekly_rollup(session)
+            await session.commit()
+            logger.info(
+                "learning_effectiveness_rollup_complete",
+                rows_written=written,
+            )
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+    except Exception as e:
+        logger.warning(
+            "learning_effectiveness_rollup_failed", error=str(e)[:300],
+        )
 
 
 async def _purge_activity_logs(session) -> None:
@@ -689,6 +891,62 @@ async def _purge_activity_logs(session) -> None:
         deleted=deleted_count,
         retention_days=days,
     )
+
+
+async def _purge_expired_memories(session) -> None:
+    """Capability 1 — daily retention sweep over ``memories``.
+
+    Two sweeps in one transaction:
+
+    1. **Explicit TTL** — delete rows where ``expires_at`` has passed.
+       Runs regardless of ``memory_retention_days`` setting; an
+       explicit expires_at signals the caller's intent.
+    2. **Default retention** — delete rows with no ``expires_at`` set
+       that are older than ``settings.memory_retention_days``. The
+       cap exists to bound unchecked growth of the MemoryRow table.
+       Setting ``memory_retention_days`` to 0 disables this sweep
+       (explicit TTL still fires).
+
+    Memories don't carry GDPR audit obligations the way activity_log
+    does, so neither sweep archives — it deletes outright.
+    """
+    from datetime import timedelta
+    from sqlalchemy import delete as sql_delete
+
+    from cyrenza.config import get_settings
+    from cyrenza.models import MemoryRow
+
+    now = datetime.now(timezone.utc)
+
+    # 1. Explicit TTL sweep — unconditional.
+    explicit_result = await session.execute(
+        sql_delete(MemoryRow).where(
+            MemoryRow.expires_at.isnot(None),
+            MemoryRow.expires_at < now,
+        )
+    )
+    explicit_deleted = explicit_result.rowcount or 0
+
+    # 2. Default-retention sweep — gated on setting.
+    default_deleted = 0
+    days = int(getattr(get_settings(), "memory_retention_days", 365) or 0)
+    if days > 0:
+        cutoff = now - timedelta(days=days)
+        default_result = await session.execute(
+            sql_delete(MemoryRow).where(
+                MemoryRow.expires_at.is_(None),
+                MemoryRow.created_at < cutoff,
+            )
+        )
+        default_deleted = default_result.rowcount or 0
+
+    if explicit_deleted or default_deleted:
+        logger.info(
+            "memory_purge_complete",
+            explicit_ttl_deleted=explicit_deleted,
+            default_retention_deleted=default_deleted,
+            retention_days=days,
+        )
 
 
 async def _check_and_run() -> None:
@@ -943,35 +1201,77 @@ def _compute_next_run(cron_expression: str) -> datetime:
 async def _run_weekly_eval_suite() -> None:
     """Iterate every active agent with a dataset YAML, run the eval
     suite, persist per-prompt rows. Runs unconditionally every Sunday
-    2am — cost ($40-80/week) is worth the regression signal."""
+    2am — cost ($40-80/week) is worth the regression signal.
+
+    T-AE Phase 0 P0.6 — when ``settings.delegation_ab_eval_enabled`` is
+    True, each prompt is run in both delegation modes (on/off) via
+    :func:`run_prompt_pair_for_ab`, doubling the LLM spend but
+    producing the A/B data the reports module aggregates into the
+    per-vertical kill-criterion verdict. Opt-in via config so the
+    extra cost lands deliberately.
+    """
+    from cyrenza.config import get_settings
     from cyrenza.db import _session_factory
     if _session_factory is None:
         return
 
     try:
         from cyrenza.agents.registry import get_registry
-        from cyrenza.eval.runner import load_dataset, run_dataset_for_agent
+        from cyrenza.eval.runner import (
+            load_dataset,
+            run_dataset_for_agent,
+            run_prompt_pair_for_ab,
+        )
         registry = get_registry()
     # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("weekly_eval_registry_unavailable", error=str(e)[:200])
         return
 
+    ab_enabled = bool(get_settings().delegation_ab_eval_enabled)
     agents = registry.list_all()
     ran = 0
     total_prompts = 0
+    total_ab_pairs = 0
     for agent in agents:
         ds = load_dataset(agent.agent_id)
         if ds is None:
             continue
         try:
             async with _session_factory() as session:
-                results = await run_dataset_for_agent(
-                    agent=agent, db=session, tenant_id=None,
-                )
-                await session.commit()
-                ran += 1
-                total_prompts += len(results)
+                if ab_enabled:
+                    # A/B mode — each prompt runs twice, persisted with
+                    # use_delegation=True and use_delegation=False
+                    # respectively. Compute-expensive; cost-gated.
+                    pair_count = 0
+                    for prompt in ds.prompts:
+                        try:
+                            await run_prompt_pair_for_ab(
+                                agent=agent, prompt=prompt,
+                                dataset_version=ds.version,
+                                db=session, tenant_id=None,
+                                judge_models_override=ds.judges or None,
+                            )
+                            pair_count += 1
+                        # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+                        except Exception as pe:
+                            logger.warning(
+                                "weekly_eval_ab_prompt_failed",
+                                agent_id=agent.agent_id,
+                                prompt_hash=prompt.prompt_hash,
+                                error=str(pe)[:200],
+                            )
+                    await session.commit()
+                    ran += 1
+                    total_prompts += pair_count * 2
+                    total_ab_pairs += pair_count
+                else:
+                    results = await run_dataset_for_agent(
+                        agent=agent, db=session, tenant_id=None,
+                    )
+                    await session.commit()
+                    ran += 1
+                    total_prompts += len(results)
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
             logger.warning(
@@ -980,7 +1280,10 @@ async def _run_weekly_eval_suite() -> None:
             )
     logger.info(
         "weekly_eval_complete",
-        agents_evaluated=ran, total_prompts=total_prompts,
+        agents_evaluated=ran,
+        total_prompts=total_prompts,
+        ab_pairs=total_ab_pairs,
+        ab_enabled=ab_enabled,
     )
 
 
@@ -1050,3 +1353,36 @@ async def _run_nightly_artifact_smoke() -> None:
         logger.warning(
             "scheduler_artifact_smoke_failed", error=str(e)[:300],
         )
+
+
+# ---------------------------------------------------------------------------
+# Phase 4 (routing v2) — synthetic LLM probe tick
+# ---------------------------------------------------------------------------
+
+
+async def _run_llm_probe_tick() -> None:
+    """Fan out :func:`cyrenza.llm.routing.probes.probe_all_models`.
+
+    Each probe sends a 1-token ``"ping"`` to one ``(provider, model)``
+    pair and records the result into the Redis health aggregator. The
+    probe function itself never raises — it returns a RoutingDecision
+    even on provider failure — so this tick's only failure mode is a
+    bug inside the fan-out helper, which we still catch + log to keep
+    the scheduler loop alive.
+    """
+    try:
+        from cyrenza.llm.routing.probes import probe_all_models
+        decisions = await probe_all_models()
+        hits = sum(1 for d in decisions if d.outcome == "primary_hit")
+        failures = sum(1 for d in decisions if d.outcome == "all_failed")
+        rejected = sum(1 for d in decisions if d.outcome == "rejected")
+        logger.info(
+            "llm_probe_tick_complete",
+            total=len(decisions),
+            healthy=hits,
+            failed=failures,
+            rejected=rejected,
+        )
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+    except Exception as e:
+        logger.warning("llm_probe_tick_failed", error=str(e)[:300])

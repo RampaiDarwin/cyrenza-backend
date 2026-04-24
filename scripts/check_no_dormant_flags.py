@@ -117,6 +117,13 @@ _ALLOWLIST: dict[str, tuple[Category, str]] = {
         "Haiku classifier per ingested document for deadline "
         "extraction; tenants opt in (law firms, regulated ops).",
     ),
+    "delegation_ab_eval_enabled": (
+        "cost_gate",
+        "T-AE P0.6 delegate_agent A/B eval — doubles the weekly "
+        "eval LLM spend by running each prompt in both delegation "
+        "modes. Opt-in so staging can validate the harness before "
+        "production absorbs the extra cost.",
+    ),
 
     # --- Env dependency (requires external config) --------------------
     "watcher_email_for_high_severity": (

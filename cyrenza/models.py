@@ -1908,6 +1908,13 @@ class AgentEvalRunRow(Base):
         Boolean, nullable=False, server_default="false", default=False,
     )
     regression_delta: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # T-AE Phase 0 P0.6 — delegate_agent A/B instrumentation. Records
+    # which branch produced this score: True (delegation enabled),
+    # False (delegation disabled via ContextVar kill-switch), or NULL
+    # (back-compat for rows written before migration 065).
+    use_delegation: Mapped[bool | None] = mapped_column(
+        Boolean, nullable=True,
+    )
     run_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False,
     )
@@ -1923,6 +1930,12 @@ class AgentEvalRunRow(Base):
         Index(
             "ix_agent_eval_runs_tenant_agent_prompt_run_at",
             "tenant_id", "agent_id", "prompt_hash", "run_at",
+        ),
+        # T-AE Phase 0 P0.6 — supports the A/B aggregation query
+        # in cyrenza.eval.reports.compute_delegation_ab_delta.
+        Index(
+            "ix_agent_eval_runs_agent_delegation_run_at",
+            "agent_id", "use_delegation", "run_at",
         ),
     )
 

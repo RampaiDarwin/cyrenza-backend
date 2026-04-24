@@ -81,6 +81,19 @@ class Settings(BaseSettings):
     # ``uvicorn cyrenza.app:app`` workflow keeps working unchanged.
     entrypoint_mode: Literal["api", "worker", "all"] = "all"
 
+    # T-AE Phase 0 P0.6 — delegate_agent A/B eval harness. When True,
+    # the weekly eval suite runs every prompt in both delegation modes
+    # (on/off) and persists a use_delegation column on each
+    # AgentEvalRunRow. The reports module computes per-vertical median
+    # deltas; verticals under the 5% threshold for two consecutive
+    # windows get delegation disabled via a follow-up feature flag.
+    #
+    # Default False so the weekly eval cost doesn't double on an
+    # upgrade that lands this flag before the team is ready to
+    # absorb the extra spend. Flip to True in staging first; flip
+    # per-tenant via admin once a vertical is ready.
+    delegation_ab_eval_enabled: bool = False
+
     # --- Database ---
     database_url: str = "postgresql+asyncpg://cyrenza:cyrenza@localhost:5432/cyrenza"
     db_pool_size: int = 10
