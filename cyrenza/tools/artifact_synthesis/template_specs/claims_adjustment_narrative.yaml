@@ -1,0 +1,42 @@
+id: claims_adjustment_narrative
+name: Claims Adjustment Narrative
+guidance: >-
+  Adjuster's narrative of claim facts, investigation, coverage
+  determination, evaluation, and reserves. Shorter + more action-
+  oriented than ``claims_report`` (book-level) or
+  ``coverage_opinion_memo`` (legal opinion). The primary documented
+  record that feeds the claim file + supports future reserve
+  decisions + payment approvals.
+sections:
+  - heading: Claim Identification
+    min_words: 200
+    required: true
+    guidance: Insured, claim number, loss date, date reported, coverage line, policy number + period, claimant (if third-party), loss description in one sentence.
+  - heading: Factual Account of Loss
+    min_words: 400
+    required: true
+    guidance: Narrative of the loss event — who, what, when, where, how. Chronological. Specific enough for a reader unfamiliar with the file to understand. Any factual disputes between insured + claimant + witnesses noted.
+  - heading: Investigation Performed
+    min_words: 350
+    required: true
+    guidance: Investigation steps — documents reviewed, photos / video collected, statements taken, site inspected, expert consulted, police / fire / regulator reports pulled, public records searched. Date of each activity.
+  - heading: Coverage Determination
+    min_words: 300
+    required: true
+    guidance: Coverage decision — covered / covered under ROR / declined. Policy provision cited. Reasoning summary. ROR or declination letter issued (referenced by date).
+  - heading: Liability + Causation
+    min_words: 350
+    required: true
+    guidance: Liability analysis for third-party claims — comparative fault allocation, causation (proximate + contributing), affirmative defenses. Percentage liability estimate.
+  - heading: Damages Evaluation
+    min_words: 350
+    required: true
+    guidance: Damages categories — medical special (for bodily injury), lost wages / future earnings, pain + suffering (multiplier or per-diem approach), property damage (repair vs replacement), business-interruption (ALE / ordinary payroll / extra expense). Specific amounts + source of each.
+  - heading: Reserve Recommendation
+    min_words: 250
+    required: true
+    guidance: Reserve components — indemnity, defence (attorney + expert + mediation), investigation + adjustment expenses. Total ultimate reserve estimate. Basis for reserve selection.
+  - heading: Next Steps + Action Items
+    min_words: 250
+    required: true
+    guidance: Action items with owner + due date — follow-up investigation, coverage-letter mailing, ISO reporting, fraud referral, SIU referral, reinsurance notice, settlement authority request, escalation, file-review scheduling.

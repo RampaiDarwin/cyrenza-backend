@@ -1,0 +1,45 @@
+id: regulatory_filing_memo
+name: Insurance Regulatory Filing Memo
+guidance: >-
+  Memo documenting a state-insurance-department filing — rate
+  filing (admitted lines), form filing (new / revised policy
+  forms), company-certification filing, or examination-response
+  filing. Each state has specific filing requirements; memo
+  anchors the submission + internal approval chain.
+sections:
+  - heading: Filing Overview
+    min_words: 250
+    required: true
+    guidance: Filing type (rate / form / rule / company-level), filing state, product line, effective date requested, reference to company-internal approval (rate-committee / product-committee / CEO sign-off).
+  - heading: Statutory + Regulatory Basis
+    min_words: 350
+    required: true
+    guidance: Applicable state statute + regulation governing the filing type. Rate-filing framework (prior-approval / file-and-use / use-and-file / no-file, per state). Form-filing framework. Filing-fee requirements. SERFF vs paper submission.
+  - heading: Filed Content Summary
+    min_words: 450
+    required: true
+    guidance: Specific content filed — new / revised rate tables (with + without rate change), rate-change justification, revised policy form, filing checklist answers, actuarial-certification exhibit, mix-shift analysis, loss-ratio exhibits, expense-loading justification.
+  - heading: Rate Change Justification
+    min_words: 500
+    required: true
+    guidance: Historical loss-ratio experience. Credibility-weighted loss projection. Expected-loss-ratio at proposed rate. Margin-above-ELR for target UW profit. Competitive-market pricing position. Segmentation of rate change by rating-variable (by-class impact analysis).
+  - heading: Actuarial Certification
+    min_words: 350
+    required: true
+    guidance: Certifying actuary, SOA / CAS credentials, actuarial standard of practice cited (ASOP 8 ratemaking, ASOP 12 risk classification, ASOP 56 for life). Data source, methodology summary, reliance + limitations.
+  - heading: State-Specific Compliance Items
+    min_words: 400
+    required: true
+    guidance: State-specific requirements (e.g. CA Prop 103 rate-justification, FL mandatory mitigation credits, TX file-and-use timing, NY's prior-approval backlog). Regulatory-relationship considerations (history with this regulator, expected follow-up questions).
+  - heading: Expected Regulatory Response
+    min_words: 300
+    required: true
+    guidance: Likely response (approval / negotiate / objection-letter / public-hearing / denial). Timeline expected (varies by state, 30-180 days typical). Response-strategy for objection letters. Escalation to commissioner-level if needed.
+  - heading: Post-Filing Monitoring
+    min_words: 250
+    required: true
+    guidance: Monitoring plan — internal tracking, systems programming once approved, agent-notification, IT + billing + claims updates, documentation of effective date, rate-application controls.
+  - heading: Approval Chain + Sign-Off
+    min_words: 200
+    required: true
+    guidance: Internal approval chain — product-manager, actuary, state-manager, compliance-officer, counsel. Sign-off dates. Compliance-officer certification of regulatory-submission quality.

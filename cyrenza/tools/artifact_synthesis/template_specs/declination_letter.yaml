@@ -1,0 +1,43 @@
+id: declination_letter
+name: Declination of Coverage Letter
+guidance: >-
+  Declination-of-coverage letter from insurer to insured. Formally
+  declines coverage after investigation. Distinct from ROR (which
+  reserves while defending). A declination must state factual +
+  policy basis for declination with specificity — generic
+  declinations expose the insurer to bad-faith claims. Every basis
+  cites the specific policy provision + the fact supporting
+  application.
+sections:
+  - heading: Header + Matter Reference
+    min_words: 200
+    required: true
+    guidance: Date, insured's name + address, insured's counsel (if any), policy number, claim number, loss date, loss description, reference to notice of claim.
+  - heading: Acknowledgement + Investigation Summary
+    min_words: 300
+    required: true
+    guidance: Acknowledge claim notice. Summarise investigation performed (documents reviewed, witnesses interviewed, experts consulted, site inspection, timeline of investigation). Demonstrates investigation was reasonable + adequate.
+  - heading: Policy Provisions at Issue
+    min_words: 300
+    required: true
+    guidance: Specific policy provisions cited verbatim — coverage grant (scope of insured peril), applicable definitions, exclusions, conditions. Each with policy section reference. Endorsement modifications.
+  - heading: Factual Basis for Declination
+    min_words: 450
+    required: true
+    guidance: Factual findings that support declination. Facts established through investigation. Facts distinguished from allegations or claimant's theory. Each fact cited to source (claim file page, witness statement, expert report).
+  - heading: Coverage Analysis
+    min_words: 450
+    required: true
+    guidance: Point-by-point application of policy to facts. Coverage-grant analysis (why claim does not fall within grant), exclusion analysis (why exclusion applies, burden of proof met), conditions analysis (late notice, non-cooperation, misrepresentation). Each conclusion supported.
+  - heading: Declination Conclusion
+    min_words: 250
+    required: true
+    guidance: Formal declination of coverage. Declination of any duty to defend (if applicable). Declination of any duty to indemnify. Statement of declined coverage scope (full or partial with any remaining obligations).
+  - heading: Insured's Rights + Appeal
+    min_words: 250
+    required: true
+    guidance: Insured's right to seek review (policy-based dispute-resolution, state-insurance-department complaint, appointment of independent counsel, commencement of coverage litigation). Regulatory-appeal rights per state law.
+  - heading: Closing + Contact
+    min_words: 200
+    required: true
+    guidance: Statement that declination is not retracted by further cooperation on related matters. Contact for follow-up questions. Signature block. Required regulatory disclosures (state-specific — consumer protection notices).

@@ -1,0 +1,41 @@
+id: exposure_analysis_memo
+name: Exposure Analysis Memo
+guidance: >-
+  Single-policy exposure analysis — quantifies potential loss
+  exposure under a specific policy to inform pricing, limit-
+  selection, reinsurance buying, and reserve-adequacy decisions.
+  Distinguishes frequency-driven vs severity-driven exposures.
+  Cat + non-cat exposures analysed separately where relevant.
+sections:
+  - heading: Policy + Exposure Scope
+    min_words: 250
+    required: true
+    guidance: Insured, policy type, policy period, geographic scope, limits + sublimits + retentions. Purpose of analysis (new-business pricing / renewal / reinsurance purchase / reserve adequacy).
+  - heading: Exposure Unit Inventory
+    min_words: 400
+    required: true
+    guidance: Exposure units relevant to the policy — TIV by location + occupancy (property), payroll by class (WC), gross receipts (GL), vehicle + driver records (auto), data-record count + sensitivity (cyber), employee count (EPLI), D&O roster (D&O). Concentration analysis.
+  - heading: Frequency-Driven Exposures
+    min_words: 400
+    required: true
+    guidance: Exposures that drive claim frequency — smaller per-claim severity but high count. Historical frequency rates per exposure-unit. Benchmarking against industry-average frequency. Trend analysis.
+  - heading: Severity-Driven Exposures
+    min_words: 400
+    required: true
+    guidance: Exposures that drive claim severity — lower frequency but large per-claim loss. Maximum foreseeable loss analysis. Worst-case-scenario modeling (fire at largest property, liability verdict, cyber breach, product recall, mass-tort aggregation).
+  - heading: Catastrophe + Aggregation Exposures
+    min_words: 400
+    required: true
+    guidance: Natural-catastrophe exposures (hurricane, earthquake, wildfire, flood) — per RMS / AIR / KCC modeling where applicable. Man-made catastrophe (terrorism, cyber-aggregation, mass-shooting / active-assailant). Accumulation across insureds in region. Aggregate stop-loss need.
+  - heading: Reinsurance + Risk-Transfer Analysis
+    min_words: 350
+    required: true
+    guidance: Reinsurance structure for this policy — treaty attachment + limit, facultative requirements for limits above treaty. Net retention under current reinsurance. Alternative structures analyzed.
+  - heading: Capital Allocation + Return Analysis
+    min_words: 300
+    required: true
+    guidance: Capital allocated to this policy under firm's capital-allocation framework (VaR or TVaR based). Return on allocated capital at various pricing scenarios.
+  - heading: Recommendation
+    min_words: 300
+    required: true
+    guidance: Pricing recommendation, limits / retention recommendation, reinsurance-purchase recommendation, underwriting-action recommendation (bind / tighten terms / decline).

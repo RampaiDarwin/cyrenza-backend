@@ -1,0 +1,38 @@
+id: reservation_of_rights_letter
+name: Reservation of Rights Letter
+guidance: >-
+  Reservation-of-rights (ROR) letter from insurer to insured
+  explaining the insurer is investigating or defending subject to
+  specific rights reservations on coverage. ROR letters preserve
+  the insurer's right to later deny coverage or seek reimbursement
+  of defence costs if the claim turns out uncovered. Must be
+  specific — generic ROR language can be waived.
+sections:
+  - heading: Header + Matter Reference
+    min_words: 200
+    required: true
+    guidance: Date, insured's name + address, insured's counsel (if any), policy number, claim number, reference to underlying claim / suit + date of notice.
+  - heading: Acknowledgement of Claim + Reference to Notice
+    min_words: 200
+    required: true
+    guidance: Acknowledge claim notice received + dated. Reference underlying complaint / demand / claim. Confirm investigation or defence is being conducted (or to be conducted).
+  - heading: Policy Provisions + Cited Language
+    min_words: 300
+    required: true
+    guidance: Specific policy provisions at issue cited verbatim — coverage grant, relevant definitions, potentially-applicable exclusions, notice-and-cooperation conditions, other-insurance clause. Each with policy section reference.
+  - heading: Specific Coverage Issues Reserved
+    min_words: 450
+    required: true
+    guidance: Each coverage issue enumerated with specific factual + policy basis for reservation. Generic "all rights reserved" language is insufficient; reservation must be specific enough that the insured understands what the insurer may later contest. Examples — pollution exclusion, intentional-acts exclusion, prior-knowledge, late notice, non-covered damages.
+  - heading: Reservation on Defence + Indemnity
+    min_words: 300
+    required: true
+    guidance: Insurer's position on duty to defend (typically broader than indemnity). Reservation of right to withdraw from defence if claim becomes uncovered. Reservation of right to seek reimbursement of defence costs for uncovered claims (jurisdiction-dependent).
+  - heading: Insured's Rights + Cooperation
+    min_words: 250
+    required: true
+    guidance: Insured's right to retain independent counsel (especially if conflict-of-interest concerns). Cooperation clause reminder. Notice of additional claims. Consent-to-settle obligations.
+  - heading: Closing + Contact
+    min_words: 200
+    required: true
+    guidance: Statement that this letter is not a waiver of rights. Contact for coverage questions (claim-representative + coverage-counsel if assigned). Request for acknowledgement receipt. Signature block.
