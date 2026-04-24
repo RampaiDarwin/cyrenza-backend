@@ -1,0 +1,70 @@
+industry: residential_real_estate
+# Default workflow library seed for newly created residential tenants.
+
+workflows:
+  - name: Comparative Market Analysis
+    description: >-
+      Produce a CMA for a residential listing with comparables, price
+      recommendation, and marketing strategy.
+    icon: home
+    spec:
+      agent_id: property-valuation
+      intent: >-
+        Produce a CMA for the named property. Analyse comparable
+        sales (last 6 months within 0.5 miles + same property type).
+        Recommend listing price with supporting evidence + marketing
+        strategy.
+      house_rules: >-
+        Use cma artifact template. Comparable adjustments explicit.
+        Price / sqft analysis + price range. Days-on-market analysis.
+        Marketing posture (aggressive / market / conservative).
+
+  - name: Inspection Review
+    description: >-
+      Review a home-inspection report + categorise findings for
+      negotiation.
+    icon: search
+    spec:
+      agent_id: residential-inspection-review
+      intent: >-
+        Review the attached inspection report. Categorise findings as
+        material / cosmetic / deal-killing. Recommend negotiation
+        posture (credit / specific-repair / re-inspection / walk).
+        Include dollar estimates for material items.
+      house_rules: >-
+        Cite each finding to inspector's page + section. Dollar
+        estimates by item. Total exposure quantified. Negotiation
+        recommendation specific.
+
+  - name: Title Commitment Review
+    description: >-
+      Review a title commitment + categorise exceptions for curative
+      action.
+    icon: document-check
+    spec:
+      agent_id: residential-title-commitment-review
+      intent: >-
+        Review the attached title commitment. Categorise Schedule B
+        exceptions as standard / title issues / deal-affecting.
+        Recommend curative actions with owner + timeline.
+      house_rules: >-
+        Every finding cites commitment schedule + item. Curative
+        actions assign owner (seller / seller's attorney / title
+        company / buyer). Endorsements recommended.
+
+  - name: Appraisal Rebuttal
+    description: >-
+      Prepare a listing-agent response to an appraisal that came in
+      below contract price.
+    icon: chart-up
+    spec:
+      agent_id: residential-appraisal-narrative
+      intent: >-
+        Review the appraisal + contract + comps. Identify factual +
+        methodological concerns with the appraisal. Prepare a formal
+        rebuttal citing additional / more-appropriate comparables +
+        documented adjustments.
+      house_rules: >-
+        Cite appraisal page references. Rebuttal comps must be
+        independently verifiable. Professional tone — appraiser
+        disagreement, not appraiser attack.

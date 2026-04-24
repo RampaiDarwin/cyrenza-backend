@@ -1,0 +1,68 @@
+industry: finance
+# Default workflow library seed for newly created finance tenants.
+
+workflows:
+  - name: Pitchbook Page
+    description: >-
+      Draft a single IB pitchbook page from target / market / comps data.
+    icon: slides
+    spec:
+      agent_id: finance-pitchbook-production
+      intent: >-
+        Draft a single pitchbook page on the named topic. Follow
+        pyramid-principle title + sub-messages + chart + source
+        footer. Cite every number.
+      house_rules: >-
+        Use mbb_slide / pitchbook_page artifact template. TSR title.
+        MECE sub-messages. In-slide source on every figure. Analyst
+        footnotes under 40 words each.
+
+  - name: Credit Memo (Senior Debt)
+    description: >-
+      Credit memo for senior-debt underwriting — structure, financials,
+      covenants, downside scenarios.
+    icon: file-chart
+    spec:
+      agent_id: finance-credit-memo
+      intent: >-
+        Produce the credit memo for the named borrower. Cover
+        transaction structure, sources + uses, financial performance
+        + projections, covenants, collateral, recovery analysis,
+        sensitivity, base + downside scenarios, recommended pricing.
+      house_rules: >-
+        Every number cites source. Sensitivity in dollar terms +
+        multiples. Downside is stress + severe-stress scenarios.
+        Recommend hold / decline / approve-with-modifications.
+
+  - name: LP Quarterly Letter
+    description: >-
+      Quarterly LP update covering fund performance, portfolio
+      highlights, market context, and forward outlook.
+    icon: mail
+    spec:
+      agent_id: finance-lp-letter
+      intent: >-
+        Draft the Q-end letter to LPs covering fund performance (NAV,
+        IRR, TVPI / DPI), portfolio highlights (new investments,
+        exits, mark-ups / write-downs), market context, and forward
+        outlook.
+      house_rules: >-
+        Past performance disclaimer + offering disclaimer required.
+        Portfolio-company names subject to confidentiality rules.
+        Tone is confident + balanced. Forward statements hedged.
+
+  - name: Valuation Analysis
+    description: >-
+      DCF + trading-comps + precedent-transactions valuation with
+      sensitivity + cross-check.
+    icon: calculator
+    spec:
+      agent_id: valuation-analysis
+      intent: >-
+        Produce a valuation analysis for the named target using DCF,
+        trading comps, and precedent transactions. Cross-check the
+        three approaches + derive a football-field range.
+      house_rules: >-
+        WACC built bottom-up. Peer set disclosed with screen criteria.
+        Management case vs street case vs base case all shown.
+        Sensitivity on WACC + terminal-growth + exit-multiple.

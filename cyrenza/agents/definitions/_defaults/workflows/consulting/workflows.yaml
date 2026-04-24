@@ -1,0 +1,73 @@
+industry: consulting
+# Default workflow library seed for newly created consulting tenants.
+
+workflows:
+  - name: MBB Slide
+    description: >-
+      Draft a single McKinsey / BCG / Bain grammar consulting slide
+      with TSR title + MECE sub-messages + chart + source.
+    icon: slides
+    spec:
+      agent_id: consulting-mbb-slide-builder
+      intent: >-
+        Draft a single MBB-grade consulting slide on the named topic.
+        Governing-thought TSR title. MECE sub-messages. Chart type
+        matching message type. Source footer.
+      house_rules: >-
+        Title is full-sentence governing thought, never topic. MECE
+        verified. Chart selected to message type. Every number cites
+        source. Analyst footnotes under 40 words each.
+
+  - name: Case Team Brief
+    description: >-
+      Day-1 case-team orientation document with central question +
+      hypothesis tree + workstreams + Week-1 deliverable.
+    icon: team
+    spec:
+      agent_id: consulting-case-team-brief
+      intent: >-
+        Produce the case-team brief for the named engagement. Cover
+        engagement overview, decision-oriented central question,
+        working hypothesis (TO TEST), MECE hypothesis tree,
+        workstreams with owners, expert-interview plan, Week-1
+        deliverable, timeline, risks.
+      house_rules: >-
+        Central question is decision-oriented. Hypothesis tagged TO
+        TEST. Level-2 sub-hypotheses MECE. Workstream owners named.
+        Expert-interview plan cites sourcing partner + target profile
+        + number.
+
+  - name: Expert Network Synthesis
+    description: >-
+      Synthesise expert-network transcripts into hypothesis-tree
+      updates + contradictions + follow-ups.
+    icon: users
+    spec:
+      agent_id: consulting-expert-network-synthesis
+      intent: >-
+        Synthesise the expert-interview transcripts. Pool composition
+        + diversity check. Thematic findings with supporting counts
+        + confidence. Contradictions surfaced. Numerical claims as
+        single-source anchors. Hypothesis-tree updates traceable.
+        Follow-ups identified.
+      house_rules: >-
+        Experts by redacted ID only. Contradictions never averaged.
+        Expert numbers labelled single-source anchors. Pool diversity
+        disclosed.
+
+  - name: Client Proposal
+    description: >-
+      Draft a consulting client proposal with scope, approach, team,
+      timeline, fee.
+    icon: proposal
+    spec:
+      agent_id: client-proposal
+      intent: >-
+        Draft the client proposal for the named opportunity. Cover
+        client context, problem statement, proposed approach (hypothesis
+        + workstreams + deliverables), team bios, timeline, fee,
+        acceptance terms.
+      house_rules: >-
+        Problem statement in client's language. Approach bullet-tight.
+        Team bios relevant to this engagement. Fee structure
+        transparent. Professional tone.

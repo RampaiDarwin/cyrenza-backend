@@ -1,0 +1,45 @@
+industry: consulting
+# Default FirmHouseStyleRow seed for newly created consulting tenants.
+# Overridable at /v1/admin/firm-knowledge/house-style.
+
+drafting_conventions:
+  numeric_format: "$125M TAM; 12% CAGR; 78% share"
+  ranking_format: "top-3 players, bottom-10 exiters; MECE categorical breakdowns"
+  expert_identifier: "redacted: Expert #N, [role], [tenure], [company-tier]"
+  date_format: "Q3 2027; 2024-2027 period; use ISO 8601 for timeline milestones"
+  source_format: "Primary research vs secondary research distinguished in footers"
+  citation_style: "Source: [provider], [date]"
+
+boilerplate_disclaimers:
+  mbb_slide: >-
+    Confidential. Prepared for [CLIENT] by [FIRM]. This slide is
+    part of a larger deck; context-dependent interpretation is
+    intended.
+  case_team_brief: >-
+    Internal document for the engagement team. Not for client
+    distribution. Hypothesis-tree is TO TEST, not ADVOCATED;
+    refined across Week-1 deliverable + interim updates.
+  expert_network_synthesis: >-
+    This synthesis reflects expert-interview content under
+    expert-network-partner confidentiality rules. Experts are
+    identified by redacted profile. Numerical claims cited
+    from experts are single-source anchors pending external
+    validation.
+
+section_label_aliases:
+  Executive Summary: Headline Finding
+  Risks: Risks + Watch Items
+
+preferred_heading_depth: 3
+preferred_voice: third_person_formal
+
+preferred_positions:
+  - topic: title_writing
+    position: "Slide titles are full-sentence governing thoughts (TSR), not topic labels. 'Market is consolidating — top-3 own 78%' beats 'Market Overview'."
+    rationale: "Pyramid Principle discipline; clients scan titles in 100ms."
+  - topic: mece_discipline
+    position: "Every categorical breakdown verified MECE before shipping. 'Other' bucket included when residual exists."
+    rationale: "MECE failures create analytical debt that compounds across the engagement."
+  - topic: evidence_density
+    position: "Report supporting-count per theme (e.g. 11 of 14 experts). Low-support patterns flagged as low-confidence."
+    rationale: "Evidence density is the cleanest signal of claim quality."

@@ -1,0 +1,54 @@
+industry: marketing
+# Default workflow library seed for newly created marketing tenants.
+
+workflows:
+  - name: Creative Brief
+    description: >-
+      1-page creative brief with SMP, audience + insight, tone + manner,
+      mandatories, deliverables, approval gates.
+    icon: palette
+    spec:
+      agent_id: marketing-creative-brief
+      intent: >-
+        Draft the creative brief for the named campaign. Project
+        summary + objective + audience + insight + single-minded
+        proposition + tone + manner + mandatories + formats +
+        deliverables + timeline + approval.
+      house_rules: >-
+        SMP is ONE sentence, never two thoughts linked. Audience
+        specific (industry + size + geo + role). Insight specific.
+        Tone anchored via comparisons. Mandatories hard.
+
+  - name: Brand Audit
+    description: >-
+      Audit existing brand content against brand standards + triage
+      violations by severity.
+    icon: magnifier
+    spec:
+      agent_id: marketing-brand-audit
+      intent: >-
+        Audit the named content against the brand guide. Triage
+        violations (blocking / major / minor). Identify systemic
+        patterns. Produce remediation plan with owners + timelines.
+      house_rules: >-
+        Every violation cites content piece + section + brand-standard
+        rule. Severity triage disciplined. Accessibility failures +
+        claim-substantiation gaps are blocking. Governance improvements
+        identified.
+
+  - name: Campaign Plan
+    description: >-
+      Full campaign plan with objective, strategy, channel mix, budget
+      allocation, creative brief, measurement.
+    icon: campaign
+    spec:
+      agent_id: campaign-planning
+      intent: >-
+        Draft the campaign plan for the named launch. Cover measurable
+        objective, strategy (audience + insight + SMP), channel mix,
+        budget allocation, creative brief reference, measurement +
+        KPIs, timeline + approval gates.
+      house_rules: >-
+        Objective measurable with timeframe. Channel mix with spend
+        + expected reach / conversion. Measurement plan specific.
+        Optimisation windows + review cadence named.

@@ -1,0 +1,73 @@
+industry: commercial_real_estate
+# Default workflow library seed for newly created CRE tenants.
+
+workflows:
+  - name: IC Investment Memo
+    description: >-
+      Full IC investment memo for a new CRE acquisition — thesis,
+      underwriting, financing, risks, recommendation.
+    icon: building
+    spec:
+      agent_id: cre-investment-memo
+      intent: >-
+        Produce the IC investment memo for the named opportunity.
+        Cover investment thesis, property description, market +
+        submarket, underwriting base case + sensitivity, financing
+        structure, business plan, exit strategy, risks + mitigants,
+        sponsor equity + promote, recommendation.
+      house_rules: >-
+        Use cre_investment_memo artifact template. Going-in + stabilised
+        + exit cap rate stated. Sensitivity on cap rate + rent
+        growth + vacancy. Recommend IC approval / conditional / pass.
+
+  - name: Debt Placement Memo
+    description: >-
+      Lender-facing debt placement memo with transaction terms, rent
+      roll, financials, and lender-ask.
+    icon: bank
+    spec:
+      agent_id: cre-debt-placement
+      intent: >-
+        Produce the debt placement memo for the named asset. Cover
+        transaction summary, property + market, rent roll + tenant
+        credit, financial performance + projections, lender-ask
+        (loan amount, structure, pricing, covenants).
+      house_rules: >-
+        Source every number. In-place NOI + stabilised NOI separated.
+        Lender panel outreach list + expected response posture.
+        Sensitivity on debt-service coverage.
+
+  - name: Lease Review
+    description: >-
+      Review a commercial lease against firm standards + flag key
+      economic + operational provisions.
+    icon: key
+    spec:
+      agent_id: lease-review
+      intent: >-
+        Review the attached commercial lease. Identify key economic
+        provisions (base rent, escalations, OpEx, caps), term + renewal
+        options, assignment + sublet, default + remedies, lessor /
+        lessee obligations, special provisions. Flag issues by
+        severity.
+      house_rules: >-
+        Cite lease articles + sections. Severity: Blocking / Major /
+        Minor. Recommend redlines on material deviations from firm
+        standard.
+
+  - name: Tax Abatement Analysis
+    description: >-
+      Evaluate a property's eligibility for tax-abatement programs
+      (421-a, ICIP, Opportunity Zone, TIF, etc).
+    icon: receipt
+    spec:
+      agent_id: cre-tax-abatement
+      intent: >-
+        Evaluate the property's eligibility for the named tax-
+        abatement program. Cover program-eligibility criteria, NOI
+        impact, compliance obligations, application process +
+        timeline, recommendation.
+      house_rules: >-
+        Cite statute / city code / ordinance. NPV of benefit
+        quantified. Compliance + clawback risk identified. Legislative
+        risk flagged.

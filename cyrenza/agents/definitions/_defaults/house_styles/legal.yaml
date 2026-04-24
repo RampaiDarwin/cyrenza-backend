@@ -1,0 +1,48 @@
+industry: legal
+# Default FirmHouseStyleRow seed for newly created legal tenants.
+# Overridable at /v1/admin/firm-knowledge/house-style.
+
+drafting_conventions:
+  numeric_format: "three (3) business days"
+  defined_term: "Agreement"
+  party_references: "Counterparty vs. Client"
+  citation_style: "Bluebook (21st ed.)"
+  dates: "MM/DD/YYYY"
+  capitalisation: "Defined Terms capitalised on first + subsequent use"
+
+boilerplate_disclaimers:
+  opinion_letter: >-
+    This opinion is subject to the qualifications, assumptions,
+    and limitations set forth herein. This letter expresses our
+    opinion only as of the date hereof; we assume no obligation
+    to advise of changes in applicable law that may affect the
+    conclusions expressed herein.
+  due_diligence: >-
+    This memorandum is prepared solely for the internal use of
+    the deal team. It does not constitute a commitment to
+    proceed with the transaction and is based on documents made
+    available to us through the data room as of the date hereof.
+  memo: >-
+    This memorandum reflects our current views based on the
+    facts presented. It is provided for the internal use of
+    the client and should not be distributed without our prior
+    written consent.
+
+section_label_aliases:
+  Risks: Key Considerations
+  Risk Factors: Key Considerations
+  Recommendation: Recommended Action
+
+preferred_heading_depth: 3
+preferred_voice: third_person_formal
+
+preferred_positions:
+  - topic: material_adverse_change
+    position: "Prefer 'Material Adverse Effect' over 'Material Adverse Change' in definitive agreements; tie to specified carve-outs enumerated in the disclosure schedule."
+    rationale: "Consistent with US M&A market practice; narrower carve-out set reduces buyer walk-away exposure."
+  - topic: survival_of_reps
+    position: "Fundamental reps survive indefinitely; general reps survive 18 months post-closing; tax reps survive statute of limitations plus 60 days."
+    rationale: "Standard mid-market survival framework consistent with firm's prior deals."
+  - topic: indemnification_basket
+    position: "Tipping basket preferred over deductible where deal value justifies higher floor; specific indemnities outside basket/cap."
+    rationale: "Balances claim-administration burden against buyer protection."

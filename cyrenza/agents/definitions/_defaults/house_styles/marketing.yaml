@@ -1,0 +1,45 @@
+industry: marketing
+# Default FirmHouseStyleRow seed for newly created marketing tenants.
+# Overridable at /v1/admin/firm-knowledge/house-style.
+
+drafting_conventions:
+  numeric_format: "$350K budget; 40% conversion lift; 2.5x ROAS"
+  audience_format: "specific (industry + size + geo + role + behaviour); avoid 'SMB owners' or 'consumers'"
+  kpi_format: "measurable with timeframe (e.g. 'lift Q3 2027 signups by 50')"
+  date_format: "Q3 2027 launch; MM/DD/YYYY milestone dates"
+  brand_references: "primary logo, primary palette, primary messaging — 'primary' capitalised when referring to brand standards"
+
+boilerplate_disclaimers:
+  creative_brief: >-
+    This brief is the creative team's input document. Nothing
+    should be inferred beyond what is written on the page; the
+    discipline is one page for a reason. Revisions require
+    formal re-approval.
+  brand_audit: >-
+    This audit reflects a point-in-time review of content
+    against the cited brand-guide version. Remediation
+    priorities are recommended; final disposition requires
+    brand-director sign-off and legal review of claims-
+    substantiation items.
+  campaign_plan: >-
+    This plan reflects the team's current thinking. Campaign
+    performance will be monitored against the named KPIs;
+    in-flight optimisation is expected.
+
+section_label_aliases:
+  Risks: Risk Factors
+  Recommendation: Recommended Launch Posture
+
+preferred_heading_depth: 2
+preferred_voice: second_person_direct
+
+preferred_positions:
+  - topic: smp_discipline
+    position: "Single-minded proposition is ONE sentence. No 'and' linking two thoughts. If the SMP has two ideas, pick one — the one the creative team should lead with."
+    rationale: "Creative either picks one without strategic input or lands neither."
+  - topic: claims_substantiation
+    position: "Every efficacy / performance claim requires substantiation ticket BEFORE public launch. No exceptions."
+    rationale: "FTC / international advertising-standards exposure + brand-integrity debt."
+  - topic: accessibility
+    position: "WCAG 2.2 AA on all public assets is a hard rule. Contrast + alt text + caption + keyboard nav."
+    rationale: "ADA + EU Accessibility Act legal exposure + brand inclusivity."

@@ -1,0 +1,78 @@
+industry: legal
+# Default workflow library seed for newly created legal tenants.
+# Each workflow here creates a WorkflowRow + initial WorkflowRevisionRow
+# on tenant bootstrap. Idempotent by (tenant_id, name).
+
+workflows:
+  - name: NDA Review
+    description: >-
+      Review a non-disclosure agreement against firm defaults. Flags
+      material deviations from the standard NDA + recommends revisions.
+    icon: shield-check
+    spec:
+      agent_id: contract-review
+      intent: >-
+        Review the attached NDA. Identify material deviations from
+        standard mutual-NDA language (term, scope, exceptions,
+        governing law, remedies). Flag issues by severity. Recommend
+        redline revisions.
+      house_rules: >-
+        Produce a short memo with 4 sections: Summary, Material Issues
+        by Severity, Recommended Redlines, Recommendation. Cite each
+        finding to the specific clause number.
+
+  - name: Contract Quick Review
+    description: >-
+      First-pass review of a commercial contract (MSA, license, service
+      agreement). Identifies 9-dimension risks + produces a findings memo.
+    icon: file-search
+    spec:
+      agent_id: contract-review
+      intent: >-
+        Review the attached contract across 9 standard dimensions:
+        scope, term + termination, payment, IP ownership + license,
+        warranties, indemnification, limitation of liability,
+        confidentiality, governing law + disputes. Flag material
+        issues.
+      house_rules: >-
+        Structure findings by dimension. Cite each finding via
+        [PROV:] to the specific clause. Severity: Blocking / Major /
+        Minor. Produce recommended redlines for Blocking + Major.
+
+  - name: M&A Due Diligence Memo
+    description: >-
+      Full M&A due diligence memo from a data room. Spans corporate,
+      contracts, IP, employment, litigation, tax, privacy, real estate.
+    icon: briefcase
+    spec:
+      agent_id: legal-ma-due-diligence
+      intent: >-
+        Produce a comprehensive M&A legal due diligence memorandum
+        covering corporate records, material contracts, IP, employment
+        + benefits, litigation + regulatory, privacy + cybersecurity,
+        tax, real estate + environmental, financing + cap table,
+        consent + approval checklist. Every finding cites the data-
+        room document.
+      house_rules: >-
+        Use batch_process for data rooms > 50 docs. Map findings to SPA
+        mechanics (indemnity / escrow / price adjustment / consent
+        outreach). Severity: Blocking / Major / Minor. Consolidated
+        findings matrix at end.
+
+  - name: Regulatory Compliance Memo
+    description: >-
+      Regulatory compliance analysis for a specific law / rule /
+      proposed regulation. Produces a memo suitable for client + board
+      review.
+    icon: gavel
+    spec:
+      agent_id: regulatory-research
+      intent: >-
+        Research the named regulation + produce a compliance memo
+        covering applicability, requirements, compliance gaps relative
+        to client's current practice, remediation roadmap, + penalties
+        for non-compliance.
+      house_rules: >-
+        Cite statutes + regulations with exact section references.
+        Distinguish black-letter law from regulator guidance + staff
+        statements. Identify pending rule-makings + their likely effect.

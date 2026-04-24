@@ -1,0 +1,53 @@
+industry: residential_real_estate
+# Default FirmHouseStyleRow seed for newly created residential tenants.
+# Overridable at /v1/admin/firm-knowledge/house-style.
+
+drafting_conventions:
+  numeric_format: "$850,000 (listing price); $720/sqft"
+  area_format: "sqft for US markets; sqm for international; always state which"
+  date_format: "MM/DD/YYYY for US; DD/MM/YYYY for international"
+  property_identifier: "MLS # always cited when available; APN / parcel number secondary"
+  party_references: "Buyer + Seller on transactions; Listing Agent + Selling Agent on agency documents"
+
+boilerplate_disclaimers:
+  cma: >-
+    This Comparative Market Analysis is provided as a
+    professional estimate of market value based on comparable
+    sales data available on the date hereof. It is not an
+    appraisal and should not be used in lieu of an appraisal
+    for financing or legal purposes.
+  inspection_review: >-
+    This review summarises the inspector's findings and
+    categorises them for negotiation purposes. It is not an
+    independent inspection; material decisions should rely on
+    the underlying inspection report and, where indicated,
+    specialist follow-up inspections.
+  title_commitment_review: >-
+    This review summarises the title commitment's findings and
+    recommends curative actions. It is not a legal opinion on
+    title; curative actions involving quiet-title or lien-
+    resolution work should be directed to admitted real-estate
+    counsel.
+  appraisal_narrative: >-
+    This narrative synthesises the appraiser's findings for the
+    listing agent's use. It is not an independent appraisal.
+    Lender-facing appraisal responses should cite the
+    appraiser's underlying report directly.
+
+section_label_aliases:
+  Risks: Items to Disclose
+  Recommendation: Recommended Negotiation Posture
+
+preferred_heading_depth: 2
+preferred_voice: second_person_direct
+
+preferred_positions:
+  - topic: listing_presentation_style
+    position: "Open with the price recommendation + market thesis; comparables + evidence in supporting pages."
+    rationale: "Clients prefer decision-first presentation; evidence backs it up."
+  - topic: inspection_negotiation
+    position: "Separate material / cosmetic / deal-killing findings; recommend seller credit over specific-repair requests unless specific item warrants it."
+    rationale: "Seller-repair quality is uncertain; credits give buyer control."
+  - topic: disclosure_discipline
+    position: "Encourage seller disclosure of known material defects even when not state-mandated; protects against post-close litigation."
+    rationale: "Liability risk-management for both parties."

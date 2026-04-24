@@ -1,0 +1,48 @@
+industry: insurance
+# Default FirmHouseStyleRow seed for newly created insurance tenants.
+# Overridable at /v1/admin/firm-knowledge/house-style.
+
+drafting_conventions:
+  numeric_format: "$250M limit xs $50M retention (not $250,000,000)"
+  retention_limits: "limits + retentions + attachment points always formatted xs / excess of"
+  loss_ratio_format: "LR stated as %; e.g. 68% not 0.68"
+  cession_basis: "state cession basis (risks attaching / losses occurring / claims-made) at first use"
+  date_format: "policy period dates YYYY-MM-DD; accident years as AY2024"
+  capitalisation: "Cedent, Reinsurer, Retrocessionaire capitalised when referring to specific parties"
+
+boilerplate_disclaimers:
+  coverage_opinion: >-
+    This coverage opinion is based on the policy language,
+    endorsements, and factual record presented as of the date
+    hereof. Coverage determinations are reservation-of-rights
+    subject to further factual development; this opinion is
+    not a waiver of any rights or defenses under the policy.
+  reinsurance_treaty_memo: >-
+    This memorandum analyses the treaty wording as provided and
+    does not constitute a binding legal opinion on enforceability
+    or application in specific jurisdictions. Treaty wordings
+    should be reviewed by admitted counsel in the governing
+    jurisdiction prior to binding.
+  claims_reserve_analysis: >-
+    Reserve estimates reflect actuarial judgment on methods and
+    assumptions as of the valuation date. Actual losses may
+    differ materially; prior-year development should be
+    monitored quarterly.
+
+section_label_aliases:
+  Risks: Risk Factors + Sensitivity
+  Recommendation: Recommended Underwriting Action
+
+preferred_heading_depth: 3
+preferred_voice: third_person_formal
+
+preferred_positions:
+  - topic: hours_clause
+    position: "Prefer 96-168 hour hours-clause on cat-sensitive treaties post-2023 market shift; 72-hour is outdated unless specifically negotiated for hurricane-only."
+    rationale: "Hurricane Ian 2022 post-event experience + recent market positioning."
+  - topic: follow_the_settlements
+    position: "Standard follow-the-settlements with narrow carve-outs (fraud / ex gratia / outside-coverage) preferred over 'best-interests' language."
+    rationale: "Best-interests escape hatch creates recovery-uncertainty for cedent."
+  - topic: ibnr_methodology
+    position: "Method selection explicit per accident year: chain-ladder for mature AYs, BF for immature AYs with credible a priori, Cape Cod for new AYs."
+    rationale: "Method transparency is expected by appointed actuaries + audit committees."

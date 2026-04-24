@@ -1,0 +1,71 @@
+industry: insurance
+# Default workflow library seed for newly created insurance tenants.
+
+workflows:
+  - name: Policy Coverage Review
+    description: >-
+      Analyse a policy's coverage for a specific claim or fact pattern.
+    icon: policy
+    spec:
+      agent_id: policy-review
+      intent: >-
+        Review the attached policy + fact pattern. Identify covered
+        vs excluded perils, applicable endorsements, deductibles,
+        limits, coverage triggers. Produce a coverage opinion.
+      house_rules: >-
+        Cite policy sections by number. Reservation-of-rights framing.
+        Distinguish facts from assumed facts. Recommend further
+        factual development where uncertain.
+
+  - name: Reinsurance Treaty Review
+    description: >-
+      Review a reinsurance treaty wording + slip for structure, special
+      clauses, loss participation, commutation mechanics.
+    icon: handshake
+    spec:
+      agent_id: insurance-reinsurance-treaty-review
+      intent: >-
+        Review the attached reinsurance treaty wording. Identify
+        treaty type (QS / XL / cat aggregate / facultative), cession
+        basis, hours clause + event definition for cat-sensitive
+        treaties, special clauses (cut-through / sunset / insolvency
+        / arbitration / follow-the-settlements), loss participation
+        (profit commission / loss corridor / swing rate), commutation
+        mechanics. Produce the treaty memo.
+      house_rules: >-
+        Every provision cites treaty article + section. Special clauses
+        enumerated with rationale + risk framing. Calculations use
+        calculator. Recommendation bind / negotiate / decline.
+
+  - name: Quarterly Reserve Analysis
+    description: >-
+      Book-level claims reserve analysis for quarterly close.
+    icon: triangle
+    spec:
+      agent_id: insurance-claims-reserve-analysis
+      intent: >-
+        Produce the quarterly claims reserve analysis for the named
+        book. Triangle analysis + LDF selection per accident year +
+        IBNR methodology + reserve adequacy indicators + sensitivity
+        + reinsurance impact + recommendation.
+      house_rules: >-
+        Cite triangles + accident-year cells + LDF selections.
+        IBNR method named per AY segment. Prior-year development by
+        AY. Sensitivity in dollar terms.
+
+  - name: Cat Model Commentary
+    description: >-
+      Translate cat-model PML output into underwriting + capital
+      decisions for a portfolio.
+    icon: hurricane
+    spec:
+      agent_id: insurance-cat-model-commentary
+      intent: >-
+        Produce cat-model commentary for the named portfolio. Identify
+        vendor + model version, PML metrics (AAL / OEP / AEP / TVaR),
+        non-modelled perils, sensitivity, gross vs net under current +
+        alternative reinsurance, underwriting + capital implications.
+      house_rules: >-
+        Vendor + version + perils cited at first use. PML metrics
+        defined when first cited. Non-modelled peril gap explicit.
+        Climate-conditioned view if available.

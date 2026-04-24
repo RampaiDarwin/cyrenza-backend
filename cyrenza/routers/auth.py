@@ -115,6 +115,30 @@ async def signup(body: SignupRequest, session=Depends(get_session)):
             is_personal=True,
         )
         session.add(workspace)
+        await session.flush()
+
+        # T-AE Phase 1 P1.3 + P1.4 — seed industry defaults (house style
+        # + workflow library). Failures are best-effort + do not block
+        # signup: the bootstrap function catches per-row errors and
+        # returns a result summary.
+        try:
+            from cyrenza.rollout.bootstrap import install_defaults_for_tenant
+
+            await install_defaults_for_tenant(
+                tenant_id=tenant_id,
+                industries=body.industries or [],
+                session=session,
+                workspace_id=workspace_id,
+                user_id=user_id,
+            )
+        # rationale: bootstrap best-effort; failures must not block signup
+        except Exception as bootstrap_exc:
+            import structlog
+            structlog.get_logger(__name__).warning(
+                "signup_bootstrap_failed",
+                tenant_id=tenant_id,
+                error=str(bootstrap_exc),
+            )
 
         await session.commit()
     except IntegrityError:

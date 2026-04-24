@@ -1,0 +1,45 @@
+industry: business
+# Default FirmHouseStyleRow seed for newly created business operations tenants.
+# Overridable at /v1/admin/firm-knowledge/house-style.
+
+drafting_conventions:
+  numeric_format: "$75/day per-diem; 15 calendar days; 90-day transition"
+  role_format: "Roles, not named individuals (e.g. 'AP Manager' not 'Jane Smith')"
+  policy_id_format: "OPS-REMOTE-v1.0; FIN-SOX-O2C-v2.1; HR-CONDUCT-v3.0"
+  date_format: "effective date stated explicitly (YYYY-MM-DD); version dates on revision"
+  action_language: "MUST for requirements; MAY for permissions; NEVER for prohibitions"
+
+boilerplate_disclaimers:
+  sox_narrative: >-
+    This narrative documents internal controls for SOX 404
+    compliance testing. Control effectiveness conclusions are
+    management's, subject to external-auditor concurrence.
+    Control deficiencies are classified per PCAOB AS 2201
+    severity framework.
+  policy_draft: >-
+    Approved version supersedes all prior versions. Exception +
+    waiver process documented; out-of-process adjustments
+    require policy-owner + approval-chain sign-off.
+  audit_memo: >-
+    This memo reflects audit procedures performed as of the
+    engagement date. Findings are based on information
+    available + samples tested; material subsequent events may
+    warrant additional procedures.
+
+section_label_aliases:
+  Risks: Control Deficiencies + Gaps
+  Recommendation: Recommended Remediation
+
+preferred_heading_depth: 3
+preferred_voice: third_person_formal
+
+preferred_positions:
+  - topic: policy_language
+    position: "Use MUST for requirements, MAY for exceptions. Avoid 'should generally' / 'where possible' / 'as appropriate' — those invite ambiguity + disparate treatment."
+    rationale: "Enforceability + audit-testability; HR + legal defensibility."
+  - topic: role_ownership
+    position: "Control owners + policy owners are ROLES, never named individuals. Personnel change; policies persist."
+    rationale: "Sustainability + HR-system-linkability."
+  - topic: framework_citations
+    position: "Always cite framework version (COSO 2013 / 2024; PCAOB AS 2201; ISO 27001:2022; SOC 1 / SOC 2 Type II). Silent-on-version = red flag."
+    rationale: "Auditor + regulator expectation; framework-drift awareness."

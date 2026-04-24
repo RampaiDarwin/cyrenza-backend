@@ -1,0 +1,47 @@
+industry: finance
+# Default FirmHouseStyleRow seed for newly created finance tenants.
+# Overridable at /v1/admin/firm-knowledge/house-style.
+
+drafting_conventions:
+  numeric_format: "$125M (not $125,000,000 in body text); $ for USD, EUR for euro"
+  rounding: "round to nearest $1M above $100M; $100K between $10M and $100M"
+  percentage_format: "12.5% not 12.50%; single decimal for growth rates, whole % for margins"
+  date_ranges: "FY24A, FY25E, FY26E convention"
+  multiples: "EV/EBITDA, EV/Revenue with explicit currency; no 'x' without base"
+  capitalisation: "Target Company defined on first use; 'the Company' thereafter"
+
+boilerplate_disclaimers:
+  pitchbook_page: >-
+    Confidential. This presentation has been prepared by [FIRM]
+    for the sole and exclusive use of the party to whom it is
+    addressed. This material is proprietary to [FIRM] and may
+    not be reproduced or distributed without [FIRM]'s prior
+    written consent.
+  credit_memo: >-
+    This memorandum is prepared for internal credit-committee
+    review. Recommendations are based on the information
+    available as of the date hereof; credit conditions may
+    change and ongoing monitoring is required.
+  lp_letter: >-
+    Past performance is not indicative of future results. This
+    communication is directed only to existing limited partners
+    and is not an offer to sell or solicitation to buy interests
+    in any fund.
+
+section_label_aliases:
+  Executive Summary: Investment Summary
+  Risks: Key Risks + Mitigants
+
+preferred_heading_depth: 3
+preferred_voice: third_person_formal
+
+preferred_positions:
+  - topic: wacc_methodology
+    position: "Build bottom-up WACC from observable inputs; risk-free rate = 10Y UST, equity risk premium = 5.5%, country-risk adjustment explicit for non-US targets."
+    rationale: "Internal-consistency with firm's research + IB comps database."
+  - topic: multiple_based_valuation
+    position: "Report EV/NTM EBITDA as primary; EV/LTM Revenue as secondary for high-growth; always disclose peer-set + screen criteria."
+    rationale: "Standard mid-market IB practice; guards against peer-set cherry-picking."
+  - topic: synergy_disclosure
+    position: "Disclose synergies at cost + revenue level separately; apply 60-80% risk-adjustment to management estimates; exclude from base case returns."
+    rationale: "Firm's historical experience shows management synergy claims realise ~65% on average."

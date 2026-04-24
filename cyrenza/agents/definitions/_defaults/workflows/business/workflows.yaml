@@ -1,0 +1,73 @@
+industry: business
+# Default workflow library seed for newly created business operations tenants.
+
+workflows:
+  - name: SOX Process Narrative
+    description: >-
+      Document a financial-process cycle for SOX 404 testing by
+      external auditor + internal audit.
+    icon: shield
+    spec:
+      agent_id: business-sox-narrative
+      intent: >-
+        Produce the SOX narrative for the named financial process
+        cycle. Cover process overview, financial-statement risks +
+        assertions, key controls with owner + frequency + evidence,
+        SoD matrix, ITGCs + SOC 1 reliance, testing approach,
+        deficiency status, recent changes.
+      house_rules: >-
+        COSO + PCAOB framework referenced. Control owners are ROLES,
+        never individuals. Material-weakness / significant-deficiency
+        classification disciplined. SOC 1 Type II providers cited.
+
+  - name: Policy Draft
+    description: >-
+      Draft a business-operations policy (remote-work, travel + expense,
+      infosec, vendor-risk, etc) for executive or board approval.
+    icon: document
+    spec:
+      agent_id: business-policy-draft
+      intent: >-
+        Draft the named policy. Cover policy statement, scope +
+        applicability, definitions, requirements, roles +
+        responsibilities, exception + waiver, enforcement, training +
+        communication, review cycle, related policies.
+      house_rules: >-
+        Action-verb language (MUST, never "should generally"). Roles
+        not individuals. Exception path with approver + docs + time
+        limit. Training specific (frequency + format + acknowledgment).
+        Review cadence committed.
+
+  - name: Vendor Risk Assessment
+    description: >-
+      Assess a new or renewing vendor against the firm's vendor-risk
+      policy tier criteria.
+    icon: vendor
+    spec:
+      agent_id: vendor-risk
+      intent: >-
+        Assess the named vendor. Classify tier (low / medium / high)
+        based on data exposure + spend + criticality. Evaluate
+        contractual protections (MSA / DPA / SOC 2 / insurance).
+        Recommend engagement conditions + annual-review cadence.
+      house_rules: >-
+        Classification reasoning disclosed. Contractual gaps + risk
+        flagged. Compensating controls identified. Termination criteria
+        stated.
+
+  - name: Audit Support Memo
+    description: >-
+      Prepare audit-support memo for external auditor testing — PBC
+      list, process walkthroughs, controls evidence.
+    icon: clipboard-check
+    spec:
+      agent_id: audit-support
+      intent: >-
+        Prepare the audit support memo for the named scope.
+        Documentation of process walkthroughs, PBC list, controls
+        evidence, prior-year remediation status.
+      house_rules: >-
+        Tie each control to financial-statement assertions. Reference
+        prior-year narrative. Note process changes requiring updated
+        walkthrough. Evidence retention + auditor-access protocols
+        documented.

@@ -1,0 +1,47 @@
+industry: commercial_real_estate
+# Default FirmHouseStyleRow seed for newly created CRE tenants.
+# Overridable at /v1/admin/firm-knowledge/house-style.
+
+drafting_conventions:
+  numeric_format: "$125M purchase price; $95 PSF; 5.75% cap rate"
+  area_format: "NRSF (net rentable square feet) + gross SF when relevant"
+  rent_format: "$ per SF per year (e.g. $42.00 PSF); full-service vs triple-net stated"
+  yield_format: "going-in cap rate + stabilised cap rate + cash-on-cash + unlevered IRR + levered IRR"
+  market_conventions: "use LCS / Yardi / CoStar market taxonomy; submarket names per CoStar"
+  date_format: "Q1 2027, Q2 2027; acquisition + stabilisation dates MM/YYYY"
+
+boilerplate_disclaimers:
+  investment_memo: >-
+    This Investment Memorandum is prepared for internal IC
+    review. The analysis reflects the Sponsor's view of the
+    opportunity as of the date hereof; market conditions,
+    leasing activity, and capital-markets dynamics are
+    subject to change.
+  debt_placement: >-
+    The lender-market read reflects indicative terms available
+    as of the date hereof. Final loan terms are subject to
+    lender credit committee approval, independent appraisal,
+    and final document negotiation.
+  underwriting_memo: >-
+    Underwriting projections are based on the Sponsor's
+    assumptions and the rent roll + operating history made
+    available. Sensitivity analysis is disclosed; base case
+    is the Sponsor's recommended scenario.
+
+section_label_aliases:
+  Risks: Risk Factors + Mitigants
+  Recommendation: Recommended IC Action
+
+preferred_heading_depth: 3
+preferred_voice: third_person_formal
+
+preferred_positions:
+  - topic: cap_rate_exit
+    position: "Exit cap rate = going-in cap rate + 25-50 bps for cushion unless thesis-supported compression; always disclose the assumption."
+    rationale: "Firm's IC standard; guards against overly-optimistic exits."
+  - topic: leasing_assumptions
+    position: "Market rent growth capped at 3.0% p.a. in base case for stabilised assets; vacancy + collection loss 5-7% depending on submarket."
+    rationale: "Peer-benchmark across firm's portfolio; avoids pro-forma optimism."
+  - topic: financing_structure
+    position: "Prefer 50-65% LTC on acquisitions; interest-only period 2-3 years; fixed-rate preferred in rising-rate environments."
+    rationale: "Firm's capital-structure discipline + LP expectation management."
