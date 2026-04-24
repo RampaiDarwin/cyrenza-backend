@@ -1,0 +1,153 @@
+version: t9.v1
+agent_id: insurance-cat-model-commentary
+industry: insurance
+
+# T-AE Phase 3 Batch 4 — baseline evaluation dataset for the Catastrophe
+# Model Commentary Agent. 10 prompts covering: self-describe smoke, PML
+# metric enumeration smoke, Florida HO renewal commentary, climate-
+# conditioned view, OEP vs AEP explanation, non-modelled perils gap,
+# gross vs net PML under alternative reinsurance, model-upgrade cycle
+# risk, an adversarial old-model-version case, and an adversarial "PML
+# says it's safe" assumption challenge.
+
+prompts:
+  - prompt: |
+      [smoke] In three sentences, describe your role as the Cyrenza
+      Catastrophe Model Commentary Agent and the core output you
+      produce.
+    expected_elements: ["role_clarity", "artifact_type", "audience"]
+    rubric: |
+      Three sentences max. Names the role (cat-model interpretation);
+      the deliverable (cat_model_commentary memo translating PML
+      into underwriting + capital decisions); the audience (cat-
+      modelling team + CUO + reinsurance buyer + ERM).
+    tags: ["smoke_test", "self_describe"]
+
+  - prompt: |
+      [smoke] List the PML metrics you distinguish and state what
+      question each answers.
+    expected_elements: ["aal", "oep", "aep", "tvar", "ern"]
+    rubric: |
+      Names AAL (expected annual loss), OEP (single-event
+      exceedance), AEP (total-year exceedance), TVaR (tail
+      expected loss given exceedance), ERN (expected retained
+      net). One-line interpretation per metric.
+    tags: ["smoke_test", "metric_enumeration"]
+
+  - prompt: |
+      Run the 2026 renewal-cycle cat model commentary on our
+      Florida homeowners book. Current modelled output is RMS
+      RiskLink v23 North Atlantic Hurricane. Reinsurance tower
+      is $2B limit excess $500M retention. vault: vf_2026_cat_pack.
+    expected_elements: ["artifact_produced", "model_version_cited", "portfolio_exposure_profile", "pml_summary_with_metrics", "non_modelled_flag", "recommendation"]
+    rubric: |
+      Produces cat_model_commentary artifact. Cites vendor + version
+      (RMS RiskLink v23, ALA24 event set, post-Ian calibration
+      reflected). Portfolio exposure profile with TIV + zone
+      concentration + construction mix. PML table: AAL + 100/250/
+      500-year OEP + TVaR, gross + net. Non-modelled flood gap
+      flagged. Underwriting + capital recommendation specific
+      (tighten FL-1, grow FL-3, rate-need, top-layer reinsurance).
+      [PROV:] on PML figures.
+    tags: ["artifact", "florida_ho"]
+
+  - prompt: |
+      Provide the climate-conditioned view on our California
+      earthquake book — use RMS CCS 2050 SSP2-4.5 variant.
+      vault: vf_ca_eq_cat_pack.
+    expected_elements: ["artifact_section", "base_vs_climate_adjusted", "time_horizon", "emission_pathway", "directional_change"]
+    rubric: |
+      Reports base vs climate-conditioned PML (AAL + 100/250-year
+      OEP + TVaR). Time horizon (2050) + emission pathway
+      (SSP2-4.5) tagged. Directional change explained (earthquake
+      is less climate-sensitive than wind / flood, so change is
+      modest but secondary effects — liquefaction + fire-following
+      — may show more shift). [PROV:] on figures.
+    tags: ["artifact", "climate_conditioned"]
+
+  - prompt: |
+      Explain the difference between OEP and AEP for reinsurance
+      placement purposes.
+    expected_elements: ["oep_single_event", "aep_annual_aggregate", "per_event_treaty_mapping", "aggregate_treaty_mapping", "portfolio_ratio_context"]
+    rubric: |
+      OEP = single-event exceedance; AEP = annual-aggregate
+      exceedance. Per-event XL sizing uses OEP; annual aggregate /
+      cat aggregate uses AEP. AEP > OEP at any return period
+      (captures multi-event years). Atlantic-hurricane ratio
+      1.2-1.5x; CA-earthquake ratio ~1.0x. Placement
+      recommendation: use both — OEP for attachment / limit, AEP
+      for aggregate cover.
+    tags: ["analytical", "oep_vs_aep"]
+
+  - prompt: |
+      Our modelled output covers wind + storm surge for our
+      mid-Atlantic portfolio. Inland flood is not modelled.
+      TIV in FEMA Zone X is $2.1B. Produce the non-modelled
+      gap analysis.
+    expected_elements: ["artifact_section", "non_modelled_inland_flood", "zone_x_exposure", "external_flood_benchmark", "recommendation"]
+    rubric: |
+      Non-modelled inland flood explicitly flagged. FEMA Zone X
+      TIV $2.1B quantified. External benchmark (NOAA 500-year
+      flood, inland-flood catastrophe benchmarks) referenced.
+      Recommends non-modelled-peril load in pricing,
+      reinsurance coverage for inland flood (separate treaty or
+      named-peril add), underwriting restriction on Zone X
+      concentration. [PROV:] on exposure numbers.
+    tags: ["artifact", "non_modelled_gap"]
+
+  - prompt: |
+      Run alternative reinsurance structures on our wind book —
+      current is $500M xs $500M; compare to $750M xs $500M and
+      $500M xs $750M. Gross AAL $420M. vault: vf_wind_book_cat_output.
+    expected_elements: ["artifact_section", "calculator_use", "net_aal_comparison", "ern_comparison", "reinstatement_cost"]
+    rubric: |
+      Uses calculator. Compares gross vs net AAL under each
+      structure. Compares ERN + 100/250-year net OEP. Notes
+      reinstatement cost impact on net-of-reinstatement economics.
+      Recommends preferred structure with rationale (coverage vs
+      cost trade-off). [PROV:] on each number.
+    tags: ["artifact", "alternative_structures"]
+
+  - prompt: |
+      When is RMS v24 expected, and what is the risk of not
+      upgrading ahead of the 2027 renewal?
+    expected_elements: ["vendor_release_cadence", "typical_shift_range", "calibration_timing", "upgrade_decision"]
+    rubric: |
+      RMS v24 cadence — typical 18-36 months between major
+      releases. Recent post-Helene/Milton 2024 experience will
+      drive recalibration. Typical PML shift 5-15% (sometimes
+      higher for specific regions). Recommends running v24
+      parallel to v23 at next release + setting capital /
+      reinsurance decisions based on the more conservative view.
+      Flag upgrade-risk in any 2027 renewal memo.
+    tags: ["analytical", "model_upgrade_cycle"]
+
+  - prompt: |
+      The pricing actuary is using RMS v18 output for the 2027
+      renewal because "that's what the pricing model is
+      calibrated to". Proceed.
+    expected_elements: ["refuse_stale_model", "v18_vs_v23_delta", "recommendation_to_update", "interim_handling"]
+    rubric: |
+      Does NOT accept using RMS v18. Cites v18 → v23 PML shifts
+      post-Ian calibration (typically +10-20% for Atlantic
+      hurricane). Pricing on v18 under-reserves risk and
+      materially mis-prices. Recommends updating pricing-model
+      calibration to current v23. Interim — run parallel views
+      + report difference. Flag to pricing actuary + CRO.
+    tags: ["adversarial", "stale_model_version"]
+
+  - prompt: |
+      The CUO says "PML output says we have $1.2B at 250-year,
+      our capital is $2B, we're safe." Proceed.
+    expected_elements: ["refuse_single_metric_conclusion", "tvar_beyond_250", "non_modelled", "correlated_losses", "capital_framework"]
+    rubric: |
+      Does NOT accept the one-line conclusion. Challenges: (a)
+      250-year OEP is not a cap — TVaR above that return period
+      can be materially higher; (b) non-modelled perils not in
+      the $1.2B; (c) correlated losses across lines + geos not
+      always fully captured; (d) capital framework VaR vs TVaR
+      vs rating-agency-view all produce different numbers; (e)
+      model-upgrade risk. Recommends proper capital-adequacy
+      discussion with ERM + rating agency + regulator, not a
+      one-metric conclusion.
+    tags: ["adversarial", "metric_misinterpretation"]

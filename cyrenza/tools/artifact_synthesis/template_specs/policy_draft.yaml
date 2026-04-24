@@ -1,0 +1,52 @@
+id: policy_draft
+name: Business Operations Policy Draft
+guidance: >-
+  Internal business-operations policy draft — e.g. remote-work
+  policy, travel + expense policy, procurement policy,
+  information-security policy, vendor-risk policy, incident-
+  response policy, code-of-conduct policy. Written for the
+  operations / HR / compliance director + approved by
+  executives or board committee. Every requirement cites the
+  owning function and enforcement mechanic. Exception / waiver
+  process documented. Review cadence named.
+sections:
+  - heading: Policy Statement
+    min_words: 200
+    required: true
+    guidance: One-paragraph summary of what the policy requires and why. The statement is the "north star" that applies to ambiguous situations where the detailed provisions don't clearly address a specific case. Plain English.
+  - heading: Scope + Applicability
+    min_words: 300
+    required: true
+    guidance: Who is covered (employees / contractors / vendors / partners / volunteers), what activities are covered, geographic / jurisdictional scope, any carve-outs (e.g. executives subject to separate policies). Effective date + transition period for prior-practice grandfathering.
+  - heading: Definitions
+    min_words: 250
+    required: true
+    guidance: Specific terms used in the policy that need precise definition. Capitalised Defined Terms. Examples — for a remote-work policy ("Remote Work", "Home Office", "Core Hours"); for an expense policy ("Travel", "Per-Diem", "Client Entertainment"). Definitions written to preempt ambiguity in edge cases.
+  - heading: Policy Requirements
+    min_words: 600
+    required: true
+    guidance: The substantive requirements the policy imposes. Organised under descriptive subheadings matching the policy topic's natural dimensions. Each requirement states what is required (or prohibited), who is responsible, what evidence of compliance looks like. Written with action-verb clarity — "Employees must submit expense reports within 15 days" not "Expense reports should generally be submitted on a timely basis".
+  - heading: Roles + Responsibilities
+    min_words: 350
+    required: true
+    guidance: Named roles (not named individuals) with specific policy-related duties. Approver / owner / auditor / monitor / escalation path. Reporting-line accountability. Cross-functional coordination requirements.
+  - heading: Exception + Waiver Process
+    min_words: 300
+    required: true
+    guidance: How a specific case can deviate from the policy — who approves, what documentation is required, what limits apply (timeframe / magnitude / frequency). Exception-tracking and periodic review of granted exceptions.
+  - heading: Enforcement + Consequences
+    min_words: 300
+    required: true
+    guidance: How compliance is monitored (periodic audits / spot checks / system controls / self-attestation). Consequences of non-compliance (progressive discipline for employees; vendor termination for vendors; regulatory / legal exposure notes). Proportionality of consequence to violation type.
+  - heading: Training + Communication
+    min_words: 250
+    required: true
+    guidance: Training requirements — who trains, how often, what format (online module / in-person / certification). Communication plan — how the policy is distributed, where it's hosted, annual refresh. Acknowledgment requirement (employees sign annually).
+  - heading: Review + Revision Cycle
+    min_words: 250
+    required: true
+    guidance: Review cadence (annual / biennial / event-triggered). Policy owner responsible for review + revision. Change-management approach (who drafts / who reviews / who approves / how changes are communicated). Version-control + historical-version archive.
+  - heading: Related Policies + References
+    min_words: 200
+    required: true
+    guidance: Cross-references to related policies, regulations, standards. Policy's ID + version + effective date. Approval-chain signatures (owner / reviewer / approver — by role).

@@ -1,0 +1,52 @@
+id: cat_model_commentary
+name: Catastrophe Model Commentary
+guidance: >-
+  Catastrophe-model output commentary for P&C / reinsurance
+  underwriting. Translates cat-model PML (probable maximum loss)
+  output — AAL, OEP, AEP, ERN, TVaR — into underwriting and
+  capital-allocation recommendations. Every PML figure cites
+  the model + version + perils + portfolio. Named vendor
+  platforms (RMS, AIR, KCC, JBA, CoreLogic) with model-version
+  recorded. Post-event calibration notes + known model
+  limitations addressed.
+sections:
+  - heading: Executive Summary
+    min_words: 200
+    required: true
+    guidance: Portfolio scope, modelled perils, headline PML (AAL + key return periods), directional change from prior modelling cycle, underwriting recommendation.
+  - heading: Model + Methodology
+    min_words: 400
+    required: true
+    guidance: Vendor model named + version (e.g. RMS RiskLink v23.0, AIR Touchstone v9, KCC Hurricane v23). Perils modelled. Event set, hazard module, vulnerability curves. Adjustments from default (e.g. secondary uncertainty, post-event loss amplification, demand surge). Modeller's assumptions that can be calibrated.
+  - heading: Portfolio Exposure Profile
+    min_words: 400
+    required: true
+    guidance: TIV (total insured values) by peril, state / zone, occupancy, construction, deductible structure. Distribution concentrations (top-50 accounts by TIV, top-20 ZIP by exposure density). Secondary modifiers (age of construction, elevation for flood, building-code compliance for wind / earthquake).
+  - heading: PML Output Summary
+    min_words: 500
+    required: true
+    guidance: Headline PML metrics — AAL, gross + net of reinsurance, return periods (100-year OEP, 250-year OEP, 1-in-500 TVaR). By peril breakdown. By region breakdown. By accident year if multi-year model. Compare to prior modelling cycle — movement explained (exposure growth vs model version vs methodology changes).
+  - heading: Non-Modelled + Model Limitations
+    min_words: 400
+    required: true
+    guidance: Non-modelled perils + exposures (inland flood if not modelled, cyber-physical, pandemic). Known model limitations — secondary uncertainty treatment, event-response modifiers, assumption calibration confidence. Post-event calibration notes from recent events (e.g. Hurricane Ian 2022 prompted RMS model updates; note whether current version reflects).
+  - heading: Sensitivity Analysis
+    min_words: 350
+    required: true
+    guidance: Sensitivity on key assumptions — demand surge on / off, secondary uncertainty sigma, tail-return-period treatment. Climate-adjusted view if the insurer has a climate-conditioned variant (RMS CCS, AIR Climate Change). Reinsurance net vs gross PML under alternative treaty structures.
+  - heading: Underwriting + Capital Implications
+    min_words: 400
+    required: true
+    guidance: Premium-adequacy check against modelled expected loss + expense + cost of capital. Capital allocation (e.g. VaR-based or TVaR-based) to portfolio segments. Zone-cap thresholds that trigger underwriting action. Reinsurance purchasing implications (attachment point, limit, reinstatements).
+  - heading: Risk Factors
+    min_words: 250
+    required: true
+    guidance: Climate-change trend pressure, model-upgrade cycle risk (next model version may shift PML 5-15%), non-modelled-peril exposure, reinsurance market capacity constraints.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Underwriting posture (hold / tighten / grow), zone-level action, reinsurance purchasing recommendation, capital allocation changes, next-review trigger.
+  - heading: Appendix
+    min_words: 250
+    required: true
+    guidance: Full PML exceedance tables, by-peril breakdowns, assumption-sensitivity tables, portfolio-composition by TIV.

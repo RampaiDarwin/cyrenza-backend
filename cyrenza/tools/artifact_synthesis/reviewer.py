@@ -162,6 +162,60 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "residential_inspection_review": "tx_coord",
         "residential_title_commitment_review": "tx_coord",
     },
+    # Insurance — four archetypes (p_c / l_h / reinsurance / claims).
+    # Archetype reviewer YAMLs forward-compatible (Phase 3 Batch 4).
+    "insurance": {
+        # Reinsurance — treaty reviews + retrocession analysis.
+        "reinsurance_treaty_memo": "reinsurance",
+        # Claims — book-level reserve analysis + cat-model commentary
+        # drive reinsurance purchasing + underwriting; route to
+        # claims archetype reviewer when it ships.
+        "claims_report": "claims",
+        "claims_reserve_analysis": "claims",
+        "cat_model_commentary": "p_c",
+        # Primary P&C — coverage opinions, underwriting memos.
+        "coverage_opinion": "p_c",
+        "coverage_gap_analysis": "p_c",
+        # Life + health — actuarial work.
+        "actuarial_report": "l_h",
+    },
+    # Consulting — three archetypes (strategy / ops / digital).
+    # Archetype reviewer YAMLs forward-compatible.
+    "consulting": {
+        # Strategy engagements — slide builders, case-team briefs,
+        # expert synthesis all support strategy archetype as default.
+        "mbb_slide": "strategy",
+        "case_team_brief": "strategy",
+        "expert_network_synthesis": "strategy",
+        "benchmark_study": "strategy",
+        "client_proposal": "strategy",
+    },
+    # Marketing — two archetypes (brand / performance). Archetype
+    # reviewer YAMLs forward-compatible. Marketing is slacked per
+    # the 7-at-10x plan; archetype split kept for future growth.
+    "marketing": {
+        "brand_audit": "brand",
+        "brand_strategy_document": "brand",
+        "creative_brief": "brand",
+        "campaign_plan": "performance",
+        "seo_audit": "performance",
+        "content_strategy": "performance",
+    },
+    # Business Operations — three archetypes (hr_people /
+    # finance_acct / ops). Archetype reviewer YAMLs forward-
+    # compatible.
+    "business": {
+        # Finance + accounting work — SOX / ICFR, audit, controls.
+        "sox_narrative": "finance_acct",
+        "audit_memo": "finance_acct",
+        # HR / people — HR policies, hiring briefs, org plans.
+        "hr_policy": "hr_people",
+        # Ops / compliance policies — generic business policies.
+        "policy_draft": "ops",
+        "policy_analysis": "ops",
+        "vendor_management_policy": "ops",
+        "business_continuity_plan": "ops",
+    },
 }
 
 

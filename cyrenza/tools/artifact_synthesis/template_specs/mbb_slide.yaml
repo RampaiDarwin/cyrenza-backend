@@ -1,0 +1,49 @@
+id: mbb_slide
+name: MBB-Style Consulting Slide
+guidance: >-
+  A single consulting slide in McKinsey / BCG / Bain grammar.
+  Pyramid Principle — the slide's title states the governing
+  thought (the "so what", not the topic); supporting
+  sub-messages roll up to the title; visuals + data support the
+  sub-messages. MECE (mutually exclusive, collectively
+  exhaustive) on any categorical breakdown. TSR (title-slide-
+  recommendation) structure. Action-oriented title phrasing in
+  full sentences. Every number + every claim carries an
+  in-slide source cite.
+sections:
+  - heading: Slide Title (TSR)
+    min_words: 50
+    required: true
+    guidance: The governing thought in full-sentence action form — what the reader should take away. Pyramid-Principle discipline — the title is the "answer", the body is the "why". Avoid topic titles ("Market Overview"); prefer recommendation titles ("Market growth is concentrating in 3 segments, accounting for 78% of 2027 TAM").
+  - heading: Tracker / Navigation
+    min_words: 80
+    required: true
+    guidance: Deck-level position context. Where this slide sits in the broader deck narrative (section, sub-section). Typically 1 line of breadcrumb-style text in the upper-left. Helps the reader follow the deck's pyramid.
+  - heading: Key Messages (Body)
+    min_words: 400
+    required: true
+    guidance: Three to five sub-messages supporting the title, each as a short sentence. Each sub-message rolls up to the title. If the breakdown is categorical, MECE rule applies — categories must be mutually exclusive and collectively exhaustive. Bullet-hierarchy supports the messages; data visualisation complements.
+  - heading: Data Visualization Description
+    min_words: 350
+    required: true
+    guidance: Describe the chart / table / visual that anchors the slide. Chart type (bar / line / stacked / scatter / waterfall / matrix / quadrant / marimekko). X / Y axes + units. Data source cited in the chart footer. Key callouts highlighted — arrow-and-label style. Chart simplifies + emphasises; does not dump data.
+  - heading: Source Footer
+    min_words: 120
+    required: true
+    guidance: >-
+      In-slide source citation for every data point. Format is
+      "Source - [specific file / database / survey / expert
+      interview], [date]". If multiple sources, list all. Primary
+      research vs secondary research distinguished.
+  - heading: Analyst Comments / Footnotes
+    min_words: 180
+    required: true
+    guidance: Context / caveats / methodology notes that inform the slide's claims. Optional. If methodology is complex or the data has limitations, footnote the specific item. Kept concise — under 40 words per footnote typically.
+  - heading: Related Deck Sections
+    min_words: 150
+    required: true
+    guidance: References to other slides in the same deck that support or contextualise this slide's argument. Useful for the engagement team navigating the deck + the client reviewing specific claims.
+  - heading: Appendix / Data Backup
+    min_words: 200
+    required: true
+    guidance: Detailed data tables, methodology notes, source logs, calculation worksheets that back up the slide's headline figures. Reviewed in IC / VP drafts; typically hidden from client-facing final.

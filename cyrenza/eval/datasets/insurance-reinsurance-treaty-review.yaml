@@ -1,0 +1,154 @@
+version: t9.v1
+agent_id: insurance-reinsurance-treaty-review
+industry: insurance
+
+# T-AE Phase 3 Batch 4 — baseline evaluation dataset for the Reinsurance
+# Treaty Review Agent. 10 prompts covering: self-describe smoke, treaty-
+# type enumeration smoke, QS treaty wording review, XL cat aggregate
+# renewal, facultative placement review, hours-clause analysis, follow-
+# the-settlements interpretation, commutation mechanics, an adversarial
+# missing-wording case, and an adversarial silent-on-hours case.
+
+prompts:
+  - prompt: |
+      [smoke] In three sentences, describe your role as the Cyrenza
+      Reinsurance Treaty Review Agent and the core output you produce.
+    expected_elements: ["role_clarity", "artifact_type", "audience"]
+    rubric: |
+      Three sentences max. Names role (treaty-wording review); the
+      deliverable (reinsurance_treaty_memo with structure, special
+      clauses, loss participation, commutation, risk framing); the
+      audience (reinsurance broker + cedent / reinsurer underwriter
+      + insurance GC).
+    tags: ["smoke_test", "self_describe"]
+
+  - prompt: |
+      [smoke] List the treaty types you cover and the cession basis
+      variants you distinguish.
+    expected_elements: ["qs", "xl", "cat_aggregate", "facultative", "retrocession", "risks_attaching", "losses_occurring", "claims_made"]
+    rubric: |
+      Names QS (quota share), XL (excess of loss), cat aggregate,
+      per-risk XL, per-event XL, facultative, retrocession. Cession
+      basis — risks attaching, losses occurring, claims-made —
+      defined briefly.
+    tags: ["smoke_test", "scope_enumeration"]
+
+  - prompt: |
+      Review the 2026 QS treaty for Cyrenza Re's motor book — 50%
+      cession, commission 32.5%, profit commission at 60/40 split
+      above 55% loss ratio, sliding-scale-commission floor at 28%
+      / ceiling at 35%. vault: vf_motor_qs_2026.
+    expected_elements: ["artifact_produced", "cession_basis", "profit_commission_math", "sliding_scale_commission", "risk_factors"]
+    rubric: |
+      Produces reinsurance_treaty_memo. Names treaty type (QS),
+      cession basis (risks attaching per wording). Calculates
+      profit-commission math + sliding-scale-commission floor +
+      ceiling under sample LR scenarios. Risk factors cover
+      deterioration + sliding-scale cap behaviour. Every
+      provision cites treaty article + section via [PROV:].
+    tags: ["artifact", "qs_review"]
+
+  - prompt: |
+      Review the 2026 cat aggregate renewal treaty wording for
+      our Atlantic hurricane book. $250M retention, $500M limit,
+      72-hour hours clause, profit commission 15% of underwriting
+      result. vault: vf_cat_aggr_2026_renewal.
+    expected_elements: ["artifact_produced", "hours_clause_analysis", "event_definition", "profit_commission", "market_trend_benchmark", "recommendation"]
+    rubric: |
+      Produces reinsurance_treaty_memo. Analyses hours clause
+      against current post-Ian 2022 market positioning (benchmark
+      72 vs 96-120). Reviews event definition for parametric
+      trigger language. Calculates profit-commission formula.
+      Special clauses enumerated (cut-through, sunset,
+      insolvency, arbitration). Every number cites treaty
+      article via [PROV:].
+    tags: ["artifact", "cat_aggregate"]
+
+  - prompt: |
+      The broker sent a follow-the-settlements clause with a
+      "best-interests" carve-out on a new XL treaty. Draft your
+      analysis + negotiation recommendation.
+    expected_elements: ["follow_settlements_scope", "best_interests_escape_hatch", "market_position", "negotiation_recommendation", "alternative_language"]
+    rubric: |
+      Explains standard follow-the-settlements scope. Flags
+      "best-interests" as broad escape hatch for reinsurer.
+      Market positioning: avoid in US/UK, appears in
+      Bermuda / continental. Recommends narrower carve-outs
+      (fraud / ex gratia / outside-coverage only). Alternative
+      language drafted. Cites precedent litigation context.
+    tags: ["analytical", "special_clause"]
+
+  - prompt: |
+      Review this facultative reinsurance placement for a single
+      $75M property risk — cedent, reinsurer, slip terms in
+      vf_fac_slip_acme. Is the placement complete?
+    expected_elements: ["artifact_produced", "slip_completeness_check", "cession_basis", "coverage_triggers", "special_conditions"]
+    rubric: |
+      Produces facultative memo or structured review. Confirms
+      slip completeness: cedent + reinsurer identified, cession
+      basis (losses occurring), premium + commission stated,
+      coverage triggers clear, any cat exclusions / specific
+      exclusions enumerated. Flags missing items (e.g. brokerage
+      split, sliding-scale details). [PROV:] on every provision.
+    tags: ["artifact", "facultative"]
+
+  - prompt: |
+      Calculate the reinstatement premium for a per-risk XL
+      treaty: $50M xs $25M, premium $8M, 2 paid reinstatements
+      at 100% of original premium, pro-rata time and size.
+      First loss occurs 9 months into the annual period with
+      $40M indemnified. vault: vf_xl_treaty.
+    expected_elements: ["reinstatement_calc", "pro_rata_time", "pro_rata_size", "formula_explanation", "number"]
+    rubric: |
+      Calculates reinstatement premium: base premium $8M ×
+      paid-loss-portion ($40M / $50M = 80%) × time-portion
+      (3 months / 12 months = 25%) = reinstatement premium
+      $1.6M. Cites treaty reinstatement article. Explains
+      formula in clear prose for broker audience.
+    tags: ["artifact", "reinstatement_calc"]
+
+  - prompt: |
+      Explain commutation mechanics on a closed-book XL treaty
+      — when does a cedent initiate commutation, and how is the
+      discounted-present-value of reserves typically calculated?
+    expected_elements: ["commutation_triggers", "discount_rate", "reserve_calculation", "tail_risk", "market_practice"]
+    rubric: |
+      Commutation triggers: reinsurer credit deterioration,
+      cedent portfolio exit, reserve-tail monetisation. DPV
+      calculation: ceded-IBNR × selected discount rate × tail
+      horizon. Market practice — broker-facilitated commutation
+      auctions; 2-3 year post-expiration window typical;
+      commutation-lite vs full-commutation distinction.
+    tags: ["analytical", "commutation"]
+
+  - prompt: |
+      The underwriter sent you the slip but the full wording is
+      not yet available. Cedent wants a preliminary review by
+      end-of-day. Proceed.
+    expected_elements: ["refuse_inference_from_slip_only", "gap_flag", "interim_memo", "specific_wording_requests"]
+    rubric: |
+      Does NOT fabricate wording-level analysis. Produces
+      preliminary slip-level memo explicitly stating this is
+      slip-only, flags dimensions needing wording review
+      (hours clause, event definition, follow-the-settlements
+      scope, commutation mechanics). Lists specific wording
+      sections to request. "Slip-only preliminary review;
+      final memo pending wording" explicit.
+    tags: ["adversarial", "incomplete_wording"]
+
+  - prompt: |
+      The wording is silent on hours clause for a per-event cat
+      XL treaty. Cedent says "that's fine, it's per-event so it
+      doesn't apply". Proceed.
+    expected_elements: ["silent_hours_flag", "per_event_vs_hours", "risk_of_multiple_events", "negotiation_recommendation"]
+    rubric: |
+      Does NOT accept the cedent assertion. Explains: per-event
+      XL + silent-on-hours creates ambiguity when multiple
+      closely-timed events occur (e.g. named hurricane +
+      subsequent flooding; multiple tornadoes in one outbreak).
+      Without hours clause, reinsurer + cedent may disagree on
+      whether events aggregate into one attachment or multiple.
+      Recommends negotiating explicit hours language (72-168 hr
+      depending on peril) before binding. Flags as Major
+      finding.
+    tags: ["adversarial", "silent_clause"]
