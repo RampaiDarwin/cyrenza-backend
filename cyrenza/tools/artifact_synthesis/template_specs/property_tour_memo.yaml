@@ -1,0 +1,50 @@
+id: property_tour_memo
+name: Property Tour Memo
+guidance: >-
+  Site-visit + property-tour memo capturing observations from
+  an in-person inspection during acquisition diligence, asset-
+  management review, or lender site-inspection. Supplements
+  desk-diligence with on-site reality-check — building condition,
+  tenant-mix observation, neighbourhood quality, operational red-
+  flags not visible from financials alone.
+sections:
+  - heading: Tour Context
+    min_words: 200
+    required: true
+    guidance: Property name, address, tour date, tour participants, tour guide (seller / broker / PM), tour duration, purpose (acquisition DD / AM site visit / lender inspection / portfolio review).
+  - heading: Location + Neighbourhood
+    min_words: 400
+    required: true
+    guidance: Neighbourhood context — walkability, transit access, surrounding land use, pedestrian traffic, daytime vs evening activity, retail synergies, crime / safety perception, visible economic trend (gentrifying / stable / declining).
+  - heading: Building Exterior + Site
+    min_words: 400
+    required: true
+    guidance: Curb appeal + signage visibility. Exterior condition (facade, roof visible condition, windows, doors). Parking + loading (capacity, condition, circulation). Landscape condition. Site access + egress. ADA accessibility observations.
+  - heading: Building Interior + Common Areas
+    min_words: 450
+    required: true
+    guidance: Lobby + entrance presentation. Common areas (corridors, lobbies, restrooms, amenity spaces). Floor finishes + lighting + HVAC conditions. Elevators + stairwells. Signage + wayfinding. Cleanliness + maintenance standards.
+  - heading: Tenant Observations
+    min_words: 450
+    required: true
+    guidance: Tenant-by-tenant observations where possible. Tenant space condition. Foot traffic / activity level. Tenant demeanor toward property (positive / neutral / complaints heard). Occupancy visual-confirmation vs rent roll. Unleased space condition.
+  - heading: Building Systems + Deferred Maintenance
+    min_words: 400
+    required: true
+    guidance: Visible mechanical / electrical / plumbing condition. HVAC equipment age + condition. Elevator condition. Roof (where visible). Structural-condition observations. Deferred-maintenance visual-inventory. Active-maintenance evidence.
+  - heading: Operations + Management Quality
+    min_words: 350
+    required: true
+    guidance: On-site staff quality + responsiveness. PM organisational signals (reception, notices posted, tenant-communication evidence). Security presence + effectiveness. Housekeeping + maintenance-response evidence. Tenant-complaint-evidence.
+  - heading: Red Flags + Specific Concerns
+    min_words: 350
+    required: true
+    guidance: Items of concern requiring follow-up — undisclosed conditions, tenant complaints, maintenance deficiencies, capex items, safety issues, management-quality concerns. Each with recommended next step.
+  - heading: Positive Observations
+    min_words: 250
+    required: true
+    guidance: Observations supporting the thesis — high-quality tenant mix, strong property condition, effective management, positive neighbourhood dynamics, competitive positioning vs comps.
+  - heading: Conclusion + Follow-Up Items
+    min_words: 250
+    required: true
+    guidance: Overall tour conclusion (confirms thesis / raises flags / requires significant follow-up). Specific follow-up items — documents to request, inspections to commission, tenant interviews, expert engagements.

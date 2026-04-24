@@ -1,0 +1,45 @@
+id: development_feasibility_memo
+name: Development Feasibility Memo
+guidance: >-
+  Feasibility memo for a ground-up CRE development or major
+  redevelopment. Covers site + entitlement, program + pro-forma,
+  construction risk, financing structure, absorption / lease-up,
+  and returns. Distinct from acquisition IC — development has
+  materially more execution risk from entitlement + construction.
+sections:
+  - heading: Site + Project Overview
+    min_words: 300
+    required: true
+    guidance: Site location + size + current use + zoning. Proposed project (type, program, total SF / unit count, parking), architect / engineer, expected project cost, total capitalisation.
+  - heading: Market + Demand Analysis
+    min_words: 450
+    required: true
+    guidance: Submarket demographic + demand drivers. Competitive-supply analysis (current + under-construction + planned). Absorption history + expected absorption curve. Rent + pricing benchmarks. Pre-leasing / pre-sale activity.
+  - heading: Entitlement + Approvals
+    min_words: 400
+    required: true
+    guidance: Current entitlements status. Required approvals (zoning change, special permits, environmental impact, traffic study, community approval, federal permits if applicable). Expected entitlement timeline + risk level. Legal counsel + local expertise.
+  - heading: Program + Design
+    min_words: 400
+    required: true
+    guidance: Project program (unit mix for residential, tenant-space for commercial, amenity package). Design approach (typology, materials, sustainability / LEED targets, affordable-housing set-aside if applicable). Design refinement status + architect quality.
+  - heading: Construction Cost + Schedule
+    min_words: 450
+    required: true
+    guidance: Construction cost breakdown (hard costs / soft costs / contingency). Cost-estimation methodology (GC preliminary pricing, historical comparables, cost-per-unit benchmarks). Construction schedule (12-36 months typical). GC selection + contract structure (GMP / cost-plus / lump-sum). Escalation-provision handling.
+  - heading: Pro-Forma + Returns
+    min_words: 500
+    required: true
+    guidance: Development pro-forma — equity + construction loan + mezz + preferred structure. Lease-up / sell-off pro-forma. Stabilised NOI + valuation. Returns — development profit, yield-on-cost, unlevered / levered IRR, profit-multiple. Sensitivity on construction cost, rent, cap rate, absorption pace.
+  - heading: Financing Structure
+    min_words: 400
+    required: true
+    guidance: Construction loan (LTC, term, rate, recourse, covenants). Mezz + preferred equity considerations. Construction completion guarantees. Loan-documentation posture (carveout guarantees, completion guarantees, environmental indemnity, springing recourse).
+  - heading: Risk Factors + Mitigants
+    min_words: 400
+    required: true
+    guidance: Entitlement risk. Construction risk (cost overrun, schedule delay, labor / material availability, weather). Absorption / lease-up risk. Interest-rate risk during construction. Environmental risk. Each risk with explicit mitigant.
+  - heading: Recommendation
+    min_words: 300
+    required: true
+    guidance: Recommended action — proceed / proceed subject to conditions / pause / do-not-pursue. Specific go / no-go triggers. Next steps + 90-day priority milestones.

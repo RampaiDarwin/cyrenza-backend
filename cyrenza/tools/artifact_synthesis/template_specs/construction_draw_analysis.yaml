@@ -1,0 +1,41 @@
+id: construction_draw_analysis
+name: Construction Draw Analysis
+guidance: >-
+  Analysis of a construction-loan draw request. Reviews percent-
+  complete vs budget + schedule, change orders, cost-to-complete
+  adequacy, lien-waiver status, and recommends approval /
+  hold-back / partial-approval. Lender-facing or borrower-
+  internal document — lender controls the draw gate.
+sections:
+  - heading: Draw Request Identification
+    min_words: 200
+    required: true
+    guidance: Project name + location, draw number, draw request date, requested amount, cumulative draws to date, remaining loan balance, project completion target.
+  - heading: Project Financials Summary
+    min_words: 300
+    required: true
+    guidance: Total project cost + loan commitment + equity commitment. Draws + equity funded to date. Cost-to-complete estimate. Budget variance vs original + prior-draw-period baseline.
+  - heading: Percent Complete Analysis
+    min_words: 400
+    required: true
+    guidance: Physical percent complete by category (foundation / shell / MEP / interior / site). Financial percent complete (draws + accrued / total budget). Variance between physical + financial. Independent-inspector certification review (if available).
+  - heading: Change Orders + Budget Variances
+    min_words: 400
+    required: true
+    guidance: Change orders since last draw (GC + owner + design-driven). Contingency usage. Project-budget variance analysis. Remaining-contingency adequacy vs remaining risk.
+  - heading: Schedule Analysis
+    min_words: 350
+    required: true
+    guidance: Schedule vs baseline. Critical-path status. Schedule-slip risks (weather, labor, permit, material delivery). Recovery actions in place. Impact on lease-up / sell-off timing.
+  - heading: Lien Waiver + Invoice Review
+    min_words: 350
+    required: true
+    guidance: Conditional + unconditional lien waivers from GC, subcontractors, material suppliers. Invoice verification against GC schedule-of-values. Subcontractor payment chain adequacy. Any lien filings requiring resolution.
+  - heading: Cost-to-Complete Adequacy
+    min_words: 350
+    required: true
+    guidance: Remaining-loan-balance + remaining-equity-commitment vs cost-to-complete. Any deficiency requires borrower-equity infusion or loan-modification. Reserves adequacy (interest + operating + lease-up reserves).
+  - heading: Risk + Recommendation
+    min_words: 300
+    required: true
+    guidance: Recommended action — approve full / approve partial with hold-back / require additional documentation / defer. Hold-back percentage recommendation (typically 5-10%). Conditions precedent for next draw. Escalation if cost-to-complete inadequate.

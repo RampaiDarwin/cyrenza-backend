@@ -1,0 +1,42 @@
+id: capital_call_memo
+name: LP Capital Call Memo
+guidance: >-
+  Capital-call notification memo to LPs for funding acquisitions,
+  development, or operating needs. Distinct from quarterly LP
+  letter — this is a transactional document tied to a specific
+  funding event. Includes specific call amount + use of proceeds
+  + timing + context, and must comply with LP-agreement
+  requirements.
+sections:
+  - heading: Call Identification
+    min_words: 200
+    required: true
+    guidance: Fund name, call number, call date, total call amount (fund-level), LP-share of call, due date (typically 10 business days from notice), wire instructions.
+  - heading: Use of Proceeds
+    min_words: 400
+    required: true
+    guidance: Specific use of called capital — acquisition (property name + purchase price + funding split), development-funding (project + draw amount + stage of construction), operating reserves, capital improvement, debt-service shortfall, follow-on investment. Call-to-investment mapping.
+  - heading: Investment + Fund Context
+    min_words: 350
+    required: true
+    guidance: Fund-to-date capital called + deployed. Remaining-commitment per LP. Pace-to-deployment vs fund-plan. Current portfolio status. Expected future-call cadence.
+  - heading: Specific Investment Detail
+    min_words: 400
+    required: true
+    guidance: For acquisition-driven call — property description, thesis summary, purchase price, financing structure, expected business plan, expected-return summary. Reference to full IC memo.
+  - heading: Financial Terms + Compliance
+    min_words: 300
+    required: true
+    guidance: LPA-compliance confirmation (investment-period active, called-capital within commitment-limit, investment-concentration-compliance, specific-consents obtained if required). Preferred return + waterfall implications.
+  - heading: Payment Mechanics
+    min_words: 250
+    required: true
+    guidance: Wire instructions — account name + bank + routing + account. Acceptable payment methods. Late-payment provisions (interest, default-interest, default remedy). Confirmation of receipt process.
+  - heading: LP Action Required
+    min_words: 250
+    required: true
+    guidance: Specific LP action — wire by due-date, LP-record-update, quarterly-reporting implications, tax-reporting impact, confirmation of receipt, questions process (contact + response time).
+  - heading: Outlook + Next Call
+    min_words: 250
+    required: true
+    guidance: Expected next-call timing + amount (rough). Fund-deployment-pace status. Investment-period-remaining capital. Anticipated drivers (acquisition pipeline, development draws).

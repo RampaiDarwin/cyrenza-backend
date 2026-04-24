@@ -1,0 +1,45 @@
+id: market_study_memo
+name: CRE Market Study Memo
+guidance: >-
+  Submarket study memo for a CRE investment decision or business-
+  plan validation. Covers submarket fundamentals, supply + demand,
+  competitive landscape, recent transactions, and demand forecast.
+  Used for acquisition, disposition, development, or asset-
+  management planning decisions.
+sections:
+  - heading: Study Scope + Purpose
+    min_words: 250
+    required: true
+    guidance: Submarket definition (metro + submarket + sub-submarket), property type focus, study purpose (acquisition / development / leasing / disposition / recap), decision deadline.
+  - heading: Submarket Fundamentals
+    min_words: 450
+    required: true
+    guidance: Submarket demographic + economic profile — population, employment, major employers, household income, retail + office + industrial employment, new business formation. Growth trajectory.
+  - heading: Supply Analysis
+    min_words: 500
+    required: true
+    guidance: Existing inventory (SF / units) by property type + class. New deliveries last 3-5 years. Under-construction pipeline (projects + SF + expected delivery). Proposed / entitlement-phase supply. Supply-growth rate vs historical + demand projection.
+  - heading: Demand Analysis
+    min_words: 500
+    required: true
+    guidance: Absorption history (3-5 years). Occupier-industry drivers. Tenant-in-market activity. Expansion plans of existing occupiers. Net-demand projection (base / bull / bear). Tenant-retention vs relocation trends.
+  - heading: Vacancy + Rent Analysis
+    min_words: 450
+    required: true
+    guidance: Current vacancy rate overall + by class. Asking + effective rent by class. Rent growth history. Concession trend. Effective-rent trajectory. Sub-sub-market variations (prime vs secondary locations).
+  - heading: Recent Comparable Transactions
+    min_words: 400
+    required: true
+    guidance: Recent acquisition transactions (price PSF, cap rates, buyer type, seller type). Recent leasing transactions (asking rent, effective rent, concession package, tenant industry). Recent financing transactions (LTV + spread). Deal-flow trend.
+  - heading: Competitive Landscape
+    min_words: 350
+    required: true
+    guidance: Competitive-set properties (comparable in type + size + quality). Competitive-set occupancy + rent positioning. Capital-investment trends in competing assets (renovations, amenity upgrades). Positioning opportunity vs competitive set.
+  - heading: Forward Outlook + Risks
+    min_words: 400
+    required: true
+    guidance: 3-5 year forward outlook (supply + demand + rent + vacancy). Upside drivers (growth-industry expansion, infrastructure investment, positive employer news). Downside risks (macro, industry consolidation, remote-work impact, tenant-industry decline). Scenario analysis.
+  - heading: Implications + Recommendations
+    min_words: 300
+    required: true
+    guidance: Implications for the decision at hand. Specific recommendations (buy / hold / sell / re-price / defer). Timing considerations. Underwriting-assumption adjustments.

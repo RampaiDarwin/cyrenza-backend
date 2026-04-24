@@ -1,0 +1,50 @@
+id: entitlement_risk_memo
+name: Entitlement Risk Memo
+guidance: >-
+  Analysis of entitlement + land-use-approval risk for a CRE
+  acquisition or development. Covers current entitlements, required
+  approvals, political + community landscape, timeline, and
+  mitigation strategies. Critical input to development underwriting
+  — entitlement timeline uncertainty often dominates development
+  return volatility.
+sections:
+  - heading: Project + Site Overview
+    min_words: 250
+    required: true
+    guidance: Site address, current zoning + allowed use, parcel size, existing development, proposed development, jurisdiction (city + county + state), applicable land-use authority.
+  - heading: Current Entitlement Status
+    min_words: 400
+    required: true
+    guidance: Existing entitlements (zoning conformance, special permits, prior approvals, vested rights, development agreements). Which elements of proposed development are by-right vs require new approvals. Prior-application history on this site or adjacent sites.
+  - heading: Required Approvals
+    min_words: 500
+    required: true
+    guidance: Specific approvals needed — zoning change / variance / conditional use / special permit / site plan / subdivision / plat / density bonus / affordable-housing set-aside. Required public hearings (Planning Commission, City Council, Zoning Board). Environmental review (NEPA / CEQA / state). Traffic study, stormwater, historic preservation, tribal consultation, design review.
+  - heading: Political + Community Landscape
+    min_words: 450
+    required: true
+    guidance: Local political climate (pro-development / anti-development / neutral). Elected-official positioning (council + mayor + county commission). Community organisations + NIMBY groups. Local press coverage of similar projects. Recent similar-project outcomes (approved / denied / heavily-conditioned).
+  - heading: Required Community Benefit
+    min_words: 400
+    required: true
+    guidance: Typical community-benefit asks in this jurisdiction (affordable housing, below-market retail, park / open space, public art, infrastructure contribution, traffic mitigation, schools-impact fee, construction-local-hire). Expected ask magnitude given project size. Deal-making flexibility.
+  - heading: Timeline + Schedule Risk
+    min_words: 400
+    required: true
+    guidance: Realistic timeline for entitlement (12-48+ months typical). Milestones — initial application, completeness review, public hearings, approval, appeal window, permit issuance. Parallel-processing opportunities. Appeal + litigation risk triggers.
+  - heading: Legal + Professional Support
+    min_words: 300
+    required: true
+    guidance: Local land-use counsel retained (credentials + recent case history). Lobbyist / local representative engagement. Design + architecture team credentials (local + high-quality). Community-engagement professional. Environmental consultant.
+  - heading: Budget + Cost Impact
+    min_words: 350
+    required: true
+    guidance: Entitlement-cost budget (legal, consulting, lobbying, community-benefit commitments). Timeline-extension carrying-cost impact. Community-benefit cost (often $M+ on significant projects). Conditions + mitigations cost.
+  - heading: Risk Rating + Mitigation Strategy
+    min_words: 400
+    required: true
+    guidance: Risk rating (low / medium / high). Primary risk drivers. Mitigation — proactive community engagement, design responsive to concerns, flexibility on density / use, commitment packages, elected-official alignment, design-review cooperation. Risk-mitigation budget + timeline.
+  - heading: Recommendation + Triggers
+    min_words: 300
+    required: true
+    guidance: Recommended proceed / modified proceed / pause / pass. Critical go / no-go decision points in timeline. Impact on acquisition-pricing + underwriting assumptions. Alternative project scenarios (more-conservative program that reduces entitlement risk).

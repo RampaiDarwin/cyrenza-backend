@@ -1,0 +1,41 @@
+id: leasing_activity_report
+name: Leasing Activity Report
+guidance: >-
+  Leasing team's periodic activity + pipeline report. Covers
+  new-lease production, renewal + expansion activity, pipeline
+  depth, market conditions, and leasing-strategy recommendations.
+  Distinct from property-management report — this is leasing-
+  specific + forward-looking.
+sections:
+  - heading: Portfolio + Period
+    min_words: 200
+    required: true
+    guidance: Portfolio or single-asset scope, property type, reporting period, leasing team members, leasing broker (if external).
+  - heading: Leasing Activity Summary
+    min_words: 350
+    required: true
+    guidance: New leases signed in period (count, SF, dollar rent, tenant names). Renewals signed (count, SF, rent-change from expiring). Expansions + downsizes. Early-terminations. Trend vs prior period + YTD.
+  - heading: Pipeline Analysis
+    min_words: 400
+    required: true
+    guidance: Pipeline by stage — tours scheduled, proposals out, LOIs signed, leases out for signature. Per-stage count + SF + expected rent. Probability-weighted pipeline expected to close in next 30 / 60 / 90 days.
+  - heading: Market Activity + Comparable Deals
+    min_words: 400
+    required: true
+    guidance: Recent comparable leases in submarket (competitors + peers). Starting rents + escalations + concessions (free rent months, TI allowance). Submarket vacancy + asking-rent trends. Competitive-property refurbishments affecting market positioning.
+  - heading: Rent + Concession Analysis
+    min_words: 400
+    required: true
+    guidance: Achieved rent vs market asking rent. Effective rent after concessions (free rent, TI, LC). Concession-package vs market. Rent-growth trajectory. Trade-off analysis (higher face rent with concessions vs lower face rent with no concessions).
+  - heading: Expiration + Roll-Over Analysis
+    min_words: 400
+    required: true
+    guidance: Lease-expiration schedule next 24 months. At-risk tenants (negative lease-up / downsize / bankruptcy risk). Renewal-probability assessment per key tenant. Rent roll-over opportunity (below-market leases) + threats (above-market leases).
+  - heading: Prospect-Universe Development
+    min_words: 350
+    required: true
+    guidance: Target-tenant universe for the property. Outreach program (broker + direct). Industry outreach. Tenant-rep broker relationships. Marketing campaign (tours, signage, digital, print, broker events).
+  - heading: Recommendations + Strategy
+    min_words: 400
+    required: true
+    guidance: Leasing strategy recommendations — price adjustments, concession package adjustments, marketing intensification, broker-bonus programs, build-to-suit investments, tenant-retention focus areas, market-cycle positioning.

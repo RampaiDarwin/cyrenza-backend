@@ -1,0 +1,44 @@
+id: refinance_analysis_memo
+name: CRE Refinance Analysis Memo
+guidance: >-
+  Refinance analysis memo for a maturing or cash-out CRE loan.
+  Compares current loan vs proposed refinance across rate, term,
+  structure, cash-out proceeds, and execution risk. Includes
+  lender quotes comparison + recommended selection.
+sections:
+  - heading: Property + Current Loan Overview
+    min_words: 300
+    required: true
+    guidance: Property name, type, current loan balance + rate + maturity + amortization + reserves, current DSCR + LTV + debt-yield, remaining term on current loan.
+  - heading: Refinance Objective
+    min_words: 300
+    required: true
+    guidance: Objective — scheduled-maturity refi / cash-out recap / rate-lock in rising environment / structure upgrade (interest-only extension, reserve reduction) / term-extension. LP / sponsor rationale.
+  - heading: Property Performance + Underwriting
+    min_words: 450
+    required: true
+    guidance: Current NOI + stabilised NOI. Recent leasing + occupancy performance. Rent roll quality (WALT, diversification, tenant credit). Operating expenses + reserves. Stabilised-NOI projection supporting refi underwriting.
+  - heading: Refinancing Market Context
+    min_words: 400
+    required: true
+    guidance: Current debt-market conditions — CMBS availability + pricing, life-company programs, agency financing (for multifamily), bank portfolio lending, debt-fund programs. Market spreads over benchmark. Recent refinancing comps.
+  - heading: Lender Quotes Comparison
+    min_words: 500
+    required: true
+    guidance: Per lender — loan amount + LTV + DSCR + debt-yield, rate + term + amortisation, reserves requirements, prepayment structure, recourse, covenants, fee + carry structure, closing timeline, execution certainty. Comparison table.
+  - heading: Cash-Out / Paydown Analysis
+    min_words: 400
+    required: true
+    guidance: Cash-out proceeds calculation. Use of cash-out (LP distribution, capital-improvement funding, portfolio-level capital call). Alternative scenarios (keep current debt, light-paydown, cash-out-refi, extend). Tax treatment of cash-out.
+  - heading: Transaction Costs + Timing
+    min_words: 350
+    required: true
+    guidance: Transaction costs — legal, title, appraisal, environmental, survey, lender-inspection, lender-legal, origination fee, prepayment-premium / yield-maintenance on existing loan. Timing from commitment to closing. Interest-rate lock mechanics.
+  - heading: Risk Factors
+    min_words: 350
+    required: true
+    guidance: Interest-rate risk during lock period. Property-performance risk (lease-up failure, tenant loss, capex-overrun). Lender-execution risk (rescission, reduced proceeds, extra conditions). Market-cycle risk. Contingency plan if primary lender falls through.
+  - heading: Recommendation
+    min_words: 300
+    required: true
+    guidance: Recommended lender + structure. Pro / con per alternative. Decision triggers + next-step action items.
