@@ -1,0 +1,41 @@
+id: board_resolution
+name: Board Resolution
+guidance: >-
+  Formal board resolution document authorising specific corporate
+  action — election of officers, authorisation of financing,
+  approval of major contracts, adoption of plans (equity + bonus),
+  declaration of dividends, approval of financial statements,
+  specific transactions requiring board authorisation.
+sections:
+  - heading: Header + Corporate Identification
+    min_words: 200
+    required: true
+    guidance: Corporate name, state of incorporation, certificate-of-incorporation reference, meeting date or written-consent-date, board composition at time of action.
+  - heading: Meeting Context + Quorum
+    min_words: 300
+    required: true
+    guidance: Meeting type (in-person, teleconference, written consent in lieu of meeting). Quorum present (majority of directors then in office typical for quorum; unanimous required for written consent). Directors in attendance / signing + directors recused.
+  - heading: Recitals + Background
+    min_words: 400
+    required: true
+    guidance: WHEREAS clauses establishing factual basis for resolution. Relevant certificate-of-incorporation + bylaws provisions. Material facts (transaction terms, advisor opinions, fiduciary-duty considerations). Stockholder action if applicable.
+  - heading: Resolved Clauses
+    min_words: 500
+    required: true
+    guidance: RESOLVED clauses stating the specific action authorised. Typical forms — (a) authorise officer to sign documents, (b) approve specific transaction / plan, (c) ratify prior action, (d) establish committee + delegate authority, (e) adopt policy. Clear, specific language. Cross-reference to exhibits if attaching documents.
+  - heading: Officer Authorisation
+    min_words: 400
+    required: true
+    guidance: Authority delegated to specific officer(s) (typically CEO + CFO + General Counsel + Secretary) to execute + deliver documents, take further actions, pay expenses. Ratification of prior actions. Omnibus authority for actions consistent with board intent.
+  - heading: Supporting Documentation
+    min_words: 300
+    required: true
+    guidance: Exhibits referenced — specific contracts (MSA, credit agreement, purchase agreement), fairness opinions, financial projections, officer / director lists, stock-plan documents. Incorporation-by-reference language.
+  - heading: Effective Date + Conditions
+    min_words: 250
+    required: true
+    guidance: Effective date (immediate or contingent). Conditions precedent (third-party consents, regulatory approvals, other board actions). Expiration of authorisation if applicable (open-ended vs time-limited).
+  - heading: Signature Block + Attestation
+    min_words: 250
+    required: true
+    guidance: For meeting resolution — Secretary attestation that resolution duly adopted at duly-called meeting. For written consent — directors' signatures (unanimous required absent contrary bylaws). Date. Filing / retention indication.

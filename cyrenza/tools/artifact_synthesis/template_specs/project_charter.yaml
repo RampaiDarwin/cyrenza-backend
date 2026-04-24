@@ -1,0 +1,49 @@
+id: project_charter
+name: Project Charter
+guidance: >-
+  Project charter formally initiating a project — scope,
+  objectives, stakeholders, team, timeline, budget, governance.
+  Distinct from project_closure_report (end-of-project); this is
+  project-initiation. Signed by sponsor + project manager to
+  commit the project launch.
+sections:
+  - heading: Project Identification
+    min_words: 250
+    required: true
+    guidance: Project name, project ID, sponsor, project manager, start date, target end date, organisation / department.
+  - heading: Business Justification + Objectives
+    min_words: 400
+    required: true
+    guidance: Business problem or opportunity addressed. Alignment with strategic objectives. Measurable project objectives (SMART). Success criteria — specific + measurable.
+  - heading: Scope
+    min_words: 500
+    required: true
+    guidance: In-scope deliverables + activities. Out-of-scope explicit. Boundaries — which parts of the organisation / systems / processes covered vs excluded. Scope-change-management process.
+  - heading: Key Deliverables
+    min_words: 400
+    required: true
+    guidance: Deliverables by phase — initiation, planning, execution, closure. Per deliverable — description, acceptance criteria, accountable owner, target date. Priority-ranking.
+  - heading: Stakeholders + Governance
+    min_words: 450
+    required: true
+    guidance: Stakeholder matrix — project sponsor, steering-committee, project team, affected business owners, external parties. Decision-rights. Steering-committee cadence. Escalation path for decisions + issues.
+  - heading: Team + Roles
+    min_words: 400
+    required: true
+    guidance: Core project team — project manager, functional leads, team members, subject matter experts. RACI matrix for key activities. Time commitment per role. External resources (consultants, vendors).
+  - heading: Timeline + Milestones
+    min_words: 400
+    required: true
+    guidance: High-level timeline. Key milestones + dates — project launch, major deliverables, go-live, project closure. Dependencies between milestones. Critical-path items.
+  - heading: Budget + Resources
+    min_words: 400
+    required: true
+    guidance: Project budget — internal labor, external consulting, technology, travel, contingency. Budget by phase + category. Funding source. Budget authority (approval limits).
+  - heading: Risks + Assumptions
+    min_words: 400
+    required: true
+    guidance: Known risks — execution, technical, organisational, external. Per risk — probability, impact, mitigation. Project assumptions — stable-scope, resource-availability, sponsor-support, no-regulatory-changes. Assumption-violation triggers.
+  - heading: Approval + Authorisation
+    min_words: 250
+    required: true
+    guidance: Sponsor approval signature + date. Project manager acceptance signature + date. Budget approver signature. Key-stakeholder acknowledgment. Formal project launch.

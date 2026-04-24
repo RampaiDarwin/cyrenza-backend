@@ -1,0 +1,45 @@
+id: hr_investigation_memo
+name: HR Investigation Memo
+guidance: >-
+  HR investigation memo documenting an internal investigation of
+  alleged misconduct — harassment, discrimination, retaliation,
+  ethics-violation, policy-breach, performance-misrepresentation.
+  Confidential deliverable to HR + Legal + executive as
+  applicable. Standards — thorough, impartial, prompt, documented.
+sections:
+  - heading: Matter + Reporting Context
+    min_words: 300
+    required: true
+    guidance: Matter reference, reporter (if disclosed), respondent, allegation summary, reporting channel (direct, hotline, survey, exit), date of report, date of initial response, investigating-team + external-counsel if involved.
+  - heading: Allegations Summary
+    min_words: 400
+    required: true
+    guidance: Specific allegations — what, when, where, by whom, against whom, witnesses-cited. Allegation-by-allegation enumeration. Prima-facie policy / law implicated per allegation.
+  - heading: Investigation Methodology
+    min_words: 400
+    required: true
+    guidance: Investigation plan — evidence to collect (documents, emails, messages, video / audio, HR records), witnesses to interview (reporter + respondent + named witnesses + relevant-context witnesses), interview-order rationale, confidentiality maintenance, attorney-client privilege considerations.
+  - heading: Evidence Collected
+    min_words: 500
+    required: true
+    guidance: Evidence inventory — document reviews (emails, Slack, reports, policies), system logs, physical evidence. Each item — source, relevance, preservation. Witness interview summaries (high-level, not verbatim). Inconsistencies + corroboration.
+  - heading: Factual Findings
+    min_words: 500
+    required: true
+    guidance: Findings per allegation — substantiated / partially-substantiated / not-substantiated / inconclusive. Based on preponderance-of-evidence standard. Direct + circumstantial evidence. Factual chronology. Credibility assessments.
+  - heading: Policy + Legal Analysis
+    min_words: 400
+    required: true
+    guidance: Company policies implicated (code-of-conduct, harassment policy, non-retaliation). Legal framework (Title VII, ADA, ADEA, state + local laws). Policy / law violation per finding. Aggravating / mitigating factors.
+  - heading: Recommendations
+    min_words: 400
+    required: true
+    guidance: Recommended actions — no action (not-substantiated), training / reminder (minor substantiated), written warning, suspension, demotion, termination. Consistency with similar-past-matter outcomes. Legal-counsel sign-off on termination recommendations.
+  - heading: Retaliation Protection + Follow-Up
+    min_words: 300
+    required: true
+    guidance: Retaliation-prevention plan — no-retaliation reminder to all involved, periodic check-ins with reporter, HR-monitoring. 30 / 60 / 90 day follow-up cadence. Escalation path if retaliation allegations arise.
+  - heading: Privilege + Distribution
+    min_words: 250
+    required: true
+    guidance: Attorney-client privilege posture. Internal distribution (HR + Legal + executive + affected-manager as appropriate). External distribution restrictions. Retention period + destruction.

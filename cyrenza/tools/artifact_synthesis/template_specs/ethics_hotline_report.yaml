@@ -1,0 +1,45 @@
+id: ethics_hotline_report
+name: Ethics Hotline Report
+guidance: >-
+  Periodic (monthly / quarterly / annual) ethics + compliance
+  hotline activity report. Covers report volumes + themes +
+  resolution status + escalation patterns. Delivered to audit +
+  compliance committee, CEO, or board. Required by many SOX /
+  compliance programs.
+sections:
+  - heading: Reporting Period + Program Overview
+    min_words: 300
+    required: true
+    guidance: Reporting period, hotline provider (EthicsPoint, Navex, SAI360, internal), hotline channels (phone, web, mobile, email), languages supported, geographic coverage, policy context (code of conduct + whistleblower policy references).
+  - heading: Volume + Trend Analysis
+    min_words: 400
+    required: true
+    guidance: Total report volume + period-over-period trend. Reports per-employee-ratio + industry benchmark. Reporting-channel distribution (phone vs web vs email). Anonymous vs named report ratio. Geographic + business-unit distribution.
+  - heading: Theme + Category Analysis
+    min_words: 500
+    required: true
+    guidance: Report categorisation — harassment + discrimination, financial-misconduct (fraud / bribery / FCPA), conflicts-of-interest, theft / misappropriation, workplace-safety, retaliation, policy-violations, general-HR. Per category — count + trend + % of total.
+  - heading: Investigation Status + Outcomes
+    min_words: 450
+    required: true
+    guidance: Report disposition — closed-unsubstantiated, substantiated (minor / major), withdrawn, referred-to-external. Substantiation rate by category. Action-taken categorisation (training, written warning, termination, financial recovery). Time-to-resolution metrics.
+  - heading: Retaliation Allegations + Handling
+    min_words: 350
+    required: true
+    guidance: Retaliation allegations — count, status, substantiation rate. Retaliation-prevention follow-up post-investigation. Retaliation-specific training + awareness programs.
+  - heading: Trend + Hot-Spot Identification
+    min_words: 400
+    required: true
+    guidance: Emerging themes or hot-spot departments / geographies. Concentration analysis (is one team over-represented). Comparison to prior period. Connection to recent company-events (reorganisation, leadership change, layoff, M&A).
+  - heading: Program Effectiveness Indicators
+    min_words: 400
+    required: true
+    guidance: Program-effectiveness indicators — employee-awareness (survey results), psychological-safety climate, manager-level reports (indicates program-use vs suppression), issue-resolution satisfaction. Benchmark vs external ethics-program data.
+  - heading: Regulatory + Audit Coordination
+    min_words: 300
+    required: true
+    guidance: SOX coordination (whistleblower-policy requirement under § 301 + § 806). DOJ program-effectiveness criteria. External auditor requirements for management-representation. State + international regulator requirements (EU Whistleblower Directive).
+  - heading: Recommendations + Follow-Up
+    min_words: 350
+    required: true
+    guidance: Recommendations for program-improvement — specific training needs identified, policy-clarity gaps, department-specific interventions, hotline-process improvements, manager-training emphasis. Specific next-period priorities.
