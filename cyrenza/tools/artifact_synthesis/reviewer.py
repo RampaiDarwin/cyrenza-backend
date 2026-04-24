@@ -114,6 +114,7 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "deal_memo": "ma",
         # Private credit / LBO / lender-side underwriting.
         "credit_memo": "credit",
+        "credit_analysis": "credit",
         "lbo_analysis": "credit",
         "covenant_analysis": "credit",
         "underwriting_memo": "credit",
@@ -121,11 +122,12 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "s1_section": "ecm-dcm",
         "bond_prospectus_section": "ecm-dcm",
         "ratings_memo": "ecm-dcm",
-        # Equity research / macro / sector primers.
+        # Equity research / macro / sector primers + LP communications.
         "equity_research": "research",
         "sector_primer": "research",
         "market_update": "research",
         "fpa_plan": "research",
+        "lp_letter": "research",
     },
 }
 
