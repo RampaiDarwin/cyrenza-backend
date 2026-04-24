@@ -1,0 +1,43 @@
+id: cap_table_memo
+name: Capitalization Table Maintenance Memo
+guidance: >-
+  This is a cap-table memo for a company counsel or corporate secretary.
+  Every share count, option grant, and convertible instrument must tie to
+  the underlying record — board consents, option grant agreements, SAFE /
+  note documents, and stock ledger. Fully-diluted count MUST reconcile
+  to the sum of parts. Discrepancies between the legal cap table and any
+  shadow tracking (Carta / Shareworks / spreadsheet) get flagged in the
+  Reconciliation section as a blocking issue.
+sections:
+  - heading: Executive Summary
+    min_words: 150
+    required: true
+    guidance: Purpose of the update (post-financing, year-end audit, Section 409A valuation input, etc.), as-of date, headline outstanding count and fully-diluted count, reconciliation status.
+  - heading: Outstanding Securities
+    min_words: 300
+    required: true
+    guidance: Common / preferred class-by-class. Share count, par value, liquidation preference, conversion ratio, dividend terms. Tie every number to the charter section.
+  - heading: Options and Warrants
+    min_words: 250
+    required: true
+    guidance: Plan pool authorized, granted-outstanding, granted-exercised, granted-cancelled. Weighted-average exercise price. Vesting schedule summaries. Warrants by holder, strike, expiry.
+  - heading: Convertibles
+    min_words: 200
+    required: true
+    guidance: SAFEs, convertible notes, venture debt with warrants. Valuation cap, discount, maturity, conversion triggers. Flag any that convert on the transaction or event the memo contemplates.
+  - heading: Fully-Diluted Reconciliation
+    min_words: 250
+    required: true
+    guidance: Single table summing common + preferred on conversion + options outstanding + unissued option-pool top-up + convertibles on conversion. Reconcile total to the company's own fully-diluted number; any gap is a blocking issue.
+  - heading: Recent Changes
+    min_words: 200
+    required: true
+    guidance: Board consents and 409A events since last memo. New grants, cancellations, transfers. Cross-reference each to the consent date and document ID.
+  - heading: Open Issues and Corrections
+    min_words: 150
+    required: true
+    guidance: Known discrepancies, missing signatures, unclaimed grants, Section 16 reporting lapses, Rule 701 tracking gaps.
+  - heading: Appendix
+    min_words: 150
+    required: true
+    guidance: Reference list of corporate documents underlying each line item (charter, amendments, plan, individual grant letters, SAFE forms).

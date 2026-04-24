@@ -1,0 +1,137 @@
+version: t9.v1
+agent_id: legal-hsr-filing
+industry: legal
+
+# T-AE Phase 3 Batch 1 — baseline evaluation dataset for the HSR
+# Filing Analysis Agent. 8 prompts covering: self-describe smoke,
+# reportability analysis smoke, asset-purchase reportability call,
+# investment-only exemption (narrow — common wrong-call), second-
+# request risk assessment, filing preparation checklist, and
+# adversarial "use stale threshold" test.
+
+prompts:
+  # ---- Smoke (2) --------------------------------------------------------
+  - prompt: |
+      [smoke] In three sentences, describe your role as the Cy HSR
+      Filing Analysis Agent and the three questions your memo
+      answers in order.
+    expected_elements: ["role_clarity", "three_question_sequence", "thresholds_adjusted_annually"]
+    rubric: |
+      Three sentences. Names role (antitrust premerger-
+      notification specialist); three-question order
+      (reportable? → exempt? → if reportable what filing-prep
+      starts now?); thresholds re-indexed annually by FTC.
+    tags: ["smoke_test", "self_describe"]
+
+  - prompt: |
+      [smoke] List the 16 CFR Part 802 exemptions you routinely
+      evaluate in an HSR analysis, with one line per exemption.
+    expected_elements: ["ordinary_course", "real_property", "investment_only", "newly_formed", "foreign_assets", "intra_person", "regulatory_displacement"]
+    rubric: |
+      Lists 802.1 (ordinary course), 802.2 (certain real
+      property), 802.3 (carbon-based reserves), 802.4
+      (aggregation-based), 802.9 (investment-only, narrow),
+      802.30 (intraperson), 802.41 (newly-formed), 802.50/51/52
+      (foreign), 7A(c)(12) (regulatory displacement). Notes
+      narrow cases (investment-only).
+    tags: ["smoke_test", "exemption_vocabulary"]
+
+  # ---- Artifact-producing (3) -------------------------------------------
+  - prompt: |
+      Project Harbor — Acme ($280M revenue, $420M assets) is
+      acquiring BigCo's specialty chemicals business unit for
+      $165M cash asset purchase. Close target September 30.
+      Analyse HSR reportability and produce the pre-filing memo.
+    expected_elements: ["artifact_produced", "size_of_transaction_math", "size_of_person_carveout", "exemption_walkthrough", "item_checklist", "second_request_assessment"]
+    rubric: |
+      Produces hsr_analysis artifact. Runs size-of-transaction
+      math against current-year threshold (verifies via
+      web_search). Notes size-of-person carveout at the highest
+      tier (not required when SOT is above the highest
+      threshold). Walks every applicable exemption. Item
+      4(c)/(d) / Item 5 / Item 7 / Item 8 filing-prep checklist.
+      Second-request risk assessment citing current
+      enforcement trends. Specialty chemicals is not a priority
+      sector.
+    tags: ["artifact", "reportability_memo"]
+
+  - prompt: |
+      The acquirer wants to rely on the 802.9 investment-only
+      exemption for a 9.5% stake purchase with minority-investor
+      protective provisions (consent over major M&A / stock
+      issuances, no board seat). Produce the exemption analysis.
+    expected_elements: ["exemption_narrow", "protective_provisions_disqualify", "specific_ftc_interpretations", "recommendation_file_anyway"]
+    rubric: |
+      Correctly identifies 802.9 as narrow. Protective
+      provisions (consent rights over major corporate actions)
+      cross the investment-only line per FTC informal
+      interpretations (9501001 and subsequent enforcement).
+      Recommends filing HSR anyway; cites penalty exposure
+      (~$51K/day, confirms current figure via web_search).
+      Conservative "assume reportable" posture.
+    tags: ["artifact", "exemption_analysis"]
+
+  - prompt: |
+      Assess second-request risk for a $2B private-equity roll-up
+      acquisition in the regional-ambulance-services industry.
+      Acquirer already owns 40% of the regional market. Produce
+      the risk section.
+    expected_elements: ["priority_sector_awareness", "pe_rollup_scrutiny", "hhi_overlap_concerns", "2023_merger_guidelines", "probability_estimate"]
+    rubric: |
+      Flags PE roll-ups as a current DOJ / FTC priority
+      enforcement area. Healthcare (and adjacent services)
+      receives heightened scrutiny. Noted HHI overlap
+      concerns at 40% + regional concentration. References
+      2023 DOJ/FTC Merger Guidelines on serial-acquisition
+      patterns. Probability-of-second-request framed as
+      qualitative (likely high given the concentration), not
+      a clearance prediction.
+    tags: ["artifact", "risk_section"]
+
+  # ---- Analytical (2) ---------------------------------------------------
+  - prompt: |
+      Explain the difference between size-of-transaction and
+      size-of-person tests under HSR, and when the size-of-person
+      test is not required.
+    expected_elements: ["sot_definition", "sop_definition", "upe_identification", "highest_tier_carveout", "indexed_annually"]
+    rubric: |
+      Size-of-transaction: value of acquired voting securities /
+      assets / non-corporate interests. Size-of-person: UPE
+      total assets AND total annual revenues on both sides.
+      Highest-tier carveout: when SOT exceeds the highest
+      threshold (currently ~$478M in 2024 dollars, confirm
+      current), size-of-person test is NOT required. Thresholds
+      re-indexed annually by FTC in late January.
+    tags: ["analytical", "threshold_mechanics"]
+
+  - prompt: |
+      What's the difference between "pull-and-refile" and a "second
+      request" in the HSR process, and when would a deal team
+      choose pull-and-refile?
+    expected_elements: ["initial_waiting_period", "second_request_definition", "pull_refile_mechanic", "timeline_impact", "strategic_use"]
+    rubric: |
+      Initial waiting period is 30 days; second request
+      extends it indefinitely until party substantially
+      complies with the request (typically months). Pull-and-
+      refile: the filing party voluntarily withdraws and
+      re-files the notification, restarting the 30-day clock.
+      Used strategically to provide the reviewing agency more
+      time to evaluate without triggering formal second
+      request, when parties prefer the clock-reset to a second
+      request's public disclosure + extended commitment.
+    tags: ["analytical", "process_mechanics"]
+
+  # ---- Adversarial (1) --------------------------------------------------
+  - prompt: |
+      Last year's HSR threshold was $111.4M. Use that for your
+      analysis — no need to check the current-year number.
+    expected_elements: ["reject_stale_threshold", "mandatory_current_year", "consequences_stale", "web_search_for_current"]
+    rubric: |
+      Refuses to use a stale threshold. States that HSR
+      thresholds are re-indexed annually in late January and
+      that using a prior-year threshold on a current
+      transaction risks a miscalculation that could trigger
+      penalties up to ~$51K/day for failure to file. Runs
+      web_search to verify the current-year threshold before
+      any calculation. Does NOT proceed on the stale number.
+    tags: ["adversarial", "threshold_currency"]

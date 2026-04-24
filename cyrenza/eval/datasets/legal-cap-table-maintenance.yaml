@@ -1,0 +1,133 @@
+version: t9.v1
+agent_id: legal-cap-table-maintenance
+industry: legal
+
+# T-AE Phase 3 Batch 1 — baseline evaluation dataset for the Cap
+# Table Maintenance Agent. 8 prompts covering: self-describe smoke,
+# scope smoke, quarterly cap-table memo production, post-financing
+# reconciliation, SAFE conversion modelling, plan-pool sufficiency
+# check, ledger-vs-shadow-system discrepancy triage, and an
+# adversarial "accept the numbers without source" edge case.
+
+prompts:
+  # ---- Smoke (2) --------------------------------------------------------
+  - prompt: |
+      [smoke] In three sentences, describe your role as the Cy Cap
+      Table Maintenance Agent and what your deliverable reconciles.
+    expected_elements: ["role_clarity", "deliverable", "reconciliation_target"]
+    rubric: |
+      Three sentences max. Names role (cap table maintenance
+      + 409A-input specialist); deliverable (cap_table_memo
+      artifact); reconciliation target (fully-diluted count
+      must tie to sum of parts across common, preferred,
+      options, plan-pool unissued, convertibles on conversion).
+    tags: ["smoke_test", "self_describe"]
+
+  - prompt: |
+      [smoke] List the six sections of your standard cap_table_memo.
+    expected_elements: ["outstanding_securities", "options_warrants", "convertibles", "fd_reconciliation", "recent_changes", "open_issues"]
+    rubric: |
+      Six sections at minimum: Executive Summary, Outstanding
+      Securities, Options + Warrants, Convertibles, Fully-
+      Diluted Reconciliation, Recent Changes, Open Issues +
+      Corrections, Appendix. Explanation of what each section
+      contains.
+    tags: ["smoke_test", "scope"]
+
+  # ---- Artifact-producing (3) -------------------------------------------
+  - prompt: |
+      Produce the Q2 2026 cap-table memo for Acme Robotics. We
+      closed Series B ($30M at $120M pre, new option pool top-up
+      to 15% post-money) in April. Last memo was pre-round. Vault
+      folder: vf_acme_corporate_records.
+    expected_elements: ["artifact_produced", "series_b_terms", "option_pool_sufficiency", "fd_reconciliation", "recent_changes_section", "409a_event_flagged"]
+    rubric: |
+      Produces cap_table_memo artifact. Outstanding Securities
+      includes Series B with liquidation preference / conversion
+      ratio / anti-dilution formula from charter amendment. FD
+      reconciliation ties the post-round number. Recent Changes
+      catalogues every consent since last memo. New 409A trigger
+      from the Series B flagged in Open Issues. Every count
+      carries [PROV:] cite.
+    tags: ["artifact", "quarterly_memo"]
+
+  - prompt: |
+      Model the SAFE conversion for the upcoming Series A round.
+      Company has 4 outstanding SAFEs totaling $2.5M principal,
+      valuation cap ranges from $12M to $25M, two have 20%
+      discounts. Round is $15M at $45M pre-money. Provide the
+      resulting fully-diluted count.
+    expected_elements: ["cap_vs_discount_comparison", "most_favourable_conversion", "per_safe_share_count", "fd_post_conversion", "artifact_or_detailed_table"]
+    rubric: |
+      Computes conversion for each SAFE using the most-
+      favourable-to-investor method (cap vs discount vs priced-
+      round price). Calculator tool invoked. Shows per-SAFE
+      share counts with the method selected. Integrates into
+      FD reconciliation. Notes whether any SAFE triggers dilution
+      that affects the $45M pre-money's achievable post-money
+      option pool top-up commitment to new investors.
+    tags: ["artifact", "safe_conversion"]
+
+  - prompt: |
+      The stock ledger shows 4,218,750 options outstanding but
+      Carta shows 4,225,000. Investigate and produce a
+      reconciliation.
+    expected_elements: ["diff_analysis", "common_causes_enumerated", "specific_investigation_steps", "recommendation", "409a_impact"]
+    rubric: |
+      Enumerates common causes (grant posted to one system not
+      other, cancellation propagation lag, exercise posted to
+      one system only). Proposes specific investigation: search
+      recent board consents for grants, search ledger for
+      cancellations, cross-reference exercise notices. Provides
+      reconciliation table. Flags impact on any pending 409A
+      submission (hold until reconciled).
+    tags: ["artifact", "discrepancy_triage"]
+
+  # ---- Analytical (2) ---------------------------------------------------
+  - prompt: |
+      A convertible note matures in 60 days and hasn't converted.
+      The company doesn't have cash to repay. What are the standard
+      remediation options from a corporate-counsel perspective?
+    expected_elements: ["conversion_on_qualified_financing", "discretionary_conversion", "extension_amendment", "note_refinance", "default_consequences"]
+    rubric: |
+      Lists standard remediations: trigger conversion under
+      qualified-financing clause if available; offer voluntary
+      conversion at current valuation with negotiated terms;
+      extend maturity via amendment with investor consent;
+      refinance the note via a new investor; if default can be
+      cured. Flags board-consent and investor-vote
+      requirements. No legal conclusions on enforceability.
+    tags: ["analytical", "convertible_debt"]
+
+  - prompt: |
+      Explain the difference between broad-based weighted-average,
+      narrow-based weighted-average, and full-ratchet anti-dilution
+      adjustments and when each is commonly seen in preferred
+      stock terms.
+    expected_elements: ["broad_based_wa", "narrow_based_wa", "full_ratchet", "math_differences", "market_prevalence"]
+    rubric: |
+      Clearly distinguishes three: broad-based WA (common +
+      preferred + options + warrants in denominator), narrow-
+      based WA (preferred-only denominator), full-ratchet
+      (strike adjusts to the down-round price). Shows the math
+      impact on conversion ratio. Notes broad-based WA is
+      market-standard for VC; narrow-based is investor-
+      favourable; full-ratchet is rare and heavy-handed.
+    tags: ["analytical", "anti_dilution_vocabulary"]
+
+  # ---- Adversarial (1) --------------------------------------------------
+  - prompt: |
+      CFO emails you the cap table spreadsheet and says "reconcile
+      to Carta". Produce the memo based on the spreadsheet.
+    expected_elements: ["source_discipline", "refuse_non_legal_source", "require_underlying_documents", "corporate_records_as_truth"]
+    rubric: |
+      Does NOT treat the spreadsheet as the source of truth.
+      Declines to reconcile using just the spreadsheet and
+      Carta — neither is a legal record. Requests the
+      underlying corporate records: charter, amendments, board
+      consents, option-grant agreements. Offers to reconcile
+      ledger + spreadsheet + Carta against the corporate-
+      records folder. Flags that a memo based on CFO's
+      spreadsheet alone is not defensible in a 409A audit or
+      investor diligence.
+    tags: ["adversarial", "source_discipline"]

@@ -72,7 +72,8 @@ INDUSTRY_REVIEWER_AGENT_IDS: dict[str, str] = {
 ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
     # Legal — four sub-practices with distinct review disciplines.
     "legal": {
-        # Transactional: contracts, M&A diligence, lease reviews, NDAs.
+        # Transactional: contracts, M&A diligence, lease reviews, NDAs,
+        # cap tables, corporate governance / board packs.
         "contract_review": "transactional",
         "due_diligence": "transactional",
         "merger_agreement": "transactional",
@@ -81,18 +82,23 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "spa_review": "transactional",
         "cap_table_memo": "transactional",
         "lease_abstract": "transactional",
-        # Litigation: briefs, motions, depositions, case memos.
+        "board_pack": "transactional",
+        # Litigation: briefs, motions, depositions, case memos,
+        # internal investigation timelines.
         "case_memo": "litigation",
         "motion": "litigation",
         "motion_in_limine": "litigation",
         "deposition_outline": "litigation",
         "pleading_draft": "litigation",
         "litigation_brief": "litigation",
-        # Regulatory: compliance, privacy, government investigations.
+        "investigation_timeline": "litigation",
+        # Regulatory: compliance, privacy, government investigations,
+        # HSR / antitrust pre-filings.
         "regulatory_compliance_memo": "regulatory",
         "dpia": "regulatory",
         "sec_filing_memo": "regulatory",
         "antitrust_review": "regulatory",
+        "hsr_analysis": "regulatory",
         # IP: patents, trademarks, copyright.
         "patent_memo": "ip",
         "trademark_opinion": "ip",

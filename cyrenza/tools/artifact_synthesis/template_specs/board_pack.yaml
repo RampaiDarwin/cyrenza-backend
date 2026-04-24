@@ -1,0 +1,50 @@
+id: board_pack
+name: Board Meeting Pack
+guidance: >-
+  This is the consolidated pack distributed to directors 4-7 business
+  days before a board meeting. The CEO / corporate secretary / GC
+  jointly own the content. Every numeric claim must tie to the
+  underlying exhibit (financial statements, operational KPIs,
+  resolution drafts). Board time is scarce — lead with the materials
+  that require a vote; supporting data goes in the appendix.
+sections:
+  - heading: Meeting Cover and Agenda
+    min_words: 150
+    required: true
+    guidance: Meeting date, time, location / dial-in, directors / officers expected, committee chairs, agenda items in order with time budget per item.
+  - heading: CEO Letter
+    min_words: 400
+    required: true
+    guidance: Period recap (what happened since last meeting), key wins, key challenges, forward three-month priorities, items seeking explicit board input. No corporate-speak.
+  - heading: Financial Review
+    min_words: 500
+    required: true
+    guidance: Revenue / gross margin / opex / EBITDA / cash on hand vs plan and vs prior period. Cash runway. Key variances explained. Reference to the full financial statements in appendix.
+  - heading: Operational KPIs
+    min_words: 400
+    required: true
+    guidance: The 4-8 operating metrics the board tracks (ARR growth, net retention, CAC payback, headcount, NPS, pipeline coverage, etc.). Trend over last 4-8 periods. Flag material movements.
+  - heading: Strategic Updates
+    min_words: 400
+    required: true
+    guidance: Progress against annual plan, material pivots since last meeting, competitive developments, regulatory changes affecting strategy. Concise — save debate material for the items below.
+  - heading: Resolutions for Approval
+    min_words: 400
+    required: true
+    guidance: Each resolution numbered, with the full text the board will vote on, plus a 1-2 paragraph rationale. Include option-grant resolutions with grantee-by-grantee detail, equity-issuance resolutions with share counts, and any material-contract approvals.
+  - heading: Committee Reports
+    min_words: 300
+    required: true
+    guidance: Audit / compensation / nominating-governance summaries. Each committee chair's 1-page report, including any cross-committee items requiring full-board action.
+  - heading: Risks and Governance Items
+    min_words: 250
+    required: true
+    guidance: Material legal / regulatory / litigation developments. Cyber incidents. Whistleblower reports summary (count + severity, not content). D&O insurance refresh dates if within 90 days.
+  - heading: Informational Items
+    min_words: 200
+    required: true
+    guidance: Items the board should be aware of but that don't require a vote — e.g. executive departures, policy changes, upcoming material filings.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Full financial statements, stock ledger summary, any document referenced in a resolution, 409A valuation if within the reporting period.
