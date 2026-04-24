@@ -1,0 +1,41 @@
+id: mortgage_pre_approval_review
+name: Mortgage Pre-Approval Review
+guidance: >-
+  Buyer-agent review of a buyer's mortgage pre-approval before
+  making offers. Distinguishes pre-qualification vs full pre-
+  approval vs underwritten-pre-approval (conditional approval).
+  Assesses strength-of-financing for offer-competitiveness +
+  close-certainty. Distinct from lender's internal underwriting.
+sections:
+  - heading: Buyer + Financing Overview
+    min_words: 250
+    required: true
+    guidance: Buyer names, co-applicants, approved amount, loan type (conventional, FHA, VA, USDA, jumbo, physician, portfolio), lender, loan officer, letter type + date of issuance, expiration.
+  - heading: Pre-Approval Strength Assessment
+    min_words: 400
+    required: true
+    guidance: Pre-qualification (verbal-only, weakest) vs pre-approval (credit-pulled, documented), vs underwritten-pre-approval / fully-approved (W-2, tax returns, asset verification complete, only appraisal + title remaining). Strength level + competitive-market posture.
+  - heading: Financial Assessment
+    min_words: 450
+    required: true
+    guidance: Debt-to-income ratio (front-end + back-end) relative to program limits. Credit score + credit-history pulls. Asset verification (checking, savings, investments, retirement, gift funds documented + sourced). Employment verification (W-2 vs self-employed, tenure, income stability). Reserves (post-close liquid reserves, typically 2-6 months PITI).
+  - heading: Program + Loan Structure
+    min_words: 400
+    required: true
+    guidance: Loan program (conventional vs jumbo vs government). Down-payment amount + source. LTV ratio. PMI / MIP requirement. Rate + points + locked status. Term (15 vs 30 vs ARM). Rate-lock timeline.
+  - heading: Specific Conditions + Risks
+    min_words: 400
+    required: true
+    guidance: Outstanding conditions (gift-letter, asset-update, employment-confirmation, specific-property-conditions). Recent-changes risks (new-credit-pull, new-debt, employment-change). Appraisal-gap risk for high-offer. Title + HOA conditions. Self-employed buyer + market-condition financing risks.
+  - heading: Comparison to Market Offers
+    min_words: 350
+    required: true
+    guidance: Competitiveness — cash / all-cash / financing-waived compared to this pre-approval. Strategies to strengthen — higher earnest-money, shorter financing-contingency, waived-appraisal-gap, pre-inspection.
+  - heading: Lender Quality + Execution Risk
+    min_words: 300
+    required: true
+    guidance: Lender reputation + recent-close-rate track record. Loan-officer responsiveness. Underwriter turn-times. In-house vs third-party underwriting. Mortgage-broker vs direct-lender distinction.
+  - heading: Recommendations
+    min_words: 300
+    required: true
+    guidance: Recommended actions — upgrade to underwritten-pre-approval before offer, lock rate, increase earnest-money, target price-points supporting 80% LTV, alternative-lender-consideration if concerns. Pre-close risk-mitigation.

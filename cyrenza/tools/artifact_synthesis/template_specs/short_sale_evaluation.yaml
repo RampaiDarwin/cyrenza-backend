@@ -1,0 +1,50 @@
+id: short_sale_evaluation
+name: Short Sale Evaluation
+guidance: >-
+  Evaluation of a short-sale scenario — seller owes more on
+  mortgage than property value + is unable to maintain payments.
+  Lender-approval of short-sale required (typically 60-180 days).
+  Covers hardship analysis, property valuation, lender approval
+  prospects, listing-agent strategy, and timeline. Tax +
+  credit implications for seller.
+sections:
+  - heading: Property + Seller Situation
+    min_words: 300
+    required: true
+    guidance: Property address, current value estimate, outstanding mortgage balance + secondary lien amounts, seller names, hardship nature (job loss, medical, divorce, relocation), current financial-capacity, intention (avoid foreclosure, relocate, life-change).
+  - heading: Hardship Analysis
+    min_words: 400
+    required: true
+    guidance: Hardship documentation — job loss (termination letter, last paystub), medical (bills, insurance lapse), divorce (decree, financial affidavits), income reduction (bank statements, W-2 comparison). Hardship-letter quality. Lender-perceived genuineness of hardship.
+  - heading: Property Valuation + Comparables
+    min_words: 400
+    required: true
+    guidance: CMA-style analysis — comparable recent sales (90 days), current actives, pending sales. Price-range for expected sale. Property condition discount if applicable. BPO (broker-price-opinion) or appraisal expected from lender.
+  - heading: Mortgage + Lien Analysis
+    min_words: 400
+    required: true
+    guidance: First mortgage (lender, balance, investor — Fannie / Freddie / FHA / VA / portfolio). Second mortgage / HELOC (separate lender, approval required). Junior liens (HOA, tax, judgment, mechanic's). Priority-waterfall calculation. Expected-proceeds distribution.
+  - heading: Short-Sale Proceed Calculation
+    min_words: 400
+    required: true
+    guidance: Expected sale price range. Seller-side closing costs (title, escrow, agent commission, HOA transfer, transfer tax, prorations). Net-to-mortgage amount. Gap vs outstanding balance. Lender-loss expectation. Typical acceptance-thresholds (65-90% of appraised value net).
+  - heading: Lender Approval Prospects
+    min_words: 400
+    required: true
+    guidance: Lender-investor policies — Fannie (HAFA, HomePath), Freddie, FHA (short-sale pre-approval). Lender-specific track record + turn-times. Required documentation (hardship letter, financial docs, tax returns, bank statements). Expected-approval-probability given seller situation + property value.
+  - heading: Listing Strategy + Marketing
+    min_words: 350
+    required: true
+    guidance: MLS listing strategy — disclose short-sale status + lender-approval-subject-to language. Pricing strategy (within expected approval range). Showing-accommodation (seller may still occupy). Backup-offer strategy.
+  - heading: Timeline + Process
+    min_words: 350
+    required: true
+    guidance: Expected timeline — package submission (2-4 weeks), lender-review (2-3 months), BPO / appraisal order, counter-offer / negotiation, approval-letter issuance, closing. Total typical 60-180 days. Foreclosure-clock interaction.
+  - heading: Tax + Credit Implications
+    min_words: 300
+    required: true
+    guidance: Deficiency judgment — forgiven vs pursued (state-law + lender-policy variable). Tax-implication of forgiven debt (1099-C, insolvency exclusion per IRC § 108, Mortgage Forgiveness Debt Relief Act historical status). Credit score impact (typically 100-150 point drop). Future-mortgage eligibility (2-4 year waiting period).
+  - heading: Recommendation
+    min_words: 300
+    required: true
+    guidance: Recommended path — pursue short sale / deed-in-lieu / foreclosure / loan-modification. Attorney + tax-advisor referrals. Expected outcome range. Next-step 30-day priorities.

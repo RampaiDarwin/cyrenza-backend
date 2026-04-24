@@ -1,0 +1,49 @@
+id: lease_agreement_review_residential
+name: Residential Lease Agreement Review
+guidance: >-
+  Review of a residential lease agreement — tenant-side, landlord-
+  side, or leasing-agent perspective. Distinct from commercial
+  lease_review which is different in scope + depth. Residential
+  leases are jurisdiction-heavy (state + city rent-control, rent-
+  stabilisation, just-cause eviction, security-deposit caps).
+sections:
+  - heading: Lease + Parties
+    min_words: 250
+    required: true
+    guidance: Property address, landlord, tenant(s), lease-effective-date, lease-end-date, monthly-rent, security-deposit, unit-type (SFR / multi-family / condo / apartment), furnished / unfurnished.
+  - heading: Rent + Payment Terms
+    min_words: 350
+    required: true
+    guidance: Base rent, escalation (flat / tied-to-CPI / fixed-percentage), due-date, grace-period, late-fee amount + legality, NSF-fee, acceptable-payment-methods, security-deposit handling per state law (trust-account, interest, return-timeline).
+  - heading: Term + Renewal
+    min_words: 300
+    required: true
+    guidance: Initial term. Month-to-month conversion (automatic upon expiration or requires-formal-renewal). Renewal terms. Early-termination (fee, conditions, military-service, domestic-violence, other protected early-termination). Notice periods for non-renewal.
+  - heading: Premises Condition + Responsibilities
+    min_words: 400
+    required: true
+    guidance: Delivery condition (cleaned, painted, working systems). Tenant-responsibility items (utility, pest-control, minor-maintenance, landscape). Landlord-responsibility items (major-systems, structural, roof, exterior). Repair-request process + landlord-response timeline. Habitability-warranty (implied in most states).
+  - heading: Use Restrictions
+    min_words: 300
+    required: true
+    guidance: Residential-use-only. Occupancy limits. Pet-policy (allowed breeds / sizes / deposit / fee / assistance-animal per FHA). Smoking-policy. Home-business restrictions. Guest-policy + extended-guest-stays. Subletting + assignment restrictions.
+  - heading: Rules + Community Standards
+    min_words: 250
+    required: true
+    guidance: Noise rules (quiet hours). Parking rules. Trash disposal. HOA rules if HOA-governed. Alterations + decorations (painting, wallpaper, picture-hanging). Penalties for violations.
+  - heading: Entry + Inspection
+    min_words: 250
+    required: true
+    guidance: Landlord's right of entry — notice requirements per state law (typically 24-48 hours). Acceptable-entry reasons (repair, inspection, showing, emergency). Entry-during-business-hours requirements.
+  - heading: Security Deposit + Returns
+    min_words: 300
+    required: true
+    guidance: Deposit amount (state caps typically 1-2 months rent). Interest requirements. Use of deposit (unpaid rent, damage, cleaning beyond normal-wear). Return timeline per state law (typically 14-45 days). Itemised-deduction requirement.
+  - heading: Legal + Regulatory Compliance
+    min_words: 400
+    required: true
+    guidance: State + local rent-control / stabilisation compliance (NYC stabilisation, SF rent-control, Oregon statewide, etc). Just-cause eviction requirements (limit landlord-termination triggers). Rent-increase notification + legal caps. Fair-housing / anti-discrimination compliance. Lead-paint disclosure (pre-1978). Mold / asbestos / radon disclosures per state.
+  - heading: Material Deviations + Recommendations
+    min_words: 400
+    required: true
+    guidance: Deviations from state-standard lease or firm template. Unenforceable provisions (waivers of habitability, excessive late-fees, unlawful entry). Recommended redlines. Advice to tenant (negotiating items) or landlord (legal-compliance items).

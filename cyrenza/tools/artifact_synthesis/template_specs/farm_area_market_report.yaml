@@ -1,0 +1,42 @@
+id: farm_area_market_report
+name: Farm Area Market Report
+guidance: >-
+  Neighborhood-level market report for an agent's farm area —
+  typically an expiration- or anniversary-driven report for
+  homeowners in the agent's target geography. Standard residential
+  agent marketing / positioning deliverable. Distinct from buyer /
+  seller report — this is a broadcast to homeowners in a
+  geography.
+sections:
+  - heading: Farm Area Definition
+    min_words: 200
+    required: true
+    guidance: Neighborhood name, geographic boundaries, typical property types (SFR, condo, multi-family), household count, reporting period.
+  - heading: Market Activity Summary
+    min_words: 400
+    required: true
+    guidance: Properties sold in reporting period (count, median / average price, price / sqft). Properties active now. Properties pending. Year-over-year change. Inventory + months-of-supply. Neighborhood-vs-metro comparison.
+  - heading: Recent Sales Highlights
+    min_words: 400
+    required: true
+    guidance: Selected recent sales (3-5 featured) with address (or block), bed / bath / sqft, list price, sale price, DOM, featured-selling-points. Shows active market activity + typical pricing tiers.
+  - heading: Market Trend Analysis
+    min_words: 350
+    required: true
+    guidance: Price trajectory (appreciating / flat / declining). Seasonal patterns. Major-change drivers (new development, school-rating change, employment center growth). Comparison to prior year + 3-year trend.
+  - heading: Buyer + Seller Climate
+    min_words: 350
+    required: true
+    guidance: Buyer / seller market (balanced / favoring-buyer / favoring-seller). Driving factors (interest rates, inventory, economy). Multiple-offer-prevalence. Concession-trend. Typical DOM. Pricing-strategy recommendations.
+  - heading: Homeowner-of-Interest Events
+    min_words: 300
+    required: true
+    guidance: Upcoming events — local festivals, school-year milestones, community events, neighborhood real-estate-relevant items. Open-house tours if agent holding public opens in farm area.
+  - heading: Value of Professional Representation
+    min_words: 300
+    required: true
+    guidance: Agent's value-proposition for neighborhood homeowners — local expertise, market-knowledge, current-data access, professional-network, negotiation-skill. Soft call-to-action for consultation or CMA.
+  - heading: Contact + Resources
+    min_words: 200
+    required: true
+    guidance: Agent contact (phone, email, website, social), designations / credentials, recent neighborhood transactions count. Resources — free CMA request, neighborhood resources list.

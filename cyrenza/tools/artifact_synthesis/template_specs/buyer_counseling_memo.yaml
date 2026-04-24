@@ -1,0 +1,42 @@
+id: buyer_counseling_memo
+name: Buyer Counseling Memo
+guidance: >-
+  Buyer-agent's working memo on a prospective buyer — their
+  priorities, budget, pre-approval, timeline, and the search
+  criteria that will drive property selection. Distinct from
+  ``buyer_presentation`` which is presented to buyer; this is
+  the agent's internal strategy document that guides tour
+  selection + offer strategy.
+sections:
+  - heading: Client Profile
+    min_words: 250
+    required: true
+    guidance: Buyer names, current living situation (owner / renter / moving from), life stage (first-time, move-up, right-size, retirement, relocation), timeline urgency, decision-maker dynamics (couple, single, investment-partner).
+  - heading: Priorities + Must-Haves
+    min_words: 300
+    required: true
+    guidance: Bedrooms / baths minimum, square-footage target, lot size preferences, school district requirements, commute-distance ceilings, walkability preference, feature must-haves (garage, yard, basement, specific floor-plan needs), accessibility needs, pet considerations.
+  - heading: Nice-to-Haves + Flex Points
+    min_words: 300
+    required: true
+    guidance: Features that improve but are negotiable — updated kitchen, specific finishes, view, amenities. Where buyer is flexible — locations, specific sub-neighborhoods, condition + renovation appetite.
+  - heading: Budget + Financing
+    min_words: 350
+    required: true
+    guidance: Price range (max + comfort zone), cash vs financing, pre-approval status (amount + lender + expiration), down-payment source, monthly-payment comfort, contingency-fund, other financial factors (gift funds, 2nd-home, investment property).
+  - heading: Neighborhoods + Search Area
+    min_words: 300
+    required: true
+    guidance: Target neighborhoods (primary + secondary). Excluded areas with reasoning. Commute + school + lifestyle drivers for each target. Secondary-market flex if primary out of budget.
+  - heading: Timeline + Urgency
+    min_words: 250
+    required: true
+    guidance: Ideal move-in date, lease-expiration or sale-of-current-home timing, relocation-start-date constraints, market-timing sensitivity. Temporary-housing flex if timing-misaligned.
+  - heading: Buyer Education + Expectations
+    min_words: 300
+    required: true
+    guidance: Market-condition reality-check for buyer (competitive market + multiple offers, inspection + financing contingency strategy). Expectations-setting on compromises + trade-offs. Process education (offer, inspection, financing, closing timelines).
+  - heading: Search Strategy + Tour Plan
+    min_words: 300
+    required: true
+    guidance: Search-criteria MLS alerts configured. First-tour shortlist. Touring cadence (weekly weekend-tours, mid-week evening, virtual-first). Touring-support (flexibility, same-day viewings). Offer-readiness triggers.

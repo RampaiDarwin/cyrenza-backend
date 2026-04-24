@@ -1,0 +1,41 @@
+id: negotiation_position_memo
+name: Residential Negotiation Position Memo
+guidance: >-
+  Negotiation position memo for a residential transaction —
+  post-inspection, post-appraisal, or pre-close credit/repair
+  negotiation. Buyer-side or seller-side perspective. Anchors the
+  agent's negotiation strategy + recommended counter-offer or
+  credit/repair request.
+sections:
+  - heading: Transaction + Negotiation Context
+    min_words: 250
+    required: true
+    guidance: Property, contract price, current transaction status (under contract, inspection-complete, appraisal-complete, contingency-removal-due), trigger for negotiation (inspection-findings, low-appraisal, title-issue, tenant-issue, seller-delay).
+  - heading: Client Position + Goals
+    min_words: 300
+    required: true
+    guidance: Client's ideal outcome, acceptable outcome, walk-away trigger. Emotional + financial constraints. BATNA (best alternative to negotiated agreement) — cancel + find new property, close-as-is + plan-cost, close-with-seller-concession.
+  - heading: Factual Record
+    min_words: 400
+    required: true
+    guidance: Specific findings driving negotiation — inspection report pages + items + estimated cost, appraisal report + comparables + value gap, title-commitment issue + curative-action requirement. Each fact cited.
+  - heading: Quantified Ask
+    min_words: 400
+    required: true
+    guidance: Specific negotiation-ask amount. Calculation — for inspection items, repair-cost ranges (low / high) from professional estimates. For low appraisal, price-reduction to match appraisal OR buyer-appraisal-gap contribution. Material-threshold discussion (don't negotiate for <$1-2K unless critical).
+  - heading: Counter-Party Likely Position
+    min_words: 400
+    required: true
+    guidance: Counter-party (seller / buyer) likely response — accept / partial / reject / counter. Factors — property-desirability, backup-offer-status, counter-party's own emotional + financial constraints, deal-stage commitment. Posture spectrum analysis.
+  - heading: Negotiation Tactics
+    min_words: 350
+    required: true
+    guidance: Opening-ask strategy (reasonable but leaves room), framing (partnership vs adversarial), evidence presentation (professional estimates, inspector quotes, appraisal comps), concession pattern, deadline pressure, escalation path.
+  - heading: Alternative Settlement Structures
+    min_words: 350
+    required: true
+    guidance: Alternative settlements — (a) seller-repair-before-close, (b) seller-credit-at-close, (c) price-reduction, (d) buyer-holdback-for-post-close-completion, (e) mix. Trade-offs per structure. Tax + title implications.
+  - heading: Recommended Strategy
+    min_words: 300
+    required: true
+    guidance: Recommended opening-ask, expected settlement zone, walk-away threshold. Communication-sequence (phone first / email first, listing-agent cooperation level). Decision-triggers for escalation or walk.
