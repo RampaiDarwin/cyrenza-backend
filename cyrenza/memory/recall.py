@@ -46,6 +46,9 @@ async def recall_for_system_prompt(
     query: str,
     db: AsyncSession,
     top_n: int = 5,
+    *,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
 ) -> str:
     """Tranche 8 Loop C — pre-load top-N memories for the system prompt.
 
@@ -59,6 +62,12 @@ async def recall_for_system_prompt(
 
     ``user_correction`` memories get a boost so corrections surface
     before generic facts.
+
+    T-AE Phase 1 P1.1 — ``entity_type`` + ``entity_id`` scope the
+    recall to memories tied to that specific matter / deal / asset /
+    etc. Unscoped memories (entity_type IS NULL on the row) remain
+    visible; cross-entity memories (different entity_id) are filtered
+    out. When both args are None, behaviour is unchanged.
     """
     memories = await recall_memories(
         tenant_id=tenant_id,
@@ -66,6 +75,8 @@ async def recall_for_system_prompt(
         query=query,
         db=db,
         limit=top_n * 3,   # over-fetch so scope filtering has headroom
+        entity_type=entity_type,
+        entity_id=entity_id,
     )
     if not memories:
         return ""
@@ -112,6 +123,9 @@ async def recall_memories(
     db: AsyncSession,
     limit: int = 15,
     agent_scope: str | None = None,
+    *,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
 ) -> list[MemoryRow]:
     """
     Hybrid recall: semantic search (Weaviate) + keyword search (Postgres),
@@ -124,14 +138,32 @@ async def recall_memories(
     penalized — cross-pollination of tenant-wide facts stays valuable.
     The boost lives as a transient attribute on the returned MemoryRow
     (``_agent_boost``) and is consumed by format_memories_for_context.
+
+    T-AE Phase 1 P1.1 — when ``entity_type`` and ``entity_id`` are
+    both provided, only memories that either:
+
+      * carry the matching (entity_type, entity_id) pair, OR
+      * have ``entity_type IS NULL`` (unscoped, always visible)
+
+    are returned. Cross-entity memories (matching entity_type but
+    different entity_id, or different entity_type) are filtered
+    out — matter-A recall must not leak into matter-B. When both
+    args are None, entity filtering is skipped entirely (legacy
+    cross-entity behaviour preserved).
     """
     from cyrenza.config import get_settings
 
     # 1. Semantic search (accurate, handles paraphrasing)
-    semantic_results = await _semantic_recall(query, tenant_id, user_id, limit=20)
+    semantic_results = await _semantic_recall(
+        query, tenant_id, user_id, limit=20,
+        entity_type=entity_type, entity_id=entity_id,
+    )
 
     # 2. Keyword search (catches exact matches semantic might miss)
-    keyword_results = await _keyword_recall(query, tenant_id, user_id, db, limit=20)
+    keyword_results = await _keyword_recall(
+        query, tenant_id, user_id, db, limit=20,
+        entity_type=entity_type, entity_id=entity_id,
+    )
 
     # 3. Merge and deduplicate by memory_id
     merged = _merge_results(semantic_results, keyword_results)
@@ -180,6 +212,111 @@ async def recall_by_entity(
     )
     result = await db.execute(stmt)
     return list(result.scalars().all())
+
+
+async def recall_consultation_history(
+    tenant_id: str,
+    from_agent: str,
+    to_agent: str,
+    sub_question: str,
+    db: AsyncSession,
+    limit: int = 5,
+) -> tuple[list[Any], list[MemoryRow]]:
+    """Pair-scoped recall for build_consultation_context (PR-1 storage).
+
+    Returns a tuple:
+      * ``consultation_rows`` — the N most recent AgentConsultationRow
+        entries for the pair, newest-first. These are the authoritative
+        structured records used to render the ``## PRIOR CONSULTATIONS``
+        block on the receiver's user message.
+      * ``memory_rows`` — semantically relevant scope='consultation'
+        MemoryRows for the pair. Used to enrich the context block with
+        historical exchanges that the raw "last N" window missed.
+
+    Both lists are capped at ``limit``. The consultation rows hit the
+    partial index ``ix_agent_consultations_tenant_pair`` (tenant + pair
+    + created_at DESC); the memory rows hit the partial index
+    ``ix_memories_tenant_consultation`` (scope='consultation'
+    predicate).
+
+    Tenant-scoped — cross-tenant pairs never leak. The AgentConsultationRow
+    read is additionally protected by RLS in production.
+    """
+    from cyrenza.models import AgentConsultationRow
+
+    pair_key = f"{from_agent}:{to_agent}"
+
+    # Most recent consultation rows for the pair.
+    stmt = (
+        select(AgentConsultationRow)
+        .where(
+            AgentConsultationRow.tenant_id == tenant_id,
+            AgentConsultationRow.from_agent == from_agent,
+            AgentConsultationRow.to_agent == to_agent,
+        )
+        .order_by(AgentConsultationRow.created_at.desc())
+        .limit(limit)
+    )
+    result = await db.execute(stmt)
+    consultation_rows = list(result.scalars().all())
+
+    # Semantic recall over scope='consultation' memory rows for the
+    # pair. This catches exchanges older than the "last N" window that
+    # are still semantically relevant to the new sub_question.
+    memory_rows: list[MemoryRow] = []
+    try:
+        from cyrenza.rag.embeddings import async_embed_text
+        from cyrenza.rag.vector_store import get_vector_store
+
+        query_vector = await async_embed_text(sub_question or pair_key)
+        store = await get_vector_store()
+        vector_hits = await store.search_memories(
+            query_vector=query_vector,
+            tenant_id=tenant_id,
+            user_id="",  # consultation memories are cross-user at pair scope
+            top_k=limit * 3,
+            min_score=0.2,
+        )
+        memory_ids = [r["memory_id"] for r in vector_hits if r.get("memory_id")]
+
+        if memory_ids:
+            mem_stmt = (
+                select(MemoryRow)
+                .where(
+                    MemoryRow.tenant_id == tenant_id,
+                    MemoryRow.scope == "consultation",
+                    MemoryRow.consultation_pair_key == pair_key,
+                    MemoryRow.id.in_(memory_ids),
+                )
+                .limit(limit)
+            )
+            mem_result = await db.execute(mem_stmt)
+            memory_rows = list(mem_result.scalars().all())
+    # rationale: consultation recall best-effort; fall back to consultation rows alone
+    except Exception as exc:
+        logger.debug("consultation_memory_recall_failed", error=str(exc))
+
+    # Fallback — if vector search failed entirely, keyword-recent the
+    # pair memories so we still return *something*.
+    if not memory_rows:
+        try:
+            fallback_stmt = (
+                select(MemoryRow)
+                .where(
+                    MemoryRow.tenant_id == tenant_id,
+                    MemoryRow.scope == "consultation",
+                    MemoryRow.consultation_pair_key == pair_key,
+                )
+                .order_by(MemoryRow.created_at.desc())
+                .limit(limit)
+            )
+            fallback_result = await db.execute(fallback_stmt)
+            memory_rows = list(fallback_result.scalars().all())
+        # rationale: consultation recall best-effort; empty list is acceptable
+        except Exception as exc:
+            logger.debug("consultation_memory_fallback_failed", error=str(exc))
+
+    return consultation_rows, memory_rows
 
 
 def format_memories_for_context(
@@ -244,13 +381,46 @@ def format_memories_for_context(
 # Internal recall strategies
 # ---------------------------------------------------------------------------
 
+def _entity_scope_filter(
+    entity_type: str | None,
+    entity_id: str | None,
+):
+    """Return a SQLAlchemy WHERE clause that enforces entity scoping.
+
+    The filter admits:
+      * rows where ``entity_type IS NULL`` (unscoped — always visible), or
+      * rows matching the caller's (entity_type, entity_id) pair.
+
+    Returns None when no filter should apply (caller passed None/None
+    or an incomplete pair — validation surface lives in
+    :func:`cyrenza.memory.entities.validate_entity_pair`).
+    """
+    if entity_type is None or entity_id is None:
+        return None
+    return or_(
+        MemoryRow.entity_type.is_(None),
+        and_(
+            MemoryRow.entity_type == entity_type,
+            MemoryRow.entity_id == entity_id,
+        ),
+    )
+
+
 async def _semantic_recall(
     query: str,
     tenant_id: str,
     user_id: str,
     limit: int = 20,
+    *,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
 ) -> list[MemoryRow]:
-    """Recall via embedding similarity in Weaviate CyrenzaMemories collection."""
+    """Recall via embedding similarity in Weaviate CyrenzaMemories collection.
+
+    When ``entity_type``+``entity_id`` are both provided, the DB-load
+    step filters the Weaviate hits through :func:`_entity_scope_filter`
+    so only in-scope + unscoped rows return.
+    """
     if not query:
         return []
 
@@ -282,6 +452,12 @@ async def _semantic_recall(
 
         async with _session_factory() as session:
             stmt = select(MemoryRow).where(MemoryRow.id.in_(memory_ids))
+            # T-AE Phase 1 P1.1 — entity-scope filter applied in the
+            # DB-load step so Weaviate hits that don't match get
+            # dropped silently without needing Weaviate-side filtering.
+            entity_filter = _entity_scope_filter(entity_type, entity_id)
+            if entity_filter is not None:
+                stmt = stmt.where(entity_filter)
             db_result = await session.execute(stmt)
             memories_by_id = {m.id: m for m in db_result.scalars().all()}
 
@@ -306,8 +482,16 @@ async def _keyword_recall(
     user_id: str,
     db: AsyncSession,
     limit: int = 20,
+    *,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
 ) -> list[MemoryRow]:
-    """Recall via keyword ILIKE matching in Postgres. Cross-agent (no agent_id filter)."""
+    """Recall via keyword ILIKE matching in Postgres. Cross-agent (no agent_id filter).
+
+    T-AE Phase 1 P1.1 — when ``entity_type``+``entity_id`` are both
+    provided, the WHERE clause adds an entity-scope filter (in-scope
+    OR unscoped rows only).
+    """
     now = datetime.now(timezone.utc)
 
     filters = [
@@ -315,6 +499,11 @@ async def _keyword_recall(
         MemoryRow.user_id == user_id,
         or_(MemoryRow.expires_at.is_(None), MemoryRow.expires_at > now),
     ]
+
+    # T-AE Phase 1 P1.1 — entity-scope filter.
+    entity_filter = _entity_scope_filter(entity_type, entity_id)
+    if entity_filter is not None:
+        filters.append(entity_filter)
 
     # Extract meaningful keywords from query
     keywords = [w for w in re.findall(r'\b\w{3,}\b', query.lower()) if len(w) >= 3]

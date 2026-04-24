@@ -50,8 +50,17 @@ MEMORY_TYPES: tuple[str, ...] = (
     "user_correction",
 )
 
-# Canonical scope values for :class:`MemoryRow.scope` (Tranche 8).
-MEMORY_SCOPES: tuple[str, ...] = ("conversation", "workspace", "tenant")
+# Canonical scope values for :class:`MemoryRow.scope`.
+# ``consultation`` (network-effects PR-1) scopes the memory to a specific
+# (from_agent, to_agent) pair; it is exempt from dedup + consolidation
+# because repetition is the point — two agents consulting twice on the
+# same topic is a valuable signal, not noise.
+MEMORY_SCOPES: tuple[str, ...] = (
+    "conversation",
+    "workspace",
+    "tenant",
+    "consultation",
+)
 
 # Canonical trigger values for :class:`MemoryRow.trigger` (Tranche 8).
 MEMORY_TRIGGERS: tuple[str, ...] = (
@@ -59,6 +68,10 @@ MEMORY_TRIGGERS: tuple[str, ...] = (
     "user_correction",  # correction_detector captured an explicit correction
     "consolidation",    # entity consolidation job merged prior memories
     "remember_tool",    # agent invoked the ``remember`` tool voluntarily
+    # Network-effects PR-1: consultation completion writes a
+    # scope='consultation' MemoryRow so subsequent pair recalls can
+    # surface it via semantic search.
+    "consultation",
 )
 
 
@@ -173,13 +186,34 @@ async def store_memory(
     scope: str = "workspace",
     trigger: str | None = None,
     auto_generated: bool = False,
+    # Network-effects PR-1 — consultation pointer + pair key. Only set
+    # when scope='consultation'; silently stored for other scopes so the
+    # caller doesn't need a conditional.
+    consultation_id: str | None = None,
+    consultation_pair_key: str | None = None,
+    # T-AE Phase 1 P1.1 — vertical-specific entity scoping. Optional;
+    # defaults preserve pre-T-AE un-scoped recall behaviour.
+    entity_type: str | None = None,
+    entity_id: str | None = None,
 ) -> str:
     """Store a single memory and embed it in the vector store. Returns memory ID.
 
     Tranche 8 params:
-      * ``scope``          — 'conversation' | 'workspace' | 'tenant'.
+      * ``scope``          — one of :data:`MEMORY_SCOPES`.
       * ``trigger``        — one of :data:`MEMORY_TRIGGERS`.
       * ``auto_generated`` — True when written by a pipeline hook.
+
+    Network-effects PR-1 params (scope='consultation'):
+      * ``consultation_id``       — AgentConsultationRow.id the memory summarises.
+      * ``consultation_pair_key`` — ``"from_agent:to_agent"`` for pair-scoped recall.
+
+    T-AE Phase 1 P1.1 params:
+      * ``entity_type`` / ``entity_id`` — vertical-specific scoping
+        (matter, deal, asset, policy, claim, treaty, listing,
+        transaction, engagement, workflow, campaign, project). Pair
+        must be both-or-neither; an incomplete pair is silently
+        cleared via :func:`validate_entity_pair`. See
+        :mod:`cyrenza.memory.entities` for the canonical vocabulary.
     """
     if scope not in MEMORY_SCOPES:
         scope = "workspace"
@@ -187,6 +221,10 @@ async def store_memory(
         # Unknown trigger string — keep as-is but log; avoid hard fail
         # because callers may evolve the vocabulary.
         logger.debug("memory_store_unknown_trigger", trigger=trigger)
+
+    # T-AE Phase 1 P1.1 — validate + normalise the entity pair.
+    from cyrenza.memory.entities import validate_entity_pair
+    entity_type, entity_id = validate_entity_pair(entity_type, entity_id)
 
     memory_id = str(uuid.uuid4())
     normalized_entities = [_normalize_entity(e) for e in (entities or [])]
@@ -205,6 +243,10 @@ async def store_memory(
         scope=scope,
         trigger=trigger,
         auto_generated=bool(auto_generated),
+        consultation_id=consultation_id,
+        consultation_pair_key=consultation_pair_key,
+        entity_type=entity_type,
+        entity_id=entity_id,
     )
 
     if db:
@@ -326,6 +368,10 @@ async def consolidate_entity_memories(
     from cyrenza.memory.recall import recall_by_entity
 
     memories = await recall_by_entity(tenant_id, user_id, entity_name, db)
+    # Network-effects PR-1: consultation memories are exempt from
+    # consolidation. Each consultation is its own structured record; the
+    # pair-scoped recall path reads them individually.
+    memories = [m for m in memories if (m.scope or "workspace") != "consultation"]
     if len(memories) < 10:
         return None
 
@@ -602,8 +648,19 @@ def _is_near_duplicate(
     new_content: str,
     existing_contents: list[str],
     threshold: float = 0.7,
+    *,
+    scope: str | None = None,
 ) -> bool:
-    """Check if new memory is a near-duplicate (keyword Jaccard overlap > threshold)."""
+    """Check if new memory is a near-duplicate (keyword Jaccard overlap > threshold).
+
+    Network-effects PR-1: when ``scope='consultation'`` we never dedupe.
+    Repeat consultations between the same agent pair are load-bearing —
+    two exchanges on the same sub_question are a signal, not noise, and
+    the pair-scoped recall relies on seeing both.
+    """
+    if scope == "consultation":
+        return False
+
     new_words = set(re.findall(r'\b\w{3,}\b', new_content.lower()))
     if not new_words:
         return False

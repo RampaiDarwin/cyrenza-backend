@@ -61,6 +61,8 @@ def apply_vault_acl(
     *,
     include_deleted: bool = False,
     include_pending: bool = False,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
 ) -> tuple[Select, Callable[[VaultFileRow], bool]]:
     """Apply tenant, workspace, ACL, status, and soft-delete filters.
 
@@ -92,6 +94,18 @@ def apply_vault_acl(
     include_pending
         When True, don't filter out rows still in B2 two-phase
         commit. Reconciler / admin paths set this. Default False.
+    entity_type, entity_id
+        T-AE Phase 1 P1.1 — vertical-specific entity scoping. When
+        both are provided, the SQL filter additionally admits only
+        rows that either:
+
+          * match the caller's (entity_type, entity_id) pair, OR
+          * have ``entity_type IS NULL`` (unscoped — always visible).
+
+        Cross-entity files (matching entity_type but a different
+        entity_id, or a different entity_type) are filtered out.
+        When either arg is None, entity filtering is skipped
+        (legacy cross-entity behaviour preserved).
     """
     caller = _caller_from(auth)
 
@@ -99,6 +113,18 @@ def apply_vault_acl(
     stmt = stmt.where(VaultFileRow.tenant_id == caller.tenant_id)
     if caller.workspace_id:
         stmt = stmt.where(VaultFileRow.workspace_id == caller.workspace_id)
+
+    # --- T-AE Phase 1 P1.1 — entity-scope filter ---
+    if entity_type is not None and entity_id is not None:
+        stmt = stmt.where(
+            or_(
+                VaultFileRow.entity_type.is_(None),
+                and_(
+                    VaultFileRow.entity_type == entity_type,
+                    VaultFileRow.entity_id == entity_id,
+                ),
+            )
+        )
 
     # --- Soft-delete + two-phase commit status ---
     if not include_deleted:

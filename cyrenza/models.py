@@ -325,6 +325,22 @@ class VaultFileRow(Base):
     extracted_deadlines: Mapped[list | None] = mapped_column(
         JSONB, nullable=True,
     )
+    # T-AE Phase 1 P1.1 — vertical-specific entity scoping.
+    # (entity_type, entity_id) tie a file to a MATTER (legal), DEAL
+    # (finance), ASSET (CRE), POLICY/CLAIM/TREATY (insurance),
+    # LISTING/TRANSACTION (residential), ENGAGEMENT (consulting),
+    # WORKFLOW (business), CAMPAIGN (marketing), or PROJECT
+    # (engineering). NULL = unscoped (visible to any workspace
+    # query). Populated at upload time per-industry; honoured by
+    # apply_vault_acl (cyrenza/vault/acl.py) and the wall system
+    # (P1.2, migration 067). Indexed partially via
+    # ix_vault_files_tenant_entity — migration 066.
+    entity_type: Mapped[str | None] = mapped_column(
+        String(32), nullable=True,
+    )
+    entity_id: Mapped[str | None] = mapped_column(
+        String(128), nullable=True,
+    )
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -344,6 +360,12 @@ class VaultFileRow(Base):
         # by (tenant_id, workspace_id) together, which is the shape
         # of every workspace-scoped file list.
         Index("ix_vault_files_tenant_workspace", "tenant_id", "workspace_id"),
+        # T-AE Phase 1 P1.1 — entity-scoped vault queries.
+        Index(
+            "ix_vault_files_tenant_entity",
+            "tenant_id", "entity_type", "entity_id",
+            postgresql_where=text("entity_type IS NOT NULL"),
+        ),
     )
 
 
@@ -1719,6 +1741,21 @@ class MemoryRow(Base):
     consultation_pair_key: Mapped[str | None] = mapped_column(
         String(160), nullable=True,
     )
+    # T-AE Phase 1 P1.1 — vertical-specific entity scoping.
+    # (entity_type, entity_id) tie a memory to a MATTER (legal), DEAL
+    # (finance), ASSET (CRE), POLICY/CLAIM/TREATY (insurance),
+    # LISTING/TRANSACTION (residential), ENGAGEMENT (consulting),
+    # WORKFLOW (business), CAMPAIGN (marketing), or PROJECT
+    # (engineering). NULL = unscoped (visible to any recall).
+    # Populated per-industry via cyrenza.memory.store.store_memory.
+    # Indexed partially (WHERE entity_type IS NOT NULL) via
+    # ix_memories_tenant_entity — migration 066.
+    entity_type: Mapped[str | None] = mapped_column(
+        String(32), nullable=True,
+    )
+    entity_id: Mapped[str | None] = mapped_column(
+        String(128), nullable=True,
+    )
 
     __table_args__ = (
         Index("ix_memories_tenant_user", "tenant_id", "user_id"),
@@ -1728,6 +1765,12 @@ class MemoryRow(Base):
             "ix_memories_tenant_consultation",
             "tenant_id", "consultation_pair_key",
             postgresql_where=text("scope = 'consultation'"),
+        ),
+        # T-AE Phase 1 P1.1 — entity-scoped recall.
+        Index(
+            "ix_memories_tenant_entity",
+            "tenant_id", "entity_type", "entity_id",
+            postgresql_where=text("entity_type IS NOT NULL"),
         ),
     )
 
