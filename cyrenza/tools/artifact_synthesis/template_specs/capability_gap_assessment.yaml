@@ -1,0 +1,49 @@
+id: capability_gap_assessment
+name: Capability Gap Assessment
+guidance: >-
+  Assessment of an organisation's capabilities against a required
+  set (current strategy, proposed strategy, competitor benchmark,
+  industry best-practice). Identifies gaps, prioritises, +
+  recommends build / buy / partner for closure. Foundation for
+  talent + operating-model + M&A strategy.
+sections:
+  - heading: Assessment Context + Scope
+    min_words: 300
+    required: true
+    guidance: Organisation, business context, assessment purpose (strategic-refresh, post-M&A integration, transformation, competitive-response). Capability-framework used. Benchmark-comparison set.
+  - heading: Capability Framework Definition
+    min_words: 450
+    required: true
+    guidance: Capability taxonomy used — typically 8-15 broad capabilities (e.g. customer-intimacy, operational-excellence, innovation, digital, talent, execution, risk-management, partner-ecosystem). Per capability — definition, sub-capabilities, manifestation.
+  - heading: Benchmark + Required Level
+    min_words: 450
+    required: true
+    guidance: Benchmark sources — industry best-in-class, competitors, adjacency-examples, internal-best-performer. Required capability level per capability given strategy (basic / competitive / distinctive / world-class). Strategy-to-capability linkage.
+  - heading: Current-State Capability Rating
+    min_words: 500
+    required: true
+    guidance: Per capability — current rating (1-5 scale or equivalent) vs required. Evidence for rating (performance data, customer feedback, employee survey, competitive-position, third-party benchmark). Rating calibration across raters.
+  - heading: Gap Identification + Prioritisation
+    min_words: 500
+    required: true
+    guidance: Gap = required - current. Materiality of gap (how critical to strategy). Difficulty-to-close (capability-specific factors). Time-required-to-close. Priority matrix — critical / high / medium / low priority for closure.
+  - heading: Closure Approach per Priority Capability
+    min_words: 500
+    required: true
+    guidance: Per priority capability — build (hire + develop + invest), buy (M&A), partner (alliance, joint venture, OEM). Trade-off analysis per capability. Cost + timing + risk per approach.
+  - heading: Build Investments
+    min_words: 400
+    required: true
+    guidance: For build-decisions — specific hires (roles + seniority + count), development programs, technology + infrastructure investment, organisational-changes, external-advisor engagement. Budget + timing.
+  - heading: Buy + M&A Implications
+    min_words: 400
+    required: true
+    guidance: For buy-decisions — target-profile, typical-deal-size, evaluation-criteria, integration approach. M&A-pipeline connection. Corporate-development implications.
+  - heading: Partner + Alliance Implications
+    min_words: 400
+    required: true
+    guidance: For partner-decisions — partner profile, relationship structure (alliance / JV / licensing / OEM), economic model, governance. Partner-pipeline + existing-relationship-leverage.
+  - heading: Implementation Roadmap
+    min_words: 400
+    required: true
+    guidance: 18-month roadmap — phase-1 (foundation + early-wins), phase-2 (major-build + M&A), phase-3 (capability-integration + steady-state). Milestones + checkpoints. Organisation-level accountability.

@@ -1,0 +1,37 @@
+id: executive_summary_deck
+name: Executive Summary Deck
+guidance: >-
+  3-5 slide executive summary deck distilling a consulting
+  engagement's findings + recommendations for a C-suite + board
+  audience. Distinct from full engagement deck — this is the
+  TSR-only version. Every slide uses pyramid-principle title,
+  MECE sub-messages, and one chart or visualization per slide.
+sections:
+  - heading: Cover + Context
+    min_words: 250
+    required: true
+    guidance: Client name, engagement title, date, presenter(s) + firm. One-line statement of engagement central question + scope.
+  - heading: Situation-Complication Summary
+    min_words: 350
+    required: true
+    guidance: SCR-structure slide — situation (where client is today), complication (pressure / problem that precipitated engagement), resolution-teaser. Reader alignment on why this engagement matters + what we'll recommend.
+  - heading: Headline Finding
+    min_words: 400
+    required: true
+    guidance: Governing-thought slide stating the engagement's primary conclusion. Full-sentence title stating the answer. Sub-messages supporting. One chart with in-slide source.
+  - heading: Recommendations Summary
+    min_words: 450
+    required: true
+    guidance: 3-5 recommendations, prioritised. Each recommendation — action, owner, timeline, expected impact. Quantified where possible. Sequenced by priority + dependency.
+  - heading: Expected Outcomes + Value
+    min_words: 350
+    required: true
+    guidance: Expected benefits from recommendations — financial impact (revenue, margin, cash), strategic (positioning, risk reduction), organisational (capability, alignment). Timeframe for realisation. Sensitivity on key assumptions.
+  - heading: Roadmap + Next Steps
+    min_words: 300
+    required: true
+    guidance: 30-60-90 day next-step milestones, responsible leaders, dependencies. Decision request from executive / board.
+  - heading: Appendix Reference
+    min_words: 200
+    required: true
+    guidance: Pointers to full engagement deck sections supporting each recommendation. Evidence trail. Analyst-team availability for follow-up deep-dives.

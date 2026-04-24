@@ -1,0 +1,46 @@
+id: portfolio_review_memo
+name: Business Portfolio Review Memo
+guidance: >-
+  Portfolio review memo for a multi-business-unit company —
+  assesses each BU on strategic fit, market attractiveness,
+  ability-to-win, financial contribution, and growth potential.
+  Output drives invest / hold / divest / spin decisions at the
+  portfolio level. Distinct from SOTP valuation — this is
+  strategic-role assessment, not valuation-per-se.
+sections:
+  - heading: Portfolio Overview
+    min_words: 300
+    required: true
+    guidance: Company, business units, revenue + margin by BU, strategic-theme overlap, portfolio logic (or lack thereof), reporting-segment structure.
+  - heading: Portfolio Strategic Framework
+    min_words: 400
+    required: true
+    guidance: Applicable frameworks — BCG growth-share, GE-McKinsey attractiveness-strength matrix, Ansoff growth, McKinsey three-horizons. Framework-appropriate given client context. Portfolio-role classification (core, growth, incubate, harvest, divest).
+  - heading: BU-by-BU Assessment
+    min_words: 700
+    required: true
+    guidance: Per BU — market attractiveness (size + growth + competitive-intensity + regulatory), ability-to-win (market-share, competitive-position, capability-strength, brand), financial contribution (revenue + margin + capital-intensity + cash-conversion), strategic-fit with portfolio, growth-optionality. Position on portfolio matrix.
+  - heading: Portfolio Synergy Analysis
+    min_words: 400
+    required: true
+    guidance: Cross-BU synergies — shared customers, shared operations, shared capabilities, shared brand, cross-sell. Dis-synergies — management-attention-spreading, complexity-cost, conglomerate-discount. Net synergy assessment.
+  - heading: Strategic Options per BU
+    min_words: 500
+    required: true
+    guidance: Per BU — continue-as-is / invest-for-growth / turnaround / harvest / sell / spin. Option-analysis rationale per BU. Option-selection criteria (portfolio fit, return, alternatives, execution-capacity). Portfolio-level impact of each option.
+  - heading: Recommended Portfolio Configuration
+    min_words: 450
+    required: true
+    guidance: Recommended 2-3 year portfolio evolution — what BUs stay / grow / fix / sell / spin. Sequencing + timing. Expected portfolio-level performance impact. Strategic-rationale summary.
+  - heading: Execution Roadmap
+    min_words: 450
+    required: true
+    guidance: Execution roadmap per recommended action. Sell / spin process (bankers, buyers, timing, expected proceeds). Investment priorities per continuing BUs. Organisation + leadership changes. Communication strategy for employees + investors + customers.
+  - heading: Financial + Shareholder Impact
+    min_words: 350
+    required: true
+    guidance: Pro-forma portfolio revenue + margin + cash-flow. Proceeds from divestitures + use of proceeds (reinvestment, debt-paydown, return-to-shareholders). Shareholder-value trajectory. Rating-agency + investor-communication considerations.
+  - heading: Risks + Watch Items
+    min_words: 350
+    required: true
+    guidance: Execution risks — failed divestitures, under-invested BUs, management-distraction, competitive response, regulatory review, tax surprises. Risk mitigation + monitoring approach.

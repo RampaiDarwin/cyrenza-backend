@@ -1,0 +1,45 @@
+id: customer_segmentation_study
+name: Customer Segmentation Study
+guidance: >-
+  Customer-segmentation study identifying differentiated customer
+  groups + their distinct needs, economics, and best-service
+  approach. Uses mix of firmographic / behavioural / needs-based
+  segmentation. Output drives sales + marketing + product
+  prioritisation.
+sections:
+  - heading: Study Scope + Objectives
+    min_words: 250
+    required: true
+    guidance: Client business, customer universe, scope of segmentation (all customers, specific business unit, specific channel), segmentation objective (pricing, marketing, product prioritisation, sales-motion, retention).
+  - heading: Segmentation Methodology
+    min_words: 450
+    required: true
+    guidance: Segmentation approach — firmographic (industry + size + geo), behavioural (usage patterns, purchase history, channel preference), needs-based (underlying needs + preferences), value-based (lifetime value, profitability). Per-approach strengths + limitations. Recommended mix.
+  - heading: Data Sources + Analytical Approach
+    min_words: 400
+    required: true
+    guidance: Data sources — CRM customer data, transaction + revenue data, survey data (NPS + needs assessment + willingness-to-pay), third-party data (Dun + Bradstreet, Experian, industry data). Analytical approach — cluster analysis, latent-class modeling, RFM analysis, conjoint-analysis. Sample-size + representativeness.
+  - heading: Identified Segments
+    min_words: 500
+    required: true
+    guidance: Named segments (typically 4-7). Per-segment — profile, size, economic value, behavioural signals, needs profile, current-penetration, illustrative customers. MECE verification.
+  - heading: Segment Economics
+    min_words: 450
+    required: true
+    guidance: Per-segment — revenue share, gross margin, CAC, LTV, payback period, churn rate, NPS. Segment-level attractiveness score. Investment-to-acquire vs retain economics.
+  - heading: Segment Needs + Preferences
+    min_words: 450
+    required: true
+    guidance: Per-segment — primary needs / pain points, product-preferences, channel-preferences, pricing-preferences, service-level expectations, decision-maker profile, purchase-cycle length.
+  - heading: Segment Prioritisation
+    min_words: 400
+    required: true
+    guidance: Prioritisation matrix — attractiveness (market size + growth + margin) vs ability-to-win (client's competitive position). Tier-1 segments for full investment, tier-2 for selective investment, tier-3 for maintenance / harvest.
+  - heading: Go-To-Market Implications
+    min_words: 400
+    required: true
+    guidance: Per-priority-segment — messaging + positioning, channel strategy, sales-motion, pricing approach, product / feature priorities, service-model, marketing-investment allocation.
+  - heading: Implementation Roadmap
+    min_words: 350
+    required: true
+    guidance: 90-day implementation priorities. Segment-level measurement + KPIs. Organisational changes (segment-aligned sales teams, segment-specific marketing budgets, segment-product-management). Systems + data needs.

@@ -1,0 +1,36 @@
+id: steering_committee_update
+name: Steering Committee Update
+guidance: >-
+  Periodic (weekly / bi-weekly) steering-committee update deck
+  during a live consulting engagement. Covers progress vs plan,
+  key findings + insights, decisions needed, risks + watch
+  items, next-period priorities. Short, decision-oriented.
+sections:
+  - heading: Cover + Reporting Period
+    min_words: 200
+    required: true
+    guidance: Engagement title, steering-committee members attending, reporting period (week X of Y), date, presenters.
+  - heading: Progress vs Plan
+    min_words: 400
+    required: true
+    guidance: Milestone progress vs engagement plan. Workstreams status (on-track / at-risk / blocked). Specific completions in period. Specific deliverables for this period. Percent engagement complete.
+  - heading: Key Findings + Insights This Period
+    min_words: 500
+    required: true
+    guidance: Top 3-5 findings from period work. Each with supporting evidence (numbers / quotes / observations) and relevance to central question + hypothesis tree. Hypothesis-tree updates driven by these findings.
+  - heading: Decisions Required This Meeting
+    min_words: 400
+    required: true
+    guidance: Specific decisions requested from steering committee. Each decision — option-A / option-B / option-C framed, recommendation, decision-owner, decision-deadline (often today). Clear ask — not presentation-for-awareness.
+  - heading: Risks + Watch Items
+    min_words: 350
+    required: true
+    guidance: Current risks — data-access, expert-interview-availability, client-team-responsiveness, external-event, scope-ambiguity, timeline-compression. Per risk — severity, mitigation in progress, escalation trigger.
+  - heading: Next Period Plan
+    min_words: 400
+    required: true
+    guidance: Next period priorities + deliverables. Workstream assignments. Client-team asks (data, interviews, decisions). Resource requirements (additional experts, specific tools, budget).
+  - heading: Open Questions
+    min_words: 250
+    required: true
+    guidance: Open questions for steering-committee input / direction. Items awaiting-response from prior meetings. Emerging-uncertainties not yet at decision point but worth visibility.
