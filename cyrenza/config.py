@@ -9,7 +9,7 @@ higher priority than env_file.
 
 import os
 from functools import lru_cache
-from typing import Any
+from typing import Any, Literal
 from dotenv import dotenv_values
 from pydantic_settings import BaseSettings
 from pydantic import Field
@@ -26,6 +26,30 @@ def _patch_empty_env_vars() -> None:
 _patch_empty_env_vars()
 
 
+# ---------------------------------------------------------------------------
+# Pure helpers — importable without instantiating the full Settings object.
+# Used by the app lifespan gate and by tests that verify the deployment-mode
+# branching.
+# ---------------------------------------------------------------------------
+
+
+def should_start_background_loops(entrypoint_mode: str) -> bool:
+    """Return True if the scheduler, connector sync engine, and watcher
+    tick should start in this process.
+
+    Decided per ``entrypoint_mode`` (T-AE Phase 0 P0.4):
+
+      * ``"all"``    → True (legacy single-process mode)
+      * ``"worker"`` → True (this IS the worker service)
+      * ``"api"``    → False (the sibling worker service owns the loops)
+      * anything else → False (safer default; unknown modes don't
+        accidentally duplicate background work)
+
+    See :class:`Settings.entrypoint_mode` docstring for the full contract.
+    """
+    return entrypoint_mode in ("worker", "all")
+
+
 class Settings(BaseSettings):
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
@@ -36,6 +60,26 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = 8000
     log_level: str = "info"
+
+    # --- Deployment mode (T-AE Phase 0 P0.4) ---
+    # Two-service deployment pattern:
+    #
+    #   "api"    — request-path only. HTTP handlers mounted. Scheduler,
+    #              connector sync engine, watcher tick, eval runner,
+    #              ingest drain DO NOT run. Intended for the Cloud Run
+    #              service that fronts customer traffic.
+    #   "worker" — background-path only. HTTP handlers are NOT mounted
+    #              (the FastAPI process exits immediately after
+    #              initialising the background loops). Intended for the
+    #              sibling Cloud Run service or any batch-style host.
+    #   "all"    — single-process mode. Everything runs in one FastAPI
+    #              process. Legacy default for dev + any single-instance
+    #              deployment where contention is not a concern.
+    #
+    # Production should run two services: one ``api`` and one ``worker``
+    # from the same image. Dev defaults to ``all`` so the existing
+    # ``uvicorn cyrenza.app:app`` workflow keeps working unchanged.
+    entrypoint_mode: Literal["api", "worker", "all"] = "all"
 
     # --- Database ---
     database_url: str = "postgresql+asyncpg://cyrenza:cyrenza@localhost:5432/cyrenza"
@@ -109,6 +153,65 @@ class Settings(BaseSettings):
     # agent loop cannot silently burn through cost.
     tenant_daily_spend_usd_default: float = 50.0
     tenant_daily_spend_warn_ratio: float = 0.80
+
+    # --- R7 — per-request cost preflight ---
+    # Daily-spend gate at the request boundary uses *rolling 24h
+    # totals*, which means a single batch or deep delegation chain
+    # can still run past the cap *within one request* — the spend
+    # only shows up after the usage events land. Preflight estimates
+    # projected cost and gates admission before the expensive op
+    # starts. Default-on per CLAUDE.md principle #6; the flag is
+    # kept as an emergency kill-switch, not a feature gate.
+    preflight_enabled: bool = True
+    # Default projection for a single delegation call. The mini
+    # agentic loop inside delegate_to_agent caps at a few rounds, so
+    # the typical envelope is ~4K in + ~8K out. Operators can tune
+    # these without a deploy if the default turns out to be too
+    # generous or too mean in production.
+    preflight_delegation_estimated_input_tokens: int = 4000
+    preflight_delegation_estimated_output_tokens: int = 8000
+
+    # --- R2 — reviewer tier override + shadow-diff ---
+    # Pre-R2 the reviewer ran at ``expert`` (Opus) for every artifact.
+    # R2 routes low-stakes artifact types (memos, summaries, default
+    # analyses) to ``advanced`` (Sonnet) and pins high-stakes types
+    # (cma, contract, investment_memo, ...) to ``expert``. Default-on
+    # per CLAUDE.md principle #6; the flag is kept as a kill-switch
+    # in case Sonnet reviewer proves too lossy.
+    reviewer_tier_override_enabled: bool = True
+    # Optional JSON override of the per-type tier map, so ops can
+    # retune without a deploy when a type regresses. Empty string =
+    # use the compiled-in default in reviewer_tier_map.py. Keys are
+    # artifact_type strings; values are tier names ("advanced" /
+    # "expert").
+    reviewer_tier_map: str = ""
+    # Fraction of reviewer calls to ALSO run at the old ``expert``
+    # tier for shadow-diff comparison (1% = 0.01). Bellwether tests
+    # run this at 1.0 so every CI run diffs both tiers on the Sea
+    # Point CMA. At the default 0.01, the cost overhead is ~1% of
+    # reviewer spend — which is still a ~40% reviewer-line drop
+    # versus pre-R2.
+    reviewer_shadow_sample_rate: float = 0.01
+
+    # --- R3 — synthesis tier override + shadow-diff ---
+    # Mirrors the R2 reviewer config. Pre-R3 synthesis ran at
+    # ``expert`` (Opus) for every artifact type; R3 routes low-stakes
+    # types to ``advanced`` (Sonnet) with the existing quality-gate
+    # retry as the safety net — if Sonnet falls short, the retry
+    # escalates to Opus for free. Default-on per CLAUDE.md #6; the
+    # flag is the kill-switch.
+    synthesis_tier_override_enabled: bool = True
+    # Optional JSON override of the per-type tier map, so ops can
+    # retune without a deploy when a type regresses. Empty string =
+    # use the compiled-in default in synthesis_tier_map.py.
+    synthesis_tier_map: str = ""
+    # Fraction of synthesis calls to ALSO run at the old ``expert``
+    # tier for shadow-diff comparison. 0.01 in prod, 1.0 in
+    # bellwether. The shadow sample compares structural diffs
+    # (section count, heading set, prov marker density) and quality
+    # score so ops see whether Sonnet is producing materially
+    # different work than Opus would.
+    synthesis_shadow_sample_rate: float = 0.01
 
     # --- Streaming ---
     # 8s balances perceived liveness vs overhead. At 15s, long tool calls look
@@ -225,6 +328,19 @@ class Settings(BaseSettings):
     # counts chain length across delegate calls.
     delegation_max_rounds: int = 3
 
+    # --- Agent-network-effects (consultation protocol) ---
+    # Default soft wall-clock budget for one consultation. Callers may
+    # override per-call via the ``deadline_seconds`` parameter; this is
+    # the ceiling applied when none is provided. The budget is enforced
+    # with asyncio.wait_for — overruns return status='timeout' with a
+    # partial answer captured so the caller still has something to work
+    # with.
+    consultation_default_deadline_s: int = 45
+    # Max number of prior-consultation summaries prepended to the
+    # receiver's user message via the ``## PRIOR CONSULTATIONS`` block.
+    # Higher values give more network-effect context but cost tokens.
+    consultation_history_max_items: int = 5
+
     # --- Artifact Synthesis (Phase 1) ---
     # When enabled, create_artifact routes through a dedicated LLM pass that
     # turns structured findings into a deep professional document — instead
@@ -339,6 +455,21 @@ class Settings(BaseSettings):
     # --- Embedding Cache ---
     embedding_cache_maxsize: int = 10_000
 
+    # --- Email delivery (Capability 5 follow-up) ---
+    # One of ``"stub" | "smtp"``. Default stub logs "would have sent"
+    # events without any network activity; SMTP ships real messages via
+    # stdlib ``smtplib`` through any SMTP-speaking provider (SES SMTP,
+    # Postmark, Mailgun, internal relay). Missing SMTP settings while
+    # ``email_provider="smtp"`` falls back to the stub automatically with
+    # a structured warning log so deploys don't silently queue nothing.
+    email_provider: str = "stub"
+    email_smtp_host: str = ""
+    email_smtp_port: int = 587
+    email_smtp_user: str = ""
+    email_smtp_password: str = ""
+    email_smtp_starttls: bool = True
+    email_from_address: str = ""
+
     # --- Learning Pipeline — Tranche 8 Loop B ---
     # Minimum number of edits in one (workflow_id, edit_type) cluster
     # before the refinement pipeline bothers proposing a candidate
@@ -380,6 +511,61 @@ class Settings(BaseSettings):
     fallback_model: str = "gpt-5.4"
     llm_retry_max_attempts: int = 3    # Exponential backoff retries before fallback
     llm_retry_base_delay: float = 1.0  # Base delay in seconds (1s, 2s, 4s)
+
+    # --- LLM Routing v2 (Phase 1) ---
+    # When True (default), stream_with_fallback delegates to the new
+    # cyrenza.llm.routing.executor — emits typed error_class, single
+    # RoutingDecision per turn, centralised span + metric surface.
+    # When False, the legacy in-line retry+fallback path runs. This is
+    # a migration kill-switch; removed in Phase 8.
+    routing_v2_executor_enabled: bool = True
+
+    # --- LLM Routing v2 (Phase 2b) ---
+    # When True (default), the chat-turn call site in pipeline/stream.py
+    # builds a TaskSpec from the agent's capability_tier and delegates
+    # to cyrenza.llm.routing.router.select. The legacy resolve_model
+    # path still runs in parallel and any divergence is logged as
+    # router_parity_check for the 72h rehearsal window defined in the
+    # LLM Routing Architecture Overhaul. When False, the legacy
+    # resolve_model pick wins and the router's pick is shadow-logged
+    # only. Migration kill-switch; removed in Phase 8.
+    routing_v2_router_enabled: bool = True
+
+    # --- LLM Routing v2 (Phase 3) ---
+    # When True (default), a Redis-backed health aggregator records
+    # per-(provider, model_id) state transitions driven by the Phase 1
+    # error classifier — QuotaExhaustedError → BILLING_BLOCKED (1h),
+    # RateLimitError → RATE_LIMITED (retry_after), three consecutive
+    # TransientProviderError → DEGRADED (60s). The router consults
+    # the aggregator before scoring so billing-blocked / rate-limited
+    # models drop out of the candidate list rather than being picked
+    # and then failing. Fails open on Redis outage — a Redis hiccup
+    # must never 500 a chat turn. When False, the aggregator is a
+    # no-op and every provider is treated as HEALTHY (Phase 2
+    # behaviour). Migration kill-switch; removed in Phase 8.
+    routing_v2_redis_health_enabled: bool = True
+
+    # Health transition thresholds. Kept as knobs so a noisy provider
+    # can be tuned without a code change — the DEGRADED threshold
+    # especially matters when a single 5xx spike shouldn't evict a
+    # healthy primary from the candidate list for a full minute.
+    health_degraded_threshold: int = 3
+    health_degraded_ttl_seconds: int = 60
+    health_billing_blocked_ttl_seconds: int = 3600
+    health_dead_ttl_seconds: int = 300
+
+    # --- LLM Routing v2 (Phase 4) ---
+    # Scheduler-driven synthetic probe cadence. Each tick runs one
+    # 1-token "ping" per registered (provider, model_id) pair and
+    # records the outcome into the Redis aggregator. Default 300
+    # (5 minutes) gives fast recovery detection when a BILLING_BLOCKED
+    # TTL expires — without waiting for real user traffic to pay the
+    # first classifier tax. Integer, not bool, so the dormant-flag
+    # gate is not applicable. Set to 0 to disable probing entirely
+    # (the aggregator still learns from real traffic). Operators can
+    # push to 86400 (once/day) as a cheap rollback if probe cost is
+    # ever a concern.
+    probe_interval_seconds: int = 300
 
     # --- Observability ---
     otel_enabled: bool = False
@@ -452,6 +638,15 @@ class Settings(BaseSettings):
     # dropped to ``claude-sonnet-4-6`` when cost matters more than
     # fidelity (research / dev environments).
     eval_judge_model: str = "claude-opus-4-6"
+    # Plan-3 Item #5 — cross-family judge ensemble. JSON list of
+    # model IDs to run in parallel; the composite is the median of
+    # their per-judge composites (judges that returned parse_issue
+    # are dropped before the median). When empty, the runner falls
+    # back to single-judge using ``eval_judge_model`` above so
+    # legacy configs keep working.
+    eval_judge_models: str = (
+        '["claude-opus-4-6", "gpt-5.4", "gemini-2.5-pro"]'
+    )
     # JSON string of per-dimension weights. Empty string => the
     # default weights in cyrenza/eval/judges.py.
     eval_judge_weights: str = ""
@@ -501,6 +696,21 @@ class Settings(BaseSettings):
     # GDPR / compliance audit trail survives. Set to 0 to disable
     # the purge entirely (not recommended in production).
     activity_log_retention_days: int = 365
+    # Capability 1 — MemoryRow retention. The daily purge job deletes
+    # memories whose ``expires_at`` has passed (explicit TTL) and,
+    # separately, memories older than ``memory_retention_days`` that
+    # have no ``expires_at`` set (default cap). The audit surfaced
+    # that MemoryRow had no bounded-growth policy. Set to 0 to
+    # disable the default-retention sweep entirely; explicit TTL
+    # purge runs regardless.
+    memory_retention_days: int = 365
+    # Capability 1 — ToolInvocationAuditRow retention. Each tool call
+    # writes one row; the table is observability only, not business
+    # data. The 5-min scheduled sweep at scheduler/runner.py drops
+    # rows older than this cutoff. Kept at 48h by default to bound
+    # storage; ops can raise this for longer-horizon tool analytics
+    # (expect faster table growth under load).
+    tool_audit_retention_hours: int = 48
     # PR6 — cap on simultaneous active shadow tests sampled per chat
     # turn for one (tenant, agent_id). When more than this many
     # tests are active, only the first N (by created_at) get a
@@ -528,6 +738,17 @@ class Settings(BaseSettings):
     # from the old version to the new active version. The old KEK
     # stays in this list until rotation completes for every row.
     connector_encryption_keks_extra: list[dict[str, Any]] = []
+    # Plan-3 override Item C — HSM-backed KEK via GCP Cloud KMS.
+    # When BOTH of these are set, that version is registered as a
+    # KMS-backed entry alongside any local Fernet entries. Rotation
+    # from a local KEK to the KMS-backed KEK uses the existing
+    # /v1/admin/connectors/rotate-kek endpoint with from=local,
+    # to=KMS. The KMS resource looks like:
+    #   projects/PROJ/locations/global/keyRings/RING/cryptoKeys/KEY
+    # Empty (default) → no KMS entry registered → behaviour
+    # byte-identical to local-only mode (dev/CI default).
+    connector_kek_kms_resource: str = ""
+    connector_kek_kms_version: int = 0
     # High-severity firings can optionally email the user. Uses the
     # existing SMTP config if set; otherwise a no-op.
     watcher_email_for_high_severity: bool = False

@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from fastapi.responses import JSONResponse
 
-from cyrenza.config import get_settings
+from cyrenza.config import get_settings, should_start_background_loops
 from cyrenza.db import lifespan_db, get_session, get_redis
 from cyrenza.agents.registry import AgentRegistry
 from cyrenza.exceptions import CyrenzaError, RateLimitError
@@ -26,6 +26,8 @@ from cyrenza.routers import (
     eval as eval_router,          # Tranche 9 9A
     watchers as watchers_router,  # Tranche 9 9B
     batches as batches_router,    # Tier A2 — batch-run status
+    benchmarks as benchmarks_router,  # Capability 2 — public benchmarks
+    daily_brief as daily_brief_router,  # Capability 5 — proactive daily brief
 )
 
 logger = structlog.get_logger(__name__)
@@ -278,22 +280,38 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"Pending ingestion retry failed: {e}")
 
-        # Start scheduler
+        # Background loops (T-AE Phase 0 P0.4):
+        #   * "all"    — start scheduler + sync engine here (legacy).
+        #   * "worker" — start them here (this IS the worker process).
+        #   * "api"    — skip; the sibling worker Cloud Run service
+        #                owns the background loops so request-path
+        #                instances don't contend with Sunday 2am eval
+        #                runs or the 60s scheduler tick.
         from cyrenza.observability.task_manager import spawn as _spawn_task
-        from cyrenza.scheduler.runner import scheduler_loop
-        scheduler_task = _spawn_task("scheduler_loop", scheduler_loop(interval=60))
-        logger.info("Scheduler started")
+        if should_start_background_loops(settings.entrypoint_mode):
+            from cyrenza.scheduler.runner import scheduler_loop
+            scheduler_task = _spawn_task(
+                "scheduler_loop", scheduler_loop(interval=60),
+            )
+            logger.info(
+                "Scheduler started",
+                entrypoint_mode=settings.entrypoint_mode,
+            )
 
-        # Start connector sync engine
-        from cyrenza.connectors.sync_engine import sync_engine_loop
-        sync_engine_task = _spawn_task(
-            "connector_sync_engine",
-            sync_engine_loop(interval=settings.connector_sync_interval),
-        )
+            from cyrenza.connectors.sync_engine import sync_engine_loop
+            sync_engine_task = _spawn_task(
+                "connector_sync_engine",
+                sync_engine_loop(interval=settings.connector_sync_interval),
+            )
+        else:
+            logger.info(
+                "Background loops skipped — this is an api-only instance; "
+                "scheduler + sync engine run in the sibling worker service",
+                entrypoint_mode=settings.entrypoint_mode,
+            )
 
-        # Phase 4: event-loop lag sampler. Reports
-        # `cyrenza_event_loop_lag_seconds` every second so ops can tell
-        # when the loop is saturated.
+        # Phase 4: event-loop lag sampler. Always on — observability is
+        # relevant in every deployment mode.
         from cyrenza.observability.metrics import event_loop_lag_sampler
         lag_task = _spawn_task(
             "event_loop_lag_sampler", event_loop_lag_sampler(interval=1.0),
@@ -379,6 +397,18 @@ def create_app() -> FastAPI:
                     message = {**message, "headers": headers}
                 elif message["type"] == "http.response.body" and not message.get("more_body", False):
                     duration_ms = (_time.monotonic() - start) * 1000
+                    # R10 — flush per-request cost accumulator before
+                    # the log line so the histogram observation and the
+                    # http_request log line carry the same request_id.
+                    try:
+                        from cyrenza.observability.metrics import flush_request_cost
+                        await flush_request_cost(
+                            request_id,
+                            outcome="ok" if status_code < 400 else "error",
+                        )
+                    # rationale: flush is best-effort observability; never break the response
+                    except Exception:
+                        pass
                     logger.info("http_request",
                                 method=request.method,
                                 path=request.url.path,
@@ -455,6 +485,10 @@ def create_app() -> FastAPI:
     # Tranche 9 9B — Watchers CRUD + firings feed.
     app.include_router(watchers_router.router, prefix="/v1")
     app.include_router(batches_router.router, prefix="/v1")
+    # Capability 2 — public benchmark reports (NO /v1 prefix, NO auth).
+    app.include_router(benchmarks_router.router)
+    # Capability 5 — daily-brief user endpoints (auth required, /v1).
+    app.include_router(daily_brief_router.router, prefix="/v1")
 
     # Prometheus metrics endpoint
     if settings.metrics_enabled:
