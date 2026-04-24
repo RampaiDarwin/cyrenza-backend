@@ -13,65 +13,25 @@ The bellwether of bellwethers is :func:`test_cma_produces_artifact` —
 the residential-RE CMA flow. It's the reference test that CLAUDE.md
 describes as "the benchmark for does Cyrenza work?". If this fails,
 something fundamental to the agentic loop has regressed.
+
+Per-vertical bellwethers for the other 6 verticals live in
+``test_vertical_bellwethers.py``. They share the mock-provider +
+SSE-parse helpers in ``_pipeline_test_helpers`` (T-AE Phase 0 P0.1).
 """
 from __future__ import annotations
 
-import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline.stream import run_pipeline
-from cyrenza.llm.providers import BlockStart, BlockDelta, BlockStop, MessageEnd
-from cyrenza.llm.registry import get_model
+from cyrenza.llm.registry import resolve_model
 
-
-# ---------------------------------------------------------------------------
-# Mock provider helpers — mirror the pattern in test_pipeline.py so anyone
-# reading either file sees the same shape.
-# ---------------------------------------------------------------------------
-
-
-async def _make_provider_events(text: str, tool_calls: list[dict] | None = None):
-    """Yield provider events matching the real provider contract."""
-    yield BlockStart(block_type="text", block_id="block_0")
-    for i in range(0, len(text), 24):
-        yield BlockDelta(delta_type="text_delta", text=text[i:i + 24])
-    yield BlockStop()
-    for tc in (tool_calls or []):
-        yield BlockStart(
-            block_type="tool_use", block_id=tc["id"], tool_name=tc["name"],
-        )
-        yield BlockDelta(
-            delta_type="input_json_delta", partial_json=json.dumps(tc["input"]),
-        )
-        yield BlockStop()
-    yield MessageEnd(
-        stop_reason=("tool_use" if tool_calls else "end_turn"),
-        input_tokens=180, output_tokens=70,
-    )
-
-
-def _parse_sse_events(sse_strings: list[str | bytes]) -> list[dict]:
-    events: list[dict] = []
-    for sse in sse_strings:
-        text = sse.decode() if isinstance(sse, bytes) else sse
-        for block in text.strip().split("\n\n"):
-            event: dict = {}
-            for line in block.strip().split("\n"):
-                if line.startswith("event: "):
-                    event["event"] = line[7:]
-                elif line.startswith("data: "):
-                    try:
-                        event["data"] = json.loads(line[6:])
-                    except json.JSONDecodeError:
-                        event["data"] = line[6:]
-                elif line.startswith("id: "):
-                    event["id"] = line[4:]
-            if event:
-                events.append(event)
-    return events
+from tests._pipeline_test_helpers import (
+    _make_provider_events,
+    _parse_sse_events,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -112,7 +72,7 @@ async def test_cma_produces_artifact(
         agent_id="test-analyst",
     )
 
-    model = get_model("claude-sonnet-4-6")
+    model = resolve_model("advanced")
     call_count = 0
 
     async def multi_round_mock(**kwargs):
@@ -268,7 +228,7 @@ async def test_answer_only_flow_streams_cleanly(
         agent_id="test-analyst",
     )
 
-    model = get_model("claude-sonnet-4-6")
+    model = resolve_model("advanced")
 
     async def mock_fn(**kwargs):
         return _make_provider_events(
