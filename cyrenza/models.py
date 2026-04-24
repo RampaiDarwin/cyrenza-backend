@@ -109,6 +109,26 @@ class TenantRow(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     enabled_industries: Mapped[list] = mapped_column(JSONB, default=list)  # ["finance", "legal"] — empty = all
     settings: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # T-AE Phase 0 P0.5 — provider-override config for "Bring Your Own
+    # VPC inference". When NULL the tenant uses the platform's shared
+    # LLM providers (Anthropic / OpenAI / Google). When present, the
+    # LLM call path routes through the tenant-specified endpoint first
+    # before falling back to the shared chain. Unlocks federal + top-5
+    # legal conversations where SaaS inference is not acceptable.
+    #
+    # Schema (enforced by TenantProviderOverride pydantic model in
+    # cyrenza.llm.tenant_provider_override):
+    #   {
+    #     "provider": "azure_openai" | "anthropic_bedrock" |
+    #                 "vertex_ai" | "openai" | "anthropic",
+    #     "endpoint_url": "https://...",
+    #     "credential_ref": "secret://tenant-{id}/llm-api-key",
+    #     "model_id_map": {"claude-opus-4-6": "gpt-5.4-turbo", ...},
+    #     "fallback_to_shared": true | false
+    #   }
+    provider_override_config: Mapped[dict | None] = mapped_column(
+        JSONB, nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -318,6 +338,12 @@ class VaultFileRow(Base):
         # Phase 7 vault-remediation (Tranche 1 B2): reconciler's hot query
         # scans by (status, created_at) to find old PENDING rows.
         Index("ix_vault_files_status_created", "status", "created_at"),
+        # Capability 1 (migration 057): compound index for workspace
+        # listings on large tenants. The pre-existing single-column
+        # tenant_id index triggered a full-table scan when filtering
+        # by (tenant_id, workspace_id) together, which is the shape
+        # of every workspace-scoped file list.
+        Index("ix_vault_files_tenant_workspace", "tenant_id", "workspace_id"),
     )
 
 
@@ -1681,11 +1707,95 @@ class MemoryRow(Base):
     auto_generated: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false", default=False,
     )
+    # Agent-network-effects PR-1 (migration 055): loose pointer to the
+    # AgentConsultationRow this memory summarises. No FK constraint —
+    # consultation rows may be purged ahead of memory rows during GDPR
+    # cascades, and a dangling pointer here is harmless (the recall path
+    # tolerates missing consultation rows).
+    consultation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # "from_agent:to_agent". Indexed partially (WHERE scope='consultation')
+    # so the pair-scoped recall stays a point lookup even once
+    # consultation memories accumulate.
+    consultation_pair_key: Mapped[str | None] = mapped_column(
+        String(160), nullable=True,
+    )
 
     __table_args__ = (
         Index("ix_memories_tenant_user", "tenant_id", "user_id"),
         Index("ix_memories_tenant_agent", "tenant_id", "agent_id"),
         Index("ix_memories_tenant_scope", "tenant_id", "scope"),
+        Index(
+            "ix_memories_tenant_consultation",
+            "tenant_id", "consultation_pair_key",
+            postgresql_where=text("scope = 'consultation'"),
+        ),
+    )
+
+
+class AgentConsultationRow(Base):
+    """Structured record of one delegate_to_agent call.
+
+    Agent-network-effects PR-1 (migration 055). Each consultation writes
+    one row with the full envelope — sub_question, context_summary,
+    expected_answer_shape, answer_text, confidence, caveats,
+    sources (receiver's PROV/WEB/FACT markers), timing, status.
+
+    Separate from MemoryRow because the schema is rich enough to deserve
+    its own table and provenance (ArtifactProvenanceRow.source_file_id)
+    needs a stable FK target. A consultation-scoped MemoryRow gets
+    written alongside this row for semantic recall of past exchanges —
+    the AgentConsultationRow is the authoritative structured record;
+    the MemoryRow is its recall surface.
+    """
+
+    __tablename__ = "agent_consultations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    from_agent: Mapped[str] = mapped_column(String(100), nullable=False)
+    to_agent: Mapped[str] = mapped_column(String(100), nullable=False)
+    sub_question: Mapped[str] = mapped_column(Text, nullable=False)
+    context_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expected_answer_shape: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="analysis", default="analysis",
+    )
+    deadline_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    answer_text: Mapped[str] = mapped_column(Text, nullable=False, server_default="", default="")
+    confidence: Mapped[float] = mapped_column(
+        Float, nullable=False, server_default="0.5", default=0.5,
+    )
+    caveats_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # Receiver's own marker records (PROV/WEB/FACT) captured verbatim.
+    # Transitive citation surfacing in _provenance_text.py reads this to
+    # promote receiver sources into the caller's artifact appendices.
+    sources_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    tokens_used: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    duration_ms: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    # completed | timeout | failed. String not enum so new states don't
+    # cost a migration.
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default="completed", default="completed",
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        # Hot path for build_consultation_context: last N for this pair.
+        Index(
+            "ix_agent_consultations_tenant_pair",
+            "tenant_id", "from_agent", "to_agent", "created_at",
+        ),
+        Index(
+            "ix_agent_consultations_tenant_conversation",
+            "tenant_id", "conversation_id",
+        ),
     )
 
 
@@ -1788,6 +1898,11 @@ class AgentEvalRunRow(Base):
     scores: Mapped[dict] = mapped_column(JSONB, default=dict)
     composite_score: Mapped[float] = mapped_column(Float, nullable=False)
     judge_model: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Plan-3 Item #5 — per-judge breakdown when the cross-family
+    # ensemble runs. Shape: list[dict] where each entry is
+    # {model_id, scores, composite, parse_issue}. NULL on rows
+    # written before migration 055 (back-compat, no backfill).
+    judge_models: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     agent_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
     regression_flag: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false", default=False,
@@ -2698,6 +2813,161 @@ class ArtifactReviewRollupRow(Base):
     )
 
 
+class BenchmarkRunRow(Base):
+    """Capability 2 — one public benchmark run outcome.
+
+    Scheduled monthly: for each (vertical, rival) pair the benchmark
+    runner fires the curated prompt set through ``run_head_to_head``
+    and persists the aggregate + per-prompt outcomes here. The public
+    ``GET /benchmarks/{vertical}`` endpoint reads these rows; admin
+    endpoints can drill into ``outcomes`` for "why did we lose on
+    prompt Y" triage.
+
+    One row per (vertical, rival_provider, rival_model, run_at). The
+    table is NOT tenant-scoped — benchmark data is a global product
+    surface, not per-firm. Kept out of ``_TENANT_SCOPED_TABLES`` in
+    ``cyrenza/security/rls.py``.
+    """
+    __tablename__ = "benchmark_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    vertical: Mapped[str] = mapped_column(String(64), nullable=False)
+    rival_provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    rival_model: Mapped[str] = mapped_column(String(64), nullable=False)
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    total_prompts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cyrenza_wins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rival_wins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ties: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cyrenza_mean_composite: Mapped[float] = mapped_column(Float, nullable=False)
+    rival_mean_composite: Mapped[float] = mapped_column(Float, nullable=False)
+    # {"depth": 0.42, "citation_density": -0.10, ...} — mean Cyrenza minus rival per dim.
+    mean_dimension_deltas: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}",
+    )
+    # [{prompt, cyrenza_composite, rival_composite, winner, deltas}, ...].
+    outcomes: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    run_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_benchmark_runs_vertical_run_at",
+            "vertical", "run_at",
+        ),
+    )
+
+
+class TenantLearningEffectivenessRow(Base):
+    """Capability 2 — weekly per-(tenant, agent) learning effectiveness
+    rollup (migration 058).
+
+    Answers the question: "is this tenant's agent getting better week
+    over week?" The edit-clustering → refinement → shadow → promote
+    pipeline that ships live on Cyrenza is supposed to make agents
+    compound for each firm that uses them; until this row exists, the
+    effect is invisible and we can't prove the loop works.
+
+    One row per (tenant_id, agent_id, week_start). The scheduled
+    rollup job computes each cell from three live sources:
+
+      * ``reviewer_pass_rate`` — ArtifactRow.review_status='passed' as
+        a fraction of reviewed artifacts for the (tenant, agent) in
+        the window. Measures "does the reviewer bless the output?"
+      * ``avg_quality_score`` — mean of ArtifactRow.quality_score in
+        the window. Measures synthesis-pipeline composite quality.
+      * ``artifact_edit_rate`` — WorkflowOutputEditRow count divided
+        by the total artifact count for the (tenant, agent) in the
+        window. Measures "did users rewrite what the agent produced?"
+      * ``avg_eval_composite`` — mean of AgentEvalRunRow.composite_score
+        for this agent in the window (global, not per-tenant — eval
+        prompts are shared). Null if no evals ran in the window.
+
+    Each metric has a ``_delta`` that is the (current - prior week)
+    value, or NULL when there's no prior-week row. Deltas surface
+    the "getting better?" question in a single number admins can see
+    trend on an 8-week chart.
+
+    The job is idempotent on ``(tenant_id, agent_id, window_start)``
+    so re-running for a past week overwrites rather than duplicates.
+    """
+    __tablename__ = "tenant_learning_effectiveness"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    window_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    window_end: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+    # Volume context (denominators for the rates below).
+    artifact_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    reviewed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    edited_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    eval_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+
+    # Core rates / means. NULLable when denominator is zero.
+    reviewer_pass_rate: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    artifact_edit_rate: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    avg_quality_score: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    avg_eval_composite: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+
+    # Deltas vs. prior week. NULL for the first-ever week OR when the
+    # prior-week denominator was zero.
+    reviewer_pass_rate_delta: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    artifact_edit_rate_delta: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    avg_quality_score_delta: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    avg_eval_composite_delta: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_tenant_learning_effectiveness_unique",
+            "tenant_id", "agent_id", "window_start",
+            unique=True,
+        ),
+    )
+
+
 class TenantTemplateOverrideRow(Base):
     __tablename__ = "tenant_template_overrides"
 
@@ -2768,12 +3038,245 @@ class FirmHouseStyleRow(Base):
     preferred_voice: Mapped[str] = mapped_column(
         String(40), nullable=False, default="third_person_formal",
     )
+    # Capability 3 (migration 061) — admin-authored "firm favours X
+    # over Y" entries. Distinct from the LLM-synthesised POVs in
+    # :class:`FirmKnowledgePOVRow`: those are generated + reviewed;
+    # these are directly curated by a tenant admin and injected into
+    # system prompts. Free-form JSONB list of dicts — each entry is
+    # {topic: str, position: str, rationale: str | None}.
+    preferred_positions: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
     updated_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+
+
+class FirmKnowledgePOVRow(Base):
+    """Capability 3 — synthesised "firm POV" rows (migration 060).
+
+    The audit surfaced that Cyrenza's firm_knowledge stack was
+    retrieval-only: every artifact is auto-ingested into a tenant
+    RAG index with a 1.25× relevance boost, but there is no
+    SYNTHESIS layer that produces "here is what this firm currently
+    believes about topic X". A firm's institutional memory should
+    compound; a search index on its own doesn't.
+
+    Each row is the firm's current stance on one topic inside one
+    industry. Rows are:
+
+      * Generated weekly by :mod:`cyrenza.knowledge.pov_synthesis`
+        for every (tenant, industry) pair with ≥10 ingestable
+        artifacts in a rolling 90-day window.
+      * Approved individually by a tenant admin before they become
+        retrieval-eligible. Unapproved POVs live in the table with
+        ``approved_at IS NULL`` and are invisible to prompt assembly.
+      * Superseded rather than overwritten when a fresh synthesis
+        produces a new stance on the same topic — prior rows keep
+        ``pov_text`` intact for the audit trail; ``superseded_at``
+        marks them non-current.
+
+    One "live" row per (tenant_id, industry, topic) at any moment;
+    that invariant is enforced by the partial-unique index on the
+    table (where superseded_at IS NULL AND approved_at IS NOT NULL).
+
+    ``supporting_artifact_ids`` is the JSONB array of ArtifactRow
+    ids the synthesis cited. A POV must cite ≥3 artifacts for the
+    synthesis layer to persist it; the admin review screen surfaces
+    this evidence chain so approvals are defensible.
+    """
+    __tablename__ = "firm_knowledge_pov"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"),
+        nullable=False, index=True,
+    )
+    # One of the 8 production industries: legal, finance, insurance,
+    # commercial_real_estate, residential_real_estate, consulting,
+    # marketing, business.
+    industry: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Per-industry topic taxonomy. Example (finance):
+    #   "lbo_financing_climate", "credit_spreads", "leverage_tolerance".
+    # The synthesis module emits a closed set per industry so topics
+    # don't splinter across synonymous labels.
+    topic: Mapped[str] = mapped_column(String(128), nullable=False)
+    pov_text: Mapped[str] = mapped_column(Text, nullable=False)
+    supporting_artifact_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    # Synthesis-time confidence (0..1). Computed from the number +
+    # quality + edit signal of supporting artifacts. Surfaced in the
+    # admin review UI; not part of retrieval ranking.
+    confidence: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0, server_default="0.0",
+    )
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    # Approval gate. ``approved_at IS NULL`` ⇒ draft — retrieval hides it.
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # Supersede chain: when a fresh synthesis replaces this POV, set
+    # superseded_at and the new row points back via supersedes_id.
+    superseded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    supersedes_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # Optional admin note attached at approval/rejection time.
+    admin_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_firm_knowledge_pov_tenant_industry_topic",
+            "tenant_id", "industry", "topic",
+        ),
+        Index(
+            "ix_firm_knowledge_pov_approved",
+            "tenant_id", "industry", "approved_at",
+        ),
+    )
+
+
+class DailyBriefPreferencesRow(Base):
+    """Capability 5 — per-user daily-brief preferences (migration 062).
+
+    One row per (tenant_id, user_id) — created lazily the first time
+    the composer runs for a user. Default state is "opted in, email
+    only, materiality floor 2 items". Explicit ``unsubscribed_at``
+    beats every other flag — a one-click unsubscribe takes the user
+    out of the sweep immediately.
+
+    Smart-suppression counters live here too. When five consecutive
+    briefs go unopened, the composer flips ``snoozed_until`` to
+    ``now + 7 days`` so we don't spam a disengaged user. The user
+    can re-engage earlier by opening any brief in the FE — the
+    endpoint resets the counter.
+    """
+    __tablename__ = "daily_brief_preferences"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true", default=True,
+    )
+    # Delivery channels the user has opted into. List of strings:
+    # ``"email"`` | ``"slack"`` | ``"inapp"``. Defaults to email only.
+    # "inapp" is always available in the FE regardless of this list —
+    # the flag gates PUSH delivery, not READ access.
+    channels: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default='["email"]',
+    )
+    # Materiality floor — brief is SKIPPED if fewer than this many
+    # material items surfaced in the window. Default 2 so a truly
+    # quiet day stays quiet.
+    materiality_floor: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="2", default=2,
+    )
+    # Smart suppression.
+    consecutive_unopened: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    snoozed_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    # One-click unsubscribe — hard off, independent of ``enabled``.
+    # We keep the row around so we can detect repeat subscribers and
+    # avoid re-mailing the same person who explicitly opted out.
+    unsubscribed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_daily_brief_prefs_unique",
+            "tenant_id", "user_id",
+            unique=True,
+        ),
+    )
+
+
+class DailyBriefRow(Base):
+    """Capability 5 — one daily-brief delivery record.
+
+    Produced by the scheduled composer, one per (user, day). Absence
+    of a row for a given date means the user was either snoozed, had
+    no material content to brief on, or the composer hit an error —
+    all three are logged separately and the row stays absent rather
+    than polluting the per-user feed with empty shells.
+
+    Items JSONB shape:
+        [
+          {"kind": "watcher_firing", "title": "...", "summary": "...",
+           "source_id": "<watcher_id>", "delta": "new"|"changed",
+           "citation": "[WEB:...]" | "[CAPIQ:...]" | null},
+          ...
+        ]
+    """
+    __tablename__ = "daily_briefs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    # 3–5 items after materiality gating.
+    items: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    # Composer's one-line summary ("Today: 3 new 10-Q filings, 1
+    # covenant-threshold breach"). Sits above the item list in the
+    # rendered email and at the top of the in-app feed.
+    headline: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Per-channel delivery state. One dict key per channel attempted,
+    # values one of "pending" | "sent" | "failed:<reason>". Absence
+    # of a key means the channel wasn't attempted (not in the user's
+    # channels list).
+    delivery_status: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}",
+    )
+    # Opened-signal — first channel-read timestamp. Used for the
+    # consecutive-unopened suppression counter on the prefs row.
+    opened_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    opened_via: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_daily_briefs_tenant_user_generated",
+            "tenant_id", "user_id", "generated_at",
+        ),
     )
 
 
@@ -2809,7 +3312,20 @@ class GdprPurgeLockRow(Base):
 class TenantEmbeddingBudgetRow(Base):
     """Per-tenant daily token cap for embedding operations (Tranche 2 H9).
     Scheduler resets `tokens_used_today` at UTC midnight; `reset_at_utc`
-    tracks the last reset for idempotency."""
+    tracks the last reset for idempotency.
+
+    Migration 063 adds two fields in support of the observe-to-enforce
+    transition:
+
+      * ``enforcement_enabled`` — per-tenant opt-in. Lets ops flip a
+        design-partner ahead of the global flag, or leave a heavy user
+        in observe-only after the global flip. Defaults to NULL, which
+        defers to the global ``vault_embedding_budget_enforced`` flag.
+      * ``would_have_rejected_count`` — shadow-mode counter. Ticks every
+        time a batch WOULD have been rejected, regardless of whether
+        enforcement is on. Gives ops a real number to answer "is this
+        tenant at the cap?" without waiting for enforcement to fire.
+    """
     __tablename__ = "tenant_embedding_budgets"
 
     tenant_id: Mapped[str] = mapped_column(
@@ -2825,6 +3341,18 @@ class TenantEmbeddingBudgetRow(Base):
     )
     reset_at_utc: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
+    )
+    # NULL = fall back to global ``vault_embedding_budget_enforced`` setting.
+    # True / False = explicit per-tenant override.
+    enforcement_enabled: Mapped[bool | None] = mapped_column(
+        Boolean, nullable=True,
+    )
+    # Shadow-mode rejection counter. Incremented on every over-cap
+    # request regardless of whether enforcement is on, so ops can
+    # see a running "would have blocked" tally in the dashboard
+    # before taking the enforcement plunge.
+    would_have_rejected_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
