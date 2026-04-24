@@ -1,0 +1,51 @@
+id: privacy_policy_audit
+name: Privacy Policy Audit
+guidance: >-
+  Audit of a company's privacy policy against GDPR, CCPA / CPRA,
+  state omnibus laws (VA / CO / CT / UT / TX / etc.), COPPA,
+  and sector-specific rules (HIPAA, FERPA, GLBA, FCRA). Every
+  finding cites the specific policy section + the regulatory
+  requirement. Material gaps tiered — blocking (enforcement-
+  exposed) / major (noticeable but patchable) / minor (drafting
+  hygiene).
+sections:
+  - heading: Audit Summary
+    min_words: 200
+    required: true
+    guidance: Policy version + date reviewed, regulatory frameworks tested against, overall compliance posture, headline findings count by tier, recommended remediation priority.
+  - heading: Regulatory Framework Reference
+    min_words: 350
+    required: true
+    guidance: GDPR (if EU data subjects or establishment), CCPA / CPRA + state omnibus laws, sector-specific (HIPAA / FERPA / GLBA / FCRA / COPPA). Cross-border transfer rules. Cite each framework's applicability test.
+  - heading: Disclosures + Transparency
+    min_words: 350
+    required: true
+    guidance: Required disclosures — categories of data collected, purposes, sharing / selling, retention, rights. Presence + clarity assessed. Layered / just-in-time notices. Readability (plain-language) requirement.
+  - heading: Consumer Rights Mechanism
+    min_words: 300
+    required: true
+    guidance: Rights implementation (access, deletion, correction, portability, opt-out of sale / sharing, limit use of sensitive personal information, non-discrimination, appeals). Mechanism (online form, toll-free, authorised agent, verification).
+  - heading: Data Minimisation + Purpose Limitation
+    min_words: 280
+    required: true
+    guidance: Policy statements on data minimisation (collect only what's necessary), purpose limitation (use only for stated purposes), retention limits.
+  - heading: Sharing + Sale Provisions
+    min_words: 280
+    required: true
+    guidance: Third-party categories, service provider vs selling vs sharing distinction, cross-context behavioural advertising, opt-out mechanisms (including Global Privacy Control).
+  - heading: Security + Breach Notification
+    min_words: 250
+    required: true
+    guidance: Security commitment language (reasonable measures), breach notification triggers + timelines (per applicable state laws), commitment to notify affected consumers + regulators.
+  - heading: Children + Sensitive Categories
+    min_words: 250
+    required: true
+    guidance: COPPA compliance for under-13 data; sensitive-personal-information handling under CPRA (limit-use right); health data; biometric data (BIPA in IL).
+  - heading: Material Findings + Remediation
+    min_words: 400
+    required: true
+    guidance: Blocking / Major / Minor findings with cited policy section + regulatory requirement. Remediation language or reference to policy template. Owner + timeline.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Recommended policy update cadence (annual at minimum), CPRA-style annual certification, regulatory-change monitoring approach.

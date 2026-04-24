@@ -1,0 +1,42 @@
+id: conflict_check_memo
+name: Conflict Check Memo
+guidance: >-
+  Internal memo documenting a new-matter conflict check under
+  ABA Model Rules 1.7-1.10 (concurrent + former-client +
+  imputation). Surfaces direct conflicts, issue conflicts, material-
+  limitation concerns, and positional conflicts. Recommends
+  decline / waive / proceed with protections. Every conflict lists
+  the client, the matter, and the rule implicated.
+sections:
+  - heading: Matter + Prospective Client
+    min_words: 200
+    required: true
+    guidance: Prospective client, matter description, billing partner, engagement date target, anticipated team.
+  - heading: Adverse Parties + Related Entities
+    min_words: 250
+    required: true
+    guidance: Parties adverse to prospective client (defendants, counterparties, opponents). Related entities (parents, subsidiaries, affiliates). Material-transaction counterparties where prospective client is not-yet-a-named-adversary.
+  - heading: Current-Client Conflicts (Rule 1.7)
+    min_words: 350
+    required: true
+    guidance: Any current client who is (a) directly adverse to prospective client in this matter, (b) materially related to the matter in ways that create a direct conflict, or (c) where representation may be materially limited by firm's obligations to the current client.
+  - heading: Former-Client Conflicts (Rule 1.9)
+    min_words: 300
+    required: true
+    guidance: Former-client representations in the same or substantially related matter. Use of former-client confidential information. 18-month / longer look-backs per firm's retention policy.
+  - heading: Imputation (Rule 1.10)
+    min_words: 250
+    required: true
+    guidance: Lateral + screened attorneys. Imputation analysis. Screen specifications if relying on Rule 1.10 exceptions.
+  - heading: Positional + Issue Conflicts
+    min_words: 250
+    required: true
+    guidance: Firm advocating contradictory legal positions across matters. Typically less concerning but flagged for strategic awareness.
+  - heading: Waiver + Informed-Consent Analysis
+    min_words: 250
+    required: true
+    guidance: Waivers obtainable. Informed-consent content required (scope of waiver, material adverse implications, firm's alternative-counsel obligation). Advance-waiver analysis.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Proceed without issue / proceed with waivers (specify) / decline. If proceed, screening + other protective measures listed. If decline, reasons documented for firm records.

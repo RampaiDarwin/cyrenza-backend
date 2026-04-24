@@ -1,0 +1,45 @@
+id: closing_checklist
+name: M&A Closing Checklist
+guidance: >-
+  Pre-closing checklist for M&A transactions — items to be
+  completed before signing, between signing and closing, and at /
+  after closing. Organised by workstream (corporate, tax,
+  employment, IP, regulatory, real estate, financing). Each item
+  has an owner + status + expected completion date.
+sections:
+  - heading: Deal Summary
+    min_words: 200
+    required: true
+    guidance: Parties, structure (merger / stock / asset), signing date, target closing date, key conditions to closing, material consents required.
+  - heading: Pre-Signing Items
+    min_words: 350
+    required: true
+    guidance: Items that must complete before signing — final diligence, term sheet / LOI execution, board authorisations, financing commitments, disclosure schedules finalisation, stockholder action preparation.
+  - heading: Between Signing + Closing
+    min_words: 450
+    required: true
+    guidance: Major blocks — (a) regulatory approvals (HSR, CFIUS, foreign filings); (b) third-party consents (material contracts, IP licenses, leases, customer contracts with change-of-control clauses); (c) employee matters (offer letters, retention, non-compete issuance); (d) stockholder actions (written consent / meeting); (e) tax structuring; (f) financing closing conditions.
+  - heading: Corporate + Governance Items
+    min_words: 300
+    required: true
+    guidance: Board + stockholder actions, resignations + replacement board appointments, certificate of merger / filings, good standing certificates, officer certificates, secretary certificates, bring-down certificates.
+  - heading: IP + Technology
+    min_words: 280
+    required: true
+    guidance: IP assignment recordation, patent / trademark assignment filings (USPTO + international), domain transfers, open-source compliance sign-off, source code escrow (if required), key-employee invention assignment verifications.
+  - heading: Regulatory + Consents
+    min_words: 300
+    required: true
+    guidance: HSR (filing + expiration + second request status), CFIUS, foreign antitrust, state-level regulatory (insurance / banking / utility), licensed-professional approvals, industry-specific consents (FCC, FDA, DOT).
+  - heading: Financing + Cash
+    min_words: 250
+    required: true
+    guidance: Purchase price calculation, escrow funding, wire instructions verified, paying agent engagement, option-holder cashout mechanics, working-capital adjustment, earnout mechanics.
+  - heading: Post-Closing Items
+    min_words: 300
+    required: true
+    guidance: Post-closing filings, integration planning, employee communications, customer / supplier notifications, insurance reissuance, bank account + signatory changes, IT + system transitions, indemnification claim preservation.
+  - heading: Working Group Contacts
+    min_words: 200
+    required: true
+    guidance: Client contacts, opposing counsel, financing counsel, paying agent, insurance broker, regulatory counsel (as applicable). Escalation path.

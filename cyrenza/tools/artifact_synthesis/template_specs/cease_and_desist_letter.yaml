@@ -1,0 +1,37 @@
+id: cease_and_desist_letter
+name: Cease and Desist Letter
+guidance: >-
+  Pre-litigation cease-and-desist letter for IP infringement,
+  defamation, contract breach, or harassment. Distinct from demand
+  letter — the demand is to STOP behaviour, not necessarily to pay.
+  Tone varies with context — trademark / trade-secret c&ds are
+  firm but factual; defamation c&ds add libel-standard language.
+sections:
+  - heading: Header + Introduction
+    min_words: 200
+    required: true
+    guidance: Date, recipient, subject line, introductory statement of representation of client / right-holder.
+  - heading: Identification of Infringing Conduct
+    min_words: 300
+    required: true
+    guidance: Specific factual description of the conduct to cease (product / mark used / statement made / breach / contact). URLs, product codes, publication references.
+  - heading: Legal Basis for Claim
+    min_words: 280
+    required: true
+    guidance: Client's right (trademark registration, patent number, copyright registration, contract reference, defamation elements). Legal theory + statutes / case law.
+  - heading: Specific Demands
+    min_words: 250
+    required: true
+    guidance: Demands — cease use, remove content, recall products, destroy materials, written confirmation of compliance, accounting of use. Numbered + specific.
+  - heading: Deadline for Compliance
+    min_words: 180
+    required: true
+    guidance: Specific compliance date. Response address. Contact for clarifying questions (optional; often declined).
+  - heading: Consequences of Non-Compliance
+    min_words: 250
+    required: true
+    guidance: Credible escalation — litigation (federal / state court named), injunctive relief, damages (enhanced / statutory + attorneys' fees if applicable), regulatory complaint, UDRP / TTAB action.
+  - heading: Reservation of Rights + Closing
+    min_words: 200
+    required: true
+    guidance: Reservation of all rights. Without-prejudice notation (if any). Signature block + attorney contact + file reference.

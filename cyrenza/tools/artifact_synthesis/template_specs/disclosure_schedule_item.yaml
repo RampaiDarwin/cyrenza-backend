@@ -1,0 +1,29 @@
+id: disclosure_schedule_item
+name: Disclosure Schedule Item
+guidance: >-
+  Single-item disclosure-schedule entry for M&A SPA / APA. Every
+  entry ties to a specific representation in the agreement and
+  discloses the exception, related documents, and any materiality
+  notation. This template is per-item; a full schedule comprises
+  many instances organised by rep section.
+sections:
+  - heading: Reference to Representation
+    min_words: 200
+    required: true
+    guidance: SPA / APA section number + title of the representation to which this disclosure relates. Include parenthetical reference to sub-representation if nested.
+  - heading: Disclosure Statement
+    min_words: 300
+    required: true
+    guidance: Factual disclosure — specific + non-misleading. States the exception in plain language. Should qualify the rep without requiring buyer to review underlying docs to understand the exception.
+  - heading: Supporting Documents
+    min_words: 250
+    required: true
+    guidance: List of supporting documents (contract name + date + parties; court filing + case caption + docket number; permit + issuing authority + date). Documents separately provided to buyer in data room with location reference.
+  - heading: Materiality + Context
+    min_words: 250
+    required: true
+    guidance: Context necessary for buyer to evaluate the disclosure — dollar amount / counterparty / term / nature of risk. Materiality notation if disclosed pursuant to materiality qualifier in rep.
+  - heading: Cross-References to Other Schedules
+    min_words: 150
+    required: true
+    guidance: Cross-references to other disclosure schedule sections where the same matter may be relevant (e.g. a litigation matter disclosed under § 4.13 Litigation may also be relevant to § 4.7 Financial Statements for reserve disclosure).

@@ -1,0 +1,46 @@
+id: license_agreement_review
+name: License Agreement Review
+guidance: >-
+  IP license review — software, trademark, patent, trade-secret,
+  copyright. Memo distinguishes license scope (exclusive / non-
+  exclusive / sole), field of use, territory, sublicense rights,
+  payment (upfront / running royalty / minimums), and
+  reversion / termination rights. IP-specific diligence on chain-of-
+  title + warranties.
+sections:
+  - heading: Agreement Summary
+    min_words: 200
+    required: true
+    guidance: Licensor + licensee, licensed IP (patent nos / trademark regs / copyright / trade secret description), effective date, initial term, governing law.
+  - heading: Grant + Scope
+    min_words: 350
+    required: true
+    guidance: Exclusive / non-exclusive / sole. Field of use restrictions. Territory. Sublicense rights + sub-sublicense. Reservations + retained rights. Most-favoured-licensee (MFN) clauses.
+  - heading: Payment Terms
+    min_words: 300
+    required: true
+    guidance: Upfront + running royalty + minimums. Royalty base (net sales / gross / per-unit). Audit rights. Currency + withholding tax. Payment timing + reports. Stacking / anti-stacking.
+  - heading: Improvements + Ownership
+    min_words: 300
+    required: true
+    guidance: Improvement definition + ownership (licensor / licensee / joint). Grant-back rights. IP prosecution + maintenance obligations. Infringement enforcement (who may sue, share of recovery).
+  - heading: Representations + Warranties
+    min_words: 300
+    required: true
+    guidance: Licensor warranties (ownership, right to license, no infringement). Third-party claims protection. Validity warranties. Survival + limitation.
+  - heading: Indemnity + IP Risk
+    min_words: 280
+    required: true
+    guidance: Licensor indemnity for infringement claims (covered vs carve-out, cap, procedural requirements, notice, sole-counsel, settlement consent). Licensee indemnity for product-liability / use claims.
+  - heading: Term + Termination + Reversion
+    min_words: 280
+    required: true
+    guidance: Term + renewal. Termination for cause / convenience / change of control / insolvency. Post-term obligations (stop use, sell-off, records). Reversion of improvements.
+  - heading: Risk Flags + Recommended Redlines
+    min_words: 300
+    required: true
+    guidance: Blocking / Major / Minor deviations. Alternative language with fallback positions.
+  - heading: Recommendation
+    min_words: 180
+    required: true
+    guidance: Sign as-is / sign with redlines / escalate to IP counsel / walk. Rationale.

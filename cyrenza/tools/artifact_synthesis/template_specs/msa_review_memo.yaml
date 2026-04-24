@@ -1,0 +1,50 @@
+id: msa_review_memo
+name: Master Services Agreement Review Memo
+guidance: >-
+  MSA-specific review memo covering services + SOW framework,
+  payment + invoicing, IP ownership (work-product + pre-existing
+  vs background IP), SLAs + remedies, termination for convenience,
+  liability + indemnity, data handling + privacy, and subcontracting.
+  Distinct from generic contract_review in depth on services-
+  specific mechanics.
+sections:
+  - heading: Agreement Summary
+    min_words: 200
+    required: true
+    guidance: Parties, effective date, SOW / schedule structure, initial term + renewal, governing law, venue.
+  - heading: Services + SOW Framework
+    min_words: 300
+    required: true
+    guidance: How services are ordered (SOW / work order / ticket), change-order process, milestone + deliverable acceptance, incorporation of online terms.
+  - heading: Payment + Invoicing
+    min_words: 250
+    required: true
+    guidance: Fee structure (fixed / T&M / subscription), invoicing cadence, payment terms, late-payment + dispute, tax allocation, expense reimbursement.
+  - heading: IP Ownership + Licenses
+    min_words: 350
+    required: true
+    guidance: Work product ownership (work-for-hire / assignment), background IP carve-out, license grants (rights, scope, term, sublicense, exclusivity), open-source compliance, feedback license.
+  - heading: SLAs + Remedies
+    min_words: 300
+    required: true
+    guidance: Service levels stated, measurement + reporting, credits or penalties, repeat-failure termination trigger, force majeure carve-outs.
+  - heading: Liability, Indemnity + Insurance
+    min_words: 350
+    required: true
+    guidance: Limitation of liability (cap, carve-outs, direct vs consequential), indemnity triangles (IP, data breach, third-party claim), insurance requirements (type, limit, AI / cyber, A.M. Best rating).
+  - heading: Data Handling + Privacy
+    min_words: 300
+    required: true
+    guidance: Data classification, security requirements (SOC 2 / ISO / specific controls), privacy / DPA reference, cross-border transfers, breach notification, audit rights.
+  - heading: Termination + Transition
+    min_words: 250
+    required: true
+    guidance: Termination for cause / convenience, notice periods, transition assistance, post-term data return / destruction, survival provisions.
+  - heading: Risk Flags + Recommended Redlines
+    min_words: 400
+    required: true
+    guidance: Blocking / Major / Minor deviations from firm MSA playbook. Specific redline proposals with fallback positions.
+  - heading: Recommendation
+    min_words: 180
+    required: true
+    guidance: Sign as-is / sign with redlines / escalate / walk. Rationale.

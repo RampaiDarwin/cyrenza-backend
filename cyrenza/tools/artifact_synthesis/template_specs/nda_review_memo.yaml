@@ -1,0 +1,37 @@
+id: nda_review_memo
+name: NDA Review Memo
+guidance: >-
+  Dedicated review memo for a non-disclosure agreement (vs generic
+  contract_review). Mutual-NDA and one-way-NDA differ in
+  enforceability + remedies; the memo distinguishes them. Every
+  finding cites the specific clause. Standard-deviation flags use
+  the firm's NDA playbook as reference.
+sections:
+  - heading: Agreement Summary
+    min_words: 200
+    required: true
+    guidance: Parties, effective date, mutual vs one-way, term, jurisdiction, disclosure context (M&A / procurement / employment / litigation).
+  - heading: Defined Terms Review
+    min_words: 250
+    required: true
+    guidance: Definition of Confidential Information — scope, carve-outs (public, independently developed, already known, required disclosure). Too-broad or too-narrow flags.
+  - heading: Scope + Use Restrictions
+    min_words: 300
+    required: true
+    guidance: Permitted uses of Confidential Information, restrictions, affiliated-party sharing, representatives / advisors clauses.
+  - heading: Term + Post-Expiration Obligations
+    min_words: 250
+    required: true
+    guidance: Term of agreement vs term of confidentiality obligation (often different). Return / destruction requirements. Survival of trade-secret protection beyond expiration.
+  - heading: Material Deviations + Risk Flags
+    min_words: 350
+    required: true
+    guidance: Deviations from firm NDA playbook. Risk-ranked (Blocking / Major / Minor). Each cites the specific clause number.
+  - heading: Recommended Redlines
+    min_words: 300
+    required: true
+    guidance: Specific redline proposals for Blocking + Major deviations. Alternative language drafted. Fallback positions if counterparty pushes back.
+  - heading: Recommendation
+    min_words: 180
+    required: true
+    guidance: Sign as-is / sign with redlines / further negotiation needed / walk. Rationale.

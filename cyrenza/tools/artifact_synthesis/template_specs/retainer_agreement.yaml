@@ -1,0 +1,42 @@
+id: retainer_agreement
+name: Retainer Agreement
+guidance: >-
+  Standalone retainer agreement — typically used for ongoing-
+  counsel arrangements (general corporate, HR, compliance advisory)
+  where an engagement letter would be too matter-specific. Retainer
+  structure (evergreen, monthly, true retainer vs advance-fee) and
+  replenishment mechanics central. Distinguishes classic retainer
+  (right-to-be-available) from advance-fee retainer.
+sections:
+  - heading: Parties + Effective Period
+    min_words: 200
+    required: true
+    guidance: Law firm, client, effective date, initial term, renewal mechanics.
+  - heading: Retainer Type + Purpose
+    min_words: 300
+    required: true
+    guidance: Classic retainer (right-to-be-available; non-refundable on right-to-be-available basis) vs advance-fee (deposit against future work; held in trust; refundable if unused). Purpose of engagement — ongoing corporate counsel, HR advisory, compliance monitoring, crisis availability.
+  - heading: Scope of Covered Services
+    min_words: 300
+    required: true
+    guidance: Specific matters covered under retainer (e.g. general corporate, board advisory, employment questions up to X hours / month). Out-of-scope matters (litigation, M&A transactions) + separate engagement process.
+  - heading: Fee Structure + Replenishment
+    min_words: 300
+    required: true
+    guidance: Retainer amount, billing cycle, replenishment triggers (balance threshold, monthly true-up). Application of work-performed to retainer. Excess work handling (hourly overrun). Reports provided to client.
+  - heading: Trust-Account Handling (for Advance-Fee)
+    min_words: 250
+    required: true
+    guidance: IOLTA / state-trust-account handling rules if advance-fee. Migration from trust to operating account upon work-performed.
+  - heading: Termination + Refund
+    min_words: 250
+    required: true
+    guidance: Termination by either party (notice + basis). Classic-retainer refund mechanics (non-refundable vs unearned portion). Advance-fee retainer refund (unused balance returned). File + charging-lien + final-accounting timing.
+  - heading: Conflicts + Confidentiality
+    min_words: 250
+    required: true
+    guidance: Conflict disclosure + advance-waiver provisions given ongoing relationship. Privilege + confidentiality maintenance. Privileged communications at client-company level.
+  - heading: Governing Rules + Signature
+    min_words: 200
+    required: true
+    guidance: Governing law. Applicable professional rules. Amendment-in-writing requirement. Signature + date.
