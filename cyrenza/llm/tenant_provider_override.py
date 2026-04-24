@@ -1,4 +1,4 @@
-"""Tenant-level LLM provider override (T-AE Phase 0 P0.5).
+"""Tenant-level LLM provider override (T-AE Phase 0 P0.5 + P1.6).
 
 Regulated customers (federal agencies, top-5 US law firms, central-
 bank-adjacent finance) often cannot route inference through Cyrenza's
@@ -220,3 +220,167 @@ def validate_override_payload(payload: dict) -> TenantProviderOverride:
     should catch and return 400.
     """
     return TenantProviderOverride.model_validate(payload)
+
+
+# ---------------------------------------------------------------------------
+# Credential resolver (T-AE Phase 1 P1.6).
+#
+# Tenant overrides store credentials as resolver-scheme references
+# (env://FOO, vault://path/key, gsm://proj/key, secret://id) rather
+# than raw secret values. This function turns a reference into the
+# actual secret string at call time.
+#
+# Today only ``env://`` is wired — it's the only scheme that works
+# universally without a platform-specific dependency (Google Secret
+# Manager SDK, HashiCorp Vault client, etc.). Other schemes raise
+# NotImplementedError with a clear hint so operators know what to
+# wire up for their deployment.
+# ---------------------------------------------------------------------------
+
+
+class CredentialResolutionError(RuntimeError):
+    """Raised when a ``credential_ref`` cannot be resolved to a real
+    secret value. Callers should treat this as a configuration error,
+    not a runtime failure — the LLM path falls back to the shared
+    chain when a tenant override's credential can't be resolved."""
+
+
+def resolve_credential(credential_ref: str) -> str:
+    """Resolve a ``credential_ref`` to its actual secret value.
+
+    Supported schemes:
+
+      * ``env://VARNAME`` — reads from ``os.environ``. The only
+        fully-portable resolver and the one dev environments use.
+        Missing env var raises CredentialResolutionError.
+
+      * ``vault://``, ``gsm://``, ``secret://`` — recognised but not
+        yet wired. Raise NotImplementedError with a hint. When your
+        deployment needs one of these, extend this function with the
+        appropriate client call.
+    """
+    import os
+
+    if not credential_ref or not isinstance(credential_ref, str):
+        raise CredentialResolutionError(
+            f"credential_ref is empty or not a string: {credential_ref!r}"
+        )
+
+    if credential_ref.startswith("env://"):
+        var_name = credential_ref[len("env://"):].strip()
+        if not var_name:
+            raise CredentialResolutionError(
+                "env:// reference is missing a variable name"
+            )
+        value = os.environ.get(var_name)
+        if not value:
+            raise CredentialResolutionError(
+                f"env var {var_name!r} is not set (or empty); cannot "
+                f"resolve credential_ref={credential_ref!r}"
+            )
+        return value
+
+    for scheme in ("vault://", "gsm://", "secret://"):
+        if credential_ref.startswith(scheme):
+            raise NotImplementedError(
+                f"Resolver for {scheme!r} is not wired in this "
+                f"deployment. Extend "
+                f"cyrenza.llm.tenant_provider_override.resolve_credential "
+                f"with the appropriate client call (HashiCorp Vault, "
+                f"Google Secret Manager, etc.) for "
+                f"{credential_ref!r}."
+            )
+
+    raise CredentialResolutionError(
+        f"credential_ref uses an unknown scheme: {credential_ref!r}"
+    )
+
+
+def build_provider_client_from_override(
+    override: TenantProviderOverride,
+) -> Any:
+    """Construct a provider-specific SDK client from a tenant override.
+
+    Returns an instantiated async client matching the override's
+    ``provider`` kind. Callers hold the returned client and stream
+    through it instead of the shared platform provider.
+
+    Supported provider kinds:
+
+      * ``azure_openai``         — ``openai.AsyncAzureOpenAI`` bound
+                                   to the tenant's ``endpoint_url``
+                                   with API version 2024-10-01-preview.
+      * ``openai``               — ``openai.AsyncOpenAI`` with the
+                                   tenant's API key.
+      * ``custom_openai_compat`` — ``openai.AsyncOpenAI`` pointed at
+                                   the tenant's ``endpoint_url`` (for
+                                   on-prem Llama / Mistral / DeepSeek
+                                   behind an OpenAI-compatible server).
+      * ``anthropic``            — ``anthropic.AsyncAnthropic`` with
+                                   the tenant's API key.
+      * ``anthropic_bedrock``    — ``anthropic.AsyncAnthropicBedrock``
+                                   bound to the tenant's AWS region
+                                   (parsed from endpoint_url).
+      * ``vertex_ai``            — ``anthropic.AsyncAnthropicVertex``
+                                   bound to project + region parsed
+                                   from endpoint_url.
+
+    Raises :class:`CredentialResolutionError` when the
+    ``credential_ref`` cannot be resolved. Raises NotImplementedError
+    for the provider kinds that need additional per-deployment
+    wiring (bedrock / vertex require project / region conventions
+    the caller hasn't committed to yet).
+    """
+    api_key = resolve_credential(override.credential_ref)
+
+    if override.provider == "azure_openai":
+        if not override.endpoint_url:
+            raise CredentialResolutionError(
+                "azure_openai override requires endpoint_url"
+            )
+        import openai
+        return openai.AsyncAzureOpenAI(
+            api_key=api_key,
+            azure_endpoint=str(override.endpoint_url),
+            api_version="2024-10-01-preview",
+        )
+
+    if override.provider == "openai":
+        import openai
+        return openai.AsyncOpenAI(api_key=api_key)
+
+    if override.provider == "custom_openai_compat":
+        if not override.endpoint_url:
+            raise CredentialResolutionError(
+                "custom_openai_compat override requires endpoint_url"
+            )
+        import openai
+        return openai.AsyncOpenAI(
+            api_key=api_key,
+            base_url=str(override.endpoint_url),
+        )
+
+    if override.provider == "anthropic":
+        import anthropic
+        return anthropic.AsyncAnthropic(api_key=api_key)
+
+    if override.provider == "anthropic_bedrock":
+        raise NotImplementedError(
+            "anthropic_bedrock override requires per-deployment wiring "
+            "(AWS region + IAM role). Extend "
+            "cyrenza.llm.tenant_provider_override.build_provider_client_from_override "
+            "with your region-resolution convention before enabling."
+        )
+
+    if override.provider == "vertex_ai":
+        raise NotImplementedError(
+            "vertex_ai override requires per-deployment wiring "
+            "(GCP project + region parsing from endpoint_url). "
+            "Extend "
+            "cyrenza.llm.tenant_provider_override.build_provider_client_from_override "
+            "with your project-resolution convention before enabling."
+        )
+
+    raise CredentialResolutionError(
+        f"Unknown provider kind: {override.provider!r}"
+    )
