@@ -1,0 +1,46 @@
+id: management_presentation
+name: Management Presentation
+guidance: >-
+  Sell-side management presentation delivered to a second-round
+  buyer group (IOI-to-LOI phase). Presented by the target's
+  management team + bankers. Objective is to convince buyers of
+  growth thesis + credibility + deal execution quality, moving
+  from IOI to binding LOI at competitive valuation. Distinct from
+  pitch_book — this is company-led, not banker-led.
+sections:
+  - heading: Executive Team + Opening
+    min_words: 250
+    required: true
+    guidance: Team introductions (CEO, CFO, COO + relevant business leads). Opening thesis + headline numbers that matter to buyers. Tone — confident, ambitious, credible.
+  - heading: Company Overview
+    min_words: 350
+    required: true
+    guidance: Mission, product / service, customer base, operating model, geographic footprint, scale. Headline metrics (revenue, ARR, customer-count, retention).
+  - heading: Market Opportunity
+    min_words: 400
+    required: true
+    guidance: TAM / SAM / SOM with independent-source support. Market growth drivers + secular tailwinds. Competitive dynamics + positioning. Moat / differentiation arguments.
+  - heading: Product + Technology
+    min_words: 400
+    required: true
+    guidance: Core product offering, differentiation, roadmap, technology stack, IP portfolio. Platform vs point-product framing. Customer-workflow integration depth.
+  - heading: Go-To-Market + Customer
+    min_words: 400
+    required: true
+    guidance: GTM motion (direct / partner / self-serve), sales-cycle economics (CAC + payback + LTV/CAC), customer segmentation, customer-success story, retention / expansion metrics, NPS / satisfaction.
+  - heading: Financial Performance + Projections
+    min_words: 500
+    required: true
+    guidance: 3-5 year historical (revenue, ARR, EBITDA, cash-flow, customers). Unit economics. 3-year projections — revenue + margin + cash. Growth + profitability trajectory. Sensitivity to macro + key assumptions.
+  - heading: Growth Levers + Strategic Priorities
+    min_words: 400
+    required: true
+    guidance: Named growth levers — new geographies, new products, upsell / cross-sell, platform evolution, M&A. Per lever — expected ramp + investment + expected return.
+  - heading: Organisation + Culture
+    min_words: 300
+    required: true
+    guidance: Team, retention, diversity, culture markers (eNPS, tenure, hiring bar). Post-close continuity commitments. Buyer-management transition considerations.
+  - heading: Q&A + Close
+    min_words: 250
+    required: true
+    guidance: Anticipated Q&A themes + prepared responses. Closing commitment (response to outstanding diligence items, follow-up schedule, banker next steps).

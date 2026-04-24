@@ -1,0 +1,42 @@
+id: precedent_transactions_memo
+name: Precedent Transactions Memo
+guidance: >-
+  Precedent M&A transactions valuation framework. Transaction
+  screen focused on comparability (industry, size, structure,
+  timing, buyer type). Multiples computed at announcement + close
+  where public. Control-premium + synergy disclosure analysed
+  separately from headline multiple. Output is a precedent-
+  transactions-implied valuation range.
+sections:
+  - heading: Methodology Overview
+    min_words: 250
+    required: true
+    guidance: Precedent-transactions purpose, screen criteria, multiples selected, control-premium considerations, synergy disclosure treatment, data sources (Capital IQ, PitchBook, merger filings).
+  - heading: Transaction Universe + Screen
+    min_words: 350
+    required: true
+    guidance: Screen criteria — industry, transaction size ($ range), transaction type (control vs. minority, strategic vs. financial buyer), structure (stock vs. asset vs. merger), geography, time window (typically 3-5 years). Rejected-transaction rationale.
+  - heading: Transaction-by-Transaction Detail
+    min_words: 500
+    required: true
+    guidance: Per transaction — announcement date, target, buyer, transaction value (EV + equity), deal structure, reported multiples (EV/LTM EBITDA, EV/LTM Revenue, P/E), control premium (for public targets), strategic rationale, synergy disclosure.
+  - heading: Multiples Summary
+    min_words: 350
+    required: true
+    guidance: Tables by metric with min / 25th pct / median / 75th pct / max. Trend across time (are multiples rising / compressing). Segmentation by buyer type (strategic vs financial) + by transaction size.
+  - heading: Control Premium + Synergy Analysis
+    min_words: 350
+    required: true
+    guidance: Control-premium for public-target transactions (unaffected-price premium + 1-day / 20-day / 60-day). Synergy disclosure impact (buyer's disclosed synergies as % of target EBITDA). Synergy-adjusted multiple calc.
+  - heading: Target Application
+    min_words: 300
+    required: true
+    guidance: Target's fit with precedent universe, selected multiple range (typically 75th percentile for competitive bid, median for committee-approval base case). Implied EV. Strategic-synergy uplift for likely strategic buyers.
+  - heading: Limitations + Cross-Checks
+    min_words: 300
+    required: true
+    guidance: Sample-size limitations (sparse transactions in niche), market-cycle adjustments (multiples during froth vs downturn), disclosure limitations (private-deal multiples estimated), comparability caveats.
+  - heading: Output + Football-Field Input
+    min_words: 200
+    required: true
+    guidance: Precedent-implied valuation range (low / central / high). Control-premium-unadjusted vs control-premium-adjusted. Contribution to football-field.

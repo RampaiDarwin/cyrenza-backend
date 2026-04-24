@@ -1,0 +1,42 @@
+id: ib_selling_memorandum
+name: IB Selling Memorandum
+guidance: >-
+  Sell-side IB memorandum accompanying the CIM — the bankers'
+  internal pitch + marketing doc describing buyer universe,
+  positioning, process design, and expected outcomes. Distinct
+  from the ``confidential_information_memorandum`` which is the
+  company-facing document. Shipped to seller + bank IC to align
+  on process strategy.
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Transaction type (sale / recap / carve-out / take-private), client, scope, recommended process, expected valuation range, expected close timing, fee + retainer.
+  - heading: Company + Seller Context
+    min_words: 300
+    required: true
+    guidance: Company description, ownership structure (founder / PE / strategic), seller objectives (maximise price, speed, certainty, cultural fit, role post-close), constraints (regulatory, competition, customer consent).
+  - heading: Market + Positioning
+    min_words: 350
+    required: true
+    guidance: Industry positioning, relevant peer set, current market conditions + valuation multiples, recent transaction comps, buyer-universe signals from recent deals.
+  - heading: Buyer Universe
+    min_words: 400
+    required: true
+    guidance: Strategic buyers (by category + rationale) vs financial buyers (PE fund + strategy fit). Tier-1 / tier-2 / tier-3 buyers with expected posture, rumoured interest, past-outreach context. International buyers considered.
+  - heading: Valuation Analysis
+    min_words: 400
+    required: true
+    guidance: Precedent-transactions, trading comps, DCF (if applicable), sum-of-parts. Rationale for central range. Buyer-specific synergy add-ons. Football-field summary.
+  - heading: Process Design
+    min_words: 350
+    required: true
+    guidance: Timeline (round-1, management presentations, round-2, exclusivity, close), bid-deadline cadence, management-presentation attendance, data-room setup, Q&A process, NDA + clean-room considerations.
+  - heading: Risks + Mitigants
+    min_words: 300
+    required: true
+    guidance: Process risks (confidentiality leaks, employee attrition, customer reaction, competitive intel to rivals). Deal-risk (regulatory review, customer consent, management retention). Mitigants designed into process.
+  - heading: Recommendation + Next Steps
+    min_words: 250
+    required: true
+    guidance: Recommended process launch timing, team assignments, banker + team allocation, next 30/60/90 day milestones.

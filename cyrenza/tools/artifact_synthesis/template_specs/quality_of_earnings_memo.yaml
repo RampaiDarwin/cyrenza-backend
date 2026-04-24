@@ -1,0 +1,50 @@
+id: quality_of_earnings_memo
+name: Quality of Earnings Memo
+guidance: >-
+  QoE diligence deliverable — typically commissioned by buy-side
+  for M&A or credit-side for underwriting. Tests the quality of
+  historical reported financials — identifies non-recurring items,
+  aggressive accounting, working-capital distortions, revenue-
+  recognition issues, customer + segment concentration, and EBITDA
+  adjustments. Bridges to a reliable run-rate adjusted EBITDA.
+sections:
+  - heading: Executive Summary
+    min_words: 300
+    required: true
+    guidance: Target, review period, reliance parties, headline-finding adjusted EBITDA range, material findings, recommended use for valuation.
+  - heading: Scope + Methodology
+    min_words: 300
+    required: true
+    guidance: Period reviewed (typically 3 fiscal years + YTD), scope limitations, sampling approach, reliance on management representations, reliance on auditor workpapers, out-of-scope items.
+  - heading: Revenue Analysis
+    min_words: 500
+    required: true
+    guidance: Revenue build-up by customer, segment, geography. ASC 606 compliance. Recognition-timing issues. Customer concentration (top-10 % of revenue). Contract structure + renewal history. Organic vs acquired revenue. One-time / non-recurring revenue adjustments.
+  - heading: Cost of Revenue + Gross Margin
+    min_words: 350
+    required: true
+    guidance: COGS composition, fixed vs variable, capitalised costs, inventory methodology, reserve adequacy, margin trend analysis, non-recurring cost adjustments.
+  - heading: Operating Expenses + EBITDA Normalisation
+    min_words: 500
+    required: true
+    guidance: OpEx by category (sales + marketing, R&D, G&A). Non-recurring items (one-time legal, deal fees, severance, facility consolidation, owner-compensation normalisation). Add-back disclosure with supporting evidence. Run-rate EBITDA bridge.
+  - heading: Working Capital Analysis
+    min_words: 350
+    required: true
+    guidance: Working-capital composition, days-sales-outstanding (DSO), days-payable-outstanding (DPO), days-inventory-outstanding (DIO). Cash conversion cycle. Non-recurring swings. Normalised working-capital peg for purchase-agreement calculation.
+  - heading: Cash Flow + CapEx
+    min_words: 300
+    required: true
+    guidance: Free-cash-flow reconciliation. Maintenance vs growth CapEx split. CapEx vs depreciation analysis. Cash conversion ratio. Off-balance-sheet commitments.
+  - heading: Balance Sheet Items of Interest
+    min_words: 300
+    required: true
+    guidance: Goodwill + intangibles, deferred revenue treatment, accrual adequacy (litigation, warranty, deferred comp), off-balance-sheet obligations (operating leases, take-or-pay contracts), related-party transactions.
+  - heading: Risk Observations
+    min_words: 350
+    required: true
+    guidance: Material accounting judgments, audit-scope limitations, segment concentration, customer-renewal risk, one-time-boost items, management representations unsupported by evidence.
+  - heading: Bridge to Adjusted EBITDA
+    min_words: 250
+    required: true
+    guidance: Reported EBITDA → adjusted EBITDA bridge table. Each adjustment categorised (non-recurring, management-normalisation, methodology, off-balance-sheet). Low / base / high range if judgment-dependent.

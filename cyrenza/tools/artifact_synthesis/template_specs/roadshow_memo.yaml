@@ -1,0 +1,41 @@
+id: roadshow_memo
+name: Roadshow Memo
+guidance: >-
+  Equity or debt roadshow preparation memo. Distinguishes IPO
+  roadshow (convince institutional investors of the company's
+  growth + valuation story) from debt roadshow (convince lenders
+  of credit-worthiness + structure). Includes investor targeting,
+  pitch structure, Q&A prep, schedule, + post-roadshow follow-up.
+sections:
+  - heading: Transaction + Roadshow Scope
+    min_words: 250
+    required: true
+    guidance: Transaction type (IPO / follow-on / bond / convert), size, use of proceeds, roadshow format (in-person / virtual / hybrid), expected duration, geography, working-group team.
+  - heading: Investor Targeting
+    min_words: 450
+    required: true
+    guidance: Core long-only investor list (tier-1 target holders), growth-investor list (for growth-story stocks), sector-specialist list, ESG-focused investors if ESG-story relevant, hedge-fund interest (testing waters). Target-holder-mix rationale. Anchor investor considerations.
+  - heading: Pitch Narrative
+    min_words: 450
+    required: true
+    guidance: Core equity / credit story in 30-second, 5-minute, and 30-minute versions. Headline numbers. Key differentiators. Growth vectors. Risk-story responses. Quote-ready talking points for management.
+  - heading: Management Message Framework
+    min_words: 350
+    required: true
+    guidance: CEO narrative (vision + moat + leadership), CFO narrative (financial quality + guidance philosophy + capital allocation). Coordination + role-clarity between CEO + CFO.
+  - heading: Schedule + Logistics
+    min_words: 300
+    required: true
+    guidance: City-by-city schedule (NYC / Boston / Chicago / SF / London / specific EMEA hubs as relevant), 1-on-1 meeting cadence (6-8 per day peak), group presentations, lunches + dinners (premium-meeting vehicle). Travel logistics. Backup + overflow meetings.
+  - heading: Q&A Preparation
+    min_words: 500
+    required: true
+    guidance: Anticipated questions by category — financial (growth durability, margin trajectory, unit economics, cash-flow conversion), strategic (moat, competition, M&A), risk (customer concentration, regulatory, tech-stack), management (succession, culture, retention), governance (board, dual-class, related-party). Prepared responses — confident, specific, not over-commit.
+  - heading: Pricing + Demand Tracking
+    min_words: 300
+    required: true
+    guidance: Daily demand + indications-of-interest tracking, book-building mechanism, price-range considerations, allocations strategy. Anchor-order monitoring. Whisper number vs official range.
+  - heading: Post-Roadshow Follow-Up
+    min_words: 250
+    required: true
+    guidance: Follow-up schedule (investor-specific), post-pricing IR cadence (30-day quiet period end, first-call schedule, conference presentations), IR-day planning.

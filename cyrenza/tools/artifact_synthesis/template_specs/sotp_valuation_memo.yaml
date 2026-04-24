@@ -1,0 +1,42 @@
+id: sotp_valuation_memo
+name: Sum-of-the-Parts Valuation Memo
+guidance: >-
+  SOTP valuation for a multi-segment / conglomerate business where
+  segment economics differ materially. Each segment valued
+  independently with segment-appropriate method + multiple, then
+  aggregated. Typically paired with a trading-multiple cross-check
+  to test the hypothesis that the conglomerate trades at a
+  discount to SOTP.
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Entity, segments identified, SOTP aggregate valuation range, comparison to market / current trading, conglomerate-discount analysis, recommended strategic action (spin, hold, merge).
+  - heading: Segment Identification
+    min_words: 300
+    required: true
+    guidance: Segments per management reporting + per market-view. Segment economics (revenue, growth, margin, capital intensity). Allocation of corporate overhead. Intersegment eliminations.
+  - heading: Segment-by-Segment Valuation
+    min_words: 700
+    required: true
+    guidance: For each segment — chosen valuation method (trading comps, precedent transactions, DCF), peer-set, multiple range (EV/NTM EBITDA / EV/Revenue / P/E), segment value range. Method choice justified by segment-specific factors (mature vs growth, capital-light vs capital-intensive, secular vs cyclical).
+  - heading: Corporate Overhead + Stranded Costs
+    min_words: 300
+    required: true
+    guidance: Unallocated corporate overhead treatment — fully allocated to segments, partial allocation, or applied as dis-synergy to aggregate SOTP. Stranded costs post-hypothetical-separation.
+  - heading: Tax Considerations
+    min_words: 300
+    required: true
+    guidance: Tax impact of hypothetical separation — spin-off tax treatment, § 355, Morris Trust + reverse Morris Trust considerations, deferred tax asset transferability, jurisdiction considerations.
+  - heading: Aggregate SOTP + Discount Analysis
+    min_words: 350
+    required: true
+    guidance: Aggregate SOTP value (pre + post tax). Comparison to current market cap / enterprise value. Implied conglomerate discount. Comparison to industry-average conglomerate discount. Factors driving discount (complexity, capital-allocation doubt, segment-mix).
+  - heading: Strategic Options
+    min_words: 400
+    required: true
+    guidance: Strategic paths considered — (a) status quo with portfolio-rationalisation narrative; (b) spin-off of individual segment(s); (c) sale of non-core segment(s); (d) full break-up. Each with value-capture estimate, execution risk, tax implications, timing.
+  - heading: Recommendation
+    min_words: 250
+    required: true
+    guidance: Recommended strategic action. Expected value realisation (high / low / timing). Next steps + sequencing.

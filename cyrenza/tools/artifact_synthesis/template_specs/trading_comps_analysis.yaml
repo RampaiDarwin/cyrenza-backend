@@ -1,0 +1,38 @@
+id: trading_comps_analysis
+name: Trading Comparables Analysis
+guidance: >-
+  Trading-comparables valuation framework. Peer-selection criteria
+  (industry, size, growth, margin, capital structure) explicit +
+  defensible. Multiple selection (EV/NTM EBITDA primary, EV/NTM
+  Revenue for high-growth, P/E for mature-stable). Time-series
+  stability assessed. Output is a football-field component + a
+  defensible multiple range.
+sections:
+  - heading: Methodology Overview
+    min_words: 250
+    required: true
+    guidance: Trading-comps purpose within football-field, peer-set rationale, multiples selected + why, normalisation approach (LTM vs NTM, adjusted EBITDA, FX, fiscal-year alignment), data sources + dates.
+  - heading: Peer Universe + Screen
+    min_words: 350
+    required: true
+    guidance: Peer-screen criteria — industry, sub-sector, revenue range, geography, growth range, margin range, capital structure. Initial universe, applied filters, final peer set (typically 5-15 names). Rejected-peer rationale.
+  - heading: Peer-by-Peer Profile
+    min_words: 450
+    required: true
+    guidance: Per peer — ticker, market cap, EV, revenue + growth, EBITDA + margin, capital structure (net debt / EBITDA), margin trend, valuation context (trading above/below historical). Identifies outliers + explains.
+  - heading: Multiples Summary
+    min_words: 400
+    required: true
+    guidance: Tables for EV/NTM EBITDA, EV/NTM Revenue, P/NTM EPS (where relevant) with min / 25th pct / median / 75th pct / max. Multiple ranges normalised for growth-margin outliers. Historical-range context (where is the peer set vs 5-year average).
+  - heading: Target Application
+    min_words: 350
+    required: true
+    guidance: Target's positioning within peer set by growth + margin + scale. Appropriate multiple range (typically mid-point with specific defended rationale, or peer-range-capped). Implied EV at low / central / high multiples. Sensitivity to multiple choice.
+  - heading: Cross-Checks + Limitations
+    min_words: 300
+    required: true
+    guidance: Cross-check against precedent transactions, DCF output (if available), reported broker targets. Peer-set limitations (thin, recent IPOs, distressed names, regulatory overhang). Multiple-cycle awareness — current peer multiples may be above/below mid-cycle.
+  - heading: Output + Football-Field Input
+    min_words: 200
+    required: true
+    guidance: Final trading-comps implied valuation range — low / central / high. Contribution to football-field analysis. Caveats for weighting within aggregate valuation.

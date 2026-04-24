@@ -1,0 +1,49 @@
+id: restructuring_plan_memo
+name: Restructuring Plan Memo
+guidance: >-
+  Restructuring / debt-workout plan memo. Distinct from generic
+  memo — this captures the specific capital-structure + creditor-
+  class detail needed for in-court (Ch 11) or out-of-court
+  restructurings. Covers debt stack, classes + recoveries,
+  proposed new capital structure, exit financing, and feasibility.
+sections:
+  - heading: Executive Summary
+    min_words: 300
+    required: true
+    guidance: Debtor, current capital-structure stress, proposed restructuring path (in-court Ch 11 / out-of-court consent solicitation / 363 sale / hybrid), key stakeholders, recovery profile by class, expected exit timing.
+  - heading: Current Capital Structure
+    min_words: 400
+    required: true
+    guidance: Debt stack by tranche (revolver, term loan, senior unsecured, sub notes, mezz, preferred, common), par amount + accrued interest, lien priorities, intercreditor relationships, maturity schedule, recent trading levels.
+  - heading: Business + Liquidity Diagnostic
+    min_words: 400
+    required: true
+    guidance: Business performance trend, EBITDA collapse drivers, liquidity runway, 13-week cash forecast, working-capital constraints, triggers for Chapter 11 vs out-of-court.
+  - heading: Restructuring Alternatives
+    min_words: 500
+    required: true
+    guidance: Options analysed — (a) amend-extend, (b) discounted-exchange (out-of-court), (c) consent solicitation, (d) prepack Chapter 11, (e) freefall Chapter 11 + DIP, (f) 363 sale, (g) liquidation / § 7. Pros / cons, execution timing, creditor-class cooperation requirements, tax implications.
+  - heading: Proposed Plan Structure
+    min_words: 450
+    required: true
+    guidance: Recommended path. Class-by-class treatment — recovery in new securities / cash. New capital structure — new revolver, new term loan, new equity, rights offering. Exit facility structure + expected market appetite.
+  - heading: Class + Recovery Analysis
+    min_words: 400
+    required: true
+    guidance: Per creditor class — original claim, estimated allowed claim, proposed recovery (form + value + recovery %). Dilution waterfall for equity / mezz classes. Make-whole + prepayment-premium treatment. Priming DIP implications.
+  - heading: Tax Considerations
+    min_words: 300
+    required: true
+    guidance: Cancellation-of-indebtedness (COD) income, NOL preservation (§ 382 + G reorg + § 108(i)), basis step-up / step-down, § 368 + § 355 qualification. Tax-counsel coordination.
+  - heading: Feasibility + § 1129 Analysis
+    min_words: 300
+    required: true
+    guidance: Feasibility analysis — pro-forma capital structure sustainability, liquidity runway, debt-service coverage. § 1129 best-interests test (vs § 7 liquidation). Cramdown rules per class if applicable.
+  - heading: Execution Timeline + Risks
+    min_words: 350
+    required: true
+    guidance: Milestones — RSA signing, filing, DIP approval, disclosure-statement approval, confirmation, emergence. Execution risks (creditor holdouts, trade-vendor disruption, customer defection, management retention, priming litigation). Mitigants.
+  - heading: Recommendation
+    min_words: 250
+    required: true
+    guidance: Recommended path. Board + stakeholder engagement plan. Retained advisors. Next steps + 30/60/90-day priorities.
