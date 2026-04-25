@@ -75,7 +75,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | legal-investigation-timeline | Cy Investigation Timeline & Forensics Agent |
 | legal-patent-prosecution-support | Cy Patent Prosecution & USPTO Support Agent |
 
-### Finance (15 agents)
+### Finance (17 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -94,8 +94,10 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | finance-credit-memo | Cy Credit Memo & Underwriting Agent |
 | finance-lbo-model-narrative | Cy LBO Model & Narrative Agent |
 | finance-s1-section-drafting | Cy S-1 Drafting & Capital Markets Agent |
+| finance-audit-support-specialist | Cy Audit Support Specialist Agent |
+| finance-impairment-testing | Cy Impairment Testing Agent |
 
-### Insurance (13 agents) — coming in next coverage-matrix commit
+### Insurance (14 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -112,6 +114,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | insurance-reinsurance-treaty-review | Cy Reinsurance Treaty Review & Wording Agent |
 | insurance-claims-reserve-analysis | Cy Claims Reserve & Triangle Analysis Agent |
 | insurance-cat-model-commentary | Cy Cat Model Commentary & PML Agent |
+| insurance-producer-commission-ops | Cy Producer & Commission Ops Agent |
 
 ### Commercial Real Estate (13 agents)
 
@@ -131,7 +134,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | cre-debt-placement | Cy Debt Placement & Financing Agent |
 | cre-tax-abatement | Cy Tax Abatement & Incentives Agent |
 
-### Residential Real Estate (13 agents)
+### Residential Real Estate (14 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -148,6 +151,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | residential-appraisal-narrative | Cy Appraisal Narrative & Rebuttal Agent |
 | residential-inspection-review | Cy Inspection Review & Negotiation Agent |
 | residential-title-commitment-review | Cy Title Commitment & Curative Agent |
+| residential-foreclosure-reo | Cy Foreclosure & REO Specialist Agent |
 
 ### Consulting (13 agents)
 

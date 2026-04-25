@@ -1,8 +1,8 @@
 # Insurance — Workflow Coverage Matrix
 
 **Vertical:** Insurance
-**Cyrenza agents in this vertical:** 13 (10 baseline + 3 specialist)
-**Coverage status:** 23 of 26 canonical workflows covered (88%)
+**Cyrenza agents in this vertical:** 14 (10 baseline + 4 specialist)
+**Coverage status:** 24 of 26 canonical workflows covered (92%)
 **Last updated:** 2026-04
 **Status:** Published — sharable with prospects
 
@@ -48,10 +48,14 @@ Email
 | Reinsurance + Cat | 4 | 4 | 0 | 0 | 0 |
 | Compliance + Regulatory | 4 | 4 | 0 | 0 | 0 |
 | Actuarial + Capital | 3 | 3 | 0 | 0 | 0 |
-| Distribution + Service | 3 | 1 | 1 | 1 | 0 |
-| **Total** | **26** | **23** | **2** | **1** | **0** |
+| Distribution + Service | 3 | 2 | 1 | 0 | 0 |
+| **Total** | **26** | **24** | **2** | **0** | **0** |
 
-**88% covered, 8% partial, 4% planned, 0% out-of-scope.**
+**92% covered, 8% partial, 0% planned, 0% out-of-scope.**
+
+> **Phase 3 Batch 5 update (2026-04-25):** Producer + commission
+> ops specialist shipped — workflow 26 advances from Planned to
+> Covered.
 
 ---
 
@@ -119,7 +123,7 @@ Email
 |---|---|---|---|
 | 24 | Policy renewal lifecycle management | ✓ | Cy Policy Renewal & Lifecycle Management Agent |
 | 25 | Fraud insights + investigation | ◐ | Cy Fraud Insights & Investigation Agent (analysis covered; integration with SIU case-management systems is partial) |
-| 26 | Producer / agent performance + commission ops | ⏱ | Q2 2027 roadmap — distribution-management workflows |
+| 26 | Producer / agent performance + commission ops | ✓ | Cy Producer & Commission Ops Agent |
 
 ---
 
@@ -127,7 +131,7 @@ Email
 
 In addition to the 10 baseline Insurance agents shown on
 [`/solutions/insurance`](https://cyrenza.com/solutions/insurance),
-Firm + Enterprise tier customers gain access to 3 specialist
+Firm + Enterprise tier customers gain access to 4 specialist
 agents:
 
 | Agent | Specialism |
@@ -135,6 +139,7 @@ agents:
 | Cy Reinsurance Treaty Review & Wording Agent | Treaty review (QS / XL / Cat / Facultative) + special clauses + commutation mechanics + market positioning |
 | Cy Claims Reserve & Triangle Analysis Agent | Book-level reserve studies + triangle analysis + IBNR methodology + sensitivity |
 | Cy Cat Model Commentary & PML Agent | Cat-model output interpretation (RMS / AIR / KCC) + PML metrics + non-modelled gaps + climate-conditioned views |
+| Cy Producer & Commission Ops Agent | Producer appointment + licensing maintenance + commission schedule + KPI tracking + compliance audits + carrier-producer relationships |
 
 These specialist agents activate alongside the 10 baseline Insurance
 agents on Firm + Enterprise tier and are reviewed by **vertical +

@@ -1,0 +1,56 @@
+id: producer_commission_ops_memo
+name: Producer + Commission Operations Memo
+guidance: >-
+  Insurance distribution + producer-management deliverable.
+  Covers producer (agent / broker) appointment + onboarding,
+  licensing maintenance, commission-schedule design + payment,
+  performance + production tracking, compliance audits, and
+  carrier-producer relationship management. Distinct from the
+  existing claims / underwriting / policy templates — this is
+  the distribution-side workflow for carriers + MGAs + MGUs +
+  brokerages.
+sections:
+  - heading: Producer + Distribution Context
+    min_words: 250
+    required: true
+    guidance: Carrier / MGA / MGU / brokerage entity, producer-relationship type (captive / independent / wholesale broker), book-of-business segment + lines (P&C / L&H / specialty), state-licensing scope, current producer-count + production volume.
+  - heading: Producer Appointment + Onboarding
+    min_words: 350
+    required: true
+    guidance: Appointment process — license-verification (NIPR), background check, E&O coverage, anti-fraud-warnings filing, state-DOI appointment-filing. Onboarding workflow — system access (carrier portal, AMS), product training, commission-schedule walkthrough, code-of-conduct acknowledgement.
+  - heading: Licensing + Compliance Maintenance
+    min_words: 350
+    required: true
+    guidance: Continuing-education (CE) tracking per producer per state. License-expiration monitoring + renewal coordination. Anti-money-laundering training (BSA / AML), Producer-licensing fee management. State-specific producer-handling rules. Termination + appointment-withdrawal process.
+  - heading: Commission Schedule Design + Approval
+    min_words: 400
+    required: true
+    guidance: Commission structure — base commission %, contingent / overrides, profit-sharing / volume bonus, deferred-commission, persistency bonus. Per-line / per-state / per-product variation. Schedule-approval governance (CFO + CCO). Quote / quote-bind / direct-bill commission-trigger differences.
+  - heading: Commission Payment Operations
+    min_words: 400
+    required: true
+    guidance: Commission-calculation methodology. Earned-vs-billed accounting (commission earned at premium-receipt). Charge-back rules (cancelled policies, return premiums). Payment cadence (weekly / bi-weekly / monthly). 1099 reporting + tax compliance. Reconciliation between AMS + GL + commission-payable-trust-account.
+  - heading: Performance + Production Tracking
+    min_words: 400
+    required: true
+    guidance: Producer KPIs — gross written premium (GWP), policy count, retention rate, cross-sell rate, claim ratio, lapse rate. Top + bottom quartile producer identification. Coaching + performance-improvement plans for under-performers. Top-producer recognition + retention-strategy.
+  - heading: Compliance + Audits
+    min_words: 350
+    required: true
+    guidance: Random-sample producer-file audits (licensing currency + E&O + appointment-filing). Suspicious-activity-reporting (SAR) flagging. Anti-fraud + suitability reviews. State-DOI examination preparation. Customer-complaint-handling per producer + escalation thresholds.
+  - heading: Carrier-Producer Relationship Management
+    min_words: 300
+    required: true
+    guidance: Producer-carrier relationship governance — quarterly business reviews, annual contract renewals, exclusive vs non-exclusive agreements. Independent-agent-association (IAA) liaison. Network-broker relationships (Acrisure / HUB / Brown & Brown / Marsh / Aon / Gallagher). Wholesale-broker-relationship management for E&S lines.
+  - heading: Termination + Off-Boarding
+    min_words: 250
+    required: true
+    guidance: Termination triggers (performance / compliance / for-cause / mutual). Off-boarding workflow — system access revocation, book-of-business transfer, customer-notification, deferred commission settlement, producer-non-compete enforcement. State-DOI appointment-withdrawal filing.
+  - heading: Recommendations + Next Steps
+    min_words: 250
+    required: true
+    guidance: Producer-mix optimisation recommendations. Commission-schedule adjustments. Compliance-program improvements. Retention strategies for top producers. Termination decisions for non-compliant or under-performing producers. Quarterly producer-management calendar.
+  - heading: Appendix
+    min_words: 200
+    required: true
+    guidance: Producer-roster, commission-schedule reference, KPI-dashboard data, compliance-audit-log, state-DOI appointment status by state, sample termination + appointment-withdrawal forms.

@@ -1,8 +1,8 @@
 # Finance — Workflow Coverage Matrix
 
 **Vertical:** Finance
-**Cyrenza agents in this vertical:** 15 (10 baseline + 5 specialist)
-**Coverage status:** 25 of 28 canonical workflows covered (89%)
+**Cyrenza agents in this vertical:** 17 (10 baseline + 7 specialist)
+**Coverage status:** 27 of 28 canonical workflows covered (96%)
 **Last updated:** 2026-04
 **Status:** Published — sharable with prospects
 
@@ -49,10 +49,14 @@ Email
 | Valuation + Modeling | 5 | 5 | 0 | 0 | 0 |
 | Capital Markets + IPO | 4 | 4 | 0 | 0 | 0 |
 | FP&A + Corporate Finance | 4 | 3 | 1 | 0 | 0 |
-| Audit + Assurance | 2 | 0 | 0 | 2 | 0 |
-| **Total** | **28** | **25** | **1** | **2** | **0** |
+| Audit + Assurance | 2 | 2 | 0 | 0 | 0 |
+| **Total** | **28** | **27** | **1** | **0** | **0** |
 
-**89% covered, 4% partial, 7% planned, 0% out-of-scope.**
+**96% covered, 4% partial, 0% planned, 0% out-of-scope.**
+
+> **Phase 3 Batch 5 update (2026-04-25):** Audit-support specialist
+> + impairment-testing specialist agents shipped — workflows 27 +
+> 28 advance from Planned to Covered.
 
 ---
 
@@ -128,20 +132,19 @@ Email
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 27 | Audit support memo + PBC list preparation | ⏱ | Currently on basic Cy Audit Support & Review Agent; specialist external-audit-coordinator + AS 2201 deficiency-classification engine is on Q1 2027 roadmap |
-| 28 | Impairment testing memo (ASC 350 + ASC 360 + ASC 326) | ⏱ | Template ships in Q4 2026; specialist agent in Q1 2027 |
+| 27 | Audit support memo + PBC list preparation | ✓ | Cy Audit Support Specialist Agent |
+| 28 | Impairment testing memo (ASC 350 + ASC 360 + ASC 326) | ✓ | Cy Impairment Testing Agent |
 
-> **Audit + assurance gap note:** Customer demand for full-service
-> audit + assurance vertical AI has driven roadmap commitment of
-> two specialist agents in Q1 2027:
+> **Audit + assurance update (Phase 3 Batch 5, 2026-04-25):** Both
+> specialist agents shipped ahead of original Q1 2027 plan:
 >
-> - `finance-audit-walkthrough` — automating PBC + walkthrough
->   documentation
-> - `finance-impairment-testing` — automating ASC 350 + 360 + 326
->   impairment workflows
->
-> Customer-side feedback in Design Partner Program directly informs
-> these specs.
+> - **Cy Audit Support Specialist Agent** — full external-audit-cycle
+>   workflow (walkthroughs + PBC + controls evidence + prior-year-
+>   remediation lifecycle + SOC reliance + audit-committee comms)
+> - **Cy Impairment Testing Agent** — ASC 350 / 360 / 326 impairment
+>   testing (RU identification + multi-approach fair-value + key-
+>   assumption documentation + sensitivity + threshold analysis +
+>   conclusion deferred to mgmt + auditor concurrence)
 
 ---
 
@@ -149,7 +152,7 @@ Email
 
 In addition to the 10 baseline Finance agents shown on
 [`/solutions/finance`](https://cyrenza.com/solutions/finance),
-Firm + Enterprise tier customers gain access to 5 specialist
+Firm + Enterprise tier customers gain access to 7 specialist
 agents:
 
 | Agent | Specialism |
@@ -159,6 +162,8 @@ agents:
 | Cy Credit Memo & Underwriting Agent | Senior debt + mezzanine + restructuring + recap memos |
 | Cy LBO Model & Narrative Agent | LBO modeling + value-creation narrative + return analysis |
 | Cy S-1 Drafting & Capital Markets Agent | S-1 / S-4 section drafting + IPO readiness + capital-markets diligence |
+| Cy Audit Support Specialist Agent | External-audit-cycle support — walkthroughs + PBC list + controls evidence + prior-year-remediation lifecycle |
+| Cy Impairment Testing Agent | ASC 350 + ASC 360 + ASC 326 impairment testing with multi-approach fair-value + sensitivity + threshold analysis |
 
 These specialist agents activate alongside the 10 baseline Finance
 agents on Firm + Enterprise tier and are reviewed by **vertical +

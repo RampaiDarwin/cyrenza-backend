@@ -128,6 +128,13 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "market_update": "research",
         "fpa_plan": "research",
         "lp_letter": "research",
+        # Audit + assurance + impairment testing — finance-acct archetype
+        # bridges into business vertical's finance_acct reviewer; using
+        # the credit / underwriting reviewer as the closest finance-side
+        # match until a finance-audit archetype reviewer ships
+        # (Phase 3 Batch 5 — gap-closing).
+        "audit_walkthrough_memo": "credit",
+        "impairment_testing_memo": "credit",
     },
     # Commercial Real Estate — three archetypes (underwriting / debt /
     # asset_mgmt). Archetype reviewer YAMLs are forward-compatible:
@@ -161,6 +168,11 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         # Transaction coordinator work — inspection + title reviews.
         "residential_inspection_review": "tx_coord",
         "residential_title_commitment_review": "tx_coord",
+        # Foreclosure / REO specialist (Phase 3 Batch 5 — gap-closing).
+        # Routes to tx_coord archetype as closest fit (transaction-
+        # mechanics-heavy, lender / servicer coordination similar to
+        # title-curative work).
+        "foreclosure_reo_memo": "tx_coord",
     },
     # Insurance — four archetypes (p_c / l_h / reinsurance / claims).
     # Archetype reviewer YAMLs forward-compatible (Phase 3 Batch 4).
@@ -178,6 +190,10 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "coverage_gap_analysis": "p_c",
         # Life + health — actuarial work.
         "actuarial_report": "l_h",
+        # Producer + commission ops (Phase 3 Batch 5 — gap-closing).
+        # Distribution-side ops; routes to p_c archetype as closest
+        # fit (distribution + commercial-license-handling overlap).
+        "producer_commission_ops_memo": "p_c",
     },
     # Consulting — three archetypes (strategy / ops / digital).
     # Archetype reviewer YAMLs forward-compatible.

@@ -1,0 +1,53 @@
+id: foreclosure_reo_memo
+name: Foreclosure / REO Specialist Memo
+guidance: >-
+  Specialist deliverable for residential real estate
+  foreclosure + REO (real estate owned) workflows. Covers
+  pre-foreclosure short-sale evaluation, foreclosure-process
+  navigation, REO-property-disposition strategy, asset-
+  management-during-foreclosure, and HUD / Fannie / Freddie /
+  servicer coordination. Distinct from the standard
+  residential template set — REO + foreclosure has unique
+  legal-process timelines, lender-relationship dynamics, and
+  property-condition considerations.
+sections:
+  - heading: Property + Borrower Context
+    min_words: 250
+    required: true
+    guidance: Property address + APN + MLS, borrower current status (delinquent / default / NOD filed / foreclosure-sale-scheduled / post-foreclosure / REO-active), lender / servicer name, loan balance + UPB + arrears, prior-year tax + insurance escrow status.
+  - heading: Foreclosure-Process Status + Timeline
+    min_words: 350
+    required: true
+    guidance: State foreclosure type (judicial vs non-judicial) + timeline. Current stage (pre-foreclosure / NOD / lis pendens / sale-scheduled / sold / REO). State-specific timing benchmarks. Servicer's foreclosure attorney + venue. Rescission / right-of-redemption period if applicable.
+  - heading: Short-Sale Evaluation (Pre-Foreclosure)
+    min_words: 400
+    required: true
+    guidance: If pre-foreclosure — short-sale viability analysis. BPO (broker price opinion) + comparable sales support. Net-to-lender calculation (sale price - closing costs - prior liens - other obligations). Lender short-sale-approval likelihood. HAFA / state-program eligibility. Tax-implications (1099-C cancellation of debt) + Mortgage Forgiveness Debt Relief Act exposure.
+  - heading: REO Property Condition + Disposition Strategy
+    min_words: 400
+    required: true
+    guidance: For REO properties — property-condition assessment (occupied vs vacant + cash-for-keys + eviction status), inspection findings, repairs-required, as-is vs repaired-list-price recommendation. Disposition strategy — auction (online / on-site) vs MLS-listing vs bulk-sale. Hold-vs-sell analysis if rental yield viable.
+  - heading: Lender / Servicer Coordination
+    min_words: 350
+    required: true
+    guidance: Lender / servicer relationship — Fannie Mae / Freddie Mac / FHA / VA / Ginnie Mae / private-label-MBS / portfolio. HUD case management for FHA. Servicer-specific submission requirements (Wells / Chase / NewRez / Mr Cooper / others). Submission-package preparation. Approval-timeline expectations + escalation paths.
+  - heading: Asset Management During Foreclosure
+    min_words: 350
+    required: true
+    guidance: Property preservation (winterisation, lawn maintenance, security, occupancy monitoring). Code-compliance + HOA-fee management. Insurance + lender-placed insurance coordination. Tax-payment coordination. Property-management costs vs forecast.
+  - heading: Investor / Buyer Pool
+    min_words: 300
+    required: true
+    guidance: Target buyer profile — owner-occupant + first-time-buyer (if FHA) + investor (cash-buyer + fix-and-flip + buy-and-hold). Investor-network outreach (national auction platforms — Hubzu, Auction.com; local networks). Reserve / minimum-bid considerations.
+  - heading: Legal + Title Considerations
+    min_words: 300
+    required: true
+    guidance: Title-clearance status (foreclosure-sale title + curative actions). Tenant-protection laws (state-specific PTFA-equivalent). Eviction process if occupied (state-specific timeline + legal cost). Liens + encumbrances surviving foreclosure (HOA + tax + senior).
+  - heading: Recommended Strategy + Next Steps
+    min_words: 350
+    required: true
+    guidance: Recommended path — short-sale facilitation / foreclosure completion + REO-disposition / cash-for-keys + DIL (deed-in-lieu) + investor-acquisition. Owner of each next step (agent / servicer / borrower / attorney). Timeline + decision points. Expected net-proceeds analysis.
+  - heading: Appendix
+    min_words: 250
+    required: true
+    guidance: BPO + comparable-sales workpaper, foreclosure-process timeline diagram, lender / servicer correspondence log, property-condition photos + inspection summary, occupancy-status documentation, lien-search summary.

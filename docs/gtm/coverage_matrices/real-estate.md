@@ -1,8 +1,8 @@
 # Residential Real Estate — Workflow Coverage Matrix
 
 **Vertical:** Residential Real Estate
-**Cyrenza agents in this vertical:** 13 (10 baseline + 3 specialist)
-**Coverage status:** 22 of 24 canonical workflows covered (92%)
+**Cyrenza agents in this vertical:** 14 (10 baseline + 4 specialist)
+**Coverage status:** 23 of 24 canonical workflows covered (96%)
 **Last updated:** 2026-04
 **Status:** Published — sharable with prospects
 
@@ -46,10 +46,14 @@ If your firm runs a Residential workflow not in this list,
 | Transaction Coordination | 5 | 5 | 0 | 0 | 0 |
 | Disclosures + Reviews | 3 | 3 | 0 | 0 | 0 |
 | Mortgage + Financing | 2 | 2 | 0 | 0 | 0 |
-| Specialty | 4 | 2 | 1 | 1 | 0 |
-| **Total** | **24** | **22** | **1** | **1** | **0** |
+| Specialty | 4 | 3 | 1 | 0 | 0 |
+| **Total** | **24** | **23** | **1** | **0** | **0** |
 
-**92% covered, 4% partial, 4% planned, 0% out-of-scope.**
+**96% covered, 4% partial, 0% planned, 0% out-of-scope.**
+
+> **Phase 3 Batch 5 update (2026-04-25):** Foreclosure / REO
+> specialist shipped — workflow 24 advances from Planned to
+> Covered.
 
 ---
 
@@ -115,7 +119,7 @@ If your firm runs a Residential workflow not in this list,
 | 21 | Short sale evaluation | ✓ | Cy Client Advisory & Documentation Agent |
 | 22 | Relocation referral package (corporate-relocation) | ✓ | Cy Client Advisory & Documentation Agent |
 | 23 | Rental yield analysis (investment property) | ◐ | Cy Rental Yield & Report Agent (analysis covered; integration with rental-management platforms is partial) |
-| 24 | Foreclosure / REO specialist workflows | ⏱ | Q1 2027 roadmap |
+| 24 | Foreclosure / REO specialist workflows | ✓ | Cy Foreclosure & REO Specialist Agent |
 
 ---
 
@@ -123,7 +127,7 @@ If your firm runs a Residential workflow not in this list,
 
 In addition to the 10 baseline Residential agents shown on
 [`/solutions/real-estate`](https://cyrenza.com/solutions/real-estate),
-Firm + Enterprise tier customers gain access to 3 specialist
+Firm + Enterprise tier customers gain access to 4 specialist
 agents:
 
 | Agent | Specialism |
@@ -131,6 +135,7 @@ agents:
 | Cy Appraisal Narrative & Rebuttal Agent | Listing-agent appraisal-rebuttal preparation + comparable-justification + USPAP-aware framing |
 | Cy Inspection Review & Negotiation Agent | Inspection-report review + material / cosmetic / deal-killing categorisation + negotiation-posture recommendation |
 | Cy Title Commitment & Curative Agent | Title-commitment Schedule B exception review + curative-action sequencing + endorsement recommendations |
+| Cy Foreclosure & REO Specialist Agent | Pre-foreclosure short-sale + REO disposition + lender / servicer coordination + state-specific foreclosure-process navigation |
 
 These specialist agents activate alongside the 10 baseline
 Residential agents on Firm + Enterprise tier and are reviewed by
