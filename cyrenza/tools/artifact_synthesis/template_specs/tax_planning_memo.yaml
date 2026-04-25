@@ -1,0 +1,47 @@
+id: tax_planning_memo
+name: Tax Planning + Structuring Memo
+guidance: >-
+  Tax planning + structuring memo for corporate, transactional,
+  cross-border, and individual tax matters. Covers structural
+  alternatives, IRC code citations + Treas. Reg references,
+  positive-law analysis, opinion-vs-advice distinction,
+  Circular 230 disclosure, and recommendation. For high-stakes
+  positions, more-likely-than-not (MLTN) or substantial-
+  authority (SAA) analysis required.
+sections:
+  - heading: Engagement + Scope
+    min_words: 200
+    required: true
+    guidance: Client + matter (corporate transaction / cross-border / individual / estate / multi-state). Reliance parties + opinion-tier (informal advice / written advice / Section 6694 reliance / Circular 230 covered opinion). Privilege considerations.
+  - heading: Facts + Assumptions
+    min_words: 400
+    required: true
+    guidance: Material facts presented + relied upon. Facts assumed (e.g., business purpose). Documents reviewed. Distinguish facts from assumptions; identify factual gaps requiring further development.
+  - heading: Issue + Analysis Framework
+    min_words: 350
+    required: true
+    guidance: Tax issue(s) presented. Applicable IRC sections + Treas. Reg references. Relevant case law + revenue rulings + private letter rulings (precedent-vs-non-precedent distinction).
+  - heading: Substantive Analysis
+    min_words: 600
+    required: true
+    guidance: Per issue — statutory analysis, regulatory analysis, case law application, alternative authorities. Counter-arguments. Treasury / IRS pronouncements awareness. Cross-border treaty considerations if applicable.
+  - heading: Tax Position Strength
+    min_words: 350
+    required: true
+    guidance: Position strength assessment — should-level (95%+) / more-likely-than-not (>50%) / substantial-authority (>40%) / reasonable-basis (>20%). Disclosure obligations under §6662 substantial understatement + §6694. Reportable-transaction analysis (§6011 / §6111 / §6112).
+  - heading: Structural Alternatives
+    min_words: 400
+    required: true
+    guidance: Alternative structures considered. Tax-efficiency comparison. Non-tax considerations (commercial + regulatory + administrative). Recommended structure + rationale.
+  - heading: Implementation Steps
+    min_words: 350
+    required: true
+    guidance: Specific implementation steps. Required filings (entity classification 8832, S-corp 2553, treaty position, GILTI, FATCA / FBAR / 8865 / 8858 / 5471). Effective dates + retroactive vs prospective. Tax-counsel signoff requirements.
+  - heading: Risk Factors + Audit Posture
+    min_words: 300
+    required: true
+    guidance: Audit-risk assessment (audit-likelihood + likely IRS challenge). Documentation requirements. Position-defence preparation. State-tax exposure. International + transfer-pricing exposure.
+  - heading: Recommendation + Circular 230 Disclosure
+    min_words: 250
+    required: true
+    guidance: Recommendation + reliance instructions. Circular 230 disclosure (advice cannot be used to avoid penalties unless covered-opinion criteria met). Privilege + work-product considerations.

@@ -54,7 +54,7 @@ contract negotiations.
 
 Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agent`**. This registry maps repository `agent_id` slugs to customer-visible names.
 
-### Legal (17 agents)
+### Legal (28 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -75,6 +75,17 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | legal-investigation-timeline | Cy Investigation Timeline & Forensics Agent |
 | legal-patent-prosecution-support | Cy Patent Prosecution & USPTO Support Agent |
 | legal-trial-prep | Cy Trial Prep & Strategy Agent |
+| legal-securities-counsel | Cy Securities Counsel Agent |
+| legal-tax-counsel | Cy Tax Counsel Agent |
+| legal-employment-law | Cy Employment Law Counsel Agent |
+| legal-bankruptcy-counsel | Cy Bankruptcy Counsel Agent |
+| legal-privacy-counsel | Cy Privacy Counsel Agent |
+| legal-government-contracts | Cy Government Contracts Counsel Agent |
+| legal-international-counsel | Cy International Counsel Agent |
+| legal-class-action | Cy Class Action Counsel Agent |
+| legal-white-collar | Cy White Collar Defense Counsel Agent |
+| legal-energy-environmental | Cy Energy & Environmental Counsel Agent |
+| legal-real-estate-counsel | Cy Real Estate Legal Counsel Agent |
 
 ### Finance (17 agents)
 

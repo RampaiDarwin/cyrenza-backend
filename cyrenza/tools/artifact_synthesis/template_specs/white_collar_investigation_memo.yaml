@@ -1,0 +1,51 @@
+id: white_collar_investigation_memo
+name: White Collar Investigation Memo
+guidance: >-
+  White-collar internal-investigation + government-investigation
+  defense memo. Covers FCPA + AML + sanctions + securities-fraud
+  + healthcare-fraud + tax-fraud + cybercrime cases. Includes
+  voluntary-disclosure analysis, DOJ Corporate Enforcement Policy
+  + cooperation credit, monitorship + plea / NPA / DPA
+  considerations, individual-vs-entity-liability, witness
+  preparation + privilege protocols.
+sections:
+  - heading: Investigation Context
+    min_words: 300
+    required: true
+    guidance: Government inquiry source (whistleblower / SEC / DOJ / FBI / FinCEN / OFAC / IRS-CI / state-AG / foreign / SRO). Investigation scope. Internal-investigation vs government-investigation status. Privileged-attorney-work-product framework.
+  - heading: Substantive Statute Analysis
+    min_words: 500
+    required: true
+    guidance: Per applicable statute — FCPA (15 USC § 78dd-1, 78dd-2, 78dd-3, 78m). AML (BSA + FinCEN). Sanctions (OFAC + IEEPA + TWEA). Securities fraud (10b-5 + Section 17). Wire fraud (18 USC § 1343) + mail fraud (1341). Healthcare fraud (False Claims Act + AKS). Computer fraud (CFAA). Tax (§ 7201 + § 7206).
+  - heading: Voluntary Disclosure Analysis
+    min_words: 450
+    required: true
+    guidance: DOJ Corporate Enforcement Policy (CEP) + voluntary-self-disclosure framework. Cooperation-credit factors. Monaco Memo (October 2021) + Garland Memo (2022) updates. Pilot Program timeliness + responsiveness criteria. Individual-prosecution requirements (Yates Memo + Monaco Memo).
+  - heading: Internal Investigation Workplan
+    min_words: 500
+    required: true
+    guidance: Investigation scope + timeline. Document collection + custodian list. Email + chat search + ESI. Interview list + sequencing. Privilege + work-product protection. Upjohn warnings. Foreign-jurisdiction privilege variations. Investigation-vendor selection (forensic accountants + e-discovery + computer forensics).
+  - heading: Witness Preparation + Interviews
+    min_words: 400
+    required: true
+    guidance: Interview-prep protocol. Upjohn warning script. Preservation-of-employer's-privilege. Pool counsel for individuals (Garrity considerations for employees). Recorded vs unrecorded. Foreign-witness considerations (Hague Convention + LRMs).
+  - heading: Cooperation Credit Strategy
+    min_words: 400
+    required: true
+    guidance: DOJ + SEC cooperation-credit best practices. Specific evidence + facts produced. Witness availability. Document-production timing. Restitution + remediation. Cooperation-agreement negotiation. Privilege-waiver risk-assessment.
+  - heading: Settlement Pathways
+    min_words: 400
+    required: true
+    guidance: Plea agreement vs deferred-prosecution-agreement (DPA) vs non-prosecution-agreement (NPA) vs declination. Monitorship considerations + scope. Restitution + forfeiture. Compliance-program-enhancements. Individual carve-outs.
+  - heading: Compliance Program Remediation
+    min_words: 350
+    required: true
+    guidance: DOJ Compliance Program Evaluation Framework. Specific remediation — risk assessment update, policy + training, monitoring + auditing, incentives + discipline, communication + reporting. Demonstrating effectiveness.
+  - heading: Individual Liability + Carve-Outs
+    min_words: 300
+    required: true
+    guidance: Yates Memo individual-accountability requirements. Cooperation-credit conditional on individual-information. D&O insurance considerations. Indemnification + advancement of fees.
+  - heading: Risk + Recommendation
+    min_words: 350
+    required: true
+    guidance: Government-prosecution risk + likely outcome. Voluntary disclosure go / no-go decision. Defence strategy framework. Specific recommended actions + ownership + timeline.

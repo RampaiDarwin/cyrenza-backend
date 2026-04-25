@@ -1,0 +1,50 @@
+id: cross_border_ma_memo
+name: Cross-Border M&A + Foreign Investment Memo
+guidance: >-
+  Cross-border M&A advisory memo covering CFIUS review,
+  foreign-investment screening (UK NSI, EU FDI, China + India
+  + Australia equivalents), antitrust pre-merger filings (HSR
+  done elsewhere; this is foreign + multi-jurisdictional),
+  export controls (ITAR + EAR), tax structuring, and cross-
+  border-deal mechanics.
+sections:
+  - heading: Transaction Overview + Parties
+    min_words: 300
+    required: true
+    guidance: Buyer + target jurisdictions. Deal structure (stock / asset / merger / cross-border merger). Industry + sensitive-sector identification. Total consideration + financing.
+  - heading: CFIUS Review (US-Inbound)
+    min_words: 500
+    required: true
+    guidance: CFIUS jurisdiction analysis (covered transaction definition). Foreign-person analysis. TID U.S. business assessment. Critical technology / critical infrastructure / sensitive personal data determination. Mandatory vs voluntary filing analysis. Declaration-vs-Joint-Voluntary-Notice. Mitigation-agreement preparation. Withdrawal-and-refile considerations.
+  - heading: Foreign-Investment Screening (Non-US)
+    min_words: 500
+    required: true
+    guidance: UK National Security + Investment Act (NSI 2022). EU FDI Screening Regulation + member-state regimes (Germany AWG, France PIA, Italy Golden Power, Spain LAS, others). China FDI National Security Review. India PIB + FEMA. Australia FIRB. Per-jurisdiction trigger + filing + timing.
+  - heading: Antitrust + Competition Filings
+    min_words: 400
+    required: true
+    guidance: Multi-jurisdictional antitrust filings — EU EUMR, UK CMA, China SAMR, India CCI, Brazil CADE, others. Substantive standards (SLC vs SIEC vs effects-on-competition). Filing thresholds + timing. Coordination of filings + closing conditions.
+  - heading: Export Controls + Sanctions
+    min_words: 400
+    required: true
+    guidance: ITAR (defense). EAR (dual-use). Sanctions (OFAC + EU + UK + UN). End-user / end-use restrictions. Diversion-risk assessment. License requirements + advance opinions.
+  - heading: Tax Structuring (Cross-Border)
+    min_words: 450
+    required: true
+    guidance: Cross-border tax considerations — treaty-shopping, hybrid-mismatch, BEPS, GILTI, FATCA. Treaty-relief + withholding optimisation. Domestic + foreign acquisition vehicle. Tax-step-up. Anti-inversion + § 7874 considerations.
+  - heading: Regulatory + Sectoral
+    min_words: 400
+    required: true
+    guidance: Sector-specific approvals (banking + insurance + telecoms + utilities + health + defense + media). FCC / FAA / NRC / DOE / CFPB / OCC / FRB / FDIC. Local-content + employment commitments. Approval-timing + closing conditions.
+  - heading: Deal Mechanics + Documentation
+    min_words: 350
+    required: true
+    guidance: Cross-border deal structures (forward / reverse triangular). Currency + foreign-exchange. Escrow + payment-mechanism. Disclosure-schedule jurisdiction conventions. Governing law + dispute resolution (arbitration venues, NY law / UK law / Delaware).
+  - heading: Closing Conditions + Timeline
+    min_words: 300
+    required: true
+    guidance: Regulatory closing conditions. Long-stop date + termination provisions. Material-adverse-change (MAC) considerations. Long-form integrated timeline.
+  - heading: Risk + Recommendation
+    min_words: 300
+    required: true
+    guidance: Material-deal-risk assessment (regulatory denial probability, conditions imposed, timing slip). Mitigation — divestiture commitments, mitigation agreements, structural conditions. Recommendation.

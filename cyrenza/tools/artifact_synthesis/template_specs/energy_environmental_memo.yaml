@@ -1,0 +1,46 @@
+id: energy_environmental_memo
+name: Energy + Environmental Compliance Memo
+guidance: >-
+  Energy regulatory + environmental compliance memo for energy
+  + industrial + manufacturing clients. Covers FERC + state PUC
+  regulation, EPA + state environmental compliance (Clean Air
+  Act, Clean Water Act, RCRA, CERCLA, TSCA), permit applications
+  + renewals, climate disclosures (SEC + EU + state), and
+  enforcement defense.
+sections:
+  - heading: Engagement Context
+    min_words: 250
+    required: true
+    guidance: Client + facility / project. Industry sector (oil + gas / power generation / renewables / industrial / manufacturing / waste / mining). Jurisdiction (federal + state + local). Matter type (compliance / permit / enforcement / disclosure).
+  - heading: Regulatory Framework
+    min_words: 500
+    required: true
+    guidance: Federal — Clean Air Act (CAA) + Clean Water Act (CWA) + RCRA + CERCLA + TSCA + EPCRA + SDWA. Energy regulatory — FERC + NERC + state PUCs. Wildlife + lands — ESA + NEPA + MMPA. Climate — SEC climate disclosure + state climate (CA SB 253 / SB 261, EU CSRD). State-equivalent + local ordinances.
+  - heading: Permit + Compliance Status
+    min_words: 400
+    required: true
+    guidance: Required permits inventory (Title V air, NPDES water, RCRA hazardous-waste, CWA Section 404, etc.). Permit-renewal timeline. Compliance with permit conditions. Reporting obligations (annual emissions, discharge monitoring, hazardous-waste manifests).
+  - heading: Climate + ESG Disclosures
+    min_words: 450
+    required: true
+    guidance: SEC climate disclosure rules (subject to litigation outcomes). EU CSRD + ESRS. CA SB 253 (Scope 1+2+3 reporting) + SB 261 (climate-related financial risk). TCFD framework alignment. Materiality assessment. Scenario analysis. Verification + assurance requirements.
+  - heading: Enforcement + Litigation
+    min_words: 400
+    required: true
+    guidance: EPA enforcement landscape — CAA Section 113 + CWA Section 309 civil penalties. Citizen-suit risk (NGO + community). Criminal-enforcement risk (CAA + CWA + RCRA + CERCLA criminal provisions + § 113(c)). State-AG enforcement. NRDC + Sierra Club + Earthjustice litigation patterns.
+  - heading: CERCLA / Brownfields / Environmental Liability
+    min_words: 400
+    required: true
+    guidance: CERCLA + state-equivalent strict-liability framework. PRP analysis. Brownfield + Voluntary Cleanup Program (state-administered). Innocent-purchaser + bona-fide-prospective-purchaser defenses. Environmental insurance (PLL + cost-cap).
+  - heading: Energy Regulatory Specifics
+    min_words: 400
+    required: true
+    guidance: FERC jurisdiction (interstate transmission, wholesale rates, gas pipelines). State PUC authority (retail distribution, integrated resource planning, renewable portfolio standards). FERC Order 1000 + grid-modernisation. Renewable energy credits + transferability.
+  - heading: Cross-Cutting + Emerging
+    min_words: 300
+    required: true
+    guidance: PFAS regulatory landscape (EPA + state). Emerging biofuels + hydrogen + carbon capture regulation. ESG litigation trend + greenwashing-disclosure exposure. Climate-tort litigation (cities + states v majors).
+  - heading: Risk + Compliance Roadmap
+    min_words: 350
+    required: true
+    guidance: Specific compliance gaps + remediation. Material-non-compliance escalation. Recommended actions + ownership + timeline. Decision-points + go-no-go gates.

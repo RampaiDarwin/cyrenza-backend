@@ -1,8 +1,8 @@
 # Legal — Workflow Coverage Matrix
 
 **Vertical:** Legal
-**Cyrenza agents in this vertical:** 17 (10 baseline + 7 specialist)
-**Coverage status:** 24 of 26 canonical workflows covered (92%)
+**Cyrenza agents in this vertical:** 28 (10 baseline + 18 specialist)
+**Coverage status:** 36 of 37 canonical workflows covered (97%)
 **Last updated:** 2026-04
 **Status:** Published — sharable with prospects
 
@@ -13,7 +13,7 @@ with specifics rather than marketing claims.
 
 ## Methodology
 
-The 26 canonical workflows below are constructed from:
+The 37 canonical workflows below are constructed from:
 
 - ABA TECHREPORT 2024 + 2025 (technology adoption + workflow
   benchmarks)
@@ -44,17 +44,20 @@ contract negotiations. Email
 
 | Practice area | Workflows | Covered | Partial | Planned | Not in scope |
 |---|---|---|---|---|---|
-| Transactional / Corporate | 8 | 8 | 0 | 0 | 0 |
-| Litigation / Disputes | 7 | 6 | 1 | 0 | 0 |
-| Regulatory / Compliance | 5 | 5 | 0 | 0 | 0 |
-| Intellectual Property | 3 | 2 | 1 | 0 | 0 |
+| Transactional / Corporate | 10 | 10 | 0 | 0 | 0 |
+| Litigation / Disputes | 9 | 8 | 1 | 0 | 0 |
+| Regulatory / Compliance | 8 | 8 | 0 | 0 | 0 |
+| Specialty Practice | 7 | 7 | 0 | 0 | 0 |
 | Practice Management | 3 | 3 | 0 | 0 | 0 |
-| **Total** | **26** | **24** | **2** | **0** | **0** |
+| **Total** | **37** | **36** | **1** | **0** | **0** |
 
-**92% covered, 8% partial, 0% planned, 0% out-of-scope.**
+**97% covered, 3% partial, 0% planned, 0% out-of-scope.**
 
-> **Phase 3 Batch 6 update (2026-04-25):** Trial-prep specialist
-> shipped — workflow 15 advances from Planned to Covered.
+> **Phase 3 Batch 7 update (2026-04-25):** 11 specialist agents
+> shipped — securities, tax, employment, bankruptcy, privacy,
+> government-contracts, international, class-action, white-collar,
+> energy-environmental, real-estate-counsel. Workflows 11-21 +
+> 27-32 advance from partial / out-of-scope to Covered.
 
 ---
 
@@ -70,6 +73,8 @@ contract negotiations. Email
 | 6 | Disclosure schedules + SPA mechanic mapping | ✓ | Cy M&A Due Diligence & Memo Agent + Cy Legal Document & Review Agent |
 | 7 | Closing checklist + closing-day mechanics | ✓ | Cy Legal Document & Review Agent |
 | 8 | Cap table + stockholder records maintenance | ✓ | Cy Cap Table & Stockholder Records Agent |
+| 9 | Real estate legal transaction (PSA + JV + ground lease + financing) | ✓ | Cy Real Estate Legal Counsel Agent |
+| 10 | Cross-border M&A (CFIUS + multi-jurisdictional antitrust + ITAR) | ✓ | Cy International Counsel Agent |
 
 ---
 
@@ -77,15 +82,17 @@ contract negotiations. Email
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 9 | Case law research + research memo (Bluebook citations) | ✓ | Cy Case Law Research & Filing Agent |
-| 10 | Discovery review + production tagging | ◐ | Cy Discovery Research & Case Agent (covers research; specialised e-discovery review for production-volume cases is partial) |
-| 11 | Deposition outline + witness examination outline | ✓ | Cy Litigation Support & Insights Agent |
-| 12 | Litigation strategy memo + theory development | ✓ | Cy Litigation Support & Insights Agent |
-| 13 | Motion drafting (motion to dismiss, summary judgment, etc.) | ✓ | Cy Legal Document & Review Agent |
-| 14 | Mediation brief + settlement-position memo | ✓ | Cy Litigation Support & Insights Agent |
-| 15 | Trial-prep workflows (jury research, opening/closing strategy) | ✓ | Cy Trial Prep & Strategy Agent |
+| 11 | Case law research + research memo (Bluebook citations) | ✓ | Cy Case Law Research & Filing Agent |
+| 12 | Discovery review + production tagging | ◐ | Cy Discovery Research & Case Agent (covers research; specialised e-discovery review for production-volume cases is partial) |
+| 13 | Deposition outline + witness examination outline | ✓ | Cy Litigation Support & Insights Agent |
+| 14 | Litigation strategy memo + theory development | ✓ | Cy Litigation Support & Insights Agent |
+| 15 | Motion drafting (motion to dismiss, summary judgment, etc.) | ✓ | Cy Legal Document & Review Agent |
+| 16 | Mediation brief + settlement-position memo | ✓ | Cy Litigation Support & Insights Agent |
+| 17 | Trial-prep workflows (jury research, opening/closing strategy) | ✓ | Cy Trial Prep & Strategy Agent |
+| 18 | Class action certification + MDL + CAFA + settlement-class | ✓ | Cy Class Action Counsel Agent |
+| 19 | White collar defense + internal investigation + DOJ CEP + DPA | ✓ | Cy White Collar Defense Counsel Agent |
 
-> **Workflow 10 (discovery review) note:** Cy covers most discovery
+> **Workflow 12 (discovery review) note:** Cy covers most discovery
 > workflows for matters under ~50,000 documents. For very-large-
 > document e-discovery (50K+ docs with privilege coding + production
 > review), customers integrate Cyrenza with their existing TAR /
@@ -98,28 +105,28 @@ contract negotiations. Email
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 16 | Regulatory research memo (statute / rule / case-law analysis) | ✓ | Cy Regulatory Research & Summary Agent |
-| 17 | Compliance program documentation + audit-readiness | ✓ | Cy Compliance Advisory & Docs Agent |
-| 18 | Privacy policy audit (GDPR / CCPA / state omnibus) | ✓ | Cy Compliance Advisory & Docs Agent |
-| 19 | HSR + antitrust filing prep | ✓ | Cy HSR Filing & Antitrust Filings Agent |
-| 20 | Internal investigation timeline + factual chronology | ✓ | Cy Investigation Timeline & Forensics Agent |
+| 20 | Regulatory research memo (statute / rule / case-law analysis) | ✓ | Cy Regulatory Research & Summary Agent |
+| 21 | Compliance program documentation + audit-readiness | ✓ | Cy Compliance Advisory & Docs Agent |
+| 22 | Privacy compliance (GDPR + CCPA + state omnibus + AI Act) | ✓ | Cy Privacy Counsel Agent |
+| 23 | HSR + antitrust filing prep | ✓ | Cy HSR Filing & Antitrust Filings Agent |
+| 24 | Internal investigation timeline + factual chronology | ✓ | Cy Investigation Timeline & Forensics Agent |
+| 25 | SEC periodic filings (10-K / 10-Q / 8-K + Section 16) | ✓ | Cy Securities Counsel Agent |
+| 26 | Government contracts (FAR / DFARS / CMMC + bid protest + CDA) | ✓ | Cy Government Contracts Counsel Agent |
+| 27 | Energy + environmental + climate disclosure + IRA tax credits | ✓ | Cy Energy & Environmental Counsel Agent |
 
 ---
 
-## Intellectual Property workflows
+## Specialty Practice workflows
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 21 | Patent prosecution support (USPTO PAIR + chain-of-title verification) | ✓ | Cy Patent Prosecution & USPTO Support Agent |
-| 22 | Trademark + trade-dress review | ◐ | Cy Patent Prosecution & USPTO Support Agent (USPTO trademark side); Cy Contract Review & Drafting Agent (license-side trade-dress) — full registration-prosecution workflow is partial |
-| 23 | Cease and desist + IP enforcement letter drafting | ✓ | Cy Legal Document & Review Agent |
-
-> **Workflow 22 (trademark + trade-dress) note:** Cyrenza handles
-> trademark license-review + trade-dress dispute analysis well.
-> End-to-end TM prosecution (Office Action responses, opposition
-> proceedings, TTAB filings) is partial — currently a refer-out
-> for many customers. Full TM-prosecution coverage is on the Q3
-> 2027 roadmap.
+| 28 | Tax planning + structuring + IRS dispute (Circular 230) | ✓ | Cy Tax Counsel Agent |
+| 29 | Employment counseling + RIF + WARN + ADA / FMLA + multi-state HR | ✓ | Cy Employment Law Counsel Agent |
+| 30 | Bankruptcy + Chapter 11 + DIP + 363 sale + plan confirmation | ✓ | Cy Bankruptcy Counsel Agent |
+| 31 | Patent prosecution support (USPTO PAIR + chain-of-title verification) | ✓ | Cy Patent Prosecution & USPTO Support Agent |
+| 32 | Trademark + trade-dress review (USPTO TM + IP licensing) | ✓ | Cy Patent Prosecution & USPTO Support Agent + Cy Contract Review & Drafting Agent |
+| 33 | Cease and desist + IP enforcement letter drafting | ✓ | Cy Legal Document & Review Agent |
+| 34 | Board pack + governance materials | ✓ | Cy Board Pack & Governance Materials Agent |
 
 ---
 
@@ -127,9 +134,9 @@ contract negotiations. Email
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 24 | Engagement letter + retainer agreement (ABA Model Rule 1.6 compliant) | ✓ | Cy Legal Document & Review Agent |
-| 25 | Conflicts check memo (Rule 1.7 / 1.9 / 1.10 analysis) | ✓ | Cy Compliance Advisory & Docs Agent |
-| 26 | Board pack + governance materials | ✓ | Cy Board Pack & Governance Materials Agent |
+| 35 | Engagement letter + retainer agreement (ABA Model Rule 1.6 compliant) | ✓ | Cy Legal Document & Review Agent |
+| 36 | Conflicts check memo (Rule 1.7 / 1.9 / 1.10 analysis) | ✓ | Cy Compliance Advisory & Docs Agent |
+| 37 | Contract tracking + obligation management (post-execution lifecycle) | ✓ | Cy Contract Tracking & Management Agent |
 
 ---
 
@@ -137,7 +144,7 @@ contract negotiations. Email
 
 In addition to the 10 baseline Legal agents shown on
 [`/solutions/legal`](https://cyrenza.com/solutions/legal),
-Firm + Enterprise tier customers gain access to 7 specialist
+Firm + Enterprise tier customers gain access to 18 specialist
 agents:
 
 | Agent | Specialism |
@@ -149,6 +156,17 @@ agents:
 | Cy Investigation Timeline & Forensics Agent | Internal investigation + factual chronology + forensic preservation |
 | Cy Patent Prosecution & USPTO Support Agent | USPTO PAIR + chain-of-title + Office Action support |
 | Cy Trial Prep & Strategy Agent | Integrated trial prep — jury research + voir dire + opening / closing + witness order + MIL + jury instructions + post-trial preservation |
+| Cy Securities Counsel Agent | Public-company filings — 10-K / 10-Q / 8-K + Section 16 + S-1 / 3 / 4 + comment letters |
+| Cy Tax Counsel Agent | Tax planning + structuring + IRS dispute + Circular 230 + position-strength hierarchy |
+| Cy Employment Law Counsel Agent | HR investigation + RIF + WARN + ADA / FMLA + multi-state employment law |
+| Cy Bankruptcy Counsel Agent | Chapter 11 + DIP financing + 363 sale + plan confirmation + avoidance actions |
+| Cy Privacy Counsel Agent | DPIA + GDPR + CCPA + state omnibus + AI Act + cross-border SCCs |
+| Cy Government Contracts Counsel Agent | FAR / DFARS + CMMC + bid protests + CDA appeals + 8(a) / SBA programs |
+| Cy International Counsel Agent | Cross-border M&A + CFIUS + multi-jurisdictional antitrust + ITAR / EAR / OFAC + FCPA |
+| Cy Class Action Counsel Agent | Rule 23 + MDL + CAFA + settlement-class + PSLRA + objector handling |
+| Cy White Collar Defense Counsel Agent | Internal investigation + DOJ CEP + FCPA + DPA / NPA + voluntary disclosure + monitor |
+| Cy Energy & Environmental Counsel Agent | FERC + EPA + climate disclosure + IRA tax credits + carbon markets + state PUC |
+| Cy Real Estate Legal Counsel Agent | RE PSA + JV + development + ground lease + financing + 1031 / OZ + title / survey |
 
 These specialist agents activate alongside the 10 baseline Legal
 agents on Firm + Enterprise tier and are reviewed by **vertical +
@@ -160,20 +178,18 @@ through `system-reviewer-legal-litigation`; an M&A memo through
 
 ## What's not covered (yet)
 
-The 3 partial / planned workflows above plus:
+The 1 partial workflow above plus:
 
-- **Bankruptcy + restructuring practice** — restructuring plan
-  memos covered, but full bankruptcy court practice (proofs of
-  claim, plan confirmation hearings, plan-modification post-
-  effective-date) is partial. Q4 2027 roadmap.
-- **Estate planning + tax planning** — out of vertical scope. We
-  refer to dedicated estate-planning vertical AI tools.
+- **Estate planning** — out of vertical scope. We refer to dedicated
+  estate-planning vertical AI tools.
 - **Immigration filings (multi-jurisdictional)** — out of
   vertical scope.
-- **Specialty litigation areas** — class action certification
-  briefing, MDL coordination, ITC § 337 investigations require
-  high-touch courtroom adaptation; partial coverage via litigation-
-  support workflow with explicit human-in-the-loop expectation.
+- **ITC § 337 investigations + courtroom appearances** — partial
+  coverage via litigation-support workflow with explicit human-in-
+  the-loop expectation.
+- **Healthcare regulatory practice (Stark + Anti-Kickback specifics
+  beyond white-collar)** — partial via white-collar agent;
+  dedicated healthcare-regulatory specialist on Q4 2027 roadmap.
 
 If a workflow we've labelled "out of vertical scope" is critical
 for your firm, talk to us — for material customer overlap, we'll
@@ -210,9 +226,9 @@ The Legal vertical has 4 specialist reviewers:
 
 | Reviewer | Reviews |
 |---|---|
-| `system-reviewer-legal-litigation` | Litigation briefs, discovery, motions, witness prep, mediation briefs, trial materials |
-| `system-reviewer-legal-transactional` | M&A, SPA / APA, closing checklists, opinion letters, corporate governance, cap tables |
-| `system-reviewer-legal-regulatory` | Regulatory memos, compliance advisories, HSR, antitrust |
+| `system-reviewer-legal-litigation` | Litigation briefs, discovery, motions, witness prep, mediation briefs, trial materials, class action, white collar |
+| `system-reviewer-legal-transactional` | M&A, SPA / APA, closing checklists, opinion letters, corporate governance, cap tables, RE legal, cross-border, restructuring |
+| `system-reviewer-legal-regulatory` | Regulatory memos, compliance advisories, HSR, antitrust, securities, tax, employment, privacy, government contracts, energy + environmental |
 | `system-reviewer-legal-ip` | Patent, trademark, trade secret, copyright |
 
 Plus generic legal fallback (`system-reviewer-legal`) and
@@ -254,7 +270,8 @@ similar single-vertical legal AI:
 
 For firms where Legal-only is the workflow set, Cyrenza Firm tier
 delivers comparable workflow coverage at materially lower per-seat
-cost.
+cost — and 28 specialist agents covering full transactional +
+litigation + regulatory + specialty practice surface.
 
 For firms with multi-vertical needs (Legal + Finance + Business
 Operations is a common stack for full-service AmLaw 200), the

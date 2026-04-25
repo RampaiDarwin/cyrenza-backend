@@ -83,6 +83,18 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "cap_table_memo": "transactional",
         "lease_abstract": "transactional",
         "board_pack": "transactional",
+        # Phase 3 Batch 7 — RE legal transactions (PSA + JV + leasing
+        # + financing + workouts). Routes to transactional archetype.
+        "cre_legal_transaction_memo": "transactional",
+        # Cross-border M&A + foreign-investment screening + multi-
+        # jurisdictional antitrust. Cross-border deal work is
+        # transactional with regulatory overlay; primary fit is
+        # transactional (deal structuring + reps + warranties).
+        "cross_border_ma_memo": "transactional",
+        # Bankruptcy + restructuring counsel — DIP financing, plan
+        # confirmation, asset sales. Transactional archetype (deal
+        # mechanics + creditor negotiation).
+        "restructuring_plan_memo": "transactional",
         # Litigation: briefs, motions, depositions, case memos,
         # internal investigation timelines.
         "case_memo": "litigation",
@@ -92,6 +104,13 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "pleading_draft": "litigation",
         "litigation_brief": "litigation",
         "investigation_timeline": "litigation",
+        # Phase 3 Batch 7 — class certification + MDL + CAFA +
+        # settlement-class. Routes to litigation archetype.
+        "class_certification_memo": "litigation",
+        # White collar defense + internal investigation + DOJ CEP +
+        # FCPA + DPA / NPA. Routes to litigation (investigation
+        # discipline + privilege protection + DOJ engagement).
+        "white_collar_investigation_memo": "litigation",
         # Regulatory: compliance, privacy, government investigations,
         # HSR / antitrust pre-filings.
         "regulatory_compliance_memo": "regulatory",
@@ -99,6 +118,28 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "sec_filing_memo": "regulatory",
         "antitrust_review": "regulatory",
         "hsr_analysis": "regulatory",
+        # Phase 3 Batch 7 — securities-counsel periodic filings (10-K /
+        # 10-Q / 8-K + Section 16). Routes to regulatory archetype.
+        "periodic_securities_report_memo": "regulatory",
+        # Tax planning + structuring + IRS dispute. Tax practice is
+        # regulatory-adjacent (Treasury / IRS authority + Circular
+        # 230 + position-strength hierarchy).
+        "tax_planning_memo": "regulatory",
+        # Employment + HR investigation + RIF + WARN + ADA / FMLA.
+        # Routes to regulatory archetype (DOL + EEOC + state agency
+        # framework).
+        "employment_counseling_memo": "regulatory",
+        # Privacy compliance + DPIA + GDPR + CCPA + AI Act. Routes to
+        # regulatory archetype.
+        "privacy_compliance_program_memo": "regulatory",
+        # Government contracts — FAR / DFARS / CMMC / bid protest /
+        # CDA. Routes to regulatory archetype (federal-acquisition-
+        # regulation framework).
+        "government_contracts_memo": "regulatory",
+        # Energy + environmental + climate disclosure + IRA tax
+        # credits. Routes to regulatory archetype (FERC + EPA + state-
+        # PUC framework).
+        "energy_environmental_memo": "regulatory",
         # IP: patents, trademarks, copyright.
         "patent_memo": "ip",
         "trademark_opinion": "ip",
