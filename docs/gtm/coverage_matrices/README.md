@@ -153,7 +153,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | insurance-environmental | Cy Environmental Insurance Agent |
 | insurance-marine | Cy Marine Insurance Agent |
 
-### Commercial Real Estate (15 agents)
+### Commercial Real Estate (17 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -172,6 +172,8 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | cre-tax-abatement | Cy Tax Abatement & Incentives Agent |
 | cre-development-feasibility | Cy Development Feasibility Agent |
 | cre-construction-draw-analysis | Cy Construction Draw Analysis Agent |
+| cre-receivership | Cy CRE Receivership & Workout Agent |
+| cre-net-lease | Cy CRE Net Lease & Sale-Leaseback Agent |
 
 ### Residential Real Estate (14 agents)
 
@@ -192,7 +194,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | residential-title-commitment-review | Cy Title Commitment & Curative Agent |
 | residential-foreclosure-reo | Cy Foreclosure & REO Specialist Agent |
 
-### Consulting (14 agents)
+### Consulting (17 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -210,6 +212,9 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | consulting-case-team-brief | Cy Case Team Brief & Hypothesis Tree Agent |
 | consulting-expert-network-synthesis | Cy Expert Network Synthesis & Insight Agent |
 | consulting-org-redesign | Cy Org Redesign & Execution Agent |
+| consulting-pricing-strategy | Cy Pricing Strategy Agent |
+| consulting-supply-chain | Cy Supply Chain Strategy Agent |
+| consulting-pe-value-creation | Cy PE Value-Creation Agent |
 
 ### Marketing (14 agents)
 

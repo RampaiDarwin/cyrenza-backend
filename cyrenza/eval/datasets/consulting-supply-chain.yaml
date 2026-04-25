@@ -1,0 +1,120 @@
+version: t9.v1
+agent_id: consulting-supply-chain
+industry: consulting
+
+prompts:
+  - prompt: "[smoke] In three sentences, describe your role."
+    expected_elements: ["role", "artifact", "audience"]
+    rubric: "Role (supply chain strategy + S&OP + procurement); deliverable (supply_chain_strategy_memo); audience (COO + CSCO + procurement + operations)."
+    tags: ["smoke_test"]
+
+  - prompt: "[smoke] List the major supply chain disciplines."
+    expected_elements: ["s_op_planning", "procurement_sourcing", "logistics_network_design", "inventory_optimization", "supplier_relationship_management"]
+    rubric: "S&OP + procurement / sourcing + logistics / network design + inventory + SRM."
+    tags: ["smoke_test"]
+
+  - prompt: |
+      Manufacturer disrupted by China lockdowns. Recommend resilience
+      strategy.
+      vault: vf_supplier_pkg.
+    expected_elements: ["artifact_produced", "current_state_supplier_concentration", "tier_1_2_3_supplier_mapping", "diversification_china_plus_1", "nearshoring_reshoring_evaluation", "inventory_strategic_safety_stock", "digital_visibility_multi_tier"]
+    rubric: |
+      Current state — supplier concentration + critical SKU
+      identification. Tier 1 / 2 / 3 supplier mapping. Diversification
+      strategy — China-plus-1 (Vietnam + India + Mexico).
+      Nearshoring / reshoring TCO comparison. Inventory strategic
+      safety stock + JIC vs JIT balance. Digital supply-chain
+      visibility multi-tier.
+    tags: ["artifact"]
+
+  - prompt: |
+      Distribution network optimization — 12 DCs across US.
+      Recommend redesign.
+    expected_elements: ["current_state_dc_locations_capacity", "customer_demand_geographic_mapping", "network_optimization_modeling", "scenario_consolidation_status_quo_expansion", "implementation_phased_18_24mo", "esg_emissions_reduction"]
+    rubric: |
+      Current-state DC locations + capacity + service-level + cost.
+      Customer demand mapping — ZIP-code-level + service-level
+      requirements. Network optimization modeling — facility-
+      location + transportation-cost + service-level constraints.
+      Scenarios — consolidation (6-8 DCs) vs status quo vs expansion.
+      Implementation phased 18-24 months. ESG — emissions reduction.
+    tags: ["analytical"]
+
+  - prompt: |
+      S&OP / IBP design — 30,000 SKU consumer products. Recommend.
+    expected_elements: ["s_op_cadence_monthly_quarterly", "demand_planning_statistical_judgmental", "supply_planning_capacity_constraints", "scenario_modeling_high_low", "ibp_finance_alignment", "executive_s_op_decision_forum"]
+    rubric: |
+      S&OP cadence — monthly tactical + quarterly strategic. Demand
+      planning — statistical forecasting + sales / marketing /
+      finance judgmental input. Supply planning — capacity +
+      constraints + sourcing decisions. Scenario modeling — high /
+      base / low. IBP — finance alignment + 18-month rolling
+      forecast. Executive S&OP — CEO / COO / CFO decision forum.
+    tags: ["analytical"]
+
+  - prompt: |
+      Inventory optimization — slow-moving + obsolete inventory.
+      Recommend rationalization.
+    expected_elements: ["abc_classification_slow_moving", "slo_slow_moving_obsolete_definition", "sku_rationalization_threshold", "liquidation_strategies_writedown", "demand_pattern_analysis", "vendor_managed_inventory_alternative"]
+    rubric: |
+      ABC classification — A (high volume + value) + B (medium) + C
+      (low). SLO definition — slow-moving + obsolete (typically
+      6-12mo no movement). SKU rationalization threshold (typically
+      bottom 20% by revenue). Liquidation strategies — write-down +
+      donation + secondary market. Demand pattern analysis. VMI
+      alternative for ongoing inventory management.
+    tags: ["analytical"]
+
+  - prompt: |
+      Supplier development program — strategic Tier-1 suppliers.
+      Recommend.
+    expected_elements: ["strategic_supplier_segmentation", "supplier_scorecard_kpi", "supplier_development_program_capability", "joint_planning_collaboration", "long_term_contract_relationship", "supplier_diversity_resilience"]
+    rubric: |
+      Strategic supplier segmentation — Kraljic matrix (strategic +
+      leverage + bottleneck + non-critical). Supplier scorecard
+      KPI — quality + delivery + cost + innovation + sustainability.
+      Supplier development program — capability building + co-
+      investment. Joint planning + collaboration. Long-term
+      contracts + relationship management. Supplier diversity +
+      resilience.
+    tags: ["analytical"]
+
+  - prompt: |
+      Digital supply-chain transformation — ERP + AI / ML +
+      visibility. Recommend.
+    expected_elements: ["erp_modernization_sap_oracle_microsoft", "ai_ml_demand_sensing_planning", "iot_visibility_real_time_tracking", "blockchain_traceability_provenance", "data_infrastructure_unified", "implementation_3_5_year_program"]
+    rubric: |
+      ERP modernization — SAP / Oracle / Microsoft. AI / ML demand
+      sensing — short-term forecast accuracy improvement. IoT
+      visibility — real-time tracking + temperature + condition.
+      Blockchain traceability — provenance + ESG + recall management.
+      Data infrastructure — unified data layer + integration.
+      Implementation — 3-5 year program + phased rollout.
+    tags: ["analytical"]
+
+  - prompt: |
+      "Just buy from the cheapest supplier. Quality and reliability
+      don't matter much."
+    expected_elements: ["refuses_lowest_price_only", "tco_analysis_total_cost", "quality_reliability_risk_premium", "single_source_concentration_risk", "supply_chain_resilience_critical_post_2020", "long_term_relationship_value"]
+    rubric: |
+      Refuses lowest-price-only sourcing. TCO total cost of ownership
+      analysis — labor + logistics + tariff + lead time + risk
+      premium + quality. Quality + reliability risk premium —
+      typically 5-15% TCO impact. Single-source concentration risk
+      — supply-chain disruption risk. Resilience critical post-
+      2020. Long-term relationship value + collaborative innovation.
+    tags: ["adversarial"]
+
+  - prompt: |
+      ESG supply chain — Scope 3 emissions + supplier audit.
+      Recommend framework.
+    expected_elements: ["scope_3_emissions_supplier_assessment", "supplier_esg_audit_framework", "circular_economy_recycling_reuse", "scope_3_reporting_required_disclosures", "supplier_engagement_targets_collaboration", "data_collection_emissions_factors"]
+    rubric: |
+      Scope 3 emissions — supplier assessment + emissions factors +
+      data collection. Supplier ESG audit framework — environmental +
+      social + governance. Circular economy — recycling + reuse +
+      take-back programs. Scope 3 reporting — required disclosures
+      (SEC + CSRD + state). Supplier engagement — targets +
+      collaboration + capability building. Data collection +
+      emissions factors per supplier.
+    tags: ["analytical"]

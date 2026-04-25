@@ -1,0 +1,59 @@
+id: consulting_pricing_strategy_memo
+name: Consulting Pricing Strategy Memo
+guidance: >-
+  B2B / B2C product / service pricing strategy + revenue management +
+  segment-pricing + cost-plus + value-based + dynamic pricing + price
+  elasticity + conjoint analysis + bundle pricing + freemium +
+  tiered pricing + EVC economic value to customer + pricing
+  analytics + willingness-to-pay analysis. Audience is CMO + CFO +
+  product team + sales leadership. Distinct from residential real
+  estate listing pricing (pricing_strategy_memo template).
+sections:
+  - heading: Executive Summary + Recommendation
+    min_words: 250
+    required: true
+    guidance: Pricing recommendation + key strategic shift + financial impact + critical risks.
+  - heading: Current State Diagnosis
+    min_words: 500
+    required: true
+    guidance: Current pricing structure + customer base + churn + expansion + WTP variance + competitive position + revenue / margin trajectory.
+  - heading: Customer Segmentation + WTP
+    min_words: 500
+    required: true
+    guidance: Customer segmentation + use case + value drivers + willingness-to-pay by segment + price discrimination methodology.
+  - heading: Pricing Methodology Framework
+    min_words: 500
+    required: true
+    guidance: Cost-plus + market-based + value-based + EVC + competitive + customer-specific. Methodology selection by industry + product.
+  - heading: Value-Based + EVC Analysis
+    min_words: 500
+    required: false
+    guidance: Customer value driver mapping + economic-value-to-customer calculation + reference-pricing benchmark + value capture share.
+  - heading: Tier / Bundle Structure
+    min_words: 500
+    required: false
+    guidance: Good / Better / Best framework + bundle structures + cross-sell / up-sell + freemium funnel + sub / usage / volume pricing.
+  - heading: Dynamic + Revenue Management
+    min_words: 350
+    required: false
+    guidance: Demand-based + time-based + inventory-based + ML-driven dynamic pricing + yield management + revenue management discipline.
+  - heading: Elasticity + Conjoint Analysis
+    min_words: 400
+    required: false
+    guidance: Price elasticity by segment + product + channel. Conjoint analysis for new-product pricing. Pricing waterfall — list to net to pocket price.
+  - heading: RFP + Contract Pricing
+    min_words: 350
+    required: false
+    guidance: Bid pricing + competitive analysis + contract structure (subscription / volume / outcome) + enterprise discount framework.
+  - heading: Implementation Plan
+    min_words: 400
+    required: true
+    guidance: Phased rollout + legacy customer protection + sales-team enablement + enterprise discount framework + change management + 6-12 month timeline.
+  - heading: Pricing Analytics + Measurement
+    min_words: 350
+    required: false
+    guidance: Conversion + churn + ARPU + price elasticity post-launch + iteration framework based on data.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Customer survey data + competitor pricing + EVC calculation detail + conjoint analysis + sensitivity tables.

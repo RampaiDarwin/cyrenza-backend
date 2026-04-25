@@ -1,0 +1,57 @@
+id: net_lease_memo
+name: CRE Net Lease & Sale-Leaseback Memo
+guidance: >-
+  Net lease investments + sale-leaseback transactions + ground
+  lease + bond-quality NNN + investment-grade tenant credit +
+  cap-rate analysis + lease structuring + 1031 exchange + DST
+  tenant-in-common. Audience is owner / sponsor + net-lease
+  investor + REIT + DST sponsor.
+sections:
+  - heading: Executive Summary + Recommendation
+    min_words: 250
+    required: true
+    guidance: Transaction summary + recommended structure + key economic terms + critical risks.
+  - heading: Property Profile
+    min_words: 500
+    required: true
+    guidance: Asset overview + location + sub-market + tenant + condition + capex needs + market value.
+  - heading: Tenant Credit Analysis
+    min_words: 500
+    required: true
+    guidance: Tenant rating + financial profile + outlook + lease guarantor + industry + business profile.
+  - heading: Lease Structure
+    min_words: 500
+    required: true
+    guidance: NNN bond-quality vs modified gross + lease term + options + escalations (CPI / fixed bumps) + maintenance + insurance + tax pass-through + assignment / subletting.
+  - heading: Cap-Rate Analysis
+    min_words: 500
+    required: true
+    guidance: Comparable transactions + tenant-credit-adjusted + sub-market + lease-term-adjusted. Pricing range derived.
+  - heading: Sale-Leaseback Structure (if applicable)
+    min_words: 400
+    required: false
+    guidance: Owner objectives + cash extraction + balance-sheet optimization + tax + operating control. Sale-leaseback monetization framework.
+  - heading: Ground Lease (if applicable)
+    min_words: 400
+    required: false
+    guidance: 99-year ground lease + leasehold interest + fee interest separation + cap rates typically lower for leasehold.
+  - heading: 1031 / DST / TIC Framework
+    min_words: 400
+    required: false
+    guidance: Like-kind requirements + Qualified Intermediary + 45-day identification + 180-day completion + DST single-property + TIC fractional structures.
+  - heading: Buyer Universe
+    min_words: 400
+    required: false
+    guidance: Net-lease REITs + private REITs + family office + DST sponsor + 1031 exchange buyer + sovereign wealth + insurance company.
+  - heading: Tax + Accounting Considerations
+    min_words: 350
+    required: true
+    guidance: Tax structure + capital-gain treatment + step-up basis + 1031 deferral + state tax conformity + accounting (sale-leaseback ASC 842).
+  - heading: Process + Timeline
+    min_words: 250
+    required: true
+    guidance: Process structure + auction / negotiated / bilateral + closing typically 60-90 days + diligence + documentation.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Lease detail + tenant financial summary + comparable transactions + cap-rate analysis + buyer universe.

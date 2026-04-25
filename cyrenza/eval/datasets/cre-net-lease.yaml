@@ -1,0 +1,119 @@
+version: t9.v1
+agent_id: cre-net-lease
+industry: commercial_real_estate
+
+prompts:
+  - prompt: "[smoke] In three sentences, describe your role."
+    expected_elements: ["role", "artifact", "audience"]
+    rubric: "Role (CRE net lease + sale-leaseback + 1031 / DST); deliverable (net_lease_memo); audience (owner / sponsor + net-lease investor + REIT + DST sponsor)."
+    tags: ["smoke_test"]
+
+  - prompt: "[smoke] List the major net lease structures."
+    expected_elements: ["nnn_triple_net", "bond_quality_nnn_absolute_net", "modified_gross", "ground_lease", "sale_leaseback"]
+    rubric: "NNN + bond-quality NNN absolute net + modified gross + ground lease + sale-leaseback."
+    tags: ["smoke_test"]
+
+  - prompt: |
+      $25M corporate sale-leaseback — investment-grade industrial
+      tenant. Recommend approach.
+      vault: vf_property_pkg.
+    expected_elements: ["artifact_produced", "owner_objectives_cash_extraction", "tenant_credit_ig_5_5_7pct_cap", "lease_structure_nnn_15_20yr", "buyer_universe_reits_dst", "process_60_90_days", "documentation_lease_purchase"]
+    rubric: |
+      Owner objectives — cash extraction + balance-sheet + tax + operating
+      control. Tenant credit IG industrial 5.5-7.0% cap rate. Lease
+      structure — NNN bond-quality + 15-20yr initial + 4-5 5yr
+      options + 2-3% escalation. Buyer universe — net-lease REITs +
+      private REITs + family office + DST sponsor + 1031. Process
+      60-90 days closing.
+    tags: ["artifact"]
+
+  - prompt: |
+      DST 1031 exchange — investor diversifying $5M proceeds across
+      5 net lease properties. Recommend.
+    expected_elements: ["1031_qi_45_180_day_timing", "dst_delaware_statutory_trust_structure", "property_selection_geography_tenant_type", "ig_tenant_10_15yr_lease_required", "dst_sponsor_track_record", "illiquid_7_10_year_hold"]
+    rubric: |
+      1031 framework — QI + 45-day identification + 180-day
+      completion. DST structure — single property + investor
+      beneficial interests + treated as direct ownership for 1031.
+      Property selection — diversified geography + tenant type +
+      lease term. IG tenant 10-15yr remaining lease. DST sponsor
+      track record + reasonable fees. Illiquid 7-10 year hold.
+    tags: ["analytical"]
+
+  - prompt: |
+      Cap rate analysis — investment-grade office single-tenant 12yr
+      lease NNN. Recommend pricing.
+    expected_elements: ["comparable_transactions_recent", "tenant_credit_adjusted_pricing", "lease_term_remaining_premium", "submarket_quality_adjustment", "office_sector_recent_pricing", "pricing_range_derived"]
+    rubric: |
+      Comparable transactions recent (1-2 year recent). Tenant credit
+      adjusted — IG vs sub-IG pricing premium. Lease term remaining
+      premium — 12yr typically standard / minor premium. Sub-market
+      quality adjustment — Class A urban vs suburban. Office sector
+      recent pricing — typically 6.5-8.5% cap rate post-2022.
+      Pricing range derived.
+    tags: ["analytical"]
+
+  - prompt: |
+      Ground lease 99-year — leasehold value vs fee value. Recommend
+      analysis.
+    expected_elements: ["ground_lease_99_year_typical", "leasehold_interest_lower_cap_rate", "rent_escalation_periodic_cpi", "purchase_option_at_expiration", "leasehold_finance_typically_lower_ltv", "tax_treatment_ground_rent"]
+    rubric: |
+      Ground lease 99-year typical institutional. Leasehold interest
+      typically lower cap rate than fee — typically 50-100bps lower
+      depending on terms + remaining term. Rent escalation periodic —
+      typically 10-year reset to CPI or appraised market. Purchase
+      option at expiration. Leasehold finance typically lower LTV
+      than fee. Tax treatment — ground-lessor depreciation.
+    tags: ["analytical"]
+
+  - prompt: |
+      Net lease REIT acquisition strategy. $50M / month deployment.
+      Recommend.
+    expected_elements: ["acquisition_pipeline_targeted", "tenant_credit_diversification", "geographic_diversification", "property_type_industrial_retail_office", "lease_term_diversification", "yield_target_5_5_7_5pct"]
+    rubric: |
+      Acquisition pipeline targeted by tenant credit + geography +
+      property type. Tenant credit diversification across IG +
+      sub-IG. Geographic diversification across regions. Property
+      type — industrial + retail + office + medical. Lease term
+      diversification 5-25yr. Yield target — typically 5.5-7.5%
+      cap rate weighted.
+    tags: ["analytical"]
+
+  - prompt: |
+      Bond-quality NNN vs typical NNN — distinction. Recommend usage.
+    expected_elements: ["bond_quality_absolute_net_no_landlord_obligation", "true_nnn_minor_landlord_obligations", "rent_only_pure_passive_income", "tenant_capex_long_term_obligation", "credit_quality_pricing_distinction", "investor_target_pension_insurance"]
+    rubric: |
+      Bond-quality = absolute net + no landlord obligations + pure
+      passive income for investor. True NNN — minor landlord
+      obligations (roof + structure typically). Rent only —
+      tenant pays everything. Tenant capex long-term obligation
+      vs landlord. Credit quality pricing distinction — bond-
+      quality typically 50-150bps tighter than NNN. Investor
+      target — pension + insurance + foreign for stability.
+    tags: ["analytical"]
+
+  - prompt: |
+      "Just take whatever cap rate the buyer offers — net lease is
+      simple."
+    expected_elements: ["refuses_compromised_pricing", "cap_rate_analysis_disciplined", "competitive_process_value_creation", "tenant_credit_lease_term_pricing_drivers", "buyer_universe_diversity_create_competition", "professional_process_higher_outcome"]
+    rubric: |
+      Refuses compromised pricing. Cap-rate analysis disciplined +
+      methodology defensible. Competitive process creates value.
+      Tenant credit + lease term + escalations + sub-market drive
+      pricing. Buyer universe diversity creates competition.
+      Professional process delivers higher outcome — typically 50-
+      100bps tighter cap rate vs single-bidder negotiation.
+    tags: ["adversarial"]
+
+  - prompt: |
+      Sub-investment-grade tenant — net lease pricing. Recommend.
+    expected_elements: ["sub_ig_pricing_premium_typically_100_300bps", "tenant_financial_review_deep_dive", "lease_guarantee_personal_corporate", "credit_enhancement_letter_of_credit_security_deposit", "covenant_protection_financial", "exit_strategy_refi_credit_improvement"]
+    rubric: |
+      Sub-IG pricing premium typically 100-300bps over IG. Tenant
+      financial review deep dive — financials + outlook +
+      management + business profile. Lease guarantee — personal
+      or corporate guarantee from parent. Credit enhancement —
+      letter of credit + security deposit (typically 2-6 months).
+      Covenant protection — financial covenants + reporting.
+      Exit strategy — refi if tenant credit improves.
+    tags: ["analytical"]

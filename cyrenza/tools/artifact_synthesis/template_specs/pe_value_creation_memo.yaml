@@ -1,0 +1,62 @@
+id: pe_value_creation_memo
+name: PE Value-Creation Memo
+guidance: >-
+  PE value-creation + 100-day plan + portfolio company operating
+  model + commercial excellence + operational efficiency + digital
+  transformation + bolt-on M&A + exit positioning + management
+  team development + EBITDA bridge planning + value-creation plan
+  VCP execution. Audience is PE sponsor + portfolio company
+  leadership + LP investors + board.
+sections:
+  - heading: Executive Summary + Recommendation
+    min_words: 250
+    required: true
+    guidance: Value-creation summary + key initiatives + EBITDA impact + critical risks.
+  - heading: Current State + Performance Diagnosis
+    min_words: 500
+    required: true
+    guidance: Current performance vs original deal thesis + business + market + competitive position + management + organizational design.
+  - heading: 100-Day Plan
+    min_words: 500
+    required: false
+    guidance: First 100-day execution — quick-wins + organizational design + financial controls + value-creation initiatives + key hire decisions + governance + stakeholder communication.
+  - heading: Value-Creation Plan (VCP)
+    min_words: 500
+    required: true
+    guidance: 5-7 year plan + EBITDA bridge from entry to exit. Per-initiative dollar value + timing + accountability + sequencing.
+  - heading: Commercial Excellence Initiatives
+    min_words: 500
+    required: false
+    guidance: Pricing optimization + sales force effectiveness + customer segmentation + cross-sell / up-sell + channel optimization + customer success + churn reduction.
+  - heading: Operational Efficiency Initiatives
+    min_words: 500
+    required: false
+    guidance: Cost reduction + procurement + manufacturing efficiency + lean / six-sigma + automation + working capital + capex efficiency.
+  - heading: Digital Transformation
+    min_words: 400
+    required: false
+    guidance: ERP modernization + CRM + analytics + AI / ML + customer-facing digital + e-commerce + automation + data infrastructure.
+  - heading: Bolt-on M&A Strategy
+    min_words: 400
+    required: false
+    guidance: Acquisition pipeline + diligence + integration + synergy capture + multiple-arbitrage + platform expansion.
+  - heading: Management Team + Governance
+    min_words: 400
+    required: false
+    guidance: Management team assessment — strengths + gaps + replacement priorities + key hire decisions + incentive alignment + governance.
+  - heading: EBITDA Bridge
+    min_words: 400
+    required: true
+    guidance: Entry EBITDA → exit EBITDA bridge. Per-initiative dollar value + timing + cumulative.
+  - heading: Exit Positioning
+    min_words: 400
+    required: false
+    guidance: Equity-story development + financial-clean-up + management-team strengthening + diligence-ready + buyer universe positioning + sale process.
+  - heading: Implementation + Governance
+    min_words: 350
+    required: true
+    guidance: Implementation timeline + initiative ownership + decision rights + sponsor engagement + cadence + reporting.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Detailed initiative analysis + EBITDA bridge breakdown + comparable transactions + management-team profiles.

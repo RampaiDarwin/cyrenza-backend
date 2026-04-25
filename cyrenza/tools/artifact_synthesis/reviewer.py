@@ -216,8 +216,16 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "acquisition_pipeline_summary": "underwriting",
         "cre_waterfall_promote": "underwriting",
         "cre_tax_abatement": "underwriting",
+        # Phase 3 Batch 10 — net lease + sale-leaseback. Routes to
+        # underwriting archetype (cap-rate + tenant-credit underwriting
+        # methodology).
+        "net_lease_memo": "underwriting",
         # Debt — debt-placement memos.
         "cre_debt_placement": "debt",
+        # Phase 3 Batch 10 — workout + receivership + CMBS. Routes to
+        # debt archetype (lender / servicer engagement + recovery
+        # analysis).
+        "cre_workout_memo": "debt",
         # Asset management — ongoing stewardship + leasing + zoning.
         "asset_business_plan": "asset_mgmt",
         "lease_abstract": "asset_mgmt",
@@ -297,10 +305,23 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "expert_network_synthesis": "strategy",
         "benchmark_study": "strategy",
         "client_proposal": "strategy",
+        # Phase 3 Batch 10 — pricing strategy. Routes to strategy
+        # archetype (pricing methodology + segmentation + EVC
+        # analysis is strategic-decision driven).
+        "consulting_pricing_strategy_memo": "strategy",
         # Org redesign (Phase 3 Batch 6 — gap-closing). Routes to
         # ops archetype as primary fit (organisation-effectiveness +
         # operating-model design).
         "org_redesign_memo": "ops",
+        # Phase 3 Batch 10 — supply chain strategy. Routes to ops
+        # archetype (S&OP + procurement + logistics + inventory
+        # = operations excellence).
+        "supply_chain_strategy_memo": "ops",
+        # Phase 3 Batch 10 — PE value-creation. Routes to digital
+        # archetype (transformation + 100-day plan + EBITDA bridge
+        # methodology aligns with digital-transformation reviewer
+        # discipline).
+        "pe_value_creation_memo": "digital",
     },
     # Marketing — two archetypes (brand / performance). Archetype
     # reviewer YAMLs forward-compatible. Marketing is slacked per
