@@ -1,0 +1,57 @@
+id: energy_insurance_memo
+name: Energy & Power Insurance Memo
+guidance: >-
+  Energy + power insurance — upstream oil + gas + downstream
+  refining + petrochemical + offshore + onshore + power generation +
+  renewables + transmission + offshore wind + LNG + control of well +
+  business interruption + pollution liability. Audience is energy
+  operator + lender + investor + risk-management team.
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Asset / project summary + recommended program + key economic terms + critical risks.
+  - heading: Asset Profile
+    min_words: 500
+    required: true
+    guidance: Energy classification (upstream / downstream / midstream / power / renewables) + capacity + operations + flag / location + lifecycle phase.
+  - heading: Property Damage + Business Interruption
+    min_words: 500
+    required: true
+    guidance: PD value + replacement cost vs ACV + business interruption + extra expense + 12-month indemnity + waiting periods.
+  - heading: Control of Well + OEE (upstream)
+    min_words: 500
+    required: false
+    guidance: Loss-of-control + redrill + restoration of wellbore + pollution from blowout + 3rd-party-property + extra-expense + delay-in-startup. Operators Extra Expense (OEE) + Production Liability.
+  - heading: Pollution Liability
+    min_words: 500
+    required: true
+    guidance: EIL (environmental impairment) + sudden / accidental + gradual + cleanup costs + bodily-injury / property-damage + multi-year claims-made.
+  - heading: Renewables Specialty
+    min_words: 500
+    required: false
+    guidance: Solar (PD + warranty + revenue) + onshore wind (rotor + nacelle + tower + foundation + revenue) + offshore wind (specialized — installation + cable + gravity / monopile + marine warranty + transit) + battery (thermal runaway + revenue).
+  - heading: Construction + Delay-in-Startup
+    min_words: 350
+    required: false
+    guidance: Construction All-Risks (CAR) + Delay-in-Startup (DSU) + marine warranty (MWS) + transit + load-out for new build / installation.
+  - heading: Marine Liability + Charterers Liability (offshore)
+    min_words: 350
+    required: false
+    guidance: Marine liability + 3rd-party + shipowner-charter / vessel collision + wreck removal + OPA 90 financial responsibility.
+  - heading: Nuclear Coverage (NEIL)
+    min_words: 350
+    required: false
+    guidance: NEIL (Nuclear Electric Insurance Limited) — primary property + decommissioning + Price-Anderson Act third-party liability framework.
+  - heading: Capacity + Carrier Panel
+    min_words: 350
+    required: true
+    guidance: Lloyd's + Bermuda + London + Asian markets + reinsurance + multi-carrier panel for large values.
+  - heading: Implementation Plan
+    min_words: 250
+    required: true
+    guidance: Implementation timeline + carrier negotiation + risk-improvement programs + engineering surveys + ongoing program management.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Asset detail + cat-modeling output + comparable losses + carrier comparison + engineering survey.

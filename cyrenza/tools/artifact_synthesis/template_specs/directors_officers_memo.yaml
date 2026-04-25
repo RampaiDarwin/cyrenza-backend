@@ -1,0 +1,54 @@
+id: directors_officers_memo
+name: Directors & Officers (D&O) Insurance Memo
+guidance: >-
+  D&O liability insurance — public + private D&O + employment
+  practices + fiduciary liability + IPO + SPAC + bankruptcy-side
+  D&O + Side A excess + claims-made framework + Securities Exchange
+  Act 10b-5 + DGCL 102(b)(7) + Caremark + entity coverage + side B +
+  side C + Side A. Audience is GC + risk-management + board +
+  CFO.
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: D&O program summary + recommended structure + key economic terms + critical risks.
+  - heading: Risk Profile
+    min_words: 500
+    required: true
+    guidance: Public vs private + market cap + industry + governance + litigation history + recent securities class actions + activist shareholders.
+  - heading: Side A / B / C Structure
+    min_words: 500
+    required: true
+    guidance: Side A — protects D&O personally when company can't / won't indemnify. Side B — reimbursement to corporation for indemnification. Side C — direct entity coverage for securities claims.
+  - heading: Excess Tower Configuration
+    min_words: 500
+    required: true
+    guidance: Primary + excess layers + Side A excess + drop-down provisions + carrier diversification + capacity availability.
+  - heading: Securities Claims Coverage
+    min_words: 400
+    required: true
+    guidance: 10b-5 federal-securities class action + state-court derivative + MFW Special Committee + IPO + SPAC litigation + AAII (regulatory / governmental).
+  - heading: Employment Practices (EPL)
+    min_words: 400
+    required: false
+    guidance: EPLI — Title VII + ADEA + ADA + FMLA + state-wage / hour + harassment + retaliation + wrongful termination + AAII regulatory.
+  - heading: Fiduciary Liability
+    min_words: 350
+    required: false
+    guidance: ERISA fiduciary breach + qualified-plan management + investment selection + plan administration + PBGC.
+  - heading: Special Contexts
+    min_words: 400
+    required: false
+    guidance: IPO D&O + SPAC D&O + bankruptcy D&O (preference + ROW limits + Side A protection critical for solvency-event scenarios).
+  - heading: Carrier Negotiation Strategy
+    min_words: 350
+    required: true
+    guidance: Carrier relationship + control evidence + governance enhancements + claim-handling track + retention structure + retention erode + pricing.
+  - heading: Documentation + Pre-Renewal
+    min_words: 250
+    required: true
+    guidance: Board governance + securities compliance + risk management + pre-renewal application + claims notification framework.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Tower analysis + carrier list + claims history + comparable D&O + Securities class action data.

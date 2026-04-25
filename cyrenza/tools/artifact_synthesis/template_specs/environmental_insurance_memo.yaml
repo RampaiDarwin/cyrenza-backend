@@ -1,0 +1,54 @@
+id: environmental_insurance_memo
+name: Environmental Insurance Memo
+guidance: >-
+  Environmental insurance — pollution liability + EIL +
+  contractor's pollution + remediation cost cap + Brownfield
+  redevelopment + storage tank + UST + AST + asbestos + lead +
+  PFAS + cleanup contractor + manufacturer pollution + property
+  transfer environmental. Audience is property owner + buyer +
+  cleanup contractor + lender + GC.
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Environmental risk summary + recommended program + key economic terms + critical risks.
+  - heading: Site / Operations Profile
+    min_words: 500
+    required: true
+    guidance: Site / operations overview + Phase I + Phase II ESA findings + chemical inventory + groundwater + soil contamination + neighbor impacts.
+  - heading: Pollution Liability (EIL / SPL)
+    min_words: 500
+    required: true
+    guidance: Sudden / accidental + gradual + bodily-injury / property-damage / cleanup-costs + 3rd-party-claims. Site-specific (SPL) vs general (CGL pollution overlay).
+  - heading: Contractor's Pollution Liability (CPL)
+    min_words: 350
+    required: false
+    guidance: Cleanup contractor / abatement / remediation contractor coverage + job-site + transit + temporary storage + final disposition.
+  - heading: Remediation Cost Cap / Stop Loss
+    min_words: 500
+    required: false
+    guidance: Caps cleanup-cost overruns + completion bonds for known cleanup + pricing based on remediation scope + contingency.
+  - heading: Brownfield Redevelopment
+    min_words: 500
+    required: false
+    guidance: Pre-acquisition Phase I + Phase II ESA + state VCP + cleanup-cost-cap + cost-cap insurance + post-redevelopment liability protection.
+  - heading: Storage Tank (UST + AST)
+    min_words: 350
+    required: false
+    guidance: Underground (most regulated) + above-ground tanks + monitoring + leak-detection + financial responsibility (40 CFR Part 280) + state trust funds.
+  - heading: Asbestos + Lead + PFAS Coverage
+    min_words: 500
+    required: false
+    guidance: Asbestos abatement + worker / occupant + friable / non-friable. Lead + lead paint + drinking water + soil. PFAS forever chemicals + emerging contamination.
+  - heading: Property Transfer Environmental
+    min_words: 350
+    required: false
+    guidance: Pre-closing environmental due diligence + cleanup obligation + reps + warranties + indemnity + insurance overlay for unknown / known.
+  - heading: Implementation Plan
+    min_words: 250
+    required: true
+    guidance: Implementation timeline + carrier selection + state VCP enrollment + cleanup contractor selection + ongoing monitoring.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: ESA detail + chemical inventory + cleanup plan + carrier comparison + state VCP requirements + comparable claims.

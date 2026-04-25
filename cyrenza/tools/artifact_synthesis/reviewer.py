@@ -251,6 +251,9 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
     "insurance": {
         # Reinsurance — treaty reviews + retrocession analysis.
         "reinsurance_treaty_memo": "reinsurance",
+        # Phase 3 Batch 9 — ILS / cat bonds + sidecars + collateralised
+        # reinsurance. Routes to reinsurance archetype.
+        "ils_cat_bond_memo": "reinsurance",
         # Claims — book-level reserve analysis + cat-model commentary
         # drive reinsurance purchasing + underwriting; route to
         # claims archetype reviewer when it ships.
@@ -260,8 +263,25 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         # Primary P&C — coverage opinions, underwriting memos.
         "coverage_opinion": "p_c",
         "coverage_gap_analysis": "p_c",
+        # Phase 3 Batch 9 — workers comp + commercial fleet + cyber +
+        # agriculture + energy + professional liability + D&O +
+        # environmental + marine. All route to p_c archetype as
+        # primary fit (commercial / specialty P&C).
+        "workers_comp_memo": "p_c",
+        "commercial_fleet_memo": "p_c",
+        "cyber_insurance_memo": "p_c",
+        "agriculture_insurance_memo": "p_c",
+        "energy_insurance_memo": "p_c",
+        "professional_liability_memo": "p_c",
+        "directors_officers_memo": "p_c",
+        "environmental_insurance_memo": "p_c",
+        "marine_insurance_memo": "p_c",
         # Life + health — actuarial work.
         "actuarial_report": "l_h",
+        # Phase 3 Batch 9 — life settlement + viatical + group health
+        # TPA. Both route to l_h archetype.
+        "life_settlement_memo": "l_h",
+        "group_health_tpa_memo": "l_h",
         # Producer + commission ops (Phase 3 Batch 5 — gap-closing).
         # Distribution-side ops; routes to p_c archetype as closest
         # fit (distribution + commercial-license-handling overlap).

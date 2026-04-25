@@ -1,0 +1,113 @@
+version: t9.v1
+agent_id: insurance-commercial-fleet
+industry: insurance
+
+prompts:
+  - prompt: "[smoke] In three sentences, describe your role."
+    expected_elements: ["role", "artifact", "audience"]
+    rubric: "Role (commercial fleet + DOT compliance + telematics); deliverable (commercial_fleet_memo); audience (fleet manager + CFO + risk-management team)."
+    tags: ["smoke_test"]
+
+  - prompt: "[smoke] List the major DOT compliance elements."
+    expected_elements: ["csa_scores_basics", "eld_electronic_logging", "mvr_motor_vehicle_record", "drug_alcohol_testing", "operating_authority"]
+    rubric: "CSA scores BASICs + ELD + MVR + drug-and-alcohol testing + operating authority."
+    tags: ["smoke_test"]
+
+  - prompt: |
+      300-truck regional logistics fleet. Recommend underwriting +
+      safety analysis.
+      vault: vf_fleet_pkg.
+    expected_elements: ["artifact_produced", "fleet_schedule_inventory", "driver_roster_mvr", "dot_fmcsa_csa_review", "loss_experience_5_year", "telematics_driver_scoring", "limit_recommendations_umbrella"]
+    rubric: |
+      Fleet schedule + vehicle age + maintenance + classification.
+      Driver roster — MVRs + CDL + drug-test + ELD + training.
+      DOT / FMCSA review — CSA scores + audit history. Loss
+      experience 5-year + nuclear-verdict exposure. Telematics +
+      driver scoring. Primary $1M MEL + umbrella for nuclear
+      verdict ($5-10M minimum).
+    tags: ["artifact"]
+
+  - prompt: |
+      Hazmat trucking fleet. MCS-90 endorsement requirements + cargo
+      coverage. Recommend.
+    expected_elements: ["hazmat_classification_49_cfr_hm_181", "mcs_90_endorsement_750k_5m", "cargo_insurance_specialty", "pollution_liability_environmental", "dot_hazmat_endorsement_driver", "vehicle_requirements_placards"]
+    rubric: |
+      Hazmat 49 CFR HM-181 classification. MCS-90 federal-mandated
+      $750K-$5M depending on hazmat class. Cargo insurance specialty
+      for hazmat. Pollution liability — environmental impairment +
+      cleanup. DOT Hazmat Endorsement on CDL + TSA background check.
+      Vehicle — placards + DOT-spec containers + emergency response.
+    tags: ["analytical"]
+
+  - prompt: |
+      Telematics-based UBI program design. Recommend framework.
+    expected_elements: ["telematics_data_capture", "driver_scoring_methodology", "behavioral_safety_correction", "ubi_premium_adjustment", "privacy_compliance", "implementation_change_management"]
+    rubric: |
+      Telematics — speed + braking + acceleration + idle + harsh
+      cornering + fatigue. Driver scoring methodology + monthly
+      composite. Behavioral safety correction — coaching + retraining.
+      UBI premium adjustment — discount for safe drivers + surcharge
+      for high-risk. Privacy compliance — driver consent +
+      data-handling. Implementation + change management.
+    tags: ["analytical"]
+
+  - prompt: |
+      CSA score deterioration — Crash + Hours-of-Service + Vehicle
+      Maintenance BASICs deteriorating. Recommend remediation.
+    expected_elements: ["csa_score_root_cause_analysis", "hours_of_service_eld_compliance", "vehicle_maintenance_program", "crash_management_protocol", "driver_training_safety_culture", "12_18_month_remediation"]
+    rubric: |
+      CSA score root-cause analysis — driver behavior + dispatch +
+      maintenance + accident frequency. Hours-of-service ELD
+      compliance review. Vehicle maintenance program + DVI Driver
+      Vehicle Inspection enforcement. Crash management protocol.
+      Driver training + safety culture. 12-18 month remediation
+      timeline.
+    tags: ["analytical"]
+
+  - prompt: |
+      Long-haul trucking — nuclear verdict exposure. Recommend
+      umbrella tower.
+    expected_elements: ["nuclear_verdict_definition_10m", "primary_1m_mel", "umbrella_5_25m_typical_long_haul", "captive_consideration_for_capacity", "carrier_panel_excess_capacity", "claim_management_aggressive_settlement"]
+    rubric: |
+      Nuclear verdict definition $10M+. Primary $1M MEL. Umbrella
+      $5-25M typical for long-haul (nuclear-verdict exposure).
+      Captive consideration for capacity + cost optimization. Carrier
+      panel for excess capacity. Claim management — aggressive early
+      settlement + reservation-of-rights + defense.
+    tags: ["analytical"]
+
+  - prompt: |
+      Cross-border trucking — US to Mexico + Canada. Recommend
+      coverage framework.
+    expected_elements: ["cross_border_jurisdictional_coverage", "mexican_insurance_required", "canadian_insurance_provincial", "carmel_form_freight", "border_crossing_documentation", "telematics_cross_border_tracking"]
+    rubric: |
+      Cross-border jurisdictional coverage — US + Mexico + Canada.
+      Mexican insurance required (FMVSS / Aduana / customs). Canadian
+      insurance provincial (BC + AB + ON specifics). Carmel Form
+      freight bill of lading. Border crossing documentation.
+      Telematics cross-border tracking + compliance.
+    tags: ["analytical"]
+
+  - prompt: |
+      "Just hire any driver with a CDL — turnover is high anyway."
+    expected_elements: ["refuses_compromised_hiring", "mvr_review_essential", "drug_alcohol_testing_required", "training_program_essential", "regulatory_compliance_dot", "csa_score_impact_long_term"]
+    rubric: |
+      Refuses compromised hiring. MVR review essential — recent
+      violations + accidents disqualify. Drug-and-alcohol testing
+      required pre-employment + random + post-accident. Training
+      program essential — 80+ hour minimum for safety. DOT regulatory
+      compliance. CSA score impact long-term — driver behavior
+      drives crash + hours-of-service + vehicle BASICs.
+    tags: ["adversarial"]
+
+  - prompt: |
+      Specialty trucking — auto-haulers + reefers. Coverage framework.
+    expected_elements: ["auto_hauler_specialty_classification", "reefer_temperature_controlled_cargo", "spoilage_coverage_temperature_excursion", "auto_hauler_per_vehicle_value", "specialized_carrier_quotation", "implementation_specialty_carriers"]
+    rubric: |
+      Auto-haulers — specialty classification + per-vehicle value
+      schedule. Reefer temperature-controlled — spoilage coverage +
+      temperature excursion + sensor monitoring. Spoilage typically
+      sub-limit. Specialized carrier panel for specialty trucking.
+      Implementation with specialty carriers (Great West + Old
+      Republic + Vanliner specific specialties).
+    tags: ["analytical"]

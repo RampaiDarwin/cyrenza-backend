@@ -1,0 +1,53 @@
+id: cyber_insurance_memo
+name: Cyber Insurance Memo
+guidance: >-
+  Cyber insurance underwriting + claims management + ransomware
+  response + breach incident management + privacy regulatory
+  notification + business email compromise + dependent business
+  interruption + state privacy compliance + cyber risk modeling.
+  Audience is CISO + risk management + GC + CFO.
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Cyber program summary + recommended action + key economic terms + critical risks.
+  - heading: Risk Profile + Security Posture
+    min_words: 500
+    required: true
+    guidance: Industry + size + sensitive-data volume + security posture (MFA + EDR + backups + incident-response + employee training + vendor management).
+  - heading: Cyber Underwriting Recommendations
+    min_words: 500
+    required: true
+    guidance: Carrier panel + capacity + coverage scope + retention + sub-limits (ransomware + BEC + cyber crime) + first-party + third-party.
+  - heading: Ransomware Response Framework
+    min_words: 500
+    required: false
+    guidance: Forensic IR + ransomware payment analysis + OFAC compliance + decryption alternative + business interruption + lost revenue.
+  - heading: Breach Incident Management
+    min_words: 500
+    required: false
+    guidance: Forensics + privilege protection + legal counsel + regulatory notification + customer notification + credit monitoring + reputation management.
+  - heading: Privacy Regulatory Notification
+    min_words: 500
+    required: false
+    guidance: State-by-state breach notification (50 states) + GDPR (72-hour) + CCPA + sector-specific (HIPAA + GLBA + FERPA) + EU GDPR + UK / EU member state.
+  - heading: Business Interruption + Dependent BI
+    min_words: 350
+    required: false
+    guidance: Direct BI from ransomware / system disruption + dependent BI from cloud / vendor / SaaS provider + extra expense + lost revenue.
+  - heading: Social Engineering + BEC
+    min_words: 250
+    required: false
+    guidance: Wire fraud + invoice fraud + ACH fraud + sub-limits + crime overlap + authentication procedures.
+  - heading: Cyber Risk Modeling
+    min_words: 350
+    required: false
+    guidance: Probabilistic loss modeling — frequency + severity + concentration. Vendor risk + supply chain + accumulation analysis.
+  - heading: Implementation Plan
+    min_words: 250
+    required: true
+    guidance: Implementation timeline + control hardening + carrier panel + ongoing monitoring + tabletop exercises + audit + risk-management plan.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Security questionnaire + incident history + vendor list + comparable claims + carrier comparison.

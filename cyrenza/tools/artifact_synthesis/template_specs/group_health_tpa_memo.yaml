@@ -1,0 +1,53 @@
+id: group_health_tpa_memo
+name: Group Health TPA Memo
+guidance: >-
+  Group health TPA + self-funded ERISA plans + stop-loss
+  underwriting + ASO administrative services + medical trend
+  forecasting + plan design + provider network + utilization
+  management + actuarial consulting. Audience is HR / benefits
+  team + CFO + plan sponsor + brokers.
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Plan summary + recommended action + key economic terms + critical risks.
+  - heading: Self-Funded vs Fully-Insured Analysis
+    min_words: 500
+    required: true
+    guidance: Current state + projected self-funded + fully-insured comparison + ERISA implications + state-mandate preemption + flexibility.
+  - heading: Stop-Loss Underwriting
+    min_words: 500
+    required: true
+    guidance: Specific (per claimant) + aggregate (total claims) + lasers (high-dollar known claimants) + pricing analysis.
+  - heading: Plan Design Optimization
+    min_words: 500
+    required: true
+    guidance: Tiers + deductibles + coinsurance + OOP max + copays + RX formulary + value-based design (HDHP + HSA) + network design.
+  - heading: Medical Trend Forecasting
+    min_words: 400
+    required: true
+    guidance: Per-capita medical cost trend + specialty pharmacy + GLP-1 + hospital + biologics drivers + forecasting methodology.
+  - heading: ERISA + ACA Compliance
+    min_words: 400
+    required: true
+    guidance: Plan document + SPD + Form 5500 + non-discrimination + claims procedures + appeals + ACA-MEC + reporting.
+  - heading: Provider Network + Utilization Management
+    min_words: 400
+    required: false
+    guidance: Network adequacy + transparency + reference-based pricing + direct contracting + UM framework — prior auth + concurrent / retrospective review + step therapy + clinical guidelines.
+  - heading: Specialty Drug + GLP-1 Coverage
+    min_words: 400
+    required: false
+    guidance: GLP-1 (Ozempic / Wegovy) coverage policy + utilization management + cost-sharing + manufacturer rebates + non-discrimination considerations.
+  - heading: ASO + TPA Selection
+    min_words: 250
+    required: false
+    guidance: Administrative services only + TPA selection + service-level agreements + reporting + claim systems.
+  - heading: Implementation Plan
+    min_words: 250
+    required: true
+    guidance: Implementation timeline + transition + employee communication + open enrollment + ongoing administration.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Claims experience + plan documents + RFP framework + ASO contract terms + carrier comparison.

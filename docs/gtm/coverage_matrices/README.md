@@ -122,7 +122,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | finance-pe-deal-execution | Cy PE Deal Execution Agent |
 | finance-fund-formation | Cy Fund Formation Agent |
 
-### Insurance (14 agents)
+### Insurance (26 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -140,6 +140,18 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | insurance-claims-reserve-analysis | Cy Claims Reserve & Triangle Analysis Agent |
 | insurance-cat-model-commentary | Cy Cat Model Commentary & PML Agent |
 | insurance-producer-commission-ops | Cy Producer & Commission Ops Agent |
+| insurance-life-settlement | Cy Life Settlement & Viatical Agent |
+| insurance-ils-cat-bond | Cy ILS & Cat Bond Agent |
+| insurance-group-health-tpa | Cy Group Health TPA Agent |
+| insurance-workers-comp | Cy Workers Compensation Agent |
+| insurance-commercial-fleet | Cy Commercial Fleet & Auto Agent |
+| insurance-cyber | Cy Cyber Insurance Agent |
+| insurance-agriculture | Cy Agriculture & Crop Insurance Agent |
+| insurance-energy | Cy Energy & Power Insurance Agent |
+| insurance-professional-liability | Cy Professional Liability E&O Agent |
+| insurance-directors-officers | Cy Directors & Officers Insurance Agent |
+| insurance-environmental | Cy Environmental Insurance Agent |
+| insurance-marine | Cy Marine Insurance Agent |
 
 ### Commercial Real Estate (15 agents)
 

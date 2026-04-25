@@ -1,0 +1,52 @@
+id: ils_cat_bond_memo
+name: ILS & Catastrophe Bond Memo
+guidance: >-
+  Insurance-Linked Securities + cat bonds + sidecars + collateralised
+  reinsurance + parametric triggers + 144A securities + Bermuda /
+  Cayman SPV + investor pricing + secondary market trading + reset
+  analysis. Audience is cedent + ILS investors + reinsurers.
+sections:
+  - heading: Executive Summary + Recommendation
+    min_words: 250
+    required: true
+    guidance: Transaction summary + recommended structure + key economic terms + critical risks.
+  - heading: Cedent + Underlying Exposure
+    min_words: 500
+    required: true
+    guidance: Cedent profile + portfolio exposure + peril mix + concentration analysis + accumulation analysis + cat-model output.
+  - heading: ILS Structure
+    min_words: 500
+    required: true
+    guidance: Cat bond + sidecar + collateralised reinsurance + ILW. SPV (Bermuda + Cayman) + 144A QIB-only + indenture + collateral trust.
+  - heading: Trigger Design
+    min_words: 500
+    required: true
+    guidance: Indemnity + parametric + modeled loss + industry loss. Tradeoffs + basis-risk + objectivity + cedent transparency.
+  - heading: Exposure Analysis
+    min_words: 500
+    required: true
+    guidance: Attachment + exhaustion points + expected loss + standard deviation + tail-VaR + multi-peril correlation + cat-model output (RMS / AIR / Karen Clark / Verisk).
+  - heading: Investor Pricing
+    min_words: 400
+    required: true
+    guidance: Spread = expected loss + risk premium + liquidity premium. Comparable cat bond pricing + reset analysis + secondary market trading.
+  - heading: Reset Mechanics
+    min_words: 350
+    required: false
+    guidance: Annual reset of attachment / exhaustion based on updated exposure + portfolio modification. Resetting at same expected loss vs same spread.
+  - heading: Portfolio Construction + Investor Base
+    min_words: 350
+    required: false
+    guidance: ILS dedicated funds + cat-bond ETFs + multi-strategy + pension funds. Diversification value vs broader portfolios.
+  - heading: Secondary Market + Liquidity
+    min_words: 300
+    required: false
+    guidance: ILS trading desk + bid / ask + reset adjustments + post-event valuation + recovery dynamics.
+  - heading: Documentation + Process
+    min_words: 250
+    required: true
+    guidance: 144A offering + indenture + reset rules + early-redemption + closing process.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Cat-model output + cedent portfolio + comparable cat bonds + reset history.

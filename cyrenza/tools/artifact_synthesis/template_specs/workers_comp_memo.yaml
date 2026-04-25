@@ -1,0 +1,57 @@
+id: workers_comp_memo
+name: Workers Compensation Memo
+guidance: >-
+  Workers compensation underwriting + claims management + state
+  filing + experience modification + dividend programs + medical
+  cost containment + return-to-work programs + NCCI rate tables +
+  state-specific compliance + retro programs. Audience is HR /
+  risk-management + claims team + carrier underwriter.
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Account summary + recommended program + key economic terms + critical risks.
+  - heading: WC Underwriting Profile
+    min_words: 500
+    required: true
+    guidance: Class codes (NCCI + state-specific) + payroll + classification accuracy + risk control + safety record + financial stability.
+  - heading: Experience Modification Analysis
+    min_words: 500
+    required: true
+    guidance: NCCI experience mod calculation — actual losses vs expected losses + state minimum + maximum mod credits + cap. Mod history + improvement trajectory.
+  - heading: Loss Experience + Drivers
+    min_words: 500
+    required: true
+    guidance: 5-year history + frequency + severity + cause-of-injury + body-part analysis. Top-claim deep dive + reserve adequacy.
+  - heading: State Filing + Rate Review
+    min_words: 350
+    required: false
+    guidance: NCCI vs state-rating-bureau filings + loss-development factors + state approval process + filed-rates + premium discounts.
+  - heading: Claims Management
+    min_words: 400
+    required: true
+    guidance: Indemnity (TTD + PPD + PTD) + medical + vocational rehabilitation + reserve setting + IME + MMI + return-to-work programs.
+  - heading: Medical Cost Containment
+    min_words: 400
+    required: true
+    guidance: Drug formulary + opioid-management + PT-network + utilization-review + IME + nurse case management.
+  - heading: Retro + Dividend Programs
+    min_words: 350
+    required: false
+    guidance: Paid-loss-retro + incurred-loss-retro + dividend programs + captive participation + premium-development methodology.
+  - heading: Safety + Loss-Prevention Programs
+    min_words: 350
+    required: true
+    guidance: Safety audit + ergonomic assessment + training + accident-investigation + RTW programs + light-duty positions.
+  - heading: State Compliance Framework
+    min_words: 250
+    required: false
+    guidance: Monopolistic states (ND, OH, WY, WA) — direct coverage. Other states — competitive market + state-specific benefit schedules + medical-fee schedules.
+  - heading: Implementation Plan
+    min_words: 250
+    required: true
+    guidance: Implementation timeline + carrier selection + transition + ongoing program management.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Mod history + claims detail + safety reports + carrier comparison + state filings.

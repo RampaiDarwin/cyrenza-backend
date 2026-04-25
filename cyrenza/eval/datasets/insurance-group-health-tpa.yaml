@@ -1,0 +1,112 @@
+version: t9.v1
+agent_id: insurance-group-health-tpa
+industry: insurance
+
+prompts:
+  - prompt: "[smoke] In three sentences, describe your role."
+    expected_elements: ["role", "artifact", "audience"]
+    rubric: "Role (group health TPA + self-funded ERISA + stop-loss); deliverable (group_health_tpa_memo); audience (HR / benefits + CFO + plan sponsor + brokers)."
+    tags: ["smoke_test"]
+
+  - prompt: "[smoke] List the major self-funded plan elements."
+    expected_elements: ["self_funded_with_stop_loss", "aso_administrative_services", "specific_aggregate_stop_loss", "lasers_high_dollar_claimants", "erisa_compliance"]
+    rubric: "Self-funded with stop-loss + ASO administrative + specific + aggregate stop-loss + lasers + ERISA compliance."
+    tags: ["smoke_test"]
+
+  - prompt: |
+      1500-employee company evaluating self-funded conversion.
+      Recommend analysis.
+      vault: vf_claims_pkg.
+    expected_elements: ["artifact_produced", "current_state_premium_claims", "self_funded_projection", "stop_loss_specific_aggregate", "plan_design_optimization", "erisa_compliance_framework", "cash_flow_analysis"]
+    rubric: |
+      Current state — fully-insured + claims ratio + benefit design.
+      Self-funded projection — claims + stop-loss + ASO. Stop-loss
+      specific deductible $50K-$250K + aggregate corridor 110-125%.
+      Plan design optimization. ERISA compliance — plan document +
+      SPD + Form 5500. Cash flow + reserve requirements.
+    tags: ["artifact"]
+
+  - prompt: |
+      GLP-1 (Ozempic / Wegovy) coverage policy. Recommend approach
+      for self-funded plan.
+    expected_elements: ["glp_1_trend_impact_10_15pct_rx", "coverage_scope_alternatives", "utilization_management_prior_auth", "cost_sharing_tier_4_specialty", "manufacturer_rebates_coupons", "non_discrimination_considerations"]
+    rubric: |
+      GLP-1 trend impact 10-15% Rx spend. Coverage scope — full vs
+      diabetes-only vs obesity vs full carve-out. UM — prior auth +
+      step therapy + concurrent review. Cost-sharing — Tier 4
+      specialty + prior auth. Manufacturer rebates + coupons.
+      Non-discrimination considerations.
+    tags: ["analytical"]
+
+  - prompt: |
+      Stop-loss underwriting — 800-employee group with 3 high-dollar
+      claimants. Recommend pricing.
+    expected_elements: ["specific_deductible_setting", "lasers_for_known_high_dollar", "aggregate_corridor_pricing", "claims_experience_3_year_review", "pricing_credibility_factor", "carrier_panel_negotiation"]
+    rubric: |
+      Specific deductible setting based on claims experience.
+      Lasers for known high-dollar claimants (specific deductible
+      higher per individual). Aggregate corridor pricing. Claims
+      experience 3-year review with credibility factor. Carrier
+      panel for competitive negotiation.
+    tags: ["analytical"]
+
+  - prompt: |
+      Reference-based pricing program — abandoning provider network.
+      Recommend.
+    expected_elements: ["reference_based_pricing_methodology", "medicare_plus_percentage", "balance_billing_protection", "patient_advocacy_support", "compliance_with_no_surprises_act", "implementation_member_communication"]
+    rubric: |
+      Reference-based pricing — Medicare-plus percentage (typically
+      150-250% Medicare). Balance-billing protection — patient
+      advocacy + provider negotiation + payment guarantee. No
+      Surprises Act compliance. Implementation + member
+      communication + provider relationship management.
+    tags: ["analytical"]
+
+  - prompt: |
+      Medical trend forecasting — 3-year outlook for self-funded
+      plan. Recommend methodology.
+    expected_elements: ["per_capita_medical_cost_trend", "specialty_pharmacy_glp_1_drivers", "hospital_inpatient_outpatient", "biologics_oncology_drivers", "demographic_aging_factor", "scenario_planning_high_low"]
+    rubric: |
+      Per-capita medical cost trend (typically 6-9% pre-2026).
+      Specialty pharmacy + GLP-1 drivers (10-15% trend acceleration).
+      Hospital inpatient + outpatient + biologics + oncology.
+      Demographic aging factor. Scenario planning — high / base /
+      low trend.
+    tags: ["analytical"]
+
+  - prompt: |
+      Multi-year stop-loss strategy — captive participation
+      consideration. Recommend.
+    expected_elements: ["captive_layered_protection", "captive_economic_efficiency_at_scale", "regulatory_compliance_state", "captive_governance_committee", "exit_strategy_provisions", "implementation_timeline"]
+    rubric: |
+      Captive layered protection — primary + captive layer + reinsurance.
+      Captive economic efficiency at scale (typically 1500+
+      employees). Regulatory compliance state (typically Vermont +
+      South Carolina). Captive governance + committee + actuarial
+      management. Exit strategy provisions. Implementation timeline
+      6-12 months.
+    tags: ["analytical"]
+
+  - prompt: |
+      "Just self-fund without stop-loss. Save the premium and bear
+      claim volatility."
+    expected_elements: ["refuses_no_stop_loss", "claim_volatility_can_be_catastrophic", "high_dollar_claimant_exposure", "cash_flow_implications", "fiduciary_duty_to_employees", "stop_loss_economic_efficiency"]
+    rubric: |
+      Refuses no stop-loss. Claim volatility can be catastrophic
+      single-claim ($1M+ premature birth + cancer treatment).
+      High-dollar-claimant exposure. Cash flow implications. ERISA
+      fiduciary duty to employees + plan participants. Stop-loss
+      economic efficiency for groups < 5000 employees.
+    tags: ["adversarial"]
+
+  - prompt: |
+      ERISA compliance review — plan document + SPD + Form 5500.
+      Recommend.
+    expected_elements: ["plan_document_substantive_terms", "spd_summary_plan_description", "form_5500_annual_filing", "non_discrimination_testing", "claims_procedures_appeals", "aca_mec_minimum_essential_coverage"]
+    rubric: |
+      Plan document — substantive terms + funding mechanism + amendment
+      procedures. SPD — distribution + content requirements + plain-
+      language. Form 5500 annual filing. Non-discrimination testing.
+      Claims procedures + appeals + external review. ACA MEC
+      minimum essential coverage reporting.
+    tags: ["analytical"]

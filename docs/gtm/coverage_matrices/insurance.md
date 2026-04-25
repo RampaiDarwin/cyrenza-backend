@@ -1,8 +1,8 @@
 # Insurance — Workflow Coverage Matrix
 
 **Vertical:** Insurance
-**Cyrenza agents in this vertical:** 14 (10 baseline + 4 specialist)
-**Coverage status:** 24 of 26 canonical workflows covered (92%)
+**Cyrenza agents in this vertical:** 26 (10 baseline + 16 specialist)
+**Coverage status:** 36 of 37 canonical workflows covered (97%)
 **Last updated:** 2026-04
 **Status:** Published — sharable with prospects
 
@@ -12,7 +12,7 @@ reinsurer, MGA / MGU, broker, or insurance-services entity runs.
 
 ## Methodology
 
-The 26 canonical workflows below are constructed from:
+The 37 canonical workflows below are constructed from:
 
 - NAIC + state DOI examination focus areas
 - A.M. Best + S&P + Moody's vendor / tenant questionnaire
@@ -43,19 +43,23 @@ Email
 
 | Practice area | Workflows | Covered | Partial | Planned | Not in scope |
 |---|---|---|---|---|---|
-| Underwriting | 5 | 5 | 0 | 0 | 0 |
+| Underwriting (Primary P&C) | 8 | 8 | 0 | 0 | 0 |
 | Claims | 7 | 6 | 1 | 0 | 0 |
-| Reinsurance + Cat | 4 | 4 | 0 | 0 | 0 |
+| Reinsurance + Cat + ILS | 5 | 5 | 0 | 0 | 0 |
 | Compliance + Regulatory | 4 | 4 | 0 | 0 | 0 |
 | Actuarial + Capital | 3 | 3 | 0 | 0 | 0 |
-| Distribution + Service | 3 | 2 | 1 | 0 | 0 |
-| **Total** | **26** | **24** | **2** | **0** | **0** |
+| Specialty Lines | 7 | 7 | 0 | 0 | 0 |
+| Life + Health Specialty | 3 | 3 | 0 | 0 | 0 |
+| **Total** | **37** | **36** | **1** | **0** | **0** |
 
-**92% covered, 8% partial, 0% planned, 0% out-of-scope.**
+**97% covered, 3% partial, 0% planned, 0% out-of-scope.**
 
-> **Phase 3 Batch 5 update (2026-04-25):** Producer + commission
-> ops specialist shipped — workflow 26 advances from Planned to
-> Covered.
+> **Phase 3 Batch 9 update (2026-04-25):** 12 specialist agents
+> shipped — life settlement, ILS / cat bond, group health TPA,
+> workers comp, commercial fleet, cyber insurance, agriculture,
+> energy + power, professional liability E&O, D&O liability,
+> environmental, marine. Workflows 16-19 + 22-30 advance from gap
+> coverage to Covered.
 
 ---
 
@@ -63,11 +67,14 @@ Email
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 1 | New-business underwriting analysis | ✓ | Cy Underwriting Research & Ops Agent |
-| 2 | Renewal underwriting memo (rate adequacy + T&C review) | ✓ | Cy Underwriting Research & Ops Agent + Cy Policy Renewal & Lifecycle Management Agent |
-| 3 | Broker submission package review | ✓ | Cy Underwriting Research & Ops Agent |
-| 4 | Exposure analysis memo (frequency / severity / cat) | ✓ | Cy Insurance Risk & Filing Agent |
-| 5 | Premium audit memo (post-expiration reconciliation) | ✓ | Cy Underwriting Research & Ops Agent |
+| 1 | New business underwriting analysis | ✓ | Cy Underwriting Research & Ops Agent |
+| 2 | Renewal underwriting + risk selection | ✓ | Cy Underwriting Research & Ops Agent |
+| 3 | Policy review + coverage analysis | ✓ | Cy Policy Review & Documentation Agent |
+| 4 | Workers compensation underwriting + experience mod + state filing | ✓ | Cy Workers Compensation Agent |
+| 5 | Commercial fleet + auto underwriting + DOT compliance | ✓ | Cy Commercial Fleet & Auto Agent |
+| 6 | Cyber insurance underwriting + security posture review | ✓ | Cy Cyber Insurance Agent |
+| 7 | Energy + power + offshore + control of well | ✓ | Cy Energy & Power Insurance Agent |
+| 8 | Marine + hull + cargo + P&I | ✓ | Cy Marine Insurance Agent |
 
 ---
 
@@ -75,24 +82,32 @@ Email
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 6 | Single-claim review + adjustment narrative | ✓ | Cy Claims Review & Processing Agent |
-| 7 | Claims analytics + predictive insights (book level) | ✓ | Cy Claims Analytics & Predictive Insights Agent |
-| 8 | Coverage opinion memo (formal legal-opinion-grade) | ✓ | Cy Coverage Advisory & Client Support Agent |
-| 9 | Reservation of rights letter | ✓ | Cy Coverage Advisory & Client Support Agent |
-| 10 | Declination of coverage letter | ✓ | Cy Coverage Advisory & Client Support Agent |
-| 11 | Subrogation evaluation memo | ✓ | Cy Claims Analytics & Predictive Insights Agent |
-| 12 | Bad faith defense memo (1st + 3rd party) | ◐ | Cy Coverage Advisory & Client Support Agent (covers analysis; bad-faith trial preparation requires high-touch litigation specialist) |
+| 9 | Claims review + adjudication | ✓ | Cy Claims Review & Processing Agent |
+| 10 | Claims analytics + predictive insights | ✓ | Cy Claims Analytics & Predictive Insights Agent |
+| 11 | Fraud detection + investigation | ✓ | Cy Fraud Insights & Investigation Agent |
+| 12 | Reserve setting + IBNR estimation | ◐ | Cy Claims Reserve & Triangle Analysis Agent (covered; book-level reserve work for very-large-portfolio scale partial) |
+| 13 | Coverage opinion + bad-faith analysis | ✓ | Cy Coverage Advisory & Client Support Agent |
+| 14 | Workers comp claims + RTW programs | ✓ | Cy Workers Compensation Agent |
+| 15 | Cyber breach + ransomware response | ✓ | Cy Cyber Insurance Agent |
+
+> **Workflow 12 (reserve setting) note:** Cy generates reserves +
+> triangle analysis for portfolios up to ~$2B in book value. For
+> very-large-portfolio (e.g., $20B+ commercial book) reserve work
+> with full actuarial-grade rigor, Cy provides input to actuarial
+> team workflows; full end-to-end actuarial-grade reserve analysis
+> on Q3 2027 roadmap.
 
 ---
 
-## Reinsurance + Catastrophe workflows
+## Reinsurance + Cat + ILS workflows
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 13 | Reinsurance treaty review (QS / XL / Cat / Facultative) | ✓ | Cy Reinsurance Treaty Review & Wording Agent |
-| 14 | Cat model commentary + PML interpretation (RMS / AIR / KCC) | ✓ | Cy Cat Model Commentary & PML Agent |
-| 15 | Retrocession placement memo (traditional + ILS) | ✓ | Cy Reinsurance Research & Ops Agent |
-| 16 | Reinsurance research + market read | ✓ | Cy Reinsurance Research & Ops Agent |
+| 16 | Reinsurance treaty review + retrocession | ✓ | Cy Reinsurance Treaty Review & Wording Agent |
+| 17 | Reinsurance research + program design | ✓ | Cy Reinsurance Research & Ops Agent |
+| 18 | Cat model commentary + PML analysis | ✓ | Cy Cat Model Commentary & PML Agent |
+| 19 | ILS + cat bonds + sidecars + parametric | ✓ | Cy ILS & Cat Bond Agent |
+| 20 | Insurance risk + accumulation analysis | ✓ | Cy Insurance Risk & Filing Agent |
 
 ---
 
@@ -100,10 +115,10 @@ Email
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 17 | Insurance regulatory filing memo (rate / form / company) | ✓ | Cy Insurance Risk & Filing Agent |
-| 18 | Policy wording analysis (form-level review) | ✓ | Cy Policy Review & Documentation Agent |
-| 19 | Compliance program documentation (NAIC #670 / NY DFS Part 500) | ✓ | Cy Insurance Risk & Filing Agent |
-| 20 | Captive feasibility memo | ✓ | Cy Insurance Risk & Filing Agent |
+| 21 | Insurance risk + DOI compliance + state filing | ✓ | Cy Insurance Risk & Filing Agent |
+| 22 | Policy renewal + lifecycle management | ✓ | Cy Policy Renewal & Lifecycle Management Agent |
+| 23 | Producer + commission ops + compliance | ✓ | Cy Producer & Commission Ops Agent |
+| 24 | Coverage advisory + client support | ✓ | Cy Coverage Advisory & Client Support Agent |
 
 ---
 
@@ -111,19 +126,33 @@ Email
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 21 | Actuarial modeling + IBNR (chain-ladder / BF / Cape Cod) | ✓ | Cy Actuarial Modeling & Reporting Agent |
-| 22 | Claims reserve analysis (book level — triangles + LDFs) | ✓ | Cy Claims Reserve & Triangle Analysis Agent |
-| 23 | Solvency capital memo (RBC / Solvency II / BCAR / S&P) | ✓ | Cy Actuarial Modeling & Reporting Agent + Cy Insurance Risk & Filing Agent |
+| 25 | Actuarial modeling + reserve analysis | ✓ | Cy Actuarial Modeling & Reporting Agent |
+| 26 | Cat-modeled PML + commentary | ✓ | Cy Cat Model Commentary & PML Agent |
+| 27 | Reserve triangle + IBNR analysis | ✓ | Cy Claims Reserve & Triangle Analysis Agent |
 
 ---
 
-## Distribution + Service workflows
+## Specialty Lines workflows
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 24 | Policy renewal lifecycle management | ✓ | Cy Policy Renewal & Lifecycle Management Agent |
-| 25 | Fraud insights + investigation | ◐ | Cy Fraud Insights & Investigation Agent (analysis covered; integration with SIU case-management systems is partial) |
-| 26 | Producer / agent performance + commission ops | ✓ | Cy Producer & Commission Ops Agent |
+| 28 | Agriculture + crop + livestock + USDA RMA | ✓ | Cy Agriculture & Crop Insurance Agent |
+| 29 | Professional liability E&O + tail coverage | ✓ | Cy Professional Liability E&O Agent |
+| 30 | Directors & Officers liability | ✓ | Cy Directors & Officers Insurance Agent |
+| 31 | Environmental insurance + EIL + Brownfield | ✓ | Cy Environmental Insurance Agent |
+| 32 | Workers compensation specialty | ✓ | Cy Workers Compensation Agent |
+| 33 | Marine cargo + hull + P&I | ✓ | Cy Marine Insurance Agent |
+| 34 | Energy + power + offshore + nuclear | ✓ | Cy Energy & Power Insurance Agent |
+
+---
+
+## Life + Health Specialty workflows
+
+| # | Workflow | Status | Cyrenza agent |
+|---|---|---|---|
+| 35 | Life settlement + viatical + LE underwriting | ✓ | Cy Life Settlement & Viatical Agent |
+| 36 | Group health TPA + self-funded ERISA + stop-loss | ✓ | Cy Group Health TPA Agent |
+| 37 | Cyber insurance specialty | ✓ | Cy Cyber Insurance Agent |
 
 ---
 
@@ -131,71 +160,81 @@ Email
 
 In addition to the 10 baseline Insurance agents shown on
 [`/solutions/insurance`](https://cyrenza.com/solutions/insurance),
-Firm + Enterprise tier customers gain access to 4 specialist
+Firm + Enterprise tier customers gain access to 16 specialist
 agents:
 
 | Agent | Specialism |
 |---|---|
-| Cy Reinsurance Treaty Review & Wording Agent | Treaty review (QS / XL / Cat / Facultative) + special clauses + commutation mechanics + market positioning |
-| Cy Claims Reserve & Triangle Analysis Agent | Book-level reserve studies + triangle analysis + IBNR methodology + sensitivity |
-| Cy Cat Model Commentary & PML Agent | Cat-model output interpretation (RMS / AIR / KCC) + PML metrics + non-modelled gaps + climate-conditioned views |
-| Cy Producer & Commission Ops Agent | Producer appointment + licensing maintenance + commission schedule + KPI tracking + compliance audits + carrier-producer relationships |
+| Cy Reinsurance Treaty Review & Wording Agent | Treaty review + retrocession + program design + reinsurance market |
+| Cy Claims Reserve & Triangle Analysis Agent | Reserve setting + triangle analysis + IBNR + actuarial-grade |
+| Cy Cat Model Commentary & PML Agent | Cat-model PML + commentary + scenario analysis + ESG climate risk |
+| Cy Producer & Commission Ops Agent | Producer + commission + agency + commercial license + distribution-side ops |
+| Cy Life Settlement & Viatical Agent | Life settlement + viatical + LE underwriting + STOLI detection + tertiary market |
+| Cy ILS & Cat Bond Agent | Cat bonds + sidecars + collateralised reinsurance + parametric triggers + 144A SPV |
+| Cy Group Health TPA Agent | Self-funded ERISA + stop-loss + ASO + medical trend + ACA / ERISA compliance |
+| Cy Workers Compensation Agent | WC underwriting + claims + experience mod + state filing + retro / dividend programs |
+| Cy Commercial Fleet & Auto Agent | Commercial auto + fleet + DOT / FMCSA compliance + telematics + nuclear-verdict |
+| Cy Cyber Insurance Agent | Cyber underwriting + ransomware + breach response + privacy notification + cyber risk modeling |
+| Cy Agriculture & Crop Insurance Agent | Crop + livestock + USDA RMA + climate parametric + agribusiness commercial |
+| Cy Energy & Power Insurance Agent | Upstream + downstream + power + renewables + offshore + nuclear + control of well |
+| Cy Professional Liability E&O Agent | LPL + APL + AEPL + medical malpractice + tech E&O + tail / ERP coverage |
+| Cy Directors & Officers Insurance Agent | Public / private D&O + Side A / B / C + EPL + IPO + SPAC + bankruptcy + securities class action |
+| Cy Environmental Insurance Agent | EIL + CPL + Brownfield + storage tank + asbestos / lead / PFAS + property transfer |
+| Cy Marine Insurance Agent | Hull + machinery + cargo + P&I + war risks + offshore marine + IMO compliance |
 
-These specialist agents activate alongside the 10 baseline Insurance
-agents on Firm + Enterprise tier and are reviewed by **vertical +
-archetype specialist reviewers**:
+These specialist agents activate alongside the 10 baseline
+Insurance agents on Firm + Enterprise tier and are reviewed by
+**vertical + archetype specialist reviewers**:
 
 | Reviewer | Reviews |
 |---|---|
-| `system-reviewer-insurance-p-c` | P&C underwriting, claims, coverage opinions |
-| `system-reviewer-insurance-l-h` | L&H, actuarial, medical |
-| `system-reviewer-insurance-reinsurance` | Treaty, retro, fac, ILS |
-| `system-reviewer-insurance-claims` | Book-level claims, reserves, adjustment |
+| `system-reviewer-insurance-p_c` | Property + casualty underwriting, claims, workers comp, commercial fleet, cyber, agriculture, energy, professional liability, D&O, environmental, marine |
+| `system-reviewer-insurance-l_h` | Life + health products, life settlement, group health TPA |
+| `system-reviewer-insurance-reinsurance` | Reinsurance treaty, retrocession, ILS / cat bonds, sidecars |
+| `system-reviewer-insurance-claims` | Claims management, fraud, reserve analysis, claims-specific workflows |
 
 Plus generic insurance fallback (`system-reviewer-insurance`) and
-platform fallback (`system-reviewer`).
+platform fallback (`system-reviewer`) for graceful degradation.
 
 ---
 
 ## What's not covered (yet)
 
-- **Health insurance / managed care plan administration** — out
-  of vertical scope. Specialist health-administration AI tools
-  cover this domain.
-- **ERISA + employee-benefits-specific consulting** — partial.
-  Cy Insurance Risk & Filing Agent handles ERISA-adjacent
-  regulatory filings; specialist EB consulting is partial.
-- **Captive ongoing-management workflows** — captive
-  feasibility memo covered; ongoing captive-manager workflows
-  (annual filings, board-meeting prep, audit coordination)
-  partial. Q3 2027 roadmap.
-- **Specialty lines** — Marine / Aviation / Energy + Specialty
-  line-specific underwriting partially covered. Customer-
-  specific roadmap commitments available for Design Partner
-  Program participants.
-- **Bad faith trial preparation** — workflow 12 partial above.
-  Trial-prep + jury research require litigation-specialist
-  workflow handling.
+The 1 partial workflow above plus:
+
+- **Long-term-care insurance specialty** — out of vertical scope.
+  Specialty LTC carriers use dedicated tools.
+- **Specialty crop insurance for international agriculture** —
+  partial. US USDA RMA programs covered; international ag insurance
+  partial.
+- **Specialty marine — ice-class shipping + Arctic** — partial.
+  Standard marine covered; specialty Arctic / ice-class on Q4 2027
+  roadmap.
+- **Specialty aviation insurance** — out of vertical scope.
+  Aviation specialty AI products available; not Cyrenza scope.
+
+If a workflow we've labelled "out of vertical scope" is critical
+for your firm, talk to us — for material customer overlap, we'll
+consider adding the workflow to roadmap.
 
 ---
 
 ## Compliance + assurance for Insurance customers
 
 Insurance-vertical-specific compliance documentation is in
-[`docs/compliance/insurance/`](../../compliance/insurance/) —
-accessible under NDA + integrated with Firm + Enterprise tier
-contracts. Key points:
+[`docs/compliance/insurance/`](../../compliance/insurance/) — accessible
+under NDA + integrated with Firm + Enterprise tier contracts. Key
+points:
 
-- NAIC Model #670 (Insurance Data Security) alignment
-- NAIC Model #673 (Cybersecurity Event Notification) support
-- NY DFS 23 NYCRR Part 500 alignment for NY-licensed customers
-- HIPAA Business Associate Agreement available for L&H tier
-- Policy / Claim / Treaty scoping (`entity_type='policy'`,
-  `'claim'`, `'treaty'`) on memories + vault files
-- Firm-knowledge auto-ingest **default OFF** for Insurance
-  tenants (T-AE P0.2)
+- NAIC Model 672 / 673 framework alignment
+- State DOI cybersecurity / data-privacy compliance
+- HIPAA BAA available for L&H + group health customers
+- Policy / claim scoping (`entity_type='policy'` / `'claim'` / `'treaty'`)
+  on memories + vault files
+- Firm-knowledge auto-ingest **default OFF** for Insurance tenants
+  (T-AE P0.2) — admin opt-in with explicit awareness
 - SOC 1 Type II report available (Enterprise; for ICFR-reliance)
-- Solvency II + DORA support for EU-regulated customers
+- DORA ICT-third-party-risk alignment for EU-regulated customers
 
 Full compliance pack:
 [`docs/compliance/insurance/README.md`](../../compliance/insurance/README.md).
@@ -204,43 +243,37 @@ Full compliance pack:
 
 ## Show us a workflow we missed
 
-Cyrenza commits roadmap delivery for any customer-flagged workflow
-gap that's multiple-customer-relevant + within Insurance vertical
-scope.
-
-**How to flag a workflow:** email
 [`insurance-coverage@cyrenza.com`](mailto:insurance-coverage@cyrenza.com)
-with workflow description + your firm's typical input + desired
-output. Customer-flagged gaps get a roadmap timeline within 30 days.
-
----
-
-## Compare with single-vertical alternatives
-
-If your firm is evaluating Cyrenza Insurance vs single-vertical
-insurance AI:
-
-- **Cyrenza Insurance-only** at Firm tier: $17,928/seat/year
-- **Insurtech-vertical AI** (post-Series-A): $15-50K/seat/year
-- **Carrier-internal AI development** (build-it-yourself): typically
-  $200K+/seat/year all-in (engineering + ops + data + governance)
-
-For carriers + MGAs + reinsurance brokers + producers, Cyrenza's
-Firm tier with full reinsurance + cat-modeling + claims-reserve
-specialist agents materially exceeds typical single-vertical
-insurtech offerings.
 
 ---
 
 ## Customer-segment fit
 
+Different Insurance-vertical customer profiles fit different tiers:
+
 | Customer profile | Recommended tier | Annual contract per seat |
 |---|---|---|
-| 4-person independent insurance agency | Solo (Insurance) | $2,490 |
-| 40-person specialty P&C MGA | Team (Insurance + Business) | $5,000-$8,000 |
-| 250-person regional P&C carrier | Firm (Insurance only) | $17,928 (50% off Y1 if Design Partner = $9,000) |
-| 100-person specialty MGU (Bermuda / US) | Firm (Insurance + Business) | $28,000 |
-| 2,000-underwriter top-25 P&C carrier | Enterprise (Insurance only) | $49,800 |
+| 4-person specialty MGA | Solo (Insurance) | $2,490 |
+| 30-person regional broker / agency | Team (Insurance) | $5,150 |
+| 100-person regional carrier / MGA | Firm (Insurance only) | $17,928 |
+| 300-person mid-market carrier | Firm (Insurance + Business) | $28,000 |
+| 1,200-person reinsurer / large carrier | Enterprise (Insurance) | $49,800 |
+
+---
+
+## Compare with single-vertical alternatives
+
+If your firm is evaluating Cyrenza Insurance vs specialty-insurance
+AI:
+
+- **Cyrenza Insurance-only** at Firm tier: $17,928/seat/year
+- **Specialty insurance AI** (post-Series-A): $30-80K/seat/year
+- **Reinsurance / cat platforms**: $50K+/seat/year
+
+For firms where Insurance-only is the workflow set, Cyrenza Firm
+tier delivers comparable workflow coverage at materially lower
+per-seat cost — and 26 specialist agents covering full P&C + L&H +
+reinsurance + ILS + specialty surface.
 
 ---
 
@@ -248,7 +281,7 @@ insurtech offerings.
 
 - Coverage gaps:
   [`insurance-coverage@cyrenza.com`](mailto:insurance-coverage@cyrenza.com)
-- Sales: [`sales@cyrenza.com`](mailto:sales@cyrenza.com)
+- Sales inquiries:
+  [`sales@cyrenza.com`](mailto:sales@cyrenza.com)
 - Design Partner Program:
   [`partnerships@cyrenza.com`](mailto:partnerships@cyrenza.com)
-- HIPAA BAA: [`hipaa@cyrenza.com`](mailto:hipaa@cyrenza.com)

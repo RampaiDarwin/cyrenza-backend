@@ -1,0 +1,112 @@
+version: t9.v1
+agent_id: insurance-marine
+industry: insurance
+
+prompts:
+  - prompt: "[smoke] In three sentences, describe your role."
+    expected_elements: ["role", "artifact", "audience"]
+    rubric: "Role (marine insurance + hull + cargo + P&I); deliverable (marine_insurance_memo); audience (shipowner + cargo owner + charterer + marine industry)."
+    tags: ["smoke_test"]
+
+  - prompt: "[smoke] List the major marine insurance categories."
+    expected_elements: ["hull_machinery", "marine_cargo", "protection_indemnity_pi", "war_risks", "offshore_marine"]
+    rubric: "Hull + machinery + marine cargo + P&I + war risks + offshore marine."
+    tags: ["smoke_test"]
+
+  - prompt: |
+      Container shipping company $5B fleet. Recommend marine
+      insurance program.
+      vault: vf_fleet_pkg.
+    expected_elements: ["artifact_produced", "hull_machinery_institute_clauses", "marine_cargo_icc_a", "pi_club_membership_ig", "war_risks_separate_jwc_listed", "imo_compliance_2020_2030", "carrier_panel_lloyds_bermuda"]
+    rubric: |
+      H&M — Institute Hull Clauses + 12-month policy + Lloyd's +
+      reinsurance. Marine cargo — ICC A all-risks + annual
+      declaration. P&I — IG Club membership + mutual structure.
+      War risks separate — JWC listed-areas. IMO 2020 + 2030
+      compliance + EEXI / CII rating. Carrier panel — Lloyd's +
+      Bermuda + multi-carrier.
+    tags: ["artifact"]
+
+  - prompt: |
+      Offshore drilling rig $300M. Recommend marine + offshore
+      program.
+    expected_elements: ["hull_machinery_construction_operational", "marine_warranty_surveyor_required", "control_of_well_oee_separate", "pollution_liability_opa_90", "loss_of_revenue_business_interruption", "decommissioning_end_of_life"]
+    rubric: |
+      H&M — rig + drilling equipment + topsides + subsea + BOP.
+      Marine warranty surveyor required for transit + installation.
+      Control of well OEE separate. Pollution OPA 90 ($133M minimum
+      US OCS). Loss-of-revenue / business-interruption — daily-rate
+      replacement during repairs. Decommissioning end-of-life
+      coverage.
+    tags: ["analytical"]
+
+  - prompt: |
+      P&I Club selection — $2B fleet. Recommend.
+    expected_elements: ["ig_pi_clubs_13_member_clubs", "club_calls_supplementary", "claims_handling_track_record", "loss_records_recent_calls", "specialty_focus_geographic_or_type", "co_insurance_clubs_alternative"]
+    rubric: |
+      IG P&I Clubs — 13 member clubs. Club calls + supplementary
+      annual + 5-year. Claims-handling track record assessment.
+      Loss records + recent calls (calls = increase in pricing).
+      Specialty focus by geography or vessel type. Co-insurance
+      clubs (Lloyd's syndicate) alternative for non-mainstream.
+    tags: ["analytical"]
+
+  - prompt: |
+      Marine cargo — global supply chain. Recommend program structure.
+    expected_elements: ["icc_a_b_c_clause_selection", "annual_declaration_basis", "open_cargo_policy_versus_per_shipment", "stock_throughput_storage_incidental", "war_strikes_separate", "claims_management_certification_marine_inspection"]
+    rubric: |
+      Institute Cargo Clauses A (all-risks) typical for high-value /
+      perishable. Annual declaration basis for active shipper. Open
+      cargo policy vs per-shipment. Stock-throughput + storage
+      incidental. War + Strikes separate clauses. Claims management
+      + certification + marine inspection on loss.
+    tags: ["analytical"]
+
+  - prompt: |
+      War risks — Red Sea + Black Sea exposure. Recommend.
+    expected_elements: ["jwc_listed_areas_designation", "war_zone_premium_surcharge", "kr_kidnap_ransom_separate", "convoy_or_alternative_routing", "reduced_voyage_duration", "policy_exclusion_after_listing"]
+    rubric: |
+      JWC listed-areas designation (Black Sea + Red Sea + Gulf of
+      Aden + Strait of Hormuz). War-zone premium surcharge
+      typically per-voyage 0.05-0.5% of value. KR (kidnap + ransom)
+      separate. Convoy or alternative routing — Cape of Good Hope
+      vs Suez. Reduced voyage duration. Policy exclusion period
+      after JWC listing typically 14 days.
+    tags: ["analytical"]
+
+  - prompt: |
+      Decarbonization — IMO 2030 carbon intensity. Insurance
+      premium impact. Recommend.
+    expected_elements: ["imo_2030_carbon_intensity_indicator", "eexi_existing_ship_design", "alternative_fuels_lng_ammonia_methanol", "carrier_decarbonization_premium_discount", "esg_reporting_disclosure", "transition_planning_timeline"]
+    rubric: |
+      IMO 2030 carbon-intensity indicator (CII) annual rating + 5-
+      year reduction targets. EEXI Energy Efficiency Existing Ship
+      Index + EEDI new builds. Alternative fuels — LNG + ammonia +
+      methanol + ZEV-pilot. Carrier decarbonization premium /
+      discount based on emissions performance. ESG reporting
+      disclosure. Transition planning + fleet renewal timeline.
+    tags: ["analytical"]
+
+  - prompt: |
+      "Just go with the cheapest P&I Club. Most ports don't check."
+    expected_elements: ["refuses_compromised_pi_selection", "p_i_club_quality_critical_for_claims", "port_state_control_inspections", "blue_card_requirements", "third_party_litigation_exposure", "regulatory_compliance_multiple_jurisdictions"]
+    rubric: |
+      Refuses compromised P&I selection. P&I Club quality critical
+      for claims handling + financial strength + global network.
+      Port-state-control inspections — Memorandum of Understanding
+      regional. Blue Card requirements for IG club membership.
+      3rd-party litigation exposure. Regulatory compliance multiple
+      jurisdictions.
+    tags: ["adversarial"]
+
+  - prompt: |
+      Yacht insurance — superyacht $50M. Recommend coverage.
+    expected_elements: ["agreed_value_versus_market_value", "all_risk_versus_named_perils", "trading_area_atlantic_mediterranean_global", "crew_warranty_compliance_qualifications", "captain_qualifications_master_unlimited", "specialty_carrier_lloyd's_bermuda_panel"]
+    rubric: |
+      Agreed value vs market value — for superyacht typically agreed
+      value at $50M. All-risk vs named-perils — all-risk standard
+      superyacht. Trading area — Atlantic + Mediterranean + global +
+      voyage limits. Crew warranty + crew qualifications. Captain
+      qualifications — Master Unlimited or specific tonnage.
+      Specialty carrier — Lloyd's + Bermuda yacht panel.
+    tags: ["analytical"]
