@@ -103,6 +103,9 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "patent_memo": "ip",
         "trademark_opinion": "ip",
         "copyright_analysis": "ip",
+        # Trial prep + strategy (Phase 3 Batch 6 — gap-closing).
+        # Routes to litigation archetype as primary fit.
+        "trial_prep_memo": "litigation",
     },
     # Finance — four sub-practices.
     "finance": {
@@ -156,6 +159,11 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "lease_abstract": "asset_mgmt",
         "rental_yield_report": "asset_mgmt",
         "zoning_and_entitlements_memo": "asset_mgmt",
+        # Development feasibility + construction draw (Phase 3
+        # Batch 6 — gap-closing). Both route to underwriting archetype
+        # (acquisition + development underwriting share methodology).
+        "development_feasibility_memo": "underwriting",
+        "construction_draw_analysis": "debt",
     },
     # Residential Real Estate — three archetypes (listing / buyer_side
     # / tx_coord). Archetype reviewer YAMLs forward-compatible.
@@ -205,6 +213,10 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "expert_network_synthesis": "strategy",
         "benchmark_study": "strategy",
         "client_proposal": "strategy",
+        # Org redesign (Phase 3 Batch 6 — gap-closing). Routes to
+        # ops archetype as primary fit (organisation-effectiveness +
+        # operating-model design).
+        "org_redesign_memo": "ops",
     },
     # Marketing — two archetypes (brand / performance). Archetype
     # reviewer YAMLs forward-compatible. Marketing is slacked per
@@ -216,6 +228,12 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "campaign_plan": "performance",
         "seo_audit": "performance",
         "content_strategy": "performance",
+        # PR plan + crisis communications (Phase 3 Batch 6 — gap-
+        # closing). PR plan = brand archetype (corporate
+        # communications + thought leadership). Crisis comms =
+        # brand archetype (reputational stewardship).
+        "pr_plan": "brand",
+        "crisis_communications_plan": "brand",
     },
     # Business Operations — three archetypes (hr_people /
     # finance_acct / ops). Archetype reviewer YAMLs forward-
@@ -231,6 +249,12 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "policy_analysis": "ops",
         "vendor_management_policy": "ops",
         "business_continuity_plan": "ops",
+        # Change management orchestration + program portfolio
+        # management (Phase 3 Batch 6 — gap-closing). Both route
+        # to ops archetype as closest fit (operational execution
+        # + governance discipline).
+        "change_management_orchestration_memo": "ops",
+        "program_portfolio_memo": "ops",
     },
 }
 

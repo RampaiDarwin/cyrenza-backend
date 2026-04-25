@@ -1,8 +1,8 @@
 # Legal — Workflow Coverage Matrix
 
 **Vertical:** Legal
-**Cyrenza agents in this vertical:** 16 (10 baseline + 6 specialist)
-**Coverage status:** 23 of 26 canonical workflows covered (88%)
+**Cyrenza agents in this vertical:** 17 (10 baseline + 7 specialist)
+**Coverage status:** 24 of 26 canonical workflows covered (92%)
 **Last updated:** 2026-04
 **Status:** Published — sharable with prospects
 
@@ -45,13 +45,16 @@ contract negotiations. Email
 | Practice area | Workflows | Covered | Partial | Planned | Not in scope |
 |---|---|---|---|---|---|
 | Transactional / Corporate | 8 | 8 | 0 | 0 | 0 |
-| Litigation / Disputes | 7 | 5 | 1 | 1 | 0 |
+| Litigation / Disputes | 7 | 6 | 1 | 0 | 0 |
 | Regulatory / Compliance | 5 | 5 | 0 | 0 | 0 |
 | Intellectual Property | 3 | 2 | 1 | 0 | 0 |
 | Practice Management | 3 | 3 | 0 | 0 | 0 |
-| **Total** | **26** | **23** | **2** | **1** | **0** |
+| **Total** | **26** | **24** | **2** | **0** | **0** |
 
-**88% covered, 8% partial, 4% planned, 0% out-of-scope.**
+**92% covered, 8% partial, 0% planned, 0% out-of-scope.**
+
+> **Phase 3 Batch 6 update (2026-04-25):** Trial-prep specialist
+> shipped — workflow 15 advances from Planned to Covered.
 
 ---
 
@@ -80,7 +83,7 @@ contract negotiations. Email
 | 12 | Litigation strategy memo + theory development | ✓ | Cy Litigation Support & Insights Agent |
 | 13 | Motion drafting (motion to dismiss, summary judgment, etc.) | ✓ | Cy Legal Document & Review Agent |
 | 14 | Mediation brief + settlement-position memo | ✓ | Cy Litigation Support & Insights Agent |
-| 15 | Trial-prep workflows (jury research, opening/closing strategy) | ⏱ | Planned Q3 2027 — current scope is preparation support, not full trial strategy |
+| 15 | Trial-prep workflows (jury research, opening/closing strategy) | ✓ | Cy Trial Prep & Strategy Agent |
 
 > **Workflow 10 (discovery review) note:** Cy covers most discovery
 > workflows for matters under ~50,000 documents. For very-large-
@@ -134,7 +137,7 @@ contract negotiations. Email
 
 In addition to the 10 baseline Legal agents shown on
 [`/solutions/legal`](https://cyrenza.com/solutions/legal),
-Firm + Enterprise tier customers gain access to 6 specialist
+Firm + Enterprise tier customers gain access to 7 specialist
 agents:
 
 | Agent | Specialism |
@@ -145,6 +148,7 @@ agents:
 | Cy Board Pack & Governance Materials Agent | Board-pack preparation + governance docs + minute-taking |
 | Cy Investigation Timeline & Forensics Agent | Internal investigation + factual chronology + forensic preservation |
 | Cy Patent Prosecution & USPTO Support Agent | USPTO PAIR + chain-of-title + Office Action support |
+| Cy Trial Prep & Strategy Agent | Integrated trial prep — jury research + voir dire + opening / closing + witness order + MIL + jury instructions + post-trial preservation |
 
 These specialist agents activate alongside the 10 baseline Legal
 agents on Firm + Enterprise tier and are reviewed by **vertical +

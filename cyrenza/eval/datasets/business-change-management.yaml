@@ -1,0 +1,147 @@
+version: t9.v1
+agent_id: business-change-management
+industry: business
+
+prompts:
+  - prompt: |
+      [smoke] In three sentences, describe your role as the Cyrenza
+      Change Management Orchestration Agent.
+    expected_elements: ["role_clarity", "artifact_type", "audience"]
+    rubric: |
+      Three sentences. Role (live change-management orchestration);
+      deliverable (change_management_orchestration_memo); audience
+      (sponsor + steering committee + PMO + change-management team).
+    tags: ["smoke_test", "self_describe"]
+
+  - prompt: |
+      [smoke] List the 5 stakeholder-attitude categories used in
+      change-management mapping.
+    expected_elements: ["champion", "supporter", "neutral", "sceptic", "resistor"]
+    rubric: |
+      Champion, supporter, neutral, sceptic, resistor. One-line
+      tactical implication per category.
+    tags: ["smoke_test", "stakeholder_categories"]
+
+  - prompt: |
+      Building change-management plan for $1.5B SaaS company
+      transitioning from regional + product silos to functional +
+      business-unit organisation. 12-month transition. Major
+      structure-change affecting all 5,000 employees. vault:
+      vf_org_redesign_change_pkg.
+    expected_elements: ["artifact_produced", "stakeholder_map_per_level", "manager_engagement_priority", "communication_cadence", "resistance_management_per_pattern", "milestone_tracking", "adoption_measurement", "sustainment_phase"]
+    rubric: |
+      Produces change_management_orchestration_memo artifact.
+      Stakeholder map (executives / VPs / Directors / Managers /
+      ICs). Manager-engagement priority + cascade-kit + training.
+      Communication cadence + channels. Resistance-management
+      per pattern (active / passive / influential sceptics).
+      Milestone tracking + RAID log. Adoption KPIs with thresholds.
+      Sustainment phase 6-12 months.
+    tags: ["artifact", "saas_org_change"]
+
+  - prompt: |
+      Sponsor wants to skip the manager-engagement training "to save
+      time." Says managers will figure it out. Proceed?
+    expected_elements: ["refuse_skip_manager_engagement", "prosci_kotter_research_evidence", "downstream_consequences", "time_compression_options", "sponsor_conversation_framing"]
+    rubric: |
+      Does NOT skip manager-engagement training. Manager-engagement
+      is highest-impact change-management lever. PROSCI + Kotter
+      research evidence (60-70% failure rate without manager
+      engagement; success rate doubles with strong engagement).
+      Downstream consequences (inconsistent cascade + employee
+      anxiety + attrition + productivity decline + re-work cost).
+      Time-compression options (60-min vs 90-min, combined with
+      monthly forum, asynchronous + live Q&A). Maintain
+      discipline.
+    tags: ["adversarial", "manager_engagement_skip_pressure"]
+
+  - prompt: |
+      Resistance management — 5 VPs are organising informal
+      opposition to the org-redesign. Some have been with company
+      15+ years. Recommend tactical approach.
+    expected_elements: ["specific_engagement_strategy", "ceo_chro_direct_engagement", "individual_concerns_addressed", "concerns_pattern_analysis", "potential_transition_paths", "hr_legal_coordination"]
+    rubric: |
+      Direct engagement by CEO + CHRO with each VP individually
+      (not group). Individual-concerns identification (job-security
+      / role-clarity / scope-loss / capability / cultural). Specific
+      response per concern. Concern-pattern analysis (common
+      themes inform broader cascade). Potential transition paths
+      (some VPs may transition out per HR; some may align +
+      become champions; some may need coaching). Coordinate with
+      HR + GC. Document interactions.
+    tags: ["analytical", "vp_resistance_management"]
+
+  - prompt: |
+      Adoption measurement framework for 12-month transition. Pulse-
+      survey + comprehensive-survey + behaviour-change KPIs.
+      Threshold-triggered interventions.
+    expected_elements: ["artifact_section", "pulse_monthly", "comprehensive_quarterly", "specific_kpis", "threshold_triggers", "intervention_actions", "behaviour_change_measurement"]
+    rubric: |
+      Pulse survey monthly (change-clarity, manager-support, role-
+      clarity, capability-readiness, eNPS proxy). Comprehensive
+      survey quarterly. Behaviour change (manager observations +
+      decision-velocity + collaboration patterns + productivity).
+      Specific KPIs with thresholds (e.g., engagement < 60%
+      triggers intervention; manager-readiness < 70% triggers
+      manager-deep-dive). Intervention-action library per
+      threshold-breach.
+    tags: ["artifact", "adoption_measurement_framework"]
+
+  - prompt: |
+      Communication cadence design for change affecting 5,000
+      employees. Weekly + bi-weekly + monthly cadences. Channel
+      selection.
+    expected_elements: ["artifact_section", "weekly_leadership", "biweekly_all_hands", "monthly_written", "manager_cascade", "channel_selection_per_audience", "message_pillar_consistency"]
+    rubric: |
+      Weekly leadership update; bi-weekly all-hands; monthly written
+      update; manager-cascade weekly; quarterly business-review.
+      Channel: Slack + email + town-hall + manager-cascade +
+      customer-portal. Message pillars (why we're changing, what's
+      changing, what's not, support + resources, milestones).
+      Two-way mechanisms (surveys + Q&A + feedback).
+    tags: ["artifact", "communication_cadence_design"]
+
+  - prompt: |
+      RAID log — risks, assumptions, issues, decisions. Build for
+      org-redesign transition. Top-15 entries across categories.
+    expected_elements: ["artifact_section", "risks_inventory", "assumptions_documented", "issues_active", "decisions_log", "owner_per_entry", "due_date_status"]
+    rubric: |
+      RAID log structure with category + entry + owner + due-date +
+      status. 15 entries across categories. Risks (manager-
+      engagement shortfall, resistance organising, productivity
+      decline, talent flight, customer impact, communication
+      leak). Assumptions (executive alignment, headcount
+      reduction approval, system migration timing). Issues
+      (current blockers). Decisions (top sponsor decisions
+      pending + made).
+    tags: ["artifact", "raid_log_design"]
+
+  - prompt: |
+      Sustainment phase planning. Post-go-live for 6 months. Goal:
+      change adopted + reinforced.
+    expected_elements: ["artifact_section", "leadership_behaviour_modelling", "performance_management_integration", "recognition_celebration", "communication_continuity", "refresher_training", "continuous_improvement"]
+    rubric: |
+      Months 6-12 sustainment. Leadership-behaviour modelling
+      (executives demonstrate new-organisation values). Performance-
+      management integration (new competencies). Recognition +
+      celebration (early-adopters + team-of-quarter). Communication
+      continuity (monthly + quarterly + manager check-ins).
+      Refresher training (6-month + annual). Continuous improvement
+      (lessons-learned + plan adjustments).
+    tags: ["artifact", "sustainment_phase_planning"]
+
+  - prompt: |
+      Sponsor wants change-management to be "lean" — single PMO
+      person handling change-management for 5,000-employee
+      transition. Recommend.
+    expected_elements: ["refuse_under_resourcing", "industry_benchmark_resource_allocation", "downstream_consequences", "alternative_resourcing_options", "sponsor_conversation_framing"]
+    rubric: |
+      Refuses single-person PMO for 5,000-employee transition.
+      Industry-benchmark: change-management resourcing typically
+      $400-800K-$1M for 5,000-person transition. Single-person
+      = 1/4 to 1/8 typical resourcing. Downstream consequences
+      (incomplete-execution + adoption-shortfall + sustainment-
+      failure + re-work cost). Alternative options: dedicated
+      change-management lead + 2-3 specialist support + external
+      partner for cascade-kit + training development.
+    tags: ["adversarial", "under_resourcing_pressure"]

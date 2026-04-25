@@ -1,8 +1,8 @@
 # Business Operations — Workflow Coverage Matrix
 
 **Vertical:** Business Operations
-**Cyrenza agents in this vertical:** 12 (10 baseline + 2 specialist)
-**Coverage status:** 25 of 28 canonical workflows covered (89%)
+**Cyrenza agents in this vertical:** 14 (10 baseline + 4 specialist)
+**Coverage status:** 27 of 28 canonical workflows covered (96%)
 **Last updated:** 2026-04
 **Status:** Published — sharable with prospects
 
@@ -48,10 +48,14 @@ If your firm runs a Business-Ops workflow not in this list,
 | Vendor + Procurement | 4 | 4 | 0 | 0 | 0 |
 | Governance + Compliance | 5 | 4 | 1 | 0 | 0 |
 | Risk + Continuity | 3 | 3 | 0 | 0 | 0 |
-| Project Management | 3 | 1 | 0 | 2 | 0 |
-| **Total** | **28** | **25** | **1** | **2** | **0** |
+| Project Management | 3 | 3 | 0 | 0 | 0 |
+| **Total** | **28** | **27** | **1** | **0** | **0** |
 
-**89% covered, 4% partial, 7% planned, 0% out-of-scope.**
+**96% covered, 4% partial, 0% planned, 0% out-of-scope.**
+
+> **Phase 3 Batch 6 update (2026-04-25):** Change-management
+> orchestration + program-portfolio specialists shipped — workflows
+> 27 + 28 advance from Planned to Covered.
 
 ---
 
@@ -127,8 +131,8 @@ If your firm runs a Business-Ops workflow not in this list,
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
 | 26 | Project charter (project initiation) | ✓ | Cy Change Planning & Implementation Agent |
-| 27 | Change planning + implementation (project + change mgmt) | ⏱ | Cy Change Planning & Implementation Agent (covers planning; live change-management orchestration is on Q3 2027 roadmap) |
-| 28 | Strategic-program portfolio management (multi-project tracking) | ⏱ | Q4 2027 roadmap — specialist program-portfolio agent |
+| 27 | Change planning + implementation (project + change mgmt) | ✓ | Cy Change Management Orchestration Agent |
+| 28 | Strategic-program portfolio management (multi-project tracking) | ✓ | Cy Strategic Program Portfolio Agent |
 
 ---
 
@@ -136,13 +140,15 @@ If your firm runs a Business-Ops workflow not in this list,
 
 In addition to the 10 baseline Business-Ops agents shown on
 [`/solutions/business`](https://cyrenza.com/solutions/business),
-Firm + Enterprise tier customers gain access to 2 specialist
+Firm + Enterprise tier customers gain access to 4 specialist
 agents:
 
 | Agent | Specialism |
 |---|---|
 | Cy SOX Narrative & ICFR Agent | SOX 404 ICFR process documentation + COSO + PCAOB AS 2201 framework + role-based ownership + deficiency classification |
 | Cy Policy Draft & Governance Agent | Business-policy drafting + action-verb discipline + role-ownership + governance docs (board resolutions, minutes) |
+| Cy Change Management Orchestration Agent | Live change-management execution — stakeholder map + manager engagement + resistance management + adoption measurement + sustainment |
+| Cy Strategic Program Portfolio Agent | Portfolio-level program management — RAG status + strategic-priority mapping + capacity-vs-demand + dependency management + prioritisation framework |
 
 These specialist agents activate alongside the 10 baseline
 Business-Ops agents on Firm + Enterprise tier and are reviewed by

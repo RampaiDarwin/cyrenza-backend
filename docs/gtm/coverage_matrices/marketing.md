@@ -1,8 +1,8 @@
 # Marketing — Workflow Coverage Matrix
 
 **Vertical:** Marketing (slacked per 7-at-10x plan)
-**Cyrenza agents in this vertical:** 12 (10 baseline + 2 specialist)
-**Coverage status:** 18 of 21 canonical workflows covered (86%)
+**Cyrenza agents in this vertical:** 14 (10 baseline + 4 specialist)
+**Coverage status:** 20 of 21 canonical workflows covered (95%)
 **Last updated:** 2026-04
 **Status:** Published — sharable with prospects
 
@@ -47,11 +47,15 @@ If your firm runs a Marketing workflow not in this list,
 | Creative + Content | 3 | 3 | 0 | 0 | 0 |
 | Performance + Demand Gen | 5 | 5 | 0 | 0 | 0 |
 | Research + Analytics | 4 | 4 | 0 | 0 | 0 |
-| Communications + PR | 3 | 1 | 0 | 2 | 0 |
+| Communications + PR | 3 | 3 | 0 | 0 | 0 |
 | Specialty | 1 | 0 | 1 | 0 | 0 |
-| **Total** | **21** | **18** | **1** | **2** | **0** |
+| **Total** | **21** | **20** | **1** | **0** | **0** |
 
-**86% covered, 5% partial, 9% planned, 0% out-of-scope.**
+**95% covered, 5% partial, 0% planned, 0% out-of-scope.**
+
+> **Phase 3 Batch 6 update (2026-04-25):** PR plan + crisis-
+> communications specialists shipped — workflows 19 + 20 advance
+> from Planned to Covered.
 
 ---
 
@@ -105,8 +109,8 @@ If your firm runs a Marketing workflow not in this list,
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
 | 18 | Press release (formal corporate announcement) | ✓ | Cy Content Analysis & Drafting Agent |
-| 19 | PR plan (media outreach + analyst relations) | ⏱ | Q3 2027 roadmap — specialist PR-relations agent |
-| 20 | Crisis communications plan | ⏱ | Q3 2027 roadmap — crisis-comms playbook agent |
+| 19 | PR plan (media outreach + analyst relations) | ✓ | Cy PR Plan & Media Outreach Agent |
+| 20 | Crisis communications plan | ✓ | Cy Crisis Communications Agent |
 
 ---
 
@@ -122,13 +126,15 @@ If your firm runs a Marketing workflow not in this list,
 
 In addition to the 10 baseline Marketing agents shown on
 [`/solutions/marketing`](https://cyrenza.com/solutions/marketing),
-Firm + Enterprise tier customers gain access to 2 specialist
+Firm + Enterprise tier customers gain access to 4 specialist
 agents:
 
 | Agent | Specialism |
 |---|---|
 | Cy Brand Audit & Compliance Agent | Brand-content audit + violations triage by severity (blocking / major / minor) + remediation planning |
 | Cy Creative Brief & SMP Agent | 1-page creative brief + single-minded-proposition discipline + tone-and-manner anchoring + mandatory enforcement |
+| Cy PR Plan & Media Outreach Agent | Comprehensive PR plan — tier-1 / tier-2 media outreach + analyst relations + thought leadership + IR-PR coordination + measurement |
+| Cy Crisis Communications Agent | Crisis comms planning + live response — severity classification + holding statements + internal-first sequence + regulatory notification + recovery phase |
 
 These specialist agents activate alongside the 10 baseline
 Marketing agents on Firm + Enterprise tier and are reviewed by

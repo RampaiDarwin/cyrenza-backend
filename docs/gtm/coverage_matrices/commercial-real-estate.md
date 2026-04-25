@@ -1,8 +1,8 @@
 # Commercial Real Estate — Workflow Coverage Matrix
 
 **Vertical:** Commercial Real Estate
-**Cyrenza agents in this vertical:** 13 (10 baseline + 3 specialist)
-**Coverage status:** 24 of 27 canonical workflows covered (89%)
+**Cyrenza agents in this vertical:** 15 (10 baseline + 5 specialist)
+**Coverage status:** 26 of 27 canonical workflows covered (96%)
 **Last updated:** 2026-04
 **Status:** Published — sharable with prospects
 
@@ -47,10 +47,14 @@ Email [`cre-coverage@cyrenza.com`](mailto:cre-coverage@cyrenza.com).
 | Asset Management | 5 | 5 | 0 | 0 | 0 |
 | Leasing | 5 | 4 | 1 | 0 | 0 |
 | Financing + Capital Markets | 4 | 4 | 0 | 0 | 0 |
-| Development + Entitlement | 4 | 2 | 0 | 2 | 0 |
-| **Total** | **27** | **24** | **1** | **2** | **0** |
+| Development + Entitlement | 4 | 4 | 0 | 0 | 0 |
+| **Total** | **27** | **26** | **1** | **0** | **0** |
 
-**89% covered, 4% partial, 7% planned, 0% out-of-scope.**
+**96% covered, 4% partial, 0% planned, 0% out-of-scope.**
+
+> **Phase 3 Batch 6 update (2026-04-25):** Development feasibility +
+> construction draw analysis specialists shipped — workflows 24 +
+> 25 advance from Planned to Covered.
 
 ---
 
@@ -116,8 +120,8 @@ Email [`cre-coverage@cyrenza.com`](mailto:cre-coverage@cyrenza.com).
 
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
-| 24 | Development feasibility memo | ⏱ | Cy CRE Underwriting & Docs Agent (covers acquisition + stabilised; full dev feasibility specialist agent on Q3 2027 roadmap) |
-| 25 | Construction draw analysis | ⏱ | On Q3 2027 roadmap |
+| 24 | Development feasibility memo | ✓ | Cy Development Feasibility Agent |
+| 25 | Construction draw analysis | ✓ | Cy Construction Draw Analysis Agent |
 | 26 | Entitlement risk memo + zoning analysis | ✓ | Cy Zoning Research & Compliance Agent |
 | 27 | Specialty: tax abatement + waterfall + condo conversion | ✓ | Cy Tax Abatement & Incentives Agent + Cy Waterfall & Promote Modeling Agent |
 
@@ -135,7 +139,7 @@ Email [`cre-coverage@cyrenza.com`](mailto:cre-coverage@cyrenza.com).
 
 In addition to the 10 baseline CRE agents shown on
 [`/solutions/commercial-real-estate`](https://cyrenza.com/solutions/commercial-real-estate),
-Firm + Enterprise tier customers gain access to 3 specialist
+Firm + Enterprise tier customers gain access to 5 specialist
 agents:
 
 | Agent | Specialism |
@@ -143,6 +147,8 @@ agents:
 | Cy Waterfall & Promote Modeling Agent | LP / GP waterfall structures + carry / promote calculation + sensitivity |
 | Cy Debt Placement & Financing Agent | Debt placement + refinancing + loan-modification + lender-comparison memos |
 | Cy Tax Abatement & Incentives Agent | 421-a / J-51 / ICIP / Opp Zone / TIF eligibility + NPV impact |
+| Cy Development Feasibility Agent | Ground-up dev feasibility — site / zoning / entitlement + hard + soft cost + pro-forma + financing + residual-land-value |
+| Cy Construction Draw Analysis Agent | Construction-loan draw review — percent-complete + change orders + lien waivers + cost-to-complete + hold-back recommendations |
 
 These specialist agents activate alongside the 10 baseline CRE
 agents on Firm + Enterprise tier and are reviewed by **vertical +

@@ -54,7 +54,7 @@ contract negotiations.
 
 Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agent`**. This registry maps repository `agent_id` slugs to customer-visible names.
 
-### Legal (16 agents)
+### Legal (17 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -74,6 +74,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | legal-board-pack | Cy Board Pack & Governance Materials Agent |
 | legal-investigation-timeline | Cy Investigation Timeline & Forensics Agent |
 | legal-patent-prosecution-support | Cy Patent Prosecution & USPTO Support Agent |
+| legal-trial-prep | Cy Trial Prep & Strategy Agent |
 
 ### Finance (17 agents)
 
@@ -116,7 +117,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | insurance-cat-model-commentary | Cy Cat Model Commentary & PML Agent |
 | insurance-producer-commission-ops | Cy Producer & Commission Ops Agent |
 
-### Commercial Real Estate (13 agents)
+### Commercial Real Estate (15 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -133,6 +134,8 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | cre-waterfall-promote | Cy Waterfall & Promote Modeling Agent |
 | cre-debt-placement | Cy Debt Placement & Financing Agent |
 | cre-tax-abatement | Cy Tax Abatement & Incentives Agent |
+| cre-development-feasibility | Cy Development Feasibility Agent |
+| cre-construction-draw-analysis | Cy Construction Draw Analysis Agent |
 
 ### Residential Real Estate (14 agents)
 
@@ -153,7 +156,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | residential-title-commitment-review | Cy Title Commitment & Curative Agent |
 | residential-foreclosure-reo | Cy Foreclosure & REO Specialist Agent |
 
-### Consulting (13 agents)
+### Consulting (14 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -170,8 +173,9 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | consulting-mbb-slide-builder | Cy MBB Slide & Pyramid-Principle Agent |
 | consulting-case-team-brief | Cy Case Team Brief & Hypothesis Tree Agent |
 | consulting-expert-network-synthesis | Cy Expert Network Synthesis & Insight Agent |
+| consulting-org-redesign | Cy Org Redesign & Execution Agent |
 
-### Marketing (12 agents)
+### Marketing (14 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -187,8 +191,10 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | customer-journey | Cy Customer Journey & Conversion Insights Agent |
 | marketing-brand-audit | Cy Brand Audit & Compliance Agent |
 | marketing-creative-brief | Cy Creative Brief & SMP Agent |
+| marketing-pr-plan | Cy PR Plan & Media Outreach Agent |
+| marketing-crisis-comms | Cy Crisis Communications Agent |
 
-### Business Operations (12 agents)
+### Business Operations (14 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -204,6 +210,8 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | change-planning | Cy Change Planning & Implementation Agent |
 | business-sox-narrative | Cy SOX Narrative & ICFR Agent |
 | business-policy-draft | Cy Policy Draft & Governance Agent |
+| business-change-management | Cy Change Management Orchestration Agent |
+| business-program-portfolio | Cy Strategic Program Portfolio Agent |
 
 ## Coverage matrix files
 

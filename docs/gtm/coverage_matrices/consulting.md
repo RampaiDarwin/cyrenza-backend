@@ -1,8 +1,8 @@
 # Consulting — Workflow Coverage Matrix
 
 **Vertical:** Consulting
-**Cyrenza agents in this vertical:** 13 (10 baseline + 3 specialist)
-**Coverage status:** 24 of 26 canonical workflows covered (92%)
+**Cyrenza agents in this vertical:** 14 (10 baseline + 4 specialist)
+**Coverage status:** 25 of 26 canonical workflows covered (96%)
 **Last updated:** 2026-04
 **Status:** Published — sharable with prospects
 
@@ -46,10 +46,13 @@ it**. Email
 | Communication + Storytelling | 4 | 4 | 0 | 0 | 0 |
 | Engagement Management | 4 | 4 | 0 | 0 | 0 |
 | M&A + Diligence | 3 | 3 | 0 | 0 | 0 |
-| Implementation + Execution | 2 | 0 | 1 | 1 | 0 |
-| **Total** | **26** | **24** | **1** | **1** | **0** |
+| Implementation + Execution | 2 | 1 | 1 | 0 | 0 |
+| **Total** | **26** | **25** | **1** | **0** | **0** |
 
-**92% covered, 4% partial, 4% planned, 0% out-of-scope.**
+**96% covered, 4% partial, 0% planned, 0% out-of-scope.**
+
+> **Phase 3 Batch 6 update (2026-04-25):** Org-redesign specialist
+> shipped — workflow 26 advances from Planned to Covered.
 
 ---
 
@@ -117,7 +120,7 @@ it**. Email
 | # | Workflow | Status | Cyrenza agent |
 |---|---|---|---|
 | 25 | Transformation roadmap + milestone tracking | ◐ | Cy Transformation Research & Execution Agent (planning covered; live milestone-tracking + change-management orchestration is partial) |
-| 26 | Organizational planning + design (full org-redesign) | ⏱ | Cy Organizational Planning & Support Agent (covers planning + design; on Q3 2027 roadmap for end-to-end org-design execution support) |
+| 26 | Organizational planning + design (full org-redesign) | ✓ | Cy Org Redesign & Execution Agent |
 
 > **Implementation note:** Cyrenza's Consulting vertical is
 > strongest at the diagnostic + strategy + storytelling phases of
@@ -133,7 +136,7 @@ it**. Email
 
 In addition to the 10 baseline Consulting agents shown on
 [`/solutions/consulting`](https://cyrenza.com/solutions/consulting),
-Firm + Enterprise tier customers gain access to 3 specialist
+Firm + Enterprise tier customers gain access to 4 specialist
 agents:
 
 | Agent | Specialism |
@@ -141,6 +144,7 @@ agents:
 | Cy MBB Slide & Pyramid-Principle Agent | TSR-grade single-slide construction + pyramid-principle title + MECE-discipline review |
 | Cy Case Team Brief & Hypothesis Tree Agent | Day-1 case-team brief + hypothesis tree + workstream design + Week-1 deliverable + 8-12-week timeline |
 | Cy Expert Network Synthesis & Insight Agent | GLG / AlphaSights / Third Bridge / Guidepoint transcript synthesis + redacted-expert-identifier compliance + hypothesis-tree update |
+| Cy Org Redesign & Execution Agent | End-to-end org redesign — diagnostic + TOM design + span-and-layers + RACI + transition + change management + workforce + measurement |
 
 These specialist agents activate alongside the 10 baseline Consulting
 agents on Firm + Enterprise tier and are reviewed by **vertical +

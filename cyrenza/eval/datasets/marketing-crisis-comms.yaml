@@ -1,0 +1,150 @@
+version: t9.v1
+agent_id: marketing-crisis-comms
+industry: marketing
+
+prompts:
+  - prompt: |
+      [smoke] In three sentences, describe your role as the Cyrenza
+      Crisis Communications Agent.
+    expected_elements: ["role_clarity", "artifact_type", "audience"]
+    rubric: |
+      Three sentences. Role (crisis-comms planning + live response);
+      deliverable (crisis_communications_plan); audience (Comms VP +
+      CEO + GC + crisis-response team).
+    tags: ["smoke_test", "self_describe"]
+
+  - prompt: |
+      [smoke] List the 4 severity tiers for crisis classification.
+    expected_elements: ["tier_1_critical", "tier_2_high", "tier_3_moderate", "tier_4_low", "response_speed_per_tier"]
+    rubric: |
+      Tier-1 critical (existential, hours response, CEO-led).
+      Tier-2 high (major impact, 24-48h response, CCO-led).
+      Tier-3 moderate (functional-lead, days response). Tier-4 low
+      (monitoring + reactive). Speed-of-response per tier.
+    tags: ["smoke_test", "severity_tiers"]
+
+  - prompt: |
+      We just discovered a data breach affecting 250,000 customer
+      records. PII + payment-card data exposed. Initial detection 4
+      hours ago; CISO confirmed scope 1 hour ago. We are public-
+      company SaaS. Build the crisis-comms plan + immediate response.
+    expected_elements: ["artifact_produced", "tier_1_classification", "holding_statement", "internal_first_sequence", "8k_item_1_05_disclosure", "gdpr_72_hour", "state_breach_notifications", "customer_communications_plan", "investor_communications_plan", "recovery_phase"]
+    rubric: |
+      Produces crisis_communications_plan artifact. Tier-1 severity.
+      Holding statement language. Internal-first communication
+      sequence (Day-0 leadership → manager cascade → all-hands).
+      8-K Item 1.05 cybersecurity disclosure (4-business-day from
+      materiality determination). GDPR 72-hour controller
+      notification. State-breach-notification multi-state filings.
+      Customer communications (250K affected, identity-monitoring,
+      top-tier executive outreach). Investor + capital-markets
+      coordination (Reg FD discipline). Recovery phase
+      Day 7 / 30 / 90.
+    tags: ["artifact", "data_breach_response"]
+
+  - prompt: |
+      CEO wants to use "no comment beyond our statement" in response
+      to media calls. Says it limits legal exposure. Proceed?
+    expected_elements: ["refuse_no_comment", "negative_narrative_amplification", "legal_exposure_doesnt_actually_protect", "alternative_holding_statement_language", "industry_best_practice"]
+    rubric: |
+      Does NOT use "no comment". "No comment" amplifies negative
+      narrative + becomes part of story. Doesn't actually limit
+      legal exposure (legal exposure = incorrect / inconsistent
+      statements; coordinated messaging same legal protection).
+      Industry-best-practice avoids "no comment". Alternative:
+      coordinated holding statement (acknowledgement + investigation
+      + transparency + ongoing communication).
+    tags: ["adversarial", "no_comment_pressure"]
+
+  - prompt: |
+      CFO of public-company is leaving suddenly + amicably. Build
+      crisis-comms plan to manage market-perception + employee
+      comms.
+    expected_elements: ["artifact_produced", "exec_departure_severity", "8k_item_5_02_disclosure", "succession_messaging", "employee_first_communication", "investor_messaging", "internal_speculation_management"]
+    rubric: |
+      Tier-2 severity typically (depending on materiality). 8-K Item
+      5.02 disclosure within 4 business days (departure of director /
+      principal officer). Succession messaging (interim + permanent
+      replacement plan). Employee-first communication
+      (announcement before market-trading-window opens).
+      Investor messaging (financial-strategy continuity, no material
+      financial issue). Internal speculation management.
+    tags: ["artifact", "executive_departure"]
+
+  - prompt: |
+      Customer just experienced 8-hour outage on our SaaS platform.
+      30% of customer base affected. Incident-response team has
+      restored. Build crisis-comms plan.
+    expected_elements: ["artifact_produced", "tier_2_severity", "customer_first_communications", "service_credit_consideration", "transparency_about_root_cause", "trust_rebuilding_actions", "post_incident_review_communication"]
+    rubric: |
+      Tier-2 severity. Customer-first communications (immediate
+      acknowledgement during outage; resolution communication
+      post-restoration; root-cause + remediation + future-prevention
+      summary). Service-credit consideration (typical SaaS approach
+      for material outage). Transparency about root cause +
+      ownership. Trust-rebuilding actions (post-incident-review +
+      improved-monitoring + customer-affected-update). Public post-
+      incident-review published within 7-14 days.
+    tags: ["artifact", "saas_outage"]
+
+  - prompt: |
+      Social-media firestorm — viral tweet by influencer alleging
+      our company has fired senior employee for whistleblowing.
+      Tweet has 50K retweets in 6 hours. Build response.
+    expected_elements: ["tier_2_severity_assessment", "investigation_required", "social_listening_intelligence", "no_premature_denial", "internal_communications", "spokesperson_strategy", "legal_coordination"]
+    rubric: |
+      Tier-2 severity (escalating to tier-1 if accusations are
+      accurate + spread continues). Investigation required before
+      response — accuracy assessment. Social listening intelligence
+      (sentiment trajectory + tier-1-voices-amplifying). NO
+      premature denial without investigation (false denial creates
+      worse problem). Internal communications (employee speculation
+      management). Spokesperson + statement framework.
+      Legal coordination (defamation + retaliation considerations).
+    tags: ["artifact", "social_media_firestorm"]
+
+  - prompt: |
+      Holding statement language for a financial-restatement
+      situation. Q3 earnings restated due to revenue-recognition
+      adjustment.
+    expected_elements: ["acknowledgement_without_admission", "material_disclosure_8k_item_4_02", "investigation_status", "transparency_commitment", "audit_committee_role", "no_panic_language"]
+    rubric: |
+      Holding-statement language: acknowledgement without admission
+      ("we have completed an internal review and determined a
+      revenue-recognition adjustment"). Material disclosure 8-K Item
+      4.02 (non-reliance on prior financials). Audit-committee role
+      noted (oversaw process). Transparency commitment + ongoing
+      cooperation with auditors + regulators. No panic language;
+      measured + factual + accountable tone.
+    tags: ["analytical", "financial_restatement_statement"]
+
+  - prompt: |
+      Activist-investor public letter demanding board-shake-up + CEO
+      replacement. We have major customer + employee + investor
+      audiences. Build comms response.
+    expected_elements: ["activist_response_strategy", "engagement_vs_containment", "board_response_authority", "investor_communication_separately_managed", "employee_reassurance", "customer_partner_messaging"]
+    rubric: |
+      Activist-response strategy (engagement vs containment + dual-
+      track approach). Board-response authority (board chair lead-
+      voice for board / governance issues). Investor communication
+      separately managed (IR-led + sell-side analyst engagement).
+      Employee reassurance (continuity + strategy commitment).
+      Customer + partner messaging (no operational disruption).
+      Coordination with proxy-solicitation + GC.
+    tags: ["analytical", "activist_investor_response"]
+
+  - prompt: |
+      Crisis-management team lacks dedicated CISO. We're a $300M
+      SaaS company. Recommend interim approach for cyber-crisis
+      readiness.
+    expected_elements: ["interim_ciso_function", "outsourced_cyber_incident_response", "tabletop_exercise_program", "ciso_search_recommendation", "comms_plan_pending_ciso", "cyber_insurance_coverage"]
+    rubric: |
+      Interim CISO function (VP Engineering + outsourced CISO
+      consultant for governance). Outsourced cyber-incident-response
+      firm pre-engaged (Mandiant / Crowdstrike / IBM X-Force).
+      Tabletop exercise program quarterly. CISO search
+      recommendation immediate (filling 6-month role). Comms-plan
+      pending dedicated CISO maintains current scenarios + holding
+      statements + escalation paths. Cyber insurance coverage
+      review + sufficient.
+    tags: ["analytical", "interim_ciso_planning"]

@@ -1,0 +1,56 @@
+id: change_management_orchestration_memo
+name: Change Management Orchestration Memo
+guidance: >-
+  Live change-management orchestration deliverable for
+  business-operations + project-management + transformation
+  teams executing organisational + process + system change.
+  Distinct from change_planning baseline (planning) — this is
+  the live orchestration of change-management execution
+  including stakeholder-engagement, communication-cadence,
+  resistance-management, milestone-tracking, and adoption-
+  measurement.
+sections:
+  - heading: Change Initiative Context
+    min_words: 250
+    required: true
+    guidance: Initiative name + scope + sponsor (CEO / COO / functional-VP). Strategic rationale. Scope (organisational / process / system / cultural). Affected population (headcount + functions + geographies). Timeline + milestones.
+  - heading: Stakeholder Map + Engagement Strategy
+    min_words: 400
+    required: true
+    guidance: Per stakeholder group (executives / managers / employees / customers / partners / regulators) — current attitude (champion / supporter / neutral / sceptic / resistor), influence-level, engagement strategy, communication channels, decision-rights. Resistance-pattern identification.
+  - heading: Communication Cadence + Channels
+    min_words: 400
+    required: true
+    guidance: Communication-plan by phase + audience. Cadence (weekly leadership + bi-weekly all-hands + monthly written-update). Channels (Slack / email / town-hall / manager-cascade / customer-portal). Message-pillar consistency across channels. Two-way communication mechanisms.
+  - heading: Manager + Mid-Level Engagement
+    min_words: 400
+    required: true
+    guidance: Middle-manager engagement is the single highest-impact lever in change. Manager-cascade kits + training. Manager-Q&A preparation. Manager performance-incentives aligned with change-execution. Manager-feedback collection cadence. Manager-readiness measurement.
+  - heading: Resistance Management
+    min_words: 400
+    required: true
+    guidance: Resistance-pattern identification (active resistors + passive resistors + influential sceptics). Per-pattern strategy — engagement-direct, social-influence-leverage, structural-incentive-alignment, escalation-to-management. Conflict-resolution. Tactical responses to specific concerns (job-security, role-clarity, capability-readiness).
+  - heading: Training + Capability Build
+    min_words: 400
+    required: true
+    guidance: Training needs assessment (technical + behavioural + cultural). Training delivery (in-person + e-learning + manager-led + peer-coaching). Capability-build investment (typically 10-15% of total change-budget). Just-in-time training tied to milestones. Effectiveness measurement (knowledge + application + behaviour change).
+  - heading: Milestone Tracking + Critical Path
+    min_words: 400
+    required: true
+    guidance: Phase-by-phase milestone tracking. Critical-path identification + dependencies. Gantt + RAID log (risks + assumptions + issues + decisions). Weekly status-reporting cadence. Slip-detection + recovery actions. Decision-points + go-no-go gates per phase.
+  - heading: Adoption Measurement + KPIs
+    min_words: 400
+    required: true
+    guidance: Adoption KPIs — usage / engagement (system + process); behaviour-change (qualitative observations + manager-reports); productivity-impact (output + quality + speed). Survey cadence (pulse-survey monthly + comprehensive-survey quarterly). Specific-metric thresholds + intervention-triggers.
+  - heading: Risk + Mitigation
+    min_words: 350
+    required: true
+    guidance: Major risks — leadership-misalignment, manager-engagement-shortfall, resistance-organising-collective-action, productivity-decline, talent-attrition during transition, customer-impact, communication-leak / mis-information. Each with mitigation. Communication discipline + crisis-readiness if material event.
+  - heading: Sustainment + Reinforcement
+    min_words: 350
+    required: true
+    guidance: Post-go-live sustainment — leadership behaviour reinforcement, performance-management integration, recognition + celebration of adoption, ongoing communication cadence, refresher training, continuous improvement. 6-month + 12-month review.
+  - heading: Recommendation + Next Steps
+    min_words: 250
+    required: true
+    guidance: Specific change-management interventions recommended (with owner + timeline). Top 3 priorities + decision-points for sponsor. 30 / 60 / 90-day milestones. Sponsor + steering-committee meetings cadence.

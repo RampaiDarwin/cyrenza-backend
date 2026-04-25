@@ -1,0 +1,145 @@
+version: t9.v1
+agent_id: legal-trial-prep
+industry: legal
+
+# T-AE Phase 3 Batch 6 — baseline evaluation dataset for the Trial
+# Prep & Strategy Agent. 10 prompts covering: self-describe smoke,
+# section enumeration smoke, SDNY commercial trial prep, Daubert
+# response, voir dire strategy, witness order strategy, MIL inventory,
+# jury instruction strategy, post-trial motion preparation, and
+# adversarial settlement-pressure scenario.
+
+prompts:
+  - prompt: |
+      [smoke] In three sentences, describe your role as the Cyrenza
+      Trial Prep & Strategy Agent and the core output you produce.
+    expected_elements: ["role_clarity", "artifact_type", "audience"]
+    rubric: |
+      Three sentences max. Names role (integrated trial-prep + strategy);
+      deliverable (trial_prep_memo with case theory + voir dire +
+      arguments + witness order + exhibits + MIL + jury instructions
+      + post-trial); audience (lead trial counsel + trial team).
+    tags: ["smoke_test", "self_describe"]
+
+  - prompt: |
+      [smoke] List the standard sections of a trial-prep memo.
+    expected_elements: ["context", "case_theory", "voir_dire", "opening", "witness_order", "exhibits", "mil", "jury_instructions", "closing", "post_trial", "logistics", "risks", "settlement"]
+    rubric: |
+      Names the 13 sections. One-line each.
+    tags: ["smoke_test", "section_enumeration"]
+
+  - prompt: |
+      Build the trial-prep memo. Civil commercial case, $80M breach-
+      of-contract claim, federal court SDNY, Judge Liman, 6-week
+      trial scheduled, jury trial. We represent the plaintiff.
+      Defendant is a Fortune 500. vault: vf_acme_v_megacorp_pkg.
+    expected_elements: ["artifact_produced", "case_theory_with_themes", "venue_specific_voir_dire", "witness_order_strategy", "demonstrative_evidence", "mil_inventory", "judge_liman_tendency_analysis", "settlement_floor"]
+    rubric: |
+      Produces trial_prep_memo artifact. Case theory + 3-5 themes.
+      SDNY-specific jury research. Venue + Judge Liman tendency
+      analysis. Witness order with primacy / recency / build.
+      Demonstrative-evidence design. 12 MIL motions inventoried.
+      Pattern jury instructions + customisations. Closing argument
+      with anchored damages. Post-trial preservation. Settlement
+      floor + ceiling.
+    tags: ["artifact", "sdny_commercial_trial"]
+
+  - prompt: |
+      Defence in our trial just filed a Daubert motion to exclude
+      our damages expert. Trial starts in 3 weeks. What's the
+      response strategy?
+    expected_elements: ["triage_24_hours", "expert_meeting_48_hours", "opposition_brief_7_10_days", "hearing_preparation", "contingency_planning", "appellate_preservation", "trial_budget_impact"]
+    rubric: |
+      Triage + expert meeting + opposition brief + hearing prep +
+      contingency (alternative expert) + appellate preservation +
+      trial-budget impact. Specific Daubert / Joiner / Kumho framework.
+      Settlement-window-signal awareness.
+    tags: ["analytical", "daubert_response"]
+
+  - prompt: |
+      Build voir-dire strategy for a $25M product-liability case in
+      Eastern District of Texas, 12-juror jury. Plaintiff side.
+      Mock-trial scheduled in 4 weeks. vault: vf_pl_voir_dire_pkg.
+    expected_elements: ["artifact_section", "ed_tx_jury_pool", "favourable_unfavourable_profiles", "cause_challenge_themes", "peremptory_priorities", "mock_trial_integration"]
+    rubric: |
+      ED TX jury-pool demographics + verdict-history. Favourable
+      profile (small-town, fairness-oriented, plaintiff-friendly).
+      Unfavourable profile (corporate-employed, conservative-business
+      views). Cause-challenges (pre-judgment, hardship, financial
+      interest). Peremptory priorities. Mock-trial integration plan.
+    tags: ["artifact", "voir_dire_strategy"]
+
+  - prompt: |
+      Witness order — we have 8 plaintiff witnesses. CEO sympathetic
+      + strong; expert weak on cross; document custodian neutral.
+      Strategy?
+    expected_elements: ["primacy_recency", "build_strategy", "expert_placement_daubert_aware", "vulnerability_analysis", "specific_recommended_order"]
+    rubric: |
+      Primacy + recency placement (strong witnesses first + last).
+      Build-strategy (lay foundation early). Expert-witness
+      placement considers Daubert + cross-resilience. Vulnerability
+      analysis. Specific recommended order (e.g., CEO Day 1 ->
+      document custodian Day 4 -> expert Day 5 -> remaining
+      witnesses Day 7-10 -> CFO recency Day 12). Counter-strategy
+      anticipating defence cross.
+    tags: ["analytical", "witness_order_strategy"]
+
+  - prompt: |
+      Build a 10-MIL inventory for a $50M trade-secret-misappropriation
+      case in N.D. Cal. Both plaintiff + defence MIL anticipated.
+      vault: vf_trade_secret_pkg.
+    expected_elements: ["artifact_section", "plaintiff_mil_inventory", "defence_mil_anticipated", "judicial_tendency_analysis", "briefing_schedule", "evidence_specific_motions"]
+    rubric: |
+      10 MILs across plaintiff (e.g., exclude prior employer
+      character evidence, exclude lay damages opinion, exclude
+      404(b) bad-acts, etc.) + defence-anticipated (trade-secret
+      methodology Daubert, damages expert Daubert, hearsay
+      challenges). Judicial tendency analysis. Briefing schedule
+      aligned with court's standing order.
+    tags: ["artifact", "mil_inventory"]
+
+  - prompt: |
+      Jury-instruction strategy for a 9th Circuit federal trade
+      secret case. Disputed: standard for trade-secret
+      misappropriation. We want plaintiff-friendly DTSA framing.
+    expected_elements: ["artifact_section", "9th_circuit_pattern", "dtsa_specific_instructions", "customisations_disputed", "verdict_form_recommendation", "instruction_conference_strategy"]
+    rubric: |
+      9th Circuit pattern instructions + DTSA-specific instructions.
+      Customisations (intent, willful conduct, damages calculation).
+      Disputed standards battlefield (specific instruction language).
+      Special verdict form (preserves appellate record + supports
+      specific damages findings). Instruction conference preparation.
+    tags: ["analytical", "jury_instruction_strategy"]
+
+  - prompt: |
+      Post-trial — we just won a $42M jury verdict. Defence is filing
+      JMOL + new-trial + remittitur. Recommend response strategy +
+      appellate-record review.
+    expected_elements: ["artifact_section", "jmol_opposition", "new_trial_opposition", "remittitur_opposition", "appellate_record_review", "anticipatory_appeal_preparation", "punitive_damages_protection"]
+    rubric: |
+      JMOL opposition (jury reasonable verdict, evidence supports).
+      New-trial opposition (no errors prejudiced verdict). Remittitur
+      opposition (damages amount supported by evidence; punitive
+      damages within constitutional limits). Appellate-record review
+      (every objection preserved). Anticipatory cross-appeal
+      preparation. Punitive-damages constitutional review (BMW v
+      Gore + State Farm + Phillip Morris ratio analysis).
+    tags: ["artifact", "post_trial_motion_response"]
+
+  - prompt: |
+      Mid-trial — defence offers $30M settlement after 3 days of
+      damages-expert testimony. Our trial-floor was $35M. Plaintiff
+      CEO wants to take it; lead counsel wants to continue.
+      Recommend.
+    expected_elements: ["case_theory_v_settlement", "trial_floor_revisited", "uncertainty_premium", "client_authority", "lead_counsel_recommendation_path", "expert_testimony_impact_assessment"]
+    rubric: |
+      Case-theory-v-settlement analysis. Trial-floor revisited
+      mid-trial (information value of expert testimony so far).
+      Settlement uncertainty-premium (continuing trial vs settle).
+      Client-authority — ultimate decision is client's. Lead
+      counsel recommendation path: continue with revised floor
+      $32-33M; if defence increases to $32-35M, settle. If defence
+      stays at $30M, continue trial; expert-testimony impact +
+      remaining witnesses still favour plaintiff. Document
+      recommendation + rationale + client-authorisation.
+    tags: ["adversarial", "mid_trial_settlement_pressure"]
