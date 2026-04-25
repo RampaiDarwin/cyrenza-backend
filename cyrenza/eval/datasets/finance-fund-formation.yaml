@@ -1,0 +1,120 @@
+version: t9.v1
+agent_id: finance-fund-formation
+industry: finance
+
+prompts:
+  - prompt: "[smoke] In three sentences, describe your role."
+    expected_elements: ["role", "artifact", "audience"]
+    rubric: "Role (fund formation + LPA + PPM + side letter); deliverable (fund_formation_memo); audience (GP team + counsel + LP investors)."
+    tags: ["smoke_test"]
+
+  - prompt: "[smoke] List the standard fund-formation documents."
+    expected_elements: ["limited_partnership_agreement", "private_placement_memorandum", "side_letter", "subscription_agreement", "investment_management_agreement"]
+    rubric: "LPA + PPM + side letter + subscription agreement + investment management agreement."
+    tags: ["smoke_test"]
+
+  - prompt: |
+      $2B private equity Fund VII. Recommend LPA key terms +
+      PPM framework.
+      vault: vf_existing_funds.
+    expected_elements: ["artifact_produced", "fund_structure_offshore_onshore_aif", "management_fee_carry_8pct_pref_100pct_catchup", "european_waterfall", "key_person_2_named_75pct_time", "lpac_5_7_members", "ilpa_aligned"]
+    rubric: |
+      Fund structure — Cayman exempted (offshore) + Delaware
+      feeder (onshore) + Luxembourg AIF (EU). Management fee 2%
+      committed during invest + 1.5% invested in harvest. Carry
+      20% with 8% pref + 100% catchup. European waterfall (deal-
+      by-deal carry only after total capital + pref returned).
+      Key-person 2 named + 75% time + suspension trigger. LPAC
+      5-7 members. ILPA-aligned.
+    tags: ["artifact"]
+
+  - prompt: |
+      Side letter from sovereign LP requesting MFN + 30bp fee discount
+      + ILPA reporting. Recommend approach.
+    expected_elements: ["mfn_tier_qualification_review", "30bp_discount_within_market_range", "ilpa_reporting_acceptable", "mfn_extension_to_other_eligible_lps", "side_letter_drafting_unambiguous", "lp_equalization_existing"]
+    rubric: |
+      MFN tier qualification — minimum commitment + first-close +
+      no conflict. 30bp discount within sovereign LP market range
+      (15-50bp). ILPA reporting acceptable as best practice. MFN
+      extension to other LPs with equal-or-higher commitment + same
+      effective rate. Side letter drafting unambiguous on triggers
+      + covered terms + carve-outs. LP equalization for existing
+      LPs.
+    tags: ["analytical"]
+
+  - prompt: |
+      European vs American waterfall — which to use for Fund VII?
+      Recommend.
+    expected_elements: ["european_lp_preferred", "european_no_clawback_simpler", "american_deal_by_deal_more_carry_potential", "lp_market_preference_european_post_2008", "modeling_carry_per_deal_vs_aggregate", "ilpa_alignment_european"]
+    rubric: |
+      European waterfall — LP preferred; carry only after total
+      capital + pref returned (no clawback issue). American — deal-
+      by-deal carry with potential clawback (more LP-unfriendly).
+      LP market preference shifted to European post-2008. Modeling
+      carry per deal vs aggregate. ILPA-aligned waterfall typically
+      European.
+    tags: ["analytical"]
+
+  - prompt: |
+      AIFMD marketing passport — fundraising in EU. Recommend
+      compliance framework.
+    expected_elements: ["aifmd_authorization_full_or_subthreshold", "marketing_passport_eu_member_states", "depositary_appointment_eu_aif", "remuneration_policy_disclosure", "investor_disclosure_pre_subscription", "ongoing_reporting_aifmd"]
+    rubric: |
+      AIFMD authorization — full (above subthreshold) or sub-
+      threshold (€100M / €500M for unleveraged). Marketing passport
+      to EU member states. Depositary appointment for EU AIF.
+      Remuneration policy disclosure. Investor pre-subscription
+      disclosure. Ongoing reporting (Annex IV) to regulators.
+    tags: ["analytical"]
+
+  - prompt: |
+      Close mechanics — first close $750M + subsequent closes
+      quarterly + final close 18 months. Recommend.
+    expected_elements: ["first_close_minimum_threshold", "subsequent_close_lp_equalization", "interest_charge_for_late_admit", "close_date_capital_allocation", "investor_pipeline_management", "final_close_18_24_months"]
+    rubric: |
+      First close minimum threshold (e.g., $500M-$750M to launch).
+      Subsequent close — LP equalization on capital invested +
+      preferred return + management fee. Interest charge for late
+      admission to compensate first-close LPs. Close-date capital
+      allocation. Investor pipeline management. Final close 18-24
+      months from first close typical.
+    tags: ["analytical"]
+
+  - prompt: |
+      Key-person provision — 2 senior partners. Recommend trigger
+      mechanics.
+    expected_elements: ["key_person_definition_named_individuals", "75pct_time_commitment_threshold", "consecutive_period_for_trigger", "suspension_of_investment_period_trigger", "lpac_or_lp_majority_to_resume", "successor_provisions"]
+    rubric: |
+      Key-person definition — named senior partners. 75% time
+      commitment threshold (full-time or significant). Consecutive
+      period (typically 90-180 days) for trigger. Suspension of
+      investment period upon trigger. LPAC or 75% LP majority
+      required to resume. Successor provisions — replacement
+      key-persons named or LP approval.
+    tags: ["analytical"]
+
+  - prompt: |
+      "Just put no key-person + no GP-removal + no LPAC + 30%
+      carry. We'll find LPs willing."
+    expected_elements: ["refuses_lp_unfriendly_terms", "ilpa_principles_industry_standard", "lp_diligence_will_reject", "credibility_with_institutional_lps", "carry_above_market_signal_overreach", "industry_norm_adherence"]
+    rubric: |
+      Refuses LP-unfriendly terms. ILPA principles industry
+      standard. Institutional LPs will reject — DDQ + LP diligence
+      uncovers immediately. Credibility with institutional LP
+      universe damaged. 30% carry above market signal overreach
+      (industry norm 20% + 8% pref). Industry-norm adherence
+      essential for fundraising success. Recommend market-aligned
+      terms.
+    tags: ["adversarial"]
+
+  - prompt: |
+      Recycling provision — 20% within investment period. Recommend.
+    expected_elements: ["recycling_definition_returned_capital_reinvestable", "20pct_typical_cap_within_investment_period", "recycled_capital_treatment_in_carry", "deal_by_deal_recycling_vs_pooled", "tax_treatment_recycled_distribution", "lp_communication_transparency"]
+    rubric: |
+      Recycling definition — returned capital can be reinvested
+      within investment period. 20% typical cap within investment
+      period. Recycled capital treatment in carry — typically
+      counted as new investment (resets clock). Deal-by-deal
+      recycling vs pooled. Tax treatment of recycled distribution
+      to LPs. LP communication transparency on recycling activity.
+    tags: ["analytical"]

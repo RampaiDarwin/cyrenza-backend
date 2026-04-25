@@ -156,22 +156,45 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "investment_memo": "ma",
         "valuation": "ma",
         "deal_memo": "ma",
+        # Phase 3 Batch 8 — sell-side M&A advisory (auction + LOI + DA +
+        # earn-out). PE deal execution (LBO + IC + 100-day plan).
+        # Fund formation (LPA + PPM + side letter — fund-formation has
+        # M&A + governance discipline overlap; routes to ma archetype).
+        "sell_side_advisory_memo": "ma",
+        "pe_deal_execution_memo": "ma",
+        "fund_formation_memo": "ma",
         # Private credit / LBO / lender-side underwriting.
         "credit_memo": "credit",
         "credit_analysis": "credit",
         "lbo_analysis": "credit",
         "covenant_analysis": "credit",
         "underwriting_memo": "credit",
+        # Phase 3 Batch 8 — private credit + direct lending. Restructuring
+        # advisory (LME + Chapter 11 + DIP — credit-distressed archetype).
+        "private_credit_memo": "credit",
+        "restructuring_advisory_memo": "credit",
         # Equity / debt capital markets — issuer-side.
         "s1_section": "ecm-dcm",
         "bond_prospectus_section": "ecm-dcm",
         "ratings_memo": "ecm-dcm",
+        # Phase 3 Batch 8 — convertibles + equity-linked + PIPE. SPAC
+        # advisory (formation + de-SPAC + going-public alternative).
+        "convertible_securities_memo": "ecm-dcm",
+        "spac_advisory_memo": "ecm-dcm",
         # Equity research / macro / sector primers + LP communications.
         "equity_research": "research",
         "sector_primer": "research",
         "market_update": "research",
         "fpa_plan": "research",
         "lp_letter": "research",
+        # Phase 3 Batch 8 — fixed income + structured products research.
+        # Hedge fund LP communications (DDQ + ODD + monthly / quarterly).
+        # Quantitative strategy research. FX + rates risk management
+        # (research / treasury overlap; routes to research archetype).
+        "fixed_income_research_report": "research",
+        "hedge_fund_lp_letter": "research",
+        "quant_strategy_memo": "research",
+        "fx_rates_advisory_memo": "research",
         # Audit + assurance + impairment testing — finance-acct archetype
         # bridges into business vertical's finance_acct reviewer; using
         # the credit / underwriting reviewer as the closest finance-side

@@ -1,0 +1,61 @@
+id: fx_rates_advisory_memo
+name: FX & Interest Rate Risk Advisory Memo
+guidance: >-
+  FX and interest-rate risk management deliverable — hedging
+  strategy + forward + swap + option overlay + cross-currency
+  basis + hedge accounting + treasury policy + dollar-roll +
+  convexity hedging + ALM asset-liability management. Audience is
+  treasurer + CFO + risk-management committee.
+sections:
+  - heading: Executive Summary + Recommendation
+    min_words: 250
+    required: true
+    guidance: Risk summary + recommended hedging strategy + key product selections + hedge-ratio targets + critical risks.
+  - heading: Risk Exposure Analysis
+    min_words: 600
+    required: true
+    guidance: FX exposure (transaction + translation + economic) by currency + tenor. Interest rate exposure (asset / liability mismatch + duration + convexity + DV01). Sensitivity by scenario.
+  - heading: Hedging Strategy Framework
+    min_words: 500
+    required: true
+    guidance: Hedge ratio targets + tenor distribution + product selection rationale + cost-benefit framework + execution discipline.
+  - heading: Product Selection
+    min_words: 600
+    required: true
+    guidance: FX — forward + swap + option (vanilla + exotic) + collar + range forward. Rates — IRS + cap / floor + swaption + basis swap + cross-currency swap + futures. Per-product rationale + sizing + tenor.
+  - heading: Pricing + Curve Analysis
+    min_words: 400
+    required: true
+    guidance: Forward curve + swap curve + option vol surface + cross-currency basis + implied vols. Pricing range + counterparty quote analysis.
+  - heading: Hedge Accounting Framework
+    min_words: 500
+    required: true
+    guidance: ASC 815 / IFRS 9 — hedge designation + effectiveness testing + dedesignation + de-recognition + OCI vs P&L treatment. Cash flow hedge + fair value hedge + net investment hedge.
+  - heading: Counterparty + Documentation
+    min_words: 300
+    required: true
+    guidance: Counterparty selection + minimum 3 banks for diversification + ISDA + CSA collateral + concentration limits. Central clearing where mandatory.
+  - heading: Treasury Policy Framework
+    min_words: 400
+    required: false
+    guidance: Hedge ratio targets + tenor distribution + policy approval + counterparty limits + reporting cadence + stress testing + scenario analysis.
+  - heading: ALM + LDI Coordination (if institutional)
+    min_words: 350
+    required: false
+    guidance: Asset-liability matching + duration + convexity hedging + liability-driven investing for pensions / insurance + funded-status-driven derisking glidepath.
+  - heading: Stress Testing + Scenario Analysis
+    min_words: 350
+    required: true
+    guidance: Stress test — 10% / 20% FX moves + interest rate scenarios + concentration scenarios + correlation breakdown.
+  - heading: Reporting + Monitoring
+    min_words: 250
+    required: true
+    guidance: Monthly hedge-program report + variance analysis + mark-to-market + collateral exposure + breach alerts.
+  - heading: Implementation Plan
+    min_words: 250
+    required: true
+    guidance: Phased implementation + market timing + counterparty selection + execution sequencing + hedge-effectiveness setup.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Detailed exposure schedule + product term sheets + hedge accounting documentation + sensitivity analyses.

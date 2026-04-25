@@ -1,0 +1,120 @@
+version: t9.v1
+agent_id: finance-pe-deal-execution
+industry: finance
+
+prompts:
+  - prompt: "[smoke] In three sentences, describe your role."
+    expected_elements: ["role", "artifact", "audience"]
+    rubric: "Role (PE deal execution + LBO model + IC memo + 100-day plan); deliverable (pe_deal_execution_memo); audience (investment committee + deal team + LP investors)."
+    tags: ["smoke_test"]
+
+  - prompt: "[smoke] List the major LBO model components."
+    expected_elements: ["sources_uses", "lbo_pl_bs_cf", "debt_schedule", "irr_moic_calculation", "sensitivity_tables"]
+    rubric: "Sources / uses + LBO P&L / BS / CF + debt schedule + IRR / MOIC + sensitivity tables."
+    tags: ["smoke_test"]
+
+  - prompt: |
+      PE deal execution — $2B EBITDA $300M target. Recommend full
+      deal-execution framework.
+      vault: vf_target_pkg.
+    expected_elements: ["artifact_produced", "lbo_model_5_7yr", "sources_uses_50_55_debt", "debt_structure_tlb_second_lien", "ic_memo_thesis_market_business", "tax_338h10_election", "pre_close_100_day_plan"]
+    rubric: |
+      LBO model — 5-7 year explicit + sensitivities. Sources /
+      uses 50-55% debt + sponsor equity + management roll.
+      Debt structure — TLB + second-lien + revolver. IC memo —
+      thesis (3-5 drivers) + market + business + financial +
+      management + risks + return scenarios. 338(h)(10) election
+      tax-step-up. 100-day plan with quick-wins + value-creation.
+    tags: ["artifact"]
+
+  - prompt: |
+      Continuation vehicle — GP-led secondary for portfolio company.
+      Recommend structure.
+    expected_elements: ["cv_at_or_below_nav_pricing", "lp_choice_cash_or_roll", "fairness_opinion_required", "gp_economics_carry_crystallization", "new_investor_secondary_pe_fund", "ilpa_disclosure_governance"]
+    rubric: |
+      CV at or below NAV pricing (typically 90-95%). LP choice —
+      cash sale or roll into CV. Fairness opinion + LPAC consent.
+      GP economics — crystallized carry on existing fund cash +
+      new carry on CV. New investor base — secondary PE funds +
+      family office + sovereign. ILPA disclosure + governance
+      framework.
+    tags: ["analytical"]
+
+  - prompt: |
+      LBO sensitivity table — IRR sensitivity to entry multiple +
+      exit multiple + EBITDA growth. Recommend.
+    expected_elements: ["entry_multiple_8_12x_range", "exit_multiple_assumed_at_entry_or_below", "ebitda_growth_5_15pct_range", "debt_paydown_to_exit", "irr_calculation_per_scenario", "downside_scenario_evaluation"]
+    rubric: |
+      Entry multiple range 8-12x (1x increments). Exit multiple
+      assumed at entry or modestly below (no multiple-expansion
+      assumption). EBITDA growth range 5-15% CAGR. Debt paydown
+      to exit. IRR calculation per scenario. Downside scenario
+      evaluation — base / downside / stress.
+    tags: ["analytical"]
+
+  - prompt: |
+      Debt syndication coordination — TLB + second-lien + mezz for
+      $1.2B financing. Recommend.
+    expected_elements: ["bank_syndicate_lead_coordinated", "structure_tlb_60pct_second_lien_15pct_mezz_25pct", "pricing_market_test_committed_paper", "flex_provisions_pricing_structure", "underwritten_vs_best_efforts", "marketing_timeline_4_6_weeks"]
+    rubric: |
+      Bank syndicate — lead arranger coordinates with co-arrangers.
+      Structure — TLB 60% + second-lien 15% + mezz 25% typical.
+      Pricing market-test → committed paper + flex provisions
+      (pricing + structure). Underwritten vs best-efforts based
+      on certainty. Marketing timeline 4-6 weeks for syndication.
+    tags: ["analytical"]
+
+  - prompt: |
+      Management equity rollover — CEO 25% rollover + CFO 50%.
+      Recommend EIP design.
+    expected_elements: ["rollover_typically_5_15pct_of_post_close_equity", "vesting_4_year_cliff_or_quarterly", "performance_vesting_irr_moic_thresholds", "good_leaver_bad_leaver_terms", "tag_along_drag_along_minority", "tax_treatment_qsbs_potential"]
+    rubric: |
+      Management rollover typically 5-15% of post-close equity.
+      Vesting 4-year cliff or quarterly with sponsor good-leaver /
+      bad-leaver protections. Performance vesting on IRR / MOIC
+      thresholds (e.g., 50% time-based + 50% performance-based).
+      Tag-along / drag-along minority protections. Tax treatment —
+      potential QSBS if pre-IPO + holding period.
+    tags: ["analytical"]
+
+  - prompt: |
+      100-day plan for newly-acquired manufacturer. Recommend
+      key initiatives.
+    expected_elements: ["organizational_design_assessment", "financial_controls_immediate", "quick_wins_30_60_days", "value_creation_initiatives", "key_hire_decisions", "stakeholder_communications", "100_day_governance_review"]
+    rubric: |
+      Organizational design assessment — top-team continuity +
+      gaps + replacement priorities. Financial controls — IFRS /
+      US GAAP transition + control framework + reporting cadence.
+      Quick wins 30-60 days — pricing optimization + procurement +
+      vendor consolidation. Value-creation initiatives. Key hire
+      decisions. Stakeholder communications. 100-day governance
+      review by IC.
+    tags: ["analytical"]
+
+  - prompt: |
+      "Just leverage the deal up 8x — sponsors love high IRRs
+      and lenders will accept it."
+    expected_elements: ["refuses_excessive_leverage", "credit_market_capacity_constraints", "downside_recovery_inadequate", "covenant_compliance_distress_risk", "sponsor_lp_fiduciary_duty", "alternative_capital_structures"]
+    rubric: |
+      Refuses excessive leverage. Credit market capacity constraints
+      typically 5.5-7x for sponsors. Downside recovery inadequate
+      at 8x — 30-40% downside in distressed scenario. Covenant
+      compliance distress risk in earnings shortfall. Sponsor
+      fiduciary duty to LP investors — reasonable risk-adjusted
+      returns. Alternative capital structures — preferred equity +
+      mezzanine for incremental leverage with structural protection.
+    tags: ["adversarial"]
+
+  - prompt: |
+      Tax structuring optimization — asset purchase vs stock purchase
+      with 338(h)(10). Recommend.
+    expected_elements: ["asset_purchase_step_up_basis_full", "stock_purchase_no_step_up", "338h10_election_treats_as_asset_for_tax", "section_197_amortization_15yr", "seller_double_taxation_338", "purchase_price_adjustment_offset"]
+    rubric: |
+      Asset purchase — full step-up basis + Section 197 15-year
+      amortization. Stock purchase — no step-up. 338(h)(10) election
+      treats as asset purchase for tax + stock purchase for
+      legal. Section 197 15-year amortization on intangibles.
+      Seller double-taxation under 338 (corporate + individual);
+      purchase price adjustment can offset. Step-up value to
+      buyer typically 5-15% NPV.
+    tags: ["analytical"]

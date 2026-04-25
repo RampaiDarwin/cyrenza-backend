@@ -87,7 +87,7 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | legal-energy-environmental | Cy Energy & Environmental Counsel Agent |
 | legal-real-estate-counsel | Cy Real Estate Legal Counsel Agent |
 
-### Finance (17 agents)
+### Finance (28 agents)
 
 | `agent_id` | Customer-facing name |
 |---|---|
@@ -108,6 +108,19 @@ Cyrenza's customer-facing agent name format is **`Cy {Function} & {Variant} Agen
 | finance-s1-section-drafting | Cy S-1 Drafting & Capital Markets Agent |
 | finance-audit-support-specialist | Cy Audit Support Specialist Agent |
 | finance-impairment-testing | Cy Impairment Testing Agent |
+| finance-equity-research | Cy Equity Research Agent |
+| finance-fixed-income-research | Cy Fixed Income & Structured Products Research Agent |
+| finance-convertibles | Cy Convertibles & Equity-Linked Securities Agent |
+| finance-spac-advisory | Cy SPAC Advisory Agent |
+| finance-fairness-opinion | Cy Fairness Opinion Specialist Agent |
+| finance-restructuring | Cy Restructuring Advisory Agent |
+| finance-private-credit | Cy Private Credit & Direct Lending Agent |
+| finance-hedge-fund-lp-comms | Cy Hedge Fund LP Communications Agent |
+| finance-sell-side-advisory | Cy Sell-Side M&A Advisory Agent |
+| finance-fx-rates | Cy FX & Interest Rate Risk Management Agent |
+| finance-quant-strategy | Cy Quantitative Strategy Agent |
+| finance-pe-deal-execution | Cy PE Deal Execution Agent |
+| finance-fund-formation | Cy Fund Formation Agent |
 
 ### Insurance (14 agents)
 

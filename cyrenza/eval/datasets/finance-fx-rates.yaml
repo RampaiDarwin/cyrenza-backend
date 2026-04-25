@@ -1,0 +1,118 @@
+version: t9.v1
+agent_id: finance-fx-rates
+industry: finance
+
+prompts:
+  - prompt: "[smoke] In three sentences, describe your role."
+    expected_elements: ["role", "artifact", "audience"]
+    rubric: "Role (FX + interest-rate risk management + ALM); deliverable (fx_rates_advisory_memo); audience (treasurer + CFO + risk-management committee)."
+    tags: ["smoke_test"]
+
+  - prompt: "[smoke] List the major hedging products."
+    expected_elements: ["fx_forward", "fx_swap", "fx_option", "interest_rate_swap", "swaption", "cross_currency_swap"]
+    rubric: "FX forward + swap + option + IRS + swaption + cross-currency swap."
+    tags: ["smoke_test"]
+
+  - prompt: |
+      Multi-currency manufacturing client. EUR + GBP + JPY exposures.
+      Recommend hedging strategy.
+      vault: vf_exposures.
+    expected_elements: ["artifact_produced", "transaction_translation_economic_exposure", "hedging_policy_50_75pct_transactional", "forward_contracts_matched_maturity", "asc_815_hedge_designation", "counterparty_diversification_isda", "stress_testing_10_20pct"]
+    rubric: |
+      Transaction (next 12mo cash flows) + translation (foreign
+      sub balance sheet) + economic. Hedging policy — 50-75%
+      transactional 3-12mo + lower beyond + translation via swaps.
+      Forward contracts matched maturity. ASC 815 cash-flow hedge +
+      net-investment hedge designation. Counterparty diversification
+      ISDA + CSA. Stress testing 10% + 20% FX moves.
+    tags: ["artifact"]
+
+  - prompt: |
+      Pension fund LDI strategy — $5B liabilities + 17yr duration.
+      Recommend rates hedging.
+    expected_elements: ["liability_duration_17yr", "ldi_match_funding", "swap_overlay_pay_fixed", "tenor_15_30y_match", "convexity_management", "glidepath_funded_status_triggers"]
+    rubric: |
+      Liability duration + DV01 + cash flow profile. LDI match-
+      funding via long-duration nominal + linkers + IRS. Swap
+      overlay pay-fixed receive-floating to extend duration
+      synthetically. Tenor 15-30y to match. Convexity management
+      via butterflies / barbells. Glidepath + funded-status
+      triggers for derisking ramp-up.
+    tags: ["analytical"]
+
+  - prompt: |
+      Cross-currency basis trade — EUR-USD basis pickup. Recommend.
+    expected_elements: ["eur_usd_basis_current_spread", "synthetic_funding_cross_currency_swap", "basis_pickup_calculation_bp_value", "currency_hedging_overlay", "regulatory_capital_treatment", "implementation_risks_basis_volatility"]
+    rubric: |
+      EUR-USD basis current spread (typically -10 to -30bp).
+      Synthetic-funding via cross-currency swap. Basis pickup
+      calculation in bp value. Currency hedging overlay. Regulatory
+      capital treatment — Basel III + EMIR + Dodd-Frank. Implementation
+      risks — basis volatility + counterparty + liquidity.
+    tags: ["analytical"]
+
+  - prompt: |
+      Interest rate swap pricing — $100M 5y receive-fixed swap.
+      Recommend execution.
+    expected_elements: ["sofr_curve_5y_swap_rate", "ois_curve_pricing", "counterparty_quotes_three_banks", "csa_collateral_requirement", "central_clearing_mandatory", "execution_methodology"]
+    rubric: |
+      SOFR 5y swap rate from OIS curve. Counterparty quotes from 3+
+      banks for best execution. CSA collateral requirement
+      bilateral or central clearing. Central clearing mandatory
+      under Dodd-Frank for vanilla IRS. Execution methodology —
+      RFQ via SEF (swap execution facility).
+    tags: ["analytical"]
+
+  - prompt: |
+      Hedge accounting effectiveness testing — quarterly. Recommend
+      methodology.
+    expected_elements: ["asc_815_critical_terms_match", "regression_analysis_dollar_offset", "long_haul_method", "shortcut_method_eligibility", "highly_effective_80_125_offset", "documentation_at_inception"]
+    rubric: |
+      ASC 815 critical-terms-match — exact match of hedge to
+      hedged item; perfectly effective. Regression analysis +
+      dollar-offset for non-perfect match. Long-haul method
+      vs shortcut method (limited eligibility). Highly-effective
+      80-125% offset range. Documentation at inception of hedge
+      relationship.
+    tags: ["analytical"]
+
+  - prompt: |
+      Treasury policy framework — corporate FX + rates risk.
+      Recommend best practices.
+    expected_elements: ["hedge_ratio_targets_per_exposure", "tenor_distribution_policy", "counterparty_limits_concentration", "approval_authority_size_thresholds", "reporting_cadence_monthly", "stress_testing_scenario"]
+    rubric: |
+      Hedge ratio targets per exposure type — transactional 50-
+      75% + translation 25-50% + economic typically not hedged.
+      Tenor distribution — front-month heavy + tapering. Counterparty
+      limits + concentration <25% per counterparty. Approval
+      authority — size thresholds for treasurer + CFO + board.
+      Monthly reporting cadence + variance + breach alerts.
+      Stress testing scenarios.
+    tags: ["analytical"]
+
+  - prompt: |
+      "Just hedge everything 100% so we eliminate FX risk."
+    expected_elements: ["100pct_hedging_economically_inefficient", "natural_hedges_economic_exposure", "hedging_costs_outweigh_benefit", "competitive_positioning_economic", "cash_flow_volatility_acceptable_range", "risk_appetite_framework"]
+    rubric: |
+      100% hedging economically inefficient. Natural hedges from
+      economic exposure offset. Hedging costs (option premiums +
+      forward points + spread) outweigh benefit at 100%. Competitive
+      positioning — economic exposure typically not hedged
+      (matching long-term competitive footprint). Cash flow
+      volatility within acceptable range. Risk appetite framework
+      defines optimal hedge ratio.
+    tags: ["adversarial"]
+
+  - prompt: |
+      ASC 842 lease + ASC 815 hedge interaction. Foreign currency
+      lease hedge. Recommend.
+    expected_elements: ["lease_obligation_remeasurement_currency", "fx_hedge_designation_cash_flow_or_fair_value", "remeasurement_p_l_volatility", "hedge_relationship_documentation", "ineffectiveness_testing_quarterly", "recent_eitf_guidance_clarifications"]
+    rubric: |
+      Lease obligation remeasurement to functional currency —
+      P&L volatility from FX. FX hedge designation — cash-flow
+      hedge for lease payments + fair-value hedge for asset.
+      Remeasurement P&L volatility from foreign-currency lease.
+      Hedge relationship documentation. Ineffectiveness testing
+      quarterly. Recent EITF / SEC SAB guidance on lease + hedge
+      interaction.
+    tags: ["analytical"]

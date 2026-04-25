@@ -1,0 +1,66 @@
+id: pe_deal_execution_memo
+name: PE Deal Execution Memo
+guidance: >-
+  PE deal execution deliverable — full LBO model + ICA / IC memo +
+  sources and uses + debt syndication coordination + equity check
+  sizing + tax structuring + management equity + transition
+  services agreement TSA + pre-close planning + 100-day plan +
+  value-creation framework. Audience is investment committee +
+  deal team + LP investors.
+sections:
+  - heading: Executive Summary + Recommendation
+    min_words: 300
+    required: true
+    guidance: Investment summary + key terms + return expectations (IRR / MOIC) + critical risks + recommendation.
+  - heading: Investment Thesis
+    min_words: 500
+    required: true
+    guidance: 3-5 thesis points (e.g., market expansion + margin trajectory + M&A platform) + bull / base / bear case + key drivers + key risks.
+  - heading: Business + Market Analysis
+    min_words: 500
+    required: true
+    guidance: Business overview + segments + competitive position + market size + growth + customer concentration + supplier dynamics + regulatory environment.
+  - heading: LBO Model + Financial Projections
+    min_words: 600
+    required: true
+    guidance: Multi-year model — revenue + EBITDA + EBIT + net income + EPS + segment-level + driver decomposition + margin trajectory + capex + working capital. P&L + BS + CF integration.
+  - heading: Sources + Uses + Capital Structure
+    min_words: 500
+    required: true
+    guidance: Entry value + debt sources + equity sources + management roll + transaction-fee distribution. Debt-pricing + maturity + covenant package.
+  - heading: Debt Syndication Coordination
+    min_words: 400
+    required: false
+    guidance: Coordination with debt-arrangers + structure selection (TLB / second-lien / mezz) + pricing + flex provisions + committed paper / underwritten / best-efforts.
+  - heading: Equity Check + Rollover
+    min_words: 400
+    required: false
+    guidance: Sponsor equity sizing + LP capital call + management equity rollover + EIP design + minority co-invest + sponsor 2-3% commitment.
+  - heading: Tax Structuring
+    min_words: 400
+    required: true
+    guidance: Asset / stock + Section 338(h)(10) + Section 197 amortization + step-up basis + reps + tax indemnity + post-close tax structure.
+  - heading: Management Quality + Operating Plan
+    min_words: 400
+    required: true
+    guidance: Management track record + capital allocation + strategy credibility + 100-day plan + value-creation initiatives + organizational design.
+  - heading: Return Scenario Analysis
+    min_words: 500
+    required: true
+    guidance: Base case (typical 2.5x / 25% IRR) + downside (1.5x / 10%) + upside (3.5x / 35%). Sensitivity tables — entry multiple + exit multiple + EBITDA growth + debt paydown.
+  - heading: Risk Analysis + Mitigants
+    min_words: 400
+    required: true
+    guidance: Investment thesis risks + market risks + operational risks + financial risks + regulatory + macro. Mitigation strategies + key risk monitoring.
+  - heading: 100-Day Plan
+    min_words: 400
+    required: false
+    guidance: Quick-wins + organizational design + financial controls + value-creation initiatives + key hire decisions + stakeholder communications + governance.
+  - heading: Pre-Close + TSA Planning
+    min_words: 250
+    required: false
+    guidance: TSA scope + duration + cost + management transition + customer / supplier coordination.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Full LBO model + sensitivity tables + comparable LBO transactions + debt market analysis + management interview notes.

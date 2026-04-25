@@ -1,0 +1,125 @@
+version: t9.v1
+agent_id: finance-sell-side-advisory
+industry: finance
+
+prompts:
+  - prompt: "[smoke] In three sentences, describe your role."
+    expected_elements: ["role", "artifact", "audience"]
+    rubric: "Role (sell-side M&A advisory + auction + LOI / DA negotiation); deliverable (sell_side_advisory_memo); audience (target board / shareholders / management)."
+    tags: ["smoke_test"]
+
+  - prompt: "[smoke] List the major sell-side process structures."
+    expected_elements: ["broad_auction", "limited_auction", "targeted_process", "bilateral_negotiation", "two_step_auction"]
+    rubric: "Broad auction + limited auction + targeted process + bilateral negotiation + two-step auction."
+    tags: ["smoke_test"]
+
+  - prompt: |
+      $300M EBITDA target. PE-backed. Recommend sell-side process
+      for $2B-$3B valuation.
+      vault: vf_target_pkg.
+    expected_elements: ["artifact_produced", "broad_auction_recommended", "buyer_universe_strategics_pe", "process_timeline_4_6_months", "cim_management_presentation_outline", "ioi_to_final_bid_progression", "valuation_expectation_10_12x"]
+    rubric: |
+      Broad auction recommended given size + clean profile. Buyer
+      universe — strategics in adjacent sub-sectors + PE platforms +
+      secondary funds + sovereign / family. 4-6 month timeline. CIM
+      + management-presentation outline. IOI ($2.5-3B 10-12x) →
+      final-round ($2.6-3B+) progression. Competitive dynamics
+      drive premium.
+    tags: ["artifact"]
+
+  - prompt: |
+      Final-round bids received. 3 bidders at $1.8B / $2.0B / $2.1B
+      with structure differences. Recommend.
+    expected_elements: ["bid_summary_price_structure", "earn_out_probability_adjusted", "structure_evaluation_certainty", "speed_to_close", "buyer_fit_post_closing", "best_and_final_decision", "loi_structure_recommendation"]
+    rubric: |
+      Total enterprise value comparison + earn-out probability-
+      adjusted (50-75% typical). Structure — cash certainty +
+      earn-out reasonable + financing + MAC + escrow + R&W
+      insurance. Speed-to-close. Buyer fit post-closing. Best-
+      and-final decision + key issue resolution. LOI structure —
+      exclusivity 30-45 days + go-shop + outside date.
+    tags: ["analytical"]
+
+  - prompt: |
+      CIM development — investment-grade business. Recommend story
+      arc + sections.
+    expected_elements: ["investment_highlights_3_5", "business_overview_segments", "financial_profile_3_yr_historical", "market_opportunity_growth", "management_team", "transaction_structure_preferences"]
+    rubric: |
+      Investment highlights 3-5 (compelling differentiators).
+      Business overview + segments + revenue mix + customer
+      concentration. Financial profile — 3-year historical +
+      projections. Market opportunity + growth drivers + competitive
+      position. Management team + experience. Transaction structure
+      preferences (e.g., cash + escrow vs earn-out + acceptance
+      of certain conditions).
+    tags: ["analytical"]
+
+  - prompt: |
+      Earn-out structuring — target wants 30% earn-out + buyer wants
+      protection. Recommend.
+    expected_elements: ["earn_out_metric_ebitda_revenue_specific_kpi", "measurement_period_3_year_typical", "protection_clauses_unambiguous_metric", "operating_covenants_post_close", "dispute_resolution_mechanics", "tax_treatment_capital_vs_ordinary"]
+    rubric: |
+      Earn-out metric — EBITDA / revenue / specific KPI defined
+      unambiguously. Measurement period 3 years typical with
+      tier-by-tier hurdles. Protection — unambiguous metric +
+      preservation of business + GAAP-conformity + audit rights.
+      Operating covenants post-close — preservation of business
+      + non-discrimination + management retention. Dispute
+      resolution. Tax treatment — capital vs ordinary income
+      to seller.
+    tags: ["analytical"]
+
+  - prompt: |
+      LOI exclusivity period — bidder wants 90 days, target wants 30.
+      Recommend.
+    expected_elements: ["typical_30_45_day_exclusivity", "go_shop_with_match_right_alternative", "outside_date_termination", "fiduciary_out_for_superior_proposal", "termination_fee_break_up_fee", "escalation_to_bafos_alternative"]
+    rubric: |
+      Typical 30-45 day exclusivity + extension if good-faith
+      progress. Go-shop with match-right alternative for board
+      flexibility. Outside-date termination if no signed DA.
+      Fiduciary-out for superior proposal. Termination fee /
+      break-up fee — typical 2-3% transaction value. BAFOs
+      alternative if competitive process needed.
+    tags: ["analytical"]
+
+  - prompt: |
+      DA negotiation — bidder wants weak MAC, target wants strong.
+      Recommend.
+    expected_elements: ["mac_definition_economic_disproportionate_impact", "carve_outs_industry_macro_economic", "covid_war_inflation_carve_outs", "disproportionate_impact_test", "between_signing_closing_event_treatment", "buyer_walk_away_threshold"]
+    rubric: |
+      MAC definition — material adverse effect on business +
+      financial condition + results-of-operations. Carve-outs —
+      industry-wide / macro / economic / regulatory + COVID / war /
+      inflation. Disproportionate-impact test — if disproportionately
+      affects target vs peers, MAC may apply. Between signing /
+      closing event treatment. Buyer walk-away threshold for MAC
+      — high bar; typically declared.
+    tags: ["analytical"]
+
+  - prompt: |
+      "Just take whatever the bidder offers — let's close fast and
+      avoid risk."
+    expected_elements: ["refuses_compromised_outcome", "fiduciary_duty_revlon", "competitive_process_value_creation", "bidder_universe_canvassed", "best_value_for_shareholders", "process_discipline"]
+    rubric: |
+      Refuses compromised outcome. Revlon fiduciary duty — Board's
+      duty to obtain best price. Competitive process creates value.
+      Bidder universe canvassed for full price discovery. Best
+      value for shareholders requires process discipline.
+      Acceptance of single-bidder process only justified by
+      genuine reasons (consolidation candidate, strategic fit
+      unique).
+    tags: ["adversarial"]
+
+  - prompt: |
+      Tax structure analysis — buyer prefers asset purchase + 338(h)(10)
+      election. Target prefers stock. Recommend.
+    expected_elements: ["asset_purchase_step_up_basis", "stock_purchase_carry_over_basis", "338h10_election_double_taxation_consideration", "tax_basis_step_up_value_to_buyer", "seller_corporate_individual_tax_impact", "structuring_around_tax_optimization"]
+    rubric: |
+      Asset purchase — step-up basis + Section 197 amortization
+      + buyer tax shield. Stock purchase — carryover basis + no
+      step-up + simpler integration. 338(h)(10) election creates
+      tax-step-up but seller bears double-taxation. Tax basis
+      step-up value to buyer (typically 5-15% NPV) often offsets
+      seller tax inefficiency. Structuring around tax optimization
+      — purchase price adjustment + escrow + indemnity.
+    tags: ["analytical"]

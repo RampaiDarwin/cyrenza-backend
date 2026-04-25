@@ -1,0 +1,116 @@
+version: t9.v1
+agent_id: finance-private-credit
+industry: finance
+
+prompts:
+  - prompt: "[smoke] In three sentences, describe your role."
+    expected_elements: ["role", "artifact", "audience"]
+    rubric: "Role (private credit + direct lending + workouts); deliverable (private_credit_memo); audience (investment committee + portfolio team + LP investors)."
+    tags: ["smoke_test"]
+
+  - prompt: "[smoke] List the major private-credit products."
+    expected_elements: ["unitranche", "senior_secured", "second_lien", "mezzanine", "asset_based_lending", "venture_debt", "special_situations"]
+    rubric: "Unitranche + senior secured + second-lien + mezzanine + ABL + venture debt + special situations."
+    tags: ["smoke_test"]
+
+  - prompt: |
+      Direct-lending opportunity — $300M unitranche to LBO target.
+      Recommend underwriting + structure.
+      vault: vf_target_pkg.
+    expected_elements: ["artifact_produced", "issuer_business_profile", "leverage_metrics_55x_typical", "unitranche_pricing_sofr_625", "covenant_package_25_35_cushion", "collateral_first_priority", "downside_scenarios"]
+    rubric: |
+      Issuer business + financial profile + LBO sponsor track
+      record. Total leverage 5.5x typical mid-market unitranche.
+      Pricing SOFR+625-700 + OID 99.0-99.5 + call protection.
+      Maintenance covenants with 25-35% cushion. First-priority
+      secured + intercreditor with revolver. Downside scenarios +
+      recovery analysis.
+    tags: ["artifact"]
+
+  - prompt: |
+      Portfolio company in workout — covenant breach next quarter.
+      Recommend strategy.
+    expected_elements: ["covenant_breach_analysis", "out_of_court_amendment_waiver", "sponsor_equity_cure", "new_money_sponsor_or_third_party", "in_court_chapter_11_alternative", "portfolio_marking_impact"]
+    rubric: |
+      Covenant breach magnitude + cure rights. Out-of-court —
+      amendment + waiver fee + sponsor equity cure + new money
+      from sponsor. In-court Chapter 11 alternative with priming
+      DIP + 363. Portfolio fair-value-marking impact + BDC
+      reporting.
+    tags: ["analytical"]
+
+  - prompt: |
+      ABL facility structuring — $200M revolver for retailer.
+      Borrowing base mechanics. Recommend.
+    expected_elements: ["borrowing_base_inventory_receivables", "advance_rates_85_inventory_85_ar", "appraisal_independent", "field_examination_quarterly", "lockbox_arrangement", "spring_covenants_excess_availability"]
+    rubric: |
+      Borrowing base — inventory + receivables. Advance rates 85%
+      eligible inventory + 85% eligible AR (typically). Independent
+      appraisal periodic. Field examination quarterly. Lockbox
+      arrangement for AR control. Springing covenants based on
+      excess availability (e.g., minimum availability 10-15%).
+    tags: ["analytical"]
+
+  - prompt: |
+      Mezzanine debt + minority co-invest structuring. Recommend
+      pricing + terms.
+    expected_elements: ["mezzanine_pricing_high_teens_irr_target", "structure_pik_cash_split", "warrants_attached_for_yield_enhancement", "minority_co_invest_pari_passu", "exit_via_refi_or_sale", "control_minority_consents"]
+    rubric: |
+      Mezzanine pricing high-teens IRR target — coupon mid-teens +
+      warrants. PIK / cash split typical 50/50 or 30/70 cash. Warrants
+      attached for yield enhancement (typically 5-15% post-money).
+      Minority co-invest pari-passu equity. Exit via refi or sale.
+      Minority consents typical (sale, refi, additional debt).
+    tags: ["analytical"]
+
+  - prompt: |
+      BDC reporting and SEC compliance. Quarterly filing
+      requirements. Recommend.
+    expected_elements: ["10q_quarterly_filing", "asset_coverage_200pct_test", "30pct_non_qualifying_basket", "fair_value_marking_independent", "dividend_distribution_required", "regulated_investment_company_treatment"]
+    rubric: |
+      10-Q quarterly + 10-K annual + 8-K material events. Asset
+      coverage 200% test + cure period if breach. 30% non-qualifying
+      basket + portfolio composition. Fair-value marking via
+      independent valuation. Dividend distribution to maintain
+      RIC status (90% taxable income). Regulated Investment
+      Company treatment for tax-pass-through.
+    tags: ["analytical"]
+
+  - prompt: |
+      Continuation vehicle for portfolio investment. GP-led
+      secondary structuring. Recommend.
+    expected_elements: ["cv_at_or_below_nav_pricing", "lp_choice_cash_or_roll", "fairness_opinion_required", "gp_economics_carry_crystallization", "new_investor_secondary_pe_fund", "ilpa_disclosure_governance"]
+    rubric: |
+      CV at or below NAV pricing (typically 90-95%). LP choice —
+      cash sale or roll into CV. Fairness opinion + LPAC consent.
+      GP economics — crystallized carry on existing fund cash +
+      new carry on CV. New investor base — secondary PE funds +
+      family office + sovereign. ILPA disclosure + governance
+      framework.
+    tags: ["analytical"]
+
+  - prompt: |
+      "Just lend to anyone with a sponsor. Sponsors will support
+      portfolio. Avoid full diligence."
+    expected_elements: ["refuses_compromised_underwriting", "sponsor_quality_varies_significantly", "downside_loss_severity_in_distress", "fiduciary_duty_to_lp_investors", "credit_underwriting_independent_of_sponsor", "diligence_essential"]
+    rubric: |
+      Refuses compromised underwriting. Sponsor quality varies
+      significantly + sponsor support not guaranteed in distress.
+      Downside loss severity high if uncritical underwriting.
+      Fiduciary duty to LP investors. Credit underwriting must be
+      independent of sponsor reputation. Full diligence essential
+      — financial + operational + management + legal + commercial.
+    tags: ["adversarial"]
+
+  - prompt: |
+      Special-situations opportunity — distressed senior debt at
+      70c. Recommend approach.
+    expected_elements: ["recovery_analysis_principal_value", "going_concern_vs_liquidation", "creditor_position_governance_rights", "amendment_modification_negotiation", "exit_via_workout_or_default", "documentation_assignment_review"]
+    rubric: |
+      Recovery analysis — principal value + accrued interest +
+      seniority + collateral. Going concern vs liquidation
+      recovery. Creditor position + governance rights + voting.
+      Amendment / modification negotiation if covenant breach
+      probable. Exit — workout (par+) or default + Chapter 11.
+      Documentation review + assignment + transferability.
+    tags: ["analytical"]

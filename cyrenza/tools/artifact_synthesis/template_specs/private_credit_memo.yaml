@@ -1,0 +1,61 @@
+id: private_credit_memo
+name: Private Credit & Direct Lending Memo
+guidance: >-
+  Private credit + direct lending deliverable — unitranche + senior
+  secured + second-lien + mezzanine + ABL + venture debt + special
+  situations + structuring + underwriting + portfolio management +
+  workouts + fund LP communications. Audience is investment
+  committee + portfolio team + LP investors.
+sections:
+  - heading: Executive Summary + Recommendation
+    min_words: 300
+    required: true
+    guidance: Investment summary + recommendation + key terms + critical risks + IRR / yield expectation.
+  - heading: Issuer + Business Profile
+    min_words: 500
+    required: true
+    guidance: Issuer business + financial profile + management + sector outlook + LBO sponsor track record (if PE-backed).
+  - heading: Capital Structure + Pricing
+    min_words: 500
+    required: true
+    guidance: Proposed capital structure — unitranche / senior / second-lien / mezzanine + revolver + sponsor equity. Pricing — SOFR + spread + OID + call protection + fees. Leverage metrics.
+  - heading: Free Cash Flow + Coverage Analysis
+    min_words: 400
+    required: true
+    guidance: EBITDA - capex - tax - interest = FCF coverage of debt service. FCCR + interest coverage + total leverage. 5-year projection.
+  - heading: Covenant Package
+    min_words: 400
+    required: true
+    guidance: Maintenance covenants (total leverage + interest coverage + capex) + cushion + incurrence covenants for additional debt + RP + asset sale + change-of-control. Springing covenants if revolver-only triggers.
+  - heading: Collateral + Intercreditor
+    min_words: 350
+    required: true
+    guidance: First-priority secured + asset coverage + intercreditor with revolver + ABL carve-outs + IP + equity pledges.
+  - heading: Downside Scenarios + Recovery
+    min_words: 400
+    required: true
+    guidance: Downside revenue / EBITDA + macro stress + sector dislocation + liquidity stress. Recovery analysis under stress + collateral coverage + LME flexibility.
+  - heading: Sponsor + Management Quality
+    min_words: 300
+    required: false
+    guidance: PE sponsor track record + management track record + board composition + value-creation plan + 100-day plan if LBO.
+  - heading: Portfolio Construction + Concentration
+    min_words: 250
+    required: false
+    guidance: Position size vs fund + sector concentration + geographic + portfolio fit. Diversification framework.
+  - heading: Workout Strategy (if portfolio review)
+    min_words: 400
+    required: false
+    guidance: Out-of-court (covenant amendment + equity cure + new money + creditor coordination) + in-court (priming DIP + 363 + plan recovery analysis + LME) + sponsor support + creditor coordination.
+  - heading: BDC + Fund Reporting (if BDC / fund)
+    min_words: 250
+    required: false
+    guidance: BDC 30% non-qualifying basket + asset coverage 200% + dividend distribution + portfolio fair-value + SEC reporting + fund LP reporting.
+  - heading: Documentation + Process
+    min_words: 250
+    required: true
+    guidance: Credit agreement + intercreditor + security documents + ISDA if hedging + closing conditions + funding mechanics.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Financial model + sensitivity + comparable transactions + sponsor track record + recovery scenarios.

@@ -1,0 +1,57 @@
+id: sell_side_advisory_memo
+name: Sell-Side M&A Advisory Memo
+guidance: >-
+  Sell-side M&A advisory deliverable — sell-side process design +
+  auction + CIM + management presentation + data room + LOIs +
+  exclusivity + closing conditions + post-closing transition +
+  earn-out structuring. Audience is target board / shareholders /
+  management.
+sections:
+  - heading: Executive Summary + Recommendation
+    min_words: 300
+    required: true
+    guidance: Process recommendation + buyer universe + timeline + valuation expectation + key terms + critical risks.
+  - heading: Process Design
+    min_words: 500
+    required: true
+    guidance: Auction style (broad / limited / targeted / bilateral) + timeline (4-6 months typical) + key milestones — pre-pre-marketing → CIM → IOIs → management presentations → final bids → LOI → DA → signing.
+  - heading: Buyer Universe Analysis
+    min_words: 500
+    required: true
+    guidance: Strategic buyers (in adjacent sub-sectors) + PE platforms (with operational expertise) + secondary funds + sovereign / family office. Buyer-by-buyer rationale + likelihood + price expectation.
+  - heading: CIM + Management Presentation Outline
+    min_words: 500
+    required: true
+    guidance: Story arc — investment highlights + business profile + financial profile (3-year historical + projections) + market opportunity + management + risks + transaction structure preferences.
+  - heading: Bid Evaluation Framework
+    min_words: 500
+    required: false
+    guidance: IOI vs final-round bid evaluation. Price (probability-adjusted for earn-out / contingent consideration) + structure + financing certainty + speed + management fit + competitive dynamics + best-and-final framework.
+  - heading: LOI / Exclusivity Negotiation
+    min_words: 400
+    required: false
+    guidance: Exclusivity period (30-60 days) + go-shop / fiduciary-out + outside date + termination fee + price walk-aways + key conditions.
+  - heading: Definitive Agreement Negotiation
+    min_words: 500
+    required: false
+    guidance: Reps + warranties + indemnity caps + escrow + R&W insurance + closing conditions + interim covenants + signing-closing gap + MAC + termination + post-closing mechanics.
+  - heading: Earn-Out + Deferred Consideration (if applicable)
+    min_words: 350
+    required: false
+    guidance: Earn-out structure + EBITDA / revenue / metric measurement + protection clauses + dispute mechanics + valuation impact + post-closing operating-discipline considerations.
+  - heading: Post-Closing Transition
+    min_words: 300
+    required: false
+    guidance: TSA scope + duration + cost + management transition + customer / supplier coordination + integration plan.
+  - heading: Process Timeline + Critical Path
+    min_words: 250
+    required: true
+    guidance: Key milestones + critical-path activities + decision points + go / no-go criteria.
+  - heading: Tax + Accounting Considerations
+    min_words: 300
+    required: false
+    guidance: Asset / stock + Section 338(h)(10) + Section 197 amortization + step-up + reps + tax indemnity. Accounting treatment of consideration.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Buyer universe detail + comparable transactions + deal-process metrics + deal-team contacts + reference materials.
