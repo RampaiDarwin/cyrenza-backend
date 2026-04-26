@@ -77,17 +77,33 @@ class AgentRegistry:
         self._by_industry: dict[str, list[LoadedAgent]] = {}
 
     def load(self) -> None:
-        """Scan definitions directory for YAML files and load them."""
+        """Scan definitions directory for YAML files and load them.
+
+        Skips authoring-only directories that hold reference / archived /
+        defaults YAMLs not meant for runtime registration:
+          - `_archetype_references/` — Phase 8 authoring exemplars
+          - `_archived/` — pre-rewrite versions retained for rollback
+          - `_defaults/` — house-style + workflow library starters
+        Internal-system YAMLs under `_system/` ARE loaded (the reviewer
+        agents live there) but are filtered from tenant-routing via the
+        ``_`` industry-prefix rule (see ``get_for_tenant``).
+        """
         base = Path(self._path)
         if not base.exists():
             logger.warning(f"Agent definitions path does not exist: {base}")
             return
 
+        SKIP_DIRS = {"_archetype_references", "_archived", "_defaults"}
+
         yaml_files: list[Path] = []
 
         # Support both flat and industry-nested structures
         for ext in ("*.yaml", "*.yml"):
-            yaml_files.extend(base.rglob(ext))
+            for path in base.rglob(ext):
+                # Exclude authoring-only directories
+                if any(part in SKIP_DIRS for part in path.parts):
+                    continue
+                yaml_files.append(path)
 
         loaded = 0
         errors = 0
@@ -189,9 +205,15 @@ class AgentRegistry:
             logger.warning(f"Agent definitions path does not exist: {base}")
             return (0, 0)
 
+        # Skip authoring-only directories (see load() for rationale)
+        SKIP_DIRS = {"_archetype_references", "_archived", "_defaults"}
+
         yaml_files: list[Path] = []
         for ext in ("*.yaml", "*.yml"):
-            yaml_files.extend(base.rglob(ext))
+            for path in base.rglob(ext):
+                if any(part in SKIP_DIRS for part in path.parts):
+                    continue
+                yaml_files.append(path)
 
         loaded = 0
         errors = 0
@@ -233,8 +255,22 @@ class AgentRegistry:
 
 def _load_agent_file(filepath: Path) -> LoadedAgent | None:
     """Parse a single agent YAML file and validate against AgentSpec."""
-    with open(filepath, "r") as f:
-        spec = yaml.safe_load(f)
+    raw_content = ""
+    try:
+        with open(filepath, "r") as f:
+            raw_content = f.read()
+        spec = yaml.safe_load(raw_content)
+    # rationale: YAML syntax errors used to fall through to the outer load()
+    # handler with a truncated error; capture the raw tail so ops can
+    # diagnose from logs alone.
+    except yaml.YAMLError as e:
+        logger.error(
+            "agent_yaml_parse_failed",
+            filepath=str(filepath),
+            error=str(e)[:500],
+            raw_preview=raw_content[:500],
+        )
+        return None
 
     if not spec or not isinstance(spec, dict):
         return None
@@ -249,7 +285,12 @@ def _load_agent_file(filepath: Path) -> LoadedAgent | None:
         AgentSpec(**spec)
     # rationale: registry lookup guard; falls back to empty result on load error
     except Exception as e:
-        logger.error(f"Agent '{agent_id}' REJECTED — failed validation: {e}")
+        logger.error(
+            "agent_spec_validation_failed",
+            agent_id=agent_id,
+            filepath=str(filepath),
+            error=str(e)[:500],
+        )
         return None
 
     # Normalize tools list
