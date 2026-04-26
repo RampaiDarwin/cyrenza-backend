@@ -142,16 +142,43 @@ def _load_reference_agent_paths() -> list[Path]:
     return sorted(paths)
 
 
+PROMOTED_AGENTS_FILE = (
+    REPO_ROOT / "docs" / "architecture" / "phase_8_promoted_agents.json"
+)
+
+
+def _load_promoted_agents() -> set[str]:
+    """Returns the set of agent_ids that have been promoted from the Phase-8
+    rewrite. These are REMOVED from the rewrite allowlist + must pass all
+    Tier-1 CI gates strictly."""
+    if not PROMOTED_AGENTS_FILE.exists():
+        return set()
+    try:
+        import json as _json
+        with PROMOTED_AGENTS_FILE.open() as fh:
+            data = _json.load(fh)
+        return {
+            entry.get("agent_id")
+            for entry in (data.get("promoted_agents") or [])
+            if entry.get("agent_id")
+        }
+    # rationale: tolerate file-format issues; promotion list is metadata
+    except Exception:  # noqa: BLE001
+        return set()
+
+
 def _bootstrap_allowlist() -> None:
-    """Populate the allowlist with every production agent_id at module load.
-    As Phase 8 promotes rewrites, agents are explicitly removed from this set
-    via the `_remove_from_allowlist` helper invoked in the rewrite PR."""
+    """Populate the allowlist with every production agent_id at module load,
+    EXCEPT those explicitly promoted via phase_8_promoted_agents.json. As
+    Phase 8 promotes rewrites, agents are removed from the allowlist by
+    adding them to the promoted-agents JSON file."""
+    promoted = _load_promoted_agents()
     for path in _load_all_production_agent_paths():
         try:
             with path.open() as fh:
                 data = yaml.safe_load(fh)
             agent_id = (data or {}).get("agent_id")
-            if agent_id:
+            if agent_id and agent_id not in promoted:
                 PHASE_8_REWRITE_ALLOWLIST.add(agent_id)
         # rationale: bootstrap-time tolerance; per-agent tests will catch parse failures
         except Exception:  # noqa: S110, BLE001

@@ -1,0 +1,39 @@
+{
+  "version": "1.0.0",
+  "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
+  "last_updated": "2026-04-26",
+  "promoted_count_per_wave": {
+    "wave_1_legal": 0,
+    "wave_1_finance": 0,
+    "wave_2_insurance": 0,
+    "wave_2_cre": 0,
+    "wave_3_residential": 0,
+    "wave_3_consulting": 0,
+    "wave_4_marketing": 0,
+    "wave_4_business": 0,
+    "wave_5_system_reviewers": 0
+  },
+  "promoted_agents": [
+    {
+      "agent_id": "legal-ma-due-diligence",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-26",
+      "source": "_archetype_references/legal/transactional.yaml",
+      "notes": "Reference-as-production promotion. M&A transactional archetype gold standard."
+    },
+    {
+      "agent_id": "legal-securities-counsel",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-26",
+      "source": "_archetype_references/legal/regulatory.yaml",
+      "notes": "Reference-as-production promotion. Regulatory archetype gold standard."
+    },
+    {
+      "agent_id": "legal-tax-counsel",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-26",
+      "source": "fresh-rewrite-modeled-on-regulatory-reference",
+      "notes": "Tier-1 rewrite. Regulatory archetype. Position-strength hierarchy + Circular 230 + IRC + Treas. Reg. + cross-border + executive comp + partnership tax + IRS controversy + Opportunity Zone + tax-opinion letter."
+    }
+  ]
+}

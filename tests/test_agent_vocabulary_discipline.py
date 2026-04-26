@@ -166,17 +166,41 @@ def _load_all_production_agent_paths() -> list[Path]:
     return sorted(paths)
 
 
+PROMOTED_AGENTS_FILE = (
+    REPO_ROOT / "docs" / "architecture" / "phase_8_promoted_agents.json"
+)
+
+
+def _load_promoted_agents() -> set[str]:
+    if not PROMOTED_AGENTS_FILE.exists():
+        return set()
+    try:
+        import json as _json
+        with PROMOTED_AGENTS_FILE.open() as fh:
+            data = _json.load(fh)
+        return {
+            entry.get("agent_id")
+            for entry in (data.get("promoted_agents") or [])
+            if entry.get("agent_id")
+        }
+    # rationale: tolerate file-format issues; promotion list is metadata
+    except Exception:  # noqa: BLE001
+        return set()
+
+
 def _bootstrap_phase_8_allowlist() -> set[str]:
-    """Same bootstrap logic as test_agent_yaml_quality.py — every current
-    production agent_id is on the allowlist until the rewrite promotes
-    it. As Wave-by-Wave promotion occurs, agent_ids are removed."""
+    """Bootstrap allowlist — every current production agent_id is on the
+    allowlist except those promoted via phase_8_promoted_agents.json.
+    As Wave-by-Wave promotion occurs, agents are added to the promoted
+    file + removed from this allowlist."""
+    promoted = _load_promoted_agents()
     allowlist: set[str] = set()
     for path in _load_all_production_agent_paths():
         try:
             with path.open() as fh:
                 data = yaml.safe_load(fh)
             aid = (data or {}).get("agent_id")
-            if aid:
+            if aid and aid not in promoted:
                 allowlist.add(aid)
         # rationale: bootstrap-time tolerance; per-agent test will catch parse failures
         except Exception:  # noqa: S110, BLE001
