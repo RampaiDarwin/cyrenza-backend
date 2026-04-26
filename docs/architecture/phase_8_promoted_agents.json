@@ -3,8 +3,8 @@
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
-    "wave_1_legal": 0,
-    "wave_1_finance": 0,
+    "wave_1_legal": 8,
+    "wave_1_finance": 2,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
     "wave_3_residential": 0,
@@ -69,6 +69,20 @@
       "promoted_date": "2026-04-26",
       "source": "fresh-rewrite-modeled-on-transactional-reference",
       "notes": "Tier-1 rewrite. Transactional archetype. CFIUS + UK NSI Act 2022 + EU FDI Screening + multi-jurisdictional antitrust + ITAR / EAR / OFAC + FCPA cross-border + UK Bribery Act + treaty law + ICC/LCIA/SIAC/HKIAC arbitration + New York Convention enforcement."
+    },
+    {
+      "agent_id": "finance-pe-deal-execution",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-26",
+      "source": "_archetype_references/finance/ma.yaml",
+      "notes": "Reference-as-production promotion. M&A archetype gold standard. PE buy-side LBO origination + diligence + financing + closing + portfolio company value creation + exit."
+    },
+    {
+      "agent_id": "finance-s1-section-drafting",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-26",
+      "source": "_archetype_references/finance/ecm-dcm.yaml",
+      "notes": "Reference-as-production promotion. ECM-DCM archetype gold standard. S-1 / F-1 drafting + lock-up + greenshoe + roadshow + Reg S-K Item 303 MD&A + Item 105 risk factors + JOBS Act EGC + DCM IG / HY indenture + 144A/RegS."
     }
   ]
 }
