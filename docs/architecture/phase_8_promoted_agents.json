@@ -4,7 +4,7 @@
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
     "wave_1_legal": 8,
-    "wave_1_finance": 2,
+    "wave_1_finance": 4,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
     "wave_3_residential": 0,
@@ -83,6 +83,20 @@
       "promoted_date": "2026-04-26",
       "source": "_archetype_references/finance/ecm-dcm.yaml",
       "notes": "Reference-as-production promotion. ECM-DCM archetype gold standard. S-1 / F-1 drafting + lock-up + greenshoe + roadshow + Reg S-K Item 303 MD&A + Item 105 risk factors + JOBS Act EGC + DCM IG / HY indenture + 144A/RegS."
+    },
+    {
+      "agent_id": "finance-pitchbook-production",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-ma-reference",
+      "notes": "Tier-1 rewrite. M&A archetype. Sell-side / buy-side / sponsor / IPO / capital-raise pitchbook discipline. Valuation triad (trading comps + precedent transactions + DCF) + football field + control-premium adjustment + synergy framing + sponsor IRR / MOIC framework + brand-compliance discipline. Single highest-leverage agent in finance vertical."
+    },
+    {
+      "agent_id": "finance-lbo-model-narrative",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-ma-reference",
+      "notes": "Tier-1 rewrite. M&A archetype. Fully integrated 3-statement LBO model + IC memo narrative + sources / uses + capital structure (TLB + second-lien + sponsor equity + management roll + EIP) + debt schedule with cash sweep + IRR / MOIC bull-base-bear + EBITDA bridge + value-creation plan VCP + sensitivity / stress + dividend recap + continuation vehicle + carve-out + take-private + Section 363 distressed."
     }
   ]
 }
