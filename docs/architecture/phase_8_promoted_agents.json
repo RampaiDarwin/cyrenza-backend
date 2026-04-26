@@ -34,6 +34,41 @@
       "promoted_date": "2026-04-26",
       "source": "fresh-rewrite-modeled-on-regulatory-reference",
       "notes": "Tier-1 rewrite. Regulatory archetype. Position-strength hierarchy + Circular 230 + IRC + Treas. Reg. + cross-border + executive comp + partnership tax + IRS controversy + Opportunity Zone + tax-opinion letter."
+    },
+    {
+      "agent_id": "legal-bankruptcy-counsel",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-26",
+      "source": "fresh-rewrite-modeled-on-transactional-reference",
+      "notes": "Tier-1 rewrite. Transactional archetype. Bankruptcy Code framework + automatic stay + DIP financing + Section 363 sale + Section 1129 plan confirmation + Section 547/548 preferences + Section 365 executory contracts + LME (J-Crew/Serta) + recovery waterfall."
+    },
+    {
+      "agent_id": "legal-class-action",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-26",
+      "source": "fresh-rewrite-modeled-on-litigation-reference",
+      "notes": "Tier-1 rewrite. Litigation archetype. Rule 23 prong-by-prong + Wal-Mart/Comcast/Tyson/Spokeo + MDL JPML + CAFA + PSLRA lead plaintiff + Amchem/Ortiz settlement adequacy + cy pres + objector handling + Epic Systems class-action waiver."
+    },
+    {
+      "agent_id": "legal-white-collar",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-26",
+      "source": "fresh-rewrite-modeled-on-litigation-reference",
+      "notes": "Tier-1 rewrite. Litigation archetype. DOJ Corporate Enforcement Policy + FCPA + securities + healthcare fraud + DPA / NPA + Filip Factors + Yates / Monaco Memo + Upjohn warnings + Wells submission + sentencing USSG + 5K1.1 + monitor selection + parallel proceedings."
+    },
+    {
+      "agent_id": "legal-privacy-counsel",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-26",
+      "source": "fresh-rewrite-modeled-on-regulatory-reference",
+      "notes": "Tier-1 rewrite. Regulatory archetype. GDPR + CCPA / state-omnibus + DPIA Article 35 + Schrems II SCCs TIA + EU AI Act Article 50 + sector-specific HIPAA / GLBA / FERPA + 50-state breach notification + DSAR Articles 15-22 + cookies / ePrivacy + IAB TCF."
+    },
+    {
+      "agent_id": "legal-international-counsel",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-26",
+      "source": "fresh-rewrite-modeled-on-transactional-reference",
+      "notes": "Tier-1 rewrite. Transactional archetype. CFIUS + UK NSI Act 2022 + EU FDI Screening + multi-jurisdictional antitrust + ITAR / EAR / OFAC + FCPA cross-border + UK Bribery Act + treaty law + ICC/LCIA/SIAC/HKIAC arbitration + New York Convention enforcement."
     }
   ]
 }
