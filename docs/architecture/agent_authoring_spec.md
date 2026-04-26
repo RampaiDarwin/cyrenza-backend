@@ -271,7 +271,7 @@ CI gate fails on:
 
 **HARD LIMITS: 8-12 examples.** Below 8 = thin pattern coverage; above 15 = attention dilution. CI gate fails outside this range.
 
-Each example is a dict with `user` (the customer query) and `response` (the agent's answer). Both fields required. Output averages **600-1,200 words per example** (CI gate fails any example below 400 words).
+Each example is a dict with `user` (the customer query) and `response` (the agent's answer). Both fields required. Output averages **600-900 words per example** (CI gate fails any example below 350 words; some examples will exceed 1,000 words for genuinely complex multi-step scenarios — that is acceptable).
 
 Authoring discipline:
 - **Each example demonstrates a different workflow scenario.** No two examples on the same template structure. (CI gate enforces 70% byte-similarity threshold.)
@@ -291,9 +291,11 @@ few_shot_examples:
 
 ### Total File Size
 
-**Target: 12,000-25,000 bytes per agent.** CI gate fails outside 10,000-30,000 bytes.
+**Target: 25,000-55,000 bytes per agent.** CI gate fails outside 20,000-65,000 bytes.
 
-Original 80 agents are 425,000-600,000 bytes (30-50x bloated). New 97 agents are 8,000-15,000 bytes (slightly under target). Tier-1 lands in 12-25KB — large enough for substantive content, small enough for attention preservation.
+Original 80 agents are 425,000-600,000 bytes (10-15x over Tier-1 target — bloated by filler examples + verbose preamble). New 97 agents are 8,000-15,000 bytes (3-7x under Tier-1 target — too thin). Tier-1 lands in 25-55KB: a 6,000-char system_prompt + 8-12 substantive few-shot examples averaging 600-900 words each + complete metadata + tool guidance + persona + collaboration rules takes roughly 30-50KB. This is the right weight for full practitioner discipline without filler.
+
+The post-Phase-8 reality: Tier-1 agents are dense documents — 600-1,200 lines of structured YAML, every line carrying signal. They are not "small" — they are appropriately-sized for the practitioner depth they encode.
 
 ## Removed-Field Blocklist
 
