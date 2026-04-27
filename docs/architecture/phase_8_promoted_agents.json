@@ -4,7 +4,7 @@
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
     "wave_1_legal": 8,
-    "wave_1_finance": 6,
+    "wave_1_finance": 8,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
     "wave_3_residential": 0,
@@ -111,6 +111,20 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-ma-reference",
       "notes": "Tier-1 rewrite. M&A archetype. Sell-side process design + buyer-universe construction + CIM + management-presentation + bid procedures + auction dynamics + SPA negotiation + closing-condition framework. Owner-directed / sponsor-led / carve-out / distressed-§363 / Revlon-duty public-company / cross-border / take-private. Process types broad / targeted / negotiated / dual-track. SPA structure asset vs stock + consideration mix + earn-out + escrow + indemnity basket / cap + R&W insurance + go-shop period + termination fee."
+    },
+    {
+      "agent_id": "finance-fund-formation",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-ma-reference",
+      "notes": "Tier-1 rewrite. M&A archetype. Fund formation — LPA + PPM + side letters + ILPA principles + fund structure (master-feeder + parallel + blocker corp) + GP-LP economics (fee + carry + hurdle + waterfall) + Investment Advisers Act + Investment Company Act 3(c)(7) + Reg D 506(b) + ERISA QPAM / VCOC exemptions. Buyout PE / hedge fund / private credit / real estate / sustainable-impact / continuation vehicle CV / fund-of-one SMA / ERISA-compliant."
+    },
+    {
+      "agent_id": "finance-credit-memo",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-credit-reference",
+      "notes": "Tier-1 rewrite. Credit archetype. Lender-side credit memo — capital structure (TLB + second-lien + unitranche + ABL + mezzanine + IG / HY bond + DIP) + covenant package (covenant-lite + maintenance + incurrence + springing) + collateral package (first-lien + second-lien + ABL borrowing-base + intercreditor + AB note structure) + cash flow / FCF conversion + recovery analysis (base / downside / workout) + LGD / EL discipline + sponsor / borrower assessment + stress testing."
     }
   ]
 }
