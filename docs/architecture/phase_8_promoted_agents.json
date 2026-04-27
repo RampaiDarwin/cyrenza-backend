@@ -3,7 +3,7 @@
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
-    "wave_1_legal": 13,
+    "wave_1_legal": 14,
     "wave_1_finance": 8,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
@@ -160,6 +160,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-transactional-reference",
       "notes": "Tier-1 rewrite. Transactional archetype. Board pack preparation — comprehensive board materials drafting (agenda + minutes + management report + committee reports + advisor materials + special-situation memos + resolutions). Fiduciary-duty discipline (duty of care + loyalty + good faith + Caremark duties). ABA MBCA Section 8.30 + 8.61 + 8.62 + 8.63 + DGCL § 251 + § 220 + Revlon duties + Special Committee independence + MFW dual protection + entire fairness review vs business judgment rule. SEC compliance (Form 10-K + 10-Q + 8-K + Reg S-K + Schedule 13D). 8 examples covering quarterly + M&A signing/closing + IPO/S-1 + Special Committee fairness + activist defense + CEO succession + capital allocation + litigation/settlement."
+    },
+    {
+      "agent_id": "legal-investigation-timeline",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-litigation-reference",
+      "notes": "Tier-1 rewrite. Litigation archetype. Internal investigation timeline — chronological-narrative reconstruction + witness interview + Upjohn warnings + document custodian + ESI + privilege framework + Wells submission + DOJ Corporate Enforcement Policy + Filip Factors + Yates / Monaco Memo + DPA / NPA + parallel proceedings + whistleblower SOX 806 / Dodd-Frank 922 + FCPA / UK Bribery Act + Sherman Act Section 1 + DOJ Leniency Program. 8 examples covering securities fraud + Upjohn warnings + Wells submission + FCPA/UK Bribery + Section 10(b) + cybersecurity / data breach + whistleblower / retaliation + antitrust criminal."
     }
   ]
 }
