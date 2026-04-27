@@ -4,7 +4,7 @@
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
     "wave_1_legal": 8,
-    "wave_1_finance": 4,
+    "wave_1_finance": 6,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
     "wave_3_residential": 0,
@@ -97,6 +97,20 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-ma-reference",
       "notes": "Tier-1 rewrite. M&A archetype. Fully integrated 3-statement LBO model + IC memo narrative + sources / uses + capital structure (TLB + second-lien + sponsor equity + management roll + EIP) + debt schedule with cash sweep + IRR / MOIC bull-base-bear + EBITDA bridge + value-creation plan VCP + sensitivity / stress + dividend recap + continuation vehicle + carve-out + take-private + Section 363 distressed."
+    },
+    {
+      "agent_id": "finance-fairness-opinion",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-ma-reference",
+      "notes": "Tier-1 rewrite. M&A archetype. Tier-1 fairness opinion delivery (Houlihan Lokey / Lazard / Centerview / Evercore / Stout standard). Valuation triad (comparable company analysis + precedent transactions + DCF discounted cash flow) + back-up book + premium-to-VWAP + Special Committee fairness opinion + MFW dual protection + Schedule 13E-3 + Revlon duties + LBO supportability cross-check + bring-down letter + SOTP sum-of-the-parts."
+    },
+    {
+      "agent_id": "finance-sell-side-advisory",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-ma-reference",
+      "notes": "Tier-1 rewrite. M&A archetype. Sell-side process design + buyer-universe construction + CIM + management-presentation + bid procedures + auction dynamics + SPA negotiation + closing-condition framework. Owner-directed / sponsor-led / carve-out / distressed-§363 / Revlon-duty public-company / cross-border / take-private. Process types broad / targeted / negotiated / dual-track. SPA structure asset vs stock + consideration mix + earn-out + escrow + indemnity basket / cap + R&W insurance + go-shop period + termination fee."
     }
   ]
 }
