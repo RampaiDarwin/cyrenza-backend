@@ -3,7 +3,7 @@
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
-    "wave_1_legal": 17,
+    "wave_1_legal": 18,
     "wave_1_finance": 8,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
@@ -188,6 +188,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-transactional-reference",
       "notes": "Tier-1 rewrite. Transactional archetype. Contract review + drafting — commercial contracts + NDAs + MSAs/SOWs + software licenses/SaaS + patent licenses + distribution + outsourcing + JV/research collaboration. Indemnification (basket + cap + survival + duty to defend + materiality scrape) + LOL (cap + carve-outs + consequential damages waiver) + termination + JAMS/AAA arbitration + Epic Systems class-action waiver + DTSA whistleblower notice + Section 1833(b) immunity + DPIA Article 35 GDPR + Schrems II SCCs + change-of-control + assignment. 8 examples."
+    },
+    {
+      "agent_id": "legal-document",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-transactional-reference",
+      "notes": "Tier-1 rewrite. Transactional archetype. Legal document review + drafting — corporate governance documents (charter + bylaws + LLC + LP + shareholders + voting + registration rights) + transactional documents (APA + SPA + merger + financing + license + employment) + securities documents (Form S-1 + S-11 + S-4 + 10-K + 10-Q + 8-K + Schedules 13D/13G/14D-9/TO) + pleadings + motions (Rule 12(b)(6) + Rule 56) + briefs + memoranda. ABA Bluebook citation + ABA Model Rule 1.6/1.7/1.9/1.10 + Formal Opinions 477R/498/512 + privilege framework + ESI + TAR + Federal Rules of Civil Procedure. 8 examples."
     }
   ]
 }
