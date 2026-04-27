@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
-  "last_updated": "2026-04-26",
+  "last_updated": "2026-04-27",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
-    "wave_1_finance": 15,
+    "wave_1_finance": 16,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
     "wave_3_residential": 0,
@@ -314,6 +314,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-research-reference",
       "notes": "Tier-1 rewrite. Research archetype. Forecast modeling + reporting — 3-statement integrated forecast (P&L + balance sheet + cash flow with circular convergence) + budget framework + LRP long-range plan + driver-based modeling (bottom-up + top-down + hybrid) + revenue model (ARR + MRR + cohort + churn + NRR + CAC + LTV + CAC payback + LTV / CAC ratio) + operating model (COGS + opex + S&M + R&D + G&A + EBITDA bridge + operating leverage) + capex framework + working capital (DSO + DPO + inventory days + CCC) + tax framework (ETR + NOL + Section 382 + Section 1202 QSBS + international + transfer pricing) + financing framework + scenario analysis (bull / base / bear + recession + macro + sector-specific + idiosyncratic + Monte Carlo) + sensitivity analysis (two-way + tornado + break-even) + FP&A reporting (variance + plan vs actual + forecast vs actual + executive reporting + consensus reconciliation). 9 examples."
+    },
+    {
+      "agent_id": "fpa-research",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-research-reference",
+      "notes": "Tier-1 rewrite. Research archetype. FP&A research + reporting — financial planning analysis FP&A framework + management reporting (monthly + quarterly + annual + close framework + variance) + executive reporting (dashboards + KPIs + financial / operational / commercial / ESG metrics) + benchmarking + competitive intelligence (peer-set + sector + market share + customer + product + competitive landscape) + capital allocation framework (dividend + share repurchase + leverage + M&A + capex + R&D + 3-year capital allocation + investment-grade rating preservation) + ROIC framework (NOPAT / Invested Capital + WACC vs ROIC + economic profit + EVA + DuPont decomposition + ROCE + ROE) + value-creation framework (EBITDA bridge + commercial excellence + operational efficiency + digital + bolt-on M&A + 100-day plan VCP) + ad-hoc analysis (special-situation + transformation + restructuring + cost-out + portfolio-optimization + activist defense + divestiture) + consensus framework (analyst coverage + Reg G non-GAAP + Reg FD + earnings preview + post-earnings analysis + investor relations + guidance) + sector analysis (financial services + healthcare + tech + life sciences + energy + real estate + retail + industrial + telecom + consumer) + working capital + cash conversion cycle (DSO + DPO + DIO + FCF conversion + 13-week cash forecast + liquidity + revolver + treasury optimization). 9 examples."
     }
   ]
 }
