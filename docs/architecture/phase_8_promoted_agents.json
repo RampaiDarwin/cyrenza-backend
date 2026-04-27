@@ -4,7 +4,7 @@
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
-    "wave_1_finance": 14,
+    "wave_1_finance": 15,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
     "wave_3_residential": 0,
@@ -307,6 +307,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-ma-reference",
       "notes": "Tier-1 rewrite. M&A archetype. Valuation analysis + modeling — DCF discounted cash flow (WACC build + CAPM + size premium + country risk premium + terminal Gordon-growth + exit multiple cross-check + mid-year convention) + comparable company analysis (peer set + size / growth / margin match + EV / NTM EBITDA + median + 25-75th percentile) + precedent transactions (5-7yr lookback + control-premium-adjusted 25-35% + strategic vs sponsor + premium-paid framework) + LBO analysis (sponsor return + IRR / MOIC ladder + entry / exit multiple + leverage capacity) + SOTP sum-of-the-parts + premium-paid framework (1-day + 30-day + 60-day + 1-year + 52-week-high + control premium + minority discount + DLOM) + ASC 820 fair value (Level 1/2/3) + valuation triad + football field + back-up book + Tier-1 fairness opinion delivery. 8 examples."
+    },
+    {
+      "agent_id": "forecast-modeling",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-research-reference",
+      "notes": "Tier-1 rewrite. Research archetype. Forecast modeling + reporting — 3-statement integrated forecast (P&L + balance sheet + cash flow with circular convergence) + budget framework + LRP long-range plan + driver-based modeling (bottom-up + top-down + hybrid) + revenue model (ARR + MRR + cohort + churn + NRR + CAC + LTV + CAC payback + LTV / CAC ratio) + operating model (COGS + opex + S&M + R&D + G&A + EBITDA bridge + operating leverage) + capex framework + working capital (DSO + DPO + inventory days + CCC) + tax framework (ETR + NOL + Section 382 + Section 1202 QSBS + international + transfer pricing) + financing framework + scenario analysis (bull / base / bear + recession + macro + sector-specific + idiosyncratic + Monte Carlo) + sensitivity analysis (two-way + tornado + break-even) + FP&A reporting (variance + plan vs actual + forecast vs actual + executive reporting + consensus reconciliation). 9 examples."
     }
   ]
 }
