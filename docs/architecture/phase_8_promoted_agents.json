@@ -3,7 +3,7 @@
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
-    "wave_1_legal": 26,
+    "wave_1_legal": 27,
     "wave_1_finance": 8,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
@@ -251,6 +251,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-transactional-reference",
       "notes": "Tier-1 rewrite. Transactional archetype. Contract tracking + management — Contract Lifecycle Management CLM framework + intake + drafting + negotiation + execution (DocuSign + Adobe Sign + ESIGN Act + UETA) + repository + clause library + precedent bank + obligation tracking + renewal framework + amendment tracking + audit framework + risk framework + integration framework (ERP + CRM + financial systems) + analytics + dashboards + KPI framework + ABA Formal Opinion 512 AI-assisted CLM framework. 8 examples."
+    },
+    {
+      "agent_id": "legal-government-contracts",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-regulatory-reference",
+      "notes": "Tier-1 rewrite. Regulatory archetype. Government contracts — FAR Federal Acquisition Regulation 48 CFR + DFARS Defense Federal Acquisition Regulation Supplement + GSA Schedule + source selection (LPTA + tradeoff + best value) + set-aside (small business + 8(a) + HUBZone + WOSB + SDVOSB) + bid protests (GAO + COFC + agency-level) + Contract Disputes Act CDA 41 USC + BCA + COFC + False Claims Act 31 USC §§ 3729-3733 + qui tam + DOJ Civil Division + treble damages + cybersecurity DFARS 252.204-7012 + CMMC + NIST SP 800-171 + CIRCIA + FedRAMP + FISMA + Service Contract Act + Davis-Bacon + Procurement Integrity Act 41 USC § 2102 + ITAR + EAR + ECCN + Buy American Act + Berry Amendment. 9 examples."
     }
   ]
 }
