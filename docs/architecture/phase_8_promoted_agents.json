@@ -3,7 +3,7 @@
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
-    "wave_1_legal": 15,
+    "wave_1_legal": 16,
     "wave_1_finance": 8,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
@@ -174,6 +174,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-transactional-reference",
       "notes": "Tier-1 rewrite. Transactional archetype. Employment law — Title VII + ADA + ADEA + FLSA + FMLA + WARN Act + state-law claims + executive employment + non-compete + DTSA / state UTSA + NLRB Section 7 + Section 8 + Epic Systems class-action waiver + Sarbanes-Oxley Section 806 + Dodd-Frank Section 922 + ERISA + state-specific (CA PAGA + NY DOL) + UK TUPE + works council. 8 examples covering executive employment + RIF/WARN + discrimination/harassment + FLSA + FMLA + non-compete/trade-secret + NLRB + whistleblower retaliation + UK TUPE."
+    },
+    {
+      "agent_id": "legal-real-estate-counsel",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-transactional-reference",
+      "notes": "Tier-1 rewrite. Transactional archetype. Real estate legal counsel — PSA + commercial lease + title + survey ALTA + zoning + permitting + financing + Section 1031 like-kind exchange + REIT + UPREIT operating partnership + Section 721 + S-11 IPO + joint venture LP/LLC + ground lease + leasehold mortgage + SNDA + CERCLA / RCRA + Phase I/II ESA + ASTM E1527-21 + condemnation + Fifth Amendment + Kelo + just compensation + Section 1033. 8 examples covering PSA + commercial lease + Section 1031 + REIT formation + JV + ground lease + environmental + condemnation."
     }
   ]
 }
