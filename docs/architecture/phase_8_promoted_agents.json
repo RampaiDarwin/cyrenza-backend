@@ -4,7 +4,7 @@
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
-    "wave_1_finance": 12,
+    "wave_1_finance": 13,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
     "wave_3_residential": 0,
@@ -293,6 +293,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-credit-reference",
       "notes": "Tier-1 rewrite. Credit archetype. Credit risk + review — portfolio-level credit risk assessment + monitoring + watch-list framework + early-warning indicators + workout / restructuring (Chapter 11 + Section 363 sale + plan confirmation Section 1129 + LME J-Crew/Serta/Mitel) + internal credit rating (S&P / Moody's / Fitch mapping) + default-rate + LGD + EL framework + risk-adjusted pricing + portfolio diversification (counterparty + industry + geographic + sector + tranche) + syndication framework (LSTA + LMA + BSL + middle-market + direct lending + private credit) + IFRS 9 ECL + Basel III + CCAR + DFAST + ESG sustainability-linked loan SLL + LMA SLL Principles + ICMA Green Loan Principles. 8 examples."
+    },
+    {
+      "agent_id": "financial-reporting",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-ecm-dcm-reference",
+      "notes": "Tier-1 rewrite. ECM-DCM archetype. Financial reporting + documentation — GAAP US GAAP + IFRS framework + Form 10-K + Form 10-Q + Form 8-K trigger + Reg S-K Item 303 MD&A + Item 105 risk factors + Item 401 + Item 402 + Reg G non-GAAP + ASC 606 revenue recognition (5-step + variable consideration + multi-element + standalone selling price SSP) + ASC 842 leases (ROU asset + lease liability + classification) + ASC 326 CECL Current Expected Credit Loss (lifetime ECL + Stage 1/2/3 + SICR + IFRS 9 ECL) + Sarbanes-Oxley Section 302 + 404(a) + 404(b) + 906 + 806 + 304 + 407 + ICFR + COSO + COBIT + ASC 280 segment reporting + ASC 805 business combinations + ASC 820 fair value (Level 1/2/3) + Form 8-K trigger Item 1.05 Material Cybersecurity Incidents. 9 examples."
     }
   ]
 }
