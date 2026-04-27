@@ -188,11 +188,16 @@ def _load_promoted_agents() -> set[str]:
         return set()
 
 
-def _bootstrap_phase_8_allowlist() -> set[str]:
-    """Bootstrap allowlist — every current production agent_id is on the
-    allowlist except those promoted via phase_8_promoted_agents.json.
-    As Wave-by-Wave promotion occurs, agents are added to the promoted
-    file + removed from this allowlist."""
+_PHASE_8_REWRITE_ALLOWLIST_CACHE: set[str] | None = None
+
+
+def _get_phase_8_allowlist() -> set[str]:
+    """Lazy-loaded Phase-8 rewrite allowlist. First call walks all 177 agent
+    YAMLs (~24s); subsequent calls return cached set. Avoiding module-import
+    bootstrap lets tools/validate_agent.py import validators fast."""
+    global _PHASE_8_REWRITE_ALLOWLIST_CACHE
+    if _PHASE_8_REWRITE_ALLOWLIST_CACHE is not None:
+        return _PHASE_8_REWRITE_ALLOWLIST_CACHE
     promoted = _load_promoted_agents()
     allowlist: set[str] = set()
     for path in _load_all_production_agent_paths():
@@ -205,10 +210,22 @@ def _bootstrap_phase_8_allowlist() -> set[str]:
         # rationale: bootstrap-time tolerance; per-agent test will catch parse failures
         except Exception:  # noqa: S110, BLE001
             continue
+    _PHASE_8_REWRITE_ALLOWLIST_CACHE = allowlist
     return allowlist
 
 
-PHASE_8_REWRITE_ALLOWLIST = _bootstrap_phase_8_allowlist()
+class _AllowlistProxy:
+    def __contains__(self, item: str) -> bool:
+        return item in _get_phase_8_allowlist()
+
+    def __len__(self) -> int:
+        return len(_get_phase_8_allowlist())
+
+    def __iter__(self):
+        return iter(_get_phase_8_allowlist())
+
+
+PHASE_8_REWRITE_ALLOWLIST = _AllowlistProxy()
 
 
 @pytest.mark.parametrize(

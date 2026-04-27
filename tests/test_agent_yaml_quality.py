@@ -108,7 +108,50 @@ REMOVED_FIELDS = {
 # list — they must always pass strictly.
 # ---------------------------------------------------------------------------
 
-PHASE_8_REWRITE_ALLOWLIST: set[str] = set()
+_PHASE_8_REWRITE_ALLOWLIST_CACHE: set[str] | None = None
+
+
+def _get_phase_8_allowlist() -> set[str]:
+    """Lazy-loaded Phase-8 rewrite allowlist. First call walks all 177 agent
+    YAMLs (~24s); subsequent calls return cached set instantly. Avoiding
+    module-import-time bootstrap lets tools/validate_agent.py import the
+    validator helpers without paying the bootstrap cost."""
+    global _PHASE_8_REWRITE_ALLOWLIST_CACHE
+    if _PHASE_8_REWRITE_ALLOWLIST_CACHE is not None:
+        return _PHASE_8_REWRITE_ALLOWLIST_CACHE
+    promoted = _load_promoted_agents()
+    allowlist: set[str] = set()
+    for path in _load_all_production_agent_paths():
+        try:
+            with path.open() as fh:
+                data = yaml.safe_load(fh)
+            agent_id = (data or {}).get("agent_id")
+            if agent_id and agent_id not in promoted:
+                allowlist.add(agent_id)
+        # rationale: bootstrap-time tolerance; per-agent tests will catch parse failures
+        except Exception:  # noqa: S110, BLE001
+            continue
+    _PHASE_8_REWRITE_ALLOWLIST_CACHE = allowlist
+    return allowlist
+
+
+# Backwards-compatible alias used by tests that previously read the module
+# global directly. Resolved on first read.
+class _AllowlistProxy:
+    def __contains__(self, item: str) -> bool:
+        return item in _get_phase_8_allowlist()
+
+    def __len__(self) -> int:
+        return len(_get_phase_8_allowlist())
+
+    def __iter__(self):
+        return iter(_get_phase_8_allowlist())
+
+    def add(self, item: str) -> None:
+        _get_phase_8_allowlist().add(item)
+
+
+PHASE_8_REWRITE_ALLOWLIST = _AllowlistProxy()
 """Populated below at module load time with all current production agent_ids.
 Removed per agent as Wave 1-4 rewrites promote."""
 
@@ -165,27 +208,6 @@ def _load_promoted_agents() -> set[str]:
     # rationale: tolerate file-format issues; promotion list is metadata
     except Exception:  # noqa: BLE001
         return set()
-
-
-def _bootstrap_allowlist() -> None:
-    """Populate the allowlist with every production agent_id at module load,
-    EXCEPT those explicitly promoted via phase_8_promoted_agents.json. As
-    Phase 8 promotes rewrites, agents are removed from the allowlist by
-    adding them to the promoted-agents JSON file."""
-    promoted = _load_promoted_agents()
-    for path in _load_all_production_agent_paths():
-        try:
-            with path.open() as fh:
-                data = yaml.safe_load(fh)
-            agent_id = (data or {}).get("agent_id")
-            if agent_id and agent_id not in promoted:
-                PHASE_8_REWRITE_ALLOWLIST.add(agent_id)
-        # rationale: bootstrap-time tolerance; per-agent tests will catch parse failures
-        except Exception:  # noqa: S110, BLE001
-            continue
-
-
-_bootstrap_allowlist()
 
 
 # ---------------------------------------------------------------------------
