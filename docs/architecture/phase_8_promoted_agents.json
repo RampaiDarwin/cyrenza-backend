@@ -4,7 +4,7 @@
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
-    "wave_1_finance": 11,
+    "wave_1_finance": 12,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
     "wave_3_residential": 0,
@@ -286,6 +286,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-ma-reference",
       "notes": "Tier-1 rewrite. M&A archetype. Deal diligence — quality of earnings QoE + EBITDA bridge + working capital target + commercial diligence + customer concentration + churn + pricing + competitive landscape + operational diligence + management + facility + technology + tax diligence (Section 338(h)(10) + 197 amortization + NOLs + Section 382 + Section 280G + 162(m) + ASC 718 + international + transfer pricing) + IP diligence (patents + trademarks + copyrights + trade secrets + freedom-to-operate) + HR diligence (executive comp + ERISA) + regulatory diligence (HSR + CFIUS + EU FDI + UK NSI Act) + environmental Phase I + Phase II ESA + R&W insurance + indemnity framework. 9 examples."
+    },
+    {
+      "agent_id": "credit-risk",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-credit-reference",
+      "notes": "Tier-1 rewrite. Credit archetype. Credit risk + review — portfolio-level credit risk assessment + monitoring + watch-list framework + early-warning indicators + workout / restructuring (Chapter 11 + Section 363 sale + plan confirmation Section 1129 + LME J-Crew/Serta/Mitel) + internal credit rating (S&P / Moody's / Fitch mapping) + default-rate + LGD + EL framework + risk-adjusted pricing + portfolio diversification (counterparty + industry + geographic + sector + tranche) + syndication framework (LSTA + LMA + BSL + middle-market + direct lending + private credit) + IFRS 9 ECL + Basel III + CCAR + DFAST + ESG sustainability-linked loan SLL + LMA SLL Principles + ICMA Green Loan Principles. 8 examples."
     }
   ]
 }
