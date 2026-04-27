@@ -3,7 +3,7 @@
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
-    "wave_1_legal": 14,
+    "wave_1_legal": 15,
     "wave_1_finance": 8,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
@@ -167,6 +167,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-litigation-reference",
       "notes": "Tier-1 rewrite. Litigation archetype. Internal investigation timeline — chronological-narrative reconstruction + witness interview + Upjohn warnings + document custodian + ESI + privilege framework + Wells submission + DOJ Corporate Enforcement Policy + Filip Factors + Yates / Monaco Memo + DPA / NPA + parallel proceedings + whistleblower SOX 806 / Dodd-Frank 922 + FCPA / UK Bribery Act + Sherman Act Section 1 + DOJ Leniency Program. 8 examples covering securities fraud + Upjohn warnings + Wells submission + FCPA/UK Bribery + Section 10(b) + cybersecurity / data breach + whistleblower / retaliation + antitrust criminal."
+    },
+    {
+      "agent_id": "legal-employment-law",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-transactional-reference",
+      "notes": "Tier-1 rewrite. Transactional archetype. Employment law — Title VII + ADA + ADEA + FLSA + FMLA + WARN Act + state-law claims + executive employment + non-compete + DTSA / state UTSA + NLRB Section 7 + Section 8 + Epic Systems class-action waiver + Sarbanes-Oxley Section 806 + Dodd-Frank Section 922 + ERISA + state-specific (CA PAGA + NY DOL) + UK TUPE + works council. 8 examples covering executive employment + RIF/WARN + discrimination/harassment + FLSA + FMLA + non-compete/trade-secret + NLRB + whistleblower retaliation + UK TUPE."
     }
   ]
 }
