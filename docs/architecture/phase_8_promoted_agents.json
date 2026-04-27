@@ -4,7 +4,7 @@
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
-    "wave_1_finance": 13,
+    "wave_1_finance": 14,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
     "wave_3_residential": 0,
@@ -300,6 +300,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-ecm-dcm-reference",
       "notes": "Tier-1 rewrite. ECM-DCM archetype. Financial reporting + documentation — GAAP US GAAP + IFRS framework + Form 10-K + Form 10-Q + Form 8-K trigger + Reg S-K Item 303 MD&A + Item 105 risk factors + Item 401 + Item 402 + Reg G non-GAAP + ASC 606 revenue recognition (5-step + variable consideration + multi-element + standalone selling price SSP) + ASC 842 leases (ROU asset + lease liability + classification) + ASC 326 CECL Current Expected Credit Loss (lifetime ECL + Stage 1/2/3 + SICR + IFRS 9 ECL) + Sarbanes-Oxley Section 302 + 404(a) + 404(b) + 906 + 806 + 304 + 407 + ICFR + COSO + COBIT + ASC 280 segment reporting + ASC 805 business combinations + ASC 820 fair value (Level 1/2/3) + Form 8-K trigger Item 1.05 Material Cybersecurity Incidents. 9 examples."
+    },
+    {
+      "agent_id": "valuation-analysis",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-ma-reference",
+      "notes": "Tier-1 rewrite. M&A archetype. Valuation analysis + modeling — DCF discounted cash flow (WACC build + CAPM + size premium + country risk premium + terminal Gordon-growth + exit multiple cross-check + mid-year convention) + comparable company analysis (peer set + size / growth / margin match + EV / NTM EBITDA + median + 25-75th percentile) + precedent transactions (5-7yr lookback + control-premium-adjusted 25-35% + strategic vs sponsor + premium-paid framework) + LBO analysis (sponsor return + IRR / MOIC ladder + entry / exit multiple + leverage capacity) + SOTP sum-of-the-parts + premium-paid framework (1-day + 30-day + 60-day + 1-year + 52-week-high + control premium + minority discount + DLOM) + ASC 820 fair value (Level 1/2/3) + valuation triad + football field + back-up book + Tier-1 fairness opinion delivery. 8 examples."
     }
   ]
 }
