@@ -3,7 +3,7 @@
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
-    "wave_1_legal": 22,
+    "wave_1_legal": 23,
     "wave_1_finance": 8,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
@@ -223,6 +223,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-litigation-reference",
       "notes": "Tier-1 rewrite. Litigation archetype. Discovery research + fact development + ESI custodian + privilege framework + interrogatories Rule 33 + RFP Rule 34 + Rule 36 admissions + depositions Rule 30 + Rule 30(b)(6) + subpoena Rule 45 + meet-and-confer Rule 37(a)(1) + sanctions Rule 37 + spoliation + adverse inference + FRE 502(b) / 502(d) clawback + expert discovery Rule 26(a)(2) / 26(b)(4) + Daubert. 9 examples."
+    },
+    {
+      "agent_id": "governance-risk",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-regulatory-reference",
+      "notes": "Tier-1 rewrite. Regulatory archetype. Governance risk + policy — corporate governance framework + Caremark duties + Marchand v. Barnhill mission-critical-risk oversight + DGCL § 251 + § 220 books-and-records + Revlon duties + Special Committee independence + MFW dual protection + ABA MBCA Section 8.30 / 8.61 / 8.62 / 8.63 + audit committee + ICFR + COSO ERM + ISO 31000 + Chief Risk Officer + ESG + SEC climate disclosure + EU CSRD + ISSB IFRS S1 / S2 + EU AI Act Article 50 + cybersecurity disclosure Form 8-K Item 1.05 + Form 10-K Item 106 + activist defense + ABA Model Rules 1.6 / 1.7 / 1.9 / 1.10 / 3.3 + Formal Opinions 477R / 498 / 512. 8 examples."
     }
   ]
 }
