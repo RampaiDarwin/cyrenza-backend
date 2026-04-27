@@ -3,7 +3,7 @@
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
-    "wave_1_legal": 8,
+    "wave_1_legal": 10,
     "wave_1_finance": 8,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
@@ -125,6 +125,20 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-credit-reference",
       "notes": "Tier-1 rewrite. Credit archetype. Lender-side credit memo — capital structure (TLB + second-lien + unitranche + ABL + mezzanine + IG / HY bond + DIP) + covenant package (covenant-lite + maintenance + incurrence + springing) + collateral package (first-lien + second-lien + ABL borrowing-base + intercreditor + AB note structure) + cash flow / FCF conversion + recovery analysis (base / downside / workout) + LGD / EL discipline + sponsor / borrower assessment + stress testing."
+    },
+    {
+      "agent_id": "legal-trial-prep",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-27",
+      "source": "_archetype_references/legal/litigation.yaml",
+      "notes": "Reference-as-production promotion. Litigation archetype gold standard. Trial prep + voir dire + motions in limine + Daubert + opening / closing + cross-examination + witness preparation + jury selection + appellate preservation."
+    },
+    {
+      "agent_id": "legal-patent-prosecution-support",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-27",
+      "source": "_archetype_references/legal/ip.yaml",
+      "notes": "Reference-as-production promotion. IP archetype gold standard. USPTO patent prosecution + 35 USC 101 / 102 / 103 / 112 + Office Action response + claims drafting + PCT international + provisional + continuation + IPR / PGR + Federal Circuit appeals."
     }
   ]
 }
