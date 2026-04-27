@@ -4,7 +4,7 @@
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
-    "wave_1_finance": 8,
+    "wave_1_finance": 10,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
     "wave_3_residential": 0,
@@ -265,6 +265,20 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-regulatory-reference",
       "notes": "Tier-1 rewrite. Regulatory archetype. Energy + environmental counsel — FERC + DOE + EPA + CERCLA + RCRA + Clean Air Act + Clean Water Act + NEPA + TSCA + IRA Section 45 + 45Q + 45V + 48 + 48E + 30D + Section 50 transferability + ESG + SEC climate disclosure + EU CSRD + ISSB + EV + battery + renewable + interconnection + RPS + LCFS + state-specific (CARB + Texas Railroad Commission + Pennsylvania DEP + New York DEC + New Jersey DEP) + Phase ESA + brownfield + PFAS framework. 9 examples. Wave 1 Legal complete (28 of 28)."
+    },
+    {
+      "agent_id": "finance-restructuring",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "_archetype_references/finance/credit.yaml",
+      "notes": "Reference-as-production promotion. Credit archetype gold standard. Restructuring advisory + Chapter 11 + DIP financing + Section 363 sale + plan confirmation Section 1129 + LME (J-Crew/Serta) + recovery waterfall + creditor-committee + ad-hoc group + Section 365 executory contracts + intercreditor agreement."
+    },
+    {
+      "agent_id": "finance-equity-research",
+      "wave": "wave_1_finance",
+      "promoted_date": "2026-04-27",
+      "source": "_archetype_references/finance/research.yaml",
+      "notes": "Reference-as-production promotion. Research archetype gold standard. Equity research + initiating coverage + valuation triad (DCF + comps + precedents) + Reg AC analyst certification + Reg G non-GAAP + earnings preview + post-earnings analysis + sector framework + investor communication."
     }
   ]
 }
