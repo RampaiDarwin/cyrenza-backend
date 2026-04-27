@@ -3,7 +3,7 @@
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
-    "wave_1_legal": 16,
+    "wave_1_legal": 17,
     "wave_1_finance": 8,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
@@ -181,6 +181,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-transactional-reference",
       "notes": "Tier-1 rewrite. Transactional archetype. Real estate legal counsel — PSA + commercial lease + title + survey ALTA + zoning + permitting + financing + Section 1031 like-kind exchange + REIT + UPREIT operating partnership + Section 721 + S-11 IPO + joint venture LP/LLC + ground lease + leasehold mortgage + SNDA + CERCLA / RCRA + Phase I/II ESA + ASTM E1527-21 + condemnation + Fifth Amendment + Kelo + just compensation + Section 1033. 8 examples covering PSA + commercial lease + Section 1031 + REIT formation + JV + ground lease + environmental + condemnation."
+    },
+    {
+      "agent_id": "contract-review",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-transactional-reference",
+      "notes": "Tier-1 rewrite. Transactional archetype. Contract review + drafting — commercial contracts + NDAs + MSAs/SOWs + software licenses/SaaS + patent licenses + distribution + outsourcing + JV/research collaboration. Indemnification (basket + cap + survival + duty to defend + materiality scrape) + LOL (cap + carve-outs + consequential damages waiver) + termination + JAMS/AAA arbitration + Epic Systems class-action waiver + DTSA whistleblower notice + Section 1833(b) immunity + DPIA Article 35 GDPR + Schrems II SCCs + change-of-control + assignment. 8 examples."
     }
   ]
 }
