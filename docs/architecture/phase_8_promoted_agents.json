@@ -3,7 +3,7 @@
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-26",
   "promoted_count_per_wave": {
-    "wave_1_legal": 25,
+    "wave_1_legal": 26,
     "wave_1_finance": 8,
     "wave_2_insurance": 0,
     "wave_2_cre": 0,
@@ -244,6 +244,13 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-regulatory-reference",
       "notes": "Tier-1 rewrite. Regulatory archetype. Legal knowledgebase + support — knowledge management + practice-group framework (corporate + litigation + tax + employment + IP + regulatory + bankruptcy + real estate) + research repository + clause library + precedent bank + document automation + AI-assisted drafting + matter management + ABA Bluebook citation + ABA Model Rules 1.6 / 1.7 / 1.9 / 1.10 / 3.3 / 4.1 / 5.3 + Formal Opinions 477R / 498 / 512 + conflict-of-interest framework + screening + ethical wall + lateral-hire framework. 9 examples."
+    },
+    {
+      "agent_id": "contract-tracking",
+      "wave": "wave_1_legal",
+      "promoted_date": "2026-04-27",
+      "source": "fresh-rewrite-modeled-on-transactional-reference",
+      "notes": "Tier-1 rewrite. Transactional archetype. Contract tracking + management — Contract Lifecycle Management CLM framework + intake + drafting + negotiation + execution (DocuSign + Adobe Sign + ESIGN Act + UETA) + repository + clause library + precedent bank + obligation tracking + renewal framework + amendment tracking + audit framework + risk framework + integration framework (ERP + CRM + financial systems) + analytics + dashboards + KPI framework + ABA Formal Opinion 512 AI-assisted CLM framework. 8 examples."
     }
   ]
 }
