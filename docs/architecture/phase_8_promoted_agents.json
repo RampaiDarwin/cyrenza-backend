@@ -2,12 +2,12 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 2 CRE: 6 of 17 (35%). Wave 2 total: 32 of 43 (74%). CRE rewrites: cre-acquisition-pipeline + cre-asset-intelligence + cre-capital-markets + cre-investment-memo + cre-underwriting + cre-valuation at Tier-1.",
+  "last_commit_progress": "Wave 2 CRE: 8 of 17 (47%). Wave 2 total: 34 of 43 (79%). CRE rewrites: cre-acquisition-pipeline + cre-asset-intelligence + cre-capital-markets + cre-investment-memo + cre-underwriting + cre-valuation + cre-debt-placement + cre-waterfall-promote at Tier-1.",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
-    "wave_2_cre": 6,
+    "wave_2_cre": 8,
     "wave_3_residential": 0,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
@@ -644,6 +644,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
       "notes": "Tier-1 rewrite. Underwriting archetype. CRE property valuation + appraisal MAI + BOV broker opinion — three approaches (income direct cap + DCF + sales comparable + cost approach) + reconciliation + USPAP compliance + ASC 820 fair value Level 1/2/3 + IFRS 13 + FIRREA + sensitivity + Monte Carlo + premise of value (market value vs investment value vs going-concern) + Marshall & Swift replacement cost + accrued depreciation physical/functional/external obsolescence + insurable value + adjustment grid + paired-sales + price per pound/foot/key/unit + REIT benchmark for specialty + 8 examples (Class A office MAI appraisal, BOV $50M industrial, distressed asset, multifamily, data center specialty, portfolio aggregate, insurable value, mid-stabilization). 8 examples."
+    },
+    {
+      "agent_id": "cre-debt-placement",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Debt archetype. CRE debt placement specialist — comprehensive RFP execution + lender selection + term-sheet negotiation + documentation + closing across CMBS conduit + SASB + Agency Fannie DUS + Freddie K-Series + HUD/FHA + life co + bank balance sheet + bridge + mezz + pref equity + construction + 8 examples (industrial portfolio refi RFP, office tower refi multi-lender, multifamily Fannie DUS RFP, bridge value-add RFP, construction-to-perm coordinated, refinance maturity wall workout, mezz + pref gap fill, sponsor balance sheet softening recapitalization). 8 examples."
+    },
+    {
+      "agent_id": "cre-waterfall-promote",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Debt archetype. CRE waterfall + promote/carry structuring — JV LP/GP partnership economics + 8% pref + 100% catchup + 20% promote + 30% over 15% IRR + clawback + lookback IRR + dual-hurdle + LPAC governance + ILPA Quarterly Reporting + Capital Call/Distribution + Fee Reporting + Side Letter Standardization + MFN + AIFMD + tax structuring K-1/UBTI/ECI/1031/Opportunity Zone/cost segregation + sponsor removal mechanics for cause/without cause + buyout + key-person provision + 8 examples (JV equity raise standard, programmatic platform multi-deal, sponsor-friendly 6/50/30/70, LP-friendly 10% pref dual-hurdle clawback, anchor LP customizations, sponsor removal mechanics, ILPA reporting compliance, programmatic investment + harvest period). 8 examples."
     }
   ]
 }
