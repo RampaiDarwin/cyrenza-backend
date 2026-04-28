@@ -2,14 +2,14 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 8 of 17 (47%). Wave 3 total: 22 of 31 (71%). Wave 3 Consulting 8 agents at Tier-1 (advisory-research + benchmark-analysis + client-proposal + competitor-intelligence + case-team-brief + expert-network-synthesis + mbb-slide-builder + org-redesign).",
+  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 10 of 17 (59%). Wave 3 total: 24 of 31 (77%). Wave 3 Consulting 10 agents at Tier-1 (advisory-research + benchmark-analysis + client-proposal + competitor-intelligence + case-team-brief + expert-network-synthesis + mbb-slide-builder + org-redesign + pe-value-creation + pricing-strategy).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
     "wave_3_residential": 14,
-    "wave_3_consulting": 8,
+    "wave_3_consulting": 10,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
@@ -875,6 +875,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-mckinsey-7s-organizational-design",
       "notes": "Tier-1 rewrite. Ops archetype. Organizational redesign + decision rights + RACI + workforce planning + change management ADKAR + Kotter 8-step + McKinsey 7S + agile organization (Spotify model tribes/squads/chapters) + matrix vs functional vs product vs geographic + Center of Excellence + Shared Services + culture transformation + organizational network analysis ONA + leadership development + succession planning + talent management + 8 examples ($2B retail functional→omnichannel, $1B tech RACI product development, $5B FS 5,000 FTE workforce automation, $3B mfg analytics CoE, $5B FS Spotify model agile transformation, $1B tech hierarchical→flat 12-month culture, $5B multinational shared services $50M savings, $1B PE succession planning leadership pipeline)."
+    },
+    {
+      "agent_id": "consulting-pe-value-creation",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-bain-kkr-blackstone-pe",
+      "notes": "Tier-1 rewrite. Strategy archetype. PE value creation + portfolio company + 100-day plan + value creation plan VCP + EBITDA growth + multiple expansion + exit strategy + IRR + cash-on-cash + LBO + buy-and-build + add-on M&A + multiple arbitrage + Bain Capital + KKR + Blackstone + Carlyle + Apollo + Vista + Thoma Bravo + CD&R + 8 examples ($500M Bain Capital 100-day plan, $1B KKR 5-year VCP $2.4B exit, $750M Bain Capital 6-acquisition buy-and-build, $2B PE LP letter quarterly, $200M Apollo distressed turnaround, $1.5B Vista IPO Q4 2025, $5B Apollo 12-portfolio review, $1B CD&R carve-out 24-month standalone)."
+    },
+    {
+      "agent_id": "consulting-pricing-strategy",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-value-based-pricing-strategy",
+      "notes": "Tier-1 rewrite. Strategy archetype. Pricing strategy + value-based pricing + price optimization + customer segmentation + WTP willingness-to-pay + price elasticity + Van Westendorp PSM + Gabor Granger + Conjoint Analysis + tiered pricing + freemium + subscription + dynamic pricing + outcome-based + LTV/CAC + ARPU + pricing waterfall + leakage analysis + 8 examples ($1B B2B SaaS value-based + $400M uplift, $5B retail dynamic + $580M impact, $200M consumer SaaS subscription + churn, $1B PE 5-competitor 8-dimension benchmark, $500M B2B services value-based + outcome, $2B distributor pricing waterfall + $250M recovery, $1B technology Conjoint analysis + $135M, $1B technology services outcome-based + $500M margin)."
     }
   ]
 }
