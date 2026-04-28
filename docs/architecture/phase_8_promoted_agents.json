@@ -2,14 +2,14 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 10 of 17 (59%). Wave 3 total: 24 of 31 (77%). Wave 3 Consulting 10 agents at Tier-1 (advisory-research + benchmark-analysis + client-proposal + competitor-intelligence + case-team-brief + expert-network-synthesis + mbb-slide-builder + org-redesign + pe-value-creation + pricing-strategy).",
+  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 12 of 17 (71%). Wave 3 total: 26 of 31 (84%). Wave 3 Consulting 12 agents at Tier-1 (advisory-research + benchmark-analysis + client-proposal + competitor-intelligence + case-team-brief + expert-network-synthesis + mbb-slide-builder + org-redesign + pe-value-creation + pricing-strategy + supply-chain + industry-intelligence).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
     "wave_3_residential": 14,
-    "wave_3_consulting": 10,
+    "wave_3_consulting": 12,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
@@ -889,6 +889,20 @@
       "promoted_date": "2026-04-29",
       "source": "fresh-rewrite-modeled-on-value-based-pricing-strategy",
       "notes": "Tier-1 rewrite. Strategy archetype. Pricing strategy + value-based pricing + price optimization + customer segmentation + WTP willingness-to-pay + price elasticity + Van Westendorp PSM + Gabor Granger + Conjoint Analysis + tiered pricing + freemium + subscription + dynamic pricing + outcome-based + LTV/CAC + ARPU + pricing waterfall + leakage analysis + 8 examples ($1B B2B SaaS value-based + $400M uplift, $5B retail dynamic + $580M impact, $200M consumer SaaS subscription + churn, $1B PE 5-competitor 8-dimension benchmark, $500M B2B services value-based + outcome, $2B distributor pricing waterfall + $250M recovery, $1B technology Conjoint analysis + $135M, $1B technology services outcome-based + $500M margin)."
+    },
+    {
+      "agent_id": "consulting-supply-chain",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-apics-cscp-supply-chain",
+      "notes": "Tier-1 rewrite. Ops archetype. Supply chain optimization + network optimization + procurement transformation + sourcing strategy + spend analysis + S&OP + IBP + demand planning + inventory management + safety stock + EOQ + ABC classification + working capital + DSO + DPO + cash conversion cycle + logistics + transportation + 3PL + WMS + DC + cross-dock + last-mile + Industry 4.0 + IoT + control tower + resilience + multi-sourcing + nearshoring + sustainability + Scope 3 emissions + APQC + Hackett + APICS CPIM + CSCP + 8 examples ($5B consumer goods 25 DC network optimization + $200M, $2B services 8% procurement reduction + $160M, $1B mfg S&OP + 80% forecast accuracy, $3B pharma resilience + 50% risk reduction, $1B distributor inventory + $145M working capital release, $5B retailer Industry 4.0 digitization + $300M, $2B consumer goods sustainability + 53% Scope 3 reduction, $5B technology semiconductor risk assessment + 60% reduction)."
+    },
+    {
+      "agent_id": "industry-intelligence",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-mbb-industry-intelligence",
+      "notes": "Tier-1 rewrite. Strategy archetype. Industry intelligence + industry deep-dive + market analysis + ecosystem mapping + competitive landscape + TAM SAM SOM + Porter Five Forces + value chain + ecosystem mapping + industry consolidation + M&A + emerging entrants + disruptors + regulatory + IBISWorld + Statista + Forrester + Gartner + IDC + Frost & Sullivan + S&P Capital IQ + Bloomberg + FactSet + PitchBook + Crunchbase + 8 examples ($200B wearable health tech PE $1B investment, $1T global energy industry transition + renewable, $5B health system ecosystem mapping + integrated, $500B B2B SaaS AI/ML disruption, $300B retail tech POS + e-commerce + supply chain, $200B climate tech ecosystem + $480B forecast, $50B financial services modernization investment thesis, $1T global cybersecurity market threats + vendors)."
     }
   ]
 }
