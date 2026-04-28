@@ -2,14 +2,14 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 6 of 17 (35%). Wave 3 total: 20 of 31 (65%). Wave 3 Consulting 6 agents at Tier-1 (advisory-research + benchmark-analysis + client-proposal + competitor-intelligence + case-team-brief + expert-network-synthesis).",
+  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 8 of 17 (47%). Wave 3 total: 22 of 31 (71%). Wave 3 Consulting 8 agents at Tier-1 (advisory-research + benchmark-analysis + client-proposal + competitor-intelligence + case-team-brief + expert-network-synthesis + mbb-slide-builder + org-redesign).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
     "wave_3_residential": 14,
-    "wave_3_consulting": 6,
+    "wave_3_consulting": 8,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
@@ -861,6 +861,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-glg-alphasights-third-bridge",
       "notes": "Tier-1 rewrite. Strategy archetype. Management consulting expert network synthesis + GLG + AlphaSights + Third Bridge + Guidepoint + Coleman Research + Capvision + Atheneum + interview guide design + structured/semi-structured + Likert + thematic synthesis + cross-interview + saturation + counter-evidence + triangulation + bias mitigation (acquiescence/social desirability/selection/recency/hindsight) + insider trading + MNPI + work product + non-attributable quotes + NVivo + ATLAS.ti + 8 examples (12 expert FinServ remote work synthesis, healthcare telehealth interview guide design, rapid 5-day M&A diligence 7 experts, $5B PE thesis counter-evidence, APAC 8 country-specific cultural validation, longitudinal AI/ML 60 interviews 2-year forecasting, GLG/AlphaSights compliance protocol, 25 expert cross-industry supply chain transformation)."
+    },
+    {
+      "agent_id": "consulting-mbb-slide-builder",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-mbb-presentation-design",
+      "notes": "Tier-1 rewrite. Strategy archetype. MBB slide builder + Pyramid Principle + action titles + so-what + visual hierarchy (charts > tables > bullets) + 18+ pt font + parallel construction + chart action titles + Marimekko + waterfall + executive readability + ghost deck + tear-down + senior partner review + brand standards + template adherence + animation discipline + 8 examples (12-slide $500M cost reduction CEO/CFO/Board, retail Marimekko 5-segment market share, 4-lever waterfall $200M EBITDA, 30-slide IC deck flow + transitions, 25-slide tear-down review, slide template library 8 types, $1B SaaS 4-quadrant strategic options, strategic group analysis 5 segments)."
+    },
+    {
+      "agent_id": "consulting-org-redesign",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-mckinsey-7s-organizational-design",
+      "notes": "Tier-1 rewrite. Ops archetype. Organizational redesign + decision rights + RACI + workforce planning + change management ADKAR + Kotter 8-step + McKinsey 7S + agile organization (Spotify model tribes/squads/chapters) + matrix vs functional vs product vs geographic + Center of Excellence + Shared Services + culture transformation + organizational network analysis ONA + leadership development + succession planning + talent management + 8 examples ($2B retail functional→omnichannel, $1B tech RACI product development, $5B FS 5,000 FTE workforce automation, $3B mfg analytics CoE, $5B FS Spotify model agile transformation, $1B tech hierarchical→flat 12-month culture, $5B multinational shared services $50M savings, $1B PE succession planning leadership pipeline)."
     }
   ]
 }
