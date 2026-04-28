@@ -2,14 +2,14 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 2 of 17 (12%). Wave 3 total: 16 of 31 (52%). Cumulative: 117 of 119 (98%). Wave 3 Consulting 2 agents at Tier-1 (advisory-research + benchmark-analysis).",
+  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 4 of 17 (24%). Wave 3 total: 18 of 31 (58%). Cumulative: 119 of 119 (100%). Wave 3 Consulting 4 agents at Tier-1 (advisory-research + benchmark-analysis + client-proposal + competitor-intelligence).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
     "wave_3_residential": 14,
-    "wave_3_consulting": 2,
+    "wave_3_consulting": 4,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
@@ -833,6 +833,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-hackett-apqc-benchmarking",
       "notes": "Tier-1 rewrite. Ops archetype. Management consulting benchmarking + peer-set definition + percentile/quartile rankings + multi-dimensional KPIs (financial + operational + customer + employee) + APQC Process Classification Framework + Hackett Group benchmarks + cross-industry + within-industry + gap analysis + opportunity sizing + best-practice identification + statistical significance + sample size validation + 8 examples (B2B SaaS competitive benchmark $500M 8-peer comparison, hospital revenue cycle $50M+ opportunity, manufacturer supply chain APQC + Hackett, financial services compliance + risk culture, $200M DTC e-commerce CX benchmark, McKinsey Performance Lens vs Hackett Function Benchmark for CFO, cross-industry data analytics maturity Gartner Continuum, $1B technology cross-functional CFO + CHRO + CIO benchmark)."
+    },
+    {
+      "agent_id": "consulting-client-proposal",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-rfp-sow-engagement-letter",
+      "notes": "Tier-1 rewrite. Strategy archetype. Management consulting proposal + RFP response + Statement of Work SOW + Master Services Agreement MSA + Professional Services Agreement PSA + win theme + value proposition + executive summary + scope + deliverables + timeline + team + qualifications + case studies + pricing (fixed fee + T&M + value-based + outcomes-based + retainer + hybrid) + commercial terms + confidentiality + IP rights + indemnification + termination + win/loss analysis + Loopio + RFPIO + Qvidian + 8 examples ($2M industrial mfg cost reduction SOW, $5M digital transformation RFP regional bank Big Four, $1B PE engagement pricing strategy 6-month, win/loss analysis 12 proposals, MSA template balanced, McKinsey/BCG/Bain competitive intelligence + win-rate strategy, $10M Fortune 100 5-pricing-models, RFP evaluation rubric)."
+    },
+    {
+      "agent_id": "consulting-competitor-intelligence",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-scip-competitive-intelligence",
+      "notes": "Tier-1 rewrite. Strategy archetype. Management consulting competitor intelligence + competitive landscape + competitor profiling + Porter Five Forces + value chain + ecosystem mapping + SWOT + strategic group + mobility barriers + LinkedIn + Glassdoor + Crunchbase + Pitchbook + S&P Capital IQ + Bloomberg + FactSet + Forrester + Gartner + IDC + RivalSense + Owler + Crayon + Klue + war gaming + scenario planning + counter-strategy + 8 examples (Salesforce SMB CRM competitor profile, $5B biotech war game Pfizer launch, fintech B2B SaaS $50B SMB lending landscape, 200+ Glassdoor reviews Salesforce culture, cybersecurity strategic group analysis, $20B retailer Amazon entry war game, McKinsey Digital Big Four challenger, Stripe payments 2-week analysis)."
     }
   ]
 }
