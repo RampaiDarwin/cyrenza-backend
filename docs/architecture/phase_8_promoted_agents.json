@@ -2,13 +2,13 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential: 4 of 14 (29%). Wave 3 total: 4 of 31 (13%). Cumulative: 105 of 119 (88%). Wave 3 Residential progress: 4 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research).",
+  "last_commit_progress": "Wave 3 Residential: 6 of 14 (43%). Wave 3 total: 6 of 31 (19%). Cumulative: 107 of 119 (90%). Wave 3 Residential 6 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research + mortgage-research + housing-market).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
-    "wave_3_residential": 4,
+    "wave_3_residential": 6,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
@@ -749,6 +749,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-residential-transaction-workflow",
       "notes": "Tier-1 rewrite. Tx_coord archetype. Residential transaction coordination + RPA Residential Purchase Agreement + milestone tracking + contingency dates + cure periods + lender + title + appraisal + inspection + closing disclosure CD + 3-day rule + ALTA settlement + final walk-through + escrow + good funds + repair credit + 8 examples (contract review $750K RPA, inspection contingency cure $30K findings, appraisal short $55K gap, financing rejection alternative lender, closing disclosure CD + 3-day rule + final walk-through, sale-of-buyer-property bridge financing, title commitment lien resolution $20K, repair credit completion vs price reduction $25K). 8 examples."
+    },
+    {
+      "agent_id": "residential-mortgage-research",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-residential-mortgage-workflow",
+      "notes": "Tier-1 rewrite. Buyer_side archetype. Residential mortgage research + loan program comparison + Conv 80/20 + 95/5 + 97% + FHA 96.5% + MIP + VA 100% + USDA 100% + jumbo + DTI/LTV analysis + DPCA + rate lock + ARM 5/1/7/1/10/1 vs 30-yr fixed + refinance rate-and-term + cash-out + streamline + FHA-to-conventional + breakeven + 8 examples (first-time $400K loan program, self-employed bank statement loan, cash-out refi vs HELOC, jumbo $2.5M portfolio lender, ARM 5/1 vs 30-yr fixed, FHA streamline MIP elimination, underwriting conditions cure plan, investment property 25% down rental). 8 examples."
+    },
+    {
+      "agent_id": "residential-housing-market",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-residential-market-intelligence",
+      "notes": "Tier-1 rewrite. Listing archetype. Residential housing market intelligence + market conditions analysis + sellers/buyers/neutral + median sale price + DOM + LSR + inventory + months supply + comp set + neighborhood research + walkability/transit/schools/amenities/crime + GreatSchools + supply/demand + market forecast + 8 examples (Sea Point Cape Town apartments, suburban SFR top school district, urban condo high-rise, new construction phase pricing, distressed REO foreclosure investor, 5-year pricing forecast, international buyer luxury market, demographic shift remote work suburban). 8 examples."
     }
   ]
 }
