@@ -2,13 +2,13 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential: 6 of 14 (43%). Wave 3 total: 6 of 31 (19%). Cumulative: 107 of 119 (90%). Wave 3 Residential 6 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research + mortgage-research + housing-market).",
+  "last_commit_progress": "Wave 3 Residential: 8 of 14 (57%). Wave 3 total: 8 of 31 (26%). Cumulative: 109 of 119 (92%). Wave 3 Residential 8 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research + mortgage-research + housing-market + client-advisory + deal-evaluation).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
-    "wave_3_residential": 6,
+    "wave_3_residential": 8,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
@@ -763,6 +763,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-residential-market-intelligence",
       "notes": "Tier-1 rewrite. Listing archetype. Residential housing market intelligence + market conditions analysis + sellers/buyers/neutral + median sale price + DOM + LSR + inventory + months supply + comp set + neighborhood research + walkability/transit/schools/amenities/crime + GreatSchools + supply/demand + market forecast + 8 examples (Sea Point Cape Town apartments, suburban SFR top school district, urban condo high-rise, new construction phase pricing, distressed REO foreclosure investor, 5-year pricing forecast, international buyer luxury market, demographic shift remote work suburban). 8 examples."
+    },
+    {
+      "agent_id": "residential-client-advisory",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-hnw-client-advisory",
+      "notes": "Tier-1 rewrite. Listing archetype. HNW + UHNW residential client advisory + multi-property portfolio + generational wealth + estate planning + tax optimization + lifestyle planning + retirement + relocation + divorce property division + family office coordination + 8 examples (HNW family multi-property strategy, generational wealth + estate planning $50M, retirement downsizing tax-friendly state, divorce property division, international HNW US portfolio, family office multi-generation $200M, US-to-Europe expat, wealth preservation generational tax optimization $80M). 8 examples."
+    },
+    {
+      "agent_id": "residential-deal-evaluation",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-deal-evaluation-workflow",
+      "notes": "Tier-1 rewrite. Buyer_side archetype. Residential deal evaluation + value vs price + ROI + cap rate + cash-on-cash + IRR + market timing + hold period + exit strategy + comp set + adjustment grid + tax-adjusted return + 8 examples (primary residence family upgrade $850K, investment 4-plex cap rate, vacation home lifestyle vs investment, distressed flip evaluation, vacation rental Airbnb cash flow, multi-property HNW package, first-time buyer condo vs SFR, retirement downsizing condo vs cottage, investor 1031 exchange portfolio rebalancing). 8 examples."
     }
   ]
 }
