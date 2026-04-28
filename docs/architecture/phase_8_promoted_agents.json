@@ -2,12 +2,12 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 2 CRE: 14 of 17 (82%). Wave 2 total: 40 of 43 (93%). CRE rewrites: 14 agents at Tier-1 including cre-development-feasibility + cre-construction-draw-analysis.",
+  "last_commit_progress": "Wave 2 CRE: 16 of 17 (94%). Wave 2 total: 42 of 43 (98%). CRE rewrites: 16 agents at Tier-1 including cre-net-lease + cre-tax-abatement.",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
-    "wave_2_cre": 14,
+    "wave_2_cre": 16,
     "wave_3_residential": 0,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
@@ -700,6 +700,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
       "notes": "Tier-1 rewrite. Underwriting archetype. CRE construction draw analysis + AIA G702/G703 + lien waivers + retainage + percentage complete + EVM (CPI/SPI/EAC) + change order management + sponsor cure capital + lender consultant inspector + 8 examples (monthly draw Month 18, cost overrun + sponsor cure, change order management, lien waiver + bonding mechanic's lien, schedule slippage + critical path recovery, subcontractor default + bond claim, substantial completion + final draw + retainage release, builders risk insurance claim). 8 examples."
+    },
+    {
+      "agent_id": "cre-net-lease",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Asset_mgmt archetype. CRE net lease investment + STNL single-tenant + MTNL multi-tenant + sale-leaseback + 1031 exchange + DST Delaware Statutory Trust — investment-grade tenant + WALT + cap rate + REIT acquisition target (Realty Income/STORE/Spirit/W.P. Carey/National Retail Properties) + 1031 mechanics QI/45-day ID/180-day exchange/delayed/reverse/improvement + DST Reg D Rule 506(c) + 8 examples (Walgreens NNN $30M 15-yr, sale-leaseback corporate HQ $200M, 1031 + DST replacement, MTNL portfolio underwriting, distressed tenant lease modification, reverse 1031 replacement-first, REIT acquisition target, net lease portfolio refinance + cash-out). 8 examples."
+    },
+    {
+      "agent_id": "cre-tax-abatement",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Underwriting archetype. CRE property tax + abatement + PILOT + tax appeal + Opportunity Zone + cost segregation + LIHTC + historic preservation + IRA energy tax credits — 421-a NYC + ICAP + state-specific abatement + PILOT step-up + TIF Tax Increment Financing + Section 1400Z-2 OZ + 10-yr hold capital gains exclusion + Section 168 MACRS + bonus depreciation 80%/60%/40%/20% phase-out + Section 47 historic preservation + Section 42 LIHTC 9%/4% + IRA Section 48 ITC + Section 45 PTC + transferability Section 6418 + elective payment Section 6417 + prevailing wage + apprenticeship + domestic content + energy community + low-income community + 8 examples (421-a NYC multifamily, tax appeal assessment, OZ 10-yr hold, PILOT 30-yr industrial, cost segregation + bonus depreciation, TIF redevelopment district, historic + LIHTC stacked credits, IRA energy tax credits + ESG retrofit). 8 examples."
     }
   ]
 }
