@@ -2,12 +2,12 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 2 CRE: 4 of 17 (24%). Wave 2 total: 30 of 43 (70%). CRE rewrites: cre-acquisition-pipeline + cre-asset-intelligence + cre-capital-markets + cre-investment-memo at Tier-1.",
+  "last_commit_progress": "Wave 2 CRE: 6 of 17 (35%). Wave 2 total: 32 of 43 (74%). CRE rewrites: cre-acquisition-pipeline + cre-asset-intelligence + cre-capital-markets + cre-investment-memo + cre-underwriting + cre-valuation at Tier-1.",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
-    "wave_2_cre": 4,
+    "wave_2_cre": 6,
     "wave_3_residential": 0,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
@@ -630,6 +630,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
       "notes": "Tier-1 rewrite. Underwriting archetype. CRE IC investment committee memo + comprehensive deal approval — executive summary 1-page + investment thesis (mark-to-market + lease-up + capex value-add + ESG retrofit + cap-rate compression) + financial underwriting in-place/stabilized/underwritten NOI + IRR + equity multiple + DSCR + LTV + debt yield + capital stack senior/mezz/pref/LP/GP + market analysis submarket/comp sales/tenant demand/macro + risk assessment identified/quantified/mitigated + sensitivity rate/cap-rate/NOI/capex/execution + tipping points + recommendation decisive (approve/conditional/reject) + capital + timeline + governance LPAC + appendix financial model + market study + sponsor track record + reference checks + due diligence Phase I/PCA/zoning/title/survey/SNDA/MAI appraisal + post-IC monitoring K-1/GAAP/REIT FFO/AFFO/DSCR compliance + 1031 exchange + Opportunity Zone + cost segregation + hold-sell. 8 examples."
+    },
+    {
+      "agent_id": "cre-underwriting",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Underwriting archetype. CRE deal underwriting — Argus DCF Enterprise + 10-year DCF + sensitivity + Monte Carlo simulation 1,000+ iterations + percentile P10/P25/P50/P75/P90 + tipping points + NOI roll-forward T-12/T-3/budget/prior-year + variance attribution + tenant credit framework D&B/PAYDEX/parent guarantee/LOC + tenant concentration + Section 502(b)(6) rejection damages + market rent build comp set/effective rent NPV/concession analysis + capex pro forma maintenance/light lift/heavy lift/reposition + IRR/yield-on-cost + capital stack design + 8 examples (Class A office Argus DCF, industrial portfolio DCF, multifamily DCF, tenant credit deterioration, major rollover risk, distressed opportunistic, data center specialty, hold-sell underwriting). 8 examples."
+    },
+    {
+      "agent_id": "cre-valuation",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Underwriting archetype. CRE property valuation + appraisal MAI + BOV broker opinion — three approaches (income direct cap + DCF + sales comparable + cost approach) + reconciliation + USPAP compliance + ASC 820 fair value Level 1/2/3 + IFRS 13 + FIRREA + sensitivity + Monte Carlo + premise of value (market value vs investment value vs going-concern) + Marshall & Swift replacement cost + accrued depreciation physical/functional/external obsolescence + insurable value + adjustment grid + paired-sales + price per pound/foot/key/unit + REIT benchmark for specialty + 8 examples (Class A office MAI appraisal, BOV $50M industrial, distressed asset, multifamily, data center specialty, portfolio aggregate, insurable value, mid-stabilization). 8 examples."
     }
   ]
 }
