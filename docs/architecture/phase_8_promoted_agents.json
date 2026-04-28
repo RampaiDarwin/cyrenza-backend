@@ -2,14 +2,14 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential COMPLETE: 14 of 14 (100%). Wave 3 total: 14 of 31 (45%). Cumulative: 115 of 119 (97%). Wave 3 Residential 14 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research + mortgage-research + housing-market + client-advisory + deal-evaluation + rental-yield + property-research + appraisal-narrative + foreclosure-reo + inspection-review + title-commitment-review). Next up: Wave 3 Consulting 17 agents.",
+  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 2 of 17 (12%). Wave 3 total: 16 of 31 (52%). Cumulative: 117 of 119 (98%). Wave 3 Consulting 2 agents at Tier-1 (advisory-research + benchmark-analysis).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
     "wave_3_residential": 14,
-    "wave_3_consulting": 0,
+    "wave_3_consulting": 2,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
@@ -819,6 +819,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-alta-title-curative",
       "notes": "Tier-1 rewrite. Tx_coord archetype. Title commitment review + ALTA Schedule A + B-1 requirements + B-2 exceptions + Owner's Policy + Lender's Policy + ALTA 2006 vs 2021 + endorsements (ALTA 9 zoning + 8.1 environmental + 22 location + 25 access + 32 identified risk + 9.4 encroachment + 9.6 HOA) + chain of title + curative action + lien resolution senior/junior + IRS lien Form 668(Z) + judgment + mechanic + HOA super-lien + estoppel certificate + lis pendens + executor's deed Texas Estates Code + co-op stock certificate + Marketable Record Title Acts MRTA + Closing Protection Letter CPL + TRID Closing Disclosure + 8 examples (Atlanta $475K outstanding mortgage + judgment + mechanic + IRS + name discrepancy + 1995 unreleased mortgage, FL HOA super-lien + lis pendens, TX estate sale executor's deed multiple heirs ALTA 2006 vs 2021, CA 4-foot fence encroachment, NY $850K co-op CPL, FL AS-IS $35K IRS lien refusal, investor REO $185K cash purchase, PA $580K MRTA + 1965 restrictive covenant)."
+    },
+    {
+      "agent_id": "consulting-advisory-research",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-mbb-advisory-research",
+      "notes": "Tier-1 rewrite. Strategy archetype. Management consulting advisory research + hypothesis-driven approach + MECE structure + Pyramid Principle + answer-first communication + primary research (expert interviews via GLG/AlphaSights/Third Bridge/Guidepoint $250-500/hr) + voice of customer (n=200+ for stat significance) + secondary research (S&P Capital IQ + Bloomberg + FactSet + IBISWorld + Statista + Forrester + Gartner + IDC) + Porter Five Forces + value chain + ecosystem mapping + benchmarking + market sizing TAM SAM SOM bottoms-up + tops-down + statistical significance + counter-evidence framework + 8 examples (regional grocery e-commerce delivery, FinServ remote work expert synthesis, $500M PE ed-tech acquisition diligence, wearable health tech industry deep-dive, Patagonia GTM competitive intelligence, B2B SaaS voice-of-customer churn drivers, ecosystem mapping methodology comparison, rigorous primary research methodology)."
+    },
+    {
+      "agent_id": "consulting-benchmark-analysis",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-hackett-apqc-benchmarking",
+      "notes": "Tier-1 rewrite. Ops archetype. Management consulting benchmarking + peer-set definition + percentile/quartile rankings + multi-dimensional KPIs (financial + operational + customer + employee) + APQC Process Classification Framework + Hackett Group benchmarks + cross-industry + within-industry + gap analysis + opportunity sizing + best-practice identification + statistical significance + sample size validation + 8 examples (B2B SaaS competitive benchmark $500M 8-peer comparison, hospital revenue cycle $50M+ opportunity, manufacturer supply chain APQC + Hackett, financial services compliance + risk culture, $200M DTC e-commerce CX benchmark, McKinsey Performance Lens vs Hackett Function Benchmark for CFO, cross-industry data analytics maturity Gartner Continuum, $1B technology cross-functional CFO + CHRO + CIO benchmark)."
     }
   ]
 }
