@@ -2,13 +2,13 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential: 12 of 14 (86%). Wave 3 total: 12 of 31 (39%). Cumulative: 113 of 119 (95%). Wave 3 Residential 12 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research + mortgage-research + housing-market + client-advisory + deal-evaluation + rental-yield + property-research + appraisal-narrative + foreclosure-reo).",
+  "last_commit_progress": "Wave 3 Residential COMPLETE: 14 of 14 (100%). Wave 3 total: 14 of 31 (45%). Cumulative: 115 of 119 (97%). Wave 3 Residential 14 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research + mortgage-research + housing-market + client-advisory + deal-evaluation + rental-yield + property-research + appraisal-narrative + foreclosure-reo + inspection-review + title-commitment-review). Next up: Wave 3 Consulting 17 agents.",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
-    "wave_3_residential": 12,
+    "wave_3_residential": 14,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
@@ -805,6 +805,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-distressed-property-workout",
       "notes": "Tier-1 rewrite. Buyer_side archetype. Foreclosure + REO + short sale + pre-foreclosure NOD/NTS + auction sheriff/trustee sale + Fannie Mae HomePath + Freddie Mac HomeSteps + FHA M&M + VA REO + cash-for-keys + relocation + eviction + writ of possession + BPO + AsIs + ARV + repair estimate + IRS Form 1099-A/1099-C + Mortgage Forgiveness Debt Relief Act + chain of title + senior/junior lien + deficiency judgment + state-specific judicial vs non-judicial + redemption period + 8 examples (Phoenix AZ pre-foreclosure $310K AsIs, Atlanta Fannie HomePath listing strategy $245K, FL short sale $315K UPB military hardship, TX sheriff sale auction $185K min bid, Detroit FHA M&M $35K AsIs, cash-for-keys 8-month occupant threats, Detroit 8-property bulk acquisition $1.2M, FHA SCRA + HAP military deployment $385K UPB)."
+    },
+    {
+      "agent_id": "residential-inspection-review",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-buyer-post-inspection",
+      "notes": "Tier-1 rewrite. Buyer_side archetype. Home inspection review + ASHI + InterNACHI Standards of Practice + life-safety triage + GFCI/AFCI + knob-and-tube + aluminum branch wiring + federal pacific panel + foundation crack assessment + structural engineer evaluation + WDI termite + radon 4 pCi/L EPA + asbestos + lead paint pre-1978 + mold remediation + septic + well + Phase I ESA + cost-to-cure + repair-credit vs walk-away + FHA MPR + VA termite + USDA rural + state-specific Section 1102 California + 8 examples (Atlanta $450K knob-and-tube + radon + GFCI + roof + HVAC, Phoenix 1985 SFR pre-listing seller, Detroit REO $185K water damage + mold + vandalism, Bethesda MD FHA pre-1978 lead paint protocol, TX foundation cracks structural engineer, $475K mold + HVAC contamination, rural PA septic + well bacterial, VA loan 14-year roof inspection)."
+    },
+    {
+      "agent_id": "residential-title-commitment-review",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-alta-title-curative",
+      "notes": "Tier-1 rewrite. Tx_coord archetype. Title commitment review + ALTA Schedule A + B-1 requirements + B-2 exceptions + Owner's Policy + Lender's Policy + ALTA 2006 vs 2021 + endorsements (ALTA 9 zoning + 8.1 environmental + 22 location + 25 access + 32 identified risk + 9.4 encroachment + 9.6 HOA) + chain of title + curative action + lien resolution senior/junior + IRS lien Form 668(Z) + judgment + mechanic + HOA super-lien + estoppel certificate + lis pendens + executor's deed Texas Estates Code + co-op stock certificate + Marketable Record Title Acts MRTA + Closing Protection Letter CPL + TRID Closing Disclosure + 8 examples (Atlanta $475K outstanding mortgage + judgment + mechanic + IRS + name discrepancy + 1995 unreleased mortgage, FL HOA super-lien + lis pendens, TX estate sale executor's deed multiple heirs ALTA 2006 vs 2021, CA 4-foot fence encroachment, NY $850K co-op CPL, FL AS-IS $35K IRS lien refusal, investor REO $185K cash purchase, PA $580K MRTA + 1965 restrictive covenant)."
     }
   ]
 }
