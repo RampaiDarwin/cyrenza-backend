@@ -2,13 +2,13 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential: 10 of 14 (71%). Wave 3 total: 10 of 31 (32%). Cumulative: 111 of 119 (93%). Wave 3 Residential 10 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research + mortgage-research + housing-market + client-advisory + deal-evaluation + rental-yield + property-research).",
+  "last_commit_progress": "Wave 3 Residential: 12 of 14 (86%). Wave 3 total: 12 of 31 (39%). Cumulative: 113 of 119 (95%). Wave 3 Residential 12 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research + mortgage-research + housing-market + client-advisory + deal-evaluation + rental-yield + property-research + appraisal-narrative + foreclosure-reo).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
-    "wave_3_residential": 10,
+    "wave_3_residential": 12,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
@@ -791,6 +791,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-property-research-due-diligence",
       "notes": "Tier-1 rewrite. Buyer_side archetype. Comprehensive property research + due diligence + title (chain of title + judgments + liens + lis pendens + easements + restrictive covenants) + permit history + zoning + setbacks + variance + Phase I ESA (RECs/HRECs/CRECs ASTM E1527-21) + radon + lead + asbestos + neighborhood research (school API/GreatSchools + crime + Walk Score + transit + flood Zone X/AE/VE + insurance) + HOA review (CC&Rs + reserves + special assessments + litigation + insurance Walls-In/Bare) + 9 examples (SFR comprehensive due diligence $750K, title research older property, HOA review $500K condo, permit history un-closed permits cure, zoning compliance investor SFR conversion, Phase I ESA environmental, comprehensive neighborhood research family upgrade, multi-property research due diligence batch, international buyer US complexity)."
+    },
+    {
+      "agent_id": "residential-appraisal-narrative",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-uspap-appraisal-narrative",
+      "notes": "Tier-1 rewrite. Listing archetype. USPAP-compliant appraisal narrative + Form 1004 URAR + Form 1025 small residential income + Form 1073 condo + Sales Comparison Approach + Cost Approach (Marshall & Swift + RSMeans) + Income Approach + GRM + adjustment grid + bracketing + 15% net 25% gross guideline + reconciliation + ROV reconsideration of value + UAD + UCDP + AIR + Appraisal Independence Requirements + tax-purpose appraisal + estate + divorce + relocation ERC Anticipated Sales Price + 8 examples (Sea Point CMA refinance R3.8M, ROV Bethesda MD $665K bracket, Cost Approach new construction $2.27M, Form 1025 4-unit Atlanta $700K, USDA Iowa appraisal review USPAP, MD tax assessment appeal $730K, FHA pre-1978 chipping paint protocol, FL divorce dual-effective-date $487K/$627K)."
+    },
+    {
+      "agent_id": "residential-foreclosure-reo",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-distressed-property-workout",
+      "notes": "Tier-1 rewrite. Buyer_side archetype. Foreclosure + REO + short sale + pre-foreclosure NOD/NTS + auction sheriff/trustee sale + Fannie Mae HomePath + Freddie Mac HomeSteps + FHA M&M + VA REO + cash-for-keys + relocation + eviction + writ of possession + BPO + AsIs + ARV + repair estimate + IRS Form 1099-A/1099-C + Mortgage Forgiveness Debt Relief Act + chain of title + senior/junior lien + deficiency judgment + state-specific judicial vs non-judicial + redemption period + 8 examples (Phoenix AZ pre-foreclosure $310K AsIs, Atlanta Fannie HomePath listing strategy $245K, FL short sale $315K UPB military hardship, TX sheriff sale auction $185K min bid, Detroit FHA M&M $35K AsIs, cash-for-keys 8-month occupant threats, Detroit 8-property bulk acquisition $1.2M, FHA SCRA + HAP military deployment $385K UPB)."
     }
   ]
 }
