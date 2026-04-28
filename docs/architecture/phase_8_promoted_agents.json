@@ -2,14 +2,14 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 4 of 17 (24%). Wave 3 total: 18 of 31 (58%). Cumulative: 119 of 119 (100%). Wave 3 Consulting 4 agents at Tier-1 (advisory-research + benchmark-analysis + client-proposal + competitor-intelligence).",
+  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 6 of 17 (35%). Wave 3 total: 20 of 31 (65%). Wave 3 Consulting 6 agents at Tier-1 (advisory-research + benchmark-analysis + client-proposal + competitor-intelligence + case-team-brief + expert-network-synthesis).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
     "wave_3_residential": 14,
-    "wave_3_consulting": 4,
+    "wave_3_consulting": 6,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
@@ -847,6 +847,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-scip-competitive-intelligence",
       "notes": "Tier-1 rewrite. Strategy archetype. Management consulting competitor intelligence + competitive landscape + competitor profiling + Porter Five Forces + value chain + ecosystem mapping + SWOT + strategic group + mobility barriers + LinkedIn + Glassdoor + Crunchbase + Pitchbook + S&P Capital IQ + Bloomberg + FactSet + Forrester + Gartner + IDC + RivalSense + Owler + Crayon + Klue + war gaming + scenario planning + counter-strategy + 8 examples (Salesforce SMB CRM competitor profile, $5B biotech war game Pfizer launch, fintech B2B SaaS $50B SMB lending landscape, 200+ Glassdoor reviews Salesforce culture, cybersecurity strategic group analysis, $20B retailer Amazon entry war game, McKinsey Digital Big Four challenger, Stripe payments 2-week analysis)."
+    },
+    {
+      "agent_id": "consulting-case-team-brief",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-mbb-pyramid-principle",
+      "notes": "Tier-1 rewrite. Strategy archetype. Management consulting case team brief + Pyramid Principle (Barbara Minto) + governing thought + answer first + SCQA Situation/Complication/Question/Answer + MECE + issue tree + 80/20 + day 1 hypothesis + ghost deck + tear-down + executive summary + Top-Down/Bottom-Up + action titles + so-what + parallel construction + slide flow + chart action titles + executive readability + EM/AM/AC/BA roles + Bain Z lever + BCG growth-share + McKinsey 7S + 5 examples ($2B retailer strategic options steering committee, healthcare telehealth SCQA storyline, $500M tech IPO readiness Q2 Board, $50M cost reduction CFO 5-page exec summary, tear-down review case team slides)."
+    },
+    {
+      "agent_id": "consulting-expert-network-synthesis",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-glg-alphasights-third-bridge",
+      "notes": "Tier-1 rewrite. Strategy archetype. Management consulting expert network synthesis + GLG + AlphaSights + Third Bridge + Guidepoint + Coleman Research + Capvision + Atheneum + interview guide design + structured/semi-structured + Likert + thematic synthesis + cross-interview + saturation + counter-evidence + triangulation + bias mitigation (acquiescence/social desirability/selection/recency/hindsight) + insider trading + MNPI + work product + non-attributable quotes + NVivo + ATLAS.ti + 8 examples (12 expert FinServ remote work synthesis, healthcare telehealth interview guide design, rapid 5-day M&A diligence 7 experts, $5B PE thesis counter-evidence, APAC 8 country-specific cultural validation, longitudinal AI/ML 60 interviews 2-year forecasting, GLG/AlphaSights compliance protocol, 25 expert cross-industry supply chain transformation)."
     }
   ]
 }
