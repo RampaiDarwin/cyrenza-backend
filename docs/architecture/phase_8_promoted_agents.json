@@ -2,13 +2,13 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential: 2 of 14 (14%). Wave 3 total: 2 of 31 (6%). Cumulative: 103 of 119 (87%). Started Wave 3 Residential: residential-property-valuation + residential-listing-optimization at Tier-1.",
+  "last_commit_progress": "Wave 3 Residential: 4 of 14 (29%). Wave 3 total: 4 of 31 (13%). Cumulative: 105 of 119 (88%). Wave 3 Residential progress: 4 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
-    "wave_3_residential": 2,
+    "wave_3_residential": 4,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
@@ -735,6 +735,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-residential-listing-workflow",
       "notes": "Tier-1 rewrite. Listing archetype. Residential listing optimization + photography + 3D Matterport + drone + staging + multi-channel marketing (MLS + Zillow + Redfin + Realtor.com + Trulia + social media + email + print) + open house + broker preview + ShowingTime + multiple offer management (first round + best-and-final + escalation clause) + price reduction strategy + 30/45/60/90 day milestones + 8 examples (luxury 4BR SFR $850K, multiple offer management 5 offers, price reduction 60-day, open house + broker preview, distressed quick sale, luxury email marketing campaign, marketing relaunch new MLS listing, pocket listing private network luxury). 8 examples."
+    },
+    {
+      "agent_id": "residential-buyer-intelligence",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-residential-buyer-workflow",
+      "notes": "Tier-1 rewrite. Buyer_side archetype. Residential buyer's agent + needs analysis + budget + DTI + LTV + pre-approval + Conv 80/20 + FHA 96.5% + VA + USDA + DPCA + multi-channel property search (MLS + Zillow + Redfin + Realtor.com + Trulia) + offer strategy + escalation clause + contingency management (inspection + appraisal + financing + sale-of-buyer-property + mortgage commitment) + multiple offer competition (first round + best-and-final) + bridge financing + 8 examples (first-time buyer $400K, multiple offer escalation 5 offers, investment buyer rental cap rate, relocation buyer + temp housing, international buyer + visa + currency, family upgrade $700-800K, pre-approval 95% vs 80% LTV, backup offer post-acceptance lost). 8 examples."
+    },
+    {
+      "agent_id": "residential-transaction-research",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-residential-transaction-workflow",
+      "notes": "Tier-1 rewrite. Tx_coord archetype. Residential transaction coordination + RPA Residential Purchase Agreement + milestone tracking + contingency dates + cure periods + lender + title + appraisal + inspection + closing disclosure CD + 3-day rule + ALTA settlement + final walk-through + escrow + good funds + repair credit + 8 examples (contract review $750K RPA, inspection contingency cure $30K findings, appraisal short $55K gap, financing rejection alternative lender, closing disclosure CD + 3-day rule + final walk-through, sale-of-buyer-property bridge financing, title commitment lien resolution $20K, repair credit completion vs price reduction $25K). 8 examples."
     }
   ]
 }
