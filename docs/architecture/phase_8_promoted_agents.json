@@ -2,12 +2,12 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 2 CRE: 16 of 17 (94%). Wave 2 total: 42 of 43 (98%). CRE rewrites: 16 agents at Tier-1 including cre-net-lease + cre-tax-abatement.",
+  "last_commit_progress": "Wave 2 COMPLETE: Wave 2 CRE 17 of 17 (100%) + Wave 2 Insurance 26 of 26 (100%) = Wave 2 total 43 of 43 (100%). CRE vertical at uniform Tier-1 depth. Wave 1 + 2 cumulative: 101 of 119 agents (85%). Next: Wave 3 Residential + Consulting 31 agents.",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
-    "wave_2_cre": 16,
+    "wave_2_cre": 17,
     "wave_3_residential": 0,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
@@ -714,6 +714,13 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
       "notes": "Tier-1 rewrite. Underwriting archetype. CRE property tax + abatement + PILOT + tax appeal + Opportunity Zone + cost segregation + LIHTC + historic preservation + IRA energy tax credits — 421-a NYC + ICAP + state-specific abatement + PILOT step-up + TIF Tax Increment Financing + Section 1400Z-2 OZ + 10-yr hold capital gains exclusion + Section 168 MACRS + bonus depreciation 80%/60%/40%/20% phase-out + Section 47 historic preservation + Section 42 LIHTC 9%/4% + IRA Section 48 ITC + Section 45 PTC + transferability Section 6418 + elective payment Section 6417 + prevailing wage + apprenticeship + domestic content + energy community + low-income community + 8 examples (421-a NYC multifamily, tax appeal assessment, OZ 10-yr hold, PILOT 30-yr industrial, cost segregation + bonus depreciation, TIF redevelopment district, historic + LIHTC stacked credits, IRA energy tax credits + ESG retrofit). 8 examples."
+    },
+    {
+      "agent_id": "cre-receivership",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Asset_mgmt archetype. CRE receivership + distressed property + foreclosure + REO + bankruptcy court — court-appointed receiver + receiver duties + REO management + non-judicial vs judicial foreclosure + DPO Discounted Payoff + loan sale + special servicing + bankruptcy court Section 362/363/365/502(b)(6)/1129/364 DIP + cash collateral + adequate protection + lift stay + cramdown + recovery waterfall (senior/subordinate/mezz/pref/LP/GP) + 8 examples (distressed bridge loan workout, court-appointed receivership + sale, foreclosure + REO management, bankruptcy court Section 363 sale, DPO + lender + sponsor coordination, multi-property cross-collateralized workout, tenant cascade + receiver leasing, distressed acquisition + opportunistic strategy). 8 examples."
     }
   ]
 }
