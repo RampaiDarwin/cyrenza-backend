@@ -2,12 +2,12 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 2 CRE: 12 of 17 (71%). Wave 2 total: 38 of 43 (88%). CRE rewrites: 12 agents at Tier-1 including cre-zoning-compliance + lease-review.",
+  "last_commit_progress": "Wave 2 CRE: 14 of 17 (82%). Wave 2 total: 40 of 43 (93%). CRE rewrites: 14 agents at Tier-1 including cre-development-feasibility + cre-construction-draw-analysis.",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
-    "wave_2_cre": 12,
+    "wave_2_cre": 14,
     "wave_3_residential": 0,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
@@ -686,6 +686,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
       "notes": "Tier-1 rewrite. Asset_mgmt archetype. CRE lease abstracting + clause-level intelligence — base rent + escalation (annual fixed/CPI/bumps/steps/percentage rent) + free rent + TI tenant improvement + LC leasing commission + CAM + recovery + cap + base year + gross-up + pro rata + audit rights + gross/modified gross/triple net NNN/absolute net/bondable/ground lease + BOMA/REBNY measurement + renewal options + market rent + arbitration + ROFO/ROFR + co-tenancy + anchor tenant + go-dark + assignment + sublease + permitted affiliate + change of control + recapture + default + cure + force majeure + SNDA + tenant estoppel + ASC 842/IFRS 16 + 8 examples (Class A office multi-tenant abstract, NNN industrial sale-leaseback, co-tenancy + anchor departure retail, assignment + change of control M&A, CAM recovery audit + dispute, renewal at FMV arbitration, lease default + Section 365 + 502(b)(6) bankruptcy, multifamily standardized lease form). 8 examples."
+    },
+    {
+      "agent_id": "cre-development-feasibility",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Underwriting archetype. CRE development feasibility + ground-up + redevelopment + adaptive reuse — comprehensive development pro forma (hard cost + soft cost + contingency + GMP + total project cost) + capital stack (senior construction + mezz + pref + JV LP/GP) + entitlement timeline + cost + schedule + critical path + lease-up + pre-leasing + opening date + IRR + ROC yield-on-cost + sensitivity + 8 examples (ground-up multifamily $150M, adaptive reuse historic $80M, industrial last-mile $60M, Class A office LEED Gold $100M, cost overrun + sponsor cure, pre-leasing + LOI binding, distressed development opportunistic, mixed-use $200M PUD entitlement). 8 examples."
+    },
+    {
+      "agent_id": "cre-construction-draw-analysis",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Underwriting archetype. CRE construction draw analysis + AIA G702/G703 + lien waivers + retainage + percentage complete + EVM (CPI/SPI/EAC) + change order management + sponsor cure capital + lender consultant inspector + 8 examples (monthly draw Month 18, cost overrun + sponsor cure, change order management, lien waiver + bonding mechanic's lien, schedule slippage + critical path recovery, subcontractor default + bond claim, substantial completion + final draw + retainage release, builders risk insurance claim). 8 examples."
     }
   ]
 }
