@@ -2,13 +2,13 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 3 Residential: 8 of 14 (57%). Wave 3 total: 8 of 31 (26%). Cumulative: 109 of 119 (92%). Wave 3 Residential 8 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research + mortgage-research + housing-market + client-advisory + deal-evaluation).",
+  "last_commit_progress": "Wave 3 Residential: 10 of 14 (71%). Wave 3 total: 10 of 31 (32%). Cumulative: 111 of 119 (93%). Wave 3 Residential 10 agents at Tier-1 (property-valuation + listing-optimization + buyer-intelligence + transaction-research + mortgage-research + housing-market + client-advisory + deal-evaluation + rental-yield + property-research).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
-    "wave_3_residential": 8,
+    "wave_3_residential": 10,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
@@ -777,6 +777,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-deal-evaluation-workflow",
       "notes": "Tier-1 rewrite. Buyer_side archetype. Residential deal evaluation + value vs price + ROI + cap rate + cash-on-cash + IRR + market timing + hold period + exit strategy + comp set + adjustment grid + tax-adjusted return + 8 examples (primary residence family upgrade $850K, investment 4-plex cap rate, vacation home lifestyle vs investment, distressed flip evaluation, vacation rental Airbnb cash flow, multi-property HNW package, first-time buyer condo vs SFR, retirement downsizing condo vs cottage, investor 1031 exchange portfolio rebalancing). 8 examples."
+    },
+    {
+      "agent_id": "residential-rental-yield",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-rental-yield-investor-workflow",
+      "notes": "Tier-1 rewrite. Buyer_side archetype. Residential rental yield analysis + gross yield + net yield + cap rate + cash-on-cash + DSCR + LTV + DCR + 1% rule + 50% rule + GRM + IRR + depreciation 27.5-yr + bonus depreciation + cost segregation + tax-adjusted return + Section 8 + STR/MTR/LTR + Airbnb regulation + property management 8-12% + reserves CapEx + 9 examples (SFR rental Atlanta GA $300K, multifamily 4-plex Phoenix $850K, vacation rental Airbnb mountain town, BRRRR strategy distressed Cleveland, college rental Section 8 hybrid Tampa, ADU/granny-flat new construction LA, mid-term rental traveling nurse Phoenix, portfolio HNW 5-property tax shield, international buyer US rental tax structure)."
+    },
+    {
+      "agent_id": "residential-property-research",
+      "wave": "wave_3_residential",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-property-research-due-diligence",
+      "notes": "Tier-1 rewrite. Buyer_side archetype. Comprehensive property research + due diligence + title (chain of title + judgments + liens + lis pendens + easements + restrictive covenants) + permit history + zoning + setbacks + variance + Phase I ESA (RECs/HRECs/CRECs ASTM E1527-21) + radon + lead + asbestos + neighborhood research (school API/GreatSchools + crime + Walk Score + transit + flood Zone X/AE/VE + insurance) + HOA review (CC&Rs + reserves + special assessments + litigation + insurance Walls-In/Bare) + 9 examples (SFR comprehensive due diligence $750K, title research older property, HOA review $500K condo, permit history un-closed permits cure, zoning compliance investor SFR conversion, Phase I ESA environmental, comprehensive neighborhood research family upgrade, multi-property research due diligence batch, international buyer US complexity)."
     }
   ]
 }
