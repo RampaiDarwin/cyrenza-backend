@@ -1,13 +1,13 @@
 {
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
-  "last_updated": "2026-04-27",
-  "last_commit_progress": "Wave 2 Insurance COMPLETE: 26 of 26 (100%). Wave 2 total: 26 of 43 (60%). Insurance vertical at uniform Tier-1 depth.",
+  "last_updated": "2026-04-28",
+  "last_commit_progress": "Wave 2 CRE: 2 of 17 (12%). Wave 2 total: 28 of 43 (65%). CRE rewrite started: cre-acquisition-pipeline + cre-asset-intelligence at Tier-1.",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
-    "wave_2_cre": 0,
+    "wave_2_cre": 2,
     "wave_3_residential": 0,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
@@ -602,6 +602,20 @@
       "promoted_date": "2026-04-27",
       "source": "fresh-rewrite-modeled-on-research-reference",
       "notes": "Tier-1 rewrite. Research archetype. Portfolio intelligence + operations — portfolio construction (Markowitz mean-variance + efficient frontier + tangency + minimum-variance + Black-Litterman Bayesian equilibrium/views/posterior + risk-parity + 1/N + minimum-volatility + constrained optimization + tracking error constraint + ESG constraint + multi-objective Pareto + robust resampled Michaud + Ledoit-Wolf shrinkage + James-Stein shrinkage + backtesting walk-forward) + asset allocation (SAA Strategic + IPS Investment Policy Statement + TAA Tactical + DAA Dynamic + LDI liability-driven + ALM asset-liability matching + risk-budgeting + capital market expectations CME) + portfolio attribution (Brinson-Fachler 3-factor + Brinson-Hood-Beebower BHB + multi-period Carino/Frongello/Menchero/GRAP/Davies linking + factor-based Fama-French/Carhart/Barra/MSCI Barra/Axioma + risk-based MCR/CCR + fixed-income Campisi/Lehman/Barclays + currency Karnosky-Singer + geometric vs arithmetic) + portfolio risk (VaR historical/parametric/Monte Carlo + Kupiec/Christoffersen backtest + CVaR + Expected Shortfall ES + Tail VaR + coherent risk measure + Maximum Drawdown + Calmar/MAR ratio + tail-risk EVT/GEV/GPD + copula + scenario analysis + stress testing CCAR/DFAST/EBA + reverse stress test + risk decomposition MCR/CCR + liquidity risk LCR/NSFR + Almgren-Chriss market impact) + portfolio performance (Sharpe + Sortino MAR/downside deviation + Treynor + Jensen's alpha + Information Ratio + tracking error ex-ante/ex-post + active share Cremers-Petajisto + Calmar + MAR + Pain ratio + Sterling + Burke + Omega + Kappa + Modified Sharpe + Cornish-Fisher) + GIPS (GIPS 2020 + composite definition + carve-out + supplemental information + GIPS verification + GIPS performance examination + benchmark selection + GIPS measurement TWR/MWR + Modified Dietz + ASC 820 fair value Level 1/2/3) + factor analysis (Fama-French 3F Mkt-RF/SMB/HML + Fama-French 5F +RMW/CMA + Carhart momentum 4F UMD + Jegadeesh-Titman momentum + alpha/beta decomposition + factor investing value/momentum/quality/low-vol + smart beta + Barra/Axioma/MSCI Barra/Wolfe Research factor risk model) + multi-asset (equity + fixed income + alternatives + private market + real assets + cross-asset value/momentum/carry) + private-market portfolio (buyout + venture seed/Series A-C/late-stage + growth equity + private credit BDC/CLO + real estate core/core-plus/value-add/opportunistic + REIT/UPREIT/DownREIT + infrastructure core/value-add/greenfield + IRR + MOIC + DPI + RVPI + TVPI + PME Kaplan-Schoar/Long-Nickels) + LP/GP reporting (ILPA reporting standard quarterly/annual + ILPA Quarterly Reporting Template + ILPA Capital Call/Distribution + ILPA Fee Reporting Template + ILPA Principles + ILPA Code of Conduct + ILPA Side Letter Standardization + AIFMD Annex IV + AIFMD Marketing Notification + AIFMD passport + LPAC + DDQ + ODD + monthly/quarterly LP letter + European/American waterfall + 8% pref + 100% catchup to 20/80 + claw-back + MFN side letter + key-person provision + no-fault divorce + GP removal for cause + side pocket + gate notice + high water mark). 8 examples."
+    },
+    {
+      "agent_id": "cre-acquisition-pipeline",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Underwriting archetype. CRE acquisition pipeline + deal sourcing — OM/BOV review + T-12/T-3 + in-place NOI + stabilized NOI + going-in/exit cap rate + Argus Enterprise DCF + sensitivity + Monte Carlo + IRR/equity multiple/MOIC + LTV/DSCR/debt yield + CMBS/life co/agency Fannie/Freddie/HUD/bank balance sheet/bridge/mezz/preferred equity + Eastdil/JLL/CBRE/Cushman/Newmark broker network + IC Investment Committee memo + due diligence Phase I/II/PCA/zoning/title/survey/SNDA/MAI appraisal + NCREIF NPI/ODCE + Class A office Manhattan + industrial last-mile + multifamily 250-unit + off-market sponsor 1031 exchange + specialty (data center/life science/cold storage/senior living/MHC/last-mile/grocery-anchored). 8 examples."
+    },
+    {
+      "agent_id": "cre-asset-intelligence",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Asset_mgmt archetype. CRE asset management + AM operations — NOI roll-forward + variance T-12/T-3/budget/prior-year + EGI/GPR/OPEX/RUBS + lease administration + WALT/rollover schedule/TI/LC/renewal probability tier (high/medium/low) + tenant credit framework D&B/parent guarantee/LOC + tenant retention rate + capex bucketing maintenance/light lift/heavy lift/reposition + IRR/yield-on-cost/payback per bucket + ESG retrofits LL97/BERDO/LEED/ENERGY STAR/WELL/green leasing/CDP/GRI/TCFD + utility savings/rent premium/cap-rate compression + hold-sell IRR if-held vs if-sold-now + 1031 exchange/Opportunity Zone/cost segregation + investor reporting K-1/GAAP/REIT FFO/AFFO/DSCR compliance + Section 502(b)(6) rejection damages cap + tenant bankruptcy 365 assumption/cure/rejection. 8 examples."
     }
   ]
 }
