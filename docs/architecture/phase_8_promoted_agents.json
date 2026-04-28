@@ -2,12 +2,12 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 2 CRE: 10 of 17 (59%). Wave 2 total: 36 of 43 (84%). CRE rewrites: 10 agents at Tier-1 including cre-portfolio-management + cre-tenant-research.",
+  "last_commit_progress": "Wave 2 CRE: 12 of 17 (71%). Wave 2 total: 38 of 43 (88%). CRE rewrites: 12 agents at Tier-1 including cre-zoning-compliance + lease-review.",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
-    "wave_2_cre": 10,
+    "wave_2_cre": 12,
     "wave_3_residential": 0,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
@@ -672,6 +672,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
       "notes": "Tier-1 rewrite. Asset_mgmt archetype. CRE tenant research + credit analysis — tenant credit framework D&B PAYDEX/delinquency/risk class + S&P/Moody's/Fitch ratings + 10-Q/10-K/audited financials + cash/debt/EBITDA/interest coverage + concentration risk (tenant >15% / industry >30% / geographic >50%) + lease structure protection (parent guarantee + LOC + security deposit + recapture + co-tenancy + cross-default) + bankruptcy exposure analysis Chapter 11/7 + Section 502(b)(6) rejection damages cap + LOC draw timing + post-petition rent + tenant retention strategy + renewal probability tiers + cost-to-renew vs cost-to-replace + ESG mandate alignment + green leasing + 8 examples (investment-grade credit deep-dive, tenant retention major rollover, bankruptcy exposure Chapter 11, industry diversification + concentration, anchor tenant departure + capex, ESG mandate green leasing, cross-default parent corporation distress, multifamily retention strategy, industry concentration breach + rebalancing). 8 examples."
+    },
+    {
+      "agent_id": "cre-zoning-compliance",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Underwriting archetype. CRE zoning + entitlements + due diligence — zoning district + use restriction + FAR + setback + density + parking + open space + by-right development + special use permit + variance + zoning amendment + rezoning + planned development + Phase I/II ESA ASTM E1527-21 + AAI + RECs/HRECs/CRECs + CERCLA + RCRA + CWA + CAA + NEPA + SEPA + CEQA + Brownfield + IBC + IECC + IFC + IMC + IPC + NEC + ADA Title III + ADAAG + readily achievable + fair housing FHA + FEMA flood zone + BFE + LOMA/LOMR + NHPA Section 106 + historic tax credits + tenant estoppel + SNDA + ALTA survey + Certificate of Occupancy + 8 examples (zoning analysis $100M mixed-use, Phase I ESA + RECs, ADA compliance audit, variance application strategy, Brownfield + state VCP, FEMA flood + LOMR + sea wall, historic preservation Section 106 + tax credit, building code change of use). 8 examples."
+    },
+    {
+      "agent_id": "lease-review",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Asset_mgmt archetype. CRE lease abstracting + clause-level intelligence — base rent + escalation (annual fixed/CPI/bumps/steps/percentage rent) + free rent + TI tenant improvement + LC leasing commission + CAM + recovery + cap + base year + gross-up + pro rata + audit rights + gross/modified gross/triple net NNN/absolute net/bondable/ground lease + BOMA/REBNY measurement + renewal options + market rent + arbitration + ROFO/ROFR + co-tenancy + anchor tenant + go-dark + assignment + sublease + permitted affiliate + change of control + recapture + default + cure + force majeure + SNDA + tenant estoppel + ASC 842/IFRS 16 + 8 examples (Class A office multi-tenant abstract, NNN industrial sale-leaseback, co-tenancy + anchor departure retail, assignment + change of control M&A, CAM recovery audit + dispute, renewal at FMV arbitration, lease default + Section 365 + 502(b)(6) bankruptcy, multifamily standardized lease form). 8 examples."
     }
   ]
 }
