@@ -2,12 +2,12 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-28",
-  "last_commit_progress": "Wave 2 CRE: 8 of 17 (47%). Wave 2 total: 34 of 43 (79%). CRE rewrites: cre-acquisition-pipeline + cre-asset-intelligence + cre-capital-markets + cre-investment-memo + cre-underwriting + cre-valuation + cre-debt-placement + cre-waterfall-promote at Tier-1.",
+  "last_commit_progress": "Wave 2 CRE: 10 of 17 (59%). Wave 2 total: 36 of 43 (84%). CRE rewrites: 10 agents at Tier-1 including cre-portfolio-management + cre-tenant-research.",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
-    "wave_2_cre": 8,
+    "wave_2_cre": 10,
     "wave_3_residential": 0,
     "wave_3_consulting": 0,
     "wave_4_marketing": 0,
@@ -658,6 +658,20 @@
       "promoted_date": "2026-04-28",
       "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
       "notes": "Tier-1 rewrite. Debt archetype. CRE waterfall + promote/carry structuring — JV LP/GP partnership economics + 8% pref + 100% catchup + 20% promote + 30% over 15% IRR + clawback + lookback IRR + dual-hurdle + LPAC governance + ILPA Quarterly Reporting + Capital Call/Distribution + Fee Reporting + Side Letter Standardization + MFN + AIFMD + tax structuring K-1/UBTI/ECI/1031/Opportunity Zone/cost segregation + sponsor removal mechanics for cause/without cause + buyout + key-person provision + 8 examples (JV equity raise standard, programmatic platform multi-deal, sponsor-friendly 6/50/30/70, LP-friendly 10% pref dual-hurdle clawback, anchor LP customizations, sponsor removal mechanics, ILPA reporting compliance, programmatic investment + harvest period). 8 examples."
+    },
+    {
+      "agent_id": "cre-portfolio-management",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Asset_mgmt archetype. CRE portfolio management + strategic asset allocation SAA + tactical asset allocation TAA + capital allocation + sector + geographic + tenant + risk diversification + hold-sell IRR if-held vs IRR if-sold-now + reinvestment opportunity cost + 1031 + Opportunity Zone + cost segregation + NCREIF NPI + ODCE + GIPS benchmarking + portfolio reporting ILPA Quarterly + LPAC governance + DSCR compliance + REIT FFO/AFFO + ESG portfolio strategy GRESB + LEED + ENERGY STAR + WELL + CDP/GRI/TCFD/SBTi + PRI alignment + programmatic platform deployment/investment/harvest periods + 8 examples (SAA review $2B AUM, hold-sell $80M annual, portfolio quarterly NCREIF, 3-5 yr capital allocation programmatic, concentration breach + rebalancing, ESG portfolio strategy GRESB, LP redemption + structured liquidity, sector deterioration + repositioning, programmatic platform launch). 8 examples."
+    },
+    {
+      "agent_id": "cre-tenant-research",
+      "wave": "wave_2_cre",
+      "promoted_date": "2026-04-28",
+      "source": "fresh-rewrite-modeled-on-cre-vocabulary-list",
+      "notes": "Tier-1 rewrite. Asset_mgmt archetype. CRE tenant research + credit analysis — tenant credit framework D&B PAYDEX/delinquency/risk class + S&P/Moody's/Fitch ratings + 10-Q/10-K/audited financials + cash/debt/EBITDA/interest coverage + concentration risk (tenant >15% / industry >30% / geographic >50%) + lease structure protection (parent guarantee + LOC + security deposit + recapture + co-tenancy + cross-default) + bankruptcy exposure analysis Chapter 11/7 + Section 502(b)(6) rejection damages cap + LOC draw timing + post-petition rent + tenant retention strategy + renewal probability tiers + cost-to-renew vs cost-to-replace + ESG mandate alignment + green leasing + 8 examples (investment-grade credit deep-dive, tenant retention major rollover, bankruptcy exposure Chapter 11, industry diversification + concentration, anchor tenant departure + capex, ESG mandate green leasing, cross-default parent corporation distress, multifamily retention strategy, industry concentration breach + rebalancing). 8 examples."
     }
   ]
 }
