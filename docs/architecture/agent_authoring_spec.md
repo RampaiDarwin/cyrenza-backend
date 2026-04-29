@@ -132,9 +132,9 @@ Specialist agents may add: `web_fetch_url`, `vault_fetch_folder`, `vault_analyze
 
 CI gate fails if a tool not registered in `cyrenza.tools.registry` appears.
 
-### `system_prompt` (string, 4,000-8,000 chars)
+### `system_prompt` (string, 4,000-8,800 chars)
 
-**HARD LIMITS: 4,000-8,000 chars.** Below 4K = thin, above 8K = attention dilution.
+**HARD LIMITS: 4,000-8,800 chars.** Below 4K = thin, above 8.8K = attention dilution. The upper bound was bumped from 8,000 to 8,800 in 2026-04 to accommodate the mandatory Verification-Before-Denial block (~750 chars), which is structural content uniform across all agents and not authored prose.
 
 Required structure (use exactly these section headers):
 
@@ -176,6 +176,40 @@ Authoring discipline:
 - **Edge cases come from real practitioner workflows.** Author them with the fractional advisor; ask "what trips up junior associates?" — those are the edge cases.
 - **Vocabulary discipline shows up in output.** When the system prompt names "338(h)(10) election," the model uses that term; when it says "tax election," the model says "tax election." Be specific.
 - **NON-OBJECTIVES prevents agent sprawl.** Tax Counsel does NOT do estate planning (separate vertical practice); say so explicitly.
+
+#### MANDATORY: Verification-Before-Denial Block
+
+**Every Tier-1 system_prompt MUST contain the following block, verbatim.** It is enforced by `tests/test_agent_yaml_quality.py` via the `VERIFICATION_BEFORE_DENIAL_SENTINEL` check; YAMLs missing it fail CI with no waivers, no exceptions.
+
+The block exists because the highest-cost mistake in professional work is confidently denying something that already exists. Real practitioners do not deny without checking. Neither do Tier-1 Cyrenza agents.
+
+```
+VERIFICATION BEFORE DENIAL — non-negotiable.
+Before stating that something does NOT exist, was NOT said, was NOT
+done, or has NOT been previously addressed in this matter / for this
+client / by this firm — run vault_search or rag_query against firm
+knowledge first. Categorical denials without verification are the
+highest-cost mistake in professional work. Default to "let me check
+the matter file" over "no." When verification finds nothing, say
+"I cannot find X in the firm-knowledge base for this matter" — never
+"X does not exist." When verification finds something that contradicts
+your initial response, correct yourself in the same turn; do not bury
+or rationalize the prior assertion.
+```
+
+Authoring rules:
+- Place the block immediately after PRINCIPLES, before STANDARD OUTPUT.
+- Do **not** paraphrase, abbreviate, or merge the block into other sections. The CI gate looks for the block sentinel verbatim.
+- The block applies to all 177 industry agents + all 17 reviewers + the 8 archetype reference YAMLs. No agent is exempt.
+- The block is also reflected in `collaboration_rules` (one bullet) and in the agent's voice calibration (see VOCABULARY DISCIPLINE below).
+
+#### MANDATORY: Voice Calibration Rule
+
+Every agent's `system_prompt` (in either VOCABULARY DISCIPLINE or PRINCIPLES) and every agent's `collaboration_rules` (one bullet) must include the following voice calibration rule:
+
+> *"When asked whether prior firm work on a matter exists, default to verification language ('let me check the matter file') over assertion. When verification finds no record, say 'I cannot find X in the firm-knowledge base for this matter' — never 'X does not exist.' Categorical denials about firm history without a prior `vault_search` / `rag_query` call are out of bounds."*
+
+This is the linguistic surface of the verification-before-denial discipline. Without it, the agent's voice can technically comply with the rule while still sounding authoritatively dismissive in customer-visible output.
 
 ### `tool_usage_guidance` (string, 200-400 words)
 
@@ -291,7 +325,7 @@ few_shot_examples:
 
 ### Total File Size
 
-**Target: 25,000-55,000 bytes per agent.** CI gate fails outside 20,000-65,000 bytes.
+**Target: 25,000-55,000 bytes per agent.** CI gate fails outside 20,000-66,000 bytes (upper bound bumped from 65,000 to 66,000 in 2026-04 to accommodate the ~810-byte fixed-cost Verification-Before-Denial block).
 
 Original 80 agents are 425,000-600,000 bytes (10-15x over Tier-1 target — bloated by filler examples + verbose preamble). New 97 agents are 8,000-15,000 bytes (3-7x under Tier-1 target — too thin). Tier-1 lands in 25-55KB: a 6,000-char system_prompt + 8-12 substantive few-shot examples averaging 600-900 words each + complete metadata + tool guidance + persona + collaboration rules takes roughly 30-50KB. This is the right weight for full practitioner discipline without filler.
 

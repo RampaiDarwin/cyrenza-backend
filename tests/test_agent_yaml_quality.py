@@ -53,10 +53,21 @@ REFERENCES_ROOT = DEFINITIONS_ROOT / "_archetype_references"
 # ---------------------------------------------------------------------------
 
 FILE_SIZE_MIN_BYTES = 20_000
-FILE_SIZE_MAX_BYTES = 65_000
+# Bumped from 65,000 to 66,000 in 2026-04 alongside the system_prompt
+# bump, to accommodate the mandatory Verification-Before-Denial block
+# (~810 bytes including the indented YAML block scalar + collaboration
+# rule bullet). Same rationale: the guardrail is structural fixed-cost
+# content uniform across all agents, not authored bloat.
+FILE_SIZE_MAX_BYTES = 66_000
 
 SYSTEM_PROMPT_MIN_CHARS = 4_000
-SYSTEM_PROMPT_MAX_CHARS = 8_000
+# Bumped from 8,000 to 8,800 in 2026-04 to accommodate the mandatory
+# Verification-Before-Denial guardrail block (~750 chars) added to every
+# Tier-1 agent's system_prompt. The guardrail is high-signal structural
+# content uniform across all 177 agents; the 4-8K spirit (avoid attention
+# dilution from authored prose) is preserved by treating the block as a
+# fixed-cost addition rather than authored content.
+SYSTEM_PROMPT_MAX_CHARS = 8_800
 
 FEW_SHOT_COUNT_MIN = 8
 FEW_SHOT_COUNT_MAX = 12
@@ -88,6 +99,31 @@ REMOVED_FIELDS = {
     "success_criteria",
     "metric_targets",
 }
+
+# ---------------------------------------------------------------------------
+# Verification-Before-Denial guardrail (mandatory in every Tier-1 system_prompt)
+#
+# The highest-cost mistake in professional work is confidently denying that
+# something exists when it does. Real practitioners check the matter file
+# before saying "no." Cyrenza agents must too.
+#
+# Every Tier-1 system_prompt must contain the VERIFICATION-BEFORE-DENIAL block.
+# We detect it via a small set of sentinel phrases that must ALL appear (case-
+# insensitive). We use multiple sentinels rather than a single string match so
+# minor copy-edits don't silently disable the gate; the WHOLE intent must be
+# present.
+# ---------------------------------------------------------------------------
+
+VERIFICATION_BEFORE_DENIAL_SENTINELS = (
+    "verification before denial",
+    "vault_search",
+    "rag_query",
+    "let me check",
+)
+"""All four sentinels must appear (case-insensitive) in either ``system_prompt``
+or ``collaboration_rules`` of every Tier-1 agent. The combination is a strong
+fingerprint of the mandatory block from
+``docs/architecture/agent_authoring_spec.md``."""
 
 # ---------------------------------------------------------------------------
 # Phase 8 rewrite allowlist
@@ -271,6 +307,30 @@ def _validate_yaml_file(path: Path, spec: dict[str, Any]) -> list[str]:
         failures.append(
             f"system_prompt {len(sys_prompt)} chars > {SYSTEM_PROMPT_MAX_CHARS} "
             f"(too long — tighten; LLM attention degrades over long prompts)"
+        )
+
+    # Verification-before-denial guardrail — must appear in either
+    # system_prompt or collaboration_rules. We concatenate both, lowercase,
+    # and check for ALL four sentinel phrases. Missing any = fail with a
+    # specific actionable message pointing the author at the spec section.
+    collab_rules = spec.get("collaboration_rules") or []
+    collab_blob = "\n".join(
+        str(r) for r in collab_rules if isinstance(r, (str, int, float))
+    ) if isinstance(collab_rules, list) else str(collab_rules)
+    guardrail_corpus = (sys_prompt + "\n" + collab_blob).lower()
+    missing_sentinels = [
+        s for s in VERIFICATION_BEFORE_DENIAL_SENTINELS
+        if s not in guardrail_corpus
+    ]
+    if missing_sentinels:
+        failures.append(
+            "verification-before-denial guardrail missing in system_prompt + "
+            "collaboration_rules — required by docs/architecture/"
+            "agent_authoring_spec.md (every agent MUST contain the "
+            "VERIFICATION-BEFORE-DENIAL block + voice-calibration rule). "
+            f"Missing sentinel phrase(s): {missing_sentinels}. The block "
+            "must reference 'verification before denial', 'vault_search' or "
+            "'rag_query', and 'let me check' at minimum."
         )
 
     # few_shot_examples count
