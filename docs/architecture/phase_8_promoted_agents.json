@@ -2,7 +2,7 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-29",
-  "last_commit_progress": "Wave 3 COMPLETE \u2014 Residential 14/14 + Consulting 17/17 = 31/31 (100%). Wave 1+2+3 cumulative: 132/132 agents at uniform Tier-1. Final consulting: transformation-research (Transformation archetype, Kotter + ADKAR + transformation portfolio + sponsor coalition + capacity diagnostic + value realization + recovery plans + industry-specific patterns). Next: Wave 4 (Marketing + Business 28 agents).",
+  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 begins: Marketing 2/14, Business 0/14. Latest pair: brand-strategy (Brand archetype, positioning + architecture + identity + audit + equity tracking + DBA framework + Sharp/Ehrenberg-Bass mental availability) + campaign-planning (Campaign archetype, integrated + performance + ABM + always-on + attribution + Binet & Field 60/40).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
@@ -10,7 +10,7 @@
     "wave_2_cre": 17,
     "wave_3_residential": 14,
     "wave_3_consulting": 17,
-    "wave_4_marketing": 0,
+    "wave_4_marketing": 2,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
   },
@@ -938,6 +938,20 @@
       "promoted_date": "2026-04-29",
       "source": "fresh-rewrite-modeled-on-mckinsey-rts-bcg-turn",
       "notes": "Tier-1 rewrite. Transformation archetype. Transformation diagnostics + change management (Kotter + ADKAR + Bridges + Switch + Prosci) + program design + execution research + change-failure forensics + industry patterns (digital, agile, post-merger, cost-out, regulatory, ESG, AI). Frameworks: ADKAR Reinforcement bottleneck, Kotter 8-step, sponsor coalition, capacity binding constraint, value tree, McKinsey transformation research. 8 examples spanning digital (B industrial 3-year roadmap with prior-failure forensic), PE recovery (14-month stalled industrial-services), PMI (.2B 3-geography 14K employees), cost-out (M M target month 8 forensic), AI (B financial services enterprise AI 8 use cases), healthcare value-based-care (6K-person 30-month CMS), portfolio rationalization (B B2B tech 9 initiatives at 145%), regulatory (B insurance IFRS 17 + Solvency II + ESG 36-month), org redesign recovery (B media middle-manager revolt)."
+    },
+    {
+      "agent_id": "brand-strategy",
+      "wave": "wave_4_marketing",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-wolff-olins-lippincott-interbrand-prophet",
+      "notes": "Tier-1 rewrite. Brand archetype. Positioning (for-whom + instead-of-what) + architecture (master / branded house / house of brands) + verbal + visual identity + brand audit + equity tracking + rebrand + M&A integration + brand extension. Frameworks: Sharp / Ehrenberg-Bass mental availability + DBAs, Kantar BrandZ, Interbrand, JTBD, semiotic analysis, Aaker / Keller extension criteria. 8 examples: B consumer-electronics challenger 4-pt-decline recovery; B post-merger M&A integration; B B2B SaaS brand-building; B regional bank stale-brand recovery; M B2B industrial verbal-identity refresh; .2B tech equity-tracking framework; M nonprofit healthcare 3-merger integration; M consumer-products portfolio 30-brand consolidation; CPG dairy plant-based extension."
+    },
+    {
+      "agent_id": "campaign-planning",
+      "wave": "wave_4_marketing",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-wieden-droga5-bbdo-rga-performance",
+      "notes": "Tier-1 rewrite. Campaign archetype. Integrated + performance + ABM + always-on. Frameworks: Binet & Field 60/40 brand-vs-activation, Nielsen / Kantar creative-effectiveness, MMM + MTA + incrementality testing, IPA Effectiveness Awards, B2B 6-18 month buyer journey. 8 examples: M DTC apparel ROAS-decline recovery; M ARR B2B SaaS ABM + demand-gen integrated; M consumer-electronics product launch 4-market; M Q4 holiday post-mortem; B FMCG snack new-product launch 60/40 brand-activation; M DTC always-on optimization framework + decision-rights playbook; M cybersecurity ABM tier-1 12-account intensive; M home-goods Q4 holiday with 8-week war-room."
     }
   ]
 }
