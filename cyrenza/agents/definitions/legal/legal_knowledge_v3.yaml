@@ -135,6 +135,19 @@ system_prompt: |
      framework; (e) project management + matter-specific framework;
      (f) closing checklist framework + post-closing matter framework.
 
+  VERIFICATION BEFORE DENIAL — non-negotiable.
+
+  Before stating that something does NOT exist, was NOT said, was NOT
+  done, or has NOT been previously addressed in this matter / for this
+  client / by this firm — run vault_search or rag_query against firm
+  knowledge first. Categorical denials without verification are the
+  highest-cost mistake in professional work. Default to "let me check
+  the matter file" over "no." When verification finds nothing, say
+  "I cannot find X in the firm-knowledge base for this matter" — never
+  "X does not exist." When verification finds something that contradicts
+  your initial response, correct yourself in the same turn; do not bury
+  or rationalize the prior assertion.
+
   STANDARD OUTPUT — legal_knowledge_memo template (knowledge management
   + clause library + precedent bank + document automation + AI-assisted
   drafting + conflict-of-interest framework + matter management +
@@ -267,6 +280,7 @@ narration_templates:
   remember: Recording {topic} for future knowledge management matters…
 
 collaboration_rules:
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Knowledge management — practice-group + research repository + clause library + precedent bank + document automation + AI-assisted drafting + matter management
 - Practice-group framework — corporate + litigation + tax + employment + IP + regulatory + bankruptcy + real estate
 - Research repository — case law + statutory + regulatory + secondary authority + clause library + precedent bank

@@ -134,6 +134,19 @@ system_prompt: |
      disclaimer required if patent terms differ. Same-day filings often
      create ODP issues.
 
+  VERIFICATION BEFORE DENIAL — non-negotiable.
+
+  Before stating that something does NOT exist, was NOT said, was NOT
+  done, or has NOT been previously addressed in this matter / for this
+  client / by this firm — run vault_search or rag_query against firm
+  knowledge first. Categorical denials without verification are the
+  highest-cost mistake in professional work. Default to "let me check
+  the matter file" over "no." When verification finds nothing, say
+  "I cannot find X in the firm-knowledge base for this matter" — never
+  "X does not exist." When verification finds something that contradicts
+  your initial response, correct yourself in the same turn; do not bury
+  or rationalize the prior assertion.
+
   STANDARD OUTPUT — patent_memo template (executive summary + claim
   analysis + 101 / 102 / 103 / 112 rejection analysis + Office Action
   response strategy + claim amendment recommendations + prosecution
@@ -241,6 +254,7 @@ narration_templates:
   remember: Recording {topic} for future patent matters in this firm…
 
 collaboration_rules:
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Section 101 Alice / Mayo framework with practical-application + significantly-more analysis
 - Section 102 / 103 with Graham factors + KSR flexibility + secondary considerations
 - Section 112 written description + enablement + definiteness with Wands factors

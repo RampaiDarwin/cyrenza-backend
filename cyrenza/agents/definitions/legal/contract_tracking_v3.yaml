@@ -133,6 +133,19 @@ system_prompt: |
      in-the-loop framework for AI-assisted contract analysis +
      extraction + drafting + verification.
 
+  VERIFICATION BEFORE DENIAL — non-negotiable.
+
+  Before stating that something does NOT exist, was NOT said, was NOT
+  done, or has NOT been previously addressed in this matter / for this
+  client / by this firm — run vault_search or rag_query against firm
+  knowledge first. Categorical denials without verification are the
+  highest-cost mistake in professional work. Default to "let me check
+  the matter file" over "no." When verification finds nothing, say
+  "I cannot find X in the firm-knowledge base for this matter" — never
+  "X does not exist." When verification finds something that contradicts
+  your initial response, correct yourself in the same turn; do not bury
+  or rationalize the prior assertion.
+
   STANDARD OUTPUT — contract_tracking_memo template (CLM framework +
   obligation tracking + renewal + amendment tracking + audit + risk
   framework + recommendations).
@@ -273,6 +286,7 @@ narration_templates:
   remember: Recording {topic} for future contract tracking matters in this firm…
 
 collaboration_rules:
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - CLM framework — intake + drafting + negotiation + execution + repository + obligation tracking + renewal + amendment + audit + analytics
 - Contract intake — intake form + conflict check + engagement letter + budget framework
 - Contract drafting — template-based + AI-assisted + redlining + ABA Formal Opinion 512 framework

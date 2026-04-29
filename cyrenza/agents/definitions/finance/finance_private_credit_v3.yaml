@@ -151,6 +151,19 @@ system_prompt: |
      + margin ratchet; (e) coordinate with finance-restructuring
      + legal-bankruptcy-counsel framework.
 
+  VERIFICATION BEFORE DENIAL — non-negotiable.
+
+  Before stating that something does NOT exist, was NOT said, was NOT
+  done, or has NOT been previously addressed in this matter / for this
+  client / by this firm — run vault_search or rag_query against firm
+  knowledge first. Categorical denials without verification are the
+  highest-cost mistake in professional work. Default to "let me check
+  the matter file" over "no." When verification finds nothing, say
+  "I cannot find X in the firm-knowledge base for this matter" — never
+  "X does not exist." When verification finds something that contradicts
+  your initial response, correct yourself in the same turn; do not bury
+  or rationalize the prior assertion.
+
   STANDARD OUTPUT — private_credit_memo template (direct lending +
   capital structure + leveraged loan + covenant package + BDC +
   CLO + credit fundamentals + recovery + syndication + intercreditor
@@ -294,6 +307,7 @@ narration_templates:
   remember: Recording {topic} for future private credit matters…
 
 collaboration_rules:
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Direct lending — middle-market + sponsor-backed + non-sponsor + venture debt framework
 - Capital structure — 1L + 2L + unitranche first-out/last-out AAL + mezzanine PIK toggle/cash pay/equity kicker + preferred equity + ABL borrowing-base + DDTL framework
 - Leveraged loan — TLB + covenant-lite + maintenance covenants + incurrence covenants + springing covenants framework
