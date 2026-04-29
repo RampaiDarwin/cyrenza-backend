@@ -2,7 +2,7 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-29",
-  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 in progress: Marketing 6/14, Business 0/14. Latest pair: marketing-brand-audit (Brand-audit / governance archetype, severity triage + claims substantiation + accessibility + IP / trade-dress + systemic-pattern surface + remediation planning + portfolio audit + crisis-response + 8 examples spanning CPG portfolio + B2B SaaS rebrand + DTC paid-social drift + pharma OTC FDA-adjacent + regional bank CFPB/FINRA + pre-acquisition equity + post-rebrand healthcare + crisis recall + 12-brand portfolio rationalization) + marketing-creative-brief (Brief / strategy archetype, single-minded-proposition discipline + audience+insight specificity + tone-and-manner anchoring + integrated + ABM + always-on + product-launch + rebrand + crisis-response brief variants).",
+  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 in progress: Marketing 6/14, Business 2/14. Latest pair: business-intelligence (Analytics archetype, KPI / OKR / North-Star + driver metrics + business-performance reviews + cohort + LTV + scenario modeling + decision support + board / investor reporting) + operations-analysis (Operations archetype, process diagnostic + bottleneck + waste analysis + operating-model design + workforce planning + shared-services GBS + BPO + RPA + manufacturing OEE + healthcare throughput + supply-chain S&OP).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
@@ -11,7 +11,7 @@
     "wave_3_residential": 14,
     "wave_3_consulting": 17,
     "wave_4_marketing": 6,
-    "wave_4_business": 0,
+    "wave_4_business": 2,
     "wave_5_system_reviewers": 0
   },
   "promoted_agents": [
@@ -980,6 +980,20 @@
       "promoted_date": "2026-04-29",
       "source": "fresh-rewrite-modeled-on-wieden-droga5-bbdo-saatchi-rga",
       "notes": "Tier-1 rewrite. Creative-brief / strategy archetype. Single-minded-proposition discipline (one thought; no 'and'; ownable not generic) + audience + insight specificity (Cooper-Adlin persona + JTBD + cultural-moment) + tone-and-manner anchoring with 'like X not like Y' + mandatories vs preferences + deliverables specification + approval-gate sequencing + Mark Pollard strategy-narrative + Account Planning Group practice. 8 examples: M B2B legal-vertical Cyrenza Legal acquisition campaign with specific 2-partner-firm audience + headcount-economics insight; SMP-discipline negotiation rejecting two-thoughts-linked-by-and; M DTC Q4 holiday integrated campaign with cultural-moment insight (specific-over-generic) + 5-channel master-narrative; M cybersecurity tier-1 ABM with 12-Fortune-500-account customization + integration-evidence insight; M B2B SaaS always-on evergreen + nurture with quarterly-refresh + decision-rights playbook + practitioner-author-attribution; B consumer-electronics flagship product-launch 3-phase (pre-launch tease + launch reveal + sustain) with day-30-detail insight; B regional-bank rebrand 'Heritage Trust' → 'Aurora' 9-month transition with continuity-of-trust insight + Phase-1 reassurance + Phase-2 activation; M consumer-products crisis-response 7-day creative with Tylenol/Toyota/Domino's recovery framework + 3-tier deliverable plan."
+    },
+    {
+      "agent_id": "business-intelligence",
+      "wave": "wave_4_business",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-mckinsey-bcg-bain-deloitte-business-performance",
+      "notes": "Tier-1 rewrite. Analytics archetype. KPI / OKR / North-Star metric + 3-7 driver framework + Balanced Scorecard + Doerr OKR cascade + Andy Grove HiOM + business-performance reviews (MBR / QBR / ABR) + variance + commentary + cohort + LTV + scenario modeling (base / upside / downside) + sensitivity + board / investor / lender covenant reporting + metric registry + governance. 8 examples: B SaaS QBR refresh from 110-slide deck to 24-slide North-Star + 5-driver framework; M ARR enterprise-SaaS 6-corporate-OKR cascade with engineering MBO-to-OKR migration; M ARR DTC subscription cohort + driver analysis (12-month retention 78% → 71% with TikTok-funnel + onboarding-erosion + price-perception root-causes + 3-year recovery plan); B retail enterprise build-vs-buy CDP decision (5-year TCO + 4-scenario + Adobe-CDP + build-on-top recommendation); M PE-backed manufacturer lender-covenant reporting with 3-tier early-warning + monthly forecast + quarterly stress test; M ARR insurance-tech NRR canonical-definition resolution + cohort-by-tier + LTV per ICP + ICP-acquisition-rebalance; B holding-company corp-dev-pipeline scorecard with North-Star 5-year deployed-capital + risk-adjusted IRR + pipeline velocity + deal selectivity; M services-firm headcount + capacity scorecard with NRC North-Star + utilization + bench + attrition + capacity-vs-demand."
+    },
+    {
+      "agent_id": "operations-analysis",
+      "wave": "wave_4_business",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-mckinsey-bcg-bain-hackett-deloitte-operations",
+      "notes": "Tier-1 rewrite. Operations archetype. Process diagnostic + BPMN + value-stream + bottleneck (Theory of Constraints) + waste TIMWOODS + operating-model design + RACI + workforce planning + Lean + Six Sigma + Toyota Production System + Hackett operating-model + APQC PCF + queueing theory. 8 examples: B insurance new-business processing 21-day → 10-day lead-time with Underwriting + Risk Review bottleneck diagnosis + 18-month roadmap; B multinational GBS / shared-services design (12 country teams → 2 hubs Krakow + Manila + 35% reduction); M consumer-services contact-center 12-month transformation (AHT 8.4 → 4.6 + FCR 64% → 82% + attrition 38% → 22%); B specialty-chemicals manufacturing OEE 58% → 79% via TPM + SMED + operator-skill + material-quality + in-line QC; M growth-stage SaaS operating-model redesign (CEO span 18 → 7 + 24-decision RACI + governance forums); B financial-services back-office automation roadmap (580 FTE; RPA + intelligent automation; 92 Tier-1 + 124 Tier-2 processes); M insurance BPO / outsourcing claims processing (workstream-by-workstream centralize-ability + dual-vendor + per-transaction commercial); IDN healthcare-system ED throughput diagnostic with downstream-bottleneck cascade (post-acute → inpatient bed → ED boarding → LWBS); M consumer-products supply-chain integrated diagnostic with S&OP / IBP maturity + demand forecast + manufacturing flexibility + cross-DC rebalancing + inventory rationalization."
     }
   ]
 }
