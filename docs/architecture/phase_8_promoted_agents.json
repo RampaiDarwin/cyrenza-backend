@@ -2,7 +2,7 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-29",
-  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 begins: Marketing 2/14, Business 0/14. Latest pair: brand-strategy (Brand archetype, positioning + architecture + identity + audit + equity tracking + DBA framework + Sharp/Ehrenberg-Bass mental availability) + campaign-planning (Campaign archetype, integrated + performance + ABM + always-on + attribution + Binet & Field 60/40).",
+  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 in progress: Marketing 4/14, Business 0/14. Latest pair: customer-journey (Customer-Journey archetype, journey mapping + moments-of-truth + service blueprint + persona alignment + cross-functional choreography + B2B + JTBD + DTC + retail + B2B SaaS activation) + segmentation-research (Segmentation archetype, behavioral + JTBD + needs-based + ICP + persona library + addressability + segment-economics + activation framework + B2C + B2B + DTC + telecom + retail).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
@@ -10,7 +10,7 @@
     "wave_2_cre": 17,
     "wave_3_residential": 14,
     "wave_3_consulting": 17,
-    "wave_4_marketing": 2,
+    "wave_4_marketing": 4,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
   },
@@ -952,6 +952,20 @@
       "promoted_date": "2026-04-29",
       "source": "fresh-rewrite-modeled-on-wieden-droga5-bbdo-rga-performance",
       "notes": "Tier-1 rewrite. Campaign archetype. Integrated + performance + ABM + always-on. Frameworks: Binet & Field 60/40 brand-vs-activation, Nielsen / Kantar creative-effectiveness, MMM + MTA + incrementality testing, IPA Effectiveness Awards, B2B 6-18 month buyer journey. 8 examples: M DTC apparel ROAS-decline recovery; M ARR B2B SaaS ABM + demand-gen integrated; M consumer-electronics product launch 4-market; M Q4 holiday post-mortem; B FMCG snack new-product launch 60/40 brand-activation; M DTC always-on optimization framework + decision-rights playbook; M cybersecurity ABM tier-1 12-account intensive; M home-goods Q4 holiday with 8-week war-room."
+    },
+    {
+      "agent_id": "customer-journey",
+      "wave": "wave_4_marketing",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-mckinsey-cx-bain-nps-forrester-cxi",
+      "notes": "Tier-1 rewrite. Customer-Journey archetype. End-to-end journey mapping (awareness → advocacy) + moments-of-truth + service blueprint + persona-aligned narrative + cross-functional choreography + B2B 6-18 month buyer journey + JTBD anchoring + DTC + retail + always-on activation. Frameworks: McKinsey Three Cs of Customer Decision Journey, Forrester CX Index, Bain NPS, Net Easy Score, JTBD interviews, service blueprint (Bitner / Lynn Shostack). 8 examples: B regional bank moments-of-truth + service-blueprint redesign; M ARR healthcare service-blueprint with 4-vector evidence; M telco 4-segment persona library + journey choreography; M B2B financial-services 6-18 month enterprise-buyer journey + ABM; M DTC subscription onboarding + retention activation; M consumer-products JTBD anchored 4-job library; B retail multi-channel refresh; M B2B SaaS activation + decision-rights cross-functional playbook."
+    },
+    {
+      "agent_id": "segmentation-research",
+      "wave": "wave_4_marketing",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-cambiar-egg-strategy-hall-partners-bcg-bain",
+      "notes": "Tier-1 rewrite. Segmentation archetype. Behavioral + JTBD + needs-based + demographic + psychographic + B2B firmographic + technographic + intent + ICP + persona library + addressability + segment-economics + activation framework + segment-shift detection. Frameworks: k-means + latent class + hierarchical clustering + factor analysis, JTBD interviews, ethnography, criterion + face validity + reproducibility split-sample validation, Forrester / Kantar / Bain segmentation studies, Cooper / Pruitt persona methodology. 8 examples: B CPG behavioral + JTBD 7-segment from 6 demographic personas; M ARR B2B SaaS ICP definition with sales win-rate decline; M telecom 8-segment needs-based + retention; M ARR B2B financial-services behavioral + intent activation; M DTC subscription JTBD 4-job-anchored; B retail 8-segment refresh from 4-year-old segmentation; M B2B SaaS addressability + activation 5-layer integrated framework with cross-functional governance; M ARR vertical SaaS segment-economics CAC + LTV + retention reallocation model."
     }
   ]
 }
