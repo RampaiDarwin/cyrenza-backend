@@ -15,6 +15,75 @@ from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 logger = structlog.get_logger(__name__)
 
 
+class ToolSchemaError(ValueError):
+    """Raised at registry init when a tool's ``to_anthropic_tool()``
+    returns a structurally invalid schema. The registry refuses to
+    register the tool so boot fails loudly rather than shipping a
+    malformed schema to the Claude API."""
+
+
+def _validate_anthropic_tool_schema(tool: BaseTool) -> None:
+    """Structural check on the output of ``BaseTool.to_anthropic_tool``.
+
+    Not a full JSON-Schema validator (no ``jsonschema`` dep) — just
+    the shape the Anthropic Messages API requires: a dict with
+    ``name`` (str), ``description`` (str), ``input_schema`` (dict of
+    type ``object`` with optional ``properties`` + ``required``).
+
+    Catches the common authoring mistakes:
+      * forgetting to override ``to_anthropic_tool``
+      * returning ``None`` or a non-dict
+      * mistyping ``input_schema`` → ``inputSchema`` / ``schema``
+      * ``properties`` as a list instead of a dict
+      * ``required`` as a dict instead of a list
+    """
+    try:
+        schema = tool.to_anthropic_tool()
+    except Exception as e:
+        raise ToolSchemaError(
+            f"{type(tool).__name__}.to_anthropic_tool() raised: {e}"
+        ) from e
+
+    if not isinstance(schema, dict):
+        raise ToolSchemaError(
+            f"{type(tool).__name__}.to_anthropic_tool() must return a dict, "
+            f"got {type(schema).__name__}"
+        )
+
+    for field, expected_type in (("name", str), ("description", str)):
+        value = schema.get(field)
+        if not isinstance(value, expected_type) or not value:
+            raise ToolSchemaError(
+                f"{type(tool).__name__}.to_anthropic_tool() must set a "
+                f"non-empty {expected_type.__name__} for '{field}', "
+                f"got {value!r}"
+            )
+
+    input_schema = schema.get("input_schema")
+    if not isinstance(input_schema, dict):
+        raise ToolSchemaError(
+            f"{type(tool).__name__}.to_anthropic_tool() must set "
+            f"'input_schema' to a dict, got {type(input_schema).__name__}"
+        )
+    if input_schema.get("type") != "object":
+        raise ToolSchemaError(
+            f"{type(tool).__name__} 'input_schema.type' must be 'object', "
+            f"got {input_schema.get('type')!r}"
+        )
+    if "properties" in input_schema and not isinstance(
+        input_schema["properties"], dict
+    ):
+        raise ToolSchemaError(
+            f"{type(tool).__name__} 'input_schema.properties' must be a dict"
+        )
+    if "required" in input_schema and not isinstance(
+        input_schema["required"], list
+    ):
+        raise ToolSchemaError(
+            f"{type(tool).__name__} 'input_schema.required' must be a list"
+        )
+
+
 class ToolRegistry:
     """Registry of all available tools."""
 
@@ -22,6 +91,7 @@ class ToolRegistry:
         self._tools: dict[str, BaseTool] = {}
 
     def register(self, tool: BaseTool) -> None:
+        _validate_anthropic_tool_schema(tool)
         self._tools[tool.name] = tool
 
     def get(self, tool_id: str) -> BaseTool | None:
@@ -145,6 +215,18 @@ def init_tool_registry() -> ToolRegistry:
     from cyrenza.tools.vault_corpus_cluster_details import (
         VaultCorpusClusterDetailsTool,
     )
+    # Capability 4 — domain-native runtime-connector tools.
+    # BYO-credential; falls back to free public sources when the
+    # tenant has no subscription. Each tool's to_anthropic_tool()
+    # schema passes the registry's structural validator at register().
+    from cyrenza.tools.capiq_query import CapIQQueryTool
+    from cyrenza.tools.westlaw_query import WestlawQueryTool
+    from cyrenza.tools.costar_query import CoStarQueryTool
+    # Verification-Before-Denial (2026-04). Dedicated tool for
+    # checking prior firm-generated work. The tool's existence
+    # signals to the model that the check is non-optional before
+    # categorical claims about firm history.
+    from cyrenza.tools.firm_knowledge_check import FirmKnowledgeCheckTool
 
     _registry = ToolRegistry()
 
@@ -167,6 +249,10 @@ def init_tool_registry() -> ToolRegistry:
         CreateWatcherTool,
         VaultEntitySearchTool,
         VaultCorpusClusterDetailsTool,
+        CapIQQueryTool,
+        WestlawQueryTool,
+        CoStarQueryTool,
+        FirmKnowledgeCheckTool,
     ]:
         _registry.register(tool_cls())
 

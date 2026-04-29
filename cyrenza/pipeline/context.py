@@ -268,6 +268,37 @@ def _keyword_relevance(query: str, content: str) -> float:
 # 1. Multi-Source Parallel Fetch
 # =============================================================================
 
+async def _is_resumed_session(
+    conversation_id: str | None,
+    tenant_id: str,
+    db: AsyncSession,
+) -> bool:
+    """Returns True when the conversation has prior assistant messages —
+    i.e. the user is resuming an existing thread rather than starting a
+    new one. Used by :func:`fetch_context_parallel` to eagerly broaden
+    memory + artifact recall, so the agent picks up prior commitments
+    + decisions on turn 1 of the resumed session (Verification-Before-
+    Denial guardrail Item #7)."""
+    if not conversation_id:
+        return False
+    try:
+        stmt = (
+            select(MessageRow.id)
+            .where(
+                MessageRow.conversation_id == conversation_id,
+                MessageRow.tenant_id == tenant_id,
+                MessageRow.role == "assistant",
+            )
+            .limit(1)
+        )
+        result = await db.execute(stmt)
+        return result.scalar_one_or_none() is not None
+    # rationale: resumption detection best-effort; failure falls back to non-resumed
+    # behaviour, which is what the pipeline did before this helper existed
+    except Exception:
+        return False
+
+
 async def fetch_context_parallel(
     tenant_id: str,
     workspace_id: str,
@@ -285,9 +316,18 @@ async def fetch_context_parallel(
     Sources: identity, workspace, conversation, vault, RAG, artifacts.
     Each source runs independently — failure in one doesn't block others.
     Returns (fragments, source_counts).
+
+    Verification-Before-Denial Item #7: when the conversation is being
+    resumed (prior assistant messages exist), this function eagerly
+    broadens memory + artifact recall so the agent has access to prior
+    commitments + decisions on the first turn back. Without this,
+    agents resuming a saved session can confidently deny something the
+    firm previously committed to in the same conversation.
     """
     settings = get_settings()
     budget = token_budget or int(settings.model_context_window * 0.5)
+
+    is_resumed = await _is_resumed_session(conversation_id, tenant_id, db)
 
     semaphore = asyncio.Semaphore(10)
 
@@ -304,15 +344,24 @@ async def fetch_context_parallel(
                 logger.warning("context_fetch_error", source=name, error=str(e))
                 return name, []
 
-    # Launch ALL sources in parallel (7 core + 1 optional inline)
+    # Launch ALL sources in parallel (7 core + 1 optional inline).
+    # On resumed sessions we eagerly broaden memory + artifact recall —
+    # see :func:`_is_resumed_session` and the Item-#7 docstring above.
+    memory_limit = 20 if is_resumed else 10
+    artifact_limit = 25 if is_resumed else 10
     coros = [
         _bounded("identity", _fetch_identity(user_id, tenant_id, db)),
         _bounded("workspace", _fetch_workspace(workspace_id, tenant_id, db)),
-        _bounded("memory", _fetch_memory(user_id, tenant_id, query, db, agent_id=agent_id)),
+        _bounded("memory", _fetch_memory(
+            user_id, tenant_id, query, db, agent_id=agent_id,
+            limit=memory_limit,
+        )),
         _bounded("conversation", _fetch_conversation_history(conversation_id, tenant_id, query, db, workspace_id)),
         _bounded("vault", _fetch_vault_documents(vault_file_ids, tenant_id, db, query)),
         _bounded("rag", _fetch_rag_context(query, tenant_id, workspace_id, db)),
-        _bounded("artifacts", _fetch_artifacts(conversation_id, tenant_id, db)),
+        _bounded("artifacts", _fetch_artifacts(
+            conversation_id, tenant_id, db, limit=artifact_limit,
+        )),
     ]
     if inline_files:
         coros.append(_bounded("inline", _process_inline_files(inline_files, query)))
@@ -746,6 +795,7 @@ async def _fetch_memory(
     query: str,
     db: AsyncSession,
     agent_id: str | None = None,
+    limit: int = 10,
 ) -> list[ContextFragment]:
     """Fetch relevant memories from prior conversations.
 
@@ -753,6 +803,10 @@ async def _fetch_memory(
     boost so this agent's past memories rank above cross-agent ones.
     Other agents' memories are still recalled — cross-pollination of
     tenant-wide facts stays valuable.
+
+    Verification-Before-Denial Item #7: ``limit`` defaults to 10 for
+    fresh conversations; the pipeline bumps it to 20 on resumed sessions
+    so the agent has fuller recall of prior commitments + decisions.
     """
     try:
         from cyrenza.memory.recall import recall_memories, format_memories_for_context
@@ -762,7 +816,7 @@ async def _fetch_memory(
             user_id=user_id,
             query=query,
             db=db,
-            limit=10,
+            limit=max(1, int(limit)),
             agent_scope=agent_id,
         )
 
@@ -777,8 +831,15 @@ async def _fetch_artifacts(
     conversation_id: str | None,
     tenant_id: str,
     db: AsyncSession,
+    limit: int = 10,
 ) -> list[ContextFragment]:
-    """Fetch previously generated artifacts in this conversation."""
+    """Fetch previously generated artifacts in this conversation.
+
+    Verification-Before-Denial Item #7: ``limit`` defaults to 10 for
+    fresh conversations; the pipeline bumps it to 25 on resumed
+    sessions so the agent sees the full set of artifacts the firm has
+    already produced in this thread before responding.
+    """
     if not conversation_id:
         return []
 
@@ -789,7 +850,7 @@ async def _fetch_artifacts(
             ArtifactRow.tenant_id == tenant_id,
         )
         .order_by(ArtifactRow.created_at.desc())
-        .limit(10)
+        .limit(max(1, int(limit)))
     )
     result = await db.execute(stmt)
     rows = result.scalars().all()

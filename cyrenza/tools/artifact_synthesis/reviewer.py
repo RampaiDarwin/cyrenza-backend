@@ -663,12 +663,20 @@ async def _one_reviewer_pass_with_tier(
     sources_summary: str,
     industry: str | None,
     tier: str,
+    prior_firm_artifacts_summary: str = "",
 ) -> ReviewerVerdict:
     """Run a single reviewer pass at an explicit tier and return the
     :class:`ReviewerVerdict`. Fail-open semantics are preserved —
     any error (setup, outage, parse) returns a ``not_reviewed`` style
     verdict rather than raising, so both the primary call and the
-    shadow-sample call share identical error handling."""
+    shadow-sample call share identical error handling.
+
+    ``prior_firm_artifacts_summary`` (optional) is a pre-formatted
+    summary of firm-generated artifacts on the same matter / client /
+    topic, retrieved from firm-knowledge with
+    ``source_type=firm_generated``. The reviewer uses it to perform the
+    SELF-CONTRADICTION check; absence is treated as N/A (no contradiction
+    issue raised when no prior artifacts retrieved)."""
     try:
         raw, model_id = await _call_reviewer(
             artifact_text=artifact_text,
@@ -677,6 +685,7 @@ async def _one_reviewer_pass_with_tier(
             sources_summary=sources_summary,
             industry=industry,
             default_tier=tier,
+            prior_firm_artifacts_summary=prior_firm_artifacts_summary,
         )
     except ReviewerSetupError as e:
         logger.error("reviewer_setup_error", error=str(e)[:300], tier=tier)
@@ -752,6 +761,7 @@ async def review_artifact(
     sources_summary: str = "",
     tenant_id: str | None = None,
     industry: str | None = None,
+    prior_firm_artifacts_summary: str = "",
 ) -> ReviewerVerdict:
     """Run the reviewer agent. Returns :class:`ReviewerVerdict` even
     on failure — caller branches on ``parse_failed``.
@@ -759,7 +769,16 @@ async def review_artifact(
     R2 — chooses the reviewer tier per artifact type and optionally
     runs a parallel expert-tier shadow pass for diff instrumentation.
     The primary verdict is the one returned; the shadow result only
-    drives the ``cyrenza_reviewer_shadow_diff_total`` counter."""
+    drives the ``cyrenza_reviewer_shadow_diff_total`` counter.
+
+    ``prior_firm_artifacts_summary`` (optional, added 2026-04 with the
+    Verification-Before-Denial guardrail) is a pre-formatted summary of
+    firm-generated artifacts on the same matter / client / topic. The
+    reviewer uses it to perform the SELF-CONTRADICTION check (issue code
+    ``prior_firm_work_contradiction``). Absence = N/A; the caller is the
+    artifact synthesis pipeline which retrieves matching firm-generated
+    artifacts via :mod:`cyrenza.knowledge.retrieval` before invoking the
+    reviewer."""
     if not (artifact_text or "").strip():
         return ReviewerVerdict(passed=True, parse_failed=False)
 
@@ -803,6 +822,7 @@ async def review_artifact(
                 sources_summary=sources_summary,
                 industry=industry,
                 tier=primary_tier,
+                prior_firm_artifacts_summary=prior_firm_artifacts_summary,
             ),
             _one_reviewer_pass_with_tier(
                 artifact_text=artifact_text,
@@ -811,6 +831,7 @@ async def review_artifact(
                 sources_summary=sources_summary,
                 industry=industry,
                 tier="expert",
+                prior_firm_artifacts_summary=prior_firm_artifacts_summary,
             ),
         )
 
@@ -861,11 +882,13 @@ async def review_artifact(
             sources_summary=sources_summary,
             industry=industry,
             tier=primary_tier,
+            prior_firm_artifacts_summary=prior_firm_artifacts_summary,
         )
 
     # Metric ticks happen here so success + parse failure both count.
     try:
         from cyrenza.observability.metrics import (
+            record_artifact_reviewer_issue_code,
             record_artifact_reviewer_issues,
             record_artifact_reviewer_passed,
         )
@@ -874,6 +897,14 @@ async def review_artifact(
         )
         for issue in verdict.issues:
             record_artifact_reviewer_issues(severity=issue.severity)
+            # Code-keyed tick (added with the Verification-Before-Denial
+            # guardrail so prior_firm_work_contradiction surfaces in
+            # dashboards without scanning JSONB).
+            code = getattr(issue, "code", None) or ""
+            if code:
+                record_artifact_reviewer_issue_code(
+                    code=code, severity=issue.severity,
+                )
     # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
     except Exception:
         pass
@@ -919,7 +950,24 @@ _REVIEW_USER_TEMPLATE = (
     "{sources_summary}\n"
     "---\n"
     "\n"
-    "Apply the review checklist. Return ONLY the fenced JSON verdict."
+    "PRIOR FIRM-GENERATED ARTIFACTS on the same matter / client / topic\n"
+    "(retrieved from firm-knowledge with source_type=firm_generated):\n"
+    "---\n"
+    "{prior_firm_artifacts_summary}\n"
+    "---\n"
+    "\n"
+    "Apply the review checklist. In addition to the standard checks,\n"
+    "perform the SELF-CONTRADICTION check: scan the prior firm-generated\n"
+    "artifacts above and confirm this new artifact does not contradict\n"
+    "any of the firm's prior commitments, conclusions, or positions on\n"
+    "the same matter / client / topic without explicitly noting and\n"
+    "justifying the change. If you find such a contradiction, raise an\n"
+    "issue with code='prior_firm_work_contradiction', severity='major',\n"
+    "and a description that names the prior artifact + the specific\n"
+    "claim that contradicts it. If no prior firm artifacts are listed\n"
+    "above, the check is N/A — do not fabricate one.\n"
+    "\n"
+    "Return ONLY the fenced JSON verdict."
 )
 
 
@@ -927,6 +975,7 @@ async def _call_reviewer(
     *, artifact_text: str, artifact_type: str, audience: str,
     sources_summary: str, industry: str | None = None,
     default_tier: str = "expert",
+    prior_firm_artifacts_summary: str = "",
 ) -> tuple[str, str]:
     """One reviewer pass. Returns (raw_text, model_used).
 
@@ -1000,6 +1049,11 @@ async def _call_reviewer(
         audience=audience or "internal_peer",
         artifact_text=artifact_text[:30_000],
         sources_summary=(sources_summary or "(no source summary provided)")[:8_000],
+        prior_firm_artifacts_summary=(
+            prior_firm_artifacts_summary
+            or "(no prior firm-generated artifacts retrieved for this "
+               "matter / client / topic — self-contradiction check is N/A)"
+        )[:8_000],
     )
     model = get_model(model_id)
     provider = get_provider(model.provider)
