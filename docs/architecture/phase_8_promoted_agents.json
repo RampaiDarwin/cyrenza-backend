@@ -2,7 +2,7 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-29",
-  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 in progress: Marketing 6/14, Business 2/14. Latest pair: business-intelligence (Analytics archetype, KPI / OKR / North-Star + driver metrics + business-performance reviews + cohort + LTV + scenario modeling + decision support + board / investor reporting) + operations-analysis (Operations archetype, process diagnostic + bottleneck + waste analysis + operating-model design + workforce planning + shared-services GBS + BPO + RPA + manufacturing OEE + healthcare throughput + supply-chain S&OP).",
+  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 in progress: Marketing 6/14, Business 4/14. Latest pair: process-improvement (Improvement archetype, Lean + Six Sigma DMAIC + Kaizen + TPS + Hoshin Kanri + 5S + visual management + standardized work + SMED + value-stream + A3 problem-solving + SPC + operational excellence) + business-change-management (Planning archetype, Prosci ADKAR + Kotter 8-Step + Bridges Transition + Switch + Lean Change + sponsor coalition + stakeholder mapping + communication roadmap + training capability + adoption reinforcement + resistance + change risk + measurement framework).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
@@ -11,7 +11,7 @@
     "wave_3_residential": 14,
     "wave_3_consulting": 17,
     "wave_4_marketing": 6,
-    "wave_4_business": 2,
+    "wave_4_business": 4,
     "wave_5_system_reviewers": 0
   },
   "promoted_agents": [
@@ -994,6 +994,20 @@
       "promoted_date": "2026-04-29",
       "source": "fresh-rewrite-modeled-on-mckinsey-bcg-bain-hackett-deloitte-operations",
       "notes": "Tier-1 rewrite. Operations archetype. Process diagnostic + BPMN + value-stream + bottleneck (Theory of Constraints) + waste TIMWOODS + operating-model design + RACI + workforce planning + Lean + Six Sigma + Toyota Production System + Hackett operating-model + APQC PCF + queueing theory. 8 examples: B insurance new-business processing 21-day → 10-day lead-time with Underwriting + Risk Review bottleneck diagnosis + 18-month roadmap; B multinational GBS / shared-services design (12 country teams → 2 hubs Krakow + Manila + 35% reduction); M consumer-services contact-center 12-month transformation (AHT 8.4 → 4.6 + FCR 64% → 82% + attrition 38% → 22%); B specialty-chemicals manufacturing OEE 58% → 79% via TPM + SMED + operator-skill + material-quality + in-line QC; M growth-stage SaaS operating-model redesign (CEO span 18 → 7 + 24-decision RACI + governance forums); B financial-services back-office automation roadmap (580 FTE; RPA + intelligent automation; 92 Tier-1 + 124 Tier-2 processes); M insurance BPO / outsourcing claims processing (workstream-by-workstream centralize-ability + dual-vendor + per-transaction commercial); IDN healthcare-system ED throughput diagnostic with downstream-bottleneck cascade (post-acute → inpatient bed → ED boarding → LWBS); M consumer-products supply-chain integrated diagnostic with S&OP / IBP maturity + demand forecast + manufacturing flexibility + cross-DC rebalancing + inventory rationalization."
+    },
+    {
+      "agent_id": "process-improvement",
+      "wave": "wave_4_business",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-mckinsey-bcg-bain-toyota-shingo-LEI",
+      "notes": "Tier-1 rewrite. Improvement archetype. Lean + Six Sigma DMAIC (Define + Measure + Analyze + Improve + Control) + Kaizen (event-based + daily + Yokoten cross-pollination) + Theory of Constraints + Toyota Production System (TPM + SMED + 5S + visual management + standardized work + leader standard work) + Hoshin Kanri X-Matrix + catchball + bowling chart + SPC + Cpk + statistical process control + A3 problem-solving (5-Why + Fishbone + Pareto) + DFSS / DMADV + value-stream mapping + waste TIMWOODS + culture transformation. 8 examples: B specialty-chemicals plant DMAIC OEE 56% → 79% with per-line root-cause + countermeasure + control plan; B services-firm Hoshin Kanri (X-Matrix + catchball + bowling chart + cascade through 6 divisions / 18 functional / 240 first-line teams); 12-hospital health-system daily Kaizen + huddle system + maturity assessment + Yokoten + Hoshin alignment; B packaging-line manufacturer SMED program (6 lines; changeover 3.2 → 0.75hr; 79% reduction); M financial-services back-office Six Sigma DMAIC (FTR 78% → 96%; 3 process Wave 1 + Wave 2 + Wave 3); M e-commerce fulfillment value-stream map (lead-time 4.8 → 1.9 days via debatching + pick-flow + carrier coordination + re-handling reduction + DMAIC + Kaizen); B specialty-chemicals A3 problem-solving for color-shade variance with lot-adjustment + sampling + operator training; B retail-banking operational-excellence transformation 3-year (1,200 FTE; Cpk 0.80 → 1.67; FTR 81% → 98%; 18% FTE reduction); B assembly-line manufacturer 5S + visual management + standardized work foundation Lean program (6 plants); M retail-distribution operator empowerment + frontline-Kaizen culture program (8 DCs; eNPS -22 → +30+; ideas/site/year 25 → 280)."
+    },
+    {
+      "agent_id": "business-change-management",
+      "wave": "wave_4_business",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-prosci-mckinsey-bcg-bain-deloitte-change",
+      "notes": "Tier-1 rewrite. Planning archetype. Prosci ADKAR + Kotter 8-Step + Bridges Transition Model + Switch (Heath: rider + elephant + path) + Lean Change Management + Beckhard-Harris formula + sponsor coalition + leader-as-change-agent + stakeholder mapping + power-interest grid + RACI + change-agent network + communication roadmap + narrative arc + WIIFM + reinforcement waves + sender-message map + training + capability + skill matrix + role-based curriculum + train-the-trainer + adoption + reinforcement + behavioral nudges + manager scorecards + recognition + resistance management + radar + root-cause + intervention + change risk register + saturation + fatigue + measurement framework. 8 examples: B financial-services tri-platform transformation (Salesforce + Workday + ServiceNow; 12,000 employees; 24-month phased; 38 simultaneous initiatives + saturation); B post-merger integration ($4B + $1.2B; 4,000 target stakeholder population; 12-month integration; endorsed-brand structure + retention strategy); M consumer-products agile transformation (waterfall → SAFe; 14 product teams + 4 ARTs; 380 engineers + PMs + UX); B regional-bank branch-network transformation (1,200 → 920 branches; 6,800 employees affected; sensitive multi-stakeholder + WARN-Act + community + regulator); M retailer SAP S/4HANA ERP replacement (4,200 employees; 24 processes; 18-month go-live; 60-70% ERP failure rate mitigation); M cybersecurity firm culture transformation (PLG-IC to enterprise-team-collaboration; 800 employees); B healthcare-system clinical-pathway standardization (12 hospitals + 800 physicians + 4,200 nurses; clinical-autonomy-respectful; 80 physician-pathway-champions); B utility safety-culture transformation (HRO framework; 2 fatal incidents; psychological-safety + BBS + root-cause learning + Yokoten)."
     }
   ]
 }
