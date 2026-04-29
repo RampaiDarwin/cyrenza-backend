@@ -2,14 +2,14 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-29",
-  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 16 of 17 (94%). Wave 3 total: 30 of 31 (97%). Latest pair: stakeholder-research (Research archetype, qualitative-data synthesis + interview research + influence-network analysis + sentiment + change-readiness + engagement strategy) + strategy-development (Strategy archetype, growth strategy + portfolio + competitive + market-entry + strategic planning).",
+  "last_commit_progress": "Wave 3 COMPLETE \u2014 Residential 14/14 + Consulting 17/17 = 31/31 (100%). Wave 1+2+3 cumulative: 132/132 agents at uniform Tier-1. Final consulting: transformation-research (Transformation archetype, Kotter + ADKAR + transformation portfolio + sponsor coalition + capacity diagnostic + value realization + recovery plans + industry-specific patterns). Next: Wave 4 (Marketing + Business 28 agents).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
     "wave_3_residential": 14,
-    "wave_3_consulting": 16,
+    "wave_3_consulting": 17,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
@@ -931,6 +931,13 @@
       "promoted_date": "2026-04-29",
       "source": "fresh-rewrite-modeled-on-mbb-strategy",
       "notes": "Tier-1 rewrite. Strategy archetype. Corporate strategy + growth strategy + portfolio strategy + competitive strategy + market-entry + strategic planning + diagnostic frameworks. Frameworks: Lafley/Martin choice cascade, Porter Five Forces, BCG matrix, GE-McKinsey 9-box, TAM/SAM/SOM triangulation, Christensen disruption, build-buy-partner. 8 examples ($4B specialty chemicals refresh + Hybrid F, $1.5B PE distributor 2x value-creation, $200M ARR SaaS EU market-entry, global energy 30-asset portfolio + transition, $500M consumer DTC competitive response, $40B EU regional bank refresh, $1B PE healthcare buy-and-build, Fortune 500 vertical-integration acquire \\#2 supplier)."
+    },
+    {
+      "agent_id": "transformation-research",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-mckinsey-rts-bcg-turn",
+      "notes": "Tier-1 rewrite. Transformation archetype. Transformation diagnostics + change management (Kotter + ADKAR + Bridges + Switch + Prosci) + program design + execution research + change-failure forensics + industry patterns (digital, agile, post-merger, cost-out, regulatory, ESG, AI). Frameworks: ADKAR Reinforcement bottleneck, Kotter 8-step, sponsor coalition, capacity binding constraint, value tree, McKinsey transformation research. 8 examples spanning digital (B industrial 3-year roadmap with prior-failure forensic), PE recovery (14-month stalled industrial-services), PMI (.2B 3-geography 14K employees), cost-out (M M target month 8 forensic), AI (B financial services enterprise AI 8 use cases), healthcare value-based-care (6K-person 30-month CMS), portfolio rationalization (B B2B tech 9 initiatives at 145%), regulatory (B insurance IFRS 17 + Solvency II + ESG 36-month), org redesign recovery (B media middle-manager revolt)."
     }
   ]
 }
