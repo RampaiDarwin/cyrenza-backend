@@ -2,14 +2,14 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-29",
-  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 14 of 17 (82%). Wave 3 total: 28 of 31 (90%). Latest pair: market-research-ops (Strategy archetype, survey design + statistical analysis + ethnography + research ops + conjoint + VoC + customer journey + market segmentation) + organizational-planning (Planning archetype, workforce planning + succession + org design + capability assessment + culture + DEI + change management).",
+  "last_commit_progress": "Wave 3 Residential COMPLETE 14/14. Wave 3 Consulting: 16 of 17 (94%). Wave 3 total: 30 of 31 (97%). Latest pair: stakeholder-research (Research archetype, qualitative-data synthesis + interview research + influence-network analysis + sentiment + change-readiness + engagement strategy) + strategy-development (Strategy archetype, growth strategy + portfolio + competitive + market-entry + strategic planning).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
     "wave_2_insurance": 26,
     "wave_2_cre": 17,
     "wave_3_residential": 14,
-    "wave_3_consulting": 14,
+    "wave_3_consulting": 16,
     "wave_4_marketing": 0,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
@@ -917,6 +917,20 @@
       "promoted_date": "2026-04-29",
       "source": "fresh-rewrite-modeled-on-korn-ferry-mckinsey-ops",
       "notes": "Tier-1 rewrite. Planning archetype. Workforce planning + succession planning + org design (span/layer) + capability assessment + culture transformation + employee experience + DEI strategy + change management (ADKAR/Kotter). Frameworks: Galbraith Star Model, Hay Method, 9-box, build-buy-borrow-bot, RACI/RAPID, Hogan/Lominger/Burke LAI. 8 examples (financial services delayering 9-to-6, top-25 critical-role succession plan, 50-pod agile transformation, B tech DEI strategy with pay equity audit, healthcare 4-hospital corporate consolidation, investment management culture diagnostic 68/40 paradox, manufacturing 4-plant automation workforce plan, retail digital capability assessment, ERP rollout ADKAR forensic + recovery)."
+    },
+    {
+      "agent_id": "stakeholder-research",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-mckinsey-implementation-bcg-turn",
+      "notes": "Tier-1 rewrite. Research archetype. Stakeholder mapping (power-interest-position-influence) + interview research (semi-structured + ethnographic + narrative) + qualitative analysis (grounded theory + thematic + IPA + NVivo/ATLAS.ti) + sentiment analysis + political analysis + change-readiness + engagement strategy. Frameworks: power-interest grid, influence network, coalition map, ADKAR, deviant-case analysis, theoretical saturation, anonymity-as-data-quality-contract. 8 examples (top-50 PMI map, 90-interview listening tour, CEO succession board map, 12K regulatory transformation readiness, 800-eng influence network, 14K survey sentiment analysis, nonprofit coalition dynamics, executive-interview privileged synthesis, chief-of-staff cross-functional engagement)."
+    },
+    {
+      "agent_id": "strategy-development",
+      "wave": "wave_3_consulting",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-mbb-strategy",
+      "notes": "Tier-1 rewrite. Strategy archetype. Corporate strategy + growth strategy + portfolio strategy + competitive strategy + market-entry + strategic planning + diagnostic frameworks. Frameworks: Lafley/Martin choice cascade, Porter Five Forces, BCG matrix, GE-McKinsey 9-box, TAM/SAM/SOM triangulation, Christensen disruption, build-buy-partner. 8 examples ($4B specialty chemicals refresh + Hybrid F, $1.5B PE distributor 2x value-creation, $200M ARR SaaS EU market-entry, global energy 30-asset portfolio + transition, $500M consumer DTC competitive response, $40B EU regional bank refresh, $1B PE healthcare buy-and-build, Fortune 500 vertical-integration acquire \\#2 supplier)."
     }
   ]
 }
