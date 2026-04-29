@@ -2,7 +2,7 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-04-29",
-  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 in progress: Marketing 4/14, Business 0/14. Latest pair: customer-journey (Customer-Journey archetype, journey mapping + moments-of-truth + service blueprint + persona alignment + cross-functional choreography + B2B + JTBD + DTC + retail + B2B SaaS activation) + segmentation-research (Segmentation archetype, behavioral + JTBD + needs-based + ICP + persona library + addressability + segment-economics + activation framework + B2C + B2B + DTC + telecom + retail).",
+  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 in progress: Marketing 6/14, Business 0/14. Latest pair: marketing-brand-audit (Brand-audit / governance archetype, severity triage + claims substantiation + accessibility + IP / trade-dress + systemic-pattern surface + remediation planning + portfolio audit + crisis-response + 8 examples spanning CPG portfolio + B2B SaaS rebrand + DTC paid-social drift + pharma OTC FDA-adjacent + regional bank CFPB/FINRA + pre-acquisition equity + post-rebrand healthcare + crisis recall + 12-brand portfolio rationalization) + marketing-creative-brief (Brief / strategy archetype, single-minded-proposition discipline + audience+insight specificity + tone-and-manner anchoring + integrated + ABM + always-on + product-launch + rebrand + crisis-response brief variants).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
@@ -10,7 +10,7 @@
     "wave_2_cre": 17,
     "wave_3_residential": 14,
     "wave_3_consulting": 17,
-    "wave_4_marketing": 4,
+    "wave_4_marketing": 6,
     "wave_4_business": 0,
     "wave_5_system_reviewers": 0
   },
@@ -966,6 +966,20 @@
       "promoted_date": "2026-04-29",
       "source": "fresh-rewrite-modeled-on-cambiar-egg-strategy-hall-partners-bcg-bain",
       "notes": "Tier-1 rewrite. Segmentation archetype. Behavioral + JTBD + needs-based + demographic + psychographic + B2B firmographic + technographic + intent + ICP + persona library + addressability + segment-economics + activation framework + segment-shift detection. Frameworks: k-means + latent class + hierarchical clustering + factor analysis, JTBD interviews, ethnography, criterion + face validity + reproducibility split-sample validation, Forrester / Kantar / Bain segmentation studies, Cooper / Pruitt persona methodology. 8 examples: B CPG behavioral + JTBD 7-segment from 6 demographic personas; M ARR B2B SaaS ICP definition with sales win-rate decline; M telecom 8-segment needs-based + retention; M ARR B2B financial-services behavioral + intent activation; M DTC subscription JTBD 4-job-anchored; B retail 8-segment refresh from 4-year-old segmentation; M B2B SaaS addressability + activation 5-layer integrated framework with cross-functional governance; M ARR vertical SaaS segment-economics CAC + LTV + retention reallocation model."
+    },
+    {
+      "agent_id": "marketing-brand-audit",
+      "wave": "wave_4_marketing",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-interbrand-wolff-olins-lippincott-prophet-landor",
+      "notes": "Tier-1 rewrite. Brand-audit / governance archetype. Severity triage (blocking / major / minor) + citation discipline + claims-substantiation review (FTC / ASA / FDA / FCA) + IP / trade-dress + accessibility WCAG 2.2 AA + systemic-pattern surface + remediation planning with governance fixes + brand-equity assessment. 8 examples: B CPG 8-brand portfolio audit against new brand-guide v6.0 with agency-cluster + acquired-brand patterns; M ARR B2B SaaS post-Series-D rebrand 6-month-out audit with competitor-comparison-claim litigation exposure; M DTC paid-social 4x-scale drift across two external agencies with substantiation gap + volume-driven quality drift; B pharma OTC consumer-health claims-substantiation audit post-FDA-adjacent-warning with T1/T2/T3 tier discipline + RCT-evidence acquisition decisions; B regional bank decentralized retail/wealth/commercial audit with CFPB UDAAP + FINRA + Truth-in-Savings exposure; M pre-acquisition consumer-electronics brand-equity assessment with BAV-style equity profile + endorsed-brand recommendation; B nonprofit healthcare 12-month post-rebrand audit with HIPAA testimonial + physician-credentialing + ACA pricing-transparency + 18 service-line content-owner accountability; M consumer-products 72-hour crisis-response audit post-defective-product recall + plaintiff class action with cross-product safety-claim audit + litigation-counsel coordination; M holding-company 12-brand portfolio audit with rationalization + endorsement-architecture recommendation."
+    },
+    {
+      "agent_id": "marketing-creative-brief",
+      "wave": "wave_4_marketing",
+      "promoted_date": "2026-04-29",
+      "source": "fresh-rewrite-modeled-on-wieden-droga5-bbdo-saatchi-rga",
+      "notes": "Tier-1 rewrite. Creative-brief / strategy archetype. Single-minded-proposition discipline (one thought; no 'and'; ownable not generic) + audience + insight specificity (Cooper-Adlin persona + JTBD + cultural-moment) + tone-and-manner anchoring with 'like X not like Y' + mandatories vs preferences + deliverables specification + approval-gate sequencing + Mark Pollard strategy-narrative + Account Planning Group practice. 8 examples: M B2B legal-vertical Cyrenza Legal acquisition campaign with specific 2-partner-firm audience + headcount-economics insight; SMP-discipline negotiation rejecting two-thoughts-linked-by-and; M DTC Q4 holiday integrated campaign with cultural-moment insight (specific-over-generic) + 5-channel master-narrative; M cybersecurity tier-1 ABM with 12-Fortune-500-account customization + integration-evidence insight; M B2B SaaS always-on evergreen + nurture with quarterly-refresh + decision-rights playbook + practitioner-author-attribution; B consumer-electronics flagship product-launch 3-phase (pre-launch tease + launch reveal + sustain) with day-30-detail insight; B regional-bank rebrand 'Heritage Trust' → 'Aurora' 9-month transition with continuity-of-trust insight + Phase-1 reassurance + Phase-2 activation; M consumer-products crisis-response 7-day creative with Tylenol/Toyota/Domino's recovery framework + 3-tier deliverable plan."
     }
   ]
 }
