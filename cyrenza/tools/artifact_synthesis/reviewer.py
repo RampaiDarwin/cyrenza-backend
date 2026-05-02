@@ -238,13 +238,22 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "construction_draw_analysis": "debt",
     },
     # Residential Real Estate — three archetypes (listing / buyer_side
-    # / tx_coord). Archetype reviewer YAMLs forward-compatible.
+    # / tx_coord). Archetype reviewer YAMLs shipped Wave 5.
     "residential_real_estate": {
         # Listing-agent work — CMA, listing presentation, appraisal
         # rebuttal when the listing side is responding.
         "cma": "listing",
         "listing_presentation": "listing",
         "residential_appraisal_narrative": "listing",
+        # Buyer-side work — buyer market analysis, offer-strategy,
+        # buyer consultation, pre-approval / financing memo,
+        # contingency strategy, inspection-negotiation strategy.
+        "buyer_market_analysis": "buyer_side",
+        "buyer_offer_strategy": "buyer_side",
+        "buyer_consultation_summary": "buyer_side",
+        "buyer_preapproval_financing_memo": "buyer_side",
+        "buyer_contingency_strategy": "buyer_side",
+        "buyer_inspection_negotiation": "buyer_side",
         # Transaction coordinator work — inspection + title reviews.
         "residential_inspection_review": "tx_coord",
         "residential_title_commitment_review": "tx_coord",
