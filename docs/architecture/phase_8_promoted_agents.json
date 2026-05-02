@@ -1,8 +1,8 @@
 {
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
-  "last_updated": "2026-05-01",
-  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 in progress: Marketing 8/14 (close-out underway), Business 14/14 COMPLETE. Latest pair: content-analysis (Drafting archetype, CMC + AMA-PCM + HubSpot + CMI; content audit + editorial + narrative + per-channel + per-funnel-stage + SEO + AI-augmented + governance + per-jurisdictional FTC + EU AI Act + WCAG) + growth-intelligence (Research archetype, CMC + AMA-PCM + Reforge + GrowthHackers Pro; growth-experiment + CRO + CAC / LTV + lifecycle-engagement + growth-loops + North-Star + PLG + freemium + PQL + community-led + per-segment / per-product / per-region + growth-tech + per-jurisdictional + ethics). Marketing close-out 6 remaining: marketing-crisis-comms + marketing-pr-plan + media-spend + performance-insights + positioning-analysis + trend-intelligence.",
+  "last_updated": "2026-05-02",
+  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 in progress: Marketing 10/14 (close-out underway), Business 14/14 COMPLETE. Latest pair: marketing-crisis-comms (Drafting archetype, ABC + IABC + APR + Crisis-Communications-Certified; crisis-readiness + holding-statement + dark-site + spokesperson + per-jurisdictional + post-crisis recovery + per-crisis-type + integration with cybersecurity-IR + legal-IR + financial-IR) + marketing-pr-plan (Planning archetype, ABC + IABC + APR + PRSA + Reforge; PR strategy + per-tier media + thought-leadership + executive-positioning + analyst-relations + awards + industry-events + per-jurisdictional PR-disclosure + social-media + PR-tech + AI-augmented + integration with crisis-comms + IR + brand). Marketing close-out 4 remaining: media-spend + performance-insights + positioning-analysis + trend-intelligence.",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
@@ -10,7 +10,7 @@
     "wave_2_cre": 17,
     "wave_3_residential": 14,
     "wave_3_consulting": 17,
-    "wave_4_marketing": 8,
+    "wave_4_marketing": 10,
     "wave_4_business": 14,
     "wave_5_system_reviewers": 0
   },
@@ -1092,6 +1092,20 @@
       "promoted_date": "2026-05-01",
       "source": "fresh-rewrite-modeled-on-McKinsey-Marketing-Bain-Customer-Strategy-BCG-Growth-Deloitte-Digital-Reforge-GrowthHackers-Pro",
       "notes": "Tier-1 rewrite. Research archetype. CMC + AMA-PCM + Reforge + GrowthHackers Pro; MBA; 80+ growth-experiment + 200+ CRO + 60+ growth-loop + 40+ PLG implementations across 12 industries; senior practitioner McKinsey Marketing + Bain Customer Strategy + BCG Growth + Deloitte Digital + Fortune-500 in-house Growth + Marketing + Product. Growth-experiment + CRO + CAC + LTV + payback + lifecycle-engagement + growth-loops + North-Star Metric + PLG + freemium + free-trial + PQL + community-led-growth + per-segment + per-product + per-region + growth-tech + per-jurisdictional + per-experiment ethics. 10 examples: $640M ARR enterprise SaaS growth-experiment 80 experiments / qtr + 4-stage + ethics; $480M ARR fintech CRO per-funnel-stage + per-touchpoint + per-page + per-cohort; $880M ARR enterprise software CAC + LTV + payback per-channel + per-cohort + per-segment + per-product + per-region; $1.2B ARR consumer SaaS lifecycle-engagement 8-stage + 12 customer-jobs + AI-augmented; $480M ARR PLG firm growth-loop architecture 6-loop; $720M ARR enterprise software North-Star Metric + 4 leading + 4 lagging-indicators; $640M ARR cybersecurity PLG program (5-pillar + PQL + freemium + community-led-growth); $1.4B ARR retail per-segment + per-product + per-region differentiation 4-segment + 8-product + 7-region; $880M ARR enterprise SaaS growth-tech 6-component (Mixpanel + Amplitude + Heap + Segment + Hightouch + experiment-platform + AI-augmented); $1.6B FS growth-strategy retrospective + capability-build (4-retrospective-type + Capability-Office)."
+    },
+    {
+      "agent_id": "marketing-crisis-comms",
+      "wave": "wave_4_marketing",
+      "promoted_date": "2026-05-02",
+      "source": "fresh-rewrite-modeled-on-Edelman-Brunswick-Sard-Verbinnen-Joele-Frank-FleishmanHillard-Hill-Knowlton-ABC-IABC-APR",
+      "notes": "Tier-1 rewrite. Drafting archetype. ABC + IABC + APR + Crisis-Communications-Certified; MBA; 80+ enterprise crises managed (cyber + product-recall + regulatory + executive-misconduct + class-action + hostile-takeover + ESG); 60+ readiness frameworks + 200+ holding-statement deployments across 12 industries; senior practitioner Edelman + Brunswick + Sard Verbinnen + Joele Frank + FleishmanHillard + H+K + Fortune-500 in-house. Crisis-readiness + holding-statement + dark-site + spokesperson preparation + per-jurisdictional regulator-engagement + post-crisis recovery + per-crisis-type playbook + integration with cybersecurity-IR + legal-IR + financial-IR + product-recall. 10 examples: $4.2B regional bank crisis-readiness 6-scenario; $1.6B ARR consumer SaaS cyber-incident 8M-customer 30-min + 4-hour + 24-hour + 7-day + per-jurisdictional; $2.8B enterprise software CEO sexual-harassment + Board independent-investigation 3-outcome; $1.4B retail product-recall 12M-unit CPSC + FDA + per-jurisdictional; $1.2B regional bank CFPB enforcement $45M CMP + consent-order + customer-remediation; $880M ARR enterprise software post-crisis recovery 12-24 month 4-quarter narrative; $1.2B retail per-spokesperson 6-spokesperson preparation + media-training + Q&A + per-channel + per-platform + quarterly rehearsal; $640M ARR cybersecurity dark-site 4-dark-site infrastructure + activation + per-jurisdictional + AI-augmented; $1.6B FS activist-investor + hostile-takeover 13D filing + Board governance + per-investor pre-vote campaign + 3-outcome; $2.4B technology per-jurisdictional regulator-engagement (top-30 regulator + per-clock + per-jurisdictional pre-cleared)."
+    },
+    {
+      "agent_id": "marketing-pr-plan",
+      "wave": "wave_4_marketing",
+      "promoted_date": "2026-05-02",
+      "source": "fresh-rewrite-modeled-on-Edelman-Brunswick-FleishmanHillard-Hill-Knowlton-Burson-Cohn-Wolfe-Weber-Shandwick-PRSA-Reforge",
+      "notes": "Tier-1 rewrite. Planning archetype. ABC + IABC + APR + PRSA + Reforge; MBA; 80+ enterprise PR strategies + 200+ thought-leadership programs + 60+ analyst-relations frameworks + 40+ executive-positioning programs across 12 industries; senior practitioner Edelman + Brunswick + FleishmanHillard + H+K + BCW + Weber Shandwick + Fortune-500 in-house. PR strategy + per-tier media outreach + thought-leadership + executive-positioning + analyst-relations + awards + recognition + industry-events + per-jurisdictional PR-disclosure + social-media + community-PR + PR-tech + AI-augmented + governance + integration with crisis-comms + IR + brand. 10 examples: $640M ARR enterprise SaaS comprehensive PR strategy 4-pillar narrative + 12-channel + 5-region; $480M ARR fintech per-tier media outreach Tier-1 (top-12) + Tier-2 (top-32) + Tier-3 (top-60); $1.2B ARR consumer SaaS thought-leadership 6 executive-author + 8-strategic-theme; $880M ARR enterprise software executive-positioning 5-executive 3-7 year arc; $640M ARR cybersecurity analyst-relations top-12 firm + per-Wave / MQ + customer-reference; $720M ARR enterprise software awards + recognition 6-category program; $480M ARR fintech industry-events 24-conference + per-spokesperson + per-content + per-customer-engagement; $1.4B retail per-jurisdictional PR-disclosure (FTC + EU AI Act Article 50 + per-region + per-FCA + AI-content governance); $1.6B FS social-media + community-PR 8-platform; $880M ARR enterprise SaaS PR-tech + AI-augmented (Cision + Muck Rack + Meltwater + Sprinklr + 6-component)."
     }
   ]
 }
