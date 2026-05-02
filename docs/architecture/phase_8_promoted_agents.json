@@ -2,7 +2,7 @@
   "version": "1.0.0",
   "description": "Tracking file for agents promoted from Phase-8 rewrite. Once an agent_id appears here, it is REMOVED from the Phase-8 rewrite allowlist in tests/test_agent_yaml_quality.py + tests/test_agent_vocabulary_discipline.py + tests/test_few_shot_diversity.py and must thereafter pass all 3 CI gates strictly. Agents are added to this list when their Tier-1 rewrite is committed + reviewed + judge-score-validated.",
   "last_updated": "2026-05-03",
-  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 COMPLETE: Marketing 14/14 + Business 14/14. Latest pair: positioning-analysis (Research archetype, CMC + AMA-PCM + Reforge + Pragmatic Institute + JTBD; positioning statement Crawford framework + Lafley-Martin Where-to-Play / How-to-Win + Trout-Ries + JTBD analysis Christensen + Ulwick + Klement + competitive differentiation per-attribute + market segmentation + perceptual mapping + per-product positioning + category creation + positioning testing + per-jurisdictional compliance + integrated retrospective) + trend-intelligence (Research archetype, CMC + AMA-PCM + APF + Reforge + IFTF Foresight; trend-forecasting per-signal-strength + velocity + trajectory + weak-signal scanning 12-source + scenario-planning Schwartz + Wack + GBN four-scenarios + foresight synthesis per-domain + per-domain trend mapping technology + economic + societal + regulatory + per-vertical + AI-augmented + per-segment + per-product + per-region trend-implication + trend-tech Brandwatch + Talkwalker + Synthesio + per-jurisdictional foresight compliance + integrated retrospective + per-source bias-mitigation + AI-augmented foresight). Wave 4 Marketing close-out COMPLETE 14/14. Phase 8 transitions to Wave 5 system reviewers next.",
+  "last_commit_progress": "Wave 3 COMPLETE 31/31. Wave 4 COMPLETE: Marketing 14/14 + Business 14/14. Wave 5 system reviewers underway: Insurance pair 1 shipped (P&C + L&H archetype reviewers; bring system-reviewer count from 17 → 19; Insurance archetype coverage at 2/4: P&C + L&H done, reinsurance + claims pending). P&C reviewer covers: state-specific statutory framework + cat-event exclusion analysis + ACV/RCV depreciation + GL coverage triggers + workers comp jurisdiction + AOE/COE + subrogation potential + ALAE/ULAE reserve methodology + EUO posture + bad-faith exposure + reservation-of-rights. L&H reviewer covers: contestability period framework + material misrepresentation + ERISA standard of review + medical-necessity review trail + HIPAA/PHI handling + pre-existing condition + look-back + own-occ vs any-occ disability + LTC ADL benefit trigger + MA/Part D coordination + LIS + suicide clause + accidental death. Both registered in reviewer.py ARTIFACT_TYPE_TO_ARCHETYPE mapping (already supported p_c + l_h slugs forward-compatible); both load in registry; lookup verified (coverage_opinion → p_c; actuarial_report → l_h; reinsurance_treaty_memo falls through to vertical reviewer pending Pair 2). Wave 5 next: Insurance pair 2 (reinsurance + claims) → CRE archetype trio (underwriting / debt / asset_mgmt) → Residential trio (listing / buyer_side / tx_coord) → Consulting trio (strategy / ops / digital) → Marketing pair (brand / performance) → Business trio (hr_people / finance_acct / ops).",
   "promoted_count_per_wave": {
     "wave_1_legal": 28,
     "wave_1_finance": 30,
@@ -12,7 +12,7 @@
     "wave_3_consulting": 17,
     "wave_4_marketing": 14,
     "wave_4_business": 14,
-    "wave_5_system_reviewers": 0
+    "wave_5_system_reviewers": 2
   },
   "promoted_agents": [
     {
