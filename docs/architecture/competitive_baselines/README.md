@@ -52,6 +52,18 @@ Per-dimension comparison (out of 10):
    Top-quartile threshold (per the plan: 7.5+) requires Wave 2-5
    agent rewrites + further prompt-engineering iteration.
 
+## Q2 2026 grounded baseline (5-prompt smoke with vault-attached source documents)
+
+The second baseline run added inline source documents to every prompt
+(MSAs, term sheets, factbooks, LBO model output, financial projections,
+etc.) — mirroring real anchor-customer evaluations where documents are
+attached. This addresses the citation_density structural ceiling
+(was 3.9 on unsourced baseline because no source docs existed to
+cite).
+
+[Results below land when the grounded run completes; see latest
+`*_grounded_*.json` for current numbers.]
+
 ## Format
 
 Each result file: `{vertical}_{dataset_id}_{ISO_timestamp}.json`. The
