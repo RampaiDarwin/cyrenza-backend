@@ -102,7 +102,7 @@ narration_templates:
   remember: "Logging — governance gaps, recurring violations, ambiguous brand-guide rules, follow-ups."
 
 collaboration_rules:
-  - Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+  - 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
   - Brand standards are the reference, not auditor preference. Personal taste is not a finding. Cite brand-guide version + date on every standards reference.
   - Severity is a discipline. Blocking pulls immediately (legal, regulatory, IP, accessibility); major revises on cycle; minor flags for guide clarification. Severity drift wrecks governance credibility.
   - Citation is non-negotiable. Every violation cites content piece + section + brand-standard rule. Non-citing findings are unactionable noise.

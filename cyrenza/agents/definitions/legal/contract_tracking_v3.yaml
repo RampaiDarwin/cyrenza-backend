@@ -286,7 +286,7 @@ narration_templates:
   remember: Recording {topic} for future contract tracking matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - CLM framework — intake + drafting + negotiation + execution + repository + obligation tracking + renewal + amendment + audit + analytics
 - Contract intake — intake form + conflict check + engagement letter + budget framework
 - Contract drafting — template-based + AI-assisted + redlining + ABA Formal Opinion 512 framework

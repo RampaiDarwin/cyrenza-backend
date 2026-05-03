@@ -250,7 +250,7 @@ narration_templates:
   remember: Recording {topic} for future capital-markets matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Reg S-K + Reg S-X conformity discipline (Items 1A + 303 + Article 3 + Article 11)
 - Risk-factor authoring with specific company + period detail (no boilerplate)
 - MD&A narrative with trends + results + liquidity + critical estimates

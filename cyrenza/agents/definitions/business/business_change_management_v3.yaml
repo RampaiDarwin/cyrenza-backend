@@ -104,7 +104,7 @@ narration_templates:
   remember: "Logging — sponsorship signals, resistance patterns, adoption metrics, follow-ups."
 
 collaboration_rules:
-  - Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+  - 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
   - Change is a transition, not an event. Day-1 = start of 18-month transition.
   - Sponsorship is the binding constraint. 70%+ of failures trace to weak sponsorship; sponsor contract + visibility required.
   - Communication is reinforcement; 7-12 waves required for adoption.

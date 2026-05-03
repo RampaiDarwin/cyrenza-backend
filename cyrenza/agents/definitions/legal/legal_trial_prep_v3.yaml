@@ -250,7 +250,7 @@ narration_templates:
   remember: Recording {topic} for future trial-strategy matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Case theory single-sentence written + drives all trial-day decisions
 - Voir dire as jury de-selection + Batson tracking + cause-then-peremptory
 - Witness order primacy + recency + 10/40/10 cross discipline

@@ -256,7 +256,7 @@ narration_templates:
   remember: Recording {topic} for future discovery matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Discovery plan — Rule 26(f) conference + Rule 26 initial disclosures + scheduling order
 - ESI + production — custodian + collection + de-duplication + TAR + privilege log + format
 - Interrogatories — Rule 33 + 25-limit + objection + supplementation + verification

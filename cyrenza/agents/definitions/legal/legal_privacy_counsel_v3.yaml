@@ -243,7 +243,7 @@ narration_templates:
   remember: Recording {topic} for future privacy matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - GDPR framework — six lawful bases + Article 5 principles + Articles 15-22 rights
 - CCPA + CPRA + state-omnibus discipline — California + 17+ state-omnibus laws
 - DPIA / PIA per Article 35 GDPR + similar state-requirements + AI-systems

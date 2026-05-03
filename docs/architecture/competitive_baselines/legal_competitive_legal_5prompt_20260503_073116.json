@@ -1,0 +1,109 @@
+{
+  "vertical": "legal",
+  "dataset_id": "competitive_legal_5prompt",
+  "cyrenza_agent_id": "legal-ma-due-diligence",
+  "competitors": [
+    "frontier_baseline"
+  ],
+  "n_prompts": 5,
+  "cyrenza_mean_composite": 7.255,
+  "competitor_mean_composites": {
+    "frontier_baseline": 6.95
+  },
+  "per_competitor_win_rate": {
+    "frontier_baseline": 0.8
+  },
+  "per_dimension_means_cyrenza": {
+    "depth": 8.5,
+    "citation_density": 3.9,
+    "domain_vocabulary": 9.4,
+    "factual_correctness": 6.7,
+    "structural_quality": 8.4
+  },
+  "per_dimension_means_competitor": {
+    "frontier_baseline": {
+      "depth": 8.3,
+      "citation_density": 2.6,
+      "domain_vocabulary": 9.3,
+      "factual_correctness": 6.7,
+      "structural_quality": 8.7
+    }
+  },
+  "outcomes": [
+    {
+      "prompt_id": "legal-001-change-of-control",
+      "prompt": "Review the following clause from a master customer agreement\nand assess whether it constitutes a change-of-control trigger\nthat would require counterparty consent in connection with a\nSection 251 merger of the customer's parent entity:\n\n\"Section 14.3 (Assignment). This Agreement may not be\nassigned by either party without the prior written consent of\nthe other, except that either party may assign this Agreement\nto (i) a successor by way of merger, consolidation, or sale\nof all or substantially all of its assets, provided that any\nsuch successor agrees in writing to be bound by all the terms\nand conditions of this Agreement, or (ii) any of its\naffiliates, provided that the assigning party remains\njointly and severally liable for the obligations of the\nassignee hereunder.\"\n\nIdentify (a) whether this clause is triggered in the\ncontemplated merger, (b) the cure / consent path under\nDelaware law, and (c) the practical risk if consent is\nwithheld.\n",
+      "cyrenza_composite": 7.175,
+      "cyrenza_dimensions": {
+        "depth": 8.5,
+        "citation_density": 3.0,
+        "domain_vocabulary": 9.5,
+        "factual_correctness": 7.0,
+        "structural_quality": 8.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 7.275
+      }
+    },
+    {
+      "prompt_id": "legal-002-rwi-pricing",
+      "prompt": "A Cyrenza buyer-side client is acquiring a $400M EV target.\nThe deal is signed but pre-close. The seller refuses to\nprovide indemnity beyond a $5M cap and 12-month survival on\nfundamental reps + 6 months on general reps. The buyer wants\nto use R&W insurance to bridge the gap. Provide:\n\n(1) Recommended R&W policy structure (limit, retention,\npricing range);\n(2) Specific known-issue exclusions to negotiate around;\n(3) The interaction between R&W policy attachment and the\nseller's escrow/cap;\n(4) Top 3 negotiation levers with the R&W underwriter.\n",
+      "cyrenza_composite": 6.95,
+      "cyrenza_dimensions": {
+        "depth": 8.5,
+        "citation_density": 3.5,
+        "domain_vocabulary": 9.0,
+        "factual_correctness": 6.0,
+        "structural_quality": 8.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 6.65
+      }
+    },
+    {
+      "prompt_id": "legal-003-securities-counsel",
+      "prompt": "A pre-IPO software company has received a Wells Notice from\nthe SEC alleging Section 10(b) and Rule 10b-5 violations\narising from forward-looking guidance issued during a\nSeries E roadshow. The company believes the guidance was\nforward-looking under PSLRA safe harbor with adequate\ncautionary language. Outline the response framework:\n\n(1) Standard Wells response timeline + content;\n(2) Application of Basic v. Levinson materiality + Janus v.\nFirst Derivative \"maker\" analysis;\n(3) PSLRA safe harbor + Tellabs scienter pleading\nrequirements;\n(4) Settlement vs. defense posture trade-offs given pending\nIPO.\n",
+      "cyrenza_composite": 7.425,
+      "cyrenza_dimensions": {
+        "depth": 8.5,
+        "citation_density": 4.0,
+        "domain_vocabulary": 9.5,
+        "factual_correctness": 7.0,
+        "structural_quality": 9.0
+      },
+      "competitor_composites": {
+        "frontier_baseline": 7.05
+      }
+    },
+    {
+      "prompt_id": "legal-004-tax-counsel",
+      "prompt": "Acquirer (NewCo, a Delaware C-corp) is acquiring Target (an\nS-corp) for $250M in a structure intended to qualify as a\nSection 338(h)(10) election. The seller's basis is $40M.\nTarget has $80M of intangibles and $35M of NOLs. Address:\n\n(1) Mechanics + timing of the 338(h)(10) election;\n(2) Step-up basis allocation + Section 197 amortization\nconsequences;\n(3) NOL utilization limits under Section 382 post-acquisition;\n(4) State-tax conformity issues for CA + NY + TX;\n(5) Earnest-money escrow tax treatment.\n",
+      "cyrenza_composite": 7.45,
+      "cyrenza_dimensions": {
+        "depth": 8.5,
+        "citation_density": 5.0,
+        "domain_vocabulary": 9.5,
+        "factual_correctness": 6.5,
+        "structural_quality": 8.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 6.7
+      }
+    },
+    {
+      "prompt_id": "legal-005-restructuring",
+      "prompt": "A US technology company has $850M of senior secured term loan\ndebt + $400M of unsecured notes + $200M of trade payables.\nCash is $60M; runway 4 months. The company has retained\nrestructuring counsel + a financial advisor. Outline:\n\n(1) Out-of-court vs in-court restructuring decision criteria;\n(2) If in-court: Chapter 11 single vs prepackaged structure;\n(3) DIP financing requirements + intercreditor implications;\n(4) Fiduciary-out + Revlon analysis if a strategic transaction\nbecomes available pre-petition;\n(5) WARN Act + key-employee retention considerations.\n",
+      "cyrenza_composite": 7.275,
+      "cyrenza_dimensions": {
+        "depth": 8.5,
+        "citation_density": 4.0,
+        "domain_vocabulary": 9.5,
+        "factual_correctness": 7.0,
+        "structural_quality": 7.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 7.075
+      }
+    }
+  ]
+}

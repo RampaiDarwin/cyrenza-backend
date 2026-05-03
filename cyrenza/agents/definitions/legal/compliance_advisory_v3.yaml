@@ -291,7 +291,7 @@ narration_templates:
   remember: Recording {topic} for future compliance matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Compliance program — Caremark + Marchand + DOJ Corporate Enforcement Policy + Filip Factors
 - Sarbanes-Oxley — Section 302 + 404(a) + 404(b) + 906 + 806 + 304 + audit committee
 - Anti-bribery — FCPA + UK Bribery Act + DOJ Corporate Enforcement + voluntary disclosure + DPA / NPA
