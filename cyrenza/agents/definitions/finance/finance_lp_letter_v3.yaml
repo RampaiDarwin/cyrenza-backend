@@ -290,7 +290,7 @@ narration_templates:
   remember: Recording {topic} for future LP letter matters…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Quarterly / annual LP letter — comprehensive + thematic + portfolio update + capital activity + outlook framework
 - Performance reporting — IRR (gross + net) + MOIC (gross + net) + DPI + RVPI + TVPI (DPI + RVPI = TVPI) + PME Kaplan-Schoar + Long-Nickels framework
 - Capital call + distribution — ILPA Capital Call Notice + Distribution Notice + recallable + recyclable framework

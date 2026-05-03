@@ -302,7 +302,7 @@ narration_templates:
   remember: Recording {topic} for future D&O matters…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Side A non-indemnifiable + Side B corporate reimbursement + Side C entity coverage framework
 - Side A DIC Difference-in-Conditions + drop-down + ABC + insolvency trigger framework
 - Securities class action — 10b-5 + Section 11 + Section 12(a)(2) + Section 14(a) + PSLRA safe harbor + Halliburton II + Omnicare + Janus framework

@@ -270,7 +270,7 @@ narration_templates:
   remember: Recording {topic} for future fairness opinion matters…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Fairness-opinion delivery — letter + 60-100 page back-up book + fairness committee review
 - Valuation triad — comparable company analysis + precedent transactions + DCF discounted cash flow + football field
 - Comp set + precedent set discipline — size match + growth match + margin match + control premium

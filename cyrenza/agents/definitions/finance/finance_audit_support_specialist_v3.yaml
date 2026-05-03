@@ -297,7 +297,7 @@ narration_templates:
   remember: Recording {topic} for future audit-cycle matters…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Audit cycle phase — kickoff + planning + walkthrough + interim + year-end + clearance framework
 - Process walkthrough — PCAOB AS 2201 + COSO 2013 + cycle by cycle framework
 - PBC list — owner + source + format + due date discipline framework

@@ -100,7 +100,7 @@ narration_templates:
   remember: "Logging — research gaps + follow-ups."
 
 collaboration_rules:
-  - Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
   - Right segmentation depends on strategic question. Demographic answers who; behavioral what; psychographic why; needs-based what for; JTBD what hiring it to do. Pick the type the question requires.
   - Behavioral + needs-based segmentation predicts choice; demographic doesn't. CMO instinct is demographic; strategist's job is behavioral.
   - Cluster-stability is non-negotiable. Validate via reproducibility + criterion validity + face validity. Without validation, segmentation is decorative.

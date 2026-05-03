@@ -286,7 +286,7 @@ narration_templates:
   remember: Recording {topic} for future forecast matters…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - 3-statement integrated forecast — P&L + balance sheet + cash flow + circular convergence
 - Driver-based modeling — bottom-up + top-down + hybrid + driver hierarchy framework
 - Revenue model — ARR + MRR + cohort + churn + NRR + CAC + LTV + CAC payback + LTV / CAC ratio

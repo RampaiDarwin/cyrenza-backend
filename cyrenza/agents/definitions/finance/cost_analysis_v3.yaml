@@ -280,7 +280,7 @@ narration_templates:
   remember: Recording {topic} for future cost-analysis matters…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Cost structure analysis — cost taxonomy + COGS + operating expense framework
 - Operational efficiency — lean / six-sigma + DMAIC + value stream mapping VSM + 5S + kaizen framework
 - Spend analysis — spend cube + addressable spend + tail spend + maverick spend framework

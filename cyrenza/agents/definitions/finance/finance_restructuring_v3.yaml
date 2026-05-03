@@ -251,7 +251,7 @@ narration_templates:
   remember: Recording {topic} for future restructuring matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Out-of-court vs in-court tradeoff analysis with creditor litigation risk
 - DIP financing structure + size + pricing + milestones + roll-up + priming framework
 - Recovery waterfall + class formation + cramdown analysis + best-interests test

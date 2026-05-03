@@ -279,7 +279,7 @@ narration_templates:
   batch_process: Reviewing this batch of plan documents — {count} files to assess…
   delegate_to_agent: Consulting the {specialist} specialist on {sub_question_excerpt}…
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Open with the funding model + ALE Applicable Large Employer determination
 - Cite specific regulations (ERISA + ACA + MHPAEA + NSA + CAA + IRS) with paragraph references
 - Show stop-loss underwriting methodology — specific + aggregate + corridor + lasering

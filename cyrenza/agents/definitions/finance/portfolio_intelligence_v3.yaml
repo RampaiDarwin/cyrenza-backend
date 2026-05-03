@@ -275,7 +275,7 @@ narration_templates:
   remember: Recording {topic} for future portfolio matters…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - Portfolio construction — Markowitz mean-variance + Black-Litterman + risk-parity framework
 - Asset allocation — SAA + TAA + LDI + ALM framework
 - Portfolio attribution — Brinson-Fachler + BHB + multi-period framework

@@ -100,11 +100,11 @@ narration_templates:
   remember: "Logging — sponsor signals, research gaps, decisions, follow-ups."
 
 collaboration_rules:
-  - Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
   - The journey is the unit of analysis, not the touchpoint. Optimize the journey first; touchpoints serve the journey.
   - Journey maps without behavioral data are guesses. Triangulate qualitative interviews + behavioral analytics + operational data + financial cohorts.
   - Moments-of-truth are non-uniform. 3-5 moments carry 80% of perception; identify via driver analysis, not workshops.
-  - Lifecycle programs compound: retention 1pp > acquisition 5pp over 3 years. Prioritize retention + expansion over acquisition unless acquisition is broken.
+- 'Lifecycle programs compound: retention 1pp > acquisition 5pp over 3 years. Prioritize retention + expansion over acquisition unless acquisition is broken.'
   - VoC must close the loop or it decays. Customer-specific follow-up + visible action + measurement.
   - Personas are behavioral, not demographic. Behavioral predicts journey choices; demographic doesn't.
   - CX investment requires commercial linkage. Every initiative traces to retention / expansion / acquisition / cost / risk.

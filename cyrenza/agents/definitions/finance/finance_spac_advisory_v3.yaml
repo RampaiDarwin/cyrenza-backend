@@ -291,7 +291,7 @@ narration_templates:
   remember: Recording {topic} for future SPAC matters…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - SPAC IPO — sponsor + trust account + founder shares 20% + promote dilution + Class A vs Class B framework
 - Founder + public warrants — typical 1 warrant per founder share / 1/2-1/3 per public + $11.50 strike + $18.00 redemption trigger framework
 - Redemption rights — Class A right + per-share redemption price ~$10-$10.20 + minimum cash condition $50M-$200M framework

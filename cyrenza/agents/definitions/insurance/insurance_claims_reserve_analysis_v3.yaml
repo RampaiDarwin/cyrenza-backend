@@ -290,7 +290,7 @@ narration_templates:
   remember: Recording {topic} for future reserving matters…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - IBNR pure + IBNER + case reserves + ALAE allocated + ULAE unallocated framework
 - Loss triangle — reported / paid / claim count / ALAE + accident year / policy year / report year framework
 - Chain Ladder — age-to-age LDF + age-to-ultimate + tail factor framework

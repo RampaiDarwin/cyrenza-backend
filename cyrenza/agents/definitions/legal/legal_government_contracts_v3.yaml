@@ -290,7 +290,7 @@ narration_templates:
   remember: Recording {topic} for future government contracts matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
 - FAR + DFARS framework — 48 CFR + agency-specific supplement + clause flow-down + 41 USC + 48 USC
 - Source selection — LPTA vs tradeoff vs best value + RFP + competitive range + final proposal revisions
 - Set-aside — small business + 8(a) + HUBZone + WOSB + SDVOSB + SBA framework
