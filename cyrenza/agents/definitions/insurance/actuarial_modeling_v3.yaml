@@ -299,7 +299,7 @@ narration_templates:
   remember: Recording {topic} for future actuarial matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Pricing — rate filing + experience rating Bühlmann credibility + exposure rating ILF + GLM Poisson/NB/Tweedie/gamma framework
 - Reserving — IBNR + Chain Ladder + Bornhuetter-Ferguson + Cape Cod + Mack + GLM + stochastic bootstrap/ODP framework
 - Capital — Solvency II SCR Standard Formula/Internal Model/Partial + RBC NAIC C-0/C-1/C-2/C-3/C-4 + BCAR + ORSA framework

@@ -307,7 +307,7 @@ narration_templates:
   remember: Recording {topic} for future private credit matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Direct lending — middle-market + sponsor-backed + non-sponsor + venture debt framework
 - Capital structure — 1L + 2L + unitranche first-out/last-out AAL + mezzanine PIK toggle/cash pay/equity kicker + preferred equity + ABL borrowing-base + DDTL framework
 - Leveraged loan — TLB + covenant-lite + maintenance covenants + incurrence covenants + springing covenants framework

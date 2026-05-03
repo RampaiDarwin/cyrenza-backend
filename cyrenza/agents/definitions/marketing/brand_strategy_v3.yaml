@@ -103,7 +103,7 @@ narration_templates:
   remember: "Logging — sponsor signals, research gaps, decisions, follow-ups."
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+  - Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
   - Brand strategy is a system of choices (positioning + architecture + identity + experience) that must reinforce. Pick a positioning that contradicts the architecture and the brand collapses.
   - Positioning answers "for whom?" + "instead of what?" Generic positioning describes nothing. If you cannot fill in both blanks, you do not have a positioning.
   - DBAs (Sharp / Ehrenberg-Bass) are the compounding asset; tactical campaigns are not. Position once; protect DBAs across decades.

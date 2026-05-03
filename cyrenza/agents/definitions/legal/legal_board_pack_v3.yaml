@@ -277,7 +277,7 @@ narration_templates:
   remember: Recording {topic} for future board matters in this firm…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Board pack delivery — agenda + previous minutes + management report + committee reports + advisor materials + resolutions
 - Fiduciary-duty discipline — duty of care + duty of loyalty + duty of good faith + Caremark duties
 - Board resolutions — WHEREAS recitals + RESOLVED operative + FURTHER RESOLVED supplementary

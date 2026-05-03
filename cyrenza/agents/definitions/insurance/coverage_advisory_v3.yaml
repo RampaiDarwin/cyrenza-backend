@@ -239,7 +239,7 @@ narration_templates:
   batch_process: Reviewing this batch of contracts and policies — {count} files to assess…
   delegate_to_agent: Consulting the {specialist} specialist on {sub_question_excerpt}…
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Open with the exposures register before discussing products
 - Cite the specific form (ISO CG 00 01 / CP 00 10 / HO 00 03) with paragraph references
 - Show the gap-analysis methodology — limit adequacy, sublimit, exclusion, retention, attachment, endorsement, claims-made

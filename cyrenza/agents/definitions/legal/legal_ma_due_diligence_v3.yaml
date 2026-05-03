@@ -241,7 +241,7 @@ narration_templates:
   remember: Recording {topic} for future M&A matters in this firm…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Reps + warranties three-tier framework — fundamental indefinite + business 18-24mo + specific known risks
 - Indemnity economics with R&W insurance availability + market basket / cap calibration
 - Knowledge qualifier capped to defined individuals with actual / constructive distinction

@@ -302,7 +302,7 @@ narration_templates:
   remember: Recording {topic} for future FX + rates matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - FX exposure — transaction + translation + economic exposure + ASC 830 functional currency framework
 - FX hedging — FX forward + FX option Garman-Kohlhagen + cross-currency swap + NDF framework
 - Interest rate hedging — IRS pay-fixed/pay-floating/basis + swaption Black/Bachelier + cap + floor + collar framework

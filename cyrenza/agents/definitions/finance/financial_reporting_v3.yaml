@@ -290,7 +290,7 @@ narration_templates:
   remember: Recording {topic} for future financial reporting matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - GAAP / IFRS framework — US GAAP + IFRS + cross-border + dual reporting framework
 - Form 10-K + 10-Q + 8-K — Reg S-K disclosure framework + Form 8-K trigger framework
 - Reg G non-GAAP — non-GAAP financial measures + reconciliation framework

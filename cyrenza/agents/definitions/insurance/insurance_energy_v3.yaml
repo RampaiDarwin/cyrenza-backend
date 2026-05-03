@@ -316,7 +316,7 @@ narration_templates:
   remember: Recording {topic} for future energy matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Upstream onshore (drilling / completion / production / workover / frac) + offshore (jack-up / semi-submersible / drillship / spar / FPSO) + IADC framework
 - OEE Operators Extra Expense + control of well (blowout / lost-in-hole / cratering / capping / relief well) + Lloyd's WELCAR 2001 + LMA OEE + LSW1240 framework
 - Downstream refining (cracker / reformer / alkylation / Texas City) + petrochemical (ethylene / propylene / benzene / LDPE / HDPE / Bhopal) + LNG + tank terminal framework

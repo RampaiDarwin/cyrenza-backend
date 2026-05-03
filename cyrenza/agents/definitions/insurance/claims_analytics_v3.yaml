@@ -289,7 +289,7 @@ narration_templates:
   remember: Recording {topic} for future claims analytics matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Frequency-severity — claim frequency claims/exposures + claim severity losses/claims + pure premium frequency × severity + rate adequacy framework
 - GLM Generalized Linear Model — Poisson / Negative Binomial / Tweedie / gamma + log-link / canonical link framework
 - Claim leakage — over-reserving + under-reserving + missed subrogation + adjuster bias framework

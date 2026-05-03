@@ -280,7 +280,7 @@ narration_templates:
   remember: Recording {topic} for future knowledge management matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Knowledge management — practice-group + research repository + clause library + precedent bank + document automation + AI-assisted drafting + matter management
 - Practice-group framework — corporate + litigation + tax + employment + IP + regulatory + bankruptcy + real estate
 - Research repository — case law + statutory + regulatory + secondary authority + clause library + precedent bank

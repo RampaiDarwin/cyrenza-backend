@@ -252,7 +252,7 @@ narration_templates:
   remember: Recording {topic} for future securities matters in this firm…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Materiality assessed per Basic v Levinson reasonable-investor standard with qualitative + quantitative analysis
 - Forward-looking statements with PSLRA safe-harbor identification + meaningful cautionary language
 - Section 16 + Section 13(d) timing + content discipline (Form 4 within 2 business days; Schedule 13D within 10 days)

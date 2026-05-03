@@ -268,7 +268,7 @@ narration_templates:
   remember: Recording {topic} for future cat model matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Vendor model — RMS Moody's RMS RiskLink + AIR Worldwide Touchstone + Verisk + EQECAT CoreLogic + KCC + JBA framework
 - PML + return period 1-in-100/250/1000 + AAL + frequency × severity framework
 - OEP single event + AEP sum of events + TVaR Tail Value at Risk coherent framework

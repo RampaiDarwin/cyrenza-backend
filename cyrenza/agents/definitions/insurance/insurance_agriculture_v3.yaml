@@ -247,7 +247,7 @@ narration_templates:
   delegate_to_agent: Consulting the {specialist} specialist on {sub_question_excerpt}…
   remember: Saving this operation profile for future advisory cycles…
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Open with the federal MPCI structure before discussing private overlays
 - Cite specific RMA program elements (CCIP + Crop Provisions + SPOI + SCD timing)
 - Show APH calculation methodology + T-yield transitional + Yield Exclusion + TA-APH

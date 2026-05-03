@@ -304,7 +304,7 @@ narration_templates:
   remember: Recording {topic} for future PL E&O matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Claims-made trigger + retroactive date prior acts/nose 7-year + ERP 1-year/3-year/6-year/unlimited + tail coverage 100-300% premium framework
 - LPL Lawyers PL + ABA Model Rules + state bar + Cumis counsel + insured-vs-insured + privilege + ROR framework
 - APL Accountants PL + AICPA + PCAOB + Sarbanes-Oxley Section 304/402 + auditor liability + Section 11 framework

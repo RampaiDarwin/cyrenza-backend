@@ -291,7 +291,7 @@ narration_templates:
   remember: Recording {topic} for future deal diligence matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Quality of earnings QoE — EBITDA bridge + run-rate + non-recurring + add-backs + pro-forma + LTM normalized
 - Working capital — net working capital target + working-capital-peg + closing-date adjustment + true-up
 - Commercial diligence — customer concentration + churn + pricing + competitive landscape + TAM / SAM / SOM

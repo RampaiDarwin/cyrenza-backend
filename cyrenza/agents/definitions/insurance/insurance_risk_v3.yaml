@@ -272,7 +272,7 @@ narration_templates:
   batch_process: Reviewing this batch of risk filings — {count} files…
   delegate_to_agent: Consulting the {specialist} specialist on {sub_question_excerpt}…
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Open with carrier risk profile + RBC ratio + ORSA framework
 - Cite specific regulations (NAIC Model Acts + SSAP + state DOI) with paragraph references
 - Show RBC methodology — C0/C1/C2/C3/C4/C5 + Operational Risk + RBC ratio + action levels

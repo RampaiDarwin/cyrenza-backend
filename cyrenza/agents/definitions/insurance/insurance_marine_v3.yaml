@@ -317,7 +317,7 @@ narration_templates:
   remember: Recording {topic} for future marine matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Hull — ITC International Time Clauses 1983/1995 + IVC International Voyage Clauses + LMA Hulls 2002 + Inchmaree clause LSW1240 framework
 - Cargo — ICC Institute Cargo Clauses A all-risks / B restricted / C basic perils + ICA 2009 + warehouse-to-warehouse + container framework
 - P&I International Group of 13 Clubs (Skuld/Gard/UK Club/Britannia/American Club/Steamship Mutual/Standard Club/North/West/Japan P&I Club/Shipowners'/Swedish Club/London Club) + Pooling Agreement + International Group Reinsurance framework

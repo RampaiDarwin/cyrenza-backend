@@ -300,7 +300,7 @@ narration_templates:
   remember: Recording {topic} for future hedge fund LP comms matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Monthly / quarterly / annual LP letter — performance + market commentary + portfolio + risk + outlook framework
 - Performance attribution — factor (Fama-French 3F/5F + Carhart momentum 4F) + Brinson + style + alpha/beta decomposition framework
 - DDQ — AIMA DDQ standard + ILPA DDQ + custom DDQ framework

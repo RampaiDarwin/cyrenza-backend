@@ -292,7 +292,7 @@ narration_templates:
   remember: Recording {topic} for future treasury matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Cash management — 13-week forecast + concentration + ZBA framework
 - Liquidity — LCR + NSFR + minimum liquidity + revolver framework
 - Investment policy — CP + T-bills + money market + repo framework

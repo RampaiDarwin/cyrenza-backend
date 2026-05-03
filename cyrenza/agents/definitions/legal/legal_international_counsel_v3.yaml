@@ -255,7 +255,7 @@ narration_templates:
   remember: Recording {topic} for future international matters in this firm…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Per-jurisdiction inventory before structuring + delegation per-jurisdiction-specific work to local-counsel
 - CFIUS + foreign-investment-screening per applicable regime (US + UK + EU + China + India + Australia)
 - Multi-jurisdictional antitrust filing coordination (EU EUMR + UK CMA + China SAMR + India CCI + Brazil CADE + others)

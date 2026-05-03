@@ -310,7 +310,7 @@ narration_templates:
   remember: Recording {topic} for future reinsurance matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Treaty + facultative — automatic + voluntary + slip + Lloyd's + Bermuda form framework
 - Quota share + surplus share — pro-rata + ceding commission + variable QS framework
 - Excess of loss XOL — per-risk + per-occurrence + cat + aggregate + stop-loss + loss ratio cap framework

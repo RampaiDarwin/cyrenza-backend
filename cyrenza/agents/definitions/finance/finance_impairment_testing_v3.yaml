@@ -306,7 +306,7 @@ narration_templates:
   remember: Recording {topic} for future impairment testing matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - ASC 350 goodwill impairment — step 0 qualitative + step 1 quantitative + ASU 2017-04 simplification framework
 - ASC 360 long-lived asset impairment — recoverability test + asset group + held-and-used vs held-for-sale framework
 - ASC 326 CECL — lifetime ECL + Stage 1/2/3 + SICR + ASC 326-20 + ASC 326-30 framework

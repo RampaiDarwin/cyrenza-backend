@@ -311,7 +311,7 @@ narration_templates:
   remember: Recording {topic} for future WC matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - NCCI 36 states + DC + state-specific bureau (CA WCIRB / NY NYCIRB / TX TWCC / FL FWCJUA / NJ CRIB / PA PCRB / MA WCRIBMA / WI WCRB / IN ICRB / MI CAOM) + monopolistic state (ND / OH / WA / WY) framework
 - Class codes 600+ NCCI scopes manual + governing class + standard exception + interchange of labor + premium audit framework
 - ERMOD Experience Modification + actual vs expected + 3-year experience + split point primary/excess loss + state-specific framework

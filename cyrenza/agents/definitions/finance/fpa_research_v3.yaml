@@ -268,7 +268,7 @@ narration_templates:
   remember: Recording {topic} for future FP&A matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - FP&A research framework — management reporting + executive reporting + ad-hoc + benchmarking + capital allocation + ROIC + value-creation
 - Management reporting — monthly + quarterly + annual + dashboards + KPIs framework
 - Benchmarking + competitive intelligence — peer-set + sector + market share + customer framework

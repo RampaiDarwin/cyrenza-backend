@@ -285,7 +285,7 @@ narration_templates:
   remember: Recording {topic} for future convertible / PIPE matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Convertible instruments — convertible bond + mandatory convertible + perpetual preferred + exchangeable bond framework
 - Pricing — Black-Scholes + binomial Cox-Ross-Rubinstein lattice + implied volatility + Greeks framework
 - Hedging — delta hedge + delta-gamma-theta-vega + call spread overlay + capped call + warrant overlay framework

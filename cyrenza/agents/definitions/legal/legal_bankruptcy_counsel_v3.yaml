@@ -248,7 +248,7 @@ narration_templates:
   remember: Recording {topic} for future bankruptcy matters in this firm…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Bankruptcy Code framework — Chapter 11 vs 7 vs 15 vs Subchapter V selection
 - Automatic stay Section 362 + stay-relief mechanism + adequate-protection
 - DIP financing Section 364 + superpriority + priming + UCC objection + carve-outs

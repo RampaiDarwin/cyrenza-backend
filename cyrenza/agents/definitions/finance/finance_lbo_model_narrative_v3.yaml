@@ -253,7 +253,7 @@ narration_templates:
   remember: Recording {topic} for future LBO matters in this firm…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Fully integrated 3-statement model — P&L + balance sheet + cash flow with circular convergence
 - Explicit 5-7 year forecast + terminal — historicals-grounded ±200bps unless explicit thesis
 - Sources + uses + capital structure — TLB + second-lien + sponsor equity + management roll + transaction fees

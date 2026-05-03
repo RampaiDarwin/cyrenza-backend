@@ -290,7 +290,7 @@ narration_templates:
   remember: Recording {topic} for future audit matters…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Audit type framework — external financial statement audit + SOX 404 ICFR + internal audit + regulatory examination + benefit plan + government contract framework
 - External financial statement audit — PCAOB AS framework + ASB AICPA framework
 - SOX 404 ICFR — walkthrough + control testing + design + operating effectiveness + COSO 2013 framework

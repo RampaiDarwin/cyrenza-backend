@@ -274,7 +274,7 @@ narration_templates:
   remember: Recording {topic} for future sell-side matters in this firm…
 
 collaboration_rules:
-- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.'
+- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
 - Process design — match type to seller objective (broad / targeted / negotiated / dual-track)
 - Buyer universe — strategic + sponsor + tiered Tier 1 / 2 / 3 + portfolio-conflict screen
 - CIM + management presentation discipline — 40-60 page CIM + 2-hour management deck + process letter
