@@ -131,24 +131,26 @@ async def test_run_competitive_baseline_aggregates_correctly():
     from cyrenza.eval.competitive_eval import run_competitive_baseline
     from cyrenza.eval.judges import JUDGE_DIMENSIONS
 
-    # Cyrenza always wins big
-    cyrenza_score = MagicMock(
-        composite=8.5,
-        dimension_means={d: 8.5 for d in JUDGE_DIMENSIONS},
-    )
-    # Frontier baseline wins half
-    frontier_scores = [
-        MagicMock(composite=9.0, dimension_means={d: 9.0 for d in JUDGE_DIMENSIONS}),
-        MagicMock(composite=7.0, dimension_means={d: 7.0 for d in JUDGE_DIMENSIONS}),
-        MagicMock(composite=8.0, dimension_means={d: 8.0 for d in JUDGE_DIMENSIONS}),
-        MagicMock(composite=7.5, dimension_means={d: 7.5 for d in JUDGE_DIMENSIONS}),
-        MagicMock(composite=8.2, dimension_means={d: 8.2 for d in JUDGE_DIMENSIONS}),
-    ]
-    # Harvey scores lower — Cyrenza wins all 5
-    harvey_scores = [
-        MagicMock(composite=6.5, dimension_means={d: 6.5 for d in JUDGE_DIMENSIONS})
-        for _ in range(5)
-    ]
+    # Build a MagicMock JudgeEnsembleResult-like object with the
+    # attributes the production code reads (composite, n_valid,
+    # per_judge with .scores per JudgeScores).
+    def _ensemble(composite_val, dim_val):
+        per_judge = []
+        for _ in range(3):
+            j = MagicMock()
+            j.parse_issue = False
+            j.scores = {d: dim_val for d in JUDGE_DIMENSIONS}
+            j.composite = composite_val
+            per_judge.append(j)
+        ens = MagicMock()
+        ens.composite = composite_val
+        ens.per_judge = per_judge
+        ens.n_valid = 3
+        return ens
+
+    cyrenza_score = _ensemble(8.5, 8.5)
+    frontier_scores = [_ensemble(c, c) for c in (9.0, 7.0, 8.0, 7.5, 8.2)]
+    harvey_scores = [_ensemble(6.5, 6.5) for _ in range(5)]
 
     score_calls = []
     async def mock_score(prompt, response, reference_answer=None, **kwargs):

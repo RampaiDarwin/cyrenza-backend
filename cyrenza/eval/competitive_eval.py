@@ -201,9 +201,11 @@ class CompetitivePromptOutcome:
     cyrenza_response: str
     cyrenza_composite: float
     cyrenza_dimensions: dict[str, float]
-    competitor_responses: dict[str, str]      # competitor_id → response
-    competitor_composites: dict[str, float]   # competitor_id → composite
-    competitor_dimensions: dict[str, dict[str, float]]   # competitor_id → dim → score
+    cyrenza_n_valid_judges: int = 0
+    competitor_responses: dict[str, str] = field(default_factory=dict)      # competitor_id → response
+    competitor_composites: dict[str, float] = field(default_factory=dict)   # competitor_id → composite
+    competitor_dimensions: dict[str, dict[str, float]] = field(default_factory=dict)   # competitor_id → dim → score
+    competitor_n_valid_judges: dict[str, int] = field(default_factory=dict)   # competitor_id → n_valid
 
 
 @dataclass(frozen=True)
@@ -219,6 +221,7 @@ class CompetitiveBaselineSummary:
     per_competitor_win_rate: dict[str, float]   # cyrenza beats competitor on N% of prompts
     per_dimension_means_cyrenza: dict[str, float]
     per_dimension_means_competitor: dict[str, dict[str, float]]
+    judge_coverage_warnings: list[str] = field(default_factory=list)   # per-prompt notes when ensemble degraded
     outcomes: list[CompetitivePromptOutcome] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -242,6 +245,7 @@ class CompetitiveBaselineSummary:
                 comp: {k: round(v, 3) for k, v in dims.items()}
                 for comp, dims in self.per_dimension_means_competitor.items()
             },
+            "judge_coverage_warnings": list(self.judge_coverage_warnings),
             "outcomes": [
                 {
                     "prompt_id": o.prompt_id,
@@ -287,6 +291,56 @@ def load_competitive_dataset(dataset_id: str) -> CompetitiveBaselineDataset:
         cyrenza_agent_id=data["cyrenza_agent_id"],
         prompts=data["prompts"],
     )
+
+
+# ---------------------------------------------------------------------------
+# Vault-attached source documents
+#
+# Real anchor-customer evaluations attach source documents to every
+# prompt — a contract, a 10-K, a policy, a rent roll. The eval harness
+# must mirror this: both Cyrenza AND the competitor see the same source
+# documents inline so the comparison stays apples-to-apples and
+# citation_density isn't artificially zeroed.
+#
+# Format in the prompt YAML:
+#
+#   prompts:
+#     - id: legal-001
+#       prompt: |
+#         Review the attached MSA Section 14.3 (Assignment) and assess...
+#       source_documents:
+#         - filename: msa_v3.txt
+#           content: |
+#             MASTER SERVICES AGREEMENT
+#             ...
+#             Section 14.3 (Assignment). This Agreement may not be assigned...
+# ---------------------------------------------------------------------------
+
+def _format_prompt_with_sources(
+    prompt: str,
+    source_documents: list[dict[str, str]] | None,
+) -> str:
+    """Inline-attach source documents to the user message.
+
+    Both Cyrenza + competitor see the same composite text so the
+    comparison stays apples-to-apples. Cyrenza agents will surface
+    [PROV:...] markers grounded in the inline content; competitors
+    will produce free-form citations or none.
+    """
+    if not source_documents:
+        return prompt
+    parts: list[str] = []
+    parts.append(prompt.rstrip())
+    parts.append("")
+    parts.append("--- ATTACHED SOURCE DOCUMENTS ---")
+    for doc in source_documents:
+        fname = doc.get("filename", "untitled.txt")
+        content = doc.get("content", "")
+        parts.append("")
+        parts.append(f"### {fname}")
+        parts.append("")
+        parts.append(content.rstrip())
+    return "\n".join(parts)
 
 
 # ---------------------------------------------------------------------------
@@ -376,10 +430,15 @@ async def run_competitive_baseline(
         c: {d: [] for d in JUDGE_DIMENSIONS} for c in competitors
     }
     per_competitor_wins: dict[str, int] = {c: 0 for c in competitors}
+    judge_coverage_warnings: list[str] = []
 
     for prompt_obj in dataset.prompts:
         prompt_id = prompt_obj["id"]
-        prompt_text = prompt_obj["prompt"]
+        raw_prompt = prompt_obj["prompt"]
+        source_documents = prompt_obj.get("source_documents")
+        # Both Cyrenza + competitor see the same source-document-augmented
+        # prompt. Apples-to-apples — only the agent scaffolding differs.
+        prompt_text = _format_prompt_with_sources(raw_prompt, source_documents)
         reference = prompt_obj.get("reference")
 
         # Cyrenza response
@@ -400,6 +459,13 @@ async def run_competitive_baseline(
         )
         cyrenza_composite = cyrenza_score.composite
         cyrenza_dimensions = _aggregate_dim_means(cyrenza_score)
+        cyrenza_n_valid = cyrenza_score.n_valid
+        n_total_judges = len(cyrenza_score.per_judge)
+        if cyrenza_n_valid < n_total_judges:
+            judge_coverage_warnings.append(
+                f"{prompt_id} cyrenza: {cyrenza_n_valid}/{n_total_judges} "
+                f"judges valid (ensemble degraded)"
+            )
         cyrenza_composites.append(cyrenza_composite)
         for d in JUDGE_DIMENSIONS:
             cyrenza_dim_sums[d].append(cyrenza_dimensions.get(d, 0.0))
@@ -408,6 +474,7 @@ async def run_competitive_baseline(
         comp_responses: dict[str, str] = {}
         comp_composites: dict[str, float] = {}
         comp_dimensions: dict[str, dict[str, float]] = {}
+        comp_n_valid_dict: dict[str, int] = {}
 
         for cid in competitors:
             prof = COMPETITOR_PROFILES[cid]
@@ -440,6 +507,12 @@ async def run_competitive_baseline(
                 competitor_dim_sums[cid][d].append(comp_dim.get(d, 0.0))
             if cyrenza_composite > comp_score.composite:
                 per_competitor_wins[cid] += 1
+            comp_n_valid_dict[cid] = comp_score.n_valid
+            if comp_score.n_valid < len(comp_score.per_judge):
+                judge_coverage_warnings.append(
+                    f"{prompt_id} {cid}: {comp_score.n_valid}/"
+                    f"{len(comp_score.per_judge)} judges valid"
+                )
 
         outcomes.append(CompetitivePromptOutcome(
             prompt_id=prompt_id,
@@ -447,9 +520,11 @@ async def run_competitive_baseline(
             cyrenza_response=cyrenza_resp,
             cyrenza_composite=cyrenza_composite,
             cyrenza_dimensions=cyrenza_dimensions,
+            cyrenza_n_valid_judges=cyrenza_n_valid,
             competitor_responses=comp_responses,
             competitor_composites=comp_composites,
             competitor_dimensions=comp_dimensions,
+            competitor_n_valid_judges=comp_n_valid_dict,
         ))
 
     n = len(dataset.prompts)
@@ -486,6 +561,7 @@ async def run_competitive_baseline(
             }
             for cid, dim_lists in competitor_dim_sums.items()
         },
+        judge_coverage_warnings=judge_coverage_warnings,
         outcomes=outcomes,
     )
 
