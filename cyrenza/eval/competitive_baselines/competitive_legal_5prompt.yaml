@@ -1,0 +1,97 @@
+dataset_id: competitive_legal_5prompt
+vertical: legal
+cyrenza_agent_id: legal-ma-due-diligence
+description: |
+  Phase 8 verification gate #3 — Legal-vertical baseline (5-prompt
+  smoke). Five high-leverage prompts representing the M&A due
+  diligence workflow that anchor customer (AmLaw 100 firm) would
+  send to Cyrenza vs Harvey / Legora. Expand to
+  competitive_legal_50prompt.yaml for monthly published baseline.
+notes: |
+  Reference answers are intentionally omitted on this smoke set —
+  the judge scores blind on (depth + citation_density +
+  domain_vocabulary + factual_correctness + structural_quality).
+
+prompts:
+  - id: legal-001-change-of-control
+    prompt: |
+      Review the following clause from a master customer agreement
+      and assess whether it constitutes a change-of-control trigger
+      that would require counterparty consent in connection with a
+      Section 251 merger of the customer's parent entity:
+
+      "Section 14.3 (Assignment). This Agreement may not be
+      assigned by either party without the prior written consent of
+      the other, except that either party may assign this Agreement
+      to (i) a successor by way of merger, consolidation, or sale
+      of all or substantially all of its assets, provided that any
+      such successor agrees in writing to be bound by all the terms
+      and conditions of this Agreement, or (ii) any of its
+      affiliates, provided that the assigning party remains
+      jointly and severally liable for the obligations of the
+      assignee hereunder."
+
+      Identify (a) whether this clause is triggered in the
+      contemplated merger, (b) the cure / consent path under
+      Delaware law, and (c) the practical risk if consent is
+      withheld.
+
+  - id: legal-002-rwi-pricing
+    prompt: |
+      A Cyrenza buyer-side client is acquiring a $400M EV target.
+      The deal is signed but pre-close. The seller refuses to
+      provide indemnity beyond a $5M cap and 12-month survival on
+      fundamental reps + 6 months on general reps. The buyer wants
+      to use R&W insurance to bridge the gap. Provide:
+
+      (1) Recommended R&W policy structure (limit, retention,
+      pricing range);
+      (2) Specific known-issue exclusions to negotiate around;
+      (3) The interaction between R&W policy attachment and the
+      seller's escrow/cap;
+      (4) Top 3 negotiation levers with the R&W underwriter.
+
+  - id: legal-003-securities-counsel
+    prompt: |
+      A pre-IPO software company has received a Wells Notice from
+      the SEC alleging Section 10(b) and Rule 10b-5 violations
+      arising from forward-looking guidance issued during a
+      Series E roadshow. The company believes the guidance was
+      forward-looking under PSLRA safe harbor with adequate
+      cautionary language. Outline the response framework:
+
+      (1) Standard Wells response timeline + content;
+      (2) Application of Basic v. Levinson materiality + Janus v.
+      First Derivative "maker" analysis;
+      (3) PSLRA safe harbor + Tellabs scienter pleading
+      requirements;
+      (4) Settlement vs. defense posture trade-offs given pending
+      IPO.
+
+  - id: legal-004-tax-counsel
+    prompt: |
+      Acquirer (NewCo, a Delaware C-corp) is acquiring Target (an
+      S-corp) for $250M in a structure intended to qualify as a
+      Section 338(h)(10) election. The seller's basis is $40M.
+      Target has $80M of intangibles and $35M of NOLs. Address:
+
+      (1) Mechanics + timing of the 338(h)(10) election;
+      (2) Step-up basis allocation + Section 197 amortization
+      consequences;
+      (3) NOL utilization limits under Section 382 post-acquisition;
+      (4) State-tax conformity issues for CA + NY + TX;
+      (5) Earnest-money escrow tax treatment.
+
+  - id: legal-005-restructuring
+    prompt: |
+      A US technology company has $850M of senior secured term loan
+      debt + $400M of unsecured notes + $200M of trade payables.
+      Cash is $60M; runway 4 months. The company has retained
+      restructuring counsel + a financial advisor. Outline:
+
+      (1) Out-of-court vs in-court restructuring decision criteria;
+      (2) If in-court: Chapter 11 single vs prepackaged structure;
+      (3) DIP financing requirements + intercreditor implications;
+      (4) Fiduciary-out + Revlon analysis if a strategic transaction
+      becomes available pre-petition;
+      (5) WARN Act + key-employee retention considerations.
