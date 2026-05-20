@@ -644,8 +644,24 @@ async def _fetch_vault_documents(
                 score = r.get("score", 0.5)
                 context_header = r.get("context_header", "")
                 content = r["content"]
+                # 2026-05-19 — emit the [SRC:chunk_id:source_file_id:page]
+                # citation seed that the system prompt's INLINE CITATIONS
+                # block tells the model to copy verbatim into a
+                # [PROV:...] marker. Pre-2026-05-19 NO code anywhere
+                # attached this tag, so the chat path produced unsourced
+                # quotes even though the prompt instructed citations.
+                _chunk_id = r.get("chunk_id") or ""
+                _src_file_id = r.get("source_id") or ""
+                _page = int(r.get("page") or 0)
+                src_tag = (
+                    f"[SRC:{_chunk_id}:{_src_file_id}:{_page}]"
+                    if _chunk_id and _src_file_id
+                    else ""
+                )
                 if context_header:
                     content = f"{context_header}\n{content}"
+                if src_tag:
+                    content = f"{src_tag}\n{content}"
 
                 fragments.append(ContextFragment(
                     content=content,
@@ -680,13 +696,36 @@ async def _fetch_vault_documents(
                 row for row in rows if row.id in indexed_ids
             )
 
-    # 2. For unindexed files: metadata + vault_fetch instruction
-    for row in unindexed_rows:
+    # 2. ALWAYS emit a per-attached-file metadata fragment (regardless
+    # of indexed status). Pre-2026-05-19 this only ran for unindexed
+    # rows, so an indexed file whose RAG chunks didn't make it in (low
+    # semantic match, RAG outage) produced ONLY a one-line summary —
+    # the model lost the filename context and was tempted to declare
+    # "I don't have access to any attached file". The metadata fragment
+    # carries filename + type + size + indexed status. The file_id
+    # itself lives ONLY in the TOOL_INPUTS block below; visible body
+    # text must reference files by FILENAME, not UUID.
+    indexed_id_set = set(indexed_ids)
+    for row in rows:
+        is_indexed = row.id in indexed_id_set
+        status = "indexed (searchable)" if is_indexed else "unindexed"
+        verb = (
+            "Use vault_fetch_chunks (query-scoped) or vault_fetch_file "
+            "(full content) — file_id is in your TOOL_INPUTS block under "
+            f"filename {row.filename!r}."
+            if is_indexed
+            else
+            "Call vault_fetch_file to read its full content — file_id "
+            f"is in your TOOL_INPUTS block under filename {row.filename!r}."
+        )
         fragments.append(ContextFragment(
             content=(
-                f"Attached file: **{row.filename}** (ID: `{row.id}`, "
-                f"type: {row.document_type}, {row.size_bytes:,} bytes, "
-                f"not yet indexed). Use vault_fetch with file_id='{row.id}' to read content."
+                f"Attached file: **{row.filename}** "
+                f"(type: {row.document_type}, {row.size_bytes:,} bytes, "
+                f"{status}). {verb} "
+                f"NEVER quote a file_id UUID in your visible reply — "
+                f"always reference this file by its filename "
+                f"({row.filename})."
             ),
             fragment_type=FragmentType.VAULT,
             provenance=Provenance(
@@ -701,7 +740,7 @@ async def _fetch_vault_documents(
             recency_score=0.8,
         ))
 
-    # 3. Always include a summary fragment listing all attached files
+    # 3. Summary fragment listing all attached files by FILENAME.
     file_list = ", ".join(f"{row.filename} ({row.document_type})" for row in rows)
     indexed_count = len(indexed_ids)
     total_count = len(rows)
@@ -711,6 +750,10 @@ async def _fetch_vault_documents(
     )
     if indexed_ids:
         summary += " Relevant chunks from indexed files are included in RELEVANT KNOWLEDGE above."
+    summary += (
+        " When you reference any of these files in your visible reply, "
+        "use the FILENAME (never the file_id UUID)."
+    )
 
     fragments.append(ContextFragment(
         content=summary,
@@ -723,6 +766,32 @@ async def _fetch_vault_documents(
         ),
         relevance_score=0.7,
         importance_score=0.8,
+        recency_score=1.0,
+    ))
+
+    # 4. TOOL_INPUTS block — filename → file_id mapping the model uses
+    # to call vault_* tools. Separated from the visible-context blocks
+    # so the strict "never echo a UUID" rule above applies cleanly.
+    tool_inputs_lines = [
+        f"- filename: {row.filename!r} → file_id: {row.id}"
+        for row in rows
+    ]
+    tool_inputs = (
+        "TOOL_INPUTS (machine-readable; do NOT echo these UUIDs in "
+        "visible text — they are inputs to vault_* tool calls only):\n"
+        + "\n".join(tool_inputs_lines)
+    )
+    fragments.append(ContextFragment(
+        content=tool_inputs,
+        fragment_type=FragmentType.VAULT,
+        provenance=Provenance(
+            source_type="vault_tool_inputs",
+            source_id="attached_files_tool_inputs",
+            source_name="tool_inputs",
+            confidence=1.0,
+        ),
+        relevance_score=0.65,
+        importance_score=0.75,
         recency_score=1.0,
     ))
 

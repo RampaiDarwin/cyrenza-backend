@@ -221,12 +221,22 @@ class VaultFetchFileTool(BaseTool):
         download_url = await get_download_url(
             file_row.storage_path, backend=file_row.storage_backend,
         )
+        # 2026-05-19 — prefix the returned content with a [SRC:...]
+        # citation seed so the model can copy it verbatim into a
+        # [PROV:chunk_id:source_file_id:page] marker per the system
+        # prompt's INLINE CITATIONS contract. For a full-file read
+        # we use chunk_id == file_id and page=0 (no chunk-level
+        # granularity available off raw bytes).
+        src_tag = f"[SRC:{file_row.id}:{file_row.id}:0]"
+        tagged_content = (
+            f"{src_tag}\nfilename: {file_row.filename}\n\n{content}"
+        )
         return ToolResult.success({
             "file_id": file_row.id,
             "filename": file_row.filename,
             "document_type": file_row.document_type,
             "mode": "single_file",
-            "content": content,
+            "content": tagged_content,
             "truncated": truncated,
             "total_chars": total_chars,
             "total_bytes": total_chars,
@@ -257,7 +267,19 @@ class VaultFetchFileTool(BaseTool):
                 response.objects,
                 key=lambda o: o.properties.get("chunk_index", 0),
             )
-            assembled = "\n\n".join(o.properties.get("content", "") for o in chunks)
+            # 2026-05-19 — interleave [SRC:chunk_id:source_id:page]
+            # citation seeds with each chunk so the model can cite
+            # per-chunk granularity (vs the full-file fallback which
+            # has no chunk_id). Each block is "[SRC:...]\n<content>".
+            _src_blocks: list[str] = []
+            for o in chunks:
+                _cid = str(o.uuid) if getattr(o, "uuid", None) else ""
+                _pg = int(o.properties.get("page") or 0)
+                _src_blocks.append(
+                    f"[SRC:{_cid}:{file_id}:{_pg}]\n"
+                    + (o.properties.get("content") or "")
+                )
+            assembled = "\n\n".join(_src_blocks)
 
             from cyrenza.vault.storage import get_download_url
             download_url = await get_download_url(

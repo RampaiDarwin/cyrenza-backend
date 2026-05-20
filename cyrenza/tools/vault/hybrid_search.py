@@ -92,12 +92,15 @@ async def hybrid_search(
     workspace_id: str,
     db: AsyncSession,
     scope_folder_id: str | None = None,
+    scope_source_ids: list[str] | None = None,
     document_type: str | None = None,
     limit: int = 20,
     semantic: bool = False,
     semantic_min_score: float = 0.3,
     filename_only: bool = False,
     auth: Any | None = None,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Run hybrid vault search.
 
@@ -126,10 +129,25 @@ async def hybrid_search(
     filename_only:
         Force filename-only mode (used when breaker is open or
         tests want deterministic behaviour). Overrides ``semantic``.
+    entity_type, entity_id:
+        Phase F (2026-05-15) — ethical-wall + entity-scope plumbing.
+        When provided, the filename leg uses
+        :func:`apply_vault_acl_with_walls` so confidential/restricted
+        files AND files whose entity_id is on a wall the caller
+        belongs to are dropped before they reach the agent. The
+        semantic leg (Weaviate, which has no wall integration) is
+        post-filtered by re-checking every returned file_id against
+        the same ACL+walls pipeline.
     """
     # Resolve scope_folder_id → list of allowed source_ids (if any).
     # Both paths need this same scoping.
-    scope_source_ids: list[str] | None = None
+    # When the caller passes ``scope_source_ids`` directly (matter-
+    # preferential retrieval), the explicit list wins; if a folder
+    # scope is also provided, intersect.
+    explicit_source_ids: list[str] | None = (
+        list(scope_source_ids) if scope_source_ids is not None else None
+    )
+    folder_source_ids: list[str] | None = None
     if scope_folder_id:
         from cyrenza.vault.resolver import resolve_folder_to_file_ids
         # Reuse the same caller hybrid_search constructs below for the
@@ -142,12 +160,25 @@ async def hybrid_search(
             )
         else:
             _scope_caller = auth
-        scope_source_ids = await resolve_folder_to_file_ids(
+        folder_source_ids = await resolve_folder_to_file_ids(
             [scope_folder_id], tenant_id, workspace_id, db,
             auth=_scope_caller,
         )
+        if not folder_source_ids:
+            return []
+
+    if explicit_source_ids is not None and folder_source_ids is not None:
+        scope_source_ids = list(
+            set(explicit_source_ids) & set(folder_source_ids)
+        )
         if not scope_source_ids:
             return []
+    elif explicit_source_ids is not None:
+        scope_source_ids = explicit_source_ids
+    elif folder_source_ids is not None:
+        scope_source_ids = folder_source_ids
+    else:
+        scope_source_ids = None
 
     # Decide which path(s) to run.
     run_semantic = (not filename_only) and (not _semantic_should_skip())
@@ -160,6 +191,7 @@ async def hybrid_search(
             db=db, scope_source_ids=scope_source_ids,
             document_type=document_type, limit=limit * 2,
             auth=auth,
+            entity_type=entity_type, entity_id=entity_id,
         ))
     if run_semantic:
         tasks.append(_semantic_search_with_latency(
@@ -180,6 +212,19 @@ async def hybrid_search(
     if run_semantic:
         r = results_list[idx]
         semantic_hits = r if isinstance(r, list) else []
+
+    # Phase F (2026-05-15) — semantic-leg ACL + walls post-filter.
+    # Weaviate has no wall integration, so every file_id returned by
+    # the semantic path must be re-checked against
+    # apply_vault_acl_with_walls before reaching the agent. We bulk
+    # the check in one SQL pass per request and intersect.
+    if semantic_hits:
+        semantic_hits = await _filter_semantic_by_acl_and_walls(
+            hits=semantic_hits,
+            tenant_id=tenant_id, workspace_id=workspace_id,
+            db=db, auth=auth,
+            entity_type=entity_type, entity_id=entity_id,
+        )
 
     # Merge by file_id.
     merged: dict[str, dict[str, Any]] = {}
@@ -238,6 +283,8 @@ async def _filename_search(
     document_type: str | None,
     limit: int,
     auth: Any | None = None,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """ILIKE search on filename + folder path. Scores by match quality.
 
@@ -248,6 +295,11 @@ async def _filename_search(
     we fall back to the same baseline filters but skip the
     confidential/restricted check — that path is intentionally
     privileged.
+
+    Phase F (2026-05-15): when ``entity_type`` is provided AND
+    ``auth`` carries a real user identity, walls are resolved via
+    :func:`apply_vault_acl_with_walls` so any file scoped to an
+    entity the caller is walled off from never reaches the agent.
     """
     like_pat = f"%{query}%"
 
@@ -263,11 +315,21 @@ async def _filename_search(
     else:
         caller = auth
 
-    from cyrenza.vault.acl import apply_vault_acl
+    from cyrenza.vault.acl import apply_vault_acl, apply_vault_acl_with_walls
     base = select(VaultFileRow, VaultFolderRow.path).outerjoin(
         VaultFolderRow, VaultFileRow.folder_id == VaultFolderRow.id,
     )
-    stmt, py_acl_filter = apply_vault_acl(base, caller)
+    # Phase F — prefer the wall-aware async path when we have a real
+    # caller and an entity_type. The sync path is preserved for the
+    # programmatic admin fallback (auth is None) and for callers that
+    # don't pass entity scope.
+    if entity_type is not None and auth is not None:
+        stmt, py_acl_filter = await apply_vault_acl_with_walls(
+            base, caller, db,
+            entity_type=entity_type, entity_id=entity_id,
+        )
+    else:
+        stmt, py_acl_filter = apply_vault_acl(base, caller)
 
     # Add the search-specific filters on top of the ACL stmt.
     stmt = stmt.where(
@@ -343,6 +405,13 @@ async def _semantic_search_with_latency(
 
     # Group chunks by file_id, keep the top chunk per file as the
     # file-level semantic score + snippet preview.
+    # 2026-05-19 — snippet length bumped from 300 → 1200 chars so a
+    # single search hit carries enough content to ground a citation
+    # without a separate vault_fetch_chunks round-trip for high-
+    # relevance hits. The 300-char cap was the load-bearing reason
+    # agents would search then quote unsourced — the snippet was too
+    # thin to cite, and the follow-up fetch often didn't happen.
+    _SNIPPET_CHARS = 1200
     best_by_file: dict[str, dict[str, Any]] = {}
     for r in results:
         fid = r.get("source_id")
@@ -352,14 +421,109 @@ async def _semantic_search_with_latency(
         prev = best_by_file.get(fid)
         if prev is None or score > prev["semantic_score"]:
             content = (r.get("content") or "").strip().replace("\n", " ")
-            snippet = (content[:299] + "…") if len(content) > 300 else content
+            snippet = (
+                content[: _SNIPPET_CHARS - 1] + "…"
+                if len(content) > _SNIPPET_CHARS
+                else content
+            )
+            # 2026-05-19 — prepend the [SRC:chunk_id:file_id:page]
+            # citation seed so the agent can cite directly off the
+            # search snippet (the system prompt's INLINE CITATIONS
+            # rule says "copy from the SRC tag verbatim"). Without
+            # this the chat path produced unsourced quotes.
+            chunk_id = r.get("chunk_id") or ""
+            page = int(r.get("page") or 0)
+            tagged_snippet = (
+                f"[SRC:{chunk_id}:{fid}:{page}] {snippet}"
+                if snippet and chunk_id
+                else snippet
+            )
             best_by_file[fid] = {
                 "file_id": fid,
                 "filename": r.get("source_name") or "",
                 "semantic_score": score,
-                "snippet": snippet or None,
+                "snippet": tagged_snippet or None,
+                "chunk_id": chunk_id,
+                "page": page,
+                "section_path": r.get("section_path") or "",
+                "context_header": r.get("context_header") or "",
                 # Filled in by the filename path if it also hits;
                 # filename_score left as 0 otherwise.
             }
 
     return list(best_by_file.values())[:top_k]
+
+
+async def _filter_semantic_by_acl_and_walls(
+    *,
+    hits: list[dict[str, Any]],
+    tenant_id: str,
+    workspace_id: str,
+    db: AsyncSession,
+    auth: Any | None,
+    entity_type: str | None,
+    entity_id: str | None,
+) -> list[dict[str, Any]]:
+    """Phase F (2026-05-15) — re-check every semantic hit against
+    :func:`apply_vault_acl_with_walls`.
+
+    Weaviate has no integration with the SQL-side ACL or with walls.
+    A chunk's ``source_id`` (the ``file_id``) is the only handle we
+    have to verify the caller is actually entitled to see the file
+    the chunk came from. We do one SQL round-trip per request:
+
+      1. Build an ACL+walls-aware select over VaultFileRow filtered
+         to the file_ids the semantic leg returned.
+      2. The same py_filter the filename leg uses drops the
+         restricted-with-allowed_users edge case.
+      3. Drop any semantic hit whose file_id didn't survive both
+         filters.
+
+    When ``auth`` is None (programmatic admin callers), we fall back
+    to the sync ACL helper with the same shape — no wall check, no
+    user-restricted check (admin contract).
+    """
+    if not hits:
+        return hits
+
+    file_ids = {
+        h.get("file_id") for h in hits if h.get("file_id")
+    }
+    file_ids.discard(None)
+    if not file_ids:
+        return []
+
+    from cyrenza.vault.acl import (
+        _AclCaller, apply_vault_acl, apply_vault_acl_with_walls,
+    )
+    if auth is None:
+        caller = _AclCaller(
+            user_id="", tenant_id=tenant_id,
+            workspace_id=workspace_id, role="admin",
+        )
+    else:
+        caller = auth
+
+    base = select(VaultFileRow).where(VaultFileRow.id.in_(file_ids))
+    if entity_type is not None and auth is not None:
+        stmt, py_filter = await apply_vault_acl_with_walls(
+            base, caller, db,
+            entity_type=entity_type, entity_id=entity_id,
+        )
+    else:
+        stmt, py_filter = apply_vault_acl(base, caller)
+
+    try:
+        rows = (await db.execute(stmt)).scalars().all()
+    # rationale: ACL+walls re-check best-effort; on DB blip we drop
+    # all semantic results rather than leak files that may be walled.
+    except Exception as e:
+        logger.warning(
+            "vault_hybrid_semantic_acl_recheck_failed",
+            error=str(e),
+            file_count=len(file_ids),
+        )
+        return []
+
+    allowed_ids = {row.id for row in rows if py_filter(row)}
+    return [h for h in hits if h.get("file_id") in allowed_ids]

@@ -48,7 +48,13 @@ class TestBuildSystemPrompt:
         spec = _make_agent_spec()
         prompt = build_system_prompt(spec)
         assert "## TOOL CALL SEQUENCING" in prompt
-        assert "finish your current sentence" in prompt
+        # 2026-05 — sequencing was rewritten from "always finish your
+        # sentence FIRST then call tools" to "tools and prose
+        # interleave naturally; only hard rule is don't split a
+        # sentence." The new wording lets the agent act before
+        # writing when that's the right move.
+        assert "interleave naturally" in prompt
+        assert "do not split a sentence" in prompt
 
     def test_includes_vault_file_listing(self):
         spec = _make_agent_spec()
@@ -69,9 +75,16 @@ class TestBuildSystemPrompt:
         prompt = build_system_prompt(spec, vault_files=files)
         assert "## AVAILABLE VAULT FILES" in prompt
         assert "report.pdf" in prompt
-        assert "f-001" in prompt
         assert "data.csv" in prompt
-        assert "f-002" in prompt
+        # 2026-05-19 — file_id UUIDs no longer appear in the
+        # AVAILABLE VAULT FILES block (file-id discipline I-2). They
+        # live in the TOOL_INPUTS context fragment only, so the model
+        # is never tempted to echo a UUID into visible text.
+        assert "f-001" not in prompt
+        assert "f-002" not in prompt
+        # Explicit prohibition is included so the model knows to use
+        # filenames in visible replies.
+        assert "NEVER echo a file_id UUID" in prompt
 
     def test_no_vault_section_when_no_files(self):
         spec = _make_agent_spec()
@@ -79,10 +92,23 @@ class TestBuildSystemPrompt:
         assert "## AVAILABLE VAULT FILES" not in prompt
 
     def test_includes_artifact_creation_mandate(self):
-        spec = _make_agent_spec()
+        # The ARTIFACT CREATION block only renders for agents that
+        # actually have `create_artifact` in their tools — reviewers
+        # and other non-producing agents skip it to avoid prompt bloat.
+        spec = _make_agent_spec(
+            tools=["create_artifact", "vault_search"],
+            produces=["credit_analysis"],
+        )
         prompt = build_system_prompt(spec)
         assert "ARTIFACT CREATION" in prompt
         assert "create_artifact" in prompt
+
+    def test_artifact_creation_block_omitted_for_non_producing_agents(self):
+        """Reviewers + routers without create_artifact tool skip the block."""
+        spec = _make_agent_spec(tools=["vault_search", "web_search"])
+        prompt = build_system_prompt(spec)
+        assert "ARTIFACT CREATION" not in prompt
+        assert "NOT SCOPED" not in prompt
 
     def test_includes_workspace_context(self):
         spec = _make_agent_spec()
