@@ -312,7 +312,12 @@ class OpenAIProvider(LLMProvider):
         oai_tools = _anthropic_to_openai_tools(tools) if tools else None
 
         # Detect o-series reasoning models
+        # OpenAI's reasoning + GPT-5 family all reject `max_tokens` and
+        # require `max_completion_tokens` instead. o3 / o4 also use
+        # reasoning_effort in lieu of temperature.
         is_reasoning_model = model.model_id.startswith(("o3", "o4"))
+        is_gpt5_family = model.model_id.startswith("gpt-5")
+        uses_max_completion_tokens = is_reasoning_model or is_gpt5_family
 
         kwargs: dict[str, Any] = {
             "model": model.model_id,
@@ -322,9 +327,7 @@ class OpenAIProvider(LLMProvider):
         }
 
         if is_reasoning_model:
-            # o-series uses reasoning_effort, not temperature/max_tokens.
-            # Map thinking_budget to effort relative to the max cap (from settings),
-            # so the thresholds scale if the cap changes.
+            # o-series uses reasoning_effort, not temperature.
             if thinking_budget:
                 from cyrenza.config import get_settings as _get_settings
                 _max_cap = _get_settings().max_thinking_budget
@@ -337,9 +340,13 @@ class OpenAIProvider(LLMProvider):
                     kwargs["reasoning_effort"] = "low"
             else:
                 kwargs["reasoning_effort"] = "medium"
+        else:
+            # GPT-5 family + non-reasoning models still take temperature.
+            kwargs["temperature"] = temperature
+
+        if uses_max_completion_tokens:
             kwargs["max_completion_tokens"] = max_tokens
         else:
-            kwargs["temperature"] = temperature
             kwargs["max_tokens"] = max_tokens
 
         if oai_tools:
@@ -461,10 +468,51 @@ class OpenAIProvider(LLMProvider):
                             # Name never arrived — emit best-effort
                             # open + any buffered args so the caller
                             # still sees a structurally valid block.
+                            #
+                            # 2026-05-10 — when OpenAI's API doesn't
+                            # deliver the function name before
+                            # finish_reason fires, ``entry["name"]``
+                            # is empty. Emitting tool_name="" downstream
+                            # produces "Tool" cards on the FE
+                            # post-stream (the FE humanises the empty
+                            # string to its worst fallback). Try one
+                            # last buffered-args parse to recover the
+                            # name from the arguments JSON when the
+                            # provider streamed args before name;
+                            # otherwise log loudly so the next session
+                            # is diagnosable from logs alone.
+                            recovered_name = entry.get("name") or ""
+                            if not recovered_name and entry.get("pending_args"):
+                                try:
+                                    import json as _json
+                                    args_obj = _json.loads(
+                                        entry["pending_args"]
+                                    )
+                                    # Some agents include a ``_tool_name``
+                                    # hint in their function args as a
+                                    # belt-and-suspenders. Cheap to look.
+                                    if isinstance(args_obj, dict):
+                                        recovered_name = (
+                                            args_obj.get("_tool_name")
+                                            or ""
+                                        )
+                                # rationale: best-effort recovery; bad JSON falls through
+                                except Exception:
+                                    pass
+                            if not recovered_name:
+                                # Explicit telemetry so the next "Tool"
+                                # x N session is diagnosable from logs.
+                                logger.warning(
+                                    "openai_tool_name_missing_at_finish",
+                                    block_id=entry.get("id"),
+                                    pending_args_len=len(
+                                        entry.get("pending_args") or ""
+                                    ),
+                                )
                             yield BlockStart(
                                 "tool_use",
                                 block_id=entry["id"],
-                                tool_name=entry.get("name", ""),
+                                tool_name=recovered_name,
                             )
                             entry["started"] = True
                             if entry["pending_args"]:
@@ -660,12 +708,11 @@ class GoogleProvider(LLMProvider):
         settings = get_settings()
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model.model_id}:streamGenerateContent"
 
-        gemini_contents = []
-        for msg in messages:
-            role = "user" if msg.get("role") != "assistant" else "model"
-            content = msg.get("content", "")
-            if isinstance(content, str):
-                gemini_contents.append({"role": role, "parts": [{"text": content}]})
+        # Native tool-protocol parity with the SDK path — reuse the same
+        # converter, then re-key to the REST camelCase shape.
+        gemini_contents = _gemini_contents_to_rest(
+            _anthropic_to_gemini_contents(messages)
+        )
 
         body: dict[str, Any] = {
             "contents": gemini_contents,
@@ -946,7 +993,19 @@ async def stream_with_fallback(
 def _anthropic_to_openai_messages(
     system_prompt: str, messages: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Convert Anthropic message format → OpenAI format."""
+    """Convert Anthropic message format → OpenAI format.
+
+    Tool history is translated to OpenAI's NATIVE function-calling
+    protocol — an assistant message carrying ``tool_calls`` and one
+    ``role: "tool"`` message per result, keyed by ``tool_call_id``.
+    The pre-2026-05-19 implementation flattened tool_use / tool_result
+    blocks to ``[Tool call: name]`` / ``[Tool result: …]`` prose, which
+    discarded the call id, the arguments, and the ``is_error`` flag —
+    so multi-round tool reasoning behaved differently on OpenAI than on
+    Anthropic. ``is_error`` has no structural equivalent on OpenAI, so
+    it is surfaced in-band as a ``[tool error]`` prefix rather than
+    dropped. ``thinking`` blocks remain unsupported and are skipped.
+    """
     oai_messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
 
     for msg in messages:
@@ -955,20 +1014,57 @@ def _anthropic_to_openai_messages(
 
         if isinstance(content, str):
             oai_messages.append({"role": role, "content": content})
-        elif isinstance(content, list):
-            # Flatten content blocks — skip thinking blocks (provider-specific)
-            text_parts = []
-            for block in content:
-                if isinstance(block, dict):
-                    if block.get("type") == "text":
-                        text_parts.append(block.get("text", ""))
-                    elif block.get("type") == "tool_result":
-                        text_parts.append(f"[Tool result: {block.get('content', '')}]")
-                    elif block.get("type") == "tool_use":
-                        text_parts.append(f"[Tool call: {block.get('name', '')}]")
-                    # "thinking" blocks are intentionally skipped — not supported by OpenAI
-            if text_parts:
-                oai_messages.append({"role": role, "content": "\n".join(text_parts)})
+            continue
+        if not isinstance(content, list):
+            continue
+
+        text_parts: list[str] = []
+        tool_calls: list[dict[str, Any]] = []
+        tool_result_msgs: list[dict[str, Any]] = []
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            btype = block.get("type")
+            if btype == "text":
+                text_parts.append(block.get("text", ""))
+            elif btype == "tool_use":
+                try:
+                    arguments = json.dumps(block.get("input") or {})
+                except (TypeError, ValueError):
+                    arguments = "{}"
+                tool_calls.append({
+                    "id": block.get("id", ""),
+                    "type": "function",
+                    "function": {
+                        "name": block.get("name", ""),
+                        "arguments": arguments,
+                    },
+                })
+            elif btype == "tool_result":
+                result_text = str(block.get("content", ""))
+                if block.get("is_error"):
+                    result_text = f"[tool error] {result_text}"
+                tool_result_msgs.append({
+                    "role": "tool",
+                    "tool_call_id": block.get("tool_use_id", ""),
+                    "content": result_text,
+                })
+            # "thinking" blocks are intentionally skipped — not supported by OpenAI
+
+        if tool_calls:
+            # OpenAI requires an assistant message bearing tool_calls
+            # before the matching role:"tool" messages.
+            asst: dict[str, Any] = {
+                "role": "assistant",
+                "content": "\n".join(text_parts) if text_parts else None,
+                "tool_calls": tool_calls,
+            }
+            oai_messages.append(asst)
+            oai_messages.extend(tool_result_msgs)
+        elif tool_result_msgs:
+            oai_messages.extend(tool_result_msgs)
+        elif text_parts:
+            oai_messages.append({"role": role, "content": "\n".join(text_parts)})
 
     return oai_messages
 
@@ -989,25 +1085,93 @@ def _anthropic_to_openai_tools(tools: list[dict[str, Any]]) -> list[dict[str, An
 
 
 def _anthropic_to_gemini_contents(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Convert Anthropic messages → Gemini contents format."""
-    contents = []
+    """Convert Anthropic messages → Gemini contents format.
+
+    Tool history is translated to Gemini's NATIVE function-calling
+    protocol — ``function_call`` parts under role ``model`` and
+    ``function_response`` parts under role ``user``. The pre-2026-05-19
+    implementation rendered tool_result blocks as ``[Tool result: …]``
+    text and dropped tool_use blocks entirely, so Gemini never saw its
+    own prior tool calls — strictly worse than the OpenAI path and a
+    different agentic loop than Anthropic. Gemini matches a response to
+    a call by function NAME (it has no call-id), so we resolve each
+    ``tool_use_id`` back to the tool name via the preceding assistant
+    tool_use blocks. The snake_case dict shape is what the google-genai
+    SDK coerces to ``types.Content``. ``thinking`` blocks are skipped.
+    """
+    contents: list[dict[str, Any]] = []
+    id_to_name: dict[str, str] = {}
     for msg in messages:
         role = "user" if msg.get("role") != "assistant" else "model"
         content = msg.get("content", "")
         if isinstance(content, str):
             contents.append({"role": role, "parts": [{"text": content}]})
-        elif isinstance(content, list):
-            parts = []
-            for block in content:
-                if isinstance(block, dict):
-                    if block.get("type") == "text":
-                        parts.append({"text": block.get("text", "")})
-                    elif block.get("type") == "tool_result":
-                        parts.append({"text": f"[Tool result: {block.get('content', '')}]"})
-                    # "thinking" blocks are intentionally skipped — not supported by Gemini
-            if parts:
-                contents.append({"role": role, "parts": parts})
+            continue
+        if not isinstance(content, list):
+            continue
+        parts: list[dict[str, Any]] = []
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            btype = block.get("type")
+            if btype == "text":
+                parts.append({"text": block.get("text", "")})
+            elif btype == "tool_use":
+                name = block.get("name", "")
+                if block.get("id"):
+                    id_to_name[block["id"]] = name
+                parts.append({
+                    "function_call": {
+                        "name": name,
+                        "args": block.get("input") or {},
+                    }
+                })
+            elif btype == "tool_result":
+                tu_id = block.get("tool_use_id", "")
+                fn_name = id_to_name.get(tu_id, "")
+                if not fn_name:
+                    # Gemini matches function_response by NAME (no
+                    # call-id concept). When upstream produces a
+                    # tool_result without a preceding tool_use with
+                    # matching id (shouldn't happen, but is unguarded),
+                    # name resolution falls back to "unknown" and we
+                    # log so the divergence is observable.
+                    logger.warning(
+                        "gemini_function_response_name_unresolved",
+                        tool_use_id=tu_id,
+                        known_ids=list(id_to_name.keys()),
+                    )
+                    fn_name = "unknown"
+                key = "error" if block.get("is_error") else "output"
+                parts.append({
+                    "function_response": {
+                        "name": fn_name,
+                        "response": {key: str(block.get("content", ""))},
+                    }
+                })
+            # "thinking" blocks are intentionally skipped — not supported by Gemini
+        if parts:
+            contents.append({"role": role, "parts": parts})
     return contents
+
+
+def _gemini_contents_to_rest(contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Re-key SDK-shaped Gemini contents to the REST camelCase shape
+    (``function_call`` → ``functionCall``, ``function_response`` →
+    ``functionResponse``). Keeps the SDK and REST fallback paths at
+    tool-protocol parity from a single source of truth."""
+    rest: list[dict[str, Any]] = []
+    for c in contents:
+        new_parts: list[dict[str, Any]] = []
+        for p in c.get("parts", []):
+            if "function_call" in p:
+                new_parts.append({"functionCall": p["function_call"]})
+            elif "function_response" in p:
+                new_parts.append({"functionResponse": p["function_response"]})
+            else:
+                new_parts.append(p)
+        rest.append({"role": c.get("role", "user"), "parts": new_parts})
+    return rest
 
 
 def _strip_unsupported_schema_fields(schema: Any) -> Any:

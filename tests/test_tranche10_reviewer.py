@@ -105,15 +105,76 @@ def test_parse_blocking_issue_overrides_claimed_pass():
 
 
 def test_parse_major_issue_blocks_passage():
+    # A SPECIFIC, anchored major still blocks (location + a number).
     raw = (
         "```json\n"
         '{"passed": true, "issues": ['
-        '{"severity": "major", "description": "Missing citation"}'
+        '{"severity": "major", "location": "Section 3 — Valuation",'
+        ' "description": "States EBITDA margin of 23% but the source'
+        ' file shows 21.3%."}'
         ']}\n```'
     )
     v = _parse_reviewer_output(raw, reviewer_model="opus")
     assert v.passed is False
     assert v.has_blocking_or_major
+
+
+def test_generic_locationless_major_downgraded_to_minor():
+    """2026-05-19 — a major with no location and a pure hedge
+    description is non-actionable; it must be downgraded to minor so it
+    neither blocks delivery nor triggers a synthesis retry."""
+    raw = (
+        "```json\n"
+        '{"passed": true, "issues": ['
+        '{"severity": "major", "description": "Needs more clarity."}'
+        ']}\n```'
+    )
+    v = _parse_reviewer_output(raw, reviewer_model="opus")
+    assert v.passed is True
+    assert v.has_blocking_or_major is False
+    assert v.issues[0].severity == "minor"
+
+
+def test_generic_blocking_with_bare_label_location_downgraded():
+    raw = (
+        "```json\n"
+        '{"passed": false, "issues": ['
+        '{"severity": "blocking", "location": "General",'
+        ' "description": "The document is unclear and lacks detail."}'
+        ']}\n```'
+    )
+    v = _parse_reviewer_output(raw, reviewer_model="opus")
+    assert v.issues[0].severity == "minor"
+    assert v.has_blocking_or_major is False
+
+
+def test_anchored_major_with_hedge_wording_not_downgraded():
+    """Hedge phrasing does NOT matter when the issue is anchored — a
+    quote / number / structural ref keeps it actionable and blocking."""
+    raw = (
+        "```json\n"
+        '{"passed": true, "issues": ['
+        '{"severity": "major", "location": "Assumptions table",'
+        ' "description": "Terminal growth unclear: states 4.0% but'
+        ' sources cite 2.5% nominal GDP."}'
+        ']}\n```'
+    )
+    v = _parse_reviewer_output(raw, reviewer_model="opus")
+    assert v.issues[0].severity == "major"
+    assert v.has_blocking_or_major is True
+
+
+def test_minor_generic_issue_left_untouched():
+    """The guard only acts on blocking/major — minor stays minor."""
+    raw = (
+        "```json\n"
+        '{"passed": true, "issues": ['
+        '{"severity": "minor", "description": "could be clearer"}'
+        ']}\n```'
+    )
+    v = _parse_reviewer_output(raw, reviewer_model="opus")
+    assert v.issues[0].severity == "minor"
+    assert v.passed is True
 
 
 def test_parse_minor_only_keeps_passed_true():

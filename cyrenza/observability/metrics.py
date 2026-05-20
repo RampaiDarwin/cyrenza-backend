@@ -298,7 +298,7 @@ try:
     # --- Tranche 6 — tool observability + routing + artifact integrity ---
     TOOL_INVOCATIONS_TOTAL = Counter(
         "cyrenza_tool_invocations_total",
-        "Total tool invocations (create_artifact / vault_* / rag_query / batch_process / vault_analyze_folder)",
+        "Total tool invocations (create_artifact / vault_* / batch_process / vault_analyze_folder)",
         ["tool_name", "tenant_id", "outcome"],
         registry=_REGISTRY,
     )
@@ -629,6 +629,63 @@ try:
         ["agent_id"],
         registry=_REGISTRY,
     )
+    ANNOUNCE_WITHOUT_TOOL_RETRIES_TOTAL = Counter(
+        "cyrenza_announce_without_tool_retries_total",
+        "Number of times the stream layer re-invoked the LLM because "
+        "the first response announced a tool call (\"I'll search…\") "
+        "but no tool was actually called this round (discipline gate, "
+        "2026-05)",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+    PRODUCTION_GATE_RETRIES_TOTAL = Counter(
+        "cyrenza_production_gate_retries_total",
+        "Number of times the stream layer re-invoked the LLM because "
+        "the agent declared produces + intent_artifact_expected was "
+        "True but no create_artifact call succeeded this turn "
+        "(production gate, 2026-05-11)",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+    PAST_TENSE_FABRICATION_RETRIES_TOTAL = Counter(
+        "cyrenza_past_tense_fabrication_retries_total",
+        "Number of times the stream layer re-invoked the LLM because "
+        "the visible text claimed past tool work (\"I searched the "
+        "vault\", \"I found three items\") in a turn with zero tool "
+        "calls (discipline gate, 2026-05-11)",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+    # Gate 9 — chat-path reviewer (2026-05-11). The reviewer fires on
+    # every eligible turn (post-loop, after streaming). We track each
+    # issue class separately so dashboards can pivot by failure mode.
+    CHAT_REVIEWER_RUNS_TOTAL = Counter(
+        "cyrenza_chat_reviewer_runs_total",
+        "Total chat-path reviewer invocations, split by terminal "
+        "verdict (passed / failed / not_reviewed / skipped). "
+        "not_reviewed = fail-open path (judge error, parse failure). "
+        "skipped = pre-flight skip (short text, fast-path, "
+        "artifact-was-produced).",
+        ["agent_id", "verdict"],
+        registry=_REGISTRY,
+    )
+    CHAT_REVIEWER_ISSUES_TOTAL = Counter(
+        "cyrenza_chat_reviewer_issues_total",
+        "Discipline issues found by the chat-path reviewer, split by "
+        "issue class and severity. Useful for trending which failure "
+        "mode is most prevalent per agent.",
+        ["agent_id", "issue_class", "severity"],
+        registry=_REGISTRY,
+    )
+    CHAT_REVIEWER_DURATION_SECONDS = Histogram(
+        "cyrenza_chat_reviewer_duration_seconds",
+        "Wall-clock time for the chat-path reviewer haiku call. "
+        "Measured post-stream so it doesn't block the visible "
+        "response. Used to size the cost envelope.",
+        ["agent_id"],
+        registry=_REGISTRY,
+        buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+    )
     EMBEDDING_BUDGET_ACCOUNTING_SKIPPED_TOTAL = Counter(
         "cyrenza_embedding_budget_accounting_skipped_total",
         "Times the embedding-budget ledger write was skipped because "
@@ -765,6 +822,18 @@ try:
         "code (e.g. prior_firm_work_contradiction, "
         "prov_marker_orphan_rendered, conviction_below_floor).",
         ["code", "severity"],
+        registry=_REGISTRY,
+    )
+    # 2026-05-19 — generic-flag suppression. Ticks when a blocking/major
+    # reviewer issue is downgraded to minor because it lacks a specific
+    # location + evidence (empty / bare-label location, or a hedge
+    # description with no concrete anchor). Lets us watch how often
+    # reviewers emit non-actionable noise without scanning the rollup.
+    ARTIFACT_REVIEWER_GENERIC_REJECTED_TOTAL = Counter(
+        "cyrenza_artifact_reviewer_generic_rejected_total",
+        "Blocking/major reviewer issues downgraded to minor for lacking "
+        "a specific location + evidence, by original severity.",
+        ["original_severity"],
         registry=_REGISTRY,
     )
     # Denial-class counter — added 2026-04 alongside the
@@ -1479,8 +1548,8 @@ try:
         ["tenant_id", "model_id", "token_type"],
         registry=_REGISTRY,
     )
-    RAG_QUERY_DURATION = Histogram(
-        "cyrenza_rag_query_duration_seconds",
+    VAULT_SEARCH_DURATION = Histogram(
+        "cyrenza_vault_search_duration_seconds",
         "Vector-store query latency (hybrid search + rerank)",
         ["tenant_id"],
         buckets=[0.05, 0.1, 0.25, 0.5, 1, 2, 5],
@@ -1752,12 +1821,12 @@ def record_llm_tokens_by_tenant(
             ).inc(output_tokens)
 
 
-def record_rag_query_duration(
+def record_vault_search_duration(
     *, tenant_id: str, duration_seconds: float,
 ) -> None:
     if _METRICS_AVAILABLE:
         from cyrenza.observability.cardinality import tenant_label
-        RAG_QUERY_DURATION.labels(
+        VAULT_SEARCH_DURATION.labels(
             tenant_id=tenant_label(tenant_id),
         ).observe(duration_seconds)
 
@@ -2368,6 +2437,69 @@ def record_thinking_visible_retry(*, agent_id: str) -> None:
         ).inc()
 
 
+def record_announce_without_tool_retry(*, agent_id: str) -> None:
+    """Discipline gate fires a retry when the agent announced a tool
+    call ("I'll search…") but ended the round without calling any
+    tool. See ``cyrenza/pipeline/_announce_without_tool.py``."""
+    if _METRICS_AVAILABLE:
+        ANNOUNCE_WITHOUT_TOOL_RETRIES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_production_gate_retry(*, agent_id: str) -> None:
+    """Production gate fires a retry when the agent declared
+    ``produces`` and the user asked for a deliverable but no
+    ``create_artifact`` call succeeded this turn. See
+    ``cyrenza/pipeline/_production_gate.py``."""
+    if _METRICS_AVAILABLE:
+        PRODUCTION_GATE_RETRIES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_past_tense_fabrication_retry(*, agent_id: str) -> None:
+    """Discipline gate fires a retry when the visible text claims
+    past tool work in a turn with zero tool calls. See
+    ``cyrenza/pipeline/_announce_without_tool.py``
+    (detect_past_tense_fabrication)."""
+    if _METRICS_AVAILABLE:
+        PAST_TENSE_FABRICATION_RETRIES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_chat_reviewer_run(*, agent_id: str, verdict: str) -> None:
+    """Chat-path reviewer invocation. ``verdict`` is one of
+    ``passed`` / ``failed`` / ``not_reviewed`` / ``skipped``. See
+    ``cyrenza/pipeline/_chat_reviewer.py``."""
+    if _METRICS_AVAILABLE:
+        CHAT_REVIEWER_RUNS_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+            verdict=(verdict or "unknown")[:30],
+        ).inc()
+
+
+def record_chat_reviewer_issue(
+    *, agent_id: str, issue_class: str, severity: str,
+) -> None:
+    """One discipline issue found by the chat-path reviewer."""
+    if _METRICS_AVAILABLE:
+        CHAT_REVIEWER_ISSUES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+            issue_class=(issue_class or "unknown")[:60],
+            severity=(severity or "unknown")[:10],
+        ).inc()
+
+
+def record_chat_reviewer_duration(*, agent_id: str, seconds: float) -> None:
+    """Wall-clock duration of the chat-path reviewer haiku call."""
+    if _METRICS_AVAILABLE:
+        CHAT_REVIEWER_DURATION_SECONDS.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).observe(seconds)
+
+
 def record_embedding_budget_accounting_skipped(*, tenant_id: str) -> None:
     """Ledger write was skipped because the DB was unavailable."""
     if _METRICS_AVAILABLE:
@@ -2403,7 +2535,7 @@ def record_firm_knowledge_artifact_indexed(
 def record_firm_knowledge_retrieval_hit(
     *, tenant_id: str, boost_applied: bool,
 ) -> None:
-    """Loop A — Tranche 8. Fired once per rag_query call that
+    """Loop A — Tranche 8. Fired once per firm-knowledge retrieval that
     surfaced at least one firm-generated hit."""
     if _METRICS_AVAILABLE:
         FIRM_KNOWLEDGE_RETRIEVAL_HITS_TOTAL.labels(
@@ -2532,6 +2664,15 @@ def record_artifact_reviewer_issues(*, severity: str) -> None:
     if _METRICS_AVAILABLE:
         ARTIFACT_REVIEWER_ISSUES_TOTAL.labels(
             severity=(severity or "minor")[:16],
+        ).inc()
+
+
+def record_artifact_reviewer_generic_rejected(*, original_severity: str) -> None:
+    """One tick per blocking/major issue downgraded to minor for being
+    generic (no specific location + evidence)."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_REVIEWER_GENERIC_REJECTED_TOTAL.labels(
+            original_severity=(original_severity or "major")[:16],
         ).inc()
 
 

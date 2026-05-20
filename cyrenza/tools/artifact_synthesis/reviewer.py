@@ -147,6 +147,30 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         # Trial prep + strategy (Phase 3 Batch 6 — gap-closing).
         # Routes to litigation archetype as primary fit.
         "trial_prep_memo": "litigation",
+        # 2026-05-11 — auto-extended archetype map (reviewer-tier coverage).
+        "board_resolution": "transactional",
+        "case_law_research_brief": "litigation",
+        "compliance_memo": "regulatory",
+        "conflict_check_memo": "transactional",
+        "convertible_securities_memo": "regulatory",
+        "disclosure_schedule_item": "transactional",
+        "discovery_plan": "transactional",
+        "employment_agreement_review": "regulatory",
+        "ethics_hotline_report": "transactional",
+        "governance_memo": "transactional",
+        "legal_research_memo": "transactional",
+        "license_agreement_review": "transactional",
+        "litigation_strategy_memo": "litigation",
+        "mediation_brief": "transactional",
+        "msa_review_memo": "transactional",
+        "nda_review_memo": "transactional",
+        "opinion_letter": "transactional",
+        "privacy_policy": "regulatory",
+        "privacy_policy_audit": "regulatory",
+        "regulatory_filing_memo": "regulatory",
+        "s1_section": "transactional",
+        "settlement_memo": "transactional",
+        "witness_examination_outline": "transactional",
     },
     # Finance — four sub-practices.
     "finance": {
@@ -202,6 +226,35 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         # (Phase 3 Batch 5 — gap-closing).
         "audit_walkthrough_memo": "credit",
         "impairment_testing_memo": "credit",
+        # 2026-05-11 — auto-extended archetype map (reviewer-tier coverage).
+        "asset_management_report": "research",
+        "audit_memo": "credit",
+        "capital_call_memo": "ma",
+        "capital_markets_memo": "ecm-dcm",
+        "carve_out_operating_plan": "ma",
+        "confidential_information_memorandum": "ma",
+        "cost_breakdown_analysis": "research",
+        "dcf_valuation_memo": "ma",
+        "esop_valuation_memo": "ma",
+        "flash_report": "research",
+        "forecast_model_narrative": "research",
+        "fund_strategy_memo": "research",
+        "ib_selling_memorandum": "research",
+        "ipo_readiness_memo": "ecm-dcm",
+        "management_presentation": "research",
+        "pcap_statement": "research",
+        "periodic_securities_report_memo": "research",
+        "portfolio_review_memo": "research",
+        "precedent_transactions_memo": "research",
+        "premium_audit_memo": "credit",
+        "quality_of_earnings_memo": "research",
+        "quarterly_earnings_analysis": "research",
+        "recapitalization_memo": "research",
+        "sotp_valuation_memo": "ma",
+        "teaser_document": "research",
+        "trading_comps_analysis": "research",
+        "transaction_summary_memo": "research",
+        "treasury_review": "research",
     },
     # Commercial Real Estate — three archetypes (underwriting / debt /
     # asset_mgmt). Archetype reviewer YAMLs are forward-compatible:
@@ -236,6 +289,21 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         # (acquisition + development underwriting share methodology).
         "development_feasibility_memo": "underwriting",
         "construction_draw_analysis": "debt",
+        # 2026-05-11 — auto-extended archetype map (reviewer-tier coverage).
+        "argus_cash_flow_summary": "underwriting",
+        "asset_management_report": "asset_mgmt",
+        "broker_proposal": "underwriting",
+        "cam_reconciliation_narrative": "asset_mgmt",
+        "condo_conversion_analysis": "underwriting",
+        "disposition_memo": "underwriting",
+        "entitlement_risk_memo": "underwriting",
+        "estoppel_certificate_review": "underwriting",
+        "property_management_report": "underwriting",
+        "property_tour_memo": "underwriting",
+        "rent_roll_analysis": "asset_mgmt",
+        "rfp_response": "underwriting",
+        "tenant_credit_review": "asset_mgmt",
+        "underwriting_memo": "underwriting",
     },
     # Residential Real Estate — three archetypes (listing / buyer_side
     # / tx_coord). Archetype reviewer YAMLs shipped Wave 5.
@@ -262,6 +330,24 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         # mechanics-heavy, lender / servicer coordination similar to
         # title-curative work).
         "foreclosure_reo_memo": "tx_coord",
+        # 2026-05-11 — auto-extended archetype map (reviewer-tier coverage).
+        "buyer_counseling_memo": "buyer_side",
+        "buyer_presentation": "buyer_side",
+        "closing_checklist": "tx_coord",
+        "closing_timeline_memo": "tx_coord",
+        "farm_area_market_report": "listing",
+        "hoa_review_memo": "tx_coord",
+        "listing_agent_brief": "listing",
+        "loan_modification_memo": "tx_coord",
+        "market_study_memo": "tx_coord",
+        "mortgage_pre_approval_review": "tx_coord",
+        "mortgage_scenario_analysis": "tx_coord",
+        "offer_strategy_memo": "buyer_side",
+        "open_house_plan": "listing",
+        "refinance_analysis_memo": "tx_coord",
+        "relocation_referral_package": "tx_coord",
+        "rental_yield_report": "tx_coord",
+        "seller_disclosure_statement": "tx_coord",
     },
     # Insurance — four archetypes (p_c / l_h / reinsurance / claims).
     # Archetype reviewer YAMLs forward-compatible (Phase 3 Batch 4).
@@ -303,6 +389,20 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         # Distribution-side ops; routes to p_c archetype as closest
         # fit (distribution + commercial-license-handling overlap).
         "producer_commission_ops_memo": "p_c",
+        # 2026-05-11 — auto-extended archetype map (reviewer-tier coverage).
+        "bad_faith_defense_memo": "claims",
+        "broker_opinion_of_value": "p_c",
+        "broker_submission_package": "p_c",
+        "claims_adjustment_narrative": "claims",
+        "coverage_opinion_memo": "claims",
+        "d_and_o_application_package": "p_c",
+        "exposure_analysis_memo": "p_c",
+        "fraud_investigation_report": "p_c",
+        "incident_response_plan": "p_c",
+        "loss_run_analysis": "claims",
+        "policy_wording_analysis": "p_c",
+        "retrocession_placement_memo": "p_c",
+        "solvency_capital_memo": "p_c",
     },
     # Consulting — three archetypes (strategy / ops / digital).
     # Archetype reviewer YAMLs forward-compatible.
@@ -331,6 +431,27 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         # methodology aligns with digital-transformation reviewer
         # discipline).
         "pe_value_creation_memo": "digital",
+        # 2026-05-11 — auto-extended archetype map (reviewer-tier coverage).
+        "capability_gap_assessment": "ops",
+        "change_story_narrative": "ops",
+        "competitive_battlecard": "strategy",
+        "executive_summary_deck": "strategy",
+        "gap_analysis": "strategy",
+        "growth_strategy_memo": "strategy",
+        "gtm_strategy_memo": "strategy",
+        "hundred_day_plan": "strategy",
+        "industry_study": "strategy",
+        "market_study_memo": "strategy",
+        "operating_model_design": "ops",
+        "org_design_document": "strategy",
+        "positioning_doc": "strategy",
+        "pricing_strategy_memo": "strategy",
+        "rfp_response": "strategy",
+        "stakeholder_map": "strategy",
+        "strategic_recommendation": "strategy",
+        "target_state_design": "strategy",
+        "transformation_roadmap": "strategy",
+        "value_capture_plan": "strategy",
     },
     # Marketing — two archetypes (brand / performance). Archetype
     # reviewer YAMLs forward-compatible. Marketing is slacked per
@@ -348,6 +469,23 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         # brand archetype (reputational stewardship).
         "pr_plan": "brand",
         "crisis_communications_plan": "brand",
+        # 2026-05-11 — auto-extended archetype map (reviewer-tier coverage).
+        "brand_guidelines_doc": "brand",
+        "content_calendar": "performance",
+        "customer_journey_map": "performance",
+        "customer_segmentation_study": "performance",
+        "growth_model": "performance",
+        "growth_strategy_memo": "performance",
+        "industry_study": "performance",
+        "launch_plan": "performance",
+        "market_study_memo": "performance",
+        "media_plan": "performance",
+        "messaging_architecture": "brand",
+        "performance_report_marketing": "performance",
+        "positioning_doc": "brand",
+        "press_release": "performance",
+        "segmentation_study": "performance",
+        "web_analytics_report": "performance",
     },
     # Business Operations — three archetypes (hr_people /
     # finance_acct / ops). Archetype reviewer YAMLs forward-
@@ -369,6 +507,31 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         # + governance discipline).
         "change_management_orchestration_memo": "ops",
         "program_portfolio_memo": "ops",
+        # 2026-05-11 — auto-extended archetype map (reviewer-tier coverage).
+        "business_case_memo": "finance_acct",
+        "change_management_plan": "ops",
+        "change_plan": "ops",
+        "change_story_narrative": "ops",
+        "client_proposal": "ops",
+        "compensation_review_memo": "hr_people",
+        "compliance_memo": "ops",
+        "current_state_assessment": "ops",
+        "data_retention_policy": "ops",
+        "kpi_scorecard_memo": "finance_acct",
+        "market_study_memo": "ops",
+        "operational_review": "ops",
+        "performance_report": "ops",
+        "performance_review_document": "hr_people",
+        "process_documentation": "ops",
+        "procurement_analysis": "ops",
+        "project_charter": "ops",
+        "quarterly_business_review": "finance_acct",
+        "regulatory_compliance_memo": "ops",
+        "rfp_document": "ops",
+        "standard_operating_procedure": "ops",
+        "steering_committee_update": "ops",
+        "talent_review": "hr_people",
+        "vendor_risk_assessment": "ops",
     },
 }
 
@@ -553,6 +716,70 @@ def _pick_reviewer_agent_id(
 # Severity vocabulary — ordered low → high.
 SEVERITY_ORDER: tuple[str, ...] = ("minor", "major", "blocking")
 RETRY_TRIGGER_SEVERITY = "major"   # retry when any issue is >= major
+
+# 2026-05-19 — generic-flag suppression. A reviewer issue is only
+# allowed to BLOCK delivery / trigger a costly synthesis retry if it
+# is actionable: it must point at a specific place AND cite concrete
+# evidence. Issues that are just hedges ("needs more clarity",
+# "unclear methodology", location "General") were flipping passed=False,
+# burning a retry at an escalated tier, and surfacing scary-but-useless
+# banners to users. Such issues are DOWNGRADED to ``minor`` (kept for
+# audit, never block) rather than dropped, so a genuine-but-poorly-worded
+# problem isn't silently lost. An issue is considered "anchored" — and
+# therefore never generic — if its description carries a number, a
+# quoted span, or a structural reference (section/page/table/clause…).
+_BARE_LOCATION = frozenset({
+    "", "general", "overall", "document", "the document", "artifact",
+    "the artifact", "throughout", "various", "n/a", "na", "none",
+    "entire document", "whole document", "multiple sections",
+    "several sections", "all sections", "global",
+})
+
+_GENERIC_DESC_RE = re.compile(
+    r"\b(?:"
+    r"unclear|ambiguous|vague"
+    r"|needs?\s+(?:more\s+)?(?:clarity|detail|specificity|context|work|polish)"
+    r"|lacks?\s+(?:clarity|detail|specificity|depth|rigou?r|precision)"
+    r"|insufficient(?:ly)?\s+(?:detail|specific|clear|rigor)"
+    r"|missing\s+(?:information|detail|context|specificity)"
+    r"|could\s+be\s+(?:clearer|improved|stronger|tightened|more\s+\w+)"
+    r"|improve\s+(?:the\s+)?(?:clarity|flow|structure|readability|quality)"
+    r"|too\s+(?:generic|vague|brief|general|high[\s-]level)"
+    r"|not\s+(?:specific|detailed)\s+enough"
+    r"|consider\s+(?:revising|expanding|adding\s+more)"
+    r"|more\s+(?:detail|context|specificity)\s+(?:is\s+)?needed"
+    r"|generally\s+(?:weak|lacking)|overall\s+quality"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_ANCHOR_RE = re.compile(
+    r"\d|[\"'“”‘’]|\b(?:section|sec\.|page|p\.|para(?:graph)?|"
+    r"table|figure|fig\.|line|row|column|col\.|appendix|exhibit|"
+    r"schedule|clause|step|heading|footnote|§)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_generic_issue(location: str, description: str) -> bool:
+    """True when an issue lacks a specific location AND concrete
+    evidence — i.e. it cannot drive an actionable synthesis retry.
+
+    Anchored descriptions (a number, a quoted span, or a structural
+    reference) are never generic, regardless of wording. An issue is
+    generic when it has no anchor and either the location is a bare
+    label / empty, the description is empty, or the description is a
+    pure hedge phrase.
+    """
+    loc = (location or "").strip().lower()
+    desc = (description or "").strip()
+    if _ANCHOR_RE.search(desc):
+        return False
+    if not desc:
+        return True
+    if loc in _BARE_LOCATION:
+        return True
+    return bool(_GENERIC_DESC_RE.search(desc))
 
 
 @dataclass
@@ -976,6 +1203,20 @@ _REVIEW_USER_TEMPLATE = (
     "claim that contradicts it. If no prior firm artifacts are listed\n"
     "above, the check is N/A — do not fabricate one.\n"
     "\n"
+    "ISSUE SPECIFICITY — non-negotiable. Every issue you raise at\n"
+    "severity 'blocking' or 'major' MUST be actionable:\n"
+    "  1. location — a concrete anchor: a section heading, a numbered\n"
+    "     paragraph, a table/figure/clause name, or a short quoted\n"
+    "     span. NOT 'General', 'Overall', 'Throughout', 'The document'.\n"
+    "  2. description — the specific claim/number/quote that is wrong\n"
+    "     and why, grounded in the artifact or the sources above. NOT\n"
+    "     'unclear', 'needs more detail', 'lacks specificity',\n"
+    "     'could be clearer', 'missing information'.\n"
+    "If you cannot give BOTH a specific location and concrete evidence,\n"
+    "do not raise it as blocking/major — either omit it or file it as\n"
+    "'minor'. A vague blocking/major issue is treated as non-actionable\n"
+    "noise: it is downgraded automatically and wastes a synthesis retry.\n"
+    "\n"
     "Return ONLY the fenced JSON verdict."
 )
 
@@ -1123,6 +1364,7 @@ def _parse_reviewer_output(raw: str, *, reviewer_model: str) -> ReviewerVerdict:
 
     raw_issues = data.get("issues") or []
     issues: list[ReviewIssue] = []
+    downgraded_generic = False
     if isinstance(raw_issues, list):
         for it in raw_issues[:10]:   # cap at 10 per the prompt
             if not isinstance(it, dict):
@@ -1130,10 +1372,34 @@ def _parse_reviewer_output(raw: str, *, reviewer_model: str) -> ReviewerVerdict:
             sev = str(it.get("severity") or "minor").strip().lower()
             if sev not in SEVERITY_ORDER:
                 sev = "minor"
+            loc = str(it.get("location") or "")[:200]
+            desc = str(it.get("description") or "")[:1000]
+            # Generic blocking/major issues never block delivery or
+            # trigger a retry — downgrade to minor (kept for audit) and
+            # record the suppression. Minor issues are left untouched.
+            if sev in {"blocking", "major"} and _is_generic_issue(loc, desc):
+                try:
+                    from cyrenza.observability.metrics import (
+                        record_artifact_reviewer_generic_rejected,
+                    )
+                    record_artifact_reviewer_generic_rejected(
+                        original_severity=sev,
+                    )
+                # rationale: metrics best-effort; suppression must not raise
+                except Exception:
+                    pass
+                logger.info(
+                    "reviewer_generic_issue_downgraded",
+                    original_severity=sev,
+                    location=loc[:80],
+                    description=desc[:160],
+                )
+                sev = "minor"
+                downgraded_generic = True
             issues.append(ReviewIssue(
                 severity=sev,
-                location=str(it.get("location") or "")[:200],
-                description=str(it.get("description") or "")[:1000],
+                location=loc,
+                description=desc,
                 suggested_fix=str(it.get("suggested_fix") or "")[:1000],
                 code=str(it.get("code") or "")[:64],
             ))
@@ -1144,6 +1410,12 @@ def _parse_reviewer_output(raw: str, *, reviewer_model: str) -> ReviewerVerdict:
     has_blocking_or_major = any(
         i.severity in {"blocking", "major"} for i in issues
     )
+    # When the only reason the reviewer returned passed=false was
+    # blocking/major issues we just downgraded as generic, the verdict
+    # is effectively a pass — the artifact ships clean. This is the
+    # guard working as designed, NOT a verdict contradiction.
+    if downgraded_generic and not has_blocking_or_major:
+        explicit_pass = True
     passed = explicit_pass and not has_blocking_or_major
 
     # Remediation B8 — detect a verdict whose ``passed`` field
