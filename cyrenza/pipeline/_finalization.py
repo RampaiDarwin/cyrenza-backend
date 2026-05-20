@@ -74,6 +74,8 @@ async def run_forced_completion_round(
     estimate_tokens: Any,  # callable: (text) -> int
     metrics: Any,  # cyrenza.observability.metrics module
     stream_with_fallback: Any,  # callable
+    tenant_id: str,
+    turn_tool_results: dict[str, list[dict[str, Any]]] | None = None,
 ) -> AsyncIterator[Any]:
     """Force one final round with ``tools=None`` so the model MUST
     produce a text response. Yields SSE strings; ends with a
@@ -125,10 +127,16 @@ async def run_forced_completion_round(
                     yield content_block_delta(
                         stream_id, block_index, "text_delta", text=clean_text,
                     ).to_sse()
+                from cyrenza.security.citation_handle import (
+                    to_wire_citation as _twc,
+                )
                 for _cit in new_citations:
+                    _d = _cit.as_dict()
+                    if turn_tool_results is not None:
+                        enrich_citation_dict(_d, turn_tool_results)
                     yield content_block_delta(
                         stream_id, block_index, "citation_delta",
-                        citation=_cit.as_dict(),
+                        citation=_twc(_d, tenant_id=tenant_id),
                     ).to_sse()
                     try:
                         metrics.record_stream_citation_emitted(kind=_cit.kind)
@@ -189,6 +197,65 @@ class CitationFlushOutcome:
     inline_citations: list[dict[str, Any]]
 
 
+def enrich_citation_dict(
+    citation_dict: dict[str, Any],
+    turn_tool_results: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    """Mutate ``citation_dict`` in-place with FE-renderable metadata
+    looked up from this turn's projected tool results.
+
+    For PROV citations: adds ``filename`` / ``section_path`` /
+    ``preview`` resolved from the vault projector entries
+    (``vault_search`` / ``vault_fetch_chunks`` / ``vault_fetch_file``).
+    For WEB citations: adds ``title`` / ``snippet`` / ``published_at``
+    resolved from the web projector entries.
+
+    The lookup is identifier-keyed (PROV by ``chunk_id``, WEB by
+    ``url_hash``) so the FE can render the citation drawer
+    immediately on receipt of the ``citation_delta`` SSE frame —
+    no extra REST call required.
+
+    Returns the same dict (for chaining) so the caller can
+    ``yield ... citation=enrich_citation_dict(...)``.
+    """
+    kind = citation_dict.get("kind", "prov")
+    if kind == "prov":
+        target_id = citation_dict.get("chunk_id") or ""
+        if not target_id:
+            return citation_dict
+        for _results in turn_tool_results.values():
+            for _r in _results:
+                if not isinstance(_r, dict):
+                    continue
+                if _r.get("chunk_id") == target_id:
+                    if _r.get("filename"):
+                        citation_dict["filename"] = _r["filename"]
+                    if _r.get("section_path"):
+                        citation_dict["section_path"] = _r["section_path"]
+                    if _r.get("preview"):
+                        citation_dict["preview"] = _r["preview"]
+                    return citation_dict
+    elif kind == "web":
+        target_id = citation_dict.get("url_hash") or ""
+        if not target_id:
+            return citation_dict
+        for _results in turn_tool_results.values():
+            for _r in _results:
+                if not isinstance(_r, dict):
+                    continue
+                if _r.get("url_hash") == target_id:
+                    if _r.get("title"):
+                        citation_dict["title"] = _r["title"]
+                    if _r.get("snippet"):
+                        citation_dict["preview"] = _r["snippet"]
+                    if _r.get("published_at"):
+                        citation_dict["published_at"] = _r["published_at"]
+                    if _r.get("url"):
+                        citation_dict["url"] = _r["url"]
+                    return citation_dict
+    return citation_dict
+
+
 async def flush_citation_buffer_with_orphan_detection(
     *,
     citation_buffer: Any,
@@ -200,6 +267,7 @@ async def flush_citation_buffer_with_orphan_detection(
     turn_tool_results: dict[str, list[dict[str, Any]]],
     estimate_tokens: Any,  # callable: (text) -> int
     metrics: Any,
+    tenant_id: str,
 ) -> AsyncIterator[Any]:
     """Drain the citation buffer's held-back text + emit final
     citation frames, then cross-check every citation's identifier
@@ -220,10 +288,12 @@ async def flush_citation_buffer_with_orphan_detection(
         yield content_block_delta(
             stream_id, block_index, "text_delta", text=_tail_clean,
         ).to_sse()
+    from cyrenza.security.citation_handle import to_wire_citation as _twc
     for _cit in _tail_citations:
+        _enriched = enrich_citation_dict(_cit.as_dict(), turn_tool_results)
         yield content_block_delta(
             stream_id, block_index, "citation_delta",
-            citation=_cit.as_dict(),
+            citation=_twc(_enriched, tenant_id=tenant_id),
         ).to_sse()
         try:
             metrics.record_stream_citation_emitted(kind=_cit.kind)
@@ -233,6 +303,14 @@ async def flush_citation_buffer_with_orphan_detection(
 
     # Aggregate citation list for message_delta + persistence.
     _inline_citations: list[dict[str, Any]] = citation_buffer.citations_as_dicts()
+    # 2026-05-19 — enrich each citation with FE-renderable metadata
+    # (filename / section_path / preview for PROV;
+    # title / snippet / published_at for WEB) so the FE drawer can
+    # render the footnote list immediately without a follow-up REST
+    # lookup. Looked up off the same turn_tool_results the orphan
+    # detector uses, so enrichment is free.
+    for _cit_dict in _inline_citations:
+        enrich_citation_dict(_cit_dict, turn_tool_results)
 
     # Orphan detection — chunk_id (PROV) / url_hash (WEB) / fact_id
     # (FACT) cross-check against every tool result returned this turn.
@@ -285,6 +363,7 @@ async def flush_citation_buffer_with_orphan_detection(
 __all__ = [
     "CitationFlushOutcome",
     "ForcedCompletionOutcome",
+    "enrich_citation_dict",
     "flush_citation_buffer_with_orphan_detection",
     "run_forced_completion_round",
 ]

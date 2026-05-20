@@ -111,6 +111,12 @@ class Settings(BaseSettings):
     jwt_secret: str = "cyrenza-dev-secret-key-change-in-production-2026"
     jwt_algorithm: str = "HS256"
     jwt_expiry_seconds: int = 3600
+    # 2026-05-20 — opaque citation_handle signing secret. Citation
+    # handles are tenant-scoped HMAC payloads the FE passes back to
+    # the resolution endpoint; never serve raw file_ids over the
+    # wire. Empty falls back to ``jwt_secret`` so dev / new deploys
+    # work without an extra env var.
+    citation_handle_secret: str = ""
     auth0_domain: str = ""
     auth0_audience: str = ""
 
@@ -225,6 +231,34 @@ class Settings(BaseSettings):
     # score so ops see whether Sonnet is producing materially
     # different work than Opus would.
     synthesis_shadow_sample_rate: float = 0.01
+
+    # --- Gate 9 — chat-path reviewer (2026-05-11) ---
+    # Inline haiku-tier judge that inspects every finalized chat turn
+    # for discipline violations the artifact reviewer can't see
+    # (chat path was previously unwatched). Issue classes:
+    # tool_result_omission, categorical_denial_without_verification,
+    # unverified_factual_claim, prose_tool_announcement. Fail-open
+    # — judge error never blocks the response. Default-on per
+    # CLAUDE.md #6; the flag is the kill-switch if cost spikes.
+    chat_reviewer_enabled: bool = True
+    # Fraction of eligible turns to review (post-loop, after the
+    # response has streamed). Default 1.0 (every turn) during
+    # stabilization; ops can downsample after observing the cost
+    # envelope. The reviewer adds one Haiku call per turn (~50-200ms,
+    # ~$0.0001) so 100K turns/month is ~$10.
+    chat_reviewer_sample_rate: float = 1.0
+    # Model to use for the chat-reviewer judge. Pinned to haiku-tier
+    # for cost; raising to sonnet would 5x the cost without
+    # materially improving the issue-detection precision.
+    chat_reviewer_model: str = "claude-haiku-4-5"
+    # Max seconds the stream waits between message_delta and
+    # message_stop for the reviewer verdict so the FE can render the
+    # badge in-flight (rather than on next conversation reload). If
+    # the haiku call hasn't returned by then, message_stop ships
+    # without the badge and the verdict still lands in the persisted
+    # metadata via the background task. Set 0 to disable in-flight
+    # delivery entirely (badge will only appear on reload).
+    chat_reviewer_inflight_wait_seconds: float = 1.5
 
     # --- Streaming ---
     # 8s balances perceived liveness vs overhead. At 15s, long tool calls look
@@ -353,6 +387,14 @@ class Settings(BaseSettings):
     # receiver's user message via the ``## PRIOR CONSULTATIONS`` block.
     # Higher values give more network-effect context but cost tokens.
     consultation_history_max_items: int = 5
+
+    # --- Phase H Week 5 — matter async-work loop ---
+    # How many items the async-worker tick claims and processes per
+    # 60-second cycle. Higher = more throughput but more concurrent
+    # LLM calls; lower = safer cost ceiling. Default of 8 lines up with
+    # Anthropic's typical org-level concurrency cap on the standard
+    # tier; raise after observing real load.
+    matter_async_concurrency: int = 8
 
     # --- Artifact Synthesis (Phase 1) ---
     # When enabled, create_artifact routes through a dedicated LLM pass that
@@ -697,7 +739,7 @@ class Settings(BaseSettings):
     # PR3.D3 — per-handler timeout (seconds). A hung handler used to
     # block the whole 60s tick; bounded so one bad watcher can't
     # starve the rest. 10s is generous for the existing handlers
-    # (rag_query, web_search diff, document scan).
+    # (vault_search, web_search diff, document scan).
     watcher_handler_timeout_seconds: int = 10
     # PR3.D4 — per-(user, watcher) sliding-window cap on notification
     # delivery. Prevents a flapping watcher from sending hundreds of
@@ -803,7 +845,7 @@ class Settings(BaseSettings):
     hubspot_client_secret: str = ""
 
     # --- CORS ---
-    cors_origins: list[str] = ["http://localhost:3000", "http://localhost:3001", "http://localhost:5173", "http://localhost:5174", "https://4cs0dhj8-3001.inc1.devtunnels.ms"]
+    cors_origins: list[str] = ["http://localhost:3000", "http://localhost:3001", "http://localhost:3010", "http://localhost:5173", "http://localhost:5174", "https://4cs0dhj8-3001.inc1.devtunnels.ms"]
 
 
 @lru_cache
