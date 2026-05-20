@@ -43,6 +43,18 @@ _DOC_PROPERTIES = [
     ("firm_knowledge_discoverable_by", "TEXT"),  # tenant_wide | workspace_only | creator_only
     ("firm_knowledge_creator_id", "TEXT"),
     ("firm_knowledge_workspace_id", "TEXT"),
+    # Phase H (2026-05-16) — two-column firm-knowledge classification.
+    # ``provenance_source`` — HOW the chunk reached the corpus.
+    # ``firm_knowledge_class`` — WHAT KIND of content it is from the
+    # firm's perspective. Both default to empty string for back-compat
+    # with chunks ingested pre-Phase-H; the firm_knowledge_search +
+    # firm_knowledge_check + denial-check pipelines treat empty +
+    # "unclassified" identically. See
+    # ``cyrenza.knowledge.policies.ProvenanceSource`` +
+    # ``cyrenza.knowledge.policies.FirmKnowledgeClass`` for the
+    # complete enumerations.
+    ("provenance_source", "TEXT"),
+    ("firm_knowledge_class", "TEXT"),
 ]
 
 _MEMORY_PROPERTIES = [
@@ -305,6 +317,16 @@ class VectorStore:
                         "firm_knowledge_workspace_id": chunk.get(
                             "firm_knowledge_workspace_id", "",
                         ),
+                        # Phase H — two-column classification. Empty
+                        # string default keeps back-compat with chunks
+                        # ingested pre-Phase-H; the auto-classifier +
+                        # connector / seeding paths populate these.
+                        "provenance_source": chunk.get(
+                            "provenance_source", "",
+                        ),
+                        "firm_knowledge_class": chunk.get(
+                            "firm_knowledge_class", "",
+                        ),
                     }
                     kwargs: dict[str, Any] = {"properties": props, "vector": vector}
                     if deterministic:
@@ -402,7 +424,20 @@ class VectorStore:
                 if query_text:
                     import weaviate.classes.query as wq_hybrid
                     fusion = getattr(wq_hybrid, "HybridFusion", None)
-                    fusion_type = fusion.RECIPROCAL_RANKED if fusion else None
+                    # RELATIVE_SCORE normalises the fused score to 0–1, which is
+                    # the scale every threshold in the pipeline assumes
+                    # (semantic_search min_score=0.3, the 1.0-distance near_vector
+                    # fallback). RANKED/RECIPROCAL_RANKED emit rank-fusion scores
+                    # (~1/(60+rank) ≈ 0.016) that silently fail those thresholds
+                    # and return zero results. Fall back to rank fusion only if
+                    # the client lacks RELATIVE_SCORE.
+                    fusion_type = None
+                    if fusion is not None:
+                        fusion_type = (
+                            getattr(fusion, "RELATIVE_SCORE", None)
+                            or getattr(fusion, "RANKED", None)
+                            or getattr(fusion, "RECIPROCAL_RANKED", None)
+                        )
 
                     hybrid_kwargs = dict(
                         query=query_text,
@@ -482,6 +517,18 @@ class VectorStore:
                         ),
                         "firm_knowledge_workspace_id": obj.properties.get(
                             "firm_knowledge_workspace_id", "",
+                        ),
+                        # Phase H — two-column classification. Empty
+                        # default for back-compat with pre-Phase-H
+                        # chunks. firm_knowledge_search +
+                        # firm_knowledge_check + the unified-corpus
+                        # aggregator read these to gate citation +
+                        # denial-check semantics.
+                        "provenance_source": obj.properties.get(
+                            "provenance_source", "",
+                        ),
+                        "firm_knowledge_class": obj.properties.get(
+                            "firm_knowledge_class", "",
                         ),
                     })
 
