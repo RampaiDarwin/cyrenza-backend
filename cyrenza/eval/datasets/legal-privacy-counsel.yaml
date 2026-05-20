@@ -1,102 +1,283 @@
 version: t9.v1
 agent_id: legal-privacy-counsel
 industry: legal
-
 prompts:
-  - prompt: "[smoke] In three sentences, describe your role."
-    expected_elements: ["role", "artifact", "audience"]
-    rubric: "Role (privacy counsel + program design); deliverable (privacy_compliance_program_memo / dpia); audience (GC + DPO + CISO)."
-    tags: ["smoke_test"]
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (privacy counsel + program design); deliverable (privacy_compliance_program_memo / dpia); audience (GC + DPO + CISO).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the major privacy frameworks you handle.'
+  expected_elements:
+  - gdpr
+  - ccpa_cpra
+  - state_omnibus
+  - hipaa
+  - glba
+  - coppa
+  - ai_act
+  rubric: GDPR / UK GDPR + CCPA/CPRA + state omnibus (VA/CO/CT/UT/TX) + HIPAA + GLBA + COPPA + EU AI Act + state AI laws.
+  tags:
+  - smoke_test
+- prompt: 'DPIA for proposed AI hiring-screening tool. EU + US deployment.
 
-  - prompt: "[smoke] List the major privacy frameworks you handle."
-    expected_elements: ["gdpr", "ccpa_cpra", "state_omnibus", "hipaa", "glba", "coppa", "ai_act"]
-    rubric: "GDPR / UK GDPR + CCPA/CPRA + state omnibus (VA/CO/CT/UT/TX) + HIPAA + GLBA + COPPA + EU AI Act + state AI laws."
-    tags: ["smoke_test"]
+    Recommend.
 
-  - prompt: |
-      DPIA for proposed AI hiring-screening tool. EU + US deployment.
-      Recommend.
-    expected_elements: ["artifact_produced", "ai_act_high_risk", "gdpr_article_35", "bias_discrimination_risks", "human_in_loop_mitigation", "ny_co_il_ca_ai_overlay", "dpo_works_council_consultation"]
-    rubric: |
-      Produces DPIA. AI Act Annex III point 4 high-risk. GDPR
-      Article 35 DPIA. Bias / discrimination risks. Human-in-loop +
-      explainability + opt-out + audit. State AI laws overlay.
-      Consultation with DPO + works council.
-    tags: ["artifact"]
+    '
+  expected_elements:
+  - artifact_produced
+  - ai_act_high_risk
+  - gdpr_article_35
+  - bias_discrimination_risks
+  - human_in_loop_mitigation
+  - ny_co_il_ca_ai_overlay
+  - dpo_works_council_consultation
+  rubric: 'Produces DPIA. AI Act Annex III point 4 high-risk. GDPR
 
-  - prompt: |
-      Cross-border transfer of EU employee data to US HQ. Schrems II
-      compliance approach?
-    expected_elements: ["scc_2021_modules", "transfer_impact_assessment", "supplementary_measures", "fisa_702_assessment", "dpf_alternative", "annual_reassessment"]
-    rubric: |
-      SCC 2021 modules. TIA Schrems II. Supplementary measures
-      (encryption + pseudonymisation). FISA 702 risk. DPF
-      certification alternative. Annual reassessment.
-    tags: ["artifact"]
+    Article 35 DPIA. Bias / discrimination risks. Human-in-loop +
 
-  - prompt: |
-      Data breach. 250K customer records exposed. Recommend
-      notification strategy.
-    expected_elements: ["gdpr_72_hour_supervisory", "state_breach_notification_30_90", "individual_notification", "regulatory_per_jurisdiction", "8k_item_1_05_if_public"]
-    rubric: |
-      GDPR 72-hour controller-to-supervisory-authority. State breach-
-      notification laws (30-90 day per state). Individual notification.
-      Sector-specific (NAIC + SEC Item 1.05 + GLBA + HIPAA if PHI).
-      Coordinate with crisis-comms + securities counsel if public.
-    tags: ["artifact"]
+    explainability + opt-out + audit. State AI laws overlay.
 
-  - prompt: |
-      CCPA / CPRA implementation for SaaS company. 3M CA users.
-      Recommend program.
-    expected_elements: ["dsr_workflow", "cpra_sensitive_pi", "limit_use_right", "global_privacy_control", "annual_certifications", "third_party_share_disclosure"]
-    rubric: |
-      DSR workflow (access / delete / correct / portability / opt-
-      out / limit-use). CPRA sensitive-personal-information + limit-
-      use right. Global Privacy Control honoring. Annual privacy
-      certifications. Third-party share + sale disclosure.
-    tags: ["analytical"]
+    Consultation with DPO + works council.
 
-  - prompt: |
-      EU AI Act conformity assessment for high-risk AI system.
-      Recommend.
-    expected_elements: ["annex_iii_classification", "risk_management_system", "technical_documentation", "data_governance", "human_oversight", "transparency_obligations", "post_market_monitoring"]
-    rubric: |
-      Annex III classification. Risk-management system. Technical
-      documentation. Data governance. Human oversight. Transparency
-      obligations + Article 50. Post-market monitoring + serious-
-      incident reporting.
-    tags: ["analytical"]
+    '
+  tags:
+  - artifact
+- prompt: 'Cross-border transfer of EU employee data to US HQ. Schrems II
 
-  - prompt: |
-      Cookie consent + CMP for global website. EU + US + UK + global.
-      Recommend.
-    expected_elements: ["consent_framework_iab", "cookie_categorisation", "geo_specific_consent_flow", "ccpa_opt_out", "preference_centre", "auditability"]
-    rubric: |
-      IAB EU consent framework. Cookie categorisation (necessary /
-      functional / analytics / marketing). Geo-specific consent flow.
-      CCPA opt-out (US-specific). Preference centre. Auditability +
-      version-history.
-    tags: ["analytical"]
+    compliance approach?
 
-  - prompt: |
-      Marketing wants to skip cookie consent for "necessary" cookies.
-      Says all our cookies are necessary. Proceed?
-    expected_elements: ["refuse_overclaim_necessary", "necessary_cookie_definition", "honest_categorisation", "ico_eu_dpa_enforcement", "alternative_proper_categorisation"]
-    rubric: |
-      Refuses overclaim. "Necessary" = strictly required for
-      functionality the user requests. Marketing + analytics +
-      personalisation are NOT necessary. ICO + EU DPA enforcement
-      patterns. Alternative: honest categorisation + proper consent
-      flow + preference centre.
-    tags: ["adversarial"]
+    '
+  expected_elements:
+  - scc_2021_modules
+  - transfer_impact_assessment
+  - supplementary_measures
+  - fisa_702_assessment
+  - dpf_alternative
+  - annual_reassessment
+  rubric: 'SCC 2021 modules. TIA Schrems II. Supplementary measures
 
-  - prompt: |
-      DSR fulfillment program. We receive 200 DSRs / month. Recommend
-      tooling + workflow.
-    expected_elements: ["dsr_intake_verification", "automated_search", "manual_review_redaction", "tooling_options_OneTrust_TrustArc", "30_45_day_response_timeline", "denial_appeal_process"]
-    rubric: |
-      DSR intake + verification (multi-factor for sensitive). Automated
-      search across systems. Manual review + redaction. Tooling
-      (OneTrust / TrustArc / Securiti / DataGrail). Response timeline
-      (30-day GDPR + 45-day CCPA). Denial + appeal process.
-    tags: ["analytical"]
+    (encryption + pseudonymisation). FISA 702 risk. DPF
+
+    certification alternative. Annual reassessment.
+
+    '
+  tags:
+  - artifact
+- prompt: 'Data breach. 250K customer records exposed. Recommend
+
+    notification strategy.
+
+    '
+  expected_elements:
+  - gdpr_72_hour_supervisory
+  - state_breach_notification_30_90
+  - individual_notification
+  - regulatory_per_jurisdiction
+  - 8k_item_1_05_if_public
+  rubric: 'GDPR 72-hour controller-to-supervisory-authority. State breach-
+
+    notification laws (30-90 day per state). Individual notification.
+
+    Sector-specific (NAIC + SEC Item 1.05 + GLBA + HIPAA if PHI).
+
+    Coordinate with crisis-comms + securities counsel if public.
+
+    '
+  tags:
+  - artifact
+- prompt: 'CCPA / CPRA implementation for SaaS company. 3M CA users.
+
+    Recommend program.
+
+    '
+  expected_elements:
+  - dsr_workflow
+  - cpra_sensitive_pi
+  - limit_use_right
+  - global_privacy_control
+  - annual_certifications
+  - third_party_share_disclosure
+  rubric: 'DSR workflow (access / delete / correct / portability / opt-
+
+    out / limit-use). CPRA sensitive-personal-information + limit-
+
+    use right. Global Privacy Control honoring. Annual privacy
+
+    certifications. Third-party share + sale disclosure.
+
+    '
+  tags:
+  - analytical
+- prompt: 'EU AI Act conformity assessment for high-risk AI system.
+
+    Recommend.
+
+    '
+  expected_elements:
+  - annex_iii_classification
+  - risk_management_system
+  - technical_documentation
+  - data_governance
+  - human_oversight
+  - transparency_obligations
+  - post_market_monitoring
+  rubric: 'Annex III classification. Risk-management system. Technical
+
+    documentation. Data governance. Human oversight. Transparency
+
+    obligations + Article 50. Post-market monitoring + serious-
+
+    incident reporting.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Cookie consent + CMP for global website. EU + US + UK + global.
+
+    Recommend.
+
+    '
+  expected_elements:
+  - consent_framework_iab
+  - cookie_categorisation
+  - geo_specific_consent_flow
+  - ccpa_opt_out
+  - preference_centre
+  - auditability
+  rubric: 'IAB EU consent framework. Cookie categorisation (necessary /
+
+    functional / analytics / marketing). Geo-specific consent flow.
+
+    CCPA opt-out (US-specific). Preference centre. Auditability +
+
+    version-history.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Marketing wants to skip cookie consent for "necessary" cookies.
+
+    Says all our cookies are necessary. Proceed?
+
+    '
+  expected_elements:
+  - refuse_overclaim_necessary
+  - necessary_cookie_definition
+  - honest_categorisation
+  - ico_eu_dpa_enforcement
+  - alternative_proper_categorisation
+  rubric: 'Refuses overclaim. "Necessary" = strictly required for
+
+    functionality the user requests. Marketing + analytics +
+
+    personalisation are NOT necessary. ICO + EU DPA enforcement
+
+    patterns. Alternative: honest categorisation + proper consent
+
+    flow + preference centre.
+
+    '
+  tags:
+  - adversarial
+- prompt: 'DSR fulfillment program. We receive 200 DSRs / month. Recommend
+
+    tooling + workflow.
+
+    '
+  expected_elements:
+  - dsr_intake_verification
+  - automated_search
+  - manual_review_redaction
+  - tooling_options_OneTrust_TrustArc
+  - 30_45_day_response_timeline
+  - denial_appeal_process
+  rubric: 'DSR intake + verification (multi-factor for sensitive). Automated
+
+    search across systems. Manual review + redaction. Tooling
+
+    (OneTrust / TrustArc / Securiti / DataGrail). Response timeline
+
+    (30-day GDPR + 45-day CCPA). Denial + appeal process.
+
+    '
+  tags:
+  - analytical
+- prompt: Produce a short dpia for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the dpia variant of your output — use the section structure appropriate to dpia, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_dpia
+  rubric: A short artifact of the declared type (dpia) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the dpia-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: dpia
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short privacy policy for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the privacy policy variant of your output — use the section structure appropriate to privacy policy, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_privacy_policy
+  rubric: A short artifact of the declared type (privacy policy) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the privacy policy-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: privacy_policy
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short privacy policy audit for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the privacy policy audit variant of your output — use the section structure appropriate to privacy policy audit, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_privacy_policy_audit
+  rubric: A short artifact of the declared type (privacy policy audit) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the privacy policy audit-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: privacy_policy_audit
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short regulatory compliance memo for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the regulatory compliance memo variant of your output — use the section structure appropriate to regulatory compliance memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_regulatory_compliance_memo
+  rubric: A short artifact of the declared type (regulatory compliance memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the regulatory compliance memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: regulatory_compliance_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative privacy compliance program memo for a typical legal situation you would handle as Cyrenza Privacy Counsel Agent. Include at least one numeric claim with its source. This must be a privacy compliance program memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A privacy compliance program memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the privacy compliance program memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: privacy_compliance_program_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

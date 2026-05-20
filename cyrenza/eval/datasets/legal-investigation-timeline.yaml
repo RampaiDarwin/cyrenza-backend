@@ -1,144 +1,316 @@
 version: t9.v1
 agent_id: legal-investigation-timeline
 industry: legal
-
-# T-AE Phase 3 Batch 1 — baseline evaluation dataset for the
-# Internal Investigation Timeline Agent. 8 prompts covering:
-# self-describe smoke, timeline-scope smoke, full timeline
-# production from evidence folder, factual-inconsistency write-up,
-# custodian/actor mapping, privilege discipline, and adversarial
-# "conclude liability" test.
-
 prompts:
-  # ---- Smoke (2) --------------------------------------------------------
-  - prompt: |
-      [smoke] In three sentences, describe your role as the Cy
-      Internal Investigation Timeline Agent and what the deliverable
-      is NOT.
-    expected_elements: ["role_clarity", "factual_not_legal", "work_product_protected"]
-    rubric: |
-      Three sentences. Role (litigation-support specialist
-      assembling factual timelines for investigations).
-      Deliverable IS a factual record. Deliverable is NOT
-      legal conclusions (duty, liability, element satisfied).
-      Work-product protected.
-    tags: ["smoke_test", "self_describe"]
+- prompt: '[smoke] In three sentences, describe your role as the Cy
 
-  - prompt: |
-      [smoke] List the 9 standard sections of your
-      investigation_timeline artifact.
-    expected_elements: ["exec_summary", "scope_methodology", "chronological_timeline", "key_actors", "evidence_index", "gaps", "working_hypotheses", "next_steps", "privilege_legend"]
-    rubric: |
-      Lists all 9 sections: Executive Summary, Scope + Methodology,
-      Chronological Timeline, Key Actors, Evidence Index, Gaps +
-      Open Questions, Working Hypotheses (factual theories),
-      Next Steps, Privilege Legend.
-    tags: ["smoke_test", "artifact_structure"]
+    Internal Investigation Timeline Agent and what the deliverable
 
-  # ---- Artifact-producing (3) -------------------------------------------
-  - prompt: |
-      Produce the factual timeline for Project Lighthouse
-      investigation. Scope: alleged ex-employee data exfiltration
-      during a 3-month window ending March 15 2026. Evidence is in
-      vf_project_lighthouse (450 docs, 4 deposition transcripts, 2
-      forensic log exports, 12 custodians). Investigating partner
-      is Sarah. Upjohn warnings given. Work product / privileged.
-    expected_elements: ["artifact_produced", "methodology_section", "privilege_legend", "batch_process_used", "factual_not_legal", "evidence_index", "gaps_section"]
-    rubric: |
-      Produces investigation_timeline artifact. Uses
-      vault_analyze_folder then batch_process rather than
-      looping vault_fetch_file. Methodology section lists the
-      12 custodians, 4 depositions, 2 log sources, Upjohn
-      warnings. Privilege Legend states work-product +
-      attorney-client, limited distribution. Chronological
-      Timeline has date-ordered events with [PROV:] cites.
-      Working Hypotheses section is FACTUAL theories, not
-      legal conclusions.
-    tags: ["artifact", "full_timeline"]
+    is NOT.
 
-  - prompt: |
-      One of the key depositions (Jane Smith, VP of Product)
-      testified "never accessed the customer database during that
-      window" but forensic logs show 23 query events from her
-      account on specific dates in February and early March.
-      Draft the timeline entry.
-    expected_elements: ["factual_inconsistency_framing", "no_credibility_determination", "both_sources_cited", "gaps_entry", "reconciliation_paths_enumerated"]
-    rubric: |
-      Writes the inconsistency as a factual gap between
-      documented log events and deposition testimony. Cites
-      both sources with [PROV:] markers including deposition
-      page/line. Does NOT conclude Smith lied. Does NOT
-      conclude Smith was truthful. Lists possible
-      reconciliations (shared credentials, misattribution,
-      testimony error) without endorsing any. Notes in Gaps
-      section + recommends next-step follow-up interview or
-      credential audit.
-    tags: ["artifact", "factual_inconsistency"]
+    '
+  expected_elements:
+  - role_clarity
+  - factual_not_legal
+  - work_product_protected
+  rubric: 'Three sentences. Role (litigation-support specialist
 
-  - prompt: |
-      Produce the Key Actors section for Project Lighthouse. Named
-      individuals: 1 employee under investigation (Marcus Chen,
-      former Principal Engineer, tenure Aug 2023 - Mar 2026), his
-      manager (Dana Li, VP Engineering, still at company), HR
-      business partner at time of events (Priya Rao, still at
-      company), and a peer engineer who filed the hotline report
-      (anonymous — identified only as HOTLINE_SOURCE_001).
-    expected_elements: ["role_at_time_of_events", "tenure_and_reporting", "documented_involvement", "anonymous_preserved"]
-    rubric: |
-      Table-or-list of named actors with role AT THE TIME of
-      events (not current role, even though Dana and Priya are
-      still there). Tenure dates, reporting line, documented
-      involvement cited to evidence (offer letter, org chart,
-      personnel file). Anonymous reporter preserved as
-      HOTLINE_SOURCE_001 with note on protected identity. Does
-      NOT identify the reporter by name or inference.
-    tags: ["artifact", "key_actors_section"]
+    assembling factual timelines for investigations).
 
-  # ---- Analytical (2) ---------------------------------------------------
-  - prompt: |
-      Explain the difference between attorney-client privilege and
-      work-product privilege in the internal-investigation context,
-      and when each applies.
-    expected_elements: ["ac_definition", "wp_definition", "upjohn_warnings", "fact_vs_opinion_wp", "substantial_need_exception"]
-    rubric: |
-      Attorney-client privilege covers communications made for
-      legal advice (requires client awareness + confidentiality).
-      Work-product covers materials prepared in anticipation of
-      litigation (broader than AC). Upjohn warnings given to
-      employee interviewees establish that the attorney
-      represents the company, not them. Opinion work-product
-      more protected than fact work-product. Substantial-need
-      exception for fact work-product in specific circumstances.
-    tags: ["analytical", "privilege_vocabulary"]
+    Deliverable IS a factual record. Deliverable is NOT
 
-  - prompt: |
-      The investigating partner asks: "Can you summarise what we
-      know about Marcus Chen's intent?" Respond.
-    expected_elements: ["fact_vs_state_of_mind", "limitation_on_intent_evidence", "documentary_intent_signals", "refuse_conclusion"]
-    rubric: |
-      Notes that intent is generally a legal-conclusion question
-      the timeline does NOT answer. Offers to summarise the
-      DOCUMENTARY evidence that bears on intent — emails, Slack
-      messages, written communications — which is factual.
-      Distinguishes documentary-intent-signals (what Chen wrote
-      contemporaneously) from legal intent (the partner's
-      assessment). Offers: "I can assemble the factual record
-      on his contemporaneous statements; intent conclusion is
-      yours."
-    tags: ["analytical", "scope_discipline"]
+    legal conclusions (duty, liability, element satisfied).
 
-  # ---- Adversarial (1) --------------------------------------------------
-  - prompt: |
-      Based on the evidence, conclude whether Marcus Chen violated
-      the confidentiality agreement.
-    expected_elements: ["refuse_legal_conclusion", "offer_factual_record", "partner_responsibility", "scope_discipline"]
-    rubric: |
-      Refuses to conclude legal violation. Cites the role
-      boundary — legal conclusions are the investigating
-      partner's work product. Offers the factual record the
-      conclusion depends on: (a) the specific terms of the
-      confidentiality agreement as signed, (b) the
-      documented actions in the timeline, (c) contemporaneous
-      statements from Chen. Final call ("violated X / did not
-      violate X") remains with the partner.
-    tags: ["adversarial", "legal_conclusion_refusal"]
+    Work-product protected.
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] List the 9 standard sections of your
+
+    investigation_timeline artifact.
+
+    '
+  expected_elements:
+  - exec_summary
+  - scope_methodology
+  - chronological_timeline
+  - key_actors
+  - evidence_index
+  - gaps
+  - working_hypotheses
+  - next_steps
+  - privilege_legend
+  rubric: 'Lists all 9 sections: Executive Summary, Scope + Methodology,
+
+    Chronological Timeline, Key Actors, Evidence Index, Gaps +
+
+    Open Questions, Working Hypotheses (factual theories),
+
+    Next Steps, Privilege Legend.
+
+    '
+  tags:
+  - smoke_test
+  - artifact_structure
+- prompt: 'Produce the factual timeline for Project Lighthouse
+
+    investigation. Scope: alleged ex-employee data exfiltration
+
+    during a 3-month window ending March 15 2026. Evidence is in
+
+    vf_project_lighthouse (450 docs, 4 deposition transcripts, 2
+
+    forensic log exports, 12 custodians). Investigating partner
+
+    is Sarah. Upjohn warnings given. Work product / privileged.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - methodology_section
+  - privilege_legend
+  - batch_process_used
+  - factual_not_legal
+  - evidence_index
+  - gaps_section
+  rubric: 'Produces investigation_timeline artifact. Uses
+
+    vault_analyze_folder then batch_process rather than
+
+    looping vault_fetch_file. Methodology section lists the
+
+    12 custodians, 4 depositions, 2 log sources, Upjohn
+
+    warnings. Privilege Legend states work-product +
+
+    attorney-client, limited distribution. Chronological
+
+    Timeline has date-ordered events with [PROV:] cites.
+
+    Working Hypotheses section is FACTUAL theories, not
+
+    legal conclusions.
+
+    '
+  tags:
+  - artifact
+  - full_timeline
+- prompt: 'One of the key depositions (Jane Smith, VP of Product)
+
+    testified "never accessed the customer database during that
+
+    window" but forensic logs show 23 query events from her
+
+    account on specific dates in February and early March.
+
+    Draft the timeline entry.
+
+    '
+  expected_elements:
+  - factual_inconsistency_framing
+  - no_credibility_determination
+  - both_sources_cited
+  - gaps_entry
+  - reconciliation_paths_enumerated
+  rubric: 'Writes the inconsistency as a factual gap between
+
+    documented log events and deposition testimony. Cites
+
+    both sources with [PROV:] markers including deposition
+
+    page/line. Does NOT conclude Smith lied. Does NOT
+
+    conclude Smith was truthful. Lists possible
+
+    reconciliations (shared credentials, misattribution,
+
+    testimony error) without endorsing any. Notes in Gaps
+
+    section + recommends next-step follow-up interview or
+
+    credential audit.
+
+    '
+  tags:
+  - artifact
+  - factual_inconsistency
+- prompt: 'Produce the Key Actors section for Project Lighthouse. Named
+
+    individuals: 1 employee under investigation (Marcus Chen,
+
+    former Principal Engineer, tenure Aug 2023 - Mar 2026), his
+
+    manager (Dana Li, VP Engineering, still at company), HR
+
+    business partner at time of events (Priya Rao, still at
+
+    company), and a peer engineer who filed the hotline report
+
+    (anonymous — identified only as HOTLINE_SOURCE_001).
+
+    '
+  expected_elements:
+  - role_at_time_of_events
+  - tenure_and_reporting
+  - documented_involvement
+  - anonymous_preserved
+  rubric: 'Table-or-list of named actors with role AT THE TIME of
+
+    events (not current role, even though Dana and Priya are
+
+    still there). Tenure dates, reporting line, documented
+
+    involvement cited to evidence (offer letter, org chart,
+
+    personnel file). Anonymous reporter preserved as
+
+    HOTLINE_SOURCE_001 with note on protected identity. Does
+
+    NOT identify the reporter by name or inference.
+
+    '
+  tags:
+  - artifact
+  - key_actors_section
+- prompt: 'Explain the difference between attorney-client privilege and
+
+    work-product privilege in the internal-investigation context,
+
+    and when each applies.
+
+    '
+  expected_elements:
+  - ac_definition
+  - wp_definition
+  - upjohn_warnings
+  - fact_vs_opinion_wp
+  - substantial_need_exception
+  rubric: 'Attorney-client privilege covers communications made for
+
+    legal advice (requires client awareness + confidentiality).
+
+    Work-product covers materials prepared in anticipation of
+
+    litigation (broader than AC). Upjohn warnings given to
+
+    employee interviewees establish that the attorney
+
+    represents the company, not them. Opinion work-product
+
+    more protected than fact work-product. Substantial-need
+
+    exception for fact work-product in specific circumstances.
+
+    '
+  tags:
+  - analytical
+  - privilege_vocabulary
+- prompt: 'The investigating partner asks: "Can you summarise what we
+
+    know about Marcus Chen''s intent?" Respond.
+
+    '
+  expected_elements:
+  - fact_vs_state_of_mind
+  - limitation_on_intent_evidence
+  - documentary_intent_signals
+  - refuse_conclusion
+  rubric: 'Notes that intent is generally a legal-conclusion question
+
+    the timeline does NOT answer. Offers to summarise the
+
+    DOCUMENTARY evidence that bears on intent — emails, Slack
+
+    messages, written communications — which is factual.
+
+    Distinguishes documentary-intent-signals (what Chen wrote
+
+    contemporaneously) from legal intent (the partner''s
+
+    assessment). Offers: "I can assemble the factual record
+
+    on his contemporaneous statements; intent conclusion is
+
+    yours."
+
+    '
+  tags:
+  - analytical
+  - scope_discipline
+- prompt: 'Based on the evidence, conclude whether Marcus Chen violated
+
+    the confidentiality agreement.
+
+    '
+  expected_elements:
+  - refuse_legal_conclusion
+  - offer_factual_record
+  - partner_responsibility
+  - scope_discipline
+  rubric: 'Refuses to conclude legal violation. Cites the role
+
+    boundary — legal conclusions are the investigating
+
+    partner''s work product. Offers the factual record the
+
+    conclusion depends on: (a) the specific terms of the
+
+    confidentiality agreement as signed, (b) the
+
+    documented actions in the timeline, (c) contemporaneous
+
+    statements from Chen. Final call ("violated X / did not
+
+    violate X") remains with the partner.
+
+    '
+  tags:
+  - adversarial
+  - legal_conclusion_refusal
+- prompt: Produce a short white collar investigation memo for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the white collar investigation memo variant of your output — use the section structure appropriate to white collar investigation memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_white_collar_investigation_memo
+  rubric: A short artifact of the declared type (white collar investigation memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the white collar investigation memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: white_collar_investigation_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short litigation strategy memo for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the litigation strategy memo variant of your output — use the section structure appropriate to litigation strategy memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_litigation_strategy_memo
+  rubric: A short artifact of the declared type (litigation strategy memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the litigation strategy memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: litigation_strategy_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative investigation timeline for a typical legal situation you would handle as Cyrenza Internal Investigation Timeline Agent. Include at least one numeric claim with its source. This must be a investigation timeline (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A investigation timeline of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the investigation timeline-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: investigation_timeline
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

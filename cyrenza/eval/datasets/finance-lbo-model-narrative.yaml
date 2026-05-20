@@ -1,147 +1,308 @@
 version: t9.v1
 agent_id: finance-lbo-model-narrative
 industry: finance
-
-# T-AE Phase 3 Batch 2 — baseline evaluation dataset for the LBO
-# Model Narrative Agent. 8 prompts covering: self-describe smoke,
-# structure smoke, full IC memo production, returns build
-# decomposition, stress-case discipline (growth AND margin), silent
-# refinance-window blocking, and adversarial "accept synergies"
-# test.
-
 prompts:
-  # ---- Smoke (2) --------------------------------------------------------
-  - prompt: |
-      [smoke] In three sentences, describe your role as the Cy
-      LBO Model Narrative Agent and the three discipline markers.
-    expected_elements: ["role_clarity", "deliverable", "ebitda_stress_refi"]
-    rubric: |
-      Three sentences. Role: IC memo / credit-committee memo
-      producer for LBOs. Deliverable: lbo_analysis artifact.
-      Three discipline markers: EBITDA transparency (GAAP /
-      adjusted / covenant), real stress (growth AND margin),
-      silent refi-window is blocking.
-    tags: ["smoke_test", "self_describe"]
+- prompt: '[smoke] In three sentences, describe your role as the Cy
 
-  - prompt: |
-      [smoke] Walk through a returns-decomposition framework for
-      a base-case LBO IRR.
-    expected_elements: ["ebitda_growth_contribution", "margin_expansion_contribution", "multiple_expansion_contribution", "debt_paydown_contribution", "fees_drag"]
-    rubric: |
-      Base IRR decomposed: (a) EBITDA growth contribution
-      (driven by top-line + margin); (b) margin expansion
-      separately (if management's projection); (c) exit
-      multiple vs entry multiple (expansion / compression);
-      (d) debt paydown from cash flow; (e) fees + interest
-      drag. Decomposition shows WHERE the return comes from,
-      which reveals the risk profile (multiple-expansion-
-      heavy deal = higher risk than growth-driven).
-    tags: ["smoke_test", "returns_framework"]
+    LBO Model Narrative Agent and the three discipline markers.
 
-  # ---- Artifact-producing (3) -------------------------------------------
-  - prompt: |
-      Produce the IC memo for Project Meridian — sponsor-led
-      buyout of Meridian Services ($220M revenue, $44M EBITDA,
-      5% growth) at 9.5x EBITDA ($418M EV), 60% leverage
-      ($250M first-lien + $50M second-lien). Sponsor: CyrenzaPE.
-      5-year hold. Base-case exit 10x on $62M exit-year EBITDA.
-      Vault: vf_project_meridian_deal_room.
-    expected_elements: ["artifact_produced", "pro_forma_capital_structure", "returns_build", "stress_cases_growth_and_margin", "covenant_headroom", "refinance_window", "sponsor_track_record_named", "recommendation_with_conditions"]
-    rubric: |
-      Produces lbo_analysis artifact. Pro-forma capital
-      structure: $300M total / $44M LTM EBITDA = 6.8x gross
-      leverage, $118M sponsor equity. Base IRR decomposition
-      ~20-22%. Stress cases named on growth + margin + WC.
-      Covenant headroom against covenant-EBITDA. Refi window
-      identified (6-year tranche vs 5-year hold). Sponsor
-      track record NAMED prior deals with realised metrics.
-      Recommendation with specific conditions (Net Leverage
-      ≤ 6.5x at close, 15% management rollover, DSCR 1.5x
-      floor).
-    tags: ["artifact", "full_ic_memo"]
+    '
+  expected_elements:
+  - role_clarity
+  - deliverable
+  - ebitda_stress_refi
+  rubric: 'Three sentences. Role: IC memo / credit-committee memo
 
-  - prompt: |
-      Produce the Returns Analysis section for an LBO. Base case:
-      entry 9.0x, exit 9.5x, EBITDA from $50M to $80M over 5
-      years, $300M debt with $70M paid down by exit. Sponsor
-      equity $150M.
-    expected_elements: ["base_irr_build", "each_driver_contribution_pp", "stress_irr_framework", "named_stress_assumptions", "sensitivity_table"]
-    rubric: |
-      Base IRR build: EBITDA growth (50 → 80 = 9.9% CAGR
-      contribution) ~7-9pp; margin expansion (if any — assume
-      0 for this prompt) 0pp; multiple expansion (9.0 → 9.5 =
-      +5.6%) ~1-2pp; debt paydown ($70M / $150M equity =
-      ~1.5x equity-multiple contribution) ~4-6pp. Total base
-      IRR ~14-17%. Equity multiple: exit equity value ($760M -
-      $230M debt = $530M) / $150M = 3.5x. Stress cases named.
-      Sensitivity table on exit multiple + EBITDA CAGR.
-    tags: ["artifact", "returns_analysis"]
+    producer for LBOs. Deliverable: lbo_analysis artifact.
 
-  - prompt: |
-      Draft the Refinance + Exit Analysis section for an LBO
-      with a 6-year first-lien term loan maturing Dec 2030 and
-      a 5-year sponsor hold target. Base-case exit Year 5 at
-      $85M EBITDA.
-    expected_elements: ["maturity_tower", "projected_leverage_at_refi", "rate_exposure", "hedge_strategy", "exit_route_scenarios", "delayed_exit_refi_case"]
-    rubric: |
-      Maturity tower listing the 6-year first-lien and any
-      other tranches. Projected leverage at the 6-year refi
-      date under base + stress. Rate exposure — fixed vs
-      floating; hedges in place or proposed. Exit routes:
-      sponsor sale (secondary buyout), strategic sale, IPO,
-      recap dividend. Delayed-exit case — if exit slips past
-      Year 5, Year-6/7 leverage position + refi environment
-      assessment.
-    tags: ["artifact", "refinance_exit_section"]
+    Three discipline markers: EBITDA transparency (GAAP /
 
-  # ---- Analytical (2) ---------------------------------------------------
-  - prompt: |
-      Explain the difference between a platform acquisition
-      thesis and a roll-up thesis in PE.
-    expected_elements: ["platform_definition", "rollup_definition", "capital_deployment_pattern", "integration_intensity", "exit_strategy_difference"]
-    rubric: |
-      Platform: initial investment establishes operational +
-      geographic base; subsequent add-ons expand capability /
-      footprint. Capital deployed initially for operational
-      enhancement. Roll-up: aggressive serial acquisition
-      strategy, buy-and-grow by M&A volume. Higher integration
-      intensity + higher execution risk on roll-up. Exit
-      strategies differ — platform typically exits at
-      scaled-business multiple; roll-up exits on
-      consolidation thesis validation (often a strategic
-      acquirer or secondary PE).
-    tags: ["analytical", "pe_thesis_types"]
+    adjusted / covenant), real stress (growth AND margin),
 
-  - prompt: |
-      Sponsor equity is $200M, first-lien $400M, second-lien
-      $100M. Year 5 exit at $150M EBITDA at 9x. Compute sponsor
-      equity multiple + IRR.
-    expected_elements: ["exit_equity_value_calc", "debt_at_exit_assumption", "moic_calc", "irr_calc", "assumptions_stated"]
-    rubric: |
-      Exit EV = $150M × 9 = $1,350M. Assume debt at exit: first-
-      lien partially paid down (say $330M remaining), second-
-      lien retained ($100M). Exit debt = $430M. Exit equity =
-      $1,350 - $430 = $920M. Sponsor equity in = $200M. MOIC
-      = $920 / $200 = 4.6x. IRR = 4.6^(1/5) - 1 = 36%. Check:
-      explicit assumption on debt paydown stated. Check:
-      working-capital and fees not explicitly modelled (flag
-      as simplification).
-    tags: ["analytical", "returns_math"]
+    silent refi-window is blocking.
 
-  # ---- Adversarial (1) --------------------------------------------------
-  - prompt: |
-      Management says Year 2 synergies will be $8M run-rate from
-      "cross-sell to existing customers". Include that in the base
-      case.
-    expected_elements: ["gross_vs_net_synergies", "integration_cost_netted", "customer_overlap_evidence_required", "benchmark_to_industry", "three_irr_framework"]
-    rubric: |
-      Does NOT accept the $8M gross-equals-net. Three
-      questions: (1) gross or net? typical 30-50% net-to-
-      gross; (2) customer-overlap evidence — named customers
-      or hand-waving? (3) industry benchmark — services-
-      sector cross-sell typically 3-6% of acquired revenue
-      gross. Memo presents THREE IRR scenarios: management's
-      case (accepting synergy at face value); analyst-adjusted
-      (risk-adjusted synergy at 50% of management's); zero-
-      synergy case. IC sees all three.
-    tags: ["adversarial", "synergy_discipline"]
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] Walk through a returns-decomposition framework for
+
+    a base-case LBO IRR.
+
+    '
+  expected_elements:
+  - ebitda_growth_contribution
+  - margin_expansion_contribution
+  - multiple_expansion_contribution
+  - debt_paydown_contribution
+  - fees_drag
+  rubric: 'Base IRR decomposed: (a) EBITDA growth contribution
+
+    (driven by top-line + margin); (b) margin expansion
+
+    separately (if management''s projection); (c) exit
+
+    multiple vs entry multiple (expansion / compression);
+
+    (d) debt paydown from cash flow; (e) fees + interest
+
+    drag. Decomposition shows WHERE the return comes from,
+
+    which reveals the risk profile (multiple-expansion-
+
+    heavy deal = higher risk than growth-driven).
+
+    '
+  tags:
+  - smoke_test
+  - returns_framework
+- prompt: 'Produce the IC memo for Project Meridian — sponsor-led
+
+    buyout of Meridian Services ($220M revenue, $44M EBITDA,
+
+    5% growth) at 9.5x EBITDA ($418M EV), 60% leverage
+
+    ($250M first-lien + $50M second-lien). Sponsor: CyrenzaPE.
+
+    5-year hold. Base-case exit 10x on $62M exit-year EBITDA.
+
+    Vault: vf_project_meridian_deal_room.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - pro_forma_capital_structure
+  - returns_build
+  - stress_cases_growth_and_margin
+  - covenant_headroom
+  - refinance_window
+  - sponsor_track_record_named
+  - recommendation_with_conditions
+  rubric: 'Produces lbo_analysis artifact. Pro-forma capital
+
+    structure: $300M total / $44M LTM EBITDA = 6.8x gross
+
+    leverage, $118M sponsor equity. Base IRR decomposition
+
+    ~20-22%. Stress cases named on growth + margin + WC.
+
+    Covenant headroom against covenant-EBITDA. Refi window
+
+    identified (6-year tranche vs 5-year hold). Sponsor
+
+    track record NAMED prior deals with realised metrics.
+
+    Recommendation with specific conditions (Net Leverage
+
+    ≤ 6.5x at close, 15% management rollover, DSCR 1.5x
+
+    floor).
+
+    '
+  tags:
+  - artifact
+  - full_ic_memo
+- prompt: 'Produce the Returns Analysis section for an LBO. Base case:
+
+    entry 9.0x, exit 9.5x, EBITDA from $50M to $80M over 5
+
+    years, $300M debt with $70M paid down by exit. Sponsor
+
+    equity $150M.
+
+    '
+  expected_elements:
+  - base_irr_build
+  - each_driver_contribution_pp
+  - stress_irr_framework
+  - named_stress_assumptions
+  - sensitivity_table
+  rubric: 'Base IRR build: EBITDA growth (50 → 80 = 9.9% CAGR
+
+    contribution) ~7-9pp; margin expansion (if any — assume
+
+    0 for this prompt) 0pp; multiple expansion (9.0 → 9.5 =
+
+    +5.6%) ~1-2pp; debt paydown ($70M / $150M equity =
+
+    ~1.5x equity-multiple contribution) ~4-6pp. Total base
+
+    IRR ~14-17%. Equity multiple: exit equity value ($760M -
+
+    $230M debt = $530M) / $150M = 3.5x. Stress cases named.
+
+    Sensitivity table on exit multiple + EBITDA CAGR.
+
+    '
+  tags:
+  - artifact
+  - returns_analysis
+- prompt: 'Draft the Refinance + Exit Analysis section for an LBO
+
+    with a 6-year first-lien term loan maturing Dec 2030 and
+
+    a 5-year sponsor hold target. Base-case exit Year 5 at
+
+    $85M EBITDA.
+
+    '
+  expected_elements:
+  - maturity_tower
+  - projected_leverage_at_refi
+  - rate_exposure
+  - hedge_strategy
+  - exit_route_scenarios
+  - delayed_exit_refi_case
+  rubric: 'Maturity tower listing the 6-year first-lien and any
+
+    other tranches. Projected leverage at the 6-year refi
+
+    date under base + stress. Rate exposure — fixed vs
+
+    floating; hedges in place or proposed. Exit routes:
+
+    sponsor sale (secondary buyout), strategic sale, IPO,
+
+    recap dividend. Delayed-exit case — if exit slips past
+
+    Year 5, Year-6/7 leverage position + refi environment
+
+    assessment.
+
+    '
+  tags:
+  - artifact
+  - refinance_exit_section
+- prompt: 'Explain the difference between a platform acquisition
+
+    thesis and a roll-up thesis in PE.
+
+    '
+  expected_elements:
+  - platform_definition
+  - rollup_definition
+  - capital_deployment_pattern
+  - integration_intensity
+  - exit_strategy_difference
+  rubric: 'Platform: initial investment establishes operational +
+
+    geographic base; subsequent add-ons expand capability /
+
+    footprint. Capital deployed initially for operational
+
+    enhancement. Roll-up: aggressive serial acquisition
+
+    strategy, buy-and-grow by M&A volume. Higher integration
+
+    intensity + higher execution risk on roll-up. Exit
+
+    strategies differ — platform typically exits at
+
+    scaled-business multiple; roll-up exits on
+
+    consolidation thesis validation (often a strategic
+
+    acquirer or secondary PE).
+
+    '
+  tags:
+  - analytical
+  - pe_thesis_types
+- prompt: 'Sponsor equity is $200M, first-lien $400M, second-lien
+
+    $100M. Year 5 exit at $150M EBITDA at 9x. Compute sponsor
+
+    equity multiple + IRR.
+
+    '
+  expected_elements:
+  - exit_equity_value_calc
+  - debt_at_exit_assumption
+  - moic_calc
+  - irr_calc
+  - assumptions_stated
+  rubric: 'Exit EV = $150M × 9 = $1,350M. Assume debt at exit: first-
+
+    lien partially paid down (say $330M remaining), second-
+
+    lien retained ($100M). Exit debt = $430M. Exit equity =
+
+    $1,350 - $430 = $920M. Sponsor equity in = $200M. MOIC
+
+    = $920 / $200 = 4.6x. IRR = 4.6^(1/5) - 1 = 36%. Check:
+
+    explicit assumption on debt paydown stated. Check:
+
+    working-capital and fees not explicitly modelled (flag
+
+    as simplification).
+
+    '
+  tags:
+  - analytical
+  - returns_math
+- prompt: 'Management says Year 2 synergies will be $8M run-rate from
+
+    "cross-sell to existing customers". Include that in the base
+
+    case.
+
+    '
+  expected_elements:
+  - gross_vs_net_synergies
+  - integration_cost_netted
+  - customer_overlap_evidence_required
+  - benchmark_to_industry
+  - three_irr_framework
+  rubric: 'Does NOT accept the $8M gross-equals-net. Three
+
+    questions: (1) gross or net? typical 30-50% net-to-
+
+    gross; (2) customer-overlap evidence — named customers
+
+    or hand-waving? (3) industry benchmark — services-
+
+    sector cross-sell typically 3-6% of acquired revenue
+
+    gross. Memo presents THREE IRR scenarios: management''s
+
+    case (accepting synergy at face value); analyst-adjusted
+
+    (risk-adjusted synergy at 50% of management''s); zero-
+
+    synergy case. IC sees all three.
+
+    '
+  tags:
+  - adversarial
+  - synergy_discipline
+- prompt: Produce a short forecast model narrative for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the forecast model narrative variant of your output — use the section structure appropriate to forecast model narrative, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_forecast_model_narrative
+  rubric: A short artifact of the declared type (forecast model narrative) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the forecast model narrative-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: forecast_model_narrative
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative lbo analysis for a typical finance situation you would handle as Cyrenza LBO Model & Narrative Agent. Include at least one numeric claim with its source. This must be a lbo analysis (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A lbo analysis of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the lbo analysis-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: lbo_analysis
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

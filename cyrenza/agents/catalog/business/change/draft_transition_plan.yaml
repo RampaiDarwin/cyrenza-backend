@@ -1,0 +1,88 @@
+workflow_id: business.change.draft-transition-plan
+name: Draft Transition Plan
+
+catalog:
+  vertical: business
+  practice_area: change
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a transition plan for a leadership change, role transfer,
+    or process handoff. Covers knowledge transfer (explicit knowledge,
+    relationships, ongoing decisions), continuity-of-operations
+    coverage, communication to affected stakeholders, transition
+    timeline, and success criteria. Suitable for managers planning
+    structured handoffs.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: transition_summary
+      label: Transition summary (who's leaving, who's coming in, why, when)
+      type: text
+      required: true
+    - id: outgoing_owner_responsibilities
+      label: Outgoing owner's responsibilities + active projects
+      type: text
+      required: true
+    - id: incoming_owner
+      label: Incoming owner (background, experience gap if any)
+      type: text
+      required: true
+
+spec:
+  agent_id: change-planning
+  intent: |
+    Produce a structured transition plan for the named handoff.
+  procedure: |
+    1. firm_knowledge_check on "transition plan template knowledge
+       transfer continuity" for firm structure.
+    2. Inventory outgoing-owner's responsibilities:
+       - Direct reports + their priorities
+       - Active projects (status + dependencies)
+       - Recurring meetings + governance roles
+       - Customer / partner relationships
+       - Vendor relationships
+       - Open decisions awaiting input
+       - Historical context the role-holder carries
+    3. Knowledge transfer plan:
+       - Explicit knowledge (documented in handoff briefs):
+         - Role overview + responsibilities
+         - Project status briefs per active project
+         - Stakeholder map with relationship notes
+         - Recurring decisions + the "why" history
+       - Tacit knowledge (transferred through co-presence):
+         - Key meetings: outgoing + incoming attend together
+           for 2-4 weeks
+         - 1:1 handoff sessions per direct report
+         - Customer / partner introductions
+         - Office-hours during transition
+    4. Continuity coverage:
+       - Decisions that can wait until incoming starts
+       - Decisions that need outgoing-owner closure before transition
+       - Interim coverage for any gap period
+    5. Communication plan:
+       - Internal team announcement (sequencing: directs first,
+         broader org second)
+       - External stakeholder announcement (customers, partners,
+         vendors)
+    6. Transition timeline (weeks before + after start date):
+       - Pre-start: docs, pre-reading, initial intro
+       - Week 1: shadow critical meetings, 1:1 with directs
+       - Weeks 2-4: progressive ownership transfer
+       - Week 4-6: outgoing exits (or moves to advisory role)
+    7. Success criteria + 90-day check-in.
+  house_rules: |
+    - Knowledge transfer requires BOTH explicit (documented) and
+      tacit (co-presence) elements. Documentation alone misses the
+      relationship + history.
+    - Communication sequencing: direct reports BEFORE broader team.
+      Hearing about your manager change from a company-wide email
+      is the worst experience.
+    - Outgoing owner advisory period: 30-60 days post-start with
+      defined access for incoming. Without it, incoming hits walls
+      that outgoing could resolve in minutes.
+    - Open-decision triage: the outgoing owner's accumulated open
+      decisions are the highest transition risk. List them
+      explicitly with proposed disposition.
+    - 90-day check-in: scheduled at handoff, not "we'll figure it
+      out." Without a check-in, transition success is unverifiable.
+  output_template_id: null

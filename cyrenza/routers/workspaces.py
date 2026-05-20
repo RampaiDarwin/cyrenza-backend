@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 
 from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_utils import require_workspace_member
 
 router = APIRouter(tags=["workspaces"])
 
@@ -92,6 +93,8 @@ async def get_workspace(
     session=Depends(get_session),
 ):
     from cyrenza.models import WorkspaceRow
+    # Membership enforcement (read-only — VIEWER suffices to see metadata).
+    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
     ws = await session.get(WorkspaceRow, workspace_id)
     if not ws or ws.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Workspace not found")
@@ -115,6 +118,8 @@ async def get_workspace_settings(
     session=Depends(get_session),
 ):
     from cyrenza.models import WorkspaceRow
+    # Membership enforcement — settings visible to VIEWER+.
+    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
     ws = await session.get(WorkspaceRow, workspace_id)
     if not ws or ws.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Workspace not found")
@@ -131,6 +136,8 @@ async def update_workspace_settings(
     session=Depends(get_session),
 ):
     from cyrenza.models import WorkspaceRow
+    # Membership enforcement — settings mutation requires ADMIN.
+    await require_workspace_member(workspace_id, auth, session, min_role="admin")
     ws = await session.get(WorkspaceRow, workspace_id)
     if not ws or ws.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Workspace not found")
@@ -157,6 +164,9 @@ async def list_workspace_members(
     session=Depends(get_session),
 ):
     from cyrenza.models import WorkspaceRow, WorkspaceMemberRow, UserRow
+
+    # Membership enforcement — VIEWER+ can see who else is in the workspace.
+    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
 
     ws = await session.get(WorkspaceRow, workspace_id)
     if not ws or ws.tenant_id != auth.tenant_id:
@@ -188,6 +198,10 @@ async def add_workspace_member(
     session=Depends(get_session),
 ):
     from cyrenza.models import WorkspaceRow, WorkspaceMemberRow, UserRow
+
+    # Membership enforcement — adding a member requires ADMIN role on
+    # the workspace (or tenant admin via bypass).
+    await require_workspace_member(workspace_id, auth, session, min_role="admin")
 
     ws = await session.get(WorkspaceRow, workspace_id)
     if not ws or ws.tenant_id != auth.tenant_id:

@@ -1,0 +1,68 @@
+workflow_id: finance.restructuring.draft-dip-financing-summary
+name: Draft DIP Financing Summary
+
+catalog:
+  vertical: finance
+  practice_area: restructuring
+  deliverable_type: comparative_analysis
+  jurisdictions: [us]
+  description: |
+    Compares DIP (Debtor-in-Possession) financing proposals.
+    Covers loan amount, pricing (rate + fees), term, super-priority
+    structure, milestones, lien priming, roll-up provisions, and
+    competing-source analysis. Recommends a primary proposal with
+    rationale. Suitable for debtor's board + creditors' committee
+    review.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: dip_proposals
+      label: DIP financing proposals folder (term sheets from each lender)
+      type: vault_folder
+      required: true
+    - id: bankruptcy_status
+      label: Bankruptcy status (pre-petition, filed, confirmed-plan-near)
+      type: text
+      required: true
+
+spec:
+  agent_id: finance-restructuring
+  intent: |
+    Compare DIP financing proposals and recommend a primary path.
+  procedure: |
+    1. vault_analyze_folder on DIP proposals.
+    2. firm_knowledge_check on "DIP financing comparison template
+       super-priority milestones" for firm structure.
+    3. For each proposal extract:
+       - Lender + lender type (existing pre-petition, new money,
+         creditor-led)
+       - Total commitment + draw structure (single draw vs.
+         tranches)
+       - Pricing (rate + fees + commitment fees)
+       - Term + maturity + milestone-driven repayment triggers
+       - Super-priority structure (Section 364(c)(1) admin priority,
+         364(c)(2) liens on unencumbered, 364(c)(3) junior liens,
+         364(d) priming liens)
+       - Roll-up provisions (pre-petition debt rolled into DIP)
+       - Milestones (case milestones tied to availability)
+       - Carve-outs (professional fees, US Trustee fees)
+       - Adequate protection
+    4. Compute total cost over expected case duration.
+    5. Score per proposal: cost, execution certainty, structural
+       favorability to debtor, creditor-committee acceptability.
+    6. Recommend primary + backup with rationale.
+    7. Generate DOCX with: comparison table, scoring summary,
+       recommendation, key open issues for negotiation.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to term
+      sheets.
+    - Roll-ups: ALWAYS surface — they're often the most contentious
+      term. Roll-up amount AND mechanism (full vs. capped).
+    - Priming liens (Section 364(d)): require strict findings; flag
+      whether debtor can support the priming-finding standard.
+    - Super-priority: state the priority class explicitly with
+      Section reference.
+    - Adequate-protection package: state per-class protections
+      (replacement liens, periodic payments, equity cushion).
+    - Total cost: include rate + fees + roll-up impact (roll-ups
+      shift pricing economics).
+  output_template_id: null

@@ -1,0 +1,79 @@
+workflow_id: marketing.growth.draft-seo-strategy
+name: Draft SEO Strategy
+
+catalog:
+  vertical: marketing
+  practice_area: growth
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces an SEO strategy memo. Covers current state assessment
+    (rankings, traffic, technical health), keyword opportunity
+    analysis (volume × difficulty × intent), content gap analysis
+    vs. top-ranking competitors, technical priorities (Core Web
+    Vitals, schema, internal linking), and 90-day execution plan.
+    Suitable for marketing leadership review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: current_metrics
+      label: Current SEO metrics (rankings, traffic, health audit)
+      type: vault_file
+      accepts: [pdf, xlsx, csv]
+      required: true
+    - id: business_objectives
+      label: Business objectives + target audiences
+      type: text
+      required: true
+    - id: competitor_set
+      label: Top 3-5 SEO competitors
+      type: text
+      required: true
+
+spec:
+  agent_id: growth-intelligence
+  intent: |
+    Produce an SEO strategy memo with 90-day execution priorities.
+  procedure: |
+    1. document_extract on current metrics.
+    2. web_search for current SERP feature distribution + recent
+       Google algorithm updates affecting the sector.
+    3. firm_knowledge_check on "SEO strategy memo template growth
+       quarterly" for firm structure.
+    4. Current-state assessment:
+       - Total organic traffic + trend
+       - Indexed pages + crawl health
+       - Core Web Vitals (LCP, FID, CLS)
+       - Backlink profile (domain authority, toxic-link risk)
+       - Top-100 ranking positions in target keywords
+    5. Opportunity analysis:
+       - Keyword opportunities scored by volume × difficulty ×
+         intent (informational / transactional / navigational)
+       - Content gap analysis vs. competitors
+       - Featured-snippet opportunities
+       - Local-pack opportunities (if applicable)
+    6. Technical priorities:
+       - Site speed + Core Web Vitals fixes
+       - Schema markup (Article, Product, FAQ, How-To)
+       - Internal linking restructure
+       - Crawl-budget optimization for large sites
+    7. 90-day execution plan:
+       - Days 1-30: technical fixes + content audit
+       - Days 31-60: priority content publication + on-page
+         optimization
+       - Days 61-90: link building + measurement
+    8. Generate DOCX with all sections + KPI targets.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to source
+      data + [WEB:...] for industry trends.
+    - Keyword opportunities: present a SCORED list, not a wishlist.
+      Volume alone is misleading; difficulty + intent matters.
+    - Content gap: identify 5-10 topics where competitors rank
+      and we don't, with effort estimate per topic.
+    - Core Web Vitals: state current LCP/FID/CLS values + target
+      passing thresholds. Vague "improve speed" gets rejected.
+    - Link building: recommended approach must be white-hat
+      (digital PR, broken-link building, original research).
+      Black-hat tactics produce penalty risk.
+    - 90-day plan: weekly cadence with named outputs per week.
+  output_template_id: null
+  plan_mode_policy: always

@@ -188,7 +188,7 @@ async def test_description_points_agent_at_large_n_cases():
     assert "batch" in d or "cross-document" in d
     # Must clearly position it against the alternatives.
     assert "vault_fetch_file" in d
-    assert "rag_query" in d
+    assert "vault_search" in d
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,811 @@
+.............................FF.F.....ssssssss.......................sss [  0%]
+sssssssssssss.....................F..........F........FFFFFFFFFFFFFFFF.F [  1%]
+FFF.FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF....FFFFFFFFFFFFFFFF.FFF.. [  2%]
+.........................................F.........FFFF.....F........... [  3%]
+................................ssss.................................... [  4%]
+........................................................................ [  5%]
+.................F.........FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFssssFFFFFFF.FF [  6%]
+FFFFFFFFFF.FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF [  7%]
+FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF.FFF.F...FFF...FFFFFFFF.................. [  7%]
+........................................................................ [  8%]
+........................................................................ [  9%]
+........................................................................ [ 10%]
+........................................................................ [ 11%]
+..................................EEE................................... [ 12%]
+.....................................F........F........F........F....... [ 13%]
+.F........F........F........F........F.....sssssssssssssssssssssssssssss [ 14%]
+ssssssssssssssssssss.................F.................................. [ 15%]
+........................................................................ [ 15%]
+........................................................................ [ 16%]
+..............F.............................................F........... [ 17%]
+........................................................................ [ 18%]
+...................F.................................................... [ 19%]
+..............................................................F......... [ 20%]
+....F................................................................... [ 21%]
+........................................................................ [ 22%]
+........................................................................ [ 22%]
+........................................................................ [ 23%]
+....................F................................................... [ 24%]
+.............F.......................................................... [ 25%]
+........................................................................ [ 26%]
+........................................................................ [ 27%]
+........................................................................ [ 28%]
+........................................................................ [ 29%]
+........................................................................ [ 30%]
+........................................................................ [ 30%]
+........................................................................ [ 31%]
+........................................................................ [ 32%]
+........................................................................ [ 33%]
+........................................................................ [ 34%]
+..........FF............................................................ [ 35%]
+....................................ssss................................ [ 36%]
+........................................................................ [ 37%]
+........................................................................ [ 37%]
+........................................................................ [ 38%]
+......FFFF.............................................................. [ 39%]
+........................................................................ [ 40%]
+........................................................................ [ 41%]
+...........................................F...............FF........... [ 42%]
+........................F............................................... [ 43%]
+........................................................................ [ 44%]
+........................................................................ [ 45%]
+........................................................................ [ 45%]
+..................................ssssssssssssssss...................... [ 46%]
+........................................................................ [ 47%]
+........................................................................ [ 48%]
+........................................................................ [ 49%]
+........................................................................ [ 50%]
+........................................................................ [ 51%]
+........................................................................ [ 52%]
+................................F....................................... [ 53%]
+........................................................................ [ 53%]
+........................................................................ [ 54%]
+........................................................................ [ 55%]
+............................................F........................... [ 56%]
+..................................F......EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE [ 57%]
+EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE [ 58%]
+EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE [ 59%]
+....................................................ssssssssssssssss.... [ 60%]
+........................................................................ [ 60%]
+........................................................................ [ 61%]
+........................................................................ [ 62%]
+.....................................ssssssssssssssss..................s [ 63%]
+ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss [ 64%]
+ssssssssssssssssssssssssssssssssssssssssssssssss........................ [ 65%]
+........................................................................ [ 66%]
+........................................................................ [ 67%]
+...................................................................F.F.. [ 68%]
+........................................................................ [ 68%]
+........................................................................ [ 69%]
+........................................................................ [ 70%]
+.............FF..F...................................................... [ 71%]
+........................................................................ [ 72%]
+........................................................................ [ 73%]
+........................................................................ [ 74%]
+........................................................................ [ 75%]
+........................................................................ [ 75%]
+........................................................................ [ 76%]
+........................................................................ [ 77%]
+........................................................................ [ 78%]
+........................................................................ [ 79%]
+........................................................................ [ 80%]
+........................................................................ [ 81%]
+........................................................................ [ 82%]
+........................................................................ [ 83%]
+........................................................................ [ 83%]
+........................................................................ [ 84%]
+........................................................................ [ 85%]
+........................................................................ [ 86%]
+........................................................................ [ 87%]
+........................................................................ [ 88%]
+........................................................................ [ 89%]
+........................................................................ [ 90%]
+........................................................................ [ 91%]
+........................................F............................... [ 91%]
+.FF..................................................................... [ 92%]
+........................................................................ [ 93%]
+........................................................................ [ 94%]
+........................................................................ [ 95%]
+...............................................FFFFFFFF................. [ 96%]
+........................................................................ [ 97%]
+.....s.......................................F........F................. [ 98%]
+........................................................................ [ 98%]
+........................................................................ [ 99%]
+............                                                             [100%]
+=============================== warnings summary ===============================
+tests/test_auth.py::TestJWT::test_refresh_token_rejected_as_access
+  /Users/tumelorampai/Cyrenza-Backend-v4/.venv/lib/python3.12/site-packages/jwt/api_jwt.py:147: InsecureKeyLengthWarning: The HMAC key is 27 bytes long, which is below the minimum recommended length of 32 bytes for SHA256. See RFC 7518 Section 3.2.
+    return self._jws.encode(
+
+tests/test_auth.py::TestJWT::test_refresh_token_rejected_as_access
+  /Users/tumelorampai/Cyrenza-Backend-v4/.venv/lib/python3.12/site-packages/jwt/api_jwt.py:365: InsecureKeyLengthWarning: The HMAC key is 27 bytes long, which is below the minimum recommended length of 32 bytes for SHA256. See RFC 7518 Section 3.2.
+    decoded = self.decode_complete(
+
+tests/test_batch_admission.py::TestCheckBatchAdmission::test_projected_spend_over_remaining_budget_rejected
+  /Users/tumelorampai/Cyrenza-Backend-v4/cyrenza/tools/batch/admission.py:126: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    return (None, None)
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_dataset_depth_and_smoke_subset.py::test_dataset_depth_meets_gate_mode
+  /Users/tumelorampai/Cyrenza-Backend-v4/.venv/lib/python3.12/site-packages/_pytest/python.py:166: UserWarning: 140 dataset(s) below the 50-prompt depth target (gate_mode='soft'):
+    - business/business-change-management: 10 prompts (need >= 50)
+    - business/business-intelligence: 5 prompts (need >= 50)
+    - business/business-policy-draft: 11 prompts (need >= 50)
+    - business/business-program-portfolio: 10 prompts (need >= 50)
+    - business/business-research: 5 prompts (need >= 50)
+    - business/business-sox-narrative: 10 prompts (need >= 50)
+    - business/change-planning: 5 prompts (need >= 50)
+    - business/client-support: 5 prompts (need >= 50)
+    - business/compliance-intelligence: 5 prompts (need >= 50)
+    - business/hr-talent-management: 5 prompts (need >= 50)
+    - business/operations-analysis: 5 prompts (need >= 50)
+    - business/process-improvement: 5 prompts (need >= 50)
+    - business/procurement-research: 5 prompts (need >= 50)
+    - business/vendor-risk: 6 prompts (need >= 50)
+    - commercial_real_estate/cre-acquisition-pipeline: 5 prompts (need >= 50)
+    - commercial_real_estate/cre-asset-intelligence: 5 prompts (need >= 50)
+    - commercial_real_estate/cre-capital-markets: 5 prompts (need >= 50)
+    - commercial_real_estate/cre-construction-draw-analysis: 10 prompts (need >= 50)
+    - commercial_real_estate/cre-debt-placement: 8 prompts (need >= 50)
+    - commercial_real_estate/cre-development-feasibility: 10 prompts (need >= 50)
+    - commercial_real_estate/cre-investment-memo: 6 prompts (need >= 50)
+    - commercial_real_estate/cre-net-lease: 10 prompts (need >= 50)
+    - commercial_real_estate/cre-portfolio-management: 5 prompts (need >= 50)
+    - commercial_real_estate/cre-receivership: 10 prompts (need >= 50)
+    - commercial_real_estate/cre-tax-abatement: 8 prompts (need >= 50)
+    - commercial_real_estate/cre-tenant-research: 5 prompts (need >= 50)
+    - commercial_real_estate/cre-underwriting: 6 prompts (need >= 50)
+    - commercial_real_estate/cre-valuation: 5 prompts (need >= 50)
+    - commercial_real_estate/cre-waterfall-promote: 8 prompts (need >= 50)
+    - commercial_real_estate/cre-zoning-compliance: 5 prompts (need >= 50)
+    - commercial_real_estate/lease-review: 5 prompts (need >= 50)
+    - consulting/advisory-research: 5 prompts (need >= 50)
+    - consulting/benchmark-analysis: 5 prompts (need >= 50)
+    - consulting/client-proposal: 5 prompts (need >= 50)
+    - consulting/competitor-intelligence: 5 prompts (need >= 50)
+    - consulting/consulting-case-team-brief: 10 prompts (need >= 50)
+    - consulting/consulting-expert-network-synthesis: 10 prompts (need >= 50)
+    - consulting/consulting-mbb-slide-builder: 10 prompts (need >= 50)
+    - consulting/consulting-org-redesign: 10 prompts (need >= 50)
+    - consulting/consulting-pe-value-creation: 11 prompts (need >= 50)
+    - consulting/consulting-pricing-strategy: 10 prompts (need >= 50)
+    - consulting/consulting-supply-chain: 10 prompts (need >= 50)
+    - consulting/industry-intelligence: 5 prompts (need >= 50)
+    - consulting/market-research-ops: 5 prompts (need >= 50)
+    - consulting/organizational-planning: 5 prompts (need >= 50)
+    - consulting/stakeholder-research: 5 prompts (need >= 50)
+    - consulting/strategy-development: 5 prompts (need >= 50)
+    - consulting/transformation-research: 5 prompts (need >= 50)
+    - finance/audit-support: 6 prompts (need >= 50)
+    - finance/cost-analysis: 5 prompts (need >= 50)
+    - finance/credit-risk: 6 prompts (need >= 50)
+    - finance/deal-diligence: 6 prompts (need >= 50)
+    - finance/finance-audit-support-specialist: 11 prompts (need >= 50)
+    - finance/finance-convertibles: 10 prompts (need >= 50)
+    - finance/finance-credit-memo: 8 prompts (need >= 50)
+    - finance/finance-equity-research: 10 prompts (need >= 50)
+    - finance/finance-fairness-opinion: 10 prompts (need >= 50)
+    - finance/finance-fixed-income-research: 10 prompts (need >= 50)
+    - finance/finance-fund-formation: 10 prompts (need >= 50)
+    - finance/finance-fx-rates: 10 prompts (need >= 50)
+    - finance/finance-hedge-fund-lp-comms: 10 prompts (need >= 50)
+    - finance/finance-impairment-testing: 10 prompts (need >= 50)
+    - finance/finance-lbo-model-narrative: 8 prompts (need >= 50)
+    - finance/finance-lp-letter: 8 prompts (need >= 50)
+    - finance/finance-pe-deal-execution: 10 prompts (need >= 50)
+    - finance/finance-pitchbook-production: 10 prompts (need >= 50)
+    - finance/finance-private-credit: 10 prompts (need >= 50)
+    - finance/finance-quant-strategy: 10 prompts (need >= 50)
+    - finance/finance-restructuring: 10 prompts (need >= 50)
+    - finance/finance-s1-section-drafting: 9 prompts (need >= 50)
+    - finance/finance-sell-side-advisory: 10 prompts (need >= 50)
+    - finance/finance-spac-advisory: 10 prompts (need >= 50)
+    - finance/financial-reporting: 5 prompts (need >= 50)
+    - finance/forecast-modeling: 5 prompts (need >= 50)
+    - finance/fpa-research: 5 prompts (need >= 50)
+    - finance/portfolio-intelligence: 5 prompts (need >= 50)
+    - finance/treasury-research: 5 prompts (need >= 50)
+    - finance/valuation-analysis: 11 prompts (need >= 50)
+    - insurance/actuarial-modeling: 5 prompts (need >= 50)
+    - insurance/claims-analytics: 5 prompts (need >= 50)
+    - insurance/claims-review: 6 prompts (need >= 50)
+    - insurance/coverage-advisory: 5 prompts (need >= 50)
+    - insurance/fraud-insights: 5 prompts (need >= 50)
+    - insurance/insurance-agriculture: 10 prompts (need >= 50)
+    - insurance/insurance-cat-model-commentary: 10 prompts (need >= 50)
+    - insurance/insurance-claims-reserve-analysis: 10 prompts (need >= 50)
+    - insurance/insurance-commercial-fleet: 10 prompts (need >= 50)
+    - insurance/insurance-cyber: 10 prompts (need >= 50)
+    - insurance/insurance-directors-officers: 10 prompts (need >= 50)
+    - insurance/insurance-energy: 10 prompts (need >= 50)
+    - insurance/insurance-environmental: 10 prompts (need >= 50)
+    - insurance/insurance-group-health-tpa: 10 prompts (need >= 50)
+    - insurance/insurance-ils-cat-bond: 10 prompts (need >= 50)
+    - insurance/insurance-life-settlement: 10 prompts (need >= 50)
+    - insurance/insurance-marine: 10 prompts (need >= 50)
+    - insurance/insurance-producer-commission-ops: 10 prompts (need >= 50)
+    - insurance/insurance-professional-liability: 10 prompts (need >= 50)
+    - insurance/insurance-reinsurance-treaty-review: 10 prompts (need >= 50)
+    - insurance/insurance-risk: 5 prompts (need >= 50)
+    - insurance/insurance-workers-comp: 10 prompts (need >= 50)
+    - insurance/policy-renewal: 5 prompts (need >= 50)
+    - insurance/policy-review: 5 prompts (need >= 50)
+    - insurance/reinsurance-research: 5 prompts (need >= 50)
+    - insurance/underwriting-research: 5 prompts (need >= 50)
+    - legal/legal-bankruptcy-counsel: 10 prompts (need >= 50)
+    - legal/legal-board-pack: 8 prompts (need >= 50)
+    - legal/legal-cap-table-maintenance: 8 prompts (need >= 50)
+    - legal/legal-class-action: 10 prompts (need >= 50)
+    - legal/legal-employment-law: 10 prompts (need >= 50)
+    - legal/legal-energy-environmental: 10 prompts (need >= 50)
+    - legal/legal-government-contracts: 10 prompts (need >= 50)
+    - legal/legal-hsr-filing: 8 prompts (need >= 50)
+    - legal/legal-international-counsel: 10 prompts (need >= 50)
+    - legal/legal-investigation-timeline: 8 prompts (need >= 50)
+    - legal/legal-ma-due-diligence: 10 prompts (need >= 50)
+    - legal/legal-patent-prosecution-support: 8 prompts (need >= 50)
+    - legal/legal-privacy-counsel: 10 prompts (need >= 50)
+    - legal/legal-real-estate-counsel: 10 prompts (need >= 50)
+    - legal/legal-securities-counsel: 10 prompts (need >= 50)
+    - legal/legal-tax-counsel: 10 prompts (need >= 50)
+    - legal/legal-trial-prep: 10 prompts (need >= 50)
+    - legal/legal-white-collar: 11 prompts (need >= 50)
+    - marketing/brand-strategy: 5 prompts (need >= 50)
+    - marketing/campaign-planning: 5 prompts (need >= 50)
+    - marketing/content-analysis: 5 prompts (need >= 50)
+    - marketing/customer-journey: 5 prompts (need >= 50)
+    - marketing/growth-intelligence: 5 prompts (need >= 50)
+    - marketing/marketing-brand-audit: 10 prompts (need >= 50)
+    - marketing/marketing-creative-brief: 10 prompts (need >= 50)
+    - marketing/marketing-crisis-comms: 10 prompts (need >= 50)
+    - marketing/marketing-pr-plan: 10 prompts (need >= 50)
+    - marketing/media-spend: 5 prompts (need >= 50)
+    - marketing/performance-insights: 5 prompts (need >= 50)
+    - marketing/positioning-analysis: 5 prompts (need >= 50)
+    - marketing/segmentation-research: 5 prompts (need >= 50)
+    - marketing/trend-intelligence: 5 prompts (need >= 50)
+    - residential_real_estate/residential-appraisal-narrative: 8 prompts (need >= 50)
+    - residential_real_estate/residential-foreclosure-reo: 11 prompts (need >= 50)
+    - residential_real_estate/residential-inspection-review: 8 prompts (need >= 50)
+    - residential_real_estate/residential-title-commitment-review: 8 prompts (need >= 50)
+    result = testfunction(**testargs)
+
+tests/test_delegate_agent_v2.py::TestDepthCap::test_depth_cap_regression
+tests/test_tools_extended.py::TestDelegateAgentTool::test_delegate_agent_not_found
+tests/test_tools_extended.py::TestDelegateAgentTool::test_delegate_depth_limit
+tests/test_tools_extended.py::TestDelegateAgentTool::test_delegate_happy_path
+  /Users/tumelorampai/Cyrenza-Backend-v4/cyrenza/tools/delegate_agent.py:280: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    max_depth = await _resolve_max_depth(ctx)
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_intent_classifier.py::test_intent_classifier_records_metric_per_call
+  /Users/tumelorampai/Cyrenza-Backend-v4/cyrenza/pipeline/intent_classifier.py:250: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    record_intent_classification(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_migrations_match_models.py::test_env_py_loads_without_error
+tests/test_migrations_match_models.py::test_exactly_one_head_revision
+tests/test_migrations_match_models.py::test_every_revision_reachable_from_head
+tests/test_migrations_match_models.py::test_no_duplicate_revision_numbers
+  /Users/tumelorampai/Cyrenza-Backend-v4/.venv/lib/python3.12/site-packages/alembic/config.py:612: DeprecationWarning: No path_separator found in configuration; falling back to legacy splitting on spaces, commas, and colons for prepend_sys_path.  Consider adding path_separator=os to Alembic config.
+    util.warn_deprecated(
+
+tests/test_tools_extended.py::TestDelegateAgentTool::test_delegate_agent_not_found
+tests/test_tools_extended.py::TestDelegateAgentTool::test_delegate_happy_path
+  /Users/tumelorampai/Cyrenza-Backend-v4/cyrenza/billing/preflight.py:141: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    return PreflightDecision(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_tools_extended.py::TestDelegateAgentTool::test_delegate_happy_path
+  /Users/tumelorampai/Cyrenza-Backend-v4/cyrenza/tools/delegate_agent.py:1086: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    return ""
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_tools_extended.py::TestDelegateAgentTool::test_delegate_happy_path
+  /Users/tumelorampai/Cyrenza-Backend-v4/cyrenza/tools/delegate_agent.py:992: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    ctx.db.add(row)
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_tools_extended.py::TestDelegateAgentTool::test_delegate_happy_path
+  /Users/tumelorampai/Cyrenza-Backend-v4/cyrenza/memory/store.py:253: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    db.add(memory)
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_vault_read_error.py::TestReaderRaises::test_corrupt_bytes_raise
+tests/test_vault_read_error.py::TestReaderRaises::test_corrupt_bytes_raise
+  <frozen importlib._bootstrap>:488: DeprecationWarning: builtin type SwigPyPacked has no __module__ attribute
+
+tests/test_vault_read_error.py::TestReaderRaises::test_corrupt_bytes_raise
+tests/test_vault_read_error.py::TestReaderRaises::test_corrupt_bytes_raise
+  <frozen importlib._bootstrap>:488: DeprecationWarning: builtin type SwigPyObject has no __module__ attribute
+
+tests/test_vault_read_error.py::TestReaderRaises::test_corrupt_bytes_raise
+  <frozen importlib._bootstrap>:488: DeprecationWarning: builtin type swigvarlink has no __module__ attribute
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/integration/test_pool_exhaustion.py::test_postgres_pool_blocks_when_saturated
+FAILED tests/integration/test_pool_exhaustion.py::test_postgres_pool_recovers_after_release
+FAILED tests/integration/test_pool_exhaustion.py::test_redis_outage_midstream_is_observable
+FAILED tests/test_admin_router_split_paths.py::test_no_unexpected_routes_snuck_in
+FAILED tests/test_agent_catalog.py::test_existing_domain_templates_have_catalog_entry
+FAILED tests/test_agent_depth_business.py::TestVendorRiskDepth::test_attestation_frameworks_present
+FAILED tests/test_agent_depth_business.py::TestVendorRiskDepth::test_soc2_type1_vs_type2_distinction
+FAILED tests/test_agent_depth_business.py::TestVendorRiskDepth::test_financial_stability_present
+FAILED tests/test_agent_depth_business.py::TestVendorRiskDepth::test_fourth_party_and_concentration_present
+FAILED tests/test_agent_depth_business.py::TestVendorRiskDepth::test_tiering_thresholds_present
+FAILED tests/test_agent_depth_business.py::TestVendorRiskDepth::test_contractual_controls_present
+FAILED tests/test_agent_depth_business.py::TestVendorRiskDepth::test_failure_modes_present
+FAILED tests/test_agent_depth_business.py::TestHRTalentManagementDepth::test_federal_statutes_present
+FAILED tests/test_agent_depth_business.py::TestHRTalentManagementDepth::test_flsa_specifics_present
+FAILED tests/test_agent_depth_business.py::TestHRTalentManagementDepth::test_pay_transparency_present
+FAILED tests/test_agent_depth_business.py::TestHRTalentManagementDepth::test_compensation_sources_present
+FAILED tests/test_agent_depth_business.py::TestHRTalentManagementDepth::test_workforce_analytics_present
+FAILED tests/test_agent_depth_business.py::TestHRTalentManagementDepth::test_performance_frameworks_present
+FAILED tests/test_agent_depth_business.py::TestHRTalentManagementDepth::test_failure_modes_present
+FAILED tests/test_agent_depth_business.py::TestProcessImprovementDepth::test_methodologies_present
+FAILED tests/test_agent_depth_business.py::TestProcessImprovementDepth::test_capability_thresholds_present
+FAILED tests/test_agent_depth_business.py::TestProcessImprovementDepth::test_automation_readiness_present
+FAILED tests/test_agent_depth_business.py::TestProcessImprovementDepth::test_change_management_present
+FAILED tests/test_agent_depth_business.py::TestProcessImprovementDepth::test_failure_modes_present
+FAILED tests/test_agent_depth_consulting.py::TestStrategyDevelopmentDepth::test_named_frameworks_present
+FAILED tests/test_agent_depth_consulting.py::TestStrategyDevelopmentDepth::test_quantitative_thresholds_present
+FAILED tests/test_agent_depth_consulting.py::TestStrategyDevelopmentDepth::test_stage_gate_discipline_present
+FAILED tests/test_agent_depth_consulting.py::TestStrategyDevelopmentDepth::test_failure_modes_present
+FAILED tests/test_agent_depth_consulting.py::TestTransformationResearchDepth::test_change_management_models_present
+FAILED tests/test_agent_depth_consulting.py::TestTransformationResearchDepth::test_maturity_and_agile_benchmarks_present
+FAILED tests/test_agent_depth_consulting.py::TestTransformationResearchDepth::test_benefits_realization_benchmarks_present
+FAILED tests/test_agent_depth_consulting.py::TestTransformationResearchDepth::test_pmo_thresholds_present
+FAILED tests/test_agent_depth_consulting.py::TestTransformationResearchDepth::test_failure_modes_present
+FAILED tests/test_agent_depth_consulting.py::TestCompetitorIntelligenceDepth::test_analytical_frameworks_present
+FAILED tests/test_agent_depth_consulting.py::TestCompetitorIntelligenceDepth::test_competitor_profile_rigor_present
+FAILED tests/test_agent_depth_consulting.py::TestCompetitorIntelligenceDepth::test_data_sources_cited
+FAILED tests/test_agent_depth_consulting.py::TestCompetitorIntelligenceDepth::test_quantitative_thresholds_present
+FAILED tests/test_agent_depth_consulting.py::TestCompetitorIntelligenceDepth::test_failure_modes_present
+FAILED tests/test_agent_depth_cre.py::TestLeaseReviewDepth::test_accounting_standards_present
+FAILED tests/test_agent_depth_cre.py::TestLeaseReviewDepth::test_environmental_and_title_present
+FAILED tests/test_agent_depth_cre.py::TestLeaseReviewDepth::test_quantitative_thresholds_present
+FAILED tests/test_agent_depth_cre.py::TestLeaseReviewDepth::test_failure_mode_catalogue_present
+FAILED tests/test_agent_depth_cre.py::TestCREValuationDepth::test_professional_standards_present
+FAILED tests/test_agent_depth_cre.py::TestCREValuationDepth::test_three_approaches_present
+FAILED tests/test_agent_depth_cre.py::TestCREValuationDepth::test_financing_metrics_present
+FAILED tests/test_agent_depth_cre.py::TestCREValuationDepth::test_cap_rate_tiers_present
+FAILED tests/test_agent_depth_cre.py::TestCREUnderwritingDepth::test_return_benchmarks_present
+FAILED tests/test_agent_depth_cre.py::TestCREUnderwritingDepth::test_capital_stack_present
+FAILED tests/test_agent_depth_cre.py::TestCREUnderwritingDepth::test_waterfall_structure_present
+FAILED tests/test_agent_depth_cre.py::TestCREUnderwritingDepth::test_debt_sizing_constraints_present
+FAILED tests/test_agent_depth_cre.py::TestCREUnderwritingDepth::test_sensitivity_grid_present
+FAILED tests/test_agent_depth_cre.py::TestCREUnderwritingDepth::test_failure_mode_catalogue_present
+FAILED tests/test_agent_depth_insurance.py::TestClaimsReviewDepth::test_statutory_citations_present
+FAILED tests/test_agent_depth_insurance.py::TestClaimsReviewDepth::test_bad_faith_case_law_present
+FAILED tests/test_agent_depth_insurance.py::TestClaimsReviewDepth::test_reserve_methodology_components
+FAILED tests/test_agent_depth_insurance.py::TestClaimsReviewDepth::test_comparative_fault_jurisdictions_present
+FAILED tests/test_agent_depth_insurance.py::TestClaimsReviewDepth::test_iso_form_taxonomy_present
+FAILED tests/test_agent_depth_insurance.py::TestClaimsReviewDepth::test_quantitative_thresholds_present
+FAILED tests/test_agent_depth_insurance.py::TestUnderwritingResearchDepth::test_bühlmann_credibility_present
+FAILED tests/test_agent_depth_insurance.py::TestUnderwritingResearchDepth::test_reinsurance_treaty_taxonomy_present
+FAILED tests/test_agent_depth_insurance.py::TestUnderwritingResearchDepth::test_ifrs17_ldti_present
+FAILED tests/test_agent_depth_insurance.py::TestUnderwritingResearchDepth::test_catastrophe_vendor_neutrality
+FAILED tests/test_agent_depth_insurance.py::TestUnderwritingResearchDepth::test_raroc_and_loss_ratio_benchmarks
+FAILED tests/test_agent_depth_insurance.py::TestPolicyReviewDepth::test_iso_form_taxonomy_present
+FAILED tests/test_agent_depth_insurance.py::TestPolicyReviewDepth::test_post_2020_exclusions_present
+FAILED tests/test_agent_depth_insurance.py::TestPolicyReviewDepth::test_coverage_adequacy_benchmarks
+FAILED tests/test_agent_depth_insurance.py::TestPolicyReviewDepth::test_declarations_cross_check_present
+FAILED tests/test_agent_depth_marketing.py::TestCampaignPlanningDepth::test_attribution_models_named
+FAILED tests/test_agent_depth_marketing.py::TestCampaignPlanningDepth::test_privacy_constraints_present
+FAILED tests/test_agent_depth_marketing.py::TestCampaignPlanningDepth::test_demand_frameworks_present
+FAILED tests/test_agent_depth_marketing.py::TestCampaignPlanningDepth::test_unit_economics_benchmarks_present
+FAILED tests/test_agent_depth_marketing.py::TestCampaignPlanningDepth::test_experiment_design_present
+FAILED tests/test_agent_depth_marketing.py::TestCampaignPlanningDepth::test_failure_modes_present
+FAILED tests/test_agent_depth_marketing.py::TestBrandStrategyDepth::test_named_frameworks_present
+FAILED tests/test_agent_depth_marketing.py::TestBrandStrategyDepth::test_brand_health_metrics_present
+FAILED tests/test_agent_depth_marketing.py::TestBrandStrategyDepth::test_research_methodology_present
+FAILED tests/test_agent_depth_marketing.py::TestBrandStrategyDepth::test_failure_modes_present
+FAILED tests/test_agent_depth_marketing.py::TestGrowthIntelligenceDepth::test_growth_models_present
+FAILED tests/test_agent_depth_marketing.py::TestGrowthIntelligenceDepth::test_cohort_concepts_present
+FAILED tests/test_agent_depth_marketing.py::TestGrowthIntelligenceDepth::test_unit_economics_present
+FAILED tests/test_agent_depth_marketing.py::TestGrowthIntelligenceDepth::test_experimentation_rigor_present
+FAILED tests/test_agent_depth_marketing.py::TestGrowthIntelligenceDepth::test_viral_math_present
+FAILED tests/test_agent_depth_marketing.py::TestGrowthIntelligenceDepth::test_failure_modes_present
+FAILED tests/test_agent_docs_alignment.py::test_fleet_is_80_agents - Assertio...
+FAILED tests/test_agent_docs_alignment.py::test_every_agent_mentions_its_primary_type_somewhere
+FAILED tests/test_agent_docs_alignment.py::test_domain_specific_agents_mention_type_in_prompt_or_fewshots
+FAILED tests/test_agent_spec.py::TestNamingConvention::test_all_agent_ids_follow_convention
+FAILED tests/test_agent_spec_parsing.py::TestRepoYamlValidation::test_all_eighty_yamls_pass_validation
+FAILED tests/test_agent_spec_parsing.py::TestRepoYamlValidation::test_every_yaml_has_persona_block_after_refresh
+FAILED tests/test_agent_spec_parsing.py::TestRepoYamlValidation::test_every_yaml_has_narration_templates
+FAILED tests/test_agent_spec_parsing.py::TestRepoYamlValidation::test_every_yaml_has_collaboration_rules
+FAILED tests/test_agent_tool_routing.py::test_all_80_agents_load_via_registry
+FAILED tests/test_agent_yaml_hygiene.py::test_no_agent_yaml_exceeds_5x_fleet_median
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/business_change_management_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/business_intelligence_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/business_policy_draft_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/business_program_portfolio_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/business_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/business_sox_narrative_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/change_planning_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/client_support_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/compliance_intelligence_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/hr_talent_management_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/operations_analysis_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/process_improvement_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/procurement_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[business/vendor_risk_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_acquisition_pipeline_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_asset_intelligence_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_capital_markets_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_construction_draw_analysis_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_debt_placement_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_development_feasibility_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_investment_memo_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_net_lease_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_portfolio_management_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_receivership_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_tax_abatement_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_tenant_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_underwriting_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_valuation_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_waterfall_promote_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/cre_zoning_compliance_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[commercial_real_estate/lease_review_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/consulting_case_team_brief_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/consulting_expert_network_synthesis_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/consulting_mbb_slide_builder_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/consulting_org_redesign_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/consulting_pe_value_creation_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/consulting_pricing_strategy_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/consulting_supply_chain_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/market_research_ops_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/organizational_planning_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/stakeholder_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/strategy_development_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[consulting/transformation_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/audit_support_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/cost_analysis_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/credit_risk_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/deal_diligence_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_audit_support_specialist_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_convertibles_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_credit_memo_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_fairness_opinion_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_fixed_income_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_fund_formation_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_fx_rates_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_hedge_fund_lp_comms_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_impairment_testing_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_lbo_model_narrative_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_lp_letter_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_pe_deal_execution_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_pitchbook_production_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_private_credit_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_quant_strategy_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_restructuring_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_s1_section_drafting_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_sell_side_advisory_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/finance_spac_advisory_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/financial_reporting_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/forecast_modeling_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/fpa_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/portfolio_intelligence_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/treasury_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[finance/valuation_analysis_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/actuarial_modeling_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/claims_analytics_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/claims_review_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/coverage_advisory_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/fraud_insights_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_agriculture_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_cat_model_commentary_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_claims_reserve_analysis_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_commercial_fleet_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_cyber_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_directors_officers_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_energy_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_environmental_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_group_health_tpa_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_ils_cat_bond_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_life_settlement_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_marine_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_producer_commission_ops_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_professional_liability_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_reinsurance_treaty_review_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_risk_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/insurance_workers_comp_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/policy_renewal_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/policy_review_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/reinsurance_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[insurance/underwriting_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/case_law_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/compliance_advisory_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/contract_review_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/contract_tracking_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/discovery_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/governance_risk_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_bankruptcy_counsel_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_board_pack_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_cap_table_maintenance_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_class_action_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_document_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_employment_law_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_energy_environmental_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_government_contracts_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_hsr_filing_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_international_counsel_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_investigation_timeline_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_knowledge_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_ma_due_diligence_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_patent_prosecution_support_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_privacy_counsel_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_real_estate_counsel_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_securities_counsel_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_tax_counsel_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_trial_prep_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/legal_white_collar_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/litigation_support_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[legal/regulatory_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/brand_strategy_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/campaign_planning_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/content_analysis_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/customer_journey_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/growth_intelligence_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/marketing_brand_audit_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/marketing_creative_brief_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/marketing_crisis_comms_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/marketing_pr_plan_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/media_spend_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/performance_insights_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/positioning_analysis_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/segmentation_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[marketing/trend_intelligence_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[residential_real_estate/buyer_intelligence_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[residential_real_estate/client_advisory_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[residential_real_estate/housing_market_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[residential_real_estate/listing_optimization_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[residential_real_estate/mortgage_research_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[residential_real_estate/property_valuation_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[residential_real_estate/residential_inspection_review_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[residential_real_estate/residential_title_commitment_review_v3]
+FAILED tests/test_agent_yaml_quality.py::test_production_agent_quality_post_rewrite[residential_real_estate/transaction_research_v3]
+FAILED tests/test_agent_yaml_schema.py::test_agent_yaml_parses_and_validates[credit.yaml]
+FAILED tests/test_agent_yaml_schema.py::test_agent_yaml_parses_and_validates[ecm-dcm.yaml]
+FAILED tests/test_agent_yaml_schema.py::test_agent_yaml_parses_and_validates[ma.yaml]
+FAILED tests/test_agent_yaml_schema.py::test_agent_yaml_parses_and_validates[research.yaml]
+FAILED tests/test_agent_yaml_schema.py::test_agent_yaml_parses_and_validates[ip.yaml]
+FAILED tests/test_agent_yaml_schema.py::test_agent_yaml_parses_and_validates[litigation.yaml]
+FAILED tests/test_agent_yaml_schema.py::test_agent_yaml_parses_and_validates[regulatory.yaml]
+FAILED tests/test_agent_yaml_schema.py::test_agent_yaml_parses_and_validates[transactional.yaml]
+FAILED tests/test_artifact_characterisation.py::test_golden[cma_sea_point-pptx]
+FAILED tests/test_artifact_characterisation.py::test_golden[simple_report-pptx]
+FAILED tests/test_artifact_characterisation.py::test_golden[finance_memo-pptx]
+FAILED tests/test_artifact_characterisation.py::test_golden[legal_dd_memo-pptx]
+FAILED tests/test_artifact_characterisation.py::test_golden[insurance_coverage_opinion-pptx]
+FAILED tests/test_artifact_characterisation.py::test_golden[cre_underwriting_memo-pptx]
+FAILED tests/test_artifact_characterisation.py::test_golden[consulting_case_brief-pptx]
+FAILED tests/test_artifact_characterisation.py::test_golden[business_process_narrative-pptx]
+FAILED tests/test_artifact_characterisation.py::test_golden[marketing_campaign_brief-pptx]
+FAILED tests/test_artifact_integrity.py::test_stream_defensive_gate_missing_required_fields
+FAILED tests/test_audit_gate.py::test_audit_gate_passes - AssertionError: age...
+FAILED tests/test_baseline_smoke.py::TestToolExecutingEvent::test_stream_emits_tool_executing_before_execute
+FAILED tests/test_batch_corpus_entities.py::TestRegistryAndAgentYamlWiring::test_legal_yamls_reference_new_tools
+FAILED tests/test_batch_routing.py::test_nudge_injected_in_prompt_copy - asse...
+FAILED tests/test_batch_temporal.py::TestLegalYamlsDocumentTemporal::test_yamls_mention_temporal_mode
+FAILED tests/test_dataset_depth_and_smoke_subset.py::test_smoke_subset_has_exactly_five_tagged_prompts
+FAILED tests/test_docs_match_code.py::TestDocsMatchCode::test_all_doc_references_resolve
+FAILED tests/test_every_agent_has_dataset.py::test_every_active_agent_has_dataset
+FAILED tests/test_exception_discipline.py::test_total_unjustified_except_exception_at_or_below_baseline
+FAILED tests/test_integration.py::TestLiveChat::test_live_chat_produces_response
+FAILED tests/test_integration.py::TestLiveChat::test_live_auto_routing - Type...
+FAILED tests/test_integration.py::TestLiveToolUse::test_calculator_tool_invoked
+FAILED tests/test_integration.py::TestEventFormat::test_event_ids_are_full_uuids
+FAILED tests/test_model_tier_discipline.py::TestModelTierDiscipline::test_model_ids_stay_in_registry
+FAILED tests/test_no_raw_sql_in_routers.py::test_baseline_covers_every_router_file
+FAILED tests/test_no_raw_sql_in_routers.py::test_no_router_exceeds_raw_sql_baseline
+FAILED tests/test_otel_spans.py::test_tool_execute_emits_span_with_expected_attributes
+FAILED tests/test_professionalism_floor.py::TestAggregateSanity::test_exactly_eighty_agents
+FAILED tests/test_reviewer_archetypes.py::TestResolveArchetype::test_unknown_industry_returns_none
+FAILED tests/test_rls_coverage_drift.py::test_every_tenant_id_table_has_rls_coverage
+FAILED tests/test_templates_loader.py::test_registry_total_matches_catalog_plus_fallbacks
+FAILED tests/test_templates_loader.py::test_no_template_without_catalog_entry
+FAILED tests/test_tool_progress_events.py::test_batch_process_emits_phase_progress_in_order
+FAILED tests/test_tool_registry.py::TestInitToolRegistry::test_registers_all_expected_tools
+FAILED tests/test_tool_registry.py::TestListAll::test_returns_all_registered_tools
+FAILED tests/test_tool_usage_cleanup.py::TestFleetSize::test_eighty_agents - ...
+FAILED tests/test_tools_extended.py::TestBatchProcessTool::test_batch_empty_file_ids
+FAILED tests/test_tools_extended.py::TestBatchProcessTool::test_batch_too_many_files
+FAILED tests/test_vault_resolver.py::test_empty_list_returns_empty - TypeErro...
+FAILED tests/test_vault_resolver.py::test_resolve_folder_id_returns_files - T...
+FAILED tests/test_vault_resolver.py::test_unrelated_folder_isolated - TypeErr...
+FAILED tests/test_vault_resolver.py::test_max_files_cap - TypeError: resolve_...
+FAILED tests/test_vault_resolver.py::test_recursive_subfolder - TypeError: re...
+FAILED tests/test_vault_resolver.py::test_unresolvable_folder_id_returns_empty
+FAILED tests/test_vault_resolver.py::test_cross_tenant_isolation - TypeError:...
+FAILED tests/test_vault_resolver.py::test_only_ready_files_returned - TypeErr...
+FAILED tests/test_web_search_backends.py::TestDefaultBackendsRegistered::test_registered_intents
+FAILED tests/test_web_search_backends.py::TestToolSchemaEnum::test_enum_matches_registry
+ERROR tests/test_alembic_baseline.py::test_alembic_head_creates_every_models_table
+ERROR tests/test_alembic_baseline.py::test_alembic_head_does_not_leave_extra_tables
+ERROR tests/test_alembic_baseline.py::test_alembic_version_table_carries_head
+ERROR tests/test_rls_production.py::test_select_returns_only_active_tenant_rows
+ERROR tests/test_rls_production.py::test_insert_with_other_tenants_id_fails
+ERROR tests/test_rls_production.py::test_update_cannot_touch_other_tenant_rows
+ERROR tests/test_rls_production.py::test_delete_cannot_touch_other_tenant_rows
+ERROR tests/test_rls_production.py::test_no_tenant_context_returns_zero_rows
+ERROR tests/test_rls_production.py::test_admin_bypass_sees_all_rows - OSError...
+ERROR tests/test_rls_production.py::test_join_does_not_leak_across_tenants - ...
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[activity_log]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[agent_behavior_drift_alerts]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[agent_consultations]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[agent_eval_runs]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[agent_smoke_runs]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[agent_watchers]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[api_keys] - OS...
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[artifact_provenance]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[artifact_review_rollups]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[artifact_templates]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[artifacts] - O...
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[batch_extractions]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[batch_runs] - ...
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[connector_configs]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[connector_sync_logs]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[conversations]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[corpus_budget_approvals]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[corpus_runs]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[daily_brief_preferences]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[daily_briefs]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[document_entity_mentions]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[execution_phase_logs]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[execution_plans]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[failure_rate_daily]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[firm_house_style]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[firm_knowledge_ingest_queue]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[firm_knowledge_pov]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[invitations]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[memories] - OS...
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[messages] - OS...
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[pending_ingestions]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[routing_decisions]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[routing_threshold_proposals]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[scheduled_runs]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[shadow_diffs]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[shadow_tests]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[tenant_embedding_budgets]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[tenant_feature_flags]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[tenant_learning_effectiveness]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[tenant_prompt_overrides]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[tenant_quotas]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[tenant_routing_thresholds]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[tenant_template_overrides]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[tenant_trust_overrides]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[tool_invocation_audit]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[upload_byte_ledger]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[usage_events]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[users] - OSErr...
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[vault_files]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[vault_folders]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[watcher_firings]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[webhooks] - OS...
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[workflow_output_edits]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[workflow_runs]
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[workflows] - O...
+ERROR tests/test_rls_production.py::test_table_has_rls_enabled[workspaces] - ...
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[activity_log]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[agent_behavior_drift_alerts]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[agent_consultations]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[agent_eval_runs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[agent_smoke_runs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[agent_watchers]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[api_keys]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[artifact_provenance]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[artifact_review_rollups]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[artifact_templates]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[artifacts]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[batch_extractions]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[batch_runs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[connector_configs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[connector_sync_logs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[conversations]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[corpus_budget_approvals]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[corpus_runs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[daily_brief_preferences]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[daily_briefs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[document_entity_mentions]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[execution_phase_logs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[execution_plans]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[failure_rate_daily]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[firm_house_style]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[firm_knowledge_ingest_queue]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[firm_knowledge_pov]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[invitations]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[memories]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[messages]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[pending_ingestions]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[routing_decisions]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[routing_threshold_proposals]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[scheduled_runs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[shadow_diffs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[shadow_tests]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[tenant_embedding_budgets]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[tenant_feature_flags]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[tenant_learning_effectiveness]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[tenant_prompt_overrides]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[tenant_quotas]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[tenant_routing_thresholds]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[tenant_template_overrides]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[tenant_trust_overrides]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[tool_invocation_audit]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[upload_byte_ledger]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[usage_events]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[users]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[vault_files]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[vault_folders]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[watcher_firings]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[webhooks]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[workflow_output_edits]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[workflow_runs]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[workflows]
+ERROR tests/test_rls_production.py::test_table_has_tenant_isolation_policy[workspaces]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[activity_log]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[agent_behavior_drift_alerts]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[agent_consultations]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[agent_eval_runs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[agent_smoke_runs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[agent_watchers]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[api_keys]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[artifact_provenance]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[artifact_review_rollups]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[artifact_templates]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[artifacts]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[batch_extractions]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[batch_runs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[connector_configs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[connector_sync_logs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[conversations]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[corpus_budget_approvals]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[corpus_runs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[daily_brief_preferences]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[daily_briefs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[document_entity_mentions]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[execution_phase_logs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[execution_plans]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[failure_rate_daily]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[firm_house_style]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[firm_knowledge_ingest_queue]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[firm_knowledge_pov]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[invitations]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[memories]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[messages]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[pending_ingestions]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[routing_decisions]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[routing_threshold_proposals]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[scheduled_runs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[shadow_diffs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[shadow_tests]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[tenant_embedding_budgets]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[tenant_feature_flags]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[tenant_learning_effectiveness]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[tenant_prompt_overrides]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[tenant_quotas]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[tenant_routing_thresholds]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[tenant_template_overrides]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[tenant_trust_overrides]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[tool_invocation_audit]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[upload_byte_ledger]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[usage_events]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[users]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[vault_files]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[vault_folders]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[watcher_firings]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[webhooks]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[workflow_output_edits]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[workflow_runs]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[workflows]
+ERROR tests/test_rls_production.py::test_table_has_admin_bypass_policy[workspaces]
+298 failed, 7417 passed, 255 skipped, 23 warnings, 178 errors in 2258.79s (0:37:38)
+sys:1: DeprecationWarning: builtin type swigvarlink has no __module__ attribute

@@ -1,0 +1,61 @@
+workflow_id: marketing.growth.draft-performance-review
+name: Draft Marketing Performance Review
+
+catalog:
+  vertical: marketing
+  practice_area: growth
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk]
+  description: |
+    Produces a quarterly marketing performance review. Covers
+    spend by channel, performance metrics (impressions, CTR, CPA,
+    ROAS), budget vs. actual, attribution shifts, top + bottom
+    performing campaigns, and recommended budget reallocations
+    for next quarter. Suitable for CMO + finance review.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: channel_spend_data
+      label: Channel-level spend + performance data
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: campaign_results
+      label: Campaign-level results folder
+      type: vault_folder
+      required: false
+
+spec:
+  agent_id: performance-insights
+  intent: |
+    Produce a quarterly marketing performance review with budget
+    reallocation recommendations.
+  procedure: |
+    1. document_extract on channel spend data.
+    2. vault_analyze_folder on campaign results if provided.
+    3. firm_knowledge_check on "marketing performance review template
+       quarterly budget reallocation" for firm structure.
+    4. Compute per-channel:
+       - Spend (actual + vs. budget %)
+       - Impressions / clicks / conversions
+       - CPM / CPC / CPA / ROAS
+       - YoY + QoQ % change
+    5. Identify top performers + bottom performers per metric.
+    6. Identify attribution shifts (channel mix changes vs. prior
+       quarter).
+    7. Recommend reallocations for next quarter (shift X% from
+       channel A to channel B with rationale).
+    8. Generate DOCX with: executive summary, channel performance
+       table, top + bottom campaigns, attribution shifts,
+       reallocation recommendations.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Performance metrics: state both absolute AND % change from
+      prior period; absolute alone misses signal.
+    - Attribution: state the model (last-click / multi-touch /
+      MMM) — comparing across attribution models without flagging
+      it produces wrong conclusions.
+    - Reallocations: max 20% of next-quarter budget without explicit
+      sign-off from CFO; large shifts produce execution risk.
+    - Bottom-performing channels: surface but don't auto-cut —
+      brand-building channels often underperform DR metrics by design.
+  output_template_id: null

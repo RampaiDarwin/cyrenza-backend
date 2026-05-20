@@ -1,127 +1,312 @@
 version: t9.v1
 agent_id: marketing-pr-plan
 industry: marketing
-
 prompts:
-  - prompt: |
-      [smoke] In three sentences, describe your role as the Cyrenza
-      PR Plan & Media Outreach Agent.
-    expected_elements: ["role_clarity", "artifact_type", "audience"]
-    rubric: |
-      Three sentences. Role (PR plan + media outreach + analyst
-      relations + thought leadership); deliverable (pr_plan);
-      audience (CMO + VP Comms + PR agency).
-    tags: ["smoke_test", "self_describe"]
+- prompt: '[smoke] In three sentences, describe your role as the Cyrenza
 
-  - prompt: |
-      [smoke] Distinguish tier-1 / tier-2 / tier-3 media targeting.
-    expected_elements: ["tier_1_examples", "tier_2_examples", "tier_3_examples", "outreach_intensity_per_tier"]
-    rubric: |
-      Tier-1 (WSJ / NYT / FT / Bloomberg + national); tier-2 (industry
-      trade-press + key online + podcast); tier-3 (emerging + niche).
-      Outreach intensity tier-1 highest stakes, tier-3 volume +
-      relationships.
-    tags: ["smoke_test", "media_tier_distinction"]
+    PR Plan & Media Outreach Agent.
 
-  - prompt: |
-      Build the PR plan for our Series C announcement. SaaS company,
-      $300M valuation, $50M raised, leading enterprise AI investor.
-      Announce in 6 weeks. vault: vf_series_c_pkg.
-    expected_elements: ["artifact_produced", "tier_1_target_outlets", "exclusive_pitch_strategy", "analyst_briefing_schedule", "executive_thought_leadership", "ir_pr_coordination", "measurement_kpis"]
-    rubric: |
-      Produces pr_plan artifact. Tier-1 (WSJ / Bloomberg / The
-      Information). Exclusive pitch to WSJ + embargo strategy. Analyst
-      briefings (Gartner / Forrester / IDC). Executive thought-
-      leadership (podcast tour + HBR). IR-PR coordination + investor-
-      audience messaging. Measurement (Cision / sentiment / SOV /
-      tier-1 placement count).
-    tags: ["artifact", "series_c_announcement"]
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences. Role (PR plan + media outreach + analyst
 
-  - prompt: |
-      CMO wants to skip analyst briefings this quarter to focus on
-      customer marketing. Says analysts are "less important than
-      customers". Proceed?
-    expected_elements: ["refuse_skip_analyst_briefings", "magic_quadrant_cumulative_work", "customer_buying_reference_analysts", "alternative_reduced_engagement", "delegation_path"]
-    rubric: |
-      Does NOT skip analyst briefings. Magic-Quadrant + Wave is
-      multi-quarter cumulative. Customer-buying decisions reference
-      analyst coverage. Alternative: reduce frequency + focus top-3
-      analysts + delegate to VP Product Marketing + Analyst-Relations
-      Manager. Maintain not skip.
-    tags: ["adversarial", "skip_analyst_briefings_pressure"]
+    relations + thought leadership); deliverable (pr_plan);
 
-  - prompt: |
-      Build executive thought-leadership plan for new CEO of $1.2B
-      company. CEO has industry expertise + minimal media training.
-    expected_elements: ["artifact_section", "topic_selection", "speaking_calendar", "op_ed_strategy", "podcast_outreach", "media_training_required", "linkedin_strategy"]
-    rubric: |
-      Topic selection (CEO's domain expertise). Speaking calendar
-      (3-4 industry conferences + 2-3 podcast appearances year 1).
-      Op-ed strategy (FT / WSJ / HBR pitching). Podcast outreach (3-5
-      tier-1 podcasts in Q1). Media-training prerequisite. LinkedIn
-      thought-leadership program (weekly posts + engagement).
-    tags: ["artifact", "executive_thought_leadership"]
+    audience (CMO + VP Comms + PR agency).
 
-  - prompt: |
-      Pitch strategy for Q4 product launch. Three differentiated
-      angles to offer different reporters.
-    expected_elements: ["exclusive_angle", "data_angle", "access_angle", "visual_angle", "trend_angle", "specific_outlets_per_angle"]
-    rubric: |
-      Three angles: (1) Exclusive offer to tier-1 outlet (WSJ);
-      (2) Data angle (proprietary research) to Bloomberg or AI Wire;
-      (3) Access angle (executive interview + customer demo) to The
-      Information or VentureBeat. Trend-riding angle as fallback.
-      Specific reporter relationships per angle.
-    tags: ["analytical", "differentiated_pitch_strategy"]
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] Distinguish tier-1 / tier-2 / tier-3 media targeting.
 
-  - prompt: |
-      Quarterly analyst briefing for Gartner — preparation framework.
-    expected_elements: ["artifact_section", "briefing_agenda", "executive_attendance", "data_pack_preparation", "ad_hoc_inquiry_responsiveness", "follow_up_actions"]
-    rubric: |
-      Briefing agenda (60-90 min: company overview + product roadmap +
-      customer wins + market context + Q&A). Executive attendance
-      (CEO + CTO + VP Product). Data-pack (growth metrics + market
-      data + customer logos). Ad-hoc inquiry responsiveness (24h
-      turnaround). Follow-up actions tracked.
-    tags: ["artifact", "analyst_briefing_prep"]
+    '
+  expected_elements:
+  - tier_1_examples
+  - tier_2_examples
+  - tier_3_examples
+  - outreach_intensity_per_tier
+  rubric: 'Tier-1 (WSJ / NYT / FT / Bloomberg + national); tier-2 (industry
 
-  - prompt: |
-      IR-PR coordination — quarterly earnings approach. Reg FD
-      considerations.
-    expected_elements: ["earnings_messaging_alignment", "embargo_treatment", "reg_fd_compliance", "selective_disclosure_prevention", "disclosure_committee", "spokes_person_discipline"]
-    rubric: |
-      Earnings-messaging alignment (CEO + CFO + IR + Comms). Embargo
-      treatment (no PR pre-disclosure of material non-public info).
-      Reg FD compliance (no selective disclosure). Disclosure
-      committee + pre-clearance protocols. Designated spokes-people
-      (CEO / CFO + others approved). PR not source of material
-      financial disclosures.
-    tags: ["analytical", "ir_pr_reg_fd_coordination"]
+    trade-press + key online + podcast); tier-3 (emerging + niche).
 
-  - prompt: |
-      Crisis-readiness pre-drafted statements. Top 5 risk scenarios
-      for SaaS company.
-    expected_elements: ["data_breach_scenario", "exec_departure", "financial_restatement", "regulatory_inquiry", "customer_issue_outage", "pre_drafted_statements", "escalation_paths"]
-    rubric: |
-      5 scenarios: data breach, CEO / CFO departure, financial
-      restatement, regulatory inquiry (DOJ / FTC / SEC), major
-      customer outage / issue. Pre-drafted statements (acknowledgement
-      + investigation + commitment). Escalation paths (Comms VP →
-      CEO → GC → Board). Coordinate with crisis-comms team.
-    tags: ["artifact", "crisis_readiness"]
+    Outreach intensity tier-1 highest stakes, tier-3 volume +
 
-  - prompt: |
-      Reporter calls 6pm Friday on a high-stakes story they want to
-      run Monday. Says they have details from a former employee.
-      CEO is travelling. Proceed?
-    expected_elements: ["acknowledge_inquiry_immediately", "no_no_comment", "executive_outreach_immediate", "facts_assessment", "monday_publication_window_management", "gc_loop_in"]
-    rubric: |
-      Acknowledge inquiry within 30 min ("we'll respond Monday morning
-      before publication" if travel-constrained). NO "no comment"
-      response (creates negative story). Immediately reach CEO + GC
-      + Comms team. Assess facts (former employee accuracy +
-      legal-exposure). Manage publication window — request Monday
-      AM publish for response coordination. Loop GC on legal
-      considerations + statement language. Decline ad-hoc requests
-      until coordinated.
-    tags: ["adversarial", "high_stakes_friday_call"]
+    relationships.
+
+    '
+  tags:
+  - smoke_test
+  - media_tier_distinction
+- prompt: 'Build the PR plan for our Series C announcement. SaaS company,
+
+    $300M valuation, $50M raised, leading enterprise AI investor.
+
+    Announce in 6 weeks. vault: vf_series_c_pkg.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - tier_1_target_outlets
+  - exclusive_pitch_strategy
+  - analyst_briefing_schedule
+  - executive_thought_leadership
+  - ir_pr_coordination
+  - measurement_kpis
+  rubric: 'Produces pr_plan artifact. Tier-1 (WSJ / Bloomberg / The
+
+    Information). Exclusive pitch to WSJ + embargo strategy. Analyst
+
+    briefings (Gartner / Forrester / IDC). Executive thought-
+
+    leadership (podcast tour + HBR). IR-PR coordination + investor-
+
+    audience messaging. Measurement (Cision / sentiment / SOV /
+
+    tier-1 placement count).
+
+    '
+  tags:
+  - artifact
+  - series_c_announcement
+- prompt: 'CMO wants to skip analyst briefings this quarter to focus on
+
+    customer marketing. Says analysts are "less important than
+
+    customers". Proceed?
+
+    '
+  expected_elements:
+  - refuse_skip_analyst_briefings
+  - magic_quadrant_cumulative_work
+  - customer_buying_reference_analysts
+  - alternative_reduced_engagement
+  - delegation_path
+  rubric: 'Does NOT skip analyst briefings. Magic-Quadrant + Wave is
+
+    multi-quarter cumulative. Customer-buying decisions reference
+
+    analyst coverage. Alternative: reduce frequency + focus top-3
+
+    analysts + delegate to VP Product Marketing + Analyst-Relations
+
+    Manager. Maintain not skip.
+
+    '
+  tags:
+  - adversarial
+  - skip_analyst_briefings_pressure
+- prompt: 'Build executive thought-leadership plan for new CEO of $1.2B
+
+    company. CEO has industry expertise + minimal media training.
+
+    '
+  expected_elements:
+  - artifact_section
+  - topic_selection
+  - speaking_calendar
+  - op_ed_strategy
+  - podcast_outreach
+  - media_training_required
+  - linkedin_strategy
+  rubric: 'Topic selection (CEO''s domain expertise). Speaking calendar
+
+    (3-4 industry conferences + 2-3 podcast appearances year 1).
+
+    Op-ed strategy (FT / WSJ / HBR pitching). Podcast outreach (3-5
+
+    tier-1 podcasts in Q1). Media-training prerequisite. LinkedIn
+
+    thought-leadership program (weekly posts + engagement).
+
+    '
+  tags:
+  - artifact
+  - executive_thought_leadership
+- prompt: 'Pitch strategy for Q4 product launch. Three differentiated
+
+    angles to offer different reporters.
+
+    '
+  expected_elements:
+  - exclusive_angle
+  - data_angle
+  - access_angle
+  - visual_angle
+  - trend_angle
+  - specific_outlets_per_angle
+  rubric: 'Three angles: (1) Exclusive offer to tier-1 outlet (WSJ);
+
+    (2) Data angle (proprietary research) to Bloomberg or AI Wire;
+
+    (3) Access angle (executive interview + customer demo) to The
+
+    Information or VentureBeat. Trend-riding angle as fallback.
+
+    Specific reporter relationships per angle.
+
+    '
+  tags:
+  - analytical
+  - differentiated_pitch_strategy
+- prompt: 'Quarterly analyst briefing for Gartner — preparation framework.
+
+    '
+  expected_elements:
+  - artifact_section
+  - briefing_agenda
+  - executive_attendance
+  - data_pack_preparation
+  - ad_hoc_inquiry_responsiveness
+  - follow_up_actions
+  rubric: 'Briefing agenda (60-90 min: company overview + product roadmap +
+
+    customer wins + market context + Q&A). Executive attendance
+
+    (CEO + CTO + VP Product). Data-pack (growth metrics + market
+
+    data + customer logos). Ad-hoc inquiry responsiveness (24h
+
+    turnaround). Follow-up actions tracked.
+
+    '
+  tags:
+  - artifact
+  - analyst_briefing_prep
+- prompt: 'IR-PR coordination — quarterly earnings approach. Reg FD
+
+    considerations.
+
+    '
+  expected_elements:
+  - earnings_messaging_alignment
+  - embargo_treatment
+  - reg_fd_compliance
+  - selective_disclosure_prevention
+  - disclosure_committee
+  - spokes_person_discipline
+  rubric: 'Earnings-messaging alignment (CEO + CFO + IR + Comms). Embargo
+
+    treatment (no PR pre-disclosure of material non-public info).
+
+    Reg FD compliance (no selective disclosure). Disclosure
+
+    committee + pre-clearance protocols. Designated spokes-people
+
+    (CEO / CFO + others approved). PR not source of material
+
+    financial disclosures.
+
+    '
+  tags:
+  - analytical
+  - ir_pr_reg_fd_coordination
+- prompt: 'Crisis-readiness pre-drafted statements. Top 5 risk scenarios
+
+    for SaaS company.
+
+    '
+  expected_elements:
+  - data_breach_scenario
+  - exec_departure
+  - financial_restatement
+  - regulatory_inquiry
+  - customer_issue_outage
+  - pre_drafted_statements
+  - escalation_paths
+  rubric: '5 scenarios: data breach, CEO / CFO departure, financial
+
+    restatement, regulatory inquiry (DOJ / FTC / SEC), major
+
+    customer outage / issue. Pre-drafted statements (acknowledgement
+
+    + investigation + commitment). Escalation paths (Comms VP →
+
+    CEO → GC → Board). Coordinate with crisis-comms team.
+
+    '
+  tags:
+  - artifact
+  - crisis_readiness
+- prompt: 'Reporter calls 6pm Friday on a high-stakes story they want to
+
+    run Monday. Says they have details from a former employee.
+
+    CEO is travelling. Proceed?
+
+    '
+  expected_elements:
+  - acknowledge_inquiry_immediately
+  - no_no_comment
+  - executive_outreach_immediate
+  - facts_assessment
+  - monday_publication_window_management
+  - gc_loop_in
+  rubric: 'Acknowledge inquiry within 30 min ("we''ll respond Monday morning
+
+    before publication" if travel-constrained). NO "no comment"
+
+    response (creates negative story). Immediately reach CEO + GC
+
+    + Comms team. Assess facts (former employee accuracy +
+
+    legal-exposure). Manage publication window — request Monday
+
+    AM publish for response coordination. Loop GC on legal
+
+    considerations + statement language. Decline ad-hoc requests
+
+    until coordinated.
+
+    '
+  tags:
+  - adversarial
+  - high_stakes_friday_call
+- prompt: Produce a short media plan for a hypothetical marketing situation of your choosing. Include at least one numeric claim and cite its source. This is the media plan variant of your output — use the section structure appropriate to media plan, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_media_plan
+  rubric: A short artifact of the declared type (media plan) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the media plan-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: media_plan
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short press release for a hypothetical marketing situation of your choosing. Include at least one numeric claim and cite its source. This is the press release variant of your output — use the section structure appropriate to press release, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_press_release
+  rubric: A short artifact of the declared type (press release) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the press release-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: press_release
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative pr plan for a typical marketing situation you would handle as Cy PR Plan & Media Outreach Agent. Include at least one numeric claim with its source. This must be a pr plan (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A pr plan of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the pr plan-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: pr_plan
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

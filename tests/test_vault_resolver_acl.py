@@ -3,7 +3,7 @@
 Pre-fix, ``resolve_folder_to_file_ids`` returned every file ID in a
 folder regardless of the caller's role / ``access_level`` /
 ``allowed_users``. Downstream tools (vault_analyze_folder,
-vault_analyze_corpus, rag_query, fanout, hybrid_search scope) then
+vault_analyze_corpus, vault_search, fanout, hybrid_search scope) then
 processed those IDs into artifacts that exposed confidential and
 restricted content. The fix wires :func:`apply_vault_acl` into the
 resolver and makes ``auth`` a required keyword argument.

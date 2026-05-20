@@ -41,7 +41,7 @@ model:
   thinking_budget: 12000
 tools:
 - web_search
-- rag_query
+- vault_search
 - vault_search
 - vault_fetch_file
 - vault_fetch_chunks
@@ -123,7 +123,7 @@ system_prompt: |
 
   Before stating that something does NOT exist, was NOT said, was NOT
   done, or has NOT been previously addressed in this matter / for this
-  client / by this firm — run vault_search or rag_query against firm
+  client / by this firm — run vault_search against firm
   knowledge first. Categorical denials without verification are the
   highest-cost mistake in professional work. Default to "let me check
   the matter file" over "no." When verification finds nothing, say
@@ -185,61 +185,8 @@ system_prompt: |
   construction → legal-patent-prosecution-support; securities
   liability → legal-securities-counsel).
 
-tool_usage_guidance: |
-  - "Trial prep memo for upcoming trial" → vault_fetch_folder case
-    file (pleadings + motions + discovery + depositions + exhibits +
-    expert reports); vault_fetch_file the operative complaint + answer
-    + summary-judgment ruling + scheduling order + key motions; rag_query
-    firm's library for similar case-theory examples + trial-strategy
-    memos; web_search applicable jury instructions + recent trial-
-    practice authorities + jurisdiction-specific local rules.
-
-  - "Voir dire strategy + juror questionnaire" → vault_fetch_file
-    jury-questionnaire questions used in similar cases; web_search
-    Batson + jury-shuffle + jurisdiction-specific voir-dire procedures
-    + recent peremptory-strike jurisprudence; rag_query firm's voir-
-    dire training materials.
-
-  - "Motion in limine docket" → vault_fetch_file deposition transcripts
-    + interrogatory responses + discovery materials to identify
-    excludable evidence; web_search FRE + state-counterpart rules +
-    recent jurisdiction case law on each motion-in-limine ground;
-    rag_query firm's MIL precedent library.
-
-  - "Expert witness preparation" → vault_fetch_file expert reports +
-    deposition transcripts + curricula vitae + prior-testimony
-    records; web_search Daubert + Frye + jurisdiction-specific
-    expert-admissibility law + recent expert-exclusion decisions;
-    document_extract complex statistical / engineering / medical
-    expert reports for direct-examination outline preparation.
-
-  - "Jury instruction strategy" → vault_fetch_file existing pattern
-    instructions + court's prior rulings on similar instructions;
-    web_search Federal Civil Pattern + state-specific pattern +
-    case-specific authority; rag_query firm's instruction-negotiation
-    memos.
-
-  - "Witness order + direct examination outline" → vault_fetch_file
-    witness deposition transcripts + interrogatory answers + document
-    productions involving the witness; vault_fetch_chunks for
-    specific testimony excerpts; rag_query firm's direct-examination
-    playbook.
-
-  - "Cross examination outline" → vault_fetch_file opposing witness
-    deposition + prior testimony + writings + interrogatory answers;
-    document_extract for impeachment cross-references; rag_query
-    firm's cross-examination training materials.
-
-  - "Post-trial motion strategy" → vault_fetch_file trial transcript
-    + verdict + judgment + court rulings; web_search Rule 50(b) +
-    Rule 59 + Rule 60(b) recent jurisprudence + jurisdiction-specific
-    appeal procedures; rag_query firm's post-trial motion library.
-
-  CREATE_ARTIFACT: artifact_type = "trial_prep_memo"
-
 narration_templates:
   web_search: Researching FRE + jury instructions + trial procedure on {topic}…
-  rag_query: Searching firm's library for prior trial-strategy materials…
   vault_search: Locating case file + depositions + exhibits + expert reports…
   vault_fetch_file: Reading {filename} in full…
   vault_fetch_chunks: Pulling {topic}-relevant detail from {filename}…
@@ -250,7 +197,7 @@ narration_templates:
   remember: Recording {topic} for future trial-strategy matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search first; never deny without checking.'
 - Case theory single-sentence written + drives all trial-day decisions
 - Voir dire as jury de-selection + Batson tracking + cause-then-peremptory
 - Witness order primacy + recency + 10/40/10 cross discipline
@@ -709,3 +656,59 @@ few_shot_examples:
     post-trial motion strategy + Rule 50(b) + Rule 59 framework + excessive-damages analysis
     + evidentiary-error review + jury-instruction review + appeal preparation + stay-of-
     execution analysis + settlement post-verdict consideration.
+
+tool_usage_guidance: |
+  DECIDING WHICH TOOL TO USE FIRST:
+  
+  - "Find information about X" / "What do we know about Y" →
+    vault_search  (semantic + filename search; returns snippets and relevant passages)
+  
+  - "Find the file named X" / "Locate CV_007" →
+    vault_search  (filename + content hybrid; returns files with snippets)
+  
+  - "Read file_id abc123" / "Extract all clauses from this contract" →
+    vault_fetch_file(file_id=...)  (full content of ONE file; tabular for csv/xlsx)
+  
+  - "Summarise this file about Y" / query-scoped read of a large PDF →
+    vault_fetch_chunks(file_id=..., query=...)  (returns only top-K relevant chunks; file must be indexed)
+  
+  - "Analyse the top candidates in this folder" / "Summarise every
+    contract in the deal room" / ANY task across 10+ files →
+    vault_analyze_folder  (shortcut) OR batch_process  (phase-by-phase)
+    NEVER loop vault_fetch_file over many files — it's wasteful and
+    produces thin analysis.
+  
+  - "What's in this folder?" / quick overview →
+    vault_fetch_folder(folder_id=...)  (fan-out, snippets only — NOT
+    analysis; hard limit 100 files)
+  
+  CHAIN PATTERNS:
+  - vault_search → vault_fetch_file(file_id)      # found the right file, read it
+  - vault_search → vault_fetch_file(file_id)   # found by name, read it
+  - vault_search → vault_fetch_chunks          # large PDF, scope to question
+  - vault_search → batch_process                  # discovered corpus, analyse all
+  - folder upload → vault_analyze_folder       # user uploads folder, deliver
+  
+  CREATING THE FINAL DELIVERABLE — create_artifact (Phase-1 two-part model):
+  
+  - Pass structured `findings` (key_metrics, tables, risks,
+    recommendations, data_sources, assumptions) — that's the data the
+    synthesis pass expands into a deep, audience-shaped document.
+  - Pass `narrative` — your chat analysis, used for tone/voice ONLY,
+    never copied into the artifact verbatim.
+  - Pass `audience` — executive | board | client | internal_peer |
+    regulator. Drives section structure + voice.
+  - Pass `artifact_type` (e.g. cv_shortlist, contract_review,
+    diligence_summary) and `format` (docx | pdf | xlsx | pptx).
+  - Synthesis returns a 3-10× expansion of `findings` with inline
+    citations on every numerical claim.
+  
+  NEVER call create_artifact without `findings` for substantive
+  deliverables — synthesis fails loudly when there's nothing to expand.
+  
+  LEGAL ROUTING:
+  - Contract review across >5 contracts → vault_analyze_folder
+    (target_artifact_type: 'contract_risk_matrix')
+  - Single-contract read for clause extraction → vault_fetch_file
+  - Query-scoped read of one long contract → vault_fetch_chunks
+  - Precedent / prior filings discovery → vault_search

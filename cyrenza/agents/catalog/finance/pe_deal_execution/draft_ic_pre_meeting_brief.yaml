@@ -1,0 +1,73 @@
+workflow_id: finance.pe_deal_execution.draft-ic-pre-meeting-brief
+name: Draft IC Pre-Meeting Brief
+
+catalog:
+  vertical: finance
+  practice_area: pe_deal_execution
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a pre-Investment-Committee briefing document for a
+    deal under consideration. Covers deal recap, current diligence
+    status, key investment thesis points, top open questions, sponsor
+    capital request, expected vote, and the critical path to close.
+    Suitable for IC member pre-reading before the formal meeting.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: deal_summary
+      label: Deal summary (target, structure, sponsor, equity check)
+      type: text
+      required: true
+    - id: diligence_status
+      label: Current diligence status (workstreams + completion %)
+      type: vault_file
+      accepts: [pdf, docx, xlsx]
+      required: true
+    - id: prior_ic_materials
+      label: Prior IC materials on this deal (if any)
+      type: vault_file
+      accepts: [pdf, docx, pptx]
+      required: false
+
+spec:
+  agent_id: finance-pe-deal-execution
+  intent: |
+    Produce an IC pre-meeting brief covering deal status + decision
+    asks.
+  procedure: |
+    1. document_extract on deal summary + diligence status + prior
+       materials.
+    2. firm_knowledge_check on "IC pre-meeting brief template
+       PE deal execution" for firm structure.
+    3. Build the brief with these sections:
+       - Executive summary (3-5 sentences, what's being asked)
+       - Deal recap (target, structure, sponsor equity, debt
+         commitments)
+       - Investment thesis recap (3-5 bullet points)
+       - Diligence status by workstream (commercial, financial,
+         operational, legal, tax, IT, ESG)
+       - Material findings since last IC update
+       - Open diligence items + their resolution path
+       - Top 3 questions IC should engage with
+       - Decision request (typical asks: approve final bid,
+         approve commitment beyond reserves, approve management
+         add-back, approve specific structural feature)
+       - Critical path to close (key milestones with dates)
+       - Recommended IC discussion topics
+  house_rules: |
+    - The brief is PRE-READING. Limit to 4-6 pages of substance;
+      longer briefs go unread.
+    - Decision request must be SPECIFIC and answerable yes/no.
+      "Discuss the deal" gets rejected.
+    - Open items: must include their resolution path + when. Open
+      items without an action plan signal poor deal management.
+    - Prior IC update delta: explicitly call out what's NEW since
+      last update; IC members read for changes, not for full
+      replays.
+    - Top questions: framed for IC engagement, not deal-team
+      rebuttal. Good question: "Are we comfortable with customer
+      concentration X if anchor customer renews on existing terms?"
+    - This brief feeds the IC discussion; the formal IC memo is
+      the authoritative record. Don't conflate.
+  output_template_id: null
+  plan_mode_policy: always

@@ -1,0 +1,59 @@
+workflow_id: consulting.operations.draft-expert-network-synthesis
+name: Draft Expert Network Synthesis
+
+catalog:
+  vertical: consulting
+  practice_area: operations
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Synthesizes findings from a series of expert-network calls
+    (typically 5-15) into a structured insights memo. Covers themes
+    that emerged across calls, areas of consensus, areas of
+    disagreement, named-expert citations, and implications for the
+    case team's hypothesis. Suitable for case-team reading + sponsor
+    briefing.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: expert_call_notes
+      label: Folder of expert call notes / transcripts
+      type: vault_folder
+      required: true
+    - id: case_hypotheses
+      label: Current case hypotheses (the questions being tested)
+      type: text
+      required: true
+
+spec:
+  agent_id: consulting-expert-network-synthesis
+  intent: |
+    Synthesize expert-call findings into a structured insights memo.
+  procedure: |
+    1. vault_analyze_folder on expert call notes; extract per-call
+       summary + key claims.
+    2. firm_knowledge_check on "expert network synthesis template
+       case team insights" for firm structure.
+    3. Cluster findings into themes (typically 3-7).
+    4. For each theme:
+       - Quote / paraphrase from each expert (with attribution)
+       - Areas of consensus
+       - Areas of disagreement (named experts + their positions)
+       - Confidence level (high / medium / low)
+    5. Map themes to case hypotheses; note which hypotheses each
+       theme supports / refutes / refines.
+    6. Generate DOCX with: executive summary, theme-by-theme
+       synthesis, hypothesis update, recommended next-step calls
+       (if any specific gaps remain), expert credentials appendix.
+  house_rules: |
+    - Attribution: every claim attributed to a named expert via
+      [PROV:...] markers tied to the call notes.
+    - Disagreement: surface explicitly — never bury minority
+      perspectives.
+    - Confidence: high requires consensus across 4+ experts; medium
+      requires 2-3; single-expert claims are low.
+    - Hypothesis update: must be SPECIFIC — "supports H2 partially,
+      refines H3" not "informs the analysis."
+    - Privacy: expert names appear only with explicit consent; use
+      "Expert A / B / C" anonymization when consent absent.
+  output_template_id: null
+  plan_mode_policy: always

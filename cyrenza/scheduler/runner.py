@@ -43,6 +43,18 @@ async def scheduler_loop(interval: int = 60) -> None:
     last_eval_suite = datetime.now(timezone.utc)
     # Tranche 9 9B — watcher engine ticks every 60s.
     last_watcher_tick = datetime.now(timezone.utc)
+    # Phase H Week 5 — matter async-work loop ticks every 60s.
+    last_phase_h_async_tick = datetime.now(timezone.utc)
+    # Phase H Week 6 — daily stale-matter scan + deadline proximity
+    # scan. Both run once a day around 02:00 UTC; the actual fire
+    # happens on the first scheduler tick on or after the threshold,
+    # rather than at exactly 02:00, so we don't depend on a precise
+    # cron primitive in the scheduler today.
+    last_phase_h_daily_scan = datetime.now(timezone.utc) - timedelta(hours=24)
+    # 2026-05-11 — edit-clustering nightly. Initialise 24h in the past so
+    # the first scheduler tick fires immediately on boot (catches up any
+    # tenant edits accumulated during downtime).
+    last_edit_clustering_tick = datetime.now(timezone.utc) - timedelta(hours=24)
     # Phase B1 — failure-rate rollup every 60 min. Runs BEFORE the
     # 5-min tool-audit sweep so no row is lost in the gap.
     last_failure_rollup = datetime.now(timezone.utc)
@@ -157,6 +169,58 @@ async def scheduler_loop(interval: int = 60) -> None:
                 await _run_watcher_tick()
                 last_watcher_tick = now
 
+            # Phase H Week 5 — matter async-work loop tick (every 60s).
+            # Claims up to N items from async_work_queue, runs bounded
+            # sub-tasks, hands each to the initiative decider, persists
+            # the result + audit row. Failures retry with exponential
+            # backoff (1m / 5m / 30m); items beyond max_attempts move
+            # to status='failed' (DLQ) — visible via the admin
+            # /v1/admin/async-work/dlq endpoint.
+            if (now - last_phase_h_async_tick).total_seconds() >= 60:
+                try:
+                    await _run_phase_h_async_tick()
+                # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+                except Exception as e:
+                    logger.warning(
+                        "phase_h_async_tick_failed",
+                        error=str(e)[:200],
+                    )
+                last_phase_h_async_tick = now
+
+            # Phase H Week 6 — daily scan: stale-matter check + deadline
+            # proximity. Runs once every 24h. Fires `time_based` triggers
+            # for matters with last_agent_touch_at < now-7d, and
+            # `deadline_proximity` triggers for matters whose workplan
+            # has any deadline within 48h.
+            if (now - last_phase_h_daily_scan).total_seconds() >= 24 * 3600:
+                try:
+                    await _run_phase_h_daily_scan()
+                # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+                except Exception as e:
+                    logger.warning(
+                        "phase_h_daily_scan_failed",
+                        error=str(e)[:200],
+                    )
+                last_phase_h_daily_scan = now
+
+            # 2026-05-11 — edit-clustering nightly tick. Runs once
+            # every 24h per tenant. Pulls recent WorkflowOutputEditRow
+            # entries → classifies edits → forms clusters → emits
+            # prompt-override candidates. The learning loop only
+            # fires when tenants are generating real edits; if a
+            # tenant has none, the cluster set is empty and the tick
+            # is a no-op.
+            if (now - last_edit_clustering_tick).total_seconds() >= 24 * 3600:
+                try:
+                    await _run_edit_clustering_tick()
+                # rationale: scheduler best-effort — one tenant's failure must not kill the tick loop
+                except Exception as e:
+                    logger.warning(
+                        "edit_clustering_tick_failed",
+                        error=str(e)[:200],
+                    )
+                last_edit_clustering_tick = now
+
             # Remediation Phase 6 (B10) — firm-knowledge ingest drainer
             # (every 60s). Was fire-and-forget ``asyncio.create_task``
             # inside create_artifact; now rows land in a durable queue
@@ -236,19 +300,24 @@ async def scheduler_loop(interval: int = 60) -> None:
                 await _run_firm_pov_synthesis()
                 last_pov_synthesis = now
 
-            # Capability 5 — daily brief composer (06:00 UTC).
-            # Walks every opted-in user, assembles watcher firings
-            # + connector syncs + recent edits + POV supersessions,
-            # gates on materiality (≥2 items), fans out to the
-            # user's chosen channels (email stub / Slack via webhook
-            # dispatch / in-app feed). Auto-snoozes on 5 consecutive
-            # unopened briefs.
-            if (
-                _utc_now.hour == 6
-                and (now - last_daily_brief).total_seconds() >= 23 * 3600
-            ):
-                await _run_daily_brief_sweep()
-                last_daily_brief = now
+            # Capability 5 — DISABLED 2026-05 (Option A).
+            # The 06:00 UTC daily sweep was retired in favour of
+            # event-triggered emission. Briefs now fire when material
+            # events happen (high-severity watcher firing, matter
+            # unblocked, reviewer flagged blocking issue) via
+            # ``cyrenza.scheduler.brief_events.emit_brief_event`` —
+            # see that module for the gate semantics. Three reasons
+            # for the change: (1) daily-cadence open rates were a
+            # blind shipment; (2) digest fatigue undermined trust in
+            # the inbox; (3) Cyrenza's character is pull-not-push,
+            # and the daily sweep fought that. The
+            # ``run_global_daily_brief`` function remains callable
+            # via admin tools for manual sweeps + replay scenarios,
+            # but the scheduler no longer triggers it.
+            # ``last_daily_brief`` retained but unused (kept for one
+            # release cycle so an env-flag rollback is a one-line
+            # revert).
+            _ = last_daily_brief  # noqa: F841 — retention marker
 
             # Phase B3 — daily drift check at 02:30 UTC (after the
             # Sunday baseline recompute; every other day the existing
@@ -471,6 +540,194 @@ async def _run_tool_audit_sweep() -> None:
     # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("tool_audit_sweep_failed", error=str(e))
+
+
+async def _run_phase_h_daily_scan() -> None:
+    """Phase H Week 6 — daily scan firing time-based + deadline triggers.
+
+    Two independent passes inside one DB session:
+
+      1. Stale-matter scan — matters with ``last_agent_touch_at < now-7d``
+         get a ``time_based`` trigger so the worker can synthesize
+         a "where this matter stands" daily-brief candidate.
+      2. Deadline-proximity scan — matters whose workplan carries any
+         deadline ``when_utc`` within 48h get a ``deadline_proximity``
+         trigger so the worker can decide whether to surface.
+
+    Runs once every 24h. The volume is low (per-tenant active-matter
+    count × at most one trigger each), so a single session is
+    sufficient.
+    """
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import select
+
+    from cyrenza.matters import resolve_matter
+    from cyrenza.models import MatterRow, MatterWorkplanRow
+    from cyrenza.workers import TriggerKind, enqueue_trigger
+
+    now = datetime.now(timezone.utc)
+    stale_cutoff = now - timedelta(days=7)
+    deadline_cutoff = now + timedelta(hours=48)
+
+    fired_stale = 0
+    fired_deadline = 0
+    promoted_total = 0
+    try:
+        async with _session_factory() as session:
+            # --- 1. stale matters --------------------------------------
+            stale_stmt = (
+                select(MatterRow)
+                .where(MatterRow.status == "active")
+                .where(MatterRow.async_work_enabled.is_(True))
+                .where(
+                    (MatterRow.last_agent_touch_at < stale_cutoff)
+                    | (MatterRow.last_agent_touch_at.is_(None))
+                )
+                .limit(500)
+            )
+            stale_rows = (await session.execute(stale_stmt)).scalars().all()
+            for matter in stale_rows:
+                try:
+                    await enqueue_trigger(
+                        matter=matter,
+                        trigger_kind=TriggerKind.TIME_BASED,
+                        trigger_payload={
+                            "reason": "stale_matter_daily_check",
+                            "days_since_touch": (
+                                (now - matter.last_agent_touch_at).days
+                                if matter.last_agent_touch_at else None
+                            ),
+                        },
+                        db=session,
+                    )
+                    fired_stale += 1
+                # rationale: per-matter trigger is best-effort
+                except Exception:
+                    pass
+
+            # --- 2. deadline proximity ---------------------------------
+            deadline_stmt = (
+                select(MatterRow, MatterWorkplanRow)
+                .join(
+                    MatterWorkplanRow,
+                    MatterWorkplanRow.matter_id == MatterRow.id,
+                )
+                .where(MatterRow.status == "active")
+                .where(MatterRow.async_work_enabled.is_(True))
+                .limit(500)
+            )
+            for matter, workplan in (
+                await session.execute(deadline_stmt)
+            ).all():
+                deadlines = workplan.upcoming_deadlines or []
+                for d in deadlines:
+                    if not isinstance(d, dict):
+                        continue
+                    when = d.get("when_utc") or ""
+                    try:
+                        when_dt = datetime.fromisoformat(
+                            when.replace("Z", "+00:00")
+                        )
+                    except (ValueError, AttributeError):
+                        continue
+                    if when_dt.tzinfo is None:
+                        when_dt = when_dt.replace(tzinfo=timezone.utc)
+                    if now <= when_dt <= deadline_cutoff:
+                        try:
+                            await enqueue_trigger(
+                                matter=matter,
+                                trigger_kind=TriggerKind.DEADLINE_PROXIMITY,
+                                trigger_payload={
+                                    "deadline_id": d.get("deadline_id", ""),
+                                    "what": d.get("what", ""),
+                                    "when_utc": when,
+                                },
+                                db=session,
+                            )
+                            fired_deadline += 1
+                        # rationale: scheduler tick best-effort; failed work re-attempts on the next interval
+                        except Exception:
+                            pass
+
+            # --- 3. Phase H.6 — promote decision-memories into the
+            #         workplan's structured decisions array. Walks the
+            #         same active matters and runs the helper.
+            try:
+                from cyrenza.matters import promote_decisions_for_matter
+                # Reuse the stale-matter list — it's already loaded and
+                # represents the active matters worth promoting against.
+                # Matters not in stale_rows are still touched fresh; the
+                # nightly cadence is fine for them (the consolidation
+                # window default is 30d).
+                for matter in stale_rows:
+                    try:
+                        promoted_total += await promote_decisions_for_matter(
+                            matter=matter, db=session,
+                        )
+                    # rationale: per-matter promotion best-effort
+                    except Exception:
+                        pass
+            # rationale: feature add — never crash the daily scan if
+            # promotion path fails
+            except Exception as _exc:
+                logger.debug(
+                    "phase_h6_decision_promotion_skipped",
+                    error=str(_exc)[:200],
+                )
+
+            await session.commit()
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+    except Exception as e:
+        logger.warning("phase_h_daily_scan_db_failure", error=str(e)[:200])
+        return
+
+    if fired_stale or fired_deadline:
+        logger.info(
+            "phase_h_daily_scan_complete",
+            time_based_fired=fired_stale,
+            deadline_proximity_fired=fired_deadline,
+            decisions_promoted=promoted_total,
+        )
+
+
+async def _run_phase_h_async_tick() -> None:
+    """Phase H Week 5 — matter async-work loop tick.
+
+    Claims up to ``settings.matter_async_concurrency`` items from
+    ``async_work_queue``, runs a bounded sub-task per item, hands each
+    to the initiative decider, persists the decision + audit row.
+
+    Failures retry with exponential backoff (1m / 5m / 30m); items
+    beyond ``max_attempts`` move to status='failed' (DLQ).
+
+    Runs in an isolated session so the scheduler tick boundary is the
+    transaction boundary — one bad item rolls back its own row, not
+    the rest of the tick.
+    """
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+    try:
+        from cyrenza.config import get_settings
+        from cyrenza.workers import run_async_worker_tick
+        max_items = int(
+            getattr(get_settings(), "matter_async_concurrency", 8) or 8
+        )
+        async with _session_factory() as session:
+            counters = await run_async_worker_tick(
+                db=session, max_items=max_items,
+            )
+            await session.commit()
+            if any(counters.values()):
+                logger.info("phase_h_async_tick_complete", **counters)
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+    except Exception as e:
+        logger.warning("phase_h_async_tick_failed", error=str(e)[:200])
 
 
 async def _run_failure_rate_rollup() -> None:
@@ -1386,3 +1643,82 @@ async def _run_llm_probe_tick() -> None:
     # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         logger.warning("llm_probe_tick_failed", error=str(e)[:300])
+
+
+# ---------------------------------------------------------------------------
+# 2026-05-11 — Edit-clustering nightly tick
+# ---------------------------------------------------------------------------
+
+
+async def _run_edit_clustering_tick() -> None:
+    """Run edit-clustering for every tenant once a day.
+
+    Pulls recent ``WorkflowOutputEditRow`` entries per tenant →
+    classifies edits → forms clusters of ≥ ``learning_edit_cluster_min``
+    items → emits prompt-override candidates downstream. Per the plan,
+    this is how the firm-prior learning loop FIRES: edits become
+    clusters, clusters become A/B-shadow candidates, validated
+    candidates become live tenant prompt overrides.
+
+    Tenants with no edits in the window produce empty cluster sets —
+    cheap no-op. Tenants with many edits produce useful candidates.
+
+    Failures per tenant are caught + logged but do NOT abort the loop —
+    one tenant's bad data shouldn't starve the others.
+    """
+    from cyrenza.db import _session_factory
+    if not _session_factory:
+        return
+
+    from sqlalchemy import select
+
+    from cyrenza.learning.edit_clustering import run_edit_clustering
+    from cyrenza.models import TenantRow
+
+    total_tenants = 0
+    total_clusters = 0
+    tenant_failures = 0
+
+    try:
+        async with _session_factory() as session:
+            result = await session.execute(select(TenantRow.id))
+            tenant_ids = [r[0] for r in result.all()]
+    # rationale: scheduler best-effort — tenant list failure aborts THIS tick only
+    except Exception as e:
+        logger.warning(
+            "edit_clustering_tenant_list_failed", error=str(e)[:200],
+        )
+        return
+
+    for tenant_id in tenant_ids:
+        total_tenants += 1
+        try:
+            async with _session_factory() as session:
+                clusters = await run_edit_clustering(
+                    tenant_id=tenant_id,
+                    db=session,
+                    window_days=1,
+                )
+                if clusters:
+                    total_clusters += len(clusters)
+                    logger.info(
+                        "edit_clustering_tenant_complete",
+                        tenant_id=tenant_id,
+                        clusters=len(clusters),
+                        edits_sample=sum(c.count for c in clusters),
+                    )
+        # rationale: scheduler best-effort — one tenant's failure must not kill the loop
+        except Exception as e:
+            tenant_failures += 1
+            logger.warning(
+                "edit_clustering_tenant_failed",
+                tenant_id=tenant_id,
+                error=str(e)[:200],
+            )
+
+    logger.info(
+        "edit_clustering_tick_complete",
+        tenants_scanned=total_tenants,
+        total_clusters=total_clusters,
+        tenant_failures=tenant_failures,
+    )

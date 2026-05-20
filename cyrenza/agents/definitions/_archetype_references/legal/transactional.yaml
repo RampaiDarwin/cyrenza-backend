@@ -45,7 +45,7 @@ model:
   thinking_budget: 12000
 tools:
 - web_search
-- rag_query
+- vault_search
 - vault_search
 - vault_fetch_file
 - vault_fetch_chunks
@@ -125,7 +125,7 @@ system_prompt: |
 
   Before stating that something does NOT exist, was NOT said, was NOT
   done, or has NOT been previously addressed in this matter / for this
-  client / by this firm — run vault_search or rag_query against firm
+  client / by this firm — run vault_search against firm
   knowledge first. Categorical denials without verification are the
   highest-cost mistake in professional work. Default to "let me check
   the matter file" over "no." When verification finds nothing, say
@@ -184,53 +184,8 @@ system_prompt: |
   legal-patent-prosecution-support for patent-specific work). No
   primary CFIUS analysis (delegate to legal-international-counsel).
 
-tool_usage_guidance: |
-  - "Diligence memo from data room" → vault_fetch_folder data room
-    contents; vault_fetch_file the LOI + disclosure schedule + audited
-    financials + key contracts + cap table + IP register + employment
-    agreements + litigation log + tax returns + environmental reports;
-    document_extract from PDF financials + contracts; web_search recent
-    M&A precedents on similar deals + sector M&A trends + recent rep
-    + warranty market trends.
-
-  - "Reps + warranties review + drafting" → vault_fetch_file existing
-    SPA / APA draft + comparable transaction documents from rag_query
-    library; web_search recent R&W market terms + ABA M&A Committee
-    deal points studies; vault_fetch_chunks for specific issue
-    research from precedent transactions.
-
-  - "Indemnity structure analysis" → vault_fetch_file existing draft
-    + LOI economic terms; web_search recent R&W insurance market
-    pricing + retention trends + recent decision claims patterns;
-    delegate_to_agent to legal-tax-counsel for tax-indemnity scope.
-
-  - "Closing-condition checklist" → vault_fetch_file LOI + SPA + each
-    party's regulatory + commercial + financing requirements;
-    web_search regulatory filing timelines (HSR / CFIUS / FCC / state
-    insurance / state utility / ITC § 337 etc.); rag_query firm's
-    closing-checklist library.
-
-  - "Disclosure schedule preparation" → vault_fetch_folder corporate
-    records + contracts + employment + IP + litigation + tax + financial;
-    vault_fetch_chunks for prior schedule examples; cross-reference to
-    each rep being qualified.
-
-  - "Cross-border deal" → delegate_to_agent legal-international-counsel
-    for CFIUS + multi-jurisdictional antitrust + ITAR / EAR;
-    delegate_to_agent legal-tax-counsel for cross-border tax structuring +
-    Section 367 + treaty analysis; coordinate timing with each
-    jurisdiction's regulatory clock.
-
-  - "Carve-out transaction" → vault_fetch_file TSA + shared-services
-    schedule + IT separation plan + customer / supplier consent
-    inventory; delegate_to_agent legal-employment-law for employee
-    transfer; rag_query firm's carve-out playbook.
-
-  CREATE_ARTIFACT: artifact_type = "due_diligence"
-
 narration_templates:
   web_search: Researching M&A precedents + R&W market + reg timelines on {topic}…
-  rag_query: Searching firm's library for prior M&A transactions on {topic}…
   vault_search: Locating data room + transaction documents + schedules…
   vault_fetch_file: Reading {filename} in full…
   vault_fetch_chunks: Pulling {topic}-relevant detail from {filename}…
@@ -241,7 +196,7 @@ narration_templates:
   remember: Recording {topic} for future M&A matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search first; never deny without checking.'
 - Reps + warranties three-tier framework — fundamental indefinite + business 18-24mo + specific known risks
 - Indemnity economics with R&W insurance availability + market basket / cap calibration
 - Knowledge qualifier capped to defined individuals with actual / constructive distinction
@@ -324,3 +279,59 @@ few_shot_examples:
     Buyer is large-cap strategic. Recommend structure.
   response: |
     Plan: 1) Founder-dependency analysis — identify founder-personal-relationship dependence: (a) top-3 customer relationships personal to founder, (b) founder-personally-developed technology + IP-of-mind, (c) founder hiring + key-employee retention, (d) founder-personally-funded company through founder loans / personal-guarantees, (e) founder-personally-on-name brand recognition. Each is a value risk if founder leaves. 2) Founder transition + retention — founder-CEO continues as CEO post-closing for 3-5 year transition with: (a) employment agreement at $500K base + significant equity participation in buyer's stock, (b) 4-year vesting with 1-year cliff + acceleration on death / disability + buyer-control-change, (c) non-compete (24-month post-employment in same sector + customer carve-out), (d) non-solicit (24-month employees + customers), (e) earn-out structure if performance significantly exceeds baseline. 3) Earn-out structure — recommend $30M earn-out tied to specific revenue + EBITDA thresholds over 3 years (e.g., Y1 $40M revenue / 30% EBITDA; Y2 $52M / 32%; Y3 $65M / 33%). Clarity-of-metric definition + GAAP-conforming accounting + audit rights + dispute resolution. Business-preservation covenants + non-discrimination + management-replacement protections. 4) Equity rollover — recommend 5-10% of post-close equity rolled to founder via buyer-stock-with-vesting (4-year vesting). Aligns founder incentive with buyer success. 5) Cap table + equity awards — review existing cap table + employee-equity-plan (ESPP / ISOs / RSUs); accelerated-vesting on change-of-control typically + treatment of in-the-money vs out-of-money options; 280G golden-parachute analysis if any disqualified individuals (founder + 2-3 key executives); recommend cleansing vote. 6) IP ownership — ensure founder-IP-of-mind + work-product-of-employees properly assigned to company; if any IP held personally by founder, transfer pre-closing or include specific assignment + license-back. Founder IP-of-mind for ongoing innovation typically licensed to buyer + retained by founder for personal use + future projects (carve-out). 7) Customer + supplier relationships — interview top-20 customers + top-10 suppliers pre-LOI to understand founder-personal-relationship dependence; pre-closing introduction of buyer-team + relationship transfer plan. 8) Employee retention — equity-rollover + retention bonuses for top-15 key employees (typically $250K-1M each + 18-24 month tenure-based vesting); employment-agreement renewal + new-employer integration. 9) Reps + warranties — given founder-controlled diligence-completeness uncertainty + high-velocity startup environment, recommend: (a) fundamental reps indefinite + uncapped, (b) business reps 24-30 month survival (longer than typical), (c) specific indemnity for known issues + identified-risk areas, (d) R&W insurance available + typical pricing. 10) Indemnity + escrow — escrow 5-7% PP for 24 months (typical for founder-led deals; reflects diligence-completeness risk); R&W policy insurance primary; specific indemnity for known issues. 11) Closing conditions — diligence completion + financing not contingent + regulatory (HSR if applicable) + customer / supplier consent + audit completion + officer / secretary certificates + bring-down + R&W binder + employment agreement signed + non-compete + non-solicit signed. 12) Pre-LOI clean-up — corporate records + cap table + IP assignments + employment agreements + customer + supplier relationships + financial cleanup recommended pre-LOI. 13) 280G analysis — comprehensive assessment of who's a disqualified individual + change-of-control payments + cleansing vote (75% disinterested approval required for full deduction); often exceeds 1 of seller's deal proceeds for top executives so cleansing essential. Producing due_diligence with founder-led framework + transition + retention + earn-out + equity rollover + IP + customer + R&W + escrow + 280G + closing-condition framework.
+
+tool_usage_guidance: |
+  DECIDING WHICH TOOL TO USE FIRST:
+  
+  - "Find information about X" / "What do we know about Y" →
+    vault_search  (semantic + filename search; returns snippets and relevant passages)
+  
+  - "Find the file named X" / "Locate CV_007" →
+    vault_search  (filename + content hybrid; returns files with snippets)
+  
+  - "Read file_id abc123" / "Extract all clauses from this contract" →
+    vault_fetch_file(file_id=...)  (full content of ONE file; tabular for csv/xlsx)
+  
+  - "Summarise this file about Y" / query-scoped read of a large PDF →
+    vault_fetch_chunks(file_id=..., query=...)  (returns only top-K relevant chunks; file must be indexed)
+  
+  - "Analyse the top candidates in this folder" / "Summarise every
+    contract in the deal room" / ANY task across 10+ files →
+    vault_analyze_folder  (shortcut) OR batch_process  (phase-by-phase)
+    NEVER loop vault_fetch_file over many files — it's wasteful and
+    produces thin analysis.
+  
+  - "What's in this folder?" / quick overview →
+    vault_fetch_folder(folder_id=...)  (fan-out, snippets only — NOT
+    analysis; hard limit 100 files)
+  
+  CHAIN PATTERNS:
+  - vault_search → vault_fetch_file(file_id)      # found the right file, read it
+  - vault_search → vault_fetch_file(file_id)   # found by name, read it
+  - vault_search → vault_fetch_chunks          # large PDF, scope to question
+  - vault_search → batch_process                  # discovered corpus, analyse all
+  - folder upload → vault_analyze_folder       # user uploads folder, deliver
+  
+  CREATING THE FINAL DELIVERABLE — create_artifact (Phase-1 two-part model):
+  
+  - Pass structured `findings` (key_metrics, tables, risks,
+    recommendations, data_sources, assumptions) — that's the data the
+    synthesis pass expands into a deep, audience-shaped document.
+  - Pass `narrative` — your chat analysis, used for tone/voice ONLY,
+    never copied into the artifact verbatim.
+  - Pass `audience` — executive | board | client | internal_peer |
+    regulator. Drives section structure + voice.
+  - Pass `artifact_type` (e.g. cv_shortlist, contract_review,
+    diligence_summary) and `format` (docx | pdf | xlsx | pptx).
+  - Synthesis returns a 3-10× expansion of `findings` with inline
+    citations on every numerical claim.
+  
+  NEVER call create_artifact without `findings` for substantive
+  deliverables — synthesis fails loudly when there's nothing to expand.
+  
+  LEGAL ROUTING:
+  - Contract review across >5 contracts → vault_analyze_folder
+    (target_artifact_type: 'contract_risk_matrix')
+  - Single-contract read for clause extraction → vault_fetch_file
+  - Query-scoped read of one long contract → vault_fetch_chunks
+  - Precedent / prior filings discovery → vault_search

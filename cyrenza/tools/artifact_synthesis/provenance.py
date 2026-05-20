@@ -471,6 +471,16 @@ class ProvenanceMap:
     costar_records: list[DomainNativeProvenanceRecord] = field(
         default_factory=list,
     )
+    # Phase B (2026-05-15) — firm-prior citation bucket. Before this
+    # phase, FirmPriorProvenanceRecord fell through to ``pmap.records``
+    # alongside vault rows, which mixed two source_types and caused
+    # ``_artifact_persistence.py`` to persist FIRM markers as if they
+    # were vault rows. The dedicated bucket gives FIRM its own ordinal
+    # sequence (``[FP1]``, ``[FP2]``, ...) and the persistence path can
+    # route ``source_type='firm_prior'`` rows correctly.
+    firm_records: list[FirmPriorProvenanceRecord] = field(
+        default_factory=list,
+    )
     # marker_id -> record (any type). Unified index so
     # replace_markers() does a single dict lookup.
     by_marker: dict[str, AnyProvenanceRecord] = field(default_factory=dict)
@@ -491,6 +501,7 @@ class ProvenanceMap:
             + len(self.capiq_records)
             + len(self.westlaw_records)
             + len(self.costar_records)
+            + len(self.firm_records)
         )
 
     @property
@@ -524,16 +535,21 @@ class ProvenanceMap:
     def costar_count(self) -> int:
         return len(self.costar_records)
 
+    @property
+    def firm_count(self) -> int:
+        return len(self.firm_records)
+
     def all_records(self) -> Iterable[AnyProvenanceRecord]:
         """Iterate every record in appearance order — vault, web,
-        fact, consultation, then domain-native providers. Consumers
-        that need a single flat list for rendering can use this;
-        callers that care about the split (most renderers) should
-        iterate per-type separately."""
+        fact, consultation, firm-prior, then domain-native providers.
+        Consumers that need a single flat list for rendering can use
+        this; callers that care about the split (most renderers)
+        should iterate per-type separately."""
         yield from self.records
         yield from self.web_records
         yield from self.fact_records
         yield from self.consultation_records
+        yield from self.firm_records
         yield from self.capiq_records
         yield from self.westlaw_records
         yield from self.costar_records
@@ -881,13 +897,17 @@ def parse_provenance(text: str) -> ProvenanceMap:
             # ``pmap.records`` / ``pmap.web_records`` / ``pmap.fact_records``
             # / ``pmap.consultation_records`` keep working; Capability 4
             # adds three new buckets keyed by the domain provider on
-            # the DomainNativeProvenanceRecord.
+            # the DomainNativeProvenanceRecord; Phase B adds a dedicated
+            # bucket for FirmPriorProvenanceRecord so it stops leaking
+            # into the vault list.
             if isinstance(record, WebProvenanceRecord):
                 pmap.web_records.append(record)
             elif isinstance(record, FactProvenanceRecord):
                 pmap.fact_records.append(record)
             elif isinstance(record, ConsultationProvenanceRecord):
                 pmap.consultation_records.append(record)
+            elif isinstance(record, FirmPriorProvenanceRecord):
+                pmap.firm_records.append(record)
             elif isinstance(record, DomainNativeProvenanceRecord):
                 if record.provider == "capiq":
                     pmap.capiq_records.append(record)
@@ -905,7 +925,7 @@ def parse_provenance(text: str) -> ProvenanceMap:
     pmap.by_marker = {
         r.marker_id: r for r in (
             *pmap.records, *pmap.web_records, *pmap.fact_records,
-            *pmap.consultation_records,
+            *pmap.consultation_records, *pmap.firm_records,
             *pmap.capiq_records, *pmap.westlaw_records, *pmap.costar_records,
         )
     }
@@ -1002,6 +1022,8 @@ def replace_markers(
     web_formatter: callable | None = None,
     fact_formatter: callable | None = None,
     consultation_formatter: callable | None = None,
+    firm_formatter: callable | None = None,
+    domain_formatter: callable | None = None,
     render_format: str = "unknown",
 ) -> str:
     """Replace every registered marker grammar in ``text`` with the
@@ -1011,12 +1033,13 @@ def replace_markers(
       * web:           ``[W1]`` / ``[W2]`` / ...    (from ``rec.short_ref()``)
       * fact:          ``[F1]`` / ``[F2]`` / ...    (from ``rec.short_ref()``)
       * consultation:  ``[C1]`` / ``[C2]`` / ...    (from ``rec.short_ref()``)
+      * firm-prior:    ``[FP1]`` / ``[FP2]`` / ... (from ``rec.short_ref()``)
 
     Callers can override any formatter independently — the
     ``markdown`` renderer wants footnote syntax for every type, the
     ``html`` renderer wants an anchor+superscript, the DOCX / PDF
     text pass wants the compact ``[N]`` / ``[WN]`` / ``[FN]`` /
-    ``[CN]``.
+    ``[CN]`` / ``[FPN]``.
 
     ``render_format`` is used only for metrics / log attribution when
     a marker has no matching record in ``pmap`` (Remediation A1).
@@ -1031,13 +1054,14 @@ def replace_markers(
     ``pmap.orphans`` and the
     ``cyrenza_artifact_prov_marker_orphan_total`` counter ticks.
 
-    All four marker types share the orphan machinery; only the
+    All registered marker types share the orphan machinery; only the
     metric label differs (``marker_type`` = ``prov`` vs ``web`` vs
-    ``fact`` vs ``consultation``).
+    ``fact`` vs ``consultation`` vs ``firm_prior`` vs domain provider).
     """
     if not pmap or (
         not pmap.records and not pmap.web_records
         and not pmap.fact_records and not pmap.consultation_records
+        and not pmap.firm_records
         and not pmap.capiq_records and not pmap.westlaw_records
         and not pmap.costar_records
     ):
@@ -1057,6 +1081,14 @@ def replace_markers(
 
     if consultation_formatter is None:
         def consultation_formatter(rec: ConsultationProvenanceRecord) -> str:
+            return f"[{rec.short_ref()}]"
+
+    if firm_formatter is None:
+        def firm_formatter(rec: FirmPriorProvenanceRecord) -> str:
+            return f"[{rec.short_ref()}]"
+
+    if domain_formatter is None:
+        def domain_formatter(rec: DomainNativeProvenanceRecord) -> str:
             return f"[{rec.short_ref()}]"
 
     def _sub_vault(match: re.Match) -> str:
@@ -1151,6 +1183,24 @@ def replace_markers(
             return ORPHAN_SENTINEL
         return consultation_formatter(rec)
 
+    def _sub_firm(match: re.Match) -> str:
+        artifact_id = match.group("artifact_id").strip()
+        matter_id_or_topic = match.group("matter_id_or_topic").strip()
+        marker_id = _stable_firm_marker_id(artifact_id, matter_id_or_topic)
+        rec = pmap.get(marker_id)
+        if rec is None:
+            pmap.orphans.append(marker_id)
+            _tick_orphan(render_format, "firm_prior")
+            logger.warning(
+                "firm_marker_orphan",
+                marker_id=marker_id,
+                artifact_id=artifact_id,
+                matter_id_or_topic=matter_id_or_topic,
+                render_format=render_format,
+            )
+            return ORPHAN_SENTINEL
+        return firm_formatter(rec)
+
     def _make_domain_sub(provider: str):
         """Capability 4 — per-provider substitution closure.
 
@@ -1158,6 +1208,12 @@ def replace_markers(
         looks it up on the pmap, falls back to the orphan sentinel +
         counter when missing. Shared across CAPIQ / WESTLAW / COSTAR
         since they all use the same 3-field grammar.
+
+        Phase G.1 (2026-05-16) — uses the new ``domain_formatter``
+        callback so the DOCX native-footnote path can intercept
+        domain markers identically to PROV / WEB / FACT / CONSULT /
+        FIRM. Default formatter preserves the legacy
+        ``[short_ref]`` output for callers that don't override.
         """
         def _sub(match: re.Match) -> str:
             resource_id = match.group("resource_id").strip()
@@ -1178,13 +1234,14 @@ def replace_markers(
                     render_format=render_format,
                 )
                 return ORPHAN_SENTINEL
-            return f"[{rec.short_ref()}]"
+            return domain_formatter(rec)
         return _sub
 
     out = PROV_RE.sub(_sub_vault, text)
     out = WEB_RE.sub(_sub_web, out)
     out = FACT_RE.sub(_sub_fact, out)
     out = CONSULT_RE.sub(_sub_consult, out)
+    out = FIRM_RE.sub(_sub_firm, out)
     out = CAPIQ_RE.sub(_make_domain_sub("capiq"), out)
     out = WESTLAW_RE.sub(_make_domain_sub("westlaw"), out)
     out = COSTAR_RE.sub(_make_domain_sub("costar"), out)

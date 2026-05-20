@@ -1,0 +1,64 @@
+workflow_id: insurance.actuarial.summarize-cat-model-run
+name: Summarize Cat Model Run
+
+catalog:
+  vertical: insurance
+  practice_area: actuarial
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Synthesizes a commentary memo on a catastrophe-model output
+    (RMS / AIR / Verisk) for a property portfolio. Covers the
+    AAL (Average Annual Loss), PML (Probable Maximum Loss) at
+    1-in-100 / 250 / 500 year return periods, peril contribution,
+    geographic concentration, and policy-level outliers. Suitable
+    for reinsurance buying or capacity-deployment decisions.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: cat_model_output
+      label: Cat model output (typically XLSX or PDF report)
+      type: vault_file
+      accepts: [xlsx, pdf, csv]
+      required: true
+    - id: portfolio_summary
+      label: Portfolio exposure summary (TIV, geography, occupancy mix)
+      type: vault_file
+      accepts: [xlsx, pdf]
+      required: false
+
+spec:
+  agent_id: insurance-cat-model-commentary
+  intent: |
+    Produce a commentary memo on the cat model run for the named
+    portfolio. Cover AAL, PMLs, peril mix, and outlier policies.
+  procedure: |
+    1. document_extract on cat model output.
+    2. document_extract on portfolio summary if provided.
+    3. firm_knowledge_check on "cat model commentary template
+       reinsurance buying portfolio risk" for firm structure.
+    4. Compute / surface key metrics:
+       - AAL (total + per-peril)
+       - PML at 1-in-100, 1-in-250, 1-in-500 year return periods
+       - Peril contribution to total AAL (hurricane, earthquake,
+         severe convective storm, etc.)
+       - Geographic concentration (top-3 states by AAL %)
+       - Policy outliers (top 10 policies by AAL contribution)
+    5. Generate a DOCX memo with:
+       - Portfolio summary
+       - Headline metrics (AAL + PMLs)
+       - Peril-mix analysis
+       - Geographic concentration
+       - Outlier policies (table)
+       - Reinsurance / capacity implications
+       - Caveats (model uncertainty, secondary perils not modeled)
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to model
+      output.
+    - PML uncertainty: always note the standard error or confidence
+      band when the model output provides one.
+    - Concentration: flag any state > 15% AAL contribution as a
+      Major concentration risk.
+    - Secondary perils (storm surge, demand surge, fire-following):
+      explicitly note whether the model includes them.
+    - Never average AALs across non-comparable accident periods.
+  output_template_id: null

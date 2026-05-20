@@ -1,5 +1,5 @@
 """
-Extended tool execution tests — vault_fetch_file, rag_query,
+Extended tool execution tests — vault_fetch_file,
 document_extract, delegate_agent, batch_process. Tests actual
 execute() logic, not just parameter schemas.
 """
@@ -144,81 +144,6 @@ class TestVaultFetchFileTool:
 
 
 # ---------------------------------------------------------------------------
-# RAGQueryTool
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-class TestRagQueryTool:
-    """Tests for rag_query tool execution logic."""
-
-    async def test_rag_query_tool_schema(self):
-        from cyrenza.tools.rag_query import RAGQueryTool
-        tool = RAGQueryTool()
-        assert tool.name == "rag_query"
-        assert "query" in tool.parameters.get("required", [])
-
-    async def test_rag_query_returns_results(self):
-        from cyrenza.tools.rag_query import RAGQueryTool
-        tool = RAGQueryTool()
-        ctx = _make_ctx()
-
-        mock_results = [
-            {
-                "content": "The federal funds rate was increased to 5.25%.",
-                "score": 0.92,
-                "source_id": "file-abc",
-                "source_name": "fed_minutes.pdf",
-                "chunk_id": "chunk-001",
-                "chunk_type": "standard",
-            },
-            {
-                "content": "Inflation remains above the 2% target.",
-                "score": 0.85,
-                "source_id": "file-def",
-                "source_name": "economic_report.pdf",
-                "chunk_id": "chunk-002",
-            },
-        ]
-
-        with patch("cyrenza.rag.query.semantic_search", new_callable=AsyncMock) as mock_search:
-            mock_search.return_value = mock_results
-            result = await tool.execute(
-                {"query": "federal funds rate", "top_k": 5}, ctx
-            )
-
-        assert not result.is_error
-        assert result.data["total_found"] == 2
-        assert result.data["results"][0]["score"] == 0.92
-        assert "federal funds rate" in result.data["results"][0]["content"]
-        mock_search.assert_called_once()
-
-    async def test_rag_query_handles_error(self):
-        from cyrenza.tools.rag_query import RAGQueryTool
-        tool = RAGQueryTool()
-        ctx = _make_ctx()
-
-        with patch("cyrenza.rag.query.semantic_search", new_callable=AsyncMock) as mock_search:
-            mock_search.side_effect = Exception("vector store unavailable")
-            result = await tool.execute({"query": "test"}, ctx)
-
-        assert result.is_error
-        assert "RAG search failed" in result.error_message
-
-    async def test_rag_query_clamps_top_k(self):
-        from cyrenza.tools.rag_query import RAGQueryTool
-        tool = RAGQueryTool()
-        ctx = _make_ctx()
-
-        with patch("cyrenza.rag.query.semantic_search", new_callable=AsyncMock) as mock_search:
-            mock_search.return_value = []
-            await tool.execute({"query": "test", "top_k": 999}, ctx)
-
-        # top_k should be clamped to 30
-        call_kwargs = mock_search.call_args[1]
-        assert call_kwargs["top_k"] == 30
-
-
 # ---------------------------------------------------------------------------
 # DocumentExtractTool
 # ---------------------------------------------------------------------------

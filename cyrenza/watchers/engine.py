@@ -245,6 +245,35 @@ async def run_tick() -> None:
                 firing = await _persist_firing(w, payload, db=db)
                 await _invoke_bound_workflow(w, firing, db=db)
                 await _dispatch_notifications(w, firing, db=db)
+
+                # Phase H Week 6 — fire async-work trigger for the
+                # matter this watcher is scoped to. Watchers store
+                # entity_type / entity_id on `config` (the
+                # discriminated-union watcher config carries it for
+                # matter-scoped watchers like document_event with a
+                # matter filter). Hook drops silently when the watcher
+                # isn't matter-scoped.
+                try:
+                    from cyrenza.matters.event_hooks import (
+                        maybe_enqueue_for_watcher_firing,
+                    )
+                    _cfg = w.config or {}
+                    await maybe_enqueue_for_watcher_firing(
+                        tenant_id=w.tenant_id,
+                        entity_type=_cfg.get("entity_type"),
+                        entity_id=_cfg.get("entity_id"),
+                        watcher_id=w.id,
+                        firing_id=firing.id,
+                        db=db,
+                    )
+                # rationale: phase H trigger is best-effort — never crash the watcher loop
+                except Exception as _ph_err:
+                    logger.debug(
+                        "phase_h_watcher_trigger_failed",
+                        watcher_id=w.id,
+                        error=str(_ph_err)[:200],
+                    )
+
                 fired += 1
 
                 # Update watcher bookkeeping once per fire.

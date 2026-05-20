@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from cyrenza.agents.registry import AgentRegistry
 from cyrenza.app_deps import AuthContext, get_current_user, get_redis, get_session
-from cyrenza.app_utils import SSEResponse, log_activity, validate_workspace_access
+from cyrenza.app_utils import SSEResponse, log_activity, require_workspace_member
 from cyrenza.config import get_settings
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline.events import safety_warning
@@ -50,7 +50,31 @@ async def chat_completions(
     registry: AgentRegistry = request.app.state.agent_registry
 
     if body.workspace_id:
-        await validate_workspace_access(body.workspace_id, auth.tenant_id, session)
+        # Chat completions create messages + artifacts in the workspace —
+        # require EDITOR (above VIEWER read-only). Tenant admins bypass.
+        await require_workspace_member(
+            body.workspace_id, auth, session, min_role="editor",
+        )
+
+        # Per-workspace agent allowlist enforcement. If the caller named
+        # a specific agent, ensure it's not disabled at the workspace
+        # tier (workspace settings.disabled_agents) or the tenant tier.
+        # Autonomous routing inside run_pipeline already filters via
+        # registry.get_for_tenant — this guard catches direct agent_id
+        # invocations.
+        if body.agent_id:
+            from cyrenza.routers.agents import _resolve_agent_allowlist
+            enabled, disabled = await _resolve_agent_allowlist(
+                auth, session, body.workspace_id,
+            )
+            allowed_ids = {
+                a.agent_id for a in registry.get_for_tenant(enabled, disabled)
+            }
+            if body.agent_id not in allowed_ids:
+                raise HTTPException(
+                    403,
+                    f"Agent {body.agent_id!r} is disabled in this workspace",
+                )
 
     # PR-I2: prompt-injection guard. Sanitises delimiter-like sequences
     # in the user message and audits any pattern hit. Defense-in-depth —
@@ -240,6 +264,57 @@ async def chat_completions_resume(
             (b"x-stream-id", stream_id.encode("utf-8")),
         ],
     )
+
+
+@router.get("/chat/completions/{stream_id}/state")
+async def chat_completions_state(
+    stream_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """JSON snapshot of an in-flight or recently-completed turn.
+
+    The streaming-resume endpoint replays SSE events; this endpoint
+    returns the current accumulated state as JSON. Useful when the FE
+    has lost SSE connectivity (page reload, mobile background) and just
+    wants the latest text + tool calls + status without re-establishing
+    a stream.
+
+    Behaviour:
+      * Stream not found / wrong tenant → 404
+      * Streaming → returns partial content (status='streaming')
+      * Completed → returns final content (status='completed')
+      * Interrupted → returns last-seen content (status='interrupted')
+
+    Backed by ``streaming_message_snapshots`` (incrementally persisted
+    on every text delta, throttled to ~5s/~500-char). For completed
+    turns the canonical ``MessageRow`` is the eventual source of truth;
+    the snapshot mirrors the final content for fast reads.
+    """
+    from cyrenza.pipeline.stream_persistence import fetch_snapshot
+
+    snap = await fetch_snapshot(
+        session=session,
+        stream_id=stream_id,
+        tenant_id=auth.tenant_id,
+    )
+    if snap is None:
+        raise HTTPException(404, "Stream state not found")
+
+    return {
+        "stream_id": snap["stream_id"],
+        "conversation_id": snap["conversation_id"],
+        "message_id": snap["message_id"],
+        "agent_id": snap["agent_id"],
+        "model": snap["model"],
+        "status": snap["status"],
+        "content": snap["content"],
+        "tool_calls": snap["tool_calls"],
+        "thinking_content": snap["thinking_content"],
+        "started_at": snap["started_at"],
+        "updated_at": snap["updated_at"],
+        "final_committed_at": snap["final_committed_at"],
+    }
 
 
 async def _prepend_safety_warning(

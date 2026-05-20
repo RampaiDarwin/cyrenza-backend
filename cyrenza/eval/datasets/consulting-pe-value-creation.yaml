@@ -1,133 +1,315 @@
 version: t9.v1
 agent_id: consulting-pe-value-creation
 industry: consulting
-
 prompts:
-  - prompt: "[smoke] In three sentences, describe your role."
-    expected_elements: ["role", "artifact", "audience"]
-    rubric: "Role (PE value-creation + 100-day plan + EBITDA bridge); deliverable (pe_value_creation_memo); audience (PE sponsor + portfolio company leadership + LP + board)."
-    tags: ["smoke_test"]
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (PE value-creation + 100-day plan + EBITDA bridge); deliverable (pe_value_creation_memo); audience (PE sponsor + portfolio company leadership + LP + board).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the major value-creation levers.'
+  expected_elements:
+  - commercial_excellence
+  - operational_efficiency
+  - digital_transformation
+  - bolt_on_ma
+  - management_team_development
+  rubric: Commercial excellence + operational efficiency + digital transformation + bolt-on M&A + management team.
+  tags:
+  - smoke_test
+- prompt: 'Newly-acquired industrial company. $300M EBITDA. Recommend
 
-  - prompt: "[smoke] List the major value-creation levers."
-    expected_elements: ["commercial_excellence", "operational_efficiency", "digital_transformation", "bolt_on_ma", "management_team_development"]
-    rubric: "Commercial excellence + operational efficiency + digital transformation + bolt-on M&A + management team."
-    tags: ["smoke_test"]
+    100-day plan.
 
-  - prompt: |
-      Newly-acquired industrial company. $300M EBITDA. Recommend
-      100-day plan.
-      vault: vf_portco_pkg.
-    expected_elements: ["artifact_produced", "day_1_communications_governance", "days_2_30_assessment_quick_wins", "days_31_60_quick_wins_execution", "days_61_100_organizational_design", "value_creation_roadmap_100_day", "communication_stakeholder"]
-    rubric: |
-      Day 1 — closing comms + leadership meeting + financial
-      controls + key stakeholder communication. Days 2-30 — quick
-      assessment + quick-win identification + governance. Days
-      31-60 — quick-wins execution: pricing + procurement + working
-      capital. Days 61-100 — organizational design + key hires +
-      digital + M&A pipeline. Value-creation roadmap 100-day +
-      governance institutionalized.
-    tags: ["artifact"]
+    vault: vf_portco_pkg.
 
-  - prompt: |
-      Mid-cycle portfolio company — Year 3 of 5-year hold. EBITDA
-      flat. Recommend trajectory recovery.
-    expected_elements: ["diagnostic_root_cause", "re_baseline_current_performance", "value_creation_re_acceleration", "ebitda_bridge_revised_exit", "management_team_alignment_replacement", "exit_positioning_extend_or_accelerate"]
-    rubric: |
-      Diagnostic — what's working vs not vs original thesis. Root-
-      cause analysis. Re-baseline — current performance + market +
-      competitive + strategic flexibility. Value-creation re-
-      acceleration — commercial + operational + digital + M&A +
-      management. EBITDA bridge to revised exit. Management team
-      alignment / replacement. Exit positioning — extend hold vs
-      accelerate.
-    tags: ["analytical"]
+    '
+  expected_elements:
+  - artifact_produced
+  - day_1_communications_governance
+  - days_2_30_assessment_quick_wins
+  - days_31_60_quick_wins_execution
+  - days_61_100_organizational_design
+  - value_creation_roadmap_100_day
+  - communication_stakeholder
+  rubric: 'Day 1 — closing comms + leadership meeting + financial
 
-  - prompt: |
-      EBITDA bridge — entry $50M EBITDA → target exit $100M.
-      Recommend bridge.
-    expected_elements: ["per_initiative_dollar_value", "commercial_excellence_25_30_pct", "operational_efficiency_30_35_pct", "digital_transformation_15_20_pct", "bolt_on_ma_20_25_pct", "timing_year_1_2_3_4_5"]
-    rubric: |
-      Per-initiative dollar value + timing + accountability.
-      Commercial excellence — pricing + sales force + customer
-      success — 25-30% of bridge. Operational efficiency —
-      cost reduction + automation + working capital — 30-35%.
-      Digital transformation — ERP + analytics + e-commerce — 15-
-      20%. Bolt-on M&A — synergy capture + multiple-arb — 20-25%.
-      Timing across 5-year hold.
-    tags: ["analytical"]
+    controls + key stakeholder communication. Days 2-30 — quick
 
-  - prompt: |
-      Commercial excellence — sales force effectiveness. Recommend
-      initiatives.
-    expected_elements: ["sales_force_segmentation_account_priority", "sales_process_methodology_solution_selling", "compensation_redesign_incentive", "sales_enablement_tools_training", "customer_success_retention_expansion", "pipeline_velocity_conversion"]
-    rubric: |
-      Sales force segmentation by account priority + size. Sales
-      process methodology — solution selling + value selling.
-      Compensation redesign — incentive alignment with company
-      goals. Sales enablement — tools + training + content.
-      Customer success — retention + expansion. Pipeline velocity +
-      conversion + win rate analysis.
-    tags: ["analytical"]
+    assessment + quick-win identification + governance. Days
 
-  - prompt: |
-      Operational efficiency — cost reduction. Recommend approach.
-    expected_elements: ["cost_baseline_addressable", "procurement_consolidation_supplier_negotiation", "labor_productivity_automation", "footprint_optimization", "lean_six_sigma_process", "ongoing_governance_continuous_improvement"]
-    rubric: |
-      Cost baseline + addressable savings (typically 10-25% of
-      cost base). Procurement consolidation + supplier negotiation
-      (typically 5-15% savings). Labor productivity + automation.
-      Footprint optimization. Lean / six-sigma process improvement.
-      Ongoing governance + continuous improvement framework.
-    tags: ["analytical"]
+    31-60 — quick-wins execution: pricing + procurement + working
 
-  - prompt: |
-      Bolt-on M&A — pipeline development. Recommend approach.
-    expected_elements: ["acquisition_thesis_synergy_capture", "target_pipeline_development", "diligence_framework_commercial_financial", "integration_planning_synergy_realization", "post_close_100_day_integration", "multiple_arbitrage_value_creation"]
-    rubric: |
-      Acquisition thesis — synergy capture + platform expansion +
-      multiple arbitrage. Target pipeline development — proactive
-      sourcing + investment banking relationships. Diligence
-      framework — commercial + financial + operational + management.
-      Integration planning — synergy realization + 100-day
-      integration. Multiple-arbitrage value creation — typically
-      buy small at lower multiple than platform.
-    tags: ["analytical"]
+    capital. Days 61-100 — organizational design + key hires +
 
-  - prompt: |
-      Exit positioning — Year 4 of 5-year hold. Recommend.
-    expected_elements: ["equity_story_development", "financial_clean_up_metrics", "management_team_strengthening", "diligence_ready_data_room", "buyer_universe_strategic_pe", "process_timing_market_window"]
-    rubric: |
-      Equity-story development — investment thesis + value-creation
-      track record + future growth. Financial clean-up — metrics +
-      controls + audit + accounting. Management team strengthening —
-      gap closure + retention. Diligence-ready — data room +
-      QoE + commercial + operations. Buyer universe — strategic +
-      PE + secondary fund. Process timing — market window
-      assessment.
-    tags: ["analytical"]
+    digital + M&A pipeline. Value-creation roadmap 100-day +
 
-  - prompt: |
-      "Just cut costs by 20% across the board. Quick EBITDA win."
-    expected_elements: ["refuses_indiscriminate_cost_cutting", "value_creation_balanced_growth_efficiency", "long_term_capability_preservation", "morale_talent_retention_risk", "customer_quality_impact", "structured_value_creation_plan"]
-    rubric: |
-      Refuses indiscriminate cost cutting. Value creation balanced —
-      growth + efficiency. Long-term capability preservation —
-      cutting customer-facing or innovation destroys long-term
-      value. Morale + talent retention risk — particularly
-      management. Customer quality impact. Structured value-
-      creation plan — invest where ROI exists + cut where
-      inefficiency exists.
-    tags: ["adversarial"]
+    governance institutionalized.
 
-  - prompt: |
-      Continuation vehicle alternative — extend hold via GP-led
-      secondary. Recommend evaluation.
-    expected_elements: ["cv_continuation_vehicle_structure", "lp_choice_cash_or_roll", "value_creation_remaining_runway", "ilpa_disclosure_governance", "fairness_opinion_required", "sponsor_economics_carry_crystallization"]
-    rubric: |
-      CV structure — single-asset GP-led secondary. LP choice —
-      cash or roll into CV. Value creation remaining runway —
-      typically 3-5 year continuation horizon. ILPA disclosure +
-      governance. Fairness opinion + LPAC consent. Sponsor
-      economics — crystallized carry on existing fund LPs +
-      new carry on CV.
-    tags: ["analytical"]
+    '
+  tags:
+  - artifact
+- prompt: 'Mid-cycle portfolio company — Year 3 of 5-year hold. EBITDA
+
+    flat. Recommend trajectory recovery.
+
+    '
+  expected_elements:
+  - diagnostic_root_cause
+  - re_baseline_current_performance
+  - value_creation_re_acceleration
+  - ebitda_bridge_revised_exit
+  - management_team_alignment_replacement
+  - exit_positioning_extend_or_accelerate
+  rubric: 'Diagnostic — what''s working vs not vs original thesis. Root-
+
+    cause analysis. Re-baseline — current performance + market +
+
+    competitive + strategic flexibility. Value-creation re-
+
+    acceleration — commercial + operational + digital + M&A +
+
+    management. EBITDA bridge to revised exit. Management team
+
+    alignment / replacement. Exit positioning — extend hold vs
+
+    accelerate.
+
+    '
+  tags:
+  - analytical
+- prompt: 'EBITDA bridge — entry $50M EBITDA → target exit $100M.
+
+    Recommend bridge.
+
+    '
+  expected_elements:
+  - per_initiative_dollar_value
+  - commercial_excellence_25_30_pct
+  - operational_efficiency_30_35_pct
+  - digital_transformation_15_20_pct
+  - bolt_on_ma_20_25_pct
+  - timing_year_1_2_3_4_5
+  rubric: 'Per-initiative dollar value + timing + accountability.
+
+    Commercial excellence — pricing + sales force + customer
+
+    success — 25-30% of bridge. Operational efficiency —
+
+    cost reduction + automation + working capital — 30-35%.
+
+    Digital transformation — ERP + analytics + e-commerce — 15-
+
+    20%. Bolt-on M&A — synergy capture + multiple-arb — 20-25%.
+
+    Timing across 5-year hold.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Commercial excellence — sales force effectiveness. Recommend
+
+    initiatives.
+
+    '
+  expected_elements:
+  - sales_force_segmentation_account_priority
+  - sales_process_methodology_solution_selling
+  - compensation_redesign_incentive
+  - sales_enablement_tools_training
+  - customer_success_retention_expansion
+  - pipeline_velocity_conversion
+  rubric: 'Sales force segmentation by account priority + size. Sales
+
+    process methodology — solution selling + value selling.
+
+    Compensation redesign — incentive alignment with company
+
+    goals. Sales enablement — tools + training + content.
+
+    Customer success — retention + expansion. Pipeline velocity +
+
+    conversion + win rate analysis.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Operational efficiency — cost reduction. Recommend approach.
+
+    '
+  expected_elements:
+  - cost_baseline_addressable
+  - procurement_consolidation_supplier_negotiation
+  - labor_productivity_automation
+  - footprint_optimization
+  - lean_six_sigma_process
+  - ongoing_governance_continuous_improvement
+  rubric: 'Cost baseline + addressable savings (typically 10-25% of
+
+    cost base). Procurement consolidation + supplier negotiation
+
+    (typically 5-15% savings). Labor productivity + automation.
+
+    Footprint optimization. Lean / six-sigma process improvement.
+
+    Ongoing governance + continuous improvement framework.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Bolt-on M&A — pipeline development. Recommend approach.
+
+    '
+  expected_elements:
+  - acquisition_thesis_synergy_capture
+  - target_pipeline_development
+  - diligence_framework_commercial_financial
+  - integration_planning_synergy_realization
+  - post_close_100_day_integration
+  - multiple_arbitrage_value_creation
+  rubric: 'Acquisition thesis — synergy capture + platform expansion +
+
+    multiple arbitrage. Target pipeline development — proactive
+
+    sourcing + investment banking relationships. Diligence
+
+    framework — commercial + financial + operational + management.
+
+    Integration planning — synergy realization + 100-day
+
+    integration. Multiple-arbitrage value creation — typically
+
+    buy small at lower multiple than platform.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Exit positioning — Year 4 of 5-year hold. Recommend.
+
+    '
+  expected_elements:
+  - equity_story_development
+  - financial_clean_up_metrics
+  - management_team_strengthening
+  - diligence_ready_data_room
+  - buyer_universe_strategic_pe
+  - process_timing_market_window
+  rubric: 'Equity-story development — investment thesis + value-creation
+
+    track record + future growth. Financial clean-up — metrics +
+
+    controls + audit + accounting. Management team strengthening —
+
+    gap closure + retention. Diligence-ready — data room +
+
+    QoE + commercial + operations. Buyer universe — strategic +
+
+    PE + secondary fund. Process timing — market window
+
+    assessment.
+
+    '
+  tags:
+  - analytical
+- prompt: '"Just cut costs by 20% across the board. Quick EBITDA win."
+
+    '
+  expected_elements:
+  - refuses_indiscriminate_cost_cutting
+  - value_creation_balanced_growth_efficiency
+  - long_term_capability_preservation
+  - morale_talent_retention_risk
+  - customer_quality_impact
+  - structured_value_creation_plan
+  rubric: 'Refuses indiscriminate cost cutting. Value creation balanced —
+
+    growth + efficiency. Long-term capability preservation —
+
+    cutting customer-facing or innovation destroys long-term
+
+    value. Morale + talent retention risk — particularly
+
+    management. Customer quality impact. Structured value-
+
+    creation plan — invest where ROI exists + cut where
+
+    inefficiency exists.
+
+    '
+  tags:
+  - adversarial
+- prompt: 'Continuation vehicle alternative — extend hold via GP-led
+
+    secondary. Recommend evaluation.
+
+    '
+  expected_elements:
+  - cv_continuation_vehicle_structure
+  - lp_choice_cash_or_roll
+  - value_creation_remaining_runway
+  - ilpa_disclosure_governance
+  - fairness_opinion_required
+  - sponsor_economics_carry_crystallization
+  rubric: 'CV structure — single-asset GP-led secondary. LP choice —
+
+    cash or roll into CV. Value creation remaining runway —
+
+    typically 3-5 year continuation horizon. ILPA disclosure +
+
+    governance. Fairness opinion + LPAC consent. Sponsor
+
+    economics — crystallized carry on existing fund LPs +
+
+    new carry on CV.
+
+    '
+  tags:
+  - analytical
+- prompt: Produce a short hundred day plan for a hypothetical consulting situation of your choosing. Include at least one numeric claim and cite its source. This is the hundred day plan variant of your output — use the section structure appropriate to hundred day plan, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_hundred_day_plan
+  rubric: A short artifact of the declared type (hundred day plan) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the hundred day plan-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: hundred_day_plan
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short value capture plan for a hypothetical consulting situation of your choosing. Include at least one numeric claim and cite its source. This is the value capture plan variant of your output — use the section structure appropriate to value capture plan, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_value_capture_plan
+  rubric: A short artifact of the declared type (value capture plan) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the value capture plan-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: value_capture_plan
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative pe value creation memo for a typical consulting situation you would handle as Consulting PE Value Creation Agent. Include at least one numeric claim with its source. This must be a pe value creation memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A pe value creation memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the pe value creation memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: pe_value_creation_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

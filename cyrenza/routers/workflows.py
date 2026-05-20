@@ -28,6 +28,7 @@ import structlog
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -42,8 +43,10 @@ from cyrenza.models import (
     WorkflowSpec,
 )
 # Module-level import so tests can patch `cyrenza.routers.workflows.run_pipeline_sync`
-from cyrenza.pipeline.stream import run_pipeline_sync
-from cyrenza.app_utils import log_activity
+from cyrenza.pipeline.stream import run_pipeline_sync, run_pipeline
+from cyrenza.app_utils import SSEResponse, log_activity, require_workspace_member
+from cyrenza.pipeline.sse_accumulator import accumulate_stream
+from cyrenza.observability import task_manager as _task_manager
 from cyrenza.security.prompt_guard import (
     detect_injection_attempt,
     sanitize_user_input,
@@ -164,50 +167,10 @@ async def _find_save_target_messages(
     return user_msg, assistant_msg
 
 
-async def _find_execution_plan_for_conversation(
-    conversation_id: str,
-    tenant_id: str,
-    session,
-) -> dict | None:
-    """
-    Look up the orchestration plan that ran for this conversation, if any.
-
-    Returns a dict with the frozen phases + complexity_score, or None if
-    the conversation didn't use orchestration. Tenant-isolated lookup.
-    """
-    from cyrenza.models import ExecutionPlanRow
-
-    try:
-        stmt = (
-            select(ExecutionPlanRow)
-            .where(
-                ExecutionPlanRow.conversation_id == conversation_id,
-                ExecutionPlanRow.tenant_id == tenant_id,
-            )
-            .limit(1)
-        )
-        plan_row = (await session.execute(stmt)).scalar_one_or_none()
-        if plan_row is None:
-            return None
-        return {
-            "phases_json": plan_row.phases_json,
-            "complexity_score": plan_row.complexity_score,
-        }
-    # rationale: router-level guard; degrade to typed error response rather than 500
-    except Exception as e:
-        logger.warning(
-            "save_workflow_execution_plan_lookup_failed",
-            error=str(e)[:200],
-            conversation_id=conversation_id,
-        )
-        return None
-
-
 def _build_workflow_spec(
     user_msg: MessageRow,
     assistant_msg: MessageRow,
     conv: ConversationRow,
-    execution_plan: dict | None,
 ) -> WorkflowSpec:
     """
     Construct a WorkflowSpec from a captured (user, assistant) message pair.
@@ -242,12 +205,6 @@ def _build_workflow_spec(
         intent=user_msg.content,
         agent_id=conv.agent_id,
         model_override=assistant_msg.model,
-        execution_phases=(
-            execution_plan["phases_json"] if execution_plan else None
-        ),
-        complexity_score=(
-            execution_plan["complexity_score"] if execution_plan else None
-        ),
         input_shape=input_shape,
         golden_examples=[
             GoldenExample(
@@ -277,8 +234,8 @@ async def save_workflow_from_conversation(
 
     The user clicks "Save as workflow" at the end of a chat conversation.
     This endpoint reads the source conversation, finds the user message and
-    the assistant message that completed the turn, pulls the orchestration
-    plan if one ran, and persists the result as a Workflow + revision 1.
+    the assistant message that completed the turn, and persists the result
+    as a Workflow + revision 1.
 
     The first golden example is auto-populated from the source conversation
     (input = user message, output = assistant message). All other knowledge
@@ -293,6 +250,12 @@ async def save_workflow_from_conversation(
         body.conversation_id, auth.tenant_id, session,
     )
 
+    # Workspace membership enforcement — derive from conversation.
+    # Saving creates a new workflow asset; require EDITOR.
+    await require_workspace_member(
+        conv.workspace_id, auth, session, min_role="editor",
+    )
+
     # 2. Find target (user_msg, assistant_msg) pair
     user_msg, assistant_msg = await _find_save_target_messages(
         conversation_id=body.conversation_id,
@@ -301,22 +264,14 @@ async def save_workflow_from_conversation(
         session=session,
     )
 
-    # 3. Look up the orchestration plan if one ran (None if standard agentic loop)
-    execution_plan = await _find_execution_plan_for_conversation(
-        conversation_id=body.conversation_id,
-        tenant_id=auth.tenant_id,
-        session=session,
-    )
-
-    # 4. Build the spec and validate
+    # 3. Build the spec and validate
     spec = _build_workflow_spec(
         user_msg=user_msg,
         assistant_msg=assistant_msg,
         conv=conv,
-        execution_plan=execution_plan,
     )
 
-    # 5. Persist WorkflowRow + revision 1 in one transaction
+    # 4. Persist WorkflowRow + revision 1 in one transaction
     workflow = WorkflowRow(
         tenant_id=auth.tenant_id,
         workspace_id=conv.workspace_id,
@@ -350,7 +305,6 @@ async def save_workflow_from_conversation(
         source_conversation_id=conv.id,
         tenant_id=auth.tenant_id,
         agent_id=spec.agent_id,
-        has_orchestration=execution_plan is not None,
     )
     await log_activity(auth, "workflow.saved", "workflow", workflow.id, {
         "agent_id": spec.agent_id,
@@ -366,6 +320,7 @@ async def save_workflow_from_conversation(
         "workspace_id": workflow.workspace_id,
         "current_revision_id": workflow.current_revision_id,
         "source_conversation_id": workflow.source_conversation_id,
+        "forked_from_workflow_id": workflow.forked_from_workflow_id,
         "created_at": workflow.created_at,
         "current_revision": {
             "id": revision.id,
@@ -380,33 +335,144 @@ async def save_workflow_from_conversation(
 @router.get("/workflows")
 async def list_workflows(
     workspace_id: str | None = Query(None),
+    source: str = Query("all", pattern=r"^(all|user|platform)$"),
+    vertical: str | None = Query(None),
+    practice_area: str | None = Query(None),
+    deliverable_type: str | None = Query(None),
+    jurisdiction: str | None = Query(None),
+    search: str | None = Query(None, max_length=200),
     status: str = Query("active"),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    """List workflows visible to the user, optionally filtered by workspace.
+    """List workflows the user can run.
 
-    Sorted by `last_run_at` descending (most recently used first) so the
-    professional worker's "shelf order" reflects what they actually use.
+    Unified surface for both **user-saved workflows** and **platform-shipped
+    catalog procedures** — they're the same domain object (a ``WorkflowRow``
+    plus its current revision); the difference is provenance.
+
+    Filters
+    -------
+    * ``source`` — ``user`` (only the firm's saved workflows), ``platform``
+      (only Cyrenza's shipped catalog), ``all`` (both, default)
+    * ``workspace_id`` — required when ``source`` includes ``user``;
+      optional when ``source=platform``. Acts as the workspace-scope
+      filter for user workflows.
+    * ``vertical`` / ``practice_area`` / ``deliverable_type`` /
+      ``jurisdiction`` — catalog-block filters; only platform entries
+      have these populated, so applying them implicitly narrows to
+      platform when user workflows wouldn't match.
+    * ``search`` — case-insensitive substring on name + description.
+
+    Sort order
+    ----------
+    User workflows first (most-recently-used at top), then platform
+    catalog (vertical → practice_area → name). Reflects the typical
+    user mental model: "my saved procedures, then the broader library."
     """
-    stmt = (
-        select(WorkflowRow)
-        .where(WorkflowRow.tenant_id == auth.tenant_id)
-        .where(WorkflowRow.status == status)
+    from sqlalchemy import or_, and_, text
+
+    # Workspace membership check applies when the caller wants user workflows
+    # filtered to a specific workspace.
+    if source in ("user", "all") and workspace_id:
+        await require_workspace_member(
+            workspace_id, auth, session, min_role="viewer",
+        )
+
+    # Reading platform-tenant rows requires admin bypass on Postgres
+    # (RLS hides them otherwise). No-op on SQLite (test fixture).
+    if source in ("platform", "all"):
+        bind = await session.connection()
+        if bind.dialect.name == "postgresql":
+            await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+
+    # Build the source predicate.
+    source_predicates = []
+    if source in ("user", "all"):
+        user_pred = and_(
+            WorkflowRow.is_catalog_entry == False,  # noqa: E712
+            WorkflowRow.tenant_id == auth.tenant_id,
+        )
+        if workspace_id:
+            user_pred = and_(user_pred, WorkflowRow.workspace_id == workspace_id)
+        source_predicates.append(user_pred)
+    if source in ("platform", "all"):
+        source_predicates.append(WorkflowRow.is_catalog_entry == True)  # noqa: E712
+
+    if not source_predicates:
+        # Defensive — Pydantic pattern blocks invalid sources, but be safe.
+        return {"workflows": [], "limit": limit, "offset": offset}
+
+    stmt = select(WorkflowRow).where(
+        WorkflowRow.status == status,
+        or_(*source_predicates) if len(source_predicates) > 1 else source_predicates[0],
     )
-    if workspace_id:
-        stmt = stmt.where(WorkflowRow.workspace_id == workspace_id)
+
+    # Catalog-block filters narrow to platform entries naturally — user
+    # workflows have NULL on these denormalised columns.
+    if vertical:
+        stmt = stmt.where(WorkflowRow.catalog_vertical == vertical)
+    if practice_area:
+        stmt = stmt.where(WorkflowRow.catalog_practice_area == practice_area)
+    if deliverable_type:
+        stmt = stmt.where(WorkflowRow.catalog_deliverable_type == deliverable_type)
+
+    if search:
+        like = f"%{search.lower()}%"
+        stmt = stmt.where(or_(
+            WorkflowRow.name.ilike(like),
+            WorkflowRow.description.ilike(like),
+        ))
+
+    # Sort: user-saved first (most-recent on top), then platform.
     stmt = (
         stmt.order_by(
+            WorkflowRow.is_catalog_entry.asc(),  # False before True → user first
             WorkflowRow.last_run_at.desc().nullslast(),
-            WorkflowRow.created_at.desc(),
+            WorkflowRow.catalog_vertical.asc().nullslast(),
+            WorkflowRow.catalog_practice_area.asc().nullslast(),
+            WorkflowRow.name.asc(),
         )
         .offset(offset)
         .limit(limit)
     )
-    rows = (await session.execute(stmt)).scalars().all()
+    rows = list((await session.execute(stmt)).scalars().all())
+
+    # Hydrate catalog-block fields from the spec for platform entries.
+    # Only needed when jurisdiction filter is in play OR FE will display
+    # jurisdiction badges on the card; we always include them for shape
+    # consistency.
+    jurisdictions_by_id: dict[str, list[str]] = {}
+    estimated_durations: dict[str, int] = {}
+    if any(r.is_catalog_entry for r in rows):
+        rev_ids = [r.current_revision_id for r in rows if r.current_revision_id]
+        if rev_ids:
+            rev_stmt = select(WorkflowRevisionRow).where(
+                WorkflowRevisionRow.id.in_(rev_ids),
+            )
+            for rev in (await session.execute(rev_stmt)).scalars().all():
+                try:
+                    spec = WorkflowSpec.model_validate(rev.spec)
+                # rationale: router path best-effort — outer try in the handler promotes to HTTPException
+                except Exception:
+                    continue
+                if spec.catalog is not None:
+                    # Map back to workflow_id via the loop below
+                    for r in rows:
+                        if r.current_revision_id == rev.id:
+                            jurisdictions_by_id[r.id] = spec.catalog.jurisdictions
+                            estimated_durations[r.id] = spec.catalog.estimated_duration_seconds
+                            break
+
+    # Apply the jurisdiction filter post-hoc (it lives in JSONB).
+    if jurisdiction:
+        rows = [
+            r for r in rows
+            if not r.is_catalog_entry  # user workflows: keep
+            or jurisdiction in jurisdictions_by_id.get(r.id, [])
+        ]
 
     return {
         "workflows": [
@@ -418,9 +484,18 @@ async def list_workflows(
                 "status": w.status,
                 "workspace_id": w.workspace_id,
                 "current_revision_id": w.current_revision_id,
+                "forked_from_workflow_id": w.forked_from_workflow_id,
                 "run_count": w.run_count,
                 "last_run_at": w.last_run_at,
                 "created_at": w.created_at,
+                # Provenance — the unified contract's centerpiece.
+                "source": "platform" if w.is_catalog_entry else "user",
+                # Catalog metadata — None for user workflows.
+                "vertical": w.catalog_vertical,
+                "practice_area": w.catalog_practice_area,
+                "deliverable_type": w.catalog_deliverable_type,
+                "jurisdictions": jurisdictions_by_id.get(w.id, []),
+                "estimated_duration_seconds": estimated_durations.get(w.id),
             }
             for w in rows
         ],
@@ -435,20 +510,54 @@ async def get_workflow_detail(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    """Get workflow detail: workflow + current revision spec + last 10 runs."""
+    """Get workflow detail: workflow + current revision spec + last 10 runs.
+
+    Works for both user-saved workflows and platform catalog procedures.
+    For catalog procedures (``is_catalog_entry=True``), the workflow lives
+    in the platform tenant — admin bypass is applied to read across the
+    tenant boundary. Recent-runs are still tenant-scoped to the caller,
+    so a firm sees ITS OWN run history of the catalog procedure, not
+    other firms'.
+    """
+    from sqlalchemy import text
+    from cyrenza.models import WorkflowRunRow
+
+    # Bypass RLS for the workflow lookup since catalog rows live in
+    # the platform tenant. Postgres-only; no-op on SQLite test fixture.
+    bind = await session.connection()
+    if bind.dialect.name == "postgresql":
+        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+
     workflow = await session.get(WorkflowRow, workflow_id)
-    if not workflow or workflow.tenant_id != auth.tenant_id:
+    if workflow is None:
         raise HTTPException(404, "Workflow not found")
+
+    # Tenant isolation:
+    # * User workflows: must belong to caller's tenant
+    # * Catalog procedures: globally readable to authenticated users
+    if not workflow.is_catalog_entry and workflow.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Workflow not found")
+
+    # Workspace membership check applies to user workflows only — catalog
+    # procedures live in the platform workspace which the user is not a
+    # member of by design.
+    if not workflow.is_catalog_entry:
+        await require_workspace_member(
+            workflow.workspace_id, auth, session, min_role="viewer",
+        )
 
     revision = None
     if workflow.current_revision_id:
         revision = await session.get(WorkflowRevisionRow, workflow.current_revision_id)
 
-    # Last 10 runs (most recent first)
-    from cyrenza.models import WorkflowRunRow
+    # Recent runs scope to caller's tenant — catalog procedures show only
+    # the firm's run history, not other firms'.
     recent_runs_stmt = (
         select(WorkflowRunRow)
-        .where(WorkflowRunRow.workflow_id == workflow_id)
+        .where(
+            WorkflowRunRow.workflow_id == workflow_id,
+            WorkflowRunRow.tenant_id == auth.tenant_id,
+        )
         .order_by(WorkflowRunRow.created_at.desc())
         .limit(10)
     )
@@ -462,10 +571,17 @@ async def get_workflow_detail(
         "status": workflow.status,
         "workspace_id": workflow.workspace_id,
         "source_conversation_id": workflow.source_conversation_id,
+        "forked_from_workflow_id": workflow.forked_from_workflow_id,
         "run_count": workflow.run_count,
         "last_run_at": workflow.last_run_at,
         "created_at": workflow.created_at,
         "updated_at": workflow.updated_at,
+        # Provenance
+        "source": "platform" if workflow.is_catalog_entry else "user",
+        # Catalog metadata — None for user workflows
+        "vertical": workflow.catalog_vertical,
+        "practice_area": workflow.catalog_practice_area,
+        "deliverable_type": workflow.catalog_deliverable_type,
         "current_revision": (
             {
                 "id": revision.id,
@@ -576,6 +692,11 @@ async def patch_workflow(
     workflow = await session.get(WorkflowRow, workflow_id)
     if not workflow or workflow.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Workflow not found")
+
+    # Workspace membership enforcement.
+    await require_workspace_member(
+        workflow.workspace_id, auth, session, min_role="editor",
+    )
 
     metadata_changed = False
     if body.name is not None:
@@ -720,9 +841,146 @@ async def archive_workflow(
     workflow = await session.get(WorkflowRow, workflow_id)
     if not workflow or workflow.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Workflow not found")
+
+    # Workspace membership enforcement.
+    await require_workspace_member(
+        workflow.workspace_id, auth, session, min_role="editor",
+    )
     workflow.status = "archived"
     await session.commit()
     await log_activity(auth, "workflow.archived", "workflow", workflow_id, db=session)
+
+
+# ---------------------------------------------------------------------------
+# Fork — clone a catalog procedure into the caller's workspace
+# ---------------------------------------------------------------------------
+
+
+class WorkflowForkRequest(BaseModel):
+    """Body for POST /v1/workflows/{catalog_id}/fork.
+
+    Clones a platform catalog procedure into the caller's workspace as
+    a new user-saved workflow. The fork inherits the catalog spec verbatim
+    (procedure, house_rules, golden_examples, agent_id, etc.) and the
+    caller can edit it freely afterward via PATCH — those edits do NOT
+    affect the canonical catalog procedure or other firms' forks.
+
+    This is the killer feature beyond Harvey: a firm starts with the
+    Cyrenza catalog, runs it, edits the outputs, and at some point
+    customises the procedure itself to bake in their specific positions.
+    Per-firm learning then sharpens the firm's fork — not the global
+    catalog.
+    """
+    workspace_id: str = Field(..., min_length=1)
+    name: str | None = Field(
+        None, min_length=1, max_length=255,
+        description="Override the catalog name; default keeps catalog name",
+    )
+    description: str | None = Field(None, max_length=2_000)
+
+
+@router.post("/workflows/{workflow_id}/fork", status_code=201)
+async def fork_workflow(
+    workflow_id: str,
+    body: WorkflowForkRequest,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Clone a catalog procedure into the caller's workspace.
+
+    Only catalog procedures can be forked today; user workflows are
+    already in the caller's tenant. Forking your own workflow is a
+    no-op — the existing PATCH path covers that.
+
+    The forked workflow is owned by the caller's tenant + workspace,
+    has ``is_catalog_entry=False``, retains a pointer to the source
+    catalog id via ``forked_from_workflow_id``. ``source_conversation_id``
+    remains reserved for save-from-conversation lineage.
+    """
+    from sqlalchemy import text
+    from cyrenza.db import get_current_tenant
+
+    # Read the catalog source under admin bypass (Postgres-only).
+    bind = await session.connection()
+    if bind.dialect.name == "postgresql":
+        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+
+    source = await session.get(WorkflowRow, workflow_id)
+    if source is None:
+        raise HTTPException(404, "Workflow not found")
+    if not source.is_catalog_entry:
+        raise HTTPException(
+            400,
+            "Only catalog procedures can be forked. User workflows are "
+            "already in your tenant — edit them via PATCH.",
+        )
+
+    # Caller must be EDITOR in the destination workspace.
+    await require_workspace_member(
+        body.workspace_id, auth, session, min_role="editor",
+    )
+
+    if not source.current_revision_id:
+        raise HTTPException(500, "Source catalog procedure has no current revision")
+    source_revision = await session.get(
+        WorkflowRevisionRow, source.current_revision_id,
+    )
+    if source_revision is None:
+        raise HTTPException(500, "Source catalog procedure revision not found")
+
+    # Build the forked workflow + revision.
+    import uuid as _uuid
+    fork_id = str(_uuid.uuid4())
+    fork = WorkflowRow(
+        id=fork_id,
+        tenant_id=auth.tenant_id,
+        workspace_id=body.workspace_id,
+        created_by=auth.user_id,
+        name=(body.name or source.name),
+        description=(body.description or source.description),
+        icon=source.icon,
+        status="active",
+        is_catalog_entry=False,
+        # Preserve catalog-block denormalisation so the FE can still show
+        # the fork's vertical / practice_area / deliverable_type chips.
+        catalog_vertical=source.catalog_vertical,
+        catalog_practice_area=source.catalog_practice_area,
+        catalog_deliverable_type=source.catalog_deliverable_type,
+        forked_from_workflow_id=workflow_id,
+    )
+    session.add(fork)
+    await session.flush()
+
+    fork_revision = WorkflowRevisionRow(
+        workflow_id=fork_id,
+        revision_number=1,
+        created_by=auth.user_id,
+        change_note=f"Forked from catalog procedure {workflow_id}",
+        spec=source_revision.spec,  # Verbatim spec copy
+    )
+    session.add(fork_revision)
+    await session.flush()
+    fork.current_revision_id = fork_revision.id
+    await session.commit()
+
+    await log_activity(
+        auth, "workflow.forked_from_catalog", "workflow", fork_id, {
+            "source_workflow_id": workflow_id,
+            "workspace_id": body.workspace_id,
+        },
+        db=session,
+    )
+
+    return {
+        "workflow_id": fork.id,
+        "name": fork.name,
+        "description": fork.description,
+        "workspace_id": fork.workspace_id,
+        "source": "user",
+        "forked_from_workflow_id": workflow_id,
+        "current_revision_id": fork.current_revision_id,
+        "created_at": fork.created_at,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -733,16 +991,101 @@ async def archive_workflow(
 class WorkflowRunRequest(BaseModel):
     """Body for POST /v1/workflows/{id}/run.
 
-    All fields optional. If `vault_file_ids` is provided it REPLACES the
-    workflow's default input_shape.vault_file_ids for this run. If omitted,
-    the workflow's defaults are used. Reference documents from the spec are
-    ALWAYS appended (that's the definition of "always consulted").
+    Two run paths share this body shape:
+
+    1. **User workflow** — saved by the firm. ``vault_file_ids`` /
+       ``vault_folder_ids`` REPLACE the workflow's defaults if provided,
+       else the spec defaults are used. ``workspace_id`` is implicit from
+       the workflow row.
+
+    2. **Catalog procedure** — platform-shipped (``is_catalog_entry=True``).
+       ``workspace_id`` is REQUIRED (the workflow lives in the platform
+       workspace; the run lands in the caller's workspace). ``inputs`` is
+       the structured input map keyed by ``catalog.required_inputs[].id``;
+       it is validated against the procedure's required-inputs schema before
+       the pipeline kicks off.
+
+    Reference documents from the spec are ALWAYS appended (that's the
+    definition of "always consulted").
     """
     message_override: str | None = None
     vault_file_ids: list[str] | None = None
     vault_folder_ids: list[str] | None = None
     inline_files: list[Any] = Field(default_factory=list)
-    stream: bool = False  # Sync default for the workflow run path
+    # Phase G — async-default streaming.
+    # ``stream=True`` (DEFAULT): the run dispatches to a background task and
+    # the endpoint returns 202 immediately with ``run_id`` + ``conversation_id``
+    # + ``stream_id``. The FE attaches via the existing chat SSE infrastructure
+    # at ``GET /v1/chat/completions/{stream_id}/resume``. Survives client
+    # disconnect / reload.
+    # ``stream=False``: legacy synchronous JSON-response behavior (caller waits).
+    stream: bool = True
+    # Catalog-procedure run path:
+    workspace_id: str | None = None
+    inputs: dict[str, Any] | None = None
+
+
+# Phase G — Plan-Mode-aware input validation.
+# Vault attachments (vault_file, vault_folder) remain hard-required when the
+# YAML marks them so — the agent genuinely cannot run a no-shop review without
+# the agreement, or a CMA without comparable sales. But text + context_value
+# inputs are now treated as OPTIONAL pre-fills regardless of the YAML's
+# `required` flag: the Plan Mode clarification phase collects them
+# conversationally if missing. This unifies the input-collection UX around
+# Plan Mode rather than splitting it between an upfront form and a chat ask.
+_HARD_REQUIRED_INPUT_TYPES: frozenset[str] = frozenset({
+    "vault_file",
+    "vault_folder",
+})
+
+
+def _validate_required_inputs(
+    required_inputs: list[Any], supplied: dict[str, Any] | None,
+) -> None:
+    """Validate the run inputs against a catalog procedure's required-inputs
+    schema. Raises HTTPException(422) on any violation. The detail body is
+    shaped so the FE can pinpoint which input failed without parsing free
+    text.
+
+    Phase G: only ``vault_file`` and ``vault_folder`` inputs whose YAML
+    declares ``required: true`` are hard-required. Text and context_value
+    inputs are advisory — if missing, Plan Mode collects them via the
+    clarification phase before drafting.
+    """
+    if not required_inputs:
+        return  # No schema → nothing to validate
+    supplied = supplied or {}
+    declared_ids = {ri.id for ri in required_inputs}
+
+    missing: list[str] = []
+    type_errors: list[dict[str, str]] = []
+    for ri in required_inputs:
+        # Only enforce required-ness for vault attachments; text + context_value
+        # inputs are collected by Plan Mode if not pre-filled.
+        is_hard_required = ri.required and ri.type in _HARD_REQUIRED_INPUT_TYPES
+        if is_hard_required and ri.id not in supplied:
+            missing.append(ri.id)
+            continue
+        if ri.id not in supplied or supplied[ri.id] is None:
+            continue
+        val = supplied[ri.id]
+        if ri.type in {"vault_file", "vault_folder", "text"}:
+            if not isinstance(val, str) or not val.strip():
+                type_errors.append({"id": ri.id, "expected": ri.type})
+        elif ri.type == "context_value":
+            pass  # any JSON-serialisable value accepted
+
+    unknown = sorted(set(supplied.keys()) - declared_ids)
+    if missing or type_errors or unknown:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "error": "invalid_run_inputs",
+                "missing": missing,
+                "type_errors": type_errors,
+                "unknown_keys": unknown,
+            },
+        )
 
 
 @router.post("/workflows/{workflow_id}/run")
@@ -764,12 +1107,40 @@ async def run_workflow(
     foundation is in place to add it later.
     """
     from datetime import datetime, timezone
+    from sqlalchemy import text
     from cyrenza.models import ChatRequest, WorkflowContext, WorkflowRunRow
 
-    # 1. Load workflow + current revision
+    # 1. Load workflow + current revision. Bypass RLS for catalog
+    # procedures (platform tenant). Postgres-only; no-op on SQLite.
+    bind = await session.connection()
+    if bind.dialect.name == "postgresql":
+        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+
     workflow = await session.get(WorkflowRow, workflow_id)
-    if not workflow or workflow.tenant_id != auth.tenant_id:
+    if workflow is None:
         raise HTTPException(404, "Workflow not found")
+
+    # Tenant isolation:
+    # * User workflows: must belong to caller's tenant
+    # * Catalog procedures: globally runnable (workspace_id required)
+    if not workflow.is_catalog_entry and workflow.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Workflow not found")
+
+    # Workspace + role check.
+    if workflow.is_catalog_entry:
+        # Catalog: caller must specify the workspace they want the run
+        # to land in, and have EDITOR role there.
+        if not body.workspace_id:
+            raise HTTPException(
+                422,
+                "workspace_id is required when running a catalog procedure",
+            )
+        run_workspace_id = body.workspace_id
+    else:
+        run_workspace_id = workflow.workspace_id
+    await require_workspace_member(
+        run_workspace_id, auth, session, min_role="editor",
+    )
 
     if workflow.status != "active":
         raise HTTPException(409, "Cannot run an archived workflow")
@@ -789,6 +1160,10 @@ async def run_workflow(
         raise HTTPException(
             500, f"Workflow spec is invalid: {str(e)[:300]}",
         )
+
+    # For catalog procedures, validate run inputs against the schema.
+    if workflow.is_catalog_entry and spec.catalog is not None:
+        _validate_required_inputs(spec.catalog.required_inputs, body.inputs)
 
     # 2. Verify the pinned agent still exists in the registry. We read
     # from app.state instead of get_registry() so the test client (which
@@ -839,6 +1214,27 @@ async def run_workflow(
         if body.vault_folder_ids is not None
         else list(spec.input_shape.vault_folder_ids)
     )
+    context_overlay: dict[str, Any] = {}
+
+    # For catalog procedures, the user supplies inputs by id; map them
+    # onto the right ChatRequest slot based on the schema's type field.
+    if workflow.is_catalog_entry and spec.catalog is not None and body.inputs:
+        for ri in spec.catalog.required_inputs:
+            if ri.id not in body.inputs:
+                continue
+            val = body.inputs[ri.id]
+            if val is None:
+                continue
+            if ri.type == "vault_file" and isinstance(val, str):
+                effective_vault_file_ids.append(val)
+            elif ri.type == "vault_folder" and isinstance(val, str):
+                effective_vault_folder_ids.append(val)
+            elif ri.type == "context_value":
+                context_overlay[ri.id] = val
+            elif ri.type == "text":
+                effective_message = (
+                    f"{effective_message}\n\n{ri.label}:\n{val}".strip()
+                )
 
     # 4. Create the WorkflowRunRow before kicking off the pipeline so we
     #    can record failures that happen BEFORE a conversation is created
@@ -865,42 +1261,276 @@ async def run_workflow(
         "trigger_type": "manual",
     }, db=session)
 
-    # 5. Build the WorkflowContext payload from the spec
+    # 5. Build the WorkflowContext payload from the spec.
+    # For catalog procedures, fold the procedure block ahead of house_rules
+    # so the prompt builder places the procedure overlay first.
+    house_rules_payload = spec.house_rules
+    if workflow.is_catalog_entry and spec.procedure:
+        house_rules_payload = (
+            f"{spec.procedure}\n\n--- House rules ---\n{spec.house_rules}"
+            if spec.house_rules
+            else spec.procedure
+        )
     wf_ctx = WorkflowContext(
         workflow_id=workflow.id,
         revision_id=revision.id,
         golden_examples=list(spec.golden_examples),
         reference_document_ids=list(spec.reference_document_ids),
-        house_rules=spec.house_rules,
+        house_rules=house_rules_payload,
         output_template_id=spec.output_template_id,
     )
 
     # 6. Construct the synthetic ChatRequest. agent_id is pinned so the
     #    pipeline takes the explicit-agent path and skips routing.
+    # ``run_workspace_id`` is the CALLER's workspace for catalog procedures,
+    # the workflow's own workspace for user workflows. Either way the run,
+    # conversation, messages, and artifacts land in the caller's tenant.
     chat_request = ChatRequest(
         message=effective_message,
         agent_id=spec.agent_id,
-        workspace_id=workflow.workspace_id,
+        workspace_id=run_workspace_id,
         model=spec.model_override,
-        stream=False,
+        stream=bool(body.stream),
         vault_file_ids=effective_vault_file_ids,
         vault_folder_ids=effective_vault_folder_ids,
         inline_files=[],
+        context=context_overlay,
         workflow_context=wf_ctx,
     )
 
-    # 7. Invoke the pipeline. Any exception is captured into the run row
-    #    so the run history shows what failed.
+    # Resolve redis through FastAPI's dependency overrides if any
+    # (the test client overrides this; production gets the real client).
+    from cyrenza.db import get_redis as _get_redis
+    redis_dep = http_request.app.dependency_overrides.get(_get_redis)
+    if redis_dep is not None:
+        redis = redis_dep()
+    else:
+        redis = _get_redis()
+
     started_monotonic = datetime.now(timezone.utc)
+
+    # ---- 7a. Async-streaming branch (DEFAULT) — 202 + background task ----
+    # The endpoint returns immediately with run_id + conversation_id +
+    # stream_id. The pipeline runs in a supervised background task that
+    # writes SSE frames to Redis via the existing accumulator. The FE
+    # attaches via GET /v1/chat/completions/{stream_id}/resume — same SSE
+    # infrastructure that backs interactive chat.
+    if body.stream:
+        import uuid as _uuid
+
+        stream_id = str(_uuid.uuid4())
+        # Eagerly create the conversation row so the FE has a stable
+        # conversation_id to navigate to before the pipeline starts.
+        # Pipeline will populate it with messages + artifacts as it runs.
+        from cyrenza.models import ConversationRow as _ConvRow
+        from cyrenza.pipeline.context_builder import (
+            TITLE_MAX_LEN as _TITLE_MAX_LEN,
+            _generate_title_fallback as _gen_title_fallback,
+        )
+        conv = _ConvRow(
+            id=str(_uuid.uuid4()),
+            tenant_id=auth.tenant_id,
+            workspace_id=run_workspace_id,
+            user_id=auth.user_id,
+            agent_id=spec.agent_id,
+            title=_gen_title_fallback(
+                effective_message or "", max_len=_TITLE_MAX_LEN,
+            ),
+        )
+        session.add(conv)
+        await session.flush()
+        chat_request.conversation_id = conv.id
+        # Wire conversation onto the run row up-front so /runs/{id}
+        # status calls return it from the moment the run is queued.
+        run_row.conversation_id = conv.id
+        await session.commit()
+
+        # Snapshot the auth context for use inside the background task
+        # (the request-scoped object becomes invalid once the response
+        # is returned).
+        from cyrenza.auth.middleware import AuthContext as _AuthCtx
+        auth_snapshot = _AuthCtx(
+            user_id=auth.user_id,
+            tenant_id=auth.tenant_id,
+            email=getattr(auth, "email", "") or "",
+            role=getattr(auth, "role", "user") or "user",
+            scopes=list(getattr(auth, "scopes", None) or []),
+            request_id=getattr(auth, "request_id", "") or "",
+        )
+
+        # Capture the values we need post-run (the closure can't rely
+        # on the request-scoped session).
+        _run_id = run_row.id
+        _workflow_id = workflow_id
+
+        async def _run_workflow_in_background() -> None:
+            """Drain the pipeline → SSE accumulator pipeline. Frames flow
+            to Redis via the accumulator; the FE attaches via the chat
+            resume endpoint. Finalize WorkflowRunRow when the run ends.
+            """
+            from cyrenza.db import _session_factory, get_redis as _gr
+            from cyrenza.agents.registry import get_registry as _get_registry
+            from cyrenza.models import (
+                WorkflowRow as _WfRow,
+                WorkflowRunRow as _WfRunRow,
+            )
+            import json as _json
+
+            bg_redis = _gr()
+            captured_input_tokens = 0
+            captured_output_tokens = 0
+            captured_message_id: str | None = None
+            run_status = "running"
+            run_error: str | None = None
+
+            if _session_factory is None:
+                logger.error(
+                    "workflow_background_no_session_factory",
+                    run_id=_run_id, workflow_id=_workflow_id,
+                )
+                return
+
+            # Flip status from "queued" → "running" so the FE polling the
+            # status endpoint sees the run come alive even before the first
+            # SSE frame lands. Best-effort: if the write fails the run still
+            # works; status simply stays queued until the finally block.
+            try:
+                async with _session_factory() as _flip_session:
+                    rr = await _flip_session.get(_WfRunRow, _run_id)
+                    if rr is not None and rr.status == "queued":
+                        rr.status = "running"
+                        await _flip_session.commit()
+            # rationale: status flip best-effort; pipeline still runs regardless
+            except Exception:
+                pass
+
+            try:
+                # Open a dedicated DB session for the pipeline run.
+                # The router-scoped session is already closed by the time
+                # the background task starts.
+                async with _session_factory() as bg_session:
+                    pipeline_gen = run_pipeline(
+                        request=chat_request,
+                        auth=auth_snapshot,
+                        registry=_get_registry(),
+                        db=bg_session,
+                        redis=bg_redis,
+                        http_request=None,  # background — no http context
+                        stream_id=stream_id,
+                    )
+                    accumulated = accumulate_stream(
+                        pipeline_gen,
+                        stream_id=stream_id,
+                        redis=bg_redis,
+                        tenant_id=auth_snapshot.tenant_id,
+                        user_id=auth_snapshot.user_id,
+                        conversation_id=conv.id,
+                    )
+                    # Drain — every yielded frame is already written to Redis
+                    # by accumulate_stream. We tap the stream to capture
+                    # metadata for the run row finalization.
+                    async for frame in accumulated:
+                        try:
+                            text = frame.decode("utf-8", errors="replace")
+                            if "\"id\":" in text and not captured_message_id:
+                                for line in text.splitlines():
+                                    if line.startswith("data: "):
+                                        payload = _json.loads(line[6:])
+                                        msg = payload.get("message") or {}
+                                        if msg.get("id"):
+                                            captured_message_id = msg["id"]
+                                            break
+                            if "\"input_tokens\"" in text:
+                                for line in text.splitlines():
+                                    if line.startswith("data: "):
+                                        payload = _json.loads(line[6:])
+                                        usage = payload.get("usage") or {}
+                                        if usage:
+                                            captured_input_tokens = (
+                                                usage.get("input_tokens") or 0
+                                            )
+                                            captured_output_tokens = (
+                                                usage.get("output_tokens") or 0
+                                            )
+                        # rationale: SSE inspection is best-effort; failure must not break drain
+                        except Exception:
+                            pass
+                run_status = "completed"
+            # rationale: router-level guard for background task; capture into run_row
+            except Exception as e:
+                logger.warning(
+                    "workflow_background_run_failed",
+                    workflow_id=_workflow_id,
+                    run_id=_run_id,
+                    error=str(e)[:300],
+                )
+                run_status = "failed"
+                run_error = str(e)[:2000]
+            finally:
+                # Open a fresh session for run-row finalization (the
+                # router-scoped session is already closed by the time
+                # this finally block runs).
+                completed_at = datetime.now(timezone.utc)
+                try:
+                    async with _session_factory() as s:
+                        rr = await s.get(_WfRunRow, _run_id)
+                        if rr is not None:
+                            # Honor a user-issued cancel: if the cancel
+                            # endpoint already flipped status to "cancelled"
+                            # we don't overwrite it on completion.
+                            if rr.status != "cancelled":
+                                rr.status = run_status
+                            rr.output_message_id = captured_message_id
+                            rr.total_tokens = (
+                                captured_input_tokens + captured_output_tokens
+                            )
+                            rr.error = run_error
+                            rr.completed_at = completed_at
+                            rr.duration_ms = (
+                                (completed_at - started_monotonic).total_seconds() * 1000
+                            )
+                        wf = await s.get(_WfRow, _workflow_id)
+                        if wf is not None:
+                            wf.run_count = (wf.run_count or 0) + 1
+                            wf.last_run_at = completed_at
+                        await s.commit()
+                # rationale: finalization is best-effort; never raise out of bg task
+                except Exception as exc:
+                    logger.warning(
+                        "workflow_background_finalize_failed",
+                        run_id=_run_id, error=str(exc)[:200],
+                    )
+
+        # Mark queued (background task will flip to running on first
+        # accumulator write).
+        run_row.status = "queued"
+        await session.commit()
+
+        _task_manager.spawn(
+            f"workflow_run.{_run_id}",
+            _run_workflow_in_background(),
+        )
+
+        return JSONResponse(
+            status_code=202,
+            content={
+                "run_id": _run_id,
+                "workflow_id": _workflow_id,
+                "conversation_id": conv.id,
+                "stream_id": stream_id,
+                "status": "queued",
+                "started_at": run_row.started_at.isoformat()
+                    if run_row.started_at else None,
+            },
+            headers={
+                "x-stream-id": stream_id,
+                "x-workflow-run-id": _run_id,
+                "x-conversation-id": conv.id,
+            },
+        )
+
+    # ---- 7b. Synchronous branch — JSON response after pipeline completes ----
     try:
-        # Resolve redis through FastAPI's dependency overrides if any
-        # (the test client overrides this; production gets the real client).
-        from cyrenza.db import get_redis as _get_redis
-        redis_dep = http_request.app.dependency_overrides.get(_get_redis)
-        if redis_dep is not None:
-            redis = redis_dep()
-        else:
-            redis = _get_redis()
         chat_response = await run_pipeline_sync(
             request=chat_request,
             auth=auth,
@@ -985,6 +1615,11 @@ async def list_workflow_runs(
     if not workflow or workflow.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Workflow not found")
 
+    # Workspace membership enforcement.
+    await require_workspace_member(
+        workflow.workspace_id, auth, session, min_role="viewer",
+    )
+
     stmt = (
         select(WorkflowRunRow)
         .where(WorkflowRunRow.workflow_id == workflow_id)
@@ -1038,6 +1673,11 @@ async def get_workflow_run(
     if not workflow or workflow.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Workflow not found")
 
+    # Workspace membership enforcement.
+    await require_workspace_member(
+        workflow.workspace_id, auth, session, min_role="viewer",
+    )
+
     run = await session.get(WorkflowRunRow, run_id)
     if (
         not run
@@ -1064,6 +1704,142 @@ async def get_workflow_run(
         "total_tokens": run.total_tokens,
         "error": run.error,
         "created_at": run.created_at,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Run lifecycle endpoints — direct lookup by run_id (FE doesn't need to carry
+# workflow_id around once the run has been kicked off).
+# ---------------------------------------------------------------------------
+
+
+@router.get("/workflows/runs/{run_id}")
+async def get_workflow_run_status(
+    run_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Phase G — direct status lookup for an in-flight or completed run.
+
+    Used by the FE to:
+      * poll status while waiting for the background task to flip from
+        "queued" to "running" / "completed" / "failed" / "cancelled"
+      * read the conversation_id to navigate to the chat trace
+      * surface error / timing metadata after a run terminates
+
+    Tenant-isolated. Returns 404 if the run doesn't exist or belongs to
+    a different tenant.
+    """
+    from cyrenza.models import WorkflowRunRow
+
+    run = await session.get(WorkflowRunRow, run_id)
+    if run is None or run.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Run not found")
+
+    return {
+        "run_id": run.id,
+        "workflow_id": run.workflow_id,
+        "conversation_id": run.conversation_id,
+        "status": run.status,
+        "trigger_type": run.trigger_type,
+        "triggered_by": run.triggered_by,
+        "started_at": run.started_at,
+        "completed_at": run.completed_at,
+        "duration_ms": run.duration_ms,
+        "output_message_id": run.output_message_id,
+        "total_tokens": run.total_tokens,
+        "cost_usd": run.cost_usd,
+        "error": run.error,
+    }
+
+
+@router.post("/workflows/runs/{run_id}/cancel")
+async def cancel_workflow_run(
+    run_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Phase G — soft cancel an in-flight workflow run.
+
+    Sets a Redis flag (``workflow_cancel:{stream_id}``) that the pipeline
+    polls between rounds; once observed, the pipeline finalizes the
+    current step, persists what it has, and exits. The run row is
+    marked ``cancelled``; the conversation remains visible to the user
+    with whatever content was produced before the cancel landed.
+
+    Idempotent. Returns 404 for unknown runs; 409 if the run already
+    terminated (completed/failed); 200 with the new status otherwise.
+    """
+    from cyrenza.models import WorkflowRunRow
+    from cyrenza.db import get_redis
+    from datetime import datetime, timezone
+
+    run = await session.get(WorkflowRunRow, run_id)
+    if run is None or run.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Run not found")
+    if run.status in ("completed", "failed", "cancelled"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Run already in terminal state: {run.status}",
+        )
+
+    # Try to derive the stream_id from the conversation. The streaming
+    # branch wires conversation_id at run creation; the stream_id was
+    # returned in the 202 response and is also persisted in Redis on the
+    # accumulator's meta hash. We don't have the stream_id directly on
+    # WorkflowRunRow today — the caller passes it via the
+    # X-Stream-ID header for now, defaulting to a Redis scan otherwise.
+    redis = get_redis()
+    # Set a per-run cancel flag the pipeline can pick up regardless of
+    # stream_id resolution. The pipeline reads
+    # ``workflow_cancel:{stream_id}`` — the run's
+    # accumulator metadata key carries the same stream_id.
+    if run.conversation_id:
+        # Walk the keyspace narrowly: the pipeline checks the per-stream
+        # cancel key. Since we don't carry stream_id on the row, set the
+        # cancel flag against the conversation_id; the pipeline checks
+        # both keys.
+        try:
+            await redis.set(
+                f"workflow_cancel:conv:{run.conversation_id}",
+                "1",
+                ex=3600,
+            )
+        # rationale: cancel-flag write best-effort; status flip below is the durable record
+        except Exception as exc:
+            logger.warning(
+                "workflow_cancel_redis_write_failed",
+                run_id=run_id,
+                error=str(exc)[:200],
+            )
+
+    now = datetime.now(timezone.utc)
+    run.status = "cancelled"
+    run.completed_at = now
+    if run.started_at:
+        # Handle SQLite's naive-datetime semantics: started_at may be
+        # offset-naive on the test DB; normalize before subtracting.
+        started = run.started_at
+        if started.tzinfo is None:
+            started = started.replace(tzinfo=timezone.utc)
+        run.duration_ms = (
+            (now - started).total_seconds() * 1000
+        )
+    await session.commit()
+
+    await log_activity(
+        auth, "workflow.run.cancelled", "workflow_run", run.id, {
+            "workflow_id": run.workflow_id,
+        }, db=session,
+    )
+
+    return {
+        "run_id": run.id,
+        "workflow_id": run.workflow_id,
+        "conversation_id": run.conversation_id,
+        "status": run.status,
+        "completed_at": run.completed_at,
+        "duration_ms": run.duration_ms,
     }
 
 
@@ -1098,6 +1874,11 @@ async def record_output_edit(
     workflow = await session.get(WorkflowRow, workflow_id)
     if not workflow or workflow.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Workflow not found")
+
+    # Workspace membership enforcement.
+    await require_workspace_member(
+        workflow.workspace_id, auth, session, min_role="editor",
+    )
 
     run = await session.get(WorkflowRunRow, run_id)
     if not run or run.workflow_id != workflow_id or run.tenant_id != auth.tenant_id:

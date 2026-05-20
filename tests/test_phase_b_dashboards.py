@@ -265,7 +265,7 @@ class TestCostRollup:
         )
         await _seed_audit(
             db_session, tenant_id="t1", agent_id="a",
-            tool_name="rag_query", outcome="ok",
+            tool_name="web_search", outcome="ok",
         )
 
         # Need a parent conversation to satisfy the FK on artifacts.

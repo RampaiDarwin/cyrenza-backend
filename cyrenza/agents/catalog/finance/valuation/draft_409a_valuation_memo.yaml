@@ -1,0 +1,84 @@
+workflow_id: finance.valuation.draft-409a-valuation-memo
+name: Draft 409A Valuation Memo
+
+catalog:
+  vertical: finance
+  practice_area: valuation
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces an IRC Section 409A common-stock valuation memo for a
+    private company. Covers enterprise value (option-pricing model,
+    PWERM, or hybrid method), waterfall allocation across preferred
+    + common, discount for lack of marketability, common-stock fair-
+    value-per-share conclusion, and audit-defensible methodology
+    documentation. Suitable for board approval + auditor review.
+  estimated_duration_seconds: 420
+  required_inputs:
+    - id: company_financials
+      label: Company financials (TTM + 5-year projections)
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: true
+    - id: cap_table
+      label: Cap table (every share class, liquidation preference, conversion)
+      type: vault_file
+      accepts: [pdf, xlsx, csv]
+      required: true
+    - id: recent_financing
+      label: Most recent preferred financing details (price, terms, date)
+      type: text
+      required: true
+
+spec:
+  agent_id: valuation-analysis
+  intent: |
+    Produce a 409A common-stock valuation memo for a private
+    company under AICPA Practice Aid methodology.
+  procedure: |
+    1. document_extract on financials + cap table.
+    2. capiq_query for sector trading multiples + recent
+       comparable transactions.
+    3. firm_knowledge_check on "409A valuation memo template AICPA
+       practice aid" for firm methodology.
+    4. Compute enterprise value:
+       - Income approach: DCF on 5-year projections
+       - Market approach: comparable companies + precedent transactions
+       - Recent financing approach (if recent preferred round
+         provides backsolved EV)
+       - Reconcile across approaches
+    5. Apply allocation methodology:
+       - Option Pricing Model (OPM): standard for early-stage with
+         single liquidity event, single Black-Scholes-like
+         allocation
+       - PWERM (Probability-Weighted Expected Return Method):
+         appropriate when multiple liquidity scenarios are
+         identifiable (IPO, sale, secondary)
+       - Hybrid method: OPM within scenarios + PWERM across
+    6. Apply Discount for Lack of Marketability (DLOM):
+       - Quantitative method (protective put, average-strike option
+         model)
+       - Empirical method (restricted-stock studies, IPO discount
+         studies)
+    7. Compute common-stock fair value per share.
+    8. Generate DOCX memo with: company background, valuation date,
+       methodology, EV computation, allocation, DLOM, conclusion,
+       AICPA-aligned methodology disclosures, sensitivity tables.
+  house_rules: |
+    - 409A is a TAX-DRIVEN valuation; safe-harbor presumption
+      requires methodology consistent with AICPA Practice Aid +
+      qualified appraiser.
+    - Numeric claims must carry citation markers — [PROV:...] for
+      company data, [CAPIQ:...] for market data.
+    - Allocation method choice: defended explicitly. PWERM requires
+      defensible scenario probabilities; OPM is the easier default.
+    - DLOM: state both the method AND the rate (typically 15-35%
+      for private-company common). Below 15% requires explicit
+      defense; above 35% is unusual.
+    - Sensitivity: WACC +/- 100bps + DLOM +/- 5% impact on common
+      fair value per share.
+    - This is a DRAFT for valuation-team review; the formal
+      valuation report requires qualified appraiser sign-off
+      under AICPA standards.
+  output_template_id: null
+  plan_mode_policy: always

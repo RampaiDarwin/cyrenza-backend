@@ -40,9 +40,16 @@ async def persist_artifact(
     prov_resolution_report: Any,
     metadata: dict[str, Any] | None = None,
 ) -> None:
-    """Write the artifact row + every ArtifactProvenanceRow (vault +
-    web) for this artifact. Mutates ``ctx.db`` — caller owns the
-    commit (usually handled by the FastAPI dependency).
+    """Write the artifact row + every ArtifactProvenanceRow for this
+    artifact. Mutates ``ctx.db`` — caller owns the commit (usually
+    handled by the FastAPI dependency).
+
+    Phase B (2026-05-15) extended persistence from vault + web only
+    to all six registered marker types: PROV (vault), WEB, FACT,
+    CONSULT, FIRM, and the three domain-native providers (CAPIQ,
+    WESTLAW, COSTAR). Each row carries ``source_type`` so downstream
+    consumers can filter, and ``provenance_detail`` JSONB so per-
+    type metadata can evolve without column churn.
 
     Provenance persistence is wrapped in a broad try/except so a
     parse or write failure on the sidecar provenance rows doesn't
@@ -51,7 +58,15 @@ async def persist_artifact(
     """
     from cyrenza.models import ArtifactRow, ArtifactProvenanceRow
     from cyrenza.tools.artifact_synthesis.provenance import (
-        SOURCE_TYPE_VAULT, SOURCE_TYPE_WEB, parse_provenance,
+        SOURCE_TYPE_CAPIQ,
+        SOURCE_TYPE_CONSULTATION,
+        SOURCE_TYPE_COSTAR,
+        SOURCE_TYPE_FACT,
+        SOURCE_TYPE_FIRM_PRIOR,
+        SOURCE_TYPE_VAULT,
+        SOURCE_TYPE_WEB,
+        SOURCE_TYPE_WESTLAW,
+        parse_provenance,
     )
 
     # --- Main ArtifactRow ------------------------------------------------
@@ -100,7 +115,7 @@ async def persist_artifact(
     # --- Provenance sidecar rows ----------------------------------------
     try:
         pmap = parse_provenance(content or "")
-        if not (pmap.records or pmap.web_records):
+        if pmap.count == 0:
             return
 
         # Observability tick — fire-and-forget.
@@ -119,6 +134,7 @@ async def persist_artifact(
             pmap.records, prov_resolution_report,
         )
 
+        # --- PROV (vault) ----------------------------------------------
         for rec in pmap.records:
             ctx.db.add(ArtifactProvenanceRow(
                 artifact_id=artifact_id,
@@ -136,6 +152,7 @@ async def persist_artifact(
                 ),
             ))
 
+        # --- WEB ---------------------------------------------------------
         for web_rec in pmap.web_records:
             tier = await _resolve_trust_tier(ctx, web_rec.domain)
             detail = _build_web_detail(
@@ -155,6 +172,130 @@ async def persist_artifact(
                 resolution_status="validation_skipped",
                 provenance_detail=detail,
             ))
+
+        # --- FACT (Phase B) ---------------------------------------------
+        # T11.P5 — structured facts from Serper knowledgeGraph /
+        # answerBox / aggregations. The fact_id + source_id + kind
+        # triple already identifies the fact; provenance_detail
+        # holds those plus any joined text from this turn's web_search
+        # results when the fact_id matches.
+        fact_join = _build_fact_join_map(ctx)
+        for fact_rec in pmap.fact_records:
+            detail = {
+                "fact_id": fact_rec.fact_id,
+                "source_id": fact_rec.source_id,
+                "kind": fact_rec.kind,
+            }
+            joined = fact_join.get(fact_rec.fact_id)
+            if joined:
+                detail.update(joined)
+            ctx.db.add(ArtifactProvenanceRow(
+                artifact_id=artifact_id,
+                tenant_id=ctx.tenant_id,
+                marker_id=fact_rec.marker_id,
+                chunk_id=None,
+                source_file_id=fact_rec.source_id,
+                source_type=SOURCE_TYPE_FACT,
+                quoted_text=None,
+                page=None,
+                line_range=None,
+                ordinal=fact_rec.ordinal,
+                resolution_status="validation_skipped",
+                provenance_detail=detail,
+            ))
+
+        # --- CONSULT (Phase B) -----------------------------------------
+        # Agent Network Effects — `delegate_to_agent` consultations.
+        # `_build_consultation_detail` (synchronous, per-record) joins
+        # the receiver's reasoning + evidence chain from this turn's
+        # log under ``ctx.tool_results_this_turn["agent_consultation"]``.
+        # The full reasoning persists separately in AgentConsultationRow
+        # (written by the tool dispatcher); this row carries the
+        # citation + the joined attribution payload for the FE drawer.
+        for consult_rec in pmap.consultation_records:
+            detail = _build_consultation_detail(
+                ctx=ctx, consult_rec=consult_rec,
+            )
+            ctx.db.add(ArtifactProvenanceRow(
+                artifact_id=artifact_id,
+                tenant_id=ctx.tenant_id,
+                marker_id=consult_rec.marker_id,
+                chunk_id=None,
+                source_file_id=consult_rec.consultation_id,
+                source_type=SOURCE_TYPE_CONSULTATION,
+                quoted_text=None,
+                page=None,
+                line_range=None,
+                ordinal=consult_rec.ordinal,
+                resolution_status="validation_skipped",
+                provenance_detail=detail,
+            ))
+
+        # --- FIRM (Phase B) --------------------------------------------
+        # Verification-Before-Denial — citations to prior firm-generated
+        # artifacts retrieved via firm_knowledge_check. The cited
+        # artifact_id maps to an ArtifactRow within the same tenant.
+        firm_join = await _build_firm_join_map(ctx, pmap.firm_records)
+        for firm_rec in pmap.firm_records:
+            detail = {
+                "artifact_id": firm_rec.artifact_id,
+                "matter_id_or_topic": firm_rec.matter_id_or_topic,
+            }
+            joined = firm_join.get(firm_rec.artifact_id)
+            if joined:
+                detail.update(joined)
+            ctx.db.add(ArtifactProvenanceRow(
+                artifact_id=artifact_id,
+                tenant_id=ctx.tenant_id,
+                marker_id=firm_rec.marker_id,
+                chunk_id=None,
+                source_file_id=firm_rec.artifact_id,
+                source_type=SOURCE_TYPE_FIRM_PRIOR,
+                quoted_text=None,
+                page=None,
+                line_range=None,
+                ordinal=firm_rec.ordinal,
+                resolution_status="validation_skipped",
+                provenance_detail=detail,
+            ))
+
+        # --- Domain-native: CAPIQ / WESTLAW / COSTAR (Phase B) --------
+        # Capability 4 — domain-data-provider citations. The
+        # ``provenance_detail`` includes the provider discriminator
+        # so a single SQL filter on ``source_type`` distinguishes
+        # CapIQ from Westlaw from CoStar.
+        domain_join = _build_domain_join_map(ctx)
+        _domain_loops = (
+            (pmap.capiq_records, SOURCE_TYPE_CAPIQ, "capiq"),
+            (pmap.westlaw_records, SOURCE_TYPE_WESTLAW, "westlaw"),
+            (pmap.costar_records, SOURCE_TYPE_COSTAR, "costar"),
+        )
+        for records, source_type, provider in _domain_loops:
+            for domain_rec in records:
+                detail = {
+                    "provider": provider,
+                    "resource_id": domain_rec.resource_id,
+                    "qualifier": domain_rec.qualifier,
+                }
+                joined = domain_join.get(
+                    (provider, domain_rec.resource_id),
+                )
+                if joined:
+                    detail.update(joined)
+                ctx.db.add(ArtifactProvenanceRow(
+                    artifact_id=artifact_id,
+                    tenant_id=ctx.tenant_id,
+                    marker_id=domain_rec.marker_id,
+                    chunk_id=None,
+                    source_file_id=domain_rec.resource_id,
+                    source_type=source_type,
+                    quoted_text=None,
+                    page=None,
+                    line_range=None,
+                    ordinal=domain_rec.ordinal,
+                    resolution_status="validation_skipped",
+                    provenance_detail=detail,
+                ))
         await ctx.db.flush()
     # rationale: artifact persistence guard; failures logged + raised via typed errors at the outer layer
     except Exception as exc:
@@ -237,6 +378,194 @@ def _build_web_detail(
             error=str(exc)[:200],
         )
     return detail
+
+
+def _build_fact_join_map(ctx) -> dict[str, dict[str, Any]]:
+    """Phase B — fact_id → enrichment dict join.
+
+    Walks ``ctx.tool_results_this_turn['web_search']`` for any
+    knowledgeGraph / answerBox entries that carry a ``fact_id``. The
+    fact_id is computed from the canonical fact text at search time
+    (see :func:`compute_fact_id`) so the marker's fact_id matches.
+
+    Returns an empty dict when ``ctx`` has no tool results — fail-open
+    so the persistence path can't crash on a missing context surface.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        rows = (ctx.tool_results_this_turn or {}).get("web_search", [])
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            fid = row.get("fact_id") or ""
+            if not fid:
+                continue
+            enriched: dict[str, Any] = {}
+            if row.get("fact_text"):
+                enriched["fact_text"] = row["fact_text"]
+            if row.get("source_url"):
+                enriched["source_url"] = row["source_url"]
+            if row.get("retrieved_at"):
+                enriched["retrieved_at"] = row["retrieved_at"]
+            if enriched:
+                out[fid] = enriched
+    # rationale: artifact persistence guard; failures logged + raised via typed errors at the outer layer
+    except Exception as exc:
+        logger.debug(
+            "fact_join_build_failed",
+            error=str(exc)[:200],
+        )
+    return out
+
+
+def _build_consultation_detail(*, ctx, consult_rec) -> dict[str, Any]:
+    """Phase B — per-record consultation provenance_detail builder.
+
+    Reads from ``ctx.tool_results_this_turn["agent_consultation"]`` —
+    a list of consultation payload dicts each carrying at minimum
+    ``consultation_id``, ``from_agent``, ``to_agent``. Matches by
+    ``consultation_id`` and joins the rich receiver fields
+    (``sub_question``, ``answer_summary``, ``confidence``, ``caveats``,
+    ``receiver_sources``, ``expected_answer_shape``, ``duration_ms``,
+    ``tokens_used``, ``status``) onto the persisted detail.
+
+    Always returns the three marker-derived fields so a row writes
+    cleanly even with no turn-log match; renderer falls back to the
+    compact "from → to" attribution in that case.
+
+    Synchronous + per-record matches the contract in
+    ``tests/test_consult_marker.py``. The full reasoning chain
+    persists in ``AgentConsultationRow`` (written by the tool
+    dispatcher); this helper just stamps the citation's sidecar
+    with display-ready attribution.
+    """
+    detail: dict[str, Any] = {
+        "consultation_id": consult_rec.consultation_id,
+        "from_agent": consult_rec.from_agent,
+        "to_agent": consult_rec.to_agent,
+    }
+    try:
+        rows = (
+            getattr(ctx, "tool_results_this_turn", {}) or {}
+        ).get("agent_consultation", []) or []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            if (row.get("consultation_id") or "") != consult_rec.consultation_id:
+                continue
+            # Whitelist the keys we surface so an enriched turn log
+            # entry can grow without leaking unexpected fields into
+            # the persisted JSONB.
+            for key in (
+                "sub_question",
+                "answer_summary",
+                "confidence",
+                "caveats",
+                "receiver_sources",
+                "expected_answer_shape",
+                "duration_ms",
+                "tokens_used",
+                "status",
+            ):
+                if key in row and row[key] is not None:
+                    detail[key] = row[key]
+            break
+    # rationale: artifact persistence guard; failures logged + raised via typed errors at the outer layer
+    except Exception as exc:
+        logger.debug(
+            "consultation_detail_build_failed",
+            error=str(exc)[:200],
+        )
+    return detail
+
+
+async def _build_firm_join_map(
+    ctx, firm_records,
+) -> dict[str, dict[str, Any]]:
+    """Phase B — cited_artifact_id → ArtifactRow enrichment.
+
+    Looks up the title + created_at + format of every firm-prior
+    artifact cited by FIRM markers so the persisted
+    ``provenance_detail`` carries human-readable context for the FE
+    appendix (and the reviewer's prior-firm-summary path).
+    """
+    out: dict[str, dict[str, Any]] = {}
+    if not firm_records:
+        return out
+    try:
+        from cyrenza.models import ArtifactRow
+        from sqlalchemy import select
+
+        ids = [r.artifact_id for r in firm_records]
+        stmt = select(ArtifactRow).where(
+            ArtifactRow.tenant_id == ctx.tenant_id,
+            ArtifactRow.id.in_(ids),
+        )
+        result = await ctx.db.execute(stmt)
+        for row in result.scalars().all():
+            enriched: dict[str, Any] = {}
+            if getattr(row, "title", None):
+                enriched["title"] = row.title
+            if getattr(row, "format", None):
+                enriched["format"] = row.format
+            if getattr(row, "artifact_type", None):
+                enriched["artifact_type"] = row.artifact_type
+            if getattr(row, "created_at", None) is not None:
+                enriched["created_at"] = row.created_at.isoformat()
+            out[row.id] = enriched
+    # rationale: artifact persistence guard; failures logged + raised via typed errors at the outer layer
+    except Exception as exc:
+        logger.debug(
+            "firm_join_build_failed",
+            error=str(exc)[:200],
+        )
+    return out
+
+
+def _build_domain_join_map(ctx) -> dict[tuple[str, str], dict[str, Any]]:
+    """Phase B — (provider, resource_id) → tool-result enrichment.
+
+    Walks ``ctx.tool_results_this_turn`` for capiq_query /
+    westlaw_query / costar_query results and indexes them by
+    (provider, resource_id) so a CAPIQ marker citing AAPL can pull
+    the company name from the original tool result, a Westlaw marker
+    can attach the case caption, etc.
+    """
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+    try:
+        tool_results = ctx.tool_results_this_turn or {}
+        _providers = (
+            ("capiq", "capiq_query"),
+            ("westlaw", "westlaw_query"),
+            ("costar", "costar_query"),
+        )
+        for provider, tool_name in _providers:
+            for row in tool_results.get(tool_name, []) or []:
+                if not isinstance(row, dict):
+                    continue
+                rid = (row.get("resource_id") or "").strip()
+                if not rid:
+                    continue
+                enriched: dict[str, Any] = {}
+                if row.get("display_name"):
+                    enriched["display_name"] = row["display_name"]
+                if row.get("citation"):
+                    enriched["citation"] = row["citation"]
+                if row.get("filing_date"):
+                    enriched["filing_date"] = row["filing_date"]
+                if row.get("address"):
+                    enriched["address"] = row["address"]
+                if row.get("fallback_reason"):
+                    enriched["fallback_reason"] = row["fallback_reason"]
+                if enriched:
+                    out[(provider, rid)] = enriched
+    # rationale: artifact persistence guard; failures logged + raised via typed errors at the outer layer
+    except Exception as exc:
+        logger.debug(
+            "domain_join_build_failed",
+            error=str(exc)[:200],
+        )
+    return out
 
 
 __all__ = ["persist_artifact"]

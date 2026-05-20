@@ -42,7 +42,7 @@ async def sync_engine_loop(interval: int = 300) -> None:
 
 async def _check_and_sync() -> None:
     """Find due connector syncs and execute them."""
-    from sqlalchemy import select, and_
+    from sqlalchemy import select, and_, text
     from cyrenza.db import _session_factory, get_redis
     from cyrenza.models import ConnectorConfigRow
 
@@ -52,6 +52,11 @@ async def _check_and_sync() -> None:
     now = datetime.now(timezone.utc)
 
     async with _session_factory() as session:
+        # Cross-tenant scan: this background loop walks every tenant to find
+        # due syncs, so RLS would hide everything without admin bypass.
+        # Each due connector is then handed to _execute_connector_sync which
+        # sets per-tenant context for its own work.
+        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
         stmt = select(ConnectorConfigRow).where(and_(
             ConnectorConfigRow.is_active == True,  # noqa: E712
             ConnectorConfigRow.sync_schedule.isnot(None),
@@ -110,6 +115,12 @@ async def _execute_connector_sync(connector_id: str) -> None:
 
     try:
         async with _session_factory() as session:
+            # Bootstrap lookup happens before we know the tenant; bypass RLS
+            # for this single read, then bind tenant context for everything
+            # downstream (subsequent queries on this session re-establish the
+            # tenant binding via the begin event hook).
+            from sqlalchemy import text
+            await session.execute(text("SET LOCAL app.is_admin = 'true'"))
             config_row = await session.get(ConnectorConfigRow, connector_id)
             if not config_row or not config_row.is_active:
                 return
@@ -194,6 +205,39 @@ async def _execute_connector_sync(connector_id: str) -> None:
                 files_synced=sync_result.files_synced,
                 duration_ms=round(duration_ms, 1),
             )
+
+            # Phase H.6 / H.7 — release any incomplete-followup queue
+            # items that were waiting on this connector. Best-effort;
+            # never blocks sync completion if the release path fails.
+            # H.7: pass ``resources_synced`` so resource-specific waits
+            # (``connector:clio:court_filings``) only fire when the
+            # right resource type actually moved.
+            try:
+                from cyrenza.workers.followup_release import (
+                    release_incomplete_followups_for_connector,
+                )
+                _resources = list(getattr(sync_result, "resources_synced", []) or [])
+                released = await release_incomplete_followups_for_connector(
+                    tenant_id=config_row.tenant_id,
+                    connector_type=config_row.connector_type,
+                    db=session,
+                    resources_synced=_resources or None,
+                )
+                if released:
+                    logger.info(
+                        "phase_h6_followup_released",
+                        connector_id=connector_id,
+                        connector_type=config_row.connector_type,
+                        resources_synced=_resources,
+                        items_released=released,
+                    )
+            # rationale: followup release best-effort; sync engine
+            # must not crash if the queue helper hiccups
+            except Exception as _exc:
+                logger.debug(
+                    "phase_h6_followup_release_failed",
+                    error=str(_exc)[:200],
+                )
 
     # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
     except Exception as e:

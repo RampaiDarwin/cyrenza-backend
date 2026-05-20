@@ -86,6 +86,23 @@ def init_connector_registry() -> ConnectorRegistry:
     _safe_register("cyrenza.connectors.marketing.hubspot", "HubSpotConnector")
     _safe_register("cyrenza.connectors.business.bamboohr", "BambooHRConnector")
     _safe_register("cyrenza.connectors.mcp_bridge", "MCPBridgeConnector")
+    # Phase H.5 (2026-05-16) — email connectors. Gmail covers Google
+    # Workspace; Outlook covers Microsoft 365 + outlook.com.
+    _safe_register("cyrenza.connectors.email.gmail", "GmailConnector")
+    _safe_register("cyrenza.connectors.email.outlook", "OutlookConnector")
+    # Phase H.5 batch 2 (2026-05-16) — file / drive connectors.
+    # Google Drive covers Google Workspace + personal drive; OneDrive
+    # covers M365 OneDrive + SharePoint document libraries.
+    _safe_register(
+        "cyrenza.connectors.drive.google_drive", "GoogleDriveConnector",
+    )
+    _safe_register(
+        "cyrenza.connectors.drive.onedrive", "OneDriveConnector",
+    )
+    # Phase H.5 batch 3 (2026-05-16) — team-chat connectors.
+    # Slack covers Slack workspaces; Teams covers Microsoft Teams.
+    _safe_register("cyrenza.connectors.chat.slack", "SlackConnector")
+    _safe_register("cyrenza.connectors.chat.teams", "TeamsConnector")
 
     logger.info("connector_registry_initialized", count=_registry.count)
     return _registry

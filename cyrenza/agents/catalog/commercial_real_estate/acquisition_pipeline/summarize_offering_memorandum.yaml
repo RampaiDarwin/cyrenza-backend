@@ -1,0 +1,51 @@
+# CRE Acquisition Pipeline — Summarize Offering Memorandum
+workflow_id: commercial_real_estate.acquisition_pipeline.summarize-offering-memorandum
+name: Summarize Offering Memorandum
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: acquisition_pipeline
+  deliverable_type: extraction
+  jurisdictions: [us, uk]
+  description: |
+    Extracts a structured summary of a seller's CRE offering
+    memorandum: property characteristics, rent roll snapshot,
+    operating financials, value-add story, comp set, and asking
+    price. Output is a 1-page XLSX or DOCX summary suitable for
+    pipeline screening.
+  estimated_duration_seconds: 120
+  required_inputs:
+    - id: offering_memorandum
+      label: Seller's offering memorandum
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+
+spec:
+  agent_id: cre-acquisition-pipeline
+  intent: |
+    Extract a structured summary of the OM suitable for acquisitions
+    pipeline screening. One page, all key facts, no analysis.
+  procedure: |
+    1. document_extract on the OM.
+    2. Identify and extract:
+       - Property address, asset class, vintage
+       - Building size (sqft / units / keys)
+       - Land size + zoning
+       - Current occupancy + WALT (if rent roll included)
+       - In-place NOI (T-12)
+       - Pro-forma NOI (year-1 stabilized)
+       - Asking price + implied cap rate (in-place + stabilized)
+       - Value-add story (1-2 sentences)
+       - Submarket comp set (if disclosed)
+       - Marketing process (call for offers / specific date)
+    3. Generate a 1-page DOCX summary with the extracted facts.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers to OM page numbers.
+    - "Not disclosed" is acceptable for facts the OM omits — never
+      fabricate or estimate.
+    - Implied cap rate: compute from disclosed NOI / asking price;
+      flag if either is omitted ("Cannot compute — NOI not disclosed").
+    - Value-add story: extract the OM's framing verbatim or near-
+      verbatim; do NOT editorialize.
+  output_template_id: null

@@ -1,10 +1,18 @@
-"""DOCX renderer (Tranche 7, extended Tranche 10).
+"""DOCX renderer (Tranche 7, extended Tranche 10, Phase G.1 2026-05-16).
 
-Tranche 10 — pre-processes ``[PROV:...]`` markers into compact
-``[N]`` superscripts and appends a ``Sources`` section before
-delegating to the legacy ``_create_docx`` builder. Native Word
-footnote objects ship in a follow-up; the current implementation
-gives users the citation list inline + at the end of the document.
+Phase G.1 ships native Word footnotes. Citation markers (PROV / WEB /
+FACT / CONSULT / FIRM / domain-native) are converted to ZWNBSP-fenced
+sentinels by ``compose_native_footnotes``; ``_create_docx`` scans for
+the sentinels in the inline-markdown parser and emits real
+``w:footnoteReference`` runs via :class:`DocxChrome`. The Sources /
+Web Sources / etc. appendix paragraphs are NOT appended in this path
+because the footnote bodies themselves are the citation surface;
+duplicating them at the end would just be noise.
+
+When the content carries no markers, the renderer falls through to
+``apply_provenance_text_pass`` (the legacy bracket-marker + flat
+appendix path) so artifact bodies without citations still render
+cleanly with horizontal rules + page numbers + bookmarks.
 """
 
 from __future__ import annotations
@@ -12,6 +20,7 @@ from __future__ import annotations
 from cyrenza.tools.artifact_renderers import RenderSpec, register
 from cyrenza.tools.artifact_renderers._provenance_text import (
     apply_provenance_text_pass,
+    compose_native_footnotes,
 )
 
 
@@ -22,15 +31,38 @@ class DocxRenderer:
 
     def render(self, spec: RenderSpec) -> bytes:
         from cyrenza.tools.create_artifact import _create_docx
-        rendered_content = apply_provenance_text_pass(
-            spec.content or "", render_format="docx",
+
+        # Phase G.1 — native-footnote bridge. If the body carries any
+        # citation markers, we produce sentinel-flagged body text + a
+        # parallel list of footnote bodies. Otherwise we fall through
+        # to the legacy text pass that emits a flat appendix; this
+        # keeps the renderer well-behaved for documents without
+        # citations and for unit tests that don't exercise markers.
+        body, footnote_bodies = compose_native_footnotes(
+            spec.content or "",
             web_source_metadata=spec.web_source_metadata,
+            consultation_metadata=spec.consultation_metadata,
         )
+        # Phase G.5 — locale used by the legacy appendix path for
+        # heading labels; native-footnote path doesn't render headings.
+        _locale = (
+            (spec.branding or {}).get("locale")
+            if isinstance(spec.branding, dict) else None
+        )
+        if not footnote_bodies:
+            body = apply_provenance_text_pass(
+                spec.content or "", render_format="docx",
+                web_source_metadata=spec.web_source_metadata,
+                consultation_metadata=spec.consultation_metadata,
+                locale=_locale,
+            )
         return _create_docx(
-            spec.title, rendered_content, spec.sections,
+            spec.title, body, spec.sections,
             branding=spec.branding, charts=spec.charts,
             agent_name=spec.agent_name,
             professional_format=spec.professional_format,
+            footnote_bodies=footnote_bodies,
+            locale=_locale,
         )
 
 

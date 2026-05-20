@@ -1,0 +1,70 @@
+workflow_id: insurance.specialty.draft-directors-officers-renewal-memo
+name: Draft D&O Renewal Memo
+
+catalog:
+  vertical: insurance
+  practice_area: specialty
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a renewal recommendation memo for a Directors &
+    Officers liability program. Covers prior-period claims activity,
+    securities litigation exposure, financial-condition changes,
+    market positioning of the program, recommended limit + retention
+    structure, and pricing comparison vs. expiring. Suitable for
+    underwriter/broker discussion.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: insureds_10k
+      label: Insured's most recent 10-K (or equivalent annual report)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: claims_history
+      label: Prior-period claims history on the program
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: true
+    - id: expiring_terms
+      label: Expiring policy terms (limits, retentions, pricing)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+
+spec:
+  agent_id: insurance-directors-officers
+  intent: |
+    Produce a renewal recommendation memo for the named D&O program.
+  procedure: |
+    1. document_extract on 10-K, claims history, expiring terms.
+    2. capiq_query for current securities-class-action filing trends
+       in the insured's industry.
+    3. firm_knowledge_check on "D&O renewal memo template
+       broker underwriter discussion" for firm structure.
+    4. Identify exposure changes: market cap, geography, M&A
+       activity, regulatory inquiries, financial restatements.
+    5. Generate DOCX with:
+       - Executive summary + renewal recommendation
+       - Program overview (current limits, retentions, pricing)
+       - Prior-period claims summary
+       - Exposure changes since last renewal
+       - Securities litigation environment (industry-specific)
+       - Recommended limit structure (Side A / Side B / Side C
+         tiers + DIC if applicable)
+       - Pricing recommendation (vs. expiring + market)
+       - Open items requiring underwriter follow-up
+  house_rules: |
+    - Numeric claims must carry citation markers — [PROV:...] for
+      insured docs, [WEB:...] for industry trends, [CAPIQ:...] for
+      market data.
+    - Recommended limit structure: must address Side A
+      non-indemnifiable separately from Side B/C entity coverage.
+    - Pricing benchmark: state both absolute % change and dollars-
+      per-$M-of-limit for comparison.
+    - Material exposure changes (M&A, restatement, regulatory):
+      flag whether expiring carrier knew at last renewal — affects
+      renewal-vs-new-quote dynamics.
+    - Never quote a final premium — that's the underwriter's role;
+      output is renewal RECOMMENDATION, not a binder.
+  output_template_id: null
+  plan_mode_policy: always

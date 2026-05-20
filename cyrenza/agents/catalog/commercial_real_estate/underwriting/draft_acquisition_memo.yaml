@@ -1,0 +1,84 @@
+workflow_id: commercial_real_estate.underwriting.draft-acquisition-memo
+name: Draft Acquisition Memo
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: underwriting
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a buy-side acquisition memo for a CRE property under
+    consideration. Covers property + market overview, sponsor
+    bid + price assessment, financing structure, returns analysis
+    (unlevered + levered IRR, CoC, MOIC), business plan, and
+    recommended bid + walk-away. Suitable for IC review pre-LOI.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: offering_memorandum
+      label: Seller's offering memorandum
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: financial_underwriting
+      label: Underwritten financials (T-12 + 5-yr projection)
+      type: vault_file
+      accepts: [xlsx, pdf]
+      required: true
+    - id: target_returns
+      label: Target returns (IRR, CoC, hold period)
+      type: text
+      required: true
+
+spec:
+  agent_id: cre-underwriting
+  intent: |
+    Produce a buy-side CRE acquisition memo with bid recommendation.
+  procedure: |
+    1. document_extract on OM + underwriting.
+    2. costar_query for submarket comp transactions + cap rate
+       benchmarks.
+    3. firm_knowledge_check on "CRE acquisition memo template
+       buy-side IC" for firm structure.
+    4. Property + market overview:
+       - Property summary (asset class, vintage, sqft / units,
+         occupancy)
+       - Submarket positioning (rent + cap rate vs. market)
+       - Replacement cost analysis
+    5. Financing structure:
+       - Senior loan (LTV, LTC, rate, term)
+       - Mezzanine if needed
+       - Equity contribution + sponsor co-invest
+    6. Returns analysis:
+       - Unlevered: IRR + cash-on-cash + going-in / exit cap rate
+       - Levered: IRR + CoC + MOIC + DPI
+       - Year-by-year cash flow
+       - Sensitivities (rent growth +/- 100 bps, exit cap +/- 50
+         bps, hold +/- 1 yr)
+    7. Business plan:
+       - Operating improvements
+       - Capex program
+       - Lease-up + mark-to-market opportunity
+       - Hold period + exit strategy
+    8. Risks (top 5 ranked):
+       - Market (rent decline, cap-rate expansion)
+       - Property (capex surprises, environmental, structural)
+       - Tenant (rollover, credit, concentration)
+       - Financing (rate environment at refi, covenant compliance)
+       - Strategic (deal team capacity, alternative deployment)
+    9. Recommended bid + walk-away threshold.
+    10. Generate DOCX with all sections.
+  house_rules: |
+    - Numeric claims must carry citation markers — [PROV:...] for
+      OM/financials, [COSTAR:...] for benchmarks.
+    - Bid + walk-away: state BOTH. The walk-away discipline matters
+      at IC; targets without walk-aways become deals at any price.
+    - Sensitivities: include downside cases. Upside-only
+      sensitivities miss the point — IC needs to see what happens
+      when the world doesn't cooperate.
+    - Replacement cost: cite the per-sqft / per-unit benchmark
+      and source. Below replacement = potential value;
+      above = potential overpay.
+    - Business plan: SPECIFIC actions with named owners + timing,
+      not generic "improve operations."
+  output_template_id: null
+  plan_mode_policy: always

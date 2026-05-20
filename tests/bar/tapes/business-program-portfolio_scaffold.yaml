@@ -1,0 +1,38 @@
+# Auto-generated tape skeleton for business-program-portfolio.
+# REPLACE BEFORE COMMITTING:
+#   * `events` placeholders with the actual recorded sequence.
+#   * `expected_outcome` thresholds tuned to the archetype.
+# Industry: business · Archetype: planning
+# Produces: program_portfolio_memo, project_charter, steering_committee_update
+
+agent_id: business-program-portfolio
+user_message: Build the strategic portfolio rebalance for our $4.2B regional bank.
+  We have 38 active programs ($1.2B aggregate budget); transformation fatigue + capacity-overflow;
+  CEO + COO + CFO want kill / defer / accelerate decisions + new portfolio strategy.
+  Board strategy review in 8 weeks.
+events:
+- type: text_delta
+  text: 'Building the strategic portfolio rebalance for the $4.2B regional bank. DIAGNOSTIC
+    Portfolio: 38 programs across 6 themes (digital 12 + risk + compliance 9 + operating
+    model 6 + CX 5 + ESG 3 + M&A 3);'
+- type: tool_use
+  tool_name: create_artifact
+  tool_input:
+    artifact_type: program_portfolio_memo
+- type: tool_result
+  tool_name: create_artifact
+  output:
+    artifact_id: placeholder
+    success: true
+- type: text_block_end
+- type: text_delta
+  text: 'Flags: placeholder note; replace with an honest flag describing a real assumption
+    or limitation.'
+expected_outcome:
+  artifact_emitted: true
+  artifact_type: program_portfolio_memo
+  no_duplicate_flags: true
+  no_tool_status_narration: true
+  no_announce_without_tool: true
+  no_past_tense_fabrication: true
+  min_text_chars: 100

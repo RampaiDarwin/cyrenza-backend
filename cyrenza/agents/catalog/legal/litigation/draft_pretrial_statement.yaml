@@ -1,0 +1,64 @@
+# Litigation — Draft Pretrial Statement
+workflow_id: legal.litigation.draft-pretrial-statement
+name: Draft Pretrial Statement
+
+catalog:
+  vertical: legal
+  practice_area: litigation
+  deliverable_type: draft_agreement
+  jurisdictions: [us]
+  description: |
+    Drafts a pretrial statement (or pretrial order contributions)
+    summarizing the parties' positions, witnesses, exhibits,
+    contested issues, and trial logistics. Pulls from pleadings,
+    discovery, and prior rulings.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: pleadings_folder
+      label: Pleadings folder (complaint, answer, amendments)
+      type: vault_folder
+      required: true
+    - id: discovery_folder
+      label: Discovery folder (deps, RFPs, ROGs)
+      type: vault_folder
+      required: true
+    - id: prior_rulings
+      label: Prior court rulings (motions in limine, summary judgment)
+      type: vault_folder
+      required: false
+
+spec:
+  agent_id: case-law-research
+  intent: |
+    Draft a pretrial statement covering claims, defenses, witnesses,
+    exhibits, contested issues, and trial logistics, keyed to the
+    pleadings and discovery record.
+  procedure: |
+    1. vault_analyze_folder on pleadings — extract claims and
+       defenses.
+    2. vault_analyze_folder on discovery — identify named witnesses
+       (deposed + designated), produced exhibits.
+    3. vault_analyze_folder on prior rulings — note rulings that
+       narrow the issues for trial.
+    4. Generate a DOCX with these sections:
+       - Caption block
+       - Brief statement of the case (1 paragraph)
+       - Plaintiff's claims (numbered, with elements)
+       - Defendant's defenses (numbered, with elements)
+       - Stipulated facts
+       - Contested issues of fact
+       - Contested issues of law
+       - Witness lists (plaintiff + defendant, with brief topic)
+       - Exhibit lists (plaintiff + defendant, numbered)
+       - Estimated trial length
+       - Pending motions
+  house_rules: |
+    - Stipulated facts must be conservative — only include items
+      both sides have admitted in pleadings or discovery.
+    - Witness topic descriptions: 1 sentence each, no preview of
+      trial testimony.
+    - Exhibit lists must be numbered consistently (Plaintiff Ex.
+      1, 2, 3...; Defendant Ex. 1, 2, 3...).
+    - Contested issues must be phrased neutrally; no advocacy.
+  output_template_id: null
+  plan_mode_policy: always

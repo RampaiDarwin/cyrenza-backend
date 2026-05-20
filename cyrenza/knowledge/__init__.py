@@ -8,7 +8,7 @@ content. Public surface:
 * :mod:`cyrenza.knowledge.ingest` — ingest_artifact(): chunk, embed,
   store into Weaviate with ``source_type='firm_generated'``.
 * :mod:`cyrenza.knowledge.retrieval` — firm_knowledge_search(): the
-  boost-aware retrieval wrapper that callers (agent tools, rag_query)
+  boost-aware retrieval wrapper that callers (agent tools)
   use when firm-knowledge retrieval is enabled for the tenant.
 
 Everything is opt-in per tenant via

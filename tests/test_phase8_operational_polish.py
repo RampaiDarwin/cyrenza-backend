@@ -94,7 +94,7 @@ def test_record_stream_rate_limited_is_callable() -> None:
 def test_record_tool_json_parse_failed_is_callable() -> None:
     from cyrenza.observability.metrics import record_tool_json_parse_failed
     record_tool_json_parse_failed(tool_name="")
-    record_tool_json_parse_failed(tool_name="rag_query")
+    record_tool_json_parse_failed(tool_name="web_search")
 
 
 # =============================================================================
@@ -179,7 +179,7 @@ def test_parse_error_flag_shape() -> None:
     with a ``_parse_error`` string when JSON parsing fails. The tool
     executor reads that field and synthesizes an error tool_result."""
     # Simulate the structure stream.py builds.
-    entry = {"id": "tu_1", "name": "rag_query", "input": {}}
+    entry = {"id": "tu_1", "name": "web_search", "input": {}}
     try:
         json.loads("{not valid json")
     except json.JSONDecodeError as e:

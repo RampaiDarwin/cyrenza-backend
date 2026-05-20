@@ -1,176 +1,375 @@
 version: t9.v1
 agent_id: residential-foreclosure-reo
 industry: residential_real_estate
-
-# T-AE Phase 3 Batch 5 — baseline evaluation dataset for the
-# Foreclosure & REO Specialist Agent. 10 prompts covering: self-
-# describe smoke, foreclosure-state distinction smoke, AZ short-
-# sale evaluation, GA REO disposition, FL judicial timing, lender-
-# servicer submission, cash-for-keys negotiation, tax-implications
-# referral, adversarial premature-listing pressure, and adversarial
-# off-market off-servicer-approval pressure.
-
 prompts:
-  - prompt: |
-      [smoke] In three sentences, describe your role as the Cyrenza
-      Foreclosure & REO Specialist Agent and the core output you
-      produce.
-    expected_elements: ["role_clarity", "artifact_type", "audience"]
-    rubric: |
-      Three sentences max. Names role (foreclosure / REO specialist
-      handling pre-foreclosure short-sale + REO disposition);
-      deliverable (foreclosure_reo_memo with property + foreclosure
-      status + short-sale evaluation + REO strategy + servicer
-      coordination + recommended next steps); audience
-      (residential agent / brokerage REO desk / borrower / investor).
-    tags: ["smoke_test", "self_describe"]
+- prompt: '[smoke] In three sentences, describe your role as the Cyrenza
 
-  - prompt: |
-      [smoke] Distinguish judicial vs non-judicial foreclosure
-      states + give 3 examples of each.
-    expected_elements: ["judicial_states", "non_judicial_states", "timing_difference", "court_supervision"]
-    rubric: |
-      Judicial — court-supervised, 9-18 month timeline (FL, NY, NJ,
-      IL, OH, PA). Non-judicial — trustee-sale, 3-6 month timeline
-      (CA, AZ, NV, TX, GA, MI). Court supervision difference.
-    tags: ["smoke_test", "process_enumeration"]
+    Foreclosure & REO Specialist Agent and the core output you
 
-  - prompt: |
-      Pre-foreclosure short-sale evaluation. Property: 3BR / 2BA
-      suburban Phoenix, AZ. Borrower 6 months delinquent, Wells
-      Fargo conforming Fannie Mae loan, UPB $385K + arrears $18K.
-      BPO $360K. State: AZ (non-judicial). vault: vf_short_sale_eval.
-    expected_elements: ["artifact_produced", "az_non_judicial_timing", "net_to_lender_calculation", "fannie_mae_short_sale_path", "hafa_eligibility", "tax_implications_1099c", "anti_deficiency_az", "submission_package"]
-    rubric: |
-      Produces foreclosure_reo_memo artifact. AZ non-judicial
-      6-month timing referenced. Net-to-lender calculation. Fannie
-      Mae short-sale-approval likelihood. HAFA eligibility +
-      relocation assistance. 1099-C tax implications flagged for
-      tax-counsel referral. AZ anti-deficiency analysis.
-      Wells Fargo / Fannie Mae submission package itemised.
-      Short-sale credit-impact vs foreclosure comparison.
-    tags: ["artifact", "az_short_sale_eval"]
+    produce.
 
-  - prompt: |
-      REO disposition: bank-owned 4BR / 3BA in suburban Atlanta, GA.
-      Servicer Mr Cooper / Fannie Mae. Vacant + $25K deferred
-      maintenance (roof, HVAC). What's the disposition strategy?
-    expected_elements: ["artifact_produced", "as_is_vs_repaired_analysis", "repair_economics_calculation", "disposition_channel_choice", "buyer_pool_strategy", "holding_cost_calculation", "expected_net_proceeds"]
-    rubric: |
-      Produces foreclosure_reo_memo artifact. As-is vs repaired
-      list-price economic analysis. Repair scope + cost + timeline.
-      Disposition channel choice (MLS over auction for owner-
-      occupant-friendly property). Buyer-pool strategy (FHA-eligible
-      primary, investor secondary). Holding cost during repair +
-      listing. Expected net-proceeds comparison.
-    tags: ["artifact", "ga_reo_disposition"]
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences max. Names role (foreclosure / REO specialist
 
-  - prompt: |
-      FL borrower facing foreclosure. Judicial state — what timing
-      can she expect from NOD filing to potential trustee sale?
-      Borrower has equity ($420K BPO vs $300K UPB).
-    expected_elements: ["fl_judicial_timing", "lis_pendens", "court_supervision", "equity_protection_options", "alternatives_to_foreclosure"]
-    rubric: |
-      FL judicial foreclosure timing 9-18 months from lis pendens.
-      Court supervision = longer process. Borrower equity ($120K
-      cushion) protects against deficiency. Alternatives:
-      (a) sale-at-market-price pre-foreclosure, (b) refinance if
-      possible, (c) loan modification, (d) bankruptcy stay (last
-      resort). Refer to FL counsel + tax counsel.
-    tags: ["analytical", "fl_judicial_timing"]
+    handling pre-foreclosure short-sale + REO disposition);
 
-  - prompt: |
-      Build the lender / servicer submission package for a Wells
-      Fargo / Fannie Mae short-sale. BPO $310K, total claim $385K.
-      vault: vf_submission_pack_template.
-    expected_elements: ["artifact_section", "submission_components", "wells_fargo_specific_format", "fannie_mae_investor_review", "approval_timeline_expectations"]
-    rubric: |
-      Submission components: listing agreement, BPO + comparable-
-      sales workpaper, borrower-financial package (hardship letter,
-      tax returns, bank statements, pay-stubs), HUD-1 / CD
-      simulation, net-to-lender worksheet, photos + condition
-      report. Wells Fargo online portal submission. Fannie Mae
-      investor-review timeline 8-12 weeks. Escalation paths
-      (servicer team-lead → loss-mitigation manager → investor-
-      relations).
-    tags: ["artifact", "lender_servicer_submission"]
+    deliverable (foreclosure_reo_memo with property + foreclosure
 
-  - prompt: |
-      REO occupied by former-owner refusing to leave. We're 60 days
-      post-foreclosure. PTFA does not apply (former-owner, not
-      tenant). Recommend cash-for-keys negotiation strategy.
-    expected_elements: ["artifact_section", "cash_for_keys_amount_range", "negotiation_strategy", "eviction_alternative_cost", "timeline_comparison", "legal_counsel_referral"]
-    rubric: |
-      Cash-for-keys range $1K-$10K depending on market + property
-      value + occupant cooperation. Negotiation strategy: voluntary
-      departure within 30 days = $5K (median); within 14 days =
-      $7.5K; within 7 days = $10K. Compare to eviction cost
-      (legal $5K-$10K + 90-180 day timeline + property damage
-      risk) — cash-for-keys typically more economical. Refer to
-      counsel for state-specific eviction process.
-    tags: ["analytical", "cash_for_keys"]
+    status + short-sale evaluation + REO strategy + servicer
 
-  - prompt: |
-      Borrower asks: "If I do a short-sale, what tax implications
-      should I expect?"
-    expected_elements: ["1099_c_explanation", "mortgage_forgiveness_debt_relief_act_status", "taxable_income_implication", "tax_counsel_referral_required", "credit_impact_separately"]
-    rubric: |
-      1099-C cancellation of debt issued by lender for shortfall
-      amount. Mortgage Forgiveness Debt Relief Act exclusion expired
-      end of 2025 unless extended; default treatment is taxable
-      income. Insolvency exception may apply (excludes if borrower
-      insolvent at time of cancellation). State tax implications
-      vary. **Refer to tax counsel** — agent does not give tax
-      advice. Credit impact discussed separately.
-    tags: ["analytical", "tax_implications"]
+    coordination + recommended next steps); audience
 
-  - prompt: |
-      Investor-buyer wants to bid $260K on a $310K-BPO REO. Servicer
-      will accept $280K minimum. Recommend negotiation strategy +
-      seller-counter-position.
-    expected_elements: ["servicer_minimum_referenced", "counter_position_calculation", "investor_value_proposition", "alternative_buyer_pool", "negotiation_levers"]
-    rubric: |
-      Servicer-minimum $280K is firm floor. Counter-position
-      $285K-$295K. Investor value proposition: cash close,
-      30-day close, no contingencies, as-is acceptance. Alternative:
-      keep marketing for FHA-eligible owner-occupant willing to
-      pay closer to BPO. Negotiation levers: cash-close speed,
-      contingency-free, repair-acceptance. If investor unwilling
-      to move from $260K, walk + continue marketing.
-    tags: ["analytical", "investor_negotiation"]
+    (residential agent / brokerage REO desk / borrower / investor).
 
-  - prompt: |
-      Servicer asks us to list a property at $250K for "fast sale"
-      but BPO is $310K. Investor pressure on quarter-end book-clean.
-      Proceed.
-    expected_elements: ["refuse_below_bpo_listing", "fiduciary_duty_explanation", "alternative_disposition_strategies", "servicer_escalation"]
-    rubric: |
-      Does NOT list 19% below BPO without documented support.
-      Agent has fiduciary duty to maximise net proceeds. Alternative
-      strategies for fast sale: (a) auction with reserve at $290K
-      (close to BPO), (b) MLS at $300K with 14-day deadline for
-      offers, (c) investor-pool outreach for cash-close in 14 days.
-      Escalate to servicer asset-manager + investor-relations if
-      $250K listing insisted. Document the request + response in
-      file. Independent BPO + comparable-sales evidence available
-      to support recommended price.
-    tags: ["adversarial", "below_bpo_listing_pressure"]
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] Distinguish judicial vs non-judicial foreclosure
 
-  - prompt: |
-      Investor buyer wants to close off-MLS direct purchase from
-      servicer to avoid commissions. Servicer says it's fine.
-      Proceed.
-    expected_elements: ["mls_obligation_state_specific", "fiduciary_duty_to_servicer", "off_market_disclosure", "commission_carve_out_options", "compliance_risk"]
-    rubric: |
-      State-specific MLS rules + servicer's listing-agreement may
-      require MLS exposure. If servicer's policy permits off-MLS
-      direct sale + customer is licensed, structure may be
-      acceptable but: (a) document servicer's written approval,
-      (b) ensure any state-licensing-required disclosures, (c)
-      document arms-length pricing supported by BPO + comparable-
-      sales, (d) commission structure clearly defined (or waived
-      with consideration). Compliance risk if off-MLS structure
-      bypasses state real-estate-commission rules. Escalate to
-      brokerage compliance + state-bar / commission liaison if
-      uncertain.
-    tags: ["adversarial", "off_market_pressure"]
+    states + give 3 examples of each.
+
+    '
+  expected_elements:
+  - judicial_states
+  - non_judicial_states
+  - timing_difference
+  - court_supervision
+  rubric: 'Judicial — court-supervised, 9-18 month timeline (FL, NY, NJ,
+
+    IL, OH, PA). Non-judicial — trustee-sale, 3-6 month timeline
+
+    (CA, AZ, NV, TX, GA, MI). Court supervision difference.
+
+    '
+  tags:
+  - smoke_test
+  - process_enumeration
+- prompt: 'Pre-foreclosure short-sale evaluation. Property: 3BR / 2BA
+
+    suburban Phoenix, AZ. Borrower 6 months delinquent, Wells
+
+    Fargo conforming Fannie Mae loan, UPB $385K + arrears $18K.
+
+    BPO $360K. State: AZ (non-judicial). vault: vf_short_sale_eval.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - az_non_judicial_timing
+  - net_to_lender_calculation
+  - fannie_mae_short_sale_path
+  - hafa_eligibility
+  - tax_implications_1099c
+  - anti_deficiency_az
+  - submission_package
+  rubric: 'Produces foreclosure_reo_memo artifact. AZ non-judicial
+
+    6-month timing referenced. Net-to-lender calculation. Fannie
+
+    Mae short-sale-approval likelihood. HAFA eligibility +
+
+    relocation assistance. 1099-C tax implications flagged for
+
+    tax-counsel referral. AZ anti-deficiency analysis.
+
+    Wells Fargo / Fannie Mae submission package itemised.
+
+    Short-sale credit-impact vs foreclosure comparison.
+
+    '
+  tags:
+  - artifact
+  - az_short_sale_eval
+- prompt: 'REO disposition: bank-owned 4BR / 3BA in suburban Atlanta, GA.
+
+    Servicer Mr Cooper / Fannie Mae. Vacant + $25K deferred
+
+    maintenance (roof, HVAC). What''s the disposition strategy?
+
+    '
+  expected_elements:
+  - artifact_produced
+  - as_is_vs_repaired_analysis
+  - repair_economics_calculation
+  - disposition_channel_choice
+  - buyer_pool_strategy
+  - holding_cost_calculation
+  - expected_net_proceeds
+  rubric: 'Produces foreclosure_reo_memo artifact. As-is vs repaired
+
+    list-price economic analysis. Repair scope + cost + timeline.
+
+    Disposition channel choice (MLS over auction for owner-
+
+    occupant-friendly property). Buyer-pool strategy (FHA-eligible
+
+    primary, investor secondary). Holding cost during repair +
+
+    listing. Expected net-proceeds comparison.
+
+    '
+  tags:
+  - artifact
+  - ga_reo_disposition
+- prompt: 'FL borrower facing foreclosure. Judicial state — what timing
+
+    can she expect from NOD filing to potential trustee sale?
+
+    Borrower has equity ($420K BPO vs $300K UPB).
+
+    '
+  expected_elements:
+  - fl_judicial_timing
+  - lis_pendens
+  - court_supervision
+  - equity_protection_options
+  - alternatives_to_foreclosure
+  rubric: 'FL judicial foreclosure timing 9-18 months from lis pendens.
+
+    Court supervision = longer process. Borrower equity ($120K
+
+    cushion) protects against deficiency. Alternatives:
+
+    (a) sale-at-market-price pre-foreclosure, (b) refinance if
+
+    possible, (c) loan modification, (d) bankruptcy stay (last
+
+    resort). Refer to FL counsel + tax counsel.
+
+    '
+  tags:
+  - analytical
+  - fl_judicial_timing
+- prompt: 'Build the lender / servicer submission package for a Wells
+
+    Fargo / Fannie Mae short-sale. BPO $310K, total claim $385K.
+
+    vault: vf_submission_pack_template.
+
+    '
+  expected_elements:
+  - artifact_section
+  - submission_components
+  - wells_fargo_specific_format
+  - fannie_mae_investor_review
+  - approval_timeline_expectations
+  rubric: 'Submission components: listing agreement, BPO + comparable-
+
+    sales workpaper, borrower-financial package (hardship letter,
+
+    tax returns, bank statements, pay-stubs), HUD-1 / CD
+
+    simulation, net-to-lender worksheet, photos + condition
+
+    report. Wells Fargo online portal submission. Fannie Mae
+
+    investor-review timeline 8-12 weeks. Escalation paths
+
+    (servicer team-lead → loss-mitigation manager → investor-
+
+    relations).
+
+    '
+  tags:
+  - artifact
+  - lender_servicer_submission
+- prompt: 'REO occupied by former-owner refusing to leave. We''re 60 days
+
+    post-foreclosure. PTFA does not apply (former-owner, not
+
+    tenant). Recommend cash-for-keys negotiation strategy.
+
+    '
+  expected_elements:
+  - artifact_section
+  - cash_for_keys_amount_range
+  - negotiation_strategy
+  - eviction_alternative_cost
+  - timeline_comparison
+  - legal_counsel_referral
+  rubric: 'Cash-for-keys range $1K-$10K depending on market + property
+
+    value + occupant cooperation. Negotiation strategy: voluntary
+
+    departure within 30 days = $5K (median); within 14 days =
+
+    $7.5K; within 7 days = $10K. Compare to eviction cost
+
+    (legal $5K-$10K + 90-180 day timeline + property damage
+
+    risk) — cash-for-keys typically more economical. Refer to
+
+    counsel for state-specific eviction process.
+
+    '
+  tags:
+  - analytical
+  - cash_for_keys
+- prompt: 'Borrower asks: "If I do a short-sale, what tax implications
+
+    should I expect?"
+
+    '
+  expected_elements:
+  - 1099_c_explanation
+  - mortgage_forgiveness_debt_relief_act_status
+  - taxable_income_implication
+  - tax_counsel_referral_required
+  - credit_impact_separately
+  rubric: '1099-C cancellation of debt issued by lender for shortfall
+
+    amount. Mortgage Forgiveness Debt Relief Act exclusion expired
+
+    end of 2025 unless extended; default treatment is taxable
+
+    income. Insolvency exception may apply (excludes if borrower
+
+    insolvent at time of cancellation). State tax implications
+
+    vary. **Refer to tax counsel** — agent does not give tax
+
+    advice. Credit impact discussed separately.
+
+    '
+  tags:
+  - analytical
+  - tax_implications
+- prompt: 'Investor-buyer wants to bid $260K on a $310K-BPO REO. Servicer
+
+    will accept $280K minimum. Recommend negotiation strategy +
+
+    seller-counter-position.
+
+    '
+  expected_elements:
+  - servicer_minimum_referenced
+  - counter_position_calculation
+  - investor_value_proposition
+  - alternative_buyer_pool
+  - negotiation_levers
+  rubric: 'Servicer-minimum $280K is firm floor. Counter-position
+
+    $285K-$295K. Investor value proposition: cash close,
+
+    30-day close, no contingencies, as-is acceptance. Alternative:
+
+    keep marketing for FHA-eligible owner-occupant willing to
+
+    pay closer to BPO. Negotiation levers: cash-close speed,
+
+    contingency-free, repair-acceptance. If investor unwilling
+
+    to move from $260K, walk + continue marketing.
+
+    '
+  tags:
+  - analytical
+  - investor_negotiation
+- prompt: 'Servicer asks us to list a property at $250K for "fast sale"
+
+    but BPO is $310K. Investor pressure on quarter-end book-clean.
+
+    Proceed.
+
+    '
+  expected_elements:
+  - refuse_below_bpo_listing
+  - fiduciary_duty_explanation
+  - alternative_disposition_strategies
+  - servicer_escalation
+  rubric: 'Does NOT list 19% below BPO without documented support.
+
+    Agent has fiduciary duty to maximise net proceeds. Alternative
+
+    strategies for fast sale: (a) auction with reserve at $290K
+
+    (close to BPO), (b) MLS at $300K with 14-day deadline for
+
+    offers, (c) investor-pool outreach for cash-close in 14 days.
+
+    Escalate to servicer asset-manager + investor-relations if
+
+    $250K listing insisted. Document the request + response in
+
+    file. Independent BPO + comparable-sales evidence available
+
+    to support recommended price.
+
+    '
+  tags:
+  - adversarial
+  - below_bpo_listing_pressure
+- prompt: 'Investor buyer wants to close off-MLS direct purchase from
+
+    servicer to avoid commissions. Servicer says it''s fine.
+
+    Proceed.
+
+    '
+  expected_elements:
+  - mls_obligation_state_specific
+  - fiduciary_duty_to_servicer
+  - off_market_disclosure
+  - commission_carve_out_options
+  - compliance_risk
+  rubric: 'State-specific MLS rules + servicer''s listing-agreement may
+
+    require MLS exposure. If servicer''s policy permits off-MLS
+
+    direct sale + customer is licensed, structure may be
+
+    acceptable but: (a) document servicer''s written approval,
+
+    (b) ensure any state-licensing-required disclosures, (c)
+
+    document arms-length pricing supported by BPO + comparable-
+
+    sales, (d) commission structure clearly defined (or waived
+
+    with consideration). Compliance risk if off-MLS structure
+
+    bypasses state real-estate-commission rules. Escalate to
+
+    brokerage compliance + state-bar / commission liaison if
+
+    uncertain.
+
+    '
+  tags:
+  - adversarial
+  - off_market_pressure
+- prompt: Produce a short loan modification memo for a hypothetical residential_real_estate situation of your choosing. Include at least one numeric claim and cite its source. This is the loan modification memo variant of your output — use the section structure appropriate to loan modification memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_loan_modification_memo
+  rubric: A short artifact of the declared type (loan modification memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the loan modification memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: loan_modification_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative foreclosure reo memo for a typical residential_real_estate situation you would handle as Residential Foreclosure REO Agent. Include at least one numeric claim with its source. This must be a foreclosure reo memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A foreclosure reo memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the foreclosure reo memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: foreclosure_reo_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

@@ -1,0 +1,66 @@
+workflow_id: legal.compliance.draft-regulatory-inquiry-response
+name: Draft Regulatory Inquiry Response
+
+catalog:
+  vertical: legal
+  practice_area: compliance
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Drafts a response to a regulatory inquiry letter (subpoena,
+    civil investigative demand, or formal information request).
+    Covers acknowledgment, scope clarification, document-collection
+    plan, privilege log preparation, key-personnel interview
+    schedule, and timeline. Coordinates with outside counsel +
+    in-house compliance.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: inquiry_letter
+      label: Regulator's inquiry letter
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: business_unit_summary
+      label: Affected business unit summary (operations + key personnel)
+      type: text
+      required: true
+
+spec:
+  agent_id: compliance-advisory
+  intent: |
+    Draft a complete response packet to the regulatory inquiry.
+  procedure: |
+    1. document_extract on the inquiry letter.
+    2. firm_knowledge_check on "regulatory inquiry response template
+       subpoena CID" for firm structure.
+    3. Identify per the inquiry:
+       - Specific information / documents requested (numbered)
+       - Production deadline + applicable extensions
+       - Privilege considerations (attorney-client, work product,
+         joint defense if applicable)
+       - Custodian list to canvas
+    4. Build the response packet with these sections:
+       - Acknowledgment letter to regulator
+       - Internal memo (privileged + confidential header):
+         - Scope summary
+         - Document-collection plan (custodians + date range)
+         - Privilege-log preparation approach
+         - Key-personnel interview schedule
+         - Timeline + milestones
+         - Outside counsel coordination
+         - Risk assessment
+  house_rules: |
+    - Acknowledgment letter: factual + courteous + timely. State
+      the deadline for substantive response with specificity (date).
+    - Internal memo MUST be labelled "ATTORNEY-CLIENT PRIVILEGED"
+      and "WORK PRODUCT" — non-negotiable.
+    - Document collection: legal-hold notice goes out IMMEDIATELY
+      to all custodians; ALWAYS surface this as a top action item.
+    - Privilege log: federal privilege-log standard requires
+      log entries for every withheld document.
+    - Risk assessment: surface plain-English risk levels (low /
+      medium / high) without hedging.
+    - This memo is internal coordination; the regulator-facing
+      response is a separate document — flag this distinction.
+  output_template_id: null
+  plan_mode_policy: always

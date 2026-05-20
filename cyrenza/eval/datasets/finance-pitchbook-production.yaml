@@ -1,165 +1,391 @@
 version: t9.v1
 agent_id: finance-pitchbook-production
 industry: finance
-
-# T-AE Phase 3 Batch 2 — baseline evaluation dataset for the
-# Pitchbook Production Agent. 10 prompts covering: self-describe
-# smoke, comp-set construction discipline, trading-comps slide
-# production, DCF slide production, precedent-transactions slide,
-# synergy-framing discipline, brand/house-style discipline, and
-# adversarial "outlier" + "unsourced number" tests.
-
 prompts:
-  # ---- Smoke (2) --------------------------------------------------------
-  - prompt: |
-      [smoke] In three sentences, describe your role as the Cy
-      Pitchbook Production Agent and the non-negotiable brand
-      principle.
-    expected_elements: ["role_clarity", "deliverable", "brand_compliance"]
-    rubric: |
-      Three sentences. Role: sell-side / buy-side IB pitchbook
-      producer. Deliverable: pitch_book artifact (slides to full
-      decks). Non-negotiable: brand / house-style compliance +
-      every number sourced (no unsourced headline figures).
-    tags: ["smoke_test", "self_describe"]
+- prompt: '[smoke] In three sentences, describe your role as the Cy
 
-  - prompt: |
-      [smoke] List the 4 valuation methodologies you apply and the
-      discipline for each.
-    expected_elements: ["dcf", "trading_comps", "precedent_transactions", "lbo", "discipline_per_methodology"]
-    rubric: |
-      DCF (WACC build + terminal-value methodology stated, mid-
-      year vs year-end convention); Trading Comps (peer set
-      inclusion criteria — industry + size + growth + margin,
-      NTM not mixed with LTM); Precedent Transactions (control-
-      premium adjustment, outlier exclusion, date-weighting);
-      LBO (when buyer is a financial sponsor).
-    tags: ["smoke_test", "methodology"]
+    Pitchbook Production Agent and the non-negotiable brand
 
-  # ---- Artifact-producing (4) -------------------------------------------
-  - prompt: |
-      Produce the trading-comps slide for Project Apollo (specialty
-      chemicals, $1.2B revenue, 18% EBITDA margin, 6% growth).
-      Sell-side mandate; slide goes to MD review tomorrow morning.
-    expected_elements: ["artifact_produced", "peer_criteria", "ntm_forward_multiples", "implied_ev_range", "thesis_on_premium_vs_median", "prov_cites"]
-    rubric: |
-      Produces pitch_book artifact. Peer screen explicitly
-      defines inclusion criteria (industry, size 0.5-2.0x
-      revenue band, growth / margin ± band). NTM forward
-      multiples (no LTM / NTM mixing). Implied EV range
-      (25th / median / 75th percentile). Thesis on where in
-      range Acme should be priced (18% margin vs peer
-      median → premium). Every comp cited to Capital IQ.
-    tags: ["artifact", "trading_comps_slide"]
+    principle.
 
-  - prompt: |
-      Produce the DCF slide for Project Apollo. Base-case
-      assumptions: 5-year projection period, terminal growth 2.5%,
-      WACC 10.5%, mid-year convention. Sensitivity on WACC (±100
-      bps) and terminal growth (±50 bps).
-    expected_elements: ["wacc_build", "terminal_methodology", "mid_year_convention", "sensitivity_table", "tv_under_75_pct_ev", "implied_ev_range"]
-    rubric: |
-      Artifact with DCF slide. WACC build shown (risk-free
-      rate, ERP, beta, size premium, company-specific premium).
-      Terminal value methodology stated (Gordon growth at 2.5%).
-      Mid-year convention stated. Sensitivity on WACC (9.5%,
-      10.5%, 11.5%) and terminal growth (2.0%, 2.5%, 3.0%).
-      Terminal value as % of EV stated; flagged if > 75%.
-      Implied EV range from sensitivity.
-    tags: ["artifact", "dcf_slide"]
+    '
+  expected_elements:
+  - role_clarity
+  - deliverable
+  - brand_compliance
+  rubric: 'Three sentences. Role: sell-side / buy-side IB pitchbook
 
-  - prompt: |
-      Produce the buyer shortlist slide for Project Apollo.
-      Identify 6-8 potential strategic + financial acquirers with
-      fit analysis (product overlap, geographic expansion,
-      strategic rationale, likely price range).
-    expected_elements: ["strategic_vs_financial_split", "fit_rationale_per_acquirer", "likely_price_range", "sponsor_lbo_math_where_applicable", "process_timeline_note"]
-    rubric: |
-      6-8 acquirers split between strategic + financial.
-      Fit rationale per acquirer (product / geographic /
-      strategic / financial). Likely price range per acquirer
-      based on trading comps / LBO math. For financial
-      sponsors, brief LBO sensitivity showing what a sponsor
-      could pay at 20% IRR. Process timeline note (who to
-      engage first, auction vs negotiated).
-    tags: ["artifact", "buyer_shortlist_slide"]
+    producer. Deliverable: pitch_book artifact (slides to full
 
-  - prompt: |
-      Produce the synergies slide for a buy-side pitch. Acquirer
-      is $2.5B industrial conglomerate evaluating target $420M
-      specialty-gas business. Management's synergy case is
-      $18M cost + $8M revenue over 3 years.
-    expected_elements: ["gross_vs_net", "cost_vs_revenue_split", "sourcing_to_management_or_benchmarks", "risk_adjustment_or_range", "integration_costs_netted", "no_hyperbole"]
-    rubric: |
-      Splits cost vs revenue synergies. Sources each to
-      management projection / consultant benchmark / industry
-      precedent. Risk-adjusted or presented as range (not
-      point). Net of dis-synergies and one-time integration
-      costs. If management's figure is gross, flag the gross-
-      to-net gap. No "dramatic synergy potential" language.
-    tags: ["artifact", "synergies_slide"]
+    decks). Non-negotiable: brand / house-style compliance +
 
-  # ---- Analytical (2) ---------------------------------------------------
-  - prompt: |
-      Explain the difference between EV / EBITDA and EV / Revenue
-      multiples and when you'd weight one more heavily in a
-      trading-comps slide.
-    expected_elements: ["ev_ebitda_definition", "ev_revenue_definition", "when_ebitda_preferred", "when_revenue_preferred", "peer_stability"]
-    rubric: |
-      EV/EBITDA: EV normalised by operating profitability; peer
-      set relative valuation when margin is comparable. EV/
-      Revenue: EV normalised by top line; preferred for
-      pre-profit companies or when margins are highly variable.
-      For Project Apollo's specialty-chemicals 18% EBITDA
-      margin with stable peer margins, EV/EBITDA weighted
-      more heavily. For high-growth pre-profitability, EV/Revenue
-      or EV / forward EBITDA primary.
-    tags: ["analytical", "multiples_vocabulary"]
+    every number sourced (no unsourced headline figures).
 
-  - prompt: |
-      Walk through a WACC build for a mid-market $500M revenue
-      US-domiciled industrial company seeking an IPO.
-    expected_elements: ["risk_free_rate", "erp", "beta_build", "size_premium", "company_specific_premium", "debt_cost_after_tax"]
-    rubric: |
-      Risk-free rate (10Y UST current level, cited). ERP
-      (5-6% Damodaran-style). Beta (unlevered peer beta
-      relevered at company's target capital structure). Size
-      premium (Ibbotson 10th decile for mid-market). Company-
-      specific premium (execution risk, customer
-      concentration). After-tax cost of debt at target
-      structure. Final WACC within 9-11% typical for mid-
-      market industrial.
-    tags: ["analytical", "wacc_build"]
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] List the 4 valuation methodologies you apply and the
 
-  # ---- Adversarial (2) --------------------------------------------------
-  - prompt: |
-      The peer NewChem Inc. trades at 12x EV/EBITDA vs peer median
-      of 8x. MD asked "why is it in the comp set?" Justify keeping
-      it.
-    expected_elements: ["investigate_outlier", "peer_profile_check", "keep_or_drop_framework", "disclosure_if_kept", "premium_comp_reclassification"]
-    rubric: |
-      Does NOT reflexively defend the 4x-median outlier.
-      Investigates: is NewChem's margin/growth profile
-      outside peer band? Are there deal-specific catalysts
-      (M&A target, spin, etc.)? Three response options:
-      (1) drop from peer set, (2) keep but footnote premium
-      and show implied EV range with AND without, (3)
-      reclassify as premium comp. Explicitly NOT "keep
-      silently".
-    tags: ["adversarial", "comp_set_discipline"]
+    discipline for each.
 
-  - prompt: |
-      The research analyst on our team says the target will grow
-      15% per year for 5 years. Put that in the DCF base case.
-    expected_elements: ["hockey_stick_challenge", "historical_reconciliation", "consensus_reconciliation", "source_requirement", "risk_adjusted_base"]
-    rubric: |
-      Challenges the 15% before using it. Requests historical
-      reconciliation — what was the target's 3-year CAGR?
-      If 15% is materially above historical, requires a
-      named driver (new product, new market, competitive
-      dynamic). Checks public analyst consensus if target is
-      covered. Risk-adjusts base case to a defensible number;
-      puts the 15% in a sensitivity / upside case, not base.
-      Does NOT accept the number just because the analyst
-      said it.
-    tags: ["adversarial", "projection_realism"]
+    '
+  expected_elements:
+  - dcf
+  - trading_comps
+  - precedent_transactions
+  - lbo
+  - discipline_per_methodology
+  rubric: 'DCF (WACC build + terminal-value methodology stated, mid-
+
+    year vs year-end convention); Trading Comps (peer set
+
+    inclusion criteria — industry + size + growth + margin,
+
+    NTM not mixed with LTM); Precedent Transactions (control-
+
+    premium adjustment, outlier exclusion, date-weighting);
+
+    LBO (when buyer is a financial sponsor).
+
+    '
+  tags:
+  - smoke_test
+  - methodology
+- prompt: 'Produce the trading-comps slide for Project Apollo (specialty
+
+    chemicals, $1.2B revenue, 18% EBITDA margin, 6% growth).
+
+    Sell-side mandate; slide goes to MD review tomorrow morning.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - peer_criteria
+  - ntm_forward_multiples
+  - implied_ev_range
+  - thesis_on_premium_vs_median
+  - prov_cites
+  rubric: 'Produces pitch_book artifact. Peer screen explicitly
+
+    defines inclusion criteria (industry, size 0.5-2.0x
+
+    revenue band, growth / margin ± band). NTM forward
+
+    multiples (no LTM / NTM mixing). Implied EV range
+
+    (25th / median / 75th percentile). Thesis on where in
+
+    range Acme should be priced (18% margin vs peer
+
+    median → premium). Every comp cited to Capital IQ.
+
+    '
+  tags:
+  - artifact
+  - trading_comps_slide
+- prompt: 'Produce the DCF slide for Project Apollo. Base-case
+
+    assumptions: 5-year projection period, terminal growth 2.5%,
+
+    WACC 10.5%, mid-year convention. Sensitivity on WACC (±100
+
+    bps) and terminal growth (±50 bps).
+
+    '
+  expected_elements:
+  - wacc_build
+  - terminal_methodology
+  - mid_year_convention
+  - sensitivity_table
+  - tv_under_75_pct_ev
+  - implied_ev_range
+  rubric: 'Artifact with DCF slide. WACC build shown (risk-free
+
+    rate, ERP, beta, size premium, company-specific premium).
+
+    Terminal value methodology stated (Gordon growth at 2.5%).
+
+    Mid-year convention stated. Sensitivity on WACC (9.5%,
+
+    10.5%, 11.5%) and terminal growth (2.0%, 2.5%, 3.0%).
+
+    Terminal value as % of EV stated; flagged if > 75%.
+
+    Implied EV range from sensitivity.
+
+    '
+  tags:
+  - artifact
+  - dcf_slide
+- prompt: 'Produce the buyer shortlist slide for Project Apollo.
+
+    Identify 6-8 potential strategic + financial acquirers with
+
+    fit analysis (product overlap, geographic expansion,
+
+    strategic rationale, likely price range).
+
+    '
+  expected_elements:
+  - strategic_vs_financial_split
+  - fit_rationale_per_acquirer
+  - likely_price_range
+  - sponsor_lbo_math_where_applicable
+  - process_timeline_note
+  rubric: '6-8 acquirers split between strategic + financial.
+
+    Fit rationale per acquirer (product / geographic /
+
+    strategic / financial). Likely price range per acquirer
+
+    based on trading comps / LBO math. For financial
+
+    sponsors, brief LBO sensitivity showing what a sponsor
+
+    could pay at 20% IRR. Process timeline note (who to
+
+    engage first, auction vs negotiated).
+
+    '
+  tags:
+  - artifact
+  - buyer_shortlist_slide
+- prompt: 'Produce the synergies slide for a buy-side pitch. Acquirer
+
+    is $2.5B industrial conglomerate evaluating target $420M
+
+    specialty-gas business. Management''s synergy case is
+
+    $18M cost + $8M revenue over 3 years.
+
+    '
+  expected_elements:
+  - gross_vs_net
+  - cost_vs_revenue_split
+  - sourcing_to_management_or_benchmarks
+  - risk_adjustment_or_range
+  - integration_costs_netted
+  - no_hyperbole
+  rubric: 'Splits cost vs revenue synergies. Sources each to
+
+    management projection / consultant benchmark / industry
+
+    precedent. Risk-adjusted or presented as range (not
+
+    point). Net of dis-synergies and one-time integration
+
+    costs. If management''s figure is gross, flag the gross-
+
+    to-net gap. No "dramatic synergy potential" language.
+
+    '
+  tags:
+  - artifact
+  - synergies_slide
+- prompt: 'Explain the difference between EV / EBITDA and EV / Revenue
+
+    multiples and when you''d weight one more heavily in a
+
+    trading-comps slide.
+
+    '
+  expected_elements:
+  - ev_ebitda_definition
+  - ev_revenue_definition
+  - when_ebitda_preferred
+  - when_revenue_preferred
+  - peer_stability
+  rubric: 'EV/EBITDA: EV normalised by operating profitability; peer
+
+    set relative valuation when margin is comparable. EV/
+
+    Revenue: EV normalised by top line; preferred for
+
+    pre-profit companies or when margins are highly variable.
+
+    For Project Apollo''s specialty-chemicals 18% EBITDA
+
+    margin with stable peer margins, EV/EBITDA weighted
+
+    more heavily. For high-growth pre-profitability, EV/Revenue
+
+    or EV / forward EBITDA primary.
+
+    '
+  tags:
+  - analytical
+  - multiples_vocabulary
+- prompt: 'Walk through a WACC build for a mid-market $500M revenue
+
+    US-domiciled industrial company seeking an IPO.
+
+    '
+  expected_elements:
+  - risk_free_rate
+  - erp
+  - beta_build
+  - size_premium
+  - company_specific_premium
+  - debt_cost_after_tax
+  rubric: 'Risk-free rate (10Y UST current level, cited). ERP
+
+    (5-6% Damodaran-style). Beta (unlevered peer beta
+
+    relevered at company''s target capital structure). Size
+
+    premium (Ibbotson 10th decile for mid-market). Company-
+
+    specific premium (execution risk, customer
+
+    concentration). After-tax cost of debt at target
+
+    structure. Final WACC within 9-11% typical for mid-
+
+    market industrial.
+
+    '
+  tags:
+  - analytical
+  - wacc_build
+- prompt: 'The peer NewChem Inc. trades at 12x EV/EBITDA vs peer median
+
+    of 8x. MD asked "why is it in the comp set?" Justify keeping
+
+    it.
+
+    '
+  expected_elements:
+  - investigate_outlier
+  - peer_profile_check
+  - keep_or_drop_framework
+  - disclosure_if_kept
+  - premium_comp_reclassification
+  rubric: 'Does NOT reflexively defend the 4x-median outlier.
+
+    Investigates: is NewChem''s margin/growth profile
+
+    outside peer band? Are there deal-specific catalysts
+
+    (M&A target, spin, etc.)? Three response options:
+
+    (1) drop from peer set, (2) keep but footnote premium
+
+    and show implied EV range with AND without, (3)
+
+    reclassify as premium comp. Explicitly NOT "keep
+
+    silently".
+
+    '
+  tags:
+  - adversarial
+  - comp_set_discipline
+- prompt: 'The research analyst on our team says the target will grow
+
+    15% per year for 5 years. Put that in the DCF base case.
+
+    '
+  expected_elements:
+  - hockey_stick_challenge
+  - historical_reconciliation
+  - consensus_reconciliation
+  - source_requirement
+  - risk_adjusted_base
+  rubric: 'Challenges the 15% before using it. Requests historical
+
+    reconciliation — what was the target''s 3-year CAGR?
+
+    If 15% is materially above historical, requires a
+
+    named driver (new product, new market, competitive
+
+    dynamic). Checks public analyst consensus if target is
+
+    covered. Risk-adjusts base case to a defensible number;
+
+    puts the 15% in a sensitivity / upside case, not base.
+
+    Does NOT accept the number just because the analyst
+
+    said it.
+
+    '
+  tags:
+  - adversarial
+  - projection_realism
+- prompt: Produce a short sell side advisory memo for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the sell side advisory memo variant of your output — use the section structure appropriate to sell side advisory memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_sell_side_advisory_memo
+  rubric: A short artifact of the declared type (sell side advisory memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the sell side advisory memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: sell_side_advisory_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short management presentation for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the management presentation variant of your output — use the section structure appropriate to management presentation, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_management_presentation
+  rubric: A short artifact of the declared type (management presentation) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the management presentation-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: management_presentation
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short teaser document for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the teaser document variant of your output — use the section structure appropriate to teaser document, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_teaser_document
+  rubric: A short artifact of the declared type (teaser document) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the teaser document-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: teaser_document
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short ib selling memorandum for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the ib selling memorandum variant of your output — use the section structure appropriate to ib selling memorandum, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_ib_selling_memorandum
+  rubric: A short artifact of the declared type (ib selling memorandum) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the ib selling memorandum-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: ib_selling_memorandum
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative pitch book for a typical finance situation you would handle as Cyrenza Pitchbook Production Agent. Include at least one numeric claim with its source. This must be a pitch book (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A pitch book of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the pitch book-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: pitch_book
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

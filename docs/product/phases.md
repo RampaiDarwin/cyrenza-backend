@@ -169,9 +169,10 @@ Nothing. Tranche 8 is additive.
 * `orchestration_enabled` + the entire `cyrenza/pipeline/orchestration/`
   subsystem (16 files). The orchestration engine was flag-gated,
   default OFF, with no production tenant opted in. The pipeline is
-  now a single agentic loop (`pipeline/stream.py`). `ExecutionPlanRow`
-  and `ExecutionPhaseLogRow` are preserved so the workflow router can
-  replay past runs.
+  now a single agentic loop (`pipeline/stream.py`). The `ExecutionPlanRow`
+  and `ExecutionPhaseLogRow` historical-replay tables were dropped in
+  Phase A (migration 080, 2026-05-15) — no live caller remained after
+  the orchestration engine retired in April 2026.
 * `citation_semantic_validation` — never wired into a tenant; the
   PROV coverage gate replaced the ambition.
 * `routing_v2_enabled` — the v2 matcher was the only path for two

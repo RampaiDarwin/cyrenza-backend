@@ -70,9 +70,8 @@ def test_folder_calls_do_not_count():
 
 
 def test_other_tools_not_counted():
-    """Loop detection only fires on vault_fetch_file — rag_query /
-    vault_search are independent."""
-    history = [_call("rag_query", query="x") for _ in range(20)]
+    """Loop detection only fires on vault_fetch_file — vault_search is independent."""
+    history = [_call("vault_search", query="x") for _ in range(20)]
     decision = detect_loop_pattern(history, LOOP_TARGET_TOOL)
     assert not decision.should_warn
     assert not decision.should_refuse
@@ -80,7 +79,7 @@ def test_other_tools_not_counted():
 
 def test_upcoming_is_not_target_never_fires():
     history = [_call(LOOP_TARGET_TOOL, file_id=f"f{i}") for i in range(20)]
-    decision = detect_loop_pattern(history, "rag_query")
+    decision = detect_loop_pattern(history, "vault_search")
     assert not decision.should_warn
     assert not decision.should_refuse
 
@@ -90,7 +89,7 @@ def test_should_refuse_loop_shim_agrees():
                for i in range(LOOP_HARD_CEILING)]
     assert should_refuse_loop(history, LOOP_TARGET_TOOL, {"file_id": "fN"})
     # Other tools never refused.
-    assert not should_refuse_loop(history, "rag_query", {"query": "q"})
+    assert not should_refuse_loop(history, "vault_search", {"query": "q"})
     assert not should_refuse_loop(
         history, "vault_fetch_folder", {"folder_id": "fld"},
     )

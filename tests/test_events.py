@@ -14,8 +14,6 @@ from cyrenza.pipeline.events import (
     EventType,
     StopReason,
     StreamEvent,
-    artifact_block_start,
-    artifact_block_stop,
     content_block_delta,
     content_block_start,
     content_block_stop,
@@ -129,23 +127,36 @@ class TestToolResultEvent:
         assert evt.data["execution_time_ms"] == 123.5
         assert evt.data["is_error"] is False
 
-    def test_truncates_large_output(self):
+    def test_full_size_reported_for_large_output(self):
+        """2026-05 wire change — `output` is NOT in the SSE payload.
+        `full_size_bytes` is still emitted so the FE can label a
+        "Show full (8 KB)" disclosure if it offers one. Power users
+        fetch the actual content via the persisted tool-result endpoint."""
         big_output = "x" * 8000
         evt = tool_result_event(
-            STREAM, "tu-2", "rag_query", {}, big_output,
+            STREAM, "tu-2", "vault_search", {}, big_output,
             is_error=False, execution_time_ms=50.0,
         )
         assert evt.data["full_size_bytes"] == 8000
-        assert len(evt.data["output"]) < 8000
-        assert evt.data["output"].endswith("... [truncated]")
+        assert "output" not in evt.data, (
+            "raw output JSON must NOT be on the SSE wire (FE was "
+            "rendering it as a debug dump). See "
+            "GET /v1/conversations/{cid}/messages/{mid}/tool-results/{tu_id} "
+            "for the persisted detail endpoint."
+        )
 
-    def test_small_output_not_truncated(self):
-        small = "short result"
+    def test_input_not_in_payload(self):
+        """Same wire change — `input` is also not on the SSE payload.
+        The FE renders `display_label` instead, which already carries
+        the human-readable form of the input args."""
         evt = tool_result_event(
-            STREAM, "tu-3", "calculator", {}, small,
+            STREAM, "tu-4", "vault_search",
+            {"query": "indemnity caps", "top_k": 8},
+            "small output",
             is_error=False, execution_time_ms=1.0,
         )
-        assert evt.data["output"] == small
+        assert "input" not in evt.data
+        assert evt.data["display_label"] == 'Searching vault for “indemnity caps”'
 
 
 class TestTokenBudgetWarning:
@@ -178,10 +189,16 @@ class TestErrorEvent:
         assert evt.data["error_message"] == "something broke"
         assert evt.data["recoverable"] is False
 
-    def test_legacy_nested_format(self):
+    def test_flat_wire_contract_only(self):
+        """Phase A (2026-05-15) deleted the deprecated nested
+        ``error.{type, message}`` shape. The payload must carry only the
+        flat ``error_code`` / ``error_message`` fields."""
         evt = error_event(STREAM, "timeout", code="timeout_error")
-        assert evt.data["error"]["type"] == "timeout_error"
-        assert evt.data["error"]["message"] == "timeout"
+        assert "error" not in evt.data, (
+            "Deprecated nested error shape resurfaced. Phase A removed it."
+        )
+        assert evt.data["error_code"] == "timeout_error"
+        assert evt.data["error_message"] == "timeout"
 
 
 class TestSSEFormat:
@@ -208,40 +225,77 @@ class TestSSEFormat:
         uuid.UUID(evt.event_id)  # raises ValueError if not valid UUID
 
 
-class TestArtifactEvents:
-    def test_artifact_block_start_includes_artifact_id(self):
-        evt = artifact_block_start(STREAM, 3, title="Report", format="docx", artifact_id="art-001")
-        assert evt.event_type == EventType.CONTENT_BLOCK_START
-        block = evt.data["content_block"]
-        assert block["type"] == "artifact"
-        assert block["artifact_id"] == "art-001"
-        assert block["title"] == "Report"
-        assert block["format"] == "docx"
+# TestArtifactEvents class removed 2026-05-10.
+# The artifact_block_start / artifact_block_stop factories it pinned
+# were deleted (redundant with create_artifact's tool_result event).
+# See `cyrenza/pipeline/events.py` _DELETED_artifact_block_factories
+# marker docstring for the rationale.
 
-    def test_artifact_block_start_default_empty_artifact_id(self):
-        evt = artifact_block_start(STREAM, 3, title="Report", format="docx")
-        assert evt.data["content_block"]["artifact_id"] == ""
 
-    def test_artifact_block_stop_has_full_metadata(self):
-        evt = artifact_block_stop(
-            STREAM, 3, artifact_id="art-001", title="Report",
-            format="docx", size_bytes=5000,
-            download_url="/v1/artifacts/art-001/download", filename="report.docx",
+class TestChoiceEvent:
+    """2026-05-11 — structured-decision affordance. Replaces the
+    prose-decision anti-pattern; the FE renders a button picker
+    instead of asking the user to type a free-text answer the
+    model has to interpret.
+    """
+
+    def test_choice_event_basic_shape(self):
+        from cyrenza.pipeline.events import choice_event
+
+        evt = choice_event(
+            STREAM,
+            choice_id="aurora.cap_position",
+            prompt_text="Draft this as seller-protective or balanced market form?",
+            options=[
+                {"id": "seller_protective", "label": "Seller-protective"},
+                {"id": "balanced", "label": "Balanced market"},
+            ],
         )
-        assert evt.event_type == EventType.CONTENT_BLOCK_STOP
-        meta = evt.data["metadata"]
-        assert meta["type"] == "artifact"
-        assert meta["artifact_id"] == "art-001"
-        assert meta["download_url"] == "/v1/artifacts/art-001/download"
-        assert meta["size_bytes"] == 5000
-        assert meta["filename"] == "report.docx"
+        assert evt.event_type == EventType.CHOICE
+        assert evt.stream_id == STREAM
+        assert evt.data["choice_id"] == "aurora.cap_position"
+        assert evt.data["prompt_text"].startswith("Draft this")
+        assert len(evt.data["options"]) == 2
+        assert evt.data["default_option_id"] is None
+        assert evt.data["allow_freeform"] is False
+        assert evt.data["timeout_seconds"] is None
 
-    def test_artifact_start_stop_same_index(self):
-        start = artifact_block_start(STREAM, 5, title="CMA", format="pdf", artifact_id="art-002")
-        stop = artifact_block_stop(
-            STREAM, 5, artifact_id="art-002", title="CMA",
-            format="pdf", size_bytes=12000,
-            download_url="/v1/artifacts/art-002/download", filename="cma.pdf",
+    def test_choice_event_with_default_and_timeout(self):
+        from cyrenza.pipeline.events import choice_event
+
+        evt = choice_event(
+            STREAM,
+            choice_id="aurora.confidentiality_cap",
+            prompt_text="Confidentiality inside the cap, or super-cap fallback?",
+            options=[
+                {"id": "inside_cap", "label": "Inside general cap",
+                 "description": "Seller-protective opening"},
+                {"id": "super_cap", "label": "2x super-cap fallback",
+                 "description": "More customer-acceptable"},
+            ],
+            default_option_id="inside_cap",
+            timeout_seconds=120,
         )
-        assert start.data["index"] == stop.data["index"] == 5
-        assert start.data["content_block"]["artifact_id"] == stop.data["metadata"]["artifact_id"]
+        assert evt.data["default_option_id"] == "inside_cap"
+        assert evt.data["timeout_seconds"] == 120
+        assert evt.data["options"][0]["description"].startswith("Seller-protective")
+
+    def test_choice_event_sse_round_trip(self):
+        """SSE serialisation includes the choice payload intact."""
+        from cyrenza.pipeline.events import choice_event
+
+        evt = choice_event(
+            STREAM,
+            choice_id="export_format",
+            prompt_text="Export as DOCX or PDF?",
+            options=[
+                {"id": "docx", "label": "DOCX"},
+                {"id": "pdf", "label": "PDF"},
+            ],
+        )
+        text = evt.to_sse().decode()
+        assert text.startswith("event: choice\n")
+        data_line = [l for l in text.split("\n") if l.startswith("data: ")][0]
+        payload = json.loads(data_line.removeprefix("data: "))
+        assert payload["choice_id"] == "export_format"
+        assert len(payload["options"]) == 2

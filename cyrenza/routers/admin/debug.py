@@ -952,3 +952,292 @@ async def admin_review_rollup(
             for r in rows
         ],
     }
+
+
+# ===========================================================================
+# Gate 9 — chat-path reviewer admin endpoints (2026-05-11)
+# ===========================================================================
+
+
+@router.get("/admin/chat-reviewer/flagged-messages")
+async def admin_chat_reviewer_flagged_messages(
+    tenant_id: str = Query(..., min_length=1),
+    limit: int = Query(50, ge=1, le=200),
+    since_hours: int = Query(168, ge=1, le=720),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """List recent assistant messages flagged by the chat-path reviewer.
+
+    The chat reviewer writes its verdict to ``MessageRow.metadata_``
+    under the ``chat_review`` key. This endpoint returns rows where
+    that field exists and the review_status is ``failed`` (one or
+    more issues found). Used by the admin dashboard to surface
+    systemic issues per agent / tenant.
+
+    Filters:
+      * ``tenant_id`` — required, scopes the query.
+      * ``since_hours`` — look-back window, default 7 days (168h).
+      * ``limit`` — page size, default 50, max 200.
+
+    Returns: ``{rows: [{message_id, conversation_id, agent_id,
+    created_at, review_status, issues}], total}``.
+    """
+    require_admin(auth)
+    from cyrenza.models import MessageRow
+    from sqlalchemy import and_
+    from datetime import timedelta
+
+    cutoff = datetime.utcnow() - timedelta(hours=since_hours)
+
+    stmt = (
+        select(MessageRow)
+        .where(
+            and_(
+                MessageRow.tenant_id == tenant_id,
+                MessageRow.role == "assistant",
+                MessageRow.created_at >= cutoff,
+                # Postgres JSONB: "has key" via the ?-operator. SQLA
+                # exposes it as ``.has_key`` on the comparator.
+                MessageRow.metadata_["chat_review"].isnot(None),
+            )
+        )
+        .order_by(MessageRow.created_at.desc())
+        .limit(limit)
+    )
+    rows = (await session.execute(stmt)).scalars().all()
+
+    out: list[dict] = []
+    for r in rows:
+        verdict = (r.metadata_ or {}).get("chat_review") or {}
+        # Only surface rows that actually FAILED — the metadata may
+        # also carry passed/not_reviewed verdicts as a side-effect of
+        # the same writer, and admin dashboards focus on failures.
+        if verdict.get("review_status") != "failed":
+            continue
+        out.append({
+            "message_id": r.id,
+            "conversation_id": r.conversation_id,
+            "agent_id": r.agent_id,
+            "created_at": r.created_at,
+            "review_status": verdict.get("review_status"),
+            "judge_model": verdict.get("judge_model"),
+            "issues": verdict.get("issues", []),
+        })
+
+    return {
+        "tenant_id": tenant_id,
+        "since_hours": since_hours,
+        "total": len(out),
+        "rows": out,
+    }
+
+
+@router.get("/admin/quality-overview")
+async def admin_quality_overview(
+    tenant_id: str = Query(..., min_length=1),
+    since_hours: int = Query(168, ge=1, le=720),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Aggregate quality signal across all discipline layers — for the
+    operator dashboard that answers "is the platform getting better
+    or worse this week?".
+
+    Pulls together:
+      * Chat-reviewer verdicts (per-agent pass/fail/issues from
+        MessageRow.metadata_['chat_review']).
+      * Artifact reviewer pass/fail rates per agent (from
+        ArtifactRow.metadata_['review_status']).
+      * Counts of messages per agent (denominator for ratios).
+      * Top issue classes for the period.
+
+    The endpoint is intentionally a flat read: each panel of the
+    dashboard maps to a top-level key here. No nested-query magic;
+    just two SELECTs and Python aggregation. Cheap to run, cheap
+    to read, cheap to extend.
+    """
+    require_admin(auth)
+    from cyrenza.models import MessageRow, ArtifactRow
+    from sqlalchemy import and_
+    from datetime import timedelta
+
+    cutoff = datetime.utcnow() - timedelta(hours=since_hours)
+
+    # --- Chat-reviewer side ---
+    chat_stmt = (
+        select(MessageRow.agent_id, MessageRow.metadata_)
+        .where(
+            and_(
+                MessageRow.tenant_id == tenant_id,
+                MessageRow.role == "assistant",
+                MessageRow.created_at >= cutoff,
+            )
+        )
+    )
+    chat_rows = (await session.execute(chat_stmt)).all()
+
+    chat_by_agent: dict[str, dict[str, int]] = {}
+    chat_issue_classes: dict[str, int] = {}
+    chat_totals = {
+        "messages_total": 0,
+        "reviewed": 0,
+        "passed": 0,
+        "failed": 0,
+        "not_reviewed": 0,
+    }
+    for agent_id, meta in chat_rows:
+        chat_totals["messages_total"] += 1
+        a = agent_id or "unknown"
+        if a not in chat_by_agent:
+            chat_by_agent[a] = {
+                "messages_total": 0, "reviewed": 0,
+                "passed": 0, "failed": 0,
+            }
+        chat_by_agent[a]["messages_total"] += 1
+        verdict = (meta or {}).get("chat_review") if isinstance(meta, dict) else None
+        if not isinstance(verdict, dict):
+            continue
+        chat_totals["reviewed"] += 1
+        chat_by_agent[a]["reviewed"] += 1
+        status = verdict.get("review_status", "not_reviewed")
+        if status == "passed":
+            chat_totals["passed"] += 1
+            chat_by_agent[a]["passed"] += 1
+        elif status == "failed":
+            chat_totals["failed"] += 1
+            chat_by_agent[a]["failed"] += 1
+        else:
+            chat_totals["not_reviewed"] += 1
+        for issue in verdict.get("issues") or []:
+            cls = issue.get("issue_class") or "unknown"
+            chat_issue_classes[cls] = chat_issue_classes.get(cls, 0) + 1
+
+    # --- Artifact-reviewer side ---
+    art_stmt = (
+        select(ArtifactRow.agent_id, ArtifactRow.metadata_)
+        .where(
+            and_(
+                ArtifactRow.tenant_id == tenant_id,
+                ArtifactRow.created_at >= cutoff,
+            )
+        )
+    )
+    art_rows = (await session.execute(art_stmt)).all()
+
+    art_by_agent: dict[str, dict[str, int]] = {}
+    art_totals = {
+        "artifacts_total": 0,
+        "passed": 0,
+        "failed": 0,
+        "not_reviewed": 0,
+    }
+    for agent_id, meta in art_rows:
+        art_totals["artifacts_total"] += 1
+        a = agent_id or "unknown"
+        if a not in art_by_agent:
+            art_by_agent[a] = {
+                "artifacts_total": 0, "passed": 0,
+                "failed": 0, "not_reviewed": 0,
+            }
+        art_by_agent[a]["artifacts_total"] += 1
+        status = (meta or {}).get("review_status") if isinstance(meta, dict) else None
+        if status == "passed":
+            art_totals["passed"] += 1
+            art_by_agent[a]["passed"] += 1
+        elif status == "failed":
+            art_totals["failed"] += 1
+            art_by_agent[a]["failed"] += 1
+        else:
+            art_totals["not_reviewed"] += 1
+            art_by_agent[a]["not_reviewed"] += 1
+
+    return {
+        "tenant_id": tenant_id,
+        "since_hours": since_hours,
+        "chat": {
+            "totals": chat_totals,
+            "by_agent": chat_by_agent,
+            "issue_classes": chat_issue_classes,
+        },
+        "artifact": {
+            "totals": art_totals,
+            "by_agent": art_by_agent,
+        },
+    }
+
+
+@router.get("/admin/chat-reviewer/stats")
+async def admin_chat_reviewer_stats(
+    tenant_id: str = Query(..., min_length=1),
+    since_hours: int = Query(168, ge=1, le=720),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Aggregate stats for the chat-path reviewer: pass/fail counts
+    per agent, issue-class distribution, judge-model split.
+
+    Aggregates across MessageRow.metadata_['chat_review'] for the
+    tenant in the look-back window. Lower-cardinality complement to
+    the per-message endpoint — useful for trend charts.
+
+    The aggregation runs in Python (post-fetch) rather than as a
+    SQL JSONB query because the rollup is small (≤ few thousand
+    rows in a typical week) and the JSONB path-expressions cross
+    too many keys for SQL to be cleaner than Python.
+    """
+    require_admin(auth)
+    from cyrenza.models import MessageRow
+    from sqlalchemy import and_
+    from datetime import timedelta
+
+    cutoff = datetime.utcnow() - timedelta(hours=since_hours)
+
+    stmt = (
+        select(MessageRow.agent_id, MessageRow.metadata_)
+        .where(
+            and_(
+                MessageRow.tenant_id == tenant_id,
+                MessageRow.role == "assistant",
+                MessageRow.created_at >= cutoff,
+                MessageRow.metadata_["chat_review"].isnot(None),
+            )
+        )
+    )
+    rows = (await session.execute(stmt)).all()
+
+    by_agent: dict[str, dict[str, int]] = {}
+    by_issue_class: dict[str, int] = {}
+    by_severity: dict[str, int] = {0: 0, "major": 0, "minor": 0}
+    judge_models: dict[str, int] = {}
+    totals = {"passed": 0, "failed": 0, "not_reviewed": 0}
+
+    for agent_id, meta in rows:
+        verdict = (meta or {}).get("chat_review") or {}
+        status = verdict.get("review_status", "not_reviewed")
+        totals[status] = totals.get(status, 0) + 1
+        judge_models[verdict.get("judge_model", "unknown")] = (
+            judge_models.get(verdict.get("judge_model", "unknown"), 0) + 1
+        )
+        a = agent_id or "unknown"
+        if a not in by_agent:
+            by_agent[a] = {"passed": 0, "failed": 0, "not_reviewed": 0}
+        by_agent[a][status] = by_agent[a].get(status, 0) + 1
+        for issue in verdict.get("issues") or []:
+            cls = issue.get("issue_class") or "unknown"
+            sev = issue.get("severity") or "minor"
+            by_issue_class[cls] = by_issue_class.get(cls, 0) + 1
+            by_severity[sev] = by_severity.get(sev, 0) + 1
+
+    return {
+        "tenant_id": tenant_id,
+        "since_hours": since_hours,
+        "totals": totals,
+        "by_agent": by_agent,
+        "by_issue_class": by_issue_class,
+        "by_severity": {
+            k: v for k, v in by_severity.items()
+            if isinstance(k, str)
+        },
+        "judge_models": judge_models,
+    }

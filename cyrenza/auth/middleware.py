@@ -227,7 +227,7 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
     column — bcrypt for keys minted since PR-I7, SHA256 for legacy rows.
     """
     from cyrenza.db import _session_factory
-    from sqlalchemy import select
+    from sqlalchemy import select, text
     from cyrenza.models import ApiKeyRow
     from cyrenza.security.api_key_crypto import verify_api_key
 
@@ -237,6 +237,10 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
     key_prefix = raw_key[:20]
 
     async with _session_factory() as session:
+        # API key auth is cross-tenant by construction: the key prefix is
+        # what discovers the owning tenant. Bypass RLS for the lookup;
+        # set_current_tenant is called below once tenant_id is resolved.
+        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
         stmt = select(ApiKeyRow).where(ApiKeyRow.key_prefix == key_prefix)
         candidates = (await session.execute(stmt)).scalars().all()
 

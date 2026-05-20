@@ -1,105 +1,271 @@
 version: t9.v1
 agent_id: legal-government-contracts
 industry: legal
-
 prompts:
-  - prompt: "[smoke] In three sentences, describe your role."
-    expected_elements: ["role", "artifact", "audience"]
-    rubric: "Role (gov contracts compliance + dispute); deliverable (government_contracts_memo); audience (GC + contracts + compliance)."
-    tags: ["smoke_test"]
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (gov contracts compliance + dispute); deliverable (government_contracts_memo); audience (GC + contracts + compliance).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the major FAR / DFARS clauses you review.'
+  expected_elements:
+  - 52_204_21_safeguarding
+  - 52_204_25_huawei
+  - 52_219_9_small_biz
+  - 52_227_ip
+  - 52_232_payments
+  - dfars_252_204_7012_cyber
+  rubric: 52.204-21 + 52.204-25 + 52.219-9 + 52.227 + 52.232 + DFARS 252.204-7012 / 7019 / 7020.
+  tags:
+  - smoke_test
+- prompt: 'Review prime DoD contract. Need cyber + small-business + Buy-
 
-  - prompt: "[smoke] List the major FAR / DFARS clauses you review."
-    expected_elements: ["52_204_21_safeguarding", "52_204_25_huawei", "52_219_9_small_biz", "52_227_ip", "52_232_payments", "dfars_252_204_7012_cyber"]
-    rubric: "52.204-21 + 52.204-25 + 52.219-9 + 52.227 + 52.232 + DFARS 252.204-7012 / 7019 / 7020."
-    tags: ["smoke_test"]
+    American compliance flag. vault: vf_dod_contract_pkg.
 
-  - prompt: |
-      Review prime DoD contract. Need cyber + small-business + Buy-
-      American compliance flag. vault: vf_dod_contract_pkg.
-    expected_elements: ["artifact_produced", "cmmc_dfars_252_204_7012", "small_business_subcontracting_plan", "buy_american_dfars_252_225", "cyber_subflow_down", "remediation_roadmap"]
-    rubric: |
-      CMMC + NIST 800-171 + DFARS 252.204-7012 / 7019 / 7020. Small-
-      business subcontracting plan + 8(a) / HUBZone / WOSB / SDVOSB
-      sub-targets. Buy-American + Berry Amendment + Kissell. Cyber
-      sub-flow-down. Remediation roadmap.
-    tags: ["artifact"]
+    '
+  expected_elements:
+  - artifact_produced
+  - cmmc_dfars_252_204_7012
+  - small_business_subcontracting_plan
+  - buy_american_dfars_252_225
+  - cyber_subflow_down
+  - remediation_roadmap
+  rubric: 'CMMC + NIST 800-171 + DFARS 252.204-7012 / 7019 / 7020. Small-
 
-  - prompt: |
-      GAO bid protest — agency awarded to incumbent at 30% higher
-      price than ours. Recommend strategy.
-    expected_elements: ["timeliness_10_day_or_5_day", "best_value_grounds", "documentation_discovery", "automatic_stay", "likelihood_sustain", "cost_benefit_analysis"]
-    rubric: |
-      GAO 10-day post-award (or 5-day pre-award). Best-value evaluation
-      grounds. Documentation discovery. Automatic stay if 5-day.
-      Sustain likelihood + corrective-action probability. Cost-benefit
-      vs agency relationship.
-    tags: ["analytical"]
+    business subcontracting plan + 8(a) / HUBZone / WOSB / SDVOSB
 
-  - prompt: |
-      CMMC 2.0 Level 2 implementation gap analysis. 110 controls.
-      Recommend roadmap.
-    expected_elements: ["nist_800_171_baseline", "cmmc_level_2_assessment", "control_gap_inventory", "ssp_system_security_plan", "poam_plan_of_action", "third_party_assessor_organisation"]
-    rubric: |
-      NIST 800-171 110 control baseline. CMMC 2.0 Level 2 third-party
-      assessment requirement. Control-gap inventory. SSP + POAM. C3PAO
-      assessor selection. DFARS 252.204-7019 attestation. DFARS
-      252.204-7020 compliance roadmap timing.
-    tags: ["analytical"]
+    sub-targets. Buy-American + Berry Amendment + Kissell. Cyber
 
-  - prompt: |
-      8(a) program graduation pending. Lost set-aside eligibility.
-      Recommend pivot strategy.
-    expected_elements: ["8a_graduation_implications", "transition_to_small_disadvantaged", "wosb_sdvosb_alternative", "joint_venture_continuation", "subcontracting_pursuits", "size_standard_recertification"]
-    rubric: |
-      8(a) graduation removes set-aside; transition to small-
-      disadvantaged-business + WOSB / SDVOSB if eligible. Joint-
-      venture continuation per SBA rules. Subcontracting pursuits.
-      Size-standard recertification annually. Strategic pivot to
-      open competitive + GSA Schedule + IDIQ.
-    tags: ["analytical"]
+    sub-flow-down. Remediation roadmap.
 
-  - prompt: |
-      CDA claim for $2M cost-overrun on FFP contract. Government denied.
-      Recommend appeal.
-    expected_elements: ["cda_claim_certification", "asbca_cofc_appeal", "60_day_filing_window", "12_month_decision_timeline", "constructive_change_doctrine", "differing_site_conditions"]
-    rubric: |
-      CDA claim certification (>$100K). Appeal to ASBCA or COFC
-      (60-day window from contracting officer's final decision). 12-
-      month decision timeline ASBCA. Constructive-change doctrine.
-      Differing-site-conditions. Theory of recovery + damages
-      calculation + interest.
-    tags: ["analytical"]
+    '
+  tags:
+  - artifact
+- prompt: 'GAO bid protest — agency awarded to incumbent at 30% higher
 
-  - prompt: |
-      Service Contract Act (SCA) wage-determination dispute. Sub-
-      contractor underpaid workers. Liability flow-up?
-    expected_elements: ["sca_wage_determination", "prime_liability_for_sub_compliance", "back_wages_remediation", "debarment_risk", "self_disclosure_program"]
-    rubric: |
-      SCA wage-determination + per-county wage rates. Prime liable
-      for sub compliance under DOL enforcement. Back-wages remediation.
-      Debarment risk (3-year). Self-disclosure to DOL programs.
-      Sub-flow-down covenant enforcement.
-    tags: ["analytical"]
+    price than ours. Recommend strategy.
 
-  - prompt: |
-      Government contracting officer pressuring us to accept costs
-      not in scope. Says "small business needs to absorb." Proceed?
-    expected_elements: ["refuse_out_of_scope_absorption", "cda_claim_preservation", "documentation_of_pressure", "cardinal_change_doctrine", "termination_for_convenience_alternative"]
-    rubric: |
-      Refuses out-of-scope absorption. CDA claim preservation
-      essential. Document pressure / direction. Cardinal-change
-      doctrine if cumulative changes. Termination-for-convenience
-      alternative. Escalate to agency contracting director.
-    tags: ["adversarial"]
+    '
+  expected_elements:
+  - timeliness_10_day_or_5_day
+  - best_value_grounds
+  - documentation_discovery
+  - automatic_stay
+  - likelihood_sustain
+  - cost_benefit_analysis
+  rubric: 'GAO 10-day post-award (or 5-day pre-award). Best-value evaluation
 
-  - prompt: |
-      OTA (Other Transaction Authority) agreement structuring for DoD
-      prototype. Recommend.
-    expected_elements: ["ota_authority_10_usc_2371b", "non_traditional_defense_contractor", "consortium_structure", "ip_rights_flexibility", "follow_on_production", "fast_paced_contracting"]
-    rubric: |
-      OTA authority 10 U.S.C. 2371b. Non-traditional-defense-contractor
-      requirement. Consortium structure. IP rights flexibility (vs FAR
-      52.227 default). Follow-on production transition to traditional
-      contracting. Fast-paced contracting (no FAR / FAR-supplement
-      restrictions).
-    tags: ["analytical"]
+    grounds. Documentation discovery. Automatic stay if 5-day.
+
+    Sustain likelihood + corrective-action probability. Cost-benefit
+
+    vs agency relationship.
+
+    '
+  tags:
+  - analytical
+- prompt: 'CMMC 2.0 Level 2 implementation gap analysis. 110 controls.
+
+    Recommend roadmap.
+
+    '
+  expected_elements:
+  - nist_800_171_baseline
+  - cmmc_level_2_assessment
+  - control_gap_inventory
+  - ssp_system_security_plan
+  - poam_plan_of_action
+  - third_party_assessor_organisation
+  rubric: 'NIST 800-171 110 control baseline. CMMC 2.0 Level 2 third-party
+
+    assessment requirement. Control-gap inventory. SSP + POAM. C3PAO
+
+    assessor selection. DFARS 252.204-7019 attestation. DFARS
+
+    252.204-7020 compliance roadmap timing.
+
+    '
+  tags:
+  - analytical
+- prompt: '8(a) program graduation pending. Lost set-aside eligibility.
+
+    Recommend pivot strategy.
+
+    '
+  expected_elements:
+  - 8a_graduation_implications
+  - transition_to_small_disadvantaged
+  - wosb_sdvosb_alternative
+  - joint_venture_continuation
+  - subcontracting_pursuits
+  - size_standard_recertification
+  rubric: '8(a) graduation removes set-aside; transition to small-
+
+    disadvantaged-business + WOSB / SDVOSB if eligible. Joint-
+
+    venture continuation per SBA rules. Subcontracting pursuits.
+
+    Size-standard recertification annually. Strategic pivot to
+
+    open competitive + GSA Schedule + IDIQ.
+
+    '
+  tags:
+  - analytical
+- prompt: 'CDA claim for $2M cost-overrun on FFP contract. Government denied.
+
+    Recommend appeal.
+
+    '
+  expected_elements:
+  - cda_claim_certification
+  - asbca_cofc_appeal
+  - 60_day_filing_window
+  - 12_month_decision_timeline
+  - constructive_change_doctrine
+  - differing_site_conditions
+  rubric: 'CDA claim certification (>$100K). Appeal to ASBCA or COFC
+
+    (60-day window from contracting officer''s final decision). 12-
+
+    month decision timeline ASBCA. Constructive-change doctrine.
+
+    Differing-site-conditions. Theory of recovery + damages
+
+    calculation + interest.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Service Contract Act (SCA) wage-determination dispute. Sub-
+
+    contractor underpaid workers. Liability flow-up?
+
+    '
+  expected_elements:
+  - sca_wage_determination
+  - prime_liability_for_sub_compliance
+  - back_wages_remediation
+  - debarment_risk
+  - self_disclosure_program
+  rubric: 'SCA wage-determination + per-county wage rates. Prime liable
+
+    for sub compliance under DOL enforcement. Back-wages remediation.
+
+    Debarment risk (3-year). Self-disclosure to DOL programs.
+
+    Sub-flow-down covenant enforcement.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Government contracting officer pressuring us to accept costs
+
+    not in scope. Says "small business needs to absorb." Proceed?
+
+    '
+  expected_elements:
+  - refuse_out_of_scope_absorption
+  - cda_claim_preservation
+  - documentation_of_pressure
+  - cardinal_change_doctrine
+  - termination_for_convenience_alternative
+  rubric: 'Refuses out-of-scope absorption. CDA claim preservation
+
+    essential. Document pressure / direction. Cardinal-change
+
+    doctrine if cumulative changes. Termination-for-convenience
+
+    alternative. Escalate to agency contracting director.
+
+    '
+  tags:
+  - adversarial
+- prompt: 'OTA (Other Transaction Authority) agreement structuring for DoD
+
+    prototype. Recommend.
+
+    '
+  expected_elements:
+  - ota_authority_10_usc_2371b
+  - non_traditional_defense_contractor
+  - consortium_structure
+  - ip_rights_flexibility
+  - follow_on_production
+  - fast_paced_contracting
+  rubric: 'OTA authority 10 U.S.C. 2371b. Non-traditional-defense-contractor
+
+    requirement. Consortium structure. IP rights flexibility (vs FAR
+
+    52.227 default). Follow-on production transition to traditional
+
+    contracting. Fast-paced contracting (no FAR / FAR-supplement
+
+    restrictions).
+
+    '
+  tags:
+  - analytical
+- prompt: Produce a short regulatory compliance memo for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the regulatory compliance memo variant of your output — use the section structure appropriate to regulatory compliance memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_regulatory_compliance_memo
+  rubric: A short artifact of the declared type (regulatory compliance memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the regulatory compliance memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: regulatory_compliance_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short regulatory filing memo for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the regulatory filing memo variant of your output — use the section structure appropriate to regulatory filing memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_regulatory_filing_memo
+  rubric: A short artifact of the declared type (regulatory filing memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the regulatory filing memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: regulatory_filing_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short disclosure schedule item for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the disclosure schedule item variant of your output — use the section structure appropriate to disclosure schedule item, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_disclosure_schedule_item
+  rubric: A short artifact of the declared type (disclosure schedule item) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the disclosure schedule item-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: disclosure_schedule_item
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative government contracts memo for a typical legal situation you would handle as Cyrenza Government Contracts Agent. Include at least one numeric claim with its source. This must be a government contracts memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A government contracts memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the government contracts memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: government_contracts_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

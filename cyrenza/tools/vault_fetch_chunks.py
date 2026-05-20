@@ -66,11 +66,17 @@ class VaultFetchChunksTool(BaseTool):
         }
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        from sqlalchemy import select
+
+        from cyrenza.matters.retrieval_scoping import (
+            matter_context_from_tool_context,
+        )
         from cyrenza.tools.tool_audit import (
             OUTCOME_HARD_FAIL, OUTCOME_OK, OUTCOME_SOFT_FAIL,
             record_invocation,
         )
         from cyrenza.tools.vault.chunk_select import top_chunks_for_query
+        from cyrenza.vault.acl import apply_vault_acl_with_walls
         from cyrenza.vault.queries import is_row_user_visible
         from cyrenza.vault.storage import get_download_url
 
@@ -88,17 +94,39 @@ class VaultFetchChunksTool(BaseTool):
         k = min(int(args.get("top_k", 5)), 20)
         start = perf_counter()
         try:
-            file_row = await ctx.db.get(VaultFileRow, file_id)
-            if not file_row:
-                return ToolResult.error(
-                    f"File not found: {file_id}", code=ErrorCode.NOT_FOUND,
-                )
-            if file_row.tenant_id != ctx.tenant_id:
-                return ToolResult.error(
-                    f"Access denied to file: {file_id}",
-                    code=ErrorCode.PERMISSION,
-                )
-            if file_row.workspace_id != ctx.workspace_id:
+            # Phase F (2026-05-15) — file-level ACL + walls.
+            # Pre-Phase-F: vault_fetch_chunks only checked tenant_id
+            # + workspace_id, so a confidential file (access_level=
+            # 'confidential', owner != caller) was reachable by anyone
+            # in the workspace who knew the file_id. And walls had no
+            # enforcement here at all — a walled entity_id's chunks
+            # were retrievable bypassing vault_search.
+            #
+            # The fix routes the lookup through the same
+            # apply_vault_acl_with_walls pipeline that vault_search
+            # uses on its filename + semantic legs: file-level ACL,
+            # restricted/allowed_users, AND wall exclusions for the
+            # caller's entity_type. Identical contract; one source of
+            # truth.
+            ent_type, ent_id = matter_context_from_tool_context(ctx)
+            base = select(VaultFileRow).where(VaultFileRow.id == file_id)
+            stmt, py_filter = await apply_vault_acl_with_walls(
+                base, ctx, ctx.db,
+                entity_type=ent_type, entity_id=ent_id,
+            )
+            file_row = (await ctx.db.execute(stmt)).scalar_one_or_none()
+            if file_row is None or not py_filter(file_row):
+                # Distinguish "file does not exist for this tenant"
+                # from "file exists but you can't see it". We do one
+                # extra cheap check — no ACL — to pick the right code,
+                # but we always return the same opaque message so a
+                # walled-off file isn't observably different from a
+                # missing file.
+                raw = await ctx.db.get(VaultFileRow, file_id)
+                if raw is None or raw.tenant_id != ctx.tenant_id:
+                    return ToolResult.error(
+                        f"File not found: {file_id}", code=ErrorCode.NOT_FOUND,
+                    )
                 return ToolResult.error(
                     f"Access denied to file: {file_id}",
                     code=ErrorCode.PERMISSION,

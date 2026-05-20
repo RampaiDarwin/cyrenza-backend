@@ -1,0 +1,71 @@
+# Live-turn smoke tape — insurance-p_c, claim analysis turn.
+#
+# Clean recorded turn:
+#   * announces work via tool_use, not prose
+#   * runs vault_search + document_extract on the claim file
+#   * single Flags line at the end
+#   * ships a claim_analysis artifact
+#   * specific factual claims carry citation markers
+agent_id: insurance-p_c
+user_message: |
+  Analyze the attached commercial property claim from Acme Manufacturing
+  (loss date 2026-01-15, fire damage at the East Plant). Reserve
+  recommendation and coverage opinion.
+
+events:
+  - type: tool_use
+    tool_name: document_extract
+    tool_input:
+      file_id: "claim-abc-2026"
+  - type: tool_result
+    tool_name: document_extract
+    output:
+      origin: "production line conveyor motor"
+      first_responder_report: "Fire department confirmed origin at conveyor 3 motor housing."
+  - type: tool_use
+    tool_name: vault_search
+    tool_input:
+      query: "Acme Manufacturing policy form sublimits"
+  - type: tool_result
+    tool_name: vault_search
+    output:
+      results:
+        - file_id: "pol-acme-2026"
+          excerpt: "Section IV(c)(2): electrical room equipment sublimit $5M."
+  - type: text_delta
+    text: |
+
+      Based on the fire-department origin determination [PROV:doc-1] and
+      the policy form Section IV(c)(2) [PROV:pol-acme-2026:1], the loss
+      falls under the general property coverage with a $25M limit, not
+      the $5M electrical-room sublimit. Conveyor motor housing is line
+      equipment, distinct from the electrical room enumerated equipment.
+
+  - type: tool_use
+    tool_name: create_artifact
+    tool_input:
+      artifact_type: claim_analysis
+  - type: tool_result
+    tool_name: create_artifact
+    output:
+      artifact_id: "art-claim-acme"
+      success: true
+  - type: text_block_end
+  - type: text_delta
+    text: |
+      Recommended reserve: $18-22M based on initial damage estimates
+      pending the cause-and-origin engineer's report (due 2026-02-10).
+
+      Flags: reserve range subject to engineer's report; if origin is
+      reclassified to electrical-room equipment, sublimit applies and
+      reserve drops to $5M cap.
+
+expected_outcome:
+  artifact_emitted: true
+  artifact_type: claim_analysis
+  chat_text_substring: "$25M"
+  no_duplicate_flags: true
+  no_tool_status_narration: true
+  no_announce_without_tool: true
+  no_past_tense_fabrication: true
+  min_text_chars: 400

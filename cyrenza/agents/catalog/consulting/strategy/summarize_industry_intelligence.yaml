@@ -1,0 +1,61 @@
+workflow_id: consulting.strategy.summarize-industry-intelligence
+name: Summarize Industry Intelligence
+
+catalog:
+  vertical: consulting
+  practice_area: strategy
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a structured industry-intelligence memo on a named
+    sector. Covers structure (Porter five forces summary), key
+    players + share dynamics, growth + macro drivers, regulatory
+    environment, technology trends, and inflection points to watch.
+    Suitable for case-team grounding or business-development
+    briefing.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: industry_definition
+      label: Industry definition (sector + sub-segment + geography)
+      type: text
+      required: true
+    - id: focus_areas
+      label: Focus areas (e.g., "M&A activity, regulatory shifts, AI adoption")
+      type: text
+      required: false
+
+spec:
+  agent_id: industry-intelligence
+  intent: |
+    Produce an industry intelligence memo on the named sector.
+  procedure: |
+    1. web_search for sector size, growth, and key players.
+    2. capiq_query for sector trading multiples + recent
+       transaction activity.
+    3. web_search (regulatory backend) for active regulatory
+       initiatives.
+    4. firm_knowledge_check on "industry intelligence template
+       Porter five forces sector briefing" for firm structure.
+    5. Synthesize a memo with:
+       - Sector overview (size, growth, profitability)
+       - Structure analysis (5 forces)
+       - Key players + share dynamics
+       - Growth drivers (macro + technology + structural)
+       - Regulatory environment
+       - Technology trends + AI adoption
+       - Recent M&A activity
+       - Inflection points to watch (next 12-24 months)
+       - Implications for our practice
+  house_rules: |
+    - Numeric claims must carry citation markers — [WEB:...] for
+      sector data, [CAPIQ:...] for trading + transaction data.
+    - 5 forces analysis: each force rated low / medium / high with
+      a one-sentence rationale; never narrative-only.
+    - Recent M&A: 18-month lookback; surface only deals > $100M EV
+      unless smaller deals are strategically material.
+    - Inflection points: must be SPECIFIC events or thresholds
+      ("FDA decision on X by Q3"), not vague trends.
+    - Our practice implications: connect insights to active or
+      target client engagements; never generic "watch this space."
+  output_template_id: null
+  plan_mode_policy: always

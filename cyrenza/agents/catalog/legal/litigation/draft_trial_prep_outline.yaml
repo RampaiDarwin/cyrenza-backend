@@ -1,0 +1,68 @@
+workflow_id: legal.litigation.draft-trial-prep-outline
+name: Draft Trial Prep Outline
+
+catalog:
+  vertical: legal
+  practice_area: litigation
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a comprehensive trial-preparation outline. Covers
+    elements of claim / defense, evidence map (which documents +
+    witnesses prove which elements), opening statement themes,
+    exhibit list with foundation requirements, witness order,
+    anticipated motions in limine, jury instructions outline, and
+    trial logistics. Suitable for trial team kickoff.
+  estimated_duration_seconds: 480
+  required_inputs:
+    - id: pleadings
+      label: Pleadings folder (complaint, answer, amendments)
+      type: vault_folder
+      required: true
+    - id: discovery_record
+      label: Discovery record (depositions, RFPs, ROGs, exhibits)
+      type: vault_folder
+      required: true
+    - id: prior_rulings
+      label: Prior court rulings (motions in limine, summary judgment)
+      type: vault_folder
+      required: false
+
+spec:
+  agent_id: legal-trial-prep
+  intent: |
+    Produce a complete trial-preparation outline for the case.
+  procedure: |
+    1. vault_analyze_folder on pleadings — extract claims and
+       defenses; identify each element to be proved.
+    2. vault_analyze_folder on discovery — identify documents +
+       witnesses + admissions that prove each element.
+    3. vault_analyze_folder on prior rulings — note evidentiary
+       rulings already made.
+    4. Build evidence map: for each element, list the documents +
+       witnesses + page-lines that prove it.
+    5. Identify gaps where elements are under-supported.
+    6. Generate DOCX with these sections:
+       - Case theory (helpful + harmful summary)
+       - Elements per claim / defense with evidence map
+       - Opening statement themes (3-5)
+       - Exhibit list with foundation witnesses
+       - Witness order + key topics per witness
+       - Anticipated motions in limine
+       - Jury instruction outline (modified pattern + custom)
+       - Closing argument structure
+       - Trial logistics (hot seat, demonstratives, technology)
+  house_rules: |
+    - Evidence map: every element must be supported, OR the gap
+      must be flagged explicitly with proposed remediation.
+    - Witness order: typically liability witnesses first, damages
+      second, with credibility considerations interleaved.
+    - Motions in limine: anticipate counterparty's evidence problems
+      AND your own — the goal is to manage what the jury hears.
+    - Jury instructions: cite the pattern source (e.g., 9th Cir.
+      Civil Pattern); custom instructions require legal-authority
+      footnotes.
+    - Trial logistics: brief but specific — never "TBD" on
+      technology / room layout.
+  output_template_id: null
+  plan_mode_policy: always

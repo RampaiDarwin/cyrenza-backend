@@ -1,0 +1,66 @@
+workflow_id: business.talent.draft-talent-review-summary
+name: Draft Talent Review Summary
+
+catalog:
+  vertical: business
+  practice_area: talent
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a talent-review summary memo for an org or business
+    unit. Covers headcount + bench strength, performance distribution,
+    succession readiness for critical roles, retention risks, hiring
+    + development priorities, and equity / inclusion metrics.
+    Suitable for HR + senior-leadership 9-box review.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: hr_data
+      label: HR data (headcount, performance, tenure, demographics)
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: critical_roles
+      label: Critical roles requiring succession coverage
+      type: text
+      required: true
+
+spec:
+  agent_id: hr-talent-management
+  intent: |
+    Produce a talent-review summary covering performance, succession,
+    retention, and hiring priorities.
+  procedure: |
+    1. document_extract on HR data.
+    2. firm_knowledge_check on "talent review summary template
+       9-box succession" for firm structure.
+    3. Compute:
+       - Headcount + open positions by function
+       - Performance distribution (top / strong / solid / needs
+         improvement) per function
+       - Tenure mix (new / mid / senior)
+       - Voluntary attrition rate (12-month)
+    4. For each critical role: identify ready-now / ready-soon /
+       no-immediate-successor.
+    5. Identify retention risks (tenure × performance × engagement
+       indicators where available).
+    6. Identify hiring + development priorities.
+    7. Equity + inclusion metrics: representation by level + function,
+       promotion rates by demographic group (privacy-respecting
+       aggregation).
+    8. Generate DOCX with: org overview, performance distribution
+       summary, critical-role succession, retention risk register,
+       hiring + development priorities, E&I metrics.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Performance distribution: state both the headline split AND
+      the YoY change; static distributions miss talent dynamics.
+    - Succession: ready-now requires a named individual; "could
+      develop someone" doesn't count as covered succession.
+    - Privacy: aggregate metrics only — never individual-level
+      performance commentary in this format.
+    - E&I metrics: when group sizes are < 5, suppress to protect
+      individual privacy; flag the suppression.
+    - Retention risks: surface as INDICATORS, not predictions —
+      attrition is multi-causal.
+  output_template_id: null
+  plan_mode_policy: always

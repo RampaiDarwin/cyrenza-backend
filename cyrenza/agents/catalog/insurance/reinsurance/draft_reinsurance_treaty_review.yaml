@@ -1,0 +1,75 @@
+workflow_id: insurance.reinsurance.draft-reinsurance-treaty-review
+name: Draft Reinsurance Treaty Review
+
+catalog:
+  vertical: insurance
+  practice_area: reinsurance
+  deliverable_type: markup_document
+  jurisdictions: [us, uk]
+  description: |
+    Reviews a reinsurance treaty (proportional or excess-of-loss)
+    against the cedant's playbook. Flags departures on cession
+    rate, retention, limits, premium computation, brokerage,
+    losses-occurring vs. risks-attaching basis, exclusions,
+    follow-the-fortunes / settlements, and reporting requirements.
+    Output is a redlined markup with departure table.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: treaty_draft
+      label: Counterparty's treaty draft (reinsurer's wording)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: treaty_term_sheet
+      label: Treaty term sheet from broker
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+    - id: treaty_type
+      label: Treaty type (quota share / surplus share / XL / cat XL)
+      type: text
+      required: true
+
+spec:
+  agent_id: insurance-reinsurance-treaty-review
+  intent: |
+    Review the reinsurance treaty draft against firm playbook
+    positions. Output redlined markup + departures table.
+  procedure: |
+    1. document_extract on treaty draft + term sheet (if present).
+    2. firm_knowledge_check on "reinsurance treaty playbook
+       cedant standard positions" + treaty type for firm-standard
+       positions.
+    3. Walk the treaty section by section:
+       - Definitions (covered policies, loss occurrence, etc.)
+       - Cession terms (proportional %) or layer terms (XL retention/limit)
+       - Premium (deposit + adjustable computation, slide-down
+         clauses)
+       - Commission (proportional treaties only) + sliding scale
+       - Brokerage
+       - Losses-occurring vs. risks-attaching basis
+       - Exclusions (war, terror, cyber, communicable disease)
+       - Follow-the-fortunes / follow-the-settlements
+       - Reporting + accounts (frequency, format)
+       - Errors and omissions clause
+       - Insolvency clause
+       - Arbitration / governing law
+    4. Generate DOCX with: redlined markup, departures table
+       (provision, treaty draft, firm position, severity), and
+       executive summary.
+  house_rules: |
+    - Severity: blocker > major > minor.
+    - Follow-the-fortunes / follow-the-settlements: cedant-favorable
+      positions are firm-standard; reinsurer attempts to limit
+      these are blockers.
+    - Communicable disease exclusions: always flag scope and
+      timing; post-COVID wordings vary widely.
+    - Cyber exclusions: distinguish silent-cyber from affirmative;
+      the firm's standard is silent-cyber excluded with affirmative
+      coverage option.
+    - Sliding-scale commission: always cite the breakpoints + minimum
+      / provisional / maximum commission figures.
+    - Arbitration clauses must specify seat, language, and panel
+      composition; defaults vary by market.
+  output_template_id: null
+  plan_mode_policy: always

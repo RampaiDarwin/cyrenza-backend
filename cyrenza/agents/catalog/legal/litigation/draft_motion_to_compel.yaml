@@ -1,0 +1,73 @@
+workflow_id: legal.litigation.draft-motion-to-compel
+name: Draft Motion to Compel
+
+catalog:
+  vertical: legal
+  practice_area: litigation
+  deliverable_type: draft_agreement
+  jurisdictions: [us]
+  description: |
+    Drafts a motion to compel discovery responses. Covers procedural
+    background (meet-and-confer history), the specific RFPs / ROGs
+    at issue, the deficient responses, the legal standard for the
+    discovery, the requested relief, and a proposed order. Compliant
+    with federal or state rules per the case caption.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: case_caption
+      label: Case caption (court determines applicable rules)
+      type: text
+      required: true
+    - id: discovery_history
+      label: Folder of discovery correspondence (RFPs, responses, meet-and-confer letters)
+      type: vault_folder
+      required: true
+    - id: legal_basis
+      label: Why the requested discovery is relevant (1-2 paragraphs)
+      type: text
+      required: true
+
+spec:
+  agent_id: legal-trial-prep
+  intent: |
+    Draft a motion to compel against deficient discovery responses.
+  procedure: |
+    1. vault_analyze_folder on discovery history; extract:
+       - RFPs / ROGs at issue (number, text)
+       - Counterparty's deficient responses (full text)
+       - Meet-and-confer correspondence (dates + key positions)
+    2. firm_knowledge_check on "motion to compel template federal
+       rules civil procedure" for firm structure (or state-rule
+       variant per case caption).
+    3. Identify the legal standard that applies (FRCP 26 / 37 for
+       federal; state-rule equivalents).
+    4. web_search (regulatory backend) for case authority on
+       compelling the type of discovery at issue.
+    5. Generate DOCX motion with these sections:
+       - Caption block
+       - Introduction
+       - Procedural background (meet-and-confer history)
+       - The discovery requests at issue
+       - Counterparty's deficient responses
+       - Argument (legal standard + application)
+       - Requested relief
+       - Conclusion
+       - Proposed order (separate document)
+       - Certificate of meet-and-confer compliance
+       - Certificate of service
+  house_rules: |
+    - Meet-and-confer compliance is jurisdictionally required;
+      omitting it is grounds for denial. The certificate is
+      mandatory.
+    - Citations to discovery responses must be verbatim with page-
+      paragraph attribution.
+    - Case authority: cite court of equal-or-greater authority
+      to the case venue. Ninth Circuit case in a Second Circuit
+      matter is persuasive only.
+    - Requested relief: be SPECIFIC — order to produce specific
+      categories of documents within X days, plus fees if
+      sanctions standard met.
+    - Sanctions: only request when justified by counterparty's
+      conduct; over-requesting sanctions weakens the motion.
+  output_template_id: null
+  plan_mode_policy: always

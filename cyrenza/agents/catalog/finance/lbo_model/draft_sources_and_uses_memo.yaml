@@ -1,0 +1,77 @@
+workflow_id: finance.lbo_model.draft-sources-and-uses-memo
+name: Draft Sources & Uses Memo
+
+catalog:
+  vertical: finance
+  practice_area: lbo_model
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a Sources & Uses memo for an LBO transaction. Walks
+    transaction sources (sponsor equity, rollover equity, senior
+    debt, mezz, seller note, ABL revolver), transaction uses
+    (purchase price + fees + min cash + transaction expenses),
+    pro-forma capital structure, and key sensitivities. Suitable
+    for IC review and lender packet.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: deal_term_sheet
+      label: Deal term sheet + financing commitments
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: target_financials
+      label: Target financials (recent EBITDA + net debt)
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: true
+
+spec:
+  agent_id: finance-lbo-model-narrative
+  intent: |
+    Produce a Sources & Uses memo for the LBO transaction.
+  procedure: |
+    1. document_extract on term sheet + financials.
+    2. firm_knowledge_check on "Sources & Uses memo template LBO
+       IC lender packet" for firm structure.
+    3. Compute deal economics:
+       - Enterprise value = equity value + net debt
+       - Purchase EBITDA multiple = EV / TTM EBITDA
+       - Premium to comparable trades (if applicable)
+    4. Itemize Uses:
+       - Purchase price (equity value)
+       - Refinance existing debt (gross debt repaid)
+       - Transaction fees (M&A, legal, financing)
+       - Min cash on balance sheet (typically 1-2% of EV)
+       - OID + financing fees on new debt
+       - Total Uses
+    5. Itemize Sources:
+       - Sponsor equity check
+       - Rollover equity (mgmt + existing shareholders)
+       - First-lien term loan
+       - Second-lien / Unitranche
+       - Mezzanine (sub debt)
+       - Seller note (if any)
+       - ABL revolver draw at close
+       - Total Sources
+    6. Compute pro-forma metrics:
+       - Total leverage at close = total debt / TTM pro-forma EBITDA
+       - First-lien leverage
+       - Pro-forma interest coverage
+       - Pro-forma fixed-charge coverage
+    7. Generate DOCX with: deal summary, Sources & Uses table,
+       pro-forma capital structure, leverage + coverage metrics,
+       sensitivities (purchase-multiple +/- 0.5x, leverage +/- 0.5x).
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Sources MUST equal Uses (within rounding); a gap is a math
+      error or missing item.
+    - Leverage at close: state both first-lien AND total. Lenders
+      cap each separately.
+    - Min cash: don't omit; ABL availability isn't a substitute
+      for operating cash.
+    - Rollover equity treatment: state the rollover percentage
+      AND the post-close ownership split.
+    - OID + fees: itemize. Aggregating into "transaction expenses"
+      hides material structure economics.
+  output_template_id: null

@@ -142,7 +142,13 @@ async def test_finance_pitchbook_page_produces_artifact(
         ),
         tool_input={
             "title": "TargetCo — Strategic Position & Acquirer Shortlist",
-            "format": "pptx",
+            # 2026-05-11 — changed pptx → docx because pptx routes
+            # through the synthesis engine (real LLM call), which
+            # fails in the mocked-provider test env. The bellwether
+            # is testing the pipeline SHAPE, not format-specific
+            # synthesis; docx with explicit narrative + findings is
+            # the right format for that assertion.
+            "format": "docx",
             "narrative": (
                 "TargetCo holds #2 market position in North America "
                 "mid-market SaaS with 28% share in the sub-$50M ARR "
@@ -515,6 +521,97 @@ async def test_business_ops_process_narrative_produces_artifact(
             "us to 3 days by Q3."
         ),
         visible_vocabulary=["process", "improvement", "cycle"],
+        agent_registry=agent_registry,
+        db_session=db_session,
+        mock_redis=mock_redis,
+        auth_context=auth_context,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Marketing — Campaign Strategy Memo (2026-05-11, eighth vertical)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_marketing_campaign_strategy_memo_produces_artifact(
+    agent_registry, db_session, mock_redis, auth_context,
+):
+    """Marketing bellwether — paid-channel campaign strategy memo.
+
+    Closes the eighth-vertical gap so every Cyrenza industry has a
+    pipeline-beat covering the canonical end-to-end deliverable.
+    Verifies the agentic loop produces a structured campaign-strategy
+    DOCX with audience, channel mix, creative concept, KPIs, and
+    budget allocation — the standard senior-marketer brief.
+    """
+    await run_artifact_bellwether(
+        vertical_slug="marketing_campaign",
+        user_message=(
+            "Produce a campaign strategy memo for the Q3 launch of our "
+            "B2B SaaS analytics product. Target audience: mid-market "
+            "RevOps leaders. Budget: $250K. Goal: 200 qualified demos."
+        ),
+        intro_text=(
+            "I'll produce a Q3 launch campaign strategy memo — audience, "
+            "channel mix, creative concept, KPIs, and budget allocation "
+            "to hit the 200-demo target on a $250K budget."
+        ),
+        tool_input={
+            "title": "Q3 SaaS Analytics Launch — Campaign Strategy Memo",
+            "format": "docx",
+            "narrative": (
+                "Audience: mid-market RevOps leaders (200-1500 FTE), "
+                "primarily revenue operations directors at SaaS, fintech, "
+                "and martech companies. Channel mix: 45% paid LinkedIn "
+                "(audience precision), 25% intent-data ABM (6sense / "
+                "Bombora), 20% G2 syndication, 10% sponsored RevOps "
+                "newsletters. Creative concept: 'See the revenue you "
+                "can't see' — surfaces the attribution-gap pain RevOps "
+                "directors live with daily. KPIs: 200 qualified demos, "
+                "$1,250 effective cost-per-demo, 3.5% MQL→SQL rate. "
+                "Budget allocation skews to LinkedIn for week 1-3 lift "
+                "and shifts to ABM + G2 for week 4-12 nurture."
+            ),
+            "findings": {
+                "key_metrics": [
+                    {"name": "Budget", "value": "$250K"},
+                    {"name": "Demo target", "value": "200 qualified"},
+                    {"name": "Effective CPD target", "value": "$1,250"},
+                    {"name": "Campaign duration", "value": "12 weeks"},
+                ],
+                "recommendations": [
+                    {
+                        "action": "Lead with paid LinkedIn (45% of budget)",
+                        "rationale": "Best audience precision for mid-market RevOps personas",
+                        "timing": "Weeks 1-12",
+                    },
+                    {
+                        "action": "Layer intent-data ABM (25%)",
+                        "rationale": "Captures in-market accounts the LinkedIn audience misses",
+                        "timing": "Weeks 1-12",
+                    },
+                    {
+                        "action": "Add G2 syndication (20%)",
+                        "rationale": "Bottom-of-funnel category-aware buyers researching alternatives",
+                        "timing": "Weeks 4-12",
+                    },
+                    {
+                        "action": "Sponsor RevOps newsletters (10%)",
+                        "rationale": "Cheap top-of-funnel reach to the exact audience",
+                        "timing": "Weeks 1-6",
+                    },
+                ],
+            },
+        },
+        final_text=(
+            "Campaign strategy memo complete. The plan hits 200 qualified "
+            "demos at $1,250 effective CPD across LinkedIn (45%), ABM "
+            "(25%), G2 (20%), and newsletter sponsorships (10%). "
+            "Lead with LinkedIn for weeks 1-3 lift, shift to ABM + G2 "
+            "for weeks 4-12 nurture."
+        ),
+        visible_vocabulary=["campaign", "strategy", "budget"],
         agent_registry=agent_registry,
         db_session=db_session,
         mock_redis=mock_redis,

@@ -166,11 +166,17 @@ class TestResolveArchetype:
     def test_none_artifact_type_returns_none(self):
         assert _resolve_archetype("legal", None) is None
 
-    def test_unknown_industry_returns_none(self):
-        """Industries without an archetype table (insurance, CRE,
-        residential, consulting, business, marketing) fall through —
-        Phase 0 ships only legal + finance specialists."""
-        assert _resolve_archetype("insurance", "coverage_opinion") is None
+    def test_truly_unknown_industry_returns_none(self):
+        """An industry not present in the archetype table at all falls
+        through to None (caller then falls back to vertical reviewer →
+        generic reviewer per the 3-step lookup)."""
+        assert _resolve_archetype("nonexistent-vertical", "coverage_opinion") is None
+
+    def test_insurance_coverage_opinion_maps_to_p_c(self):
+        """Phase 11 M11 fix: insurance archetype table now ships and
+        coverage_opinion deliberately routes to the p_c (Property &
+        Casualty) reviewer."""
+        assert _resolve_archetype("insurance", "coverage_opinion") == "p_c"
 
     def test_unknown_artifact_type_for_known_industry_returns_none(self):
         assert _resolve_archetype("legal", "totally-new-type") is None

@@ -122,10 +122,10 @@ def _should_run_synthesis_shadow(artifact_type: str) -> tuple[bool, str]:
     through the same module the synthesizer uses so kill-switch +
     per-type pin + sample rate share one source of truth."""
     from cyrenza.config import get_settings
-    from cyrenza.tools.artifact_synthesis.synthesizer import (
-        _resolve_primary_synthesis_tier,
+    from cyrenza.tools.artifact_synthesis.synthesis_tier_map import (
+        resolve_synthesis_tier,
     )
-    primary_tier = _resolve_primary_synthesis_tier(artifact_type)
+    primary_tier = resolve_synthesis_tier(artifact_type)
     # Shadow only makes sense when the primary is NOT already expert.
     if primary_tier == "expert":
         return False, primary_tier

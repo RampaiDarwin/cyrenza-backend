@@ -57,9 +57,9 @@ class TestToolNormalization:
 
     def test_dict_tools(self):
         spec = AgentSpec(**_minimal_spec(
-            tools=[{"tool_id": "vault_fetch"}, {"tool_id": "rag_query"}]
+            tools=[{"tool_id": "vault_fetch"}, {"tool_id": "vault_search"}]
         ))
-        assert spec.tool_ids == ["vault_fetch", "rag_query"]
+        assert spec.tool_ids == ["vault_fetch", "vault_search"]
 
     def test_mixed_string_and_dict(self):
         spec = AgentSpec(**_minimal_spec(

@@ -17,7 +17,8 @@ from cyrenza.app_utils import (
     extract_folder_param,
     looks_like_id,
     resolve_folder_path,
-    validate_workspace_access,
+    require_workspace_member,
+    validate_workspace_access,  # noqa: F401 — preserved during migration; new callers use require_workspace_member
 )
 from cyrenza.config import get_settings
 from cyrenza.models import VaultFileInfo, VaultFileListResponse
@@ -53,9 +54,8 @@ async def create_vault_folder(
     if not ws_id or not name:
         raise HTTPException(400, "workspace_id and name are required")
 
-    ws = await session.get(WorkspaceRow, ws_id)
-    if not ws or ws.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Workspace not found")
+    # Workspace membership + EDITOR role enforcement.
+    await require_workspace_member(ws_id, auth, session, min_role="editor")
 
     folder = await folder_helpers.create_folder(
         name=name,
@@ -98,6 +98,9 @@ async def list_vault_folders(
     legacy implicit-folder discovery + hash-id resolution is gone.
     """
     from cyrenza.vault import folders as folder_helpers
+
+    # Workspace membership enforcement (read-only — VIEWER suffices).
+    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
 
     # Honour the legacy param name for one release.
     effective_parent = parent_id if parent_id is not None else parent
@@ -175,6 +178,12 @@ async def update_vault_folder(
     if folder.deleted_at is not None:
         raise HTTPException(404, f"Folder {folder_id!r} not found")
 
+    # Workspace membership enforcement — derive workspace_id from the
+    # folder. EDITOR required for any folder mutation.
+    await require_workspace_member(
+        folder.workspace_id, auth, session, min_role="editor",
+    )
+
     is_privileged = auth.role in ("admin", "owner")
     if not is_privileged and folder.owner_id != auth.user_id:
         raise HTTPException(403, "You do not have permission to edit this folder")
@@ -248,6 +257,12 @@ async def delete_vault_folder(
     if folder.deleted_at is not None:
         return  # Already deleted; idempotent 204.
 
+    # Workspace membership enforcement — derive workspace_id from folder.
+    # Delete is destructive; require EDITOR.
+    await require_workspace_member(
+        folder.workspace_id, auth, session, min_role="editor",
+    )
+
     await folder_helpers.soft_delete_folder(
         folder_id=folder_id,
         tenant_id=auth.tenant_id,
@@ -273,6 +288,12 @@ async def delete_vault_file(
         raise HTTPException(404, "File not found")
     if file_row.deleted_at:
         raise HTTPException(404, "File already deleted")
+
+    # Workspace membership enforcement — derive workspace_id from file.
+    # Delete is destructive; require EDITOR.
+    await require_workspace_member(
+        file_row.workspace_id, auth, session, min_role="editor",
+    )
 
     # Soft delete — file stays in storage, just hidden from queries
     file_row.deleted_at = datetime.now(timezone.utc)
@@ -322,6 +343,9 @@ async def list_trash(
     from sqlalchemy import select
     from cyrenza.models import VaultFileRow
 
+    # Workspace membership enforcement (read-only).
+    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
+
     stmt = (
         select(VaultFileRow)
         .where(
@@ -354,6 +378,12 @@ async def restore_vault_file(
     file_row = await session.get(VaultFileRow, file_id)
     if not file_row or file_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "File not found")
+
+    # Workspace membership enforcement — restore is mutating; require EDITOR.
+    await require_workspace_member(
+        file_row.workspace_id, auth, session, min_role="editor",
+    )
+
     if not file_row.deleted_at:
         return {"status": "not_deleted", "message": "File is not in trash"}
 
@@ -392,6 +422,13 @@ async def reindex_vault_file(
         raise HTTPException(404, "File not found")
     if file_row.deleted_at is not None:
         raise HTTPException(410, "File is deleted; restore it before reindexing")
+
+    # Workspace membership enforcement — reindex affects vector-store
+    # state; require EDITOR (caller is also already gated by the
+    # tenant-admin check above, but this catches the workspace boundary).
+    await require_workspace_member(
+        file_row.workspace_id, auth, session, min_role="editor",
+    )
 
     # Reset file status so the frontend immediately reflects the user action.
     file_row.indexing_status = "pending"
@@ -466,6 +503,11 @@ async def list_file_versions(
     if not file_row or file_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "File not found")
 
+    # Workspace membership enforcement — read-only.
+    await require_workspace_member(
+        file_row.workspace_id, auth, session, min_role="viewer",
+    )
+
     # Find all versions: walk the parent chain + children
     all_ids = {file_id}
     # Walk up to root
@@ -525,6 +567,13 @@ async def update_vault_file(
     file_row = await session.get(VaultFileRow, file_id)
     if not file_row or file_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "File not found")
+
+    # Workspace membership enforcement — derive from file. Update is
+    # mutating; require EDITOR.
+    await require_workspace_member(
+        file_row.workspace_id, auth, session, min_role="editor",
+    )
+
     if file_row.deleted_at is not None:
         raise HTTPException(410, "File is in trash; restore it before editing")
 
@@ -639,6 +688,12 @@ async def update_file_access(
     if not file_row or file_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "File not found")
 
+    # Workspace membership enforcement — ACL change is privilege
+    # management within the workspace; require ADMIN role.
+    await require_workspace_member(
+        file_row.workspace_id, auth, session, min_role="admin",
+    )
+
     # Only owner or admin can change access
     if file_row.owner_id != auth.user_id and auth.role not in ("admin", "owner"):
         raise HTTPException(403, "Only file owner or admin can change access")
@@ -694,6 +749,9 @@ async def list_vault_files(
     from sqlalchemy import and_, or_
     from cyrenza.models import VaultFileRow
     from cyrenza.vault import folders as folder_helpers
+
+    # Workspace membership enforcement (read-only).
+    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
 
     # Tranche 4: validate folder exists (or is the explicit root).
     if folder_id:
@@ -919,7 +977,7 @@ async def upload_vault_file(
         )
 
     await check_storage_quota(auth.tenant_id, session)
-    await validate_workspace_access(workspace_id, auth.tenant_id, session)
+    await require_workspace_member(workspace_id, auth, session, min_role="editor")
 
     form = await request.form()
     upload = form.get("file")
@@ -1061,6 +1119,35 @@ async def upload_vault_file(
         status="pending",
     )
     session.add(pending)
+
+    # Phase H Week 6 — fire async-work trigger when the upload lands
+    # on a matter-scoped folder. The hook resolves the matter and
+    # enqueues a vault_upload work item; the worker tick decides
+    # whether the new document changes anything on the workplan.
+    # No-op when the file isn't matter-scoped (entity_type / entity_id
+    # are nullable on VaultFileRow).
+    try:
+        from cyrenza.matters.event_hooks import maybe_enqueue_for_vault_file
+        from cyrenza.models import VaultFileRow
+        _file_row = await session.get(VaultFileRow, file_info.file_id)
+        if _file_row is not None:
+            await maybe_enqueue_for_vault_file(
+                tenant_id=auth.tenant_id,
+                entity_type=getattr(_file_row, "entity_type", None),
+                entity_id=getattr(_file_row, "entity_id", None),
+                file_id=file_info.file_id,
+                filename=file_info.filename,
+                workspace_id=workspace_id,
+                db=session,
+            )
+    # rationale: Phase H trigger is best-effort — must not crash the upload path
+    except Exception as _phase_h_err:
+        logger.debug(
+            "phase_h_vault_upload_trigger_failed",
+            file_id=file_info.file_id,
+            error=str(_phase_h_err)[:200],
+        )
+
     await session.commit()
 
     from cyrenza.app import _ingest_vault_file
@@ -1108,7 +1195,7 @@ async def bulk_upload_vault_files(
         )
 
     await check_storage_quota(auth.tenant_id, session)
-    await validate_workspace_access(workspace_id, auth.tenant_id, session)
+    await require_workspace_member(workspace_id, auth, session, min_role="editor")
 
     form = await request.form()
 
@@ -1336,6 +1423,13 @@ async def issue_vault_signed_url(
         raise HTTPException(404, "File not found")
     if not is_row_user_visible(file_row):
         raise HTTPException(404, "File not found")
+
+    # Workspace membership enforcement — read access required to
+    # request a download token.
+    await require_workspace_member(
+        file_row.workspace_id, auth, session, min_role="viewer",
+    )
+
     # Access control — same checks as the raw download endpoint. We
     # deliberately return 403 (not 404) so the user knows the file
     # exists but they aren't allowed to see it.
@@ -1384,6 +1478,13 @@ async def download_vault_file(
     from cyrenza.vault.queries import is_row_user_visible
     if not is_row_user_visible(file_row):
         raise HTTPException(404, "File not found")
+
+    # Workspace membership enforcement — even for signed-URL downloads,
+    # the membership check still applies (the signed-URL path has its
+    # own JWT verification but doesn't replace workspace gating).
+    await require_workspace_member(
+        file_row.workspace_id, auth, session, min_role="viewer",
+    )
 
     # Tranche 7: when ``signed`` is present, verify it as a short-lived
     # JWT. A valid token bypasses the ACL for THIS file only (the user

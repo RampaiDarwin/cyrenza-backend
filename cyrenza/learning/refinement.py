@@ -41,6 +41,7 @@ from cyrenza.learning.validators import (
 )
 from cyrenza.models import (
     TenantPromptOverrideRow,
+    WorkflowRevisionRow,
     WorkflowRow,
 )
 
@@ -175,18 +176,35 @@ def _cluster_hash(workflow_id: str, edit_type: str, subindexes: list[int]) -> st
 async def _load_workflow_agent_pattern(
     tenant_id: str, workflow_id: str, db: AsyncSession,
 ) -> str | None:
-    """Resolve the agent_id_pattern for a workflow. Looks at the latest
-    workflow revision; returns None when we can't pin a specific agent
-    (override becomes tenant-wide)."""
-    stmt = select(WorkflowRow).where(
+    """Resolve the agent_id_pattern for a workflow.
+
+    ``agent_id`` lives in the workflow's current revision spec — NOT on
+    ``WorkflowRow`` itself (the row has no such column). Phase A
+    (2026-05-15) fixed a silent bug where a prior ``getattr(row,
+    "agent_id", None)`` always returned ``None``, causing every learned
+    prompt-override to land as a tenant-wide override instead of an
+    agent-scoped one.
+
+    Returns ``spec["agent_id"]`` of the current revision, or None when
+    the workflow has no current revision or the field is unset (the
+    override becomes tenant-wide in that case).
+    """
+    workflow_stmt = select(WorkflowRow).where(
         WorkflowRow.tenant_id == tenant_id, WorkflowRow.id == workflow_id,
     )
-    row = (await db.execute(stmt)).scalar_one_or_none()
-    if row is None:
+    workflow = (await db.execute(workflow_stmt)).scalar_one_or_none()
+    if workflow is None or not workflow.current_revision_id:
         return None
-    # WorkflowRow.agent_id is the canonical binding; fall back to None
-    # for tenant-wide overrides when the workflow is multi-agent.
-    return getattr(row, "agent_id", None)
+
+    revision_stmt = select(WorkflowRevisionRow).where(
+        WorkflowRevisionRow.id == workflow.current_revision_id,
+        WorkflowRevisionRow.workflow_id == workflow.id,
+    )
+    revision = (await db.execute(revision_stmt)).scalar_one_or_none()
+    if revision is None or not isinstance(revision.spec, dict):
+        return None
+    agent_id = revision.spec.get("agent_id")
+    return agent_id if isinstance(agent_id, str) and agent_id.strip() else None
 
 
 async def refine_tenant_edits(

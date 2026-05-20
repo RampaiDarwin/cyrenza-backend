@@ -1,0 +1,58 @@
+workflow_id: residential_real_estate.buyer_advisory.draft-mortgage-options-memo
+name: Draft Mortgage Options Memo
+
+catalog:
+  vertical: residential_real_estate
+  practice_area: buyer_advisory
+  deliverable_type: comparative_analysis
+  jurisdictions: [us]
+  description: |
+    Compares mortgage options for a buyer (conventional / FHA / VA /
+    jumbo / ARM). Pulls indicative rates + APRs, computes monthly
+    payment + total interest, identifies down-payment + closing-
+    cost requirements, surfaces PMI implications, and recommends
+    a primary option with rationale. Suitable for buyer education.
+  estimated_duration_seconds: 180
+  required_inputs:
+    - id: buyer_profile
+      label: Buyer profile (credit score range, down payment, target loan amount)
+      type: text
+      required: true
+    - id: rate_quotes
+      label: Lender rate sheets (optional)
+      type: vault_folder
+      required: false
+
+spec:
+  agent_id: residential-mortgage-research
+  intent: |
+    Compare mortgage options for the named buyer profile.
+  procedure: |
+    1. vault_analyze_folder on rate quotes if provided.
+    2. web_search for current indicative rates by program.
+    3. firm_knowledge_check on "mortgage options memo template
+       buyer comparison" for firm structure.
+    4. For each program (conv / FHA / VA / jumbo / ARM):
+       - Eligibility for this buyer (down-payment + credit fit)
+       - Indicative rate + APR
+       - Monthly P+I (use buyer's target loan amount)
+       - PMI / MIP cost (if applicable)
+       - Total monthly payment (P+I + tax + insurance + PMI)
+       - Total interest over life
+       - Closing cost estimate
+    5. Recommend a primary option + rationale.
+    6. Surface considerations: rate-lock duration, escrow vs. no-
+       escrow, points vs. no-points.
+    7. Generate DOCX with comparison table + rationale.
+  house_rules: |
+    - Rates: must be CURRENT (within last 7 days) AND cited via
+      [WEB:...] or [PROV:...] markers.
+    - Total cost framing: include lifetime interest, not just
+      monthly payment — buyers under-weight long-term cost.
+    - PMI: removable at 20% LTV (conv) or never (FHA after 2013);
+      flag the difference explicitly.
+    - ARM: only recommend when buyer has clear plan to refi or
+      sell before reset.
+    - This is BUYER education; the actual loan is committed only
+      via signed disclosures with a licensed lender.
+  output_template_id: null

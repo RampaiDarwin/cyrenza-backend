@@ -67,6 +67,19 @@ class LoadedAgent:
             return model["max_tokens"]
         return ARCHETYPE_DEFAULTS.get(self.archetype, {}).get("max_tokens", 16000)
 
+    @property
+    def plan_mode_policy(self) -> str:
+        """Phase G — per-agent Plan Mode policy: auto / always / never.
+
+        "auto" defers to the intent classifier and workflow deliverable_type;
+        "always" forces every plan-worthy turn through clarification +
+        planning + checkpointed execution; "never" disables plan-mode.
+        """
+        raw = (self.spec.get("plan_mode_policy") or "auto").strip().lower()
+        if raw not in ("auto", "always", "never"):
+            return "auto"
+        return raw
+
 
 class AgentRegistry:
     """Thread-safe agent registry. Loaded once at startup."""
@@ -82,7 +95,7 @@ class AgentRegistry:
         Skips authoring-only directories that hold reference / archived /
         defaults YAMLs not meant for runtime registration:
           - `_archetype_references/` — Phase 8 authoring exemplars
-          - `_archived/` — pre-rewrite versions retained for rollback
+          - `_archive_history/` — pre-rewrite versions retained for rollback
           - `_defaults/` — house-style + workflow library starters
         Internal-system YAMLs under `_system/` ARE loaded (the reviewer
         agents live there) but are filtered from tenant-routing via the
@@ -93,7 +106,12 @@ class AgentRegistry:
             logger.warning(f"Agent definitions path does not exist: {base}")
             return
 
-        SKIP_DIRS = {"_archetype_references", "_archived", "_defaults"}
+        SKIP_DIRS = {
+            "_archetype_references",
+            "_archive_history",
+            "_archived",
+            "_defaults",
+        }
 
         yaml_files: list[Path] = []
 
@@ -206,7 +224,12 @@ class AgentRegistry:
             return (0, 0)
 
         # Skip authoring-only directories (see load() for rationale)
-        SKIP_DIRS = {"_archetype_references", "_archived", "_defaults"}
+        SKIP_DIRS = {
+            "_archetype_references",
+            "_archive_history",
+            "_archived",
+            "_defaults",
+        }
 
         yaml_files: list[Path] = []
         for ext in ("*.yaml", "*.yml"):

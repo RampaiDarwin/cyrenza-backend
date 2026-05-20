@@ -353,8 +353,69 @@ class TestRoutingCascadeMocked:
         mock_llm.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_noise_level_skips_llm_and_falls_back(self, agent_registry):
-        """top < noisy threshold → LLM won't help, deterministic fallback."""
+    async def test_low_signal_escalates_to_llm_tiebreak(self, agent_registry):
+        """top < noisy threshold → LLM tiebreak still runs (NEW CONTRACT).
+
+        The earlier shape was "below noise floor, skip LLM, deterministic
+        fallback" — but that produced bad routing decisions for
+        legitimate prompts whose embedding score was muddied by
+        numerical content (e.g. M&A fairness-opinion prompts loaded
+        with dollar figures). The new contract: every uncertain case
+        escalates to LLM tiebreak. Only the empty-candidates case
+        (embedding service down) returns the alphabetic fallback.
+        """
+        candidates = [
+            CandidateAgent(
+                agent_id="general-assistant",
+                score=0.15,
+                industry="business",
+            ),
+            CandidateAgent(
+                agent_id="test-analyst",
+                score=0.10,
+                industry="finance",
+            ),
+        ]
+        # When LLM tiebreak picks one of the candidates, that wins.
+        with (
+            patch(
+                "cyrenza.agents.router.is_embeddings_ready",
+                return_value=True,
+            ),
+            patch(
+                "cyrenza.agents.router._embedding_matrix",
+                new=object(),
+            ),
+            patch(
+                "cyrenza.agents.router._route_by_embedding",
+                return_value=(candidates, 5.0),
+            ),
+            patch(
+                "cyrenza.agents.router._route_by_llm",
+                new_callable=AsyncMock,
+                return_value=candidates[0],  # LLM picks general-assistant
+            ) as mock_llm,
+        ):
+            agent, decision = await route_to_agent(
+                "qwerty asdf zxcv",
+                agent_registry,
+                tenant_ctx=make_permissive_tenant_context(),
+            )
+
+        # New contract: LLM tiebreak ALWAYS runs for low-confidence cases.
+        mock_llm.assert_called_once()
+        assert decision.source == "llm"
+        assert decision.agent_id == "general-assistant"
+
+    @pytest.mark.asyncio
+    async def test_low_signal_llm_failure_falls_back(self, agent_registry):
+        """When LLM tiebreak fires AND fails, semantic fallback fires.
+
+        The fallback decision now picks the top-embedding-score candidate
+        (semantic guess) instead of the alphabetic-first agent. This
+        protects against the "actuarial-modeling always wins because it
+        sorts first" failure mode.
+        """
         candidates = [
             CandidateAgent(
                 agent_id="general-assistant",
@@ -383,7 +444,7 @@ class TestRoutingCascadeMocked:
             patch(
                 "cyrenza.agents.router._route_by_llm",
                 new_callable=AsyncMock,
-                return_value=None,
+                return_value=None,  # LLM picks nothing
             ) as mock_llm,
         ):
             agent, decision = await route_to_agent(
@@ -392,10 +453,11 @@ class TestRoutingCascadeMocked:
                 tenant_ctx=make_permissive_tenant_context(),
             )
 
-        # Noise path skips LLM entirely
-        mock_llm.assert_not_called()
+        # LLM was given the chance even at low signal
+        mock_llm.assert_called_once()
         assert decision.source == "fallback"
-        assert decision.confidence_tier == "low"
+        # Semantic fallback: picks the TOP embedding candidate, not alphabet
+        assert decision.agent_id == "general-assistant"
 
     @pytest.mark.asyncio
     async def test_llm_returns_none_falls_back(self, agent_registry):

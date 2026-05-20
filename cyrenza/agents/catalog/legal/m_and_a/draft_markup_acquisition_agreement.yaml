@@ -1,0 +1,73 @@
+# M&A — Draft Markup of Acquisition Agreement
+# Mirrors Harvey Agent 190 in spirit. Backed by contract-review.
+
+workflow_id: legal.m_and_a.draft-markup-acquisition-agreement
+name: Draft Markup of Acquisition Agreement
+
+catalog:
+  vertical: legal
+  practice_area: m_and_a
+  deliverable_type: markup_document
+  jurisdictions: [us, uk]
+  description: |
+    Produces a redlined markup of a counterparty's draft acquisition
+    agreement (stock or asset purchase) against the firm's playbook.
+    Flags departures on representations, indemnities, baskets,
+    caps, materiality scrapes, and survival periods. Cites firm-prior
+    positions where available.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: counterparty_agreement
+      label: Counterparty's draft acquisition agreement
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: deal_term_sheet
+      label: Deal term sheet (optional — informs party roles)
+      type: vault_file
+      accepts: [pdf, docx, md]
+      required: false
+    - id: firm_playbook
+      label: Firm M&A playbook (auto-detected when absent)
+      type: vault_file
+      accepts: [pdf, docx, md]
+      required: false
+      auto_detect: true
+      auto_detect_query: m&a acquisition playbook reps warranties indemnity baskets caps
+
+spec:
+  agent_id: contract-review
+  intent: |
+    Review the attached counterparty acquisition agreement and produce
+    a redlined markup against our playbook positions. Cover reps,
+    warranties, indemnification, baskets, caps, escrow, materiality
+    scrapes, sandbagging, survival periods, and closing conditions.
+
+  procedure: |
+    1. document_extract on the counterparty agreement.
+    2. firm_knowledge_check on "M&A acquisition playbook indemnity caps
+       baskets reps warranties" for the firm's standard markup positions.
+    3. firm_knowledge_check on "prior acquisition agreement markups
+       similar deal size" for citation precedent.
+    4. Walk the agreement section by section. For each: identify the
+       playbook position, mark up the language, cite firm-prior via
+       [FIRM:artifact_id:topic].
+    5. Generate a DOCX with: executive summary, clause-by-clause markup,
+       issues table grouped by section (reps, indemnification, baskets,
+       caps, survival, closing).
+
+  house_rules: |
+    - Indemnification: cap > 10% of deal value is a blocker unless
+      specifically pre-cleared by the deal team.
+    - Materiality scrapes for indemnification purposes are firm-standard;
+      the absence of one is a major issue.
+    - Sandbagging: firm position is pro-sandbag; mark counterparty's
+      anti-sandbag clauses as departures.
+    - Survival periods < 18 months for general reps are major; < 24 months
+      for fundamental reps are blockers.
+    - Escrow < 5% of deal value is a major issue unless specifically
+      offset elsewhere in the package.
+    - Cite firm precedent verbatim; do not paraphrase house positions.
+
+  output_template_id: null
+  plan_mode_policy: always

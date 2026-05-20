@@ -9,7 +9,7 @@ to email / Slack amplification for high-severity firings.
 
 | Type | Trigger | Shipped |
 |---|---|---|
-| `topic_change` | rag_query / web_search diff | ✓ |
+| `topic_change` | vault_search / web_search diff | ✓ |
 | `deadline` | N days before a date | ✓ (also auto-registered by deadline extraction) |
 | `market_data` | threshold crossing | ✓ (feed clients are tenant-registered) |
 | `document_event` | connector sync event | ✓ (push-driven; connectors call `notify_event`) |

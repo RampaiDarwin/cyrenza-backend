@@ -1,0 +1,68 @@
+# CRE Debt Placement — Draft Loan Application Package
+workflow_id: commercial_real_estate.debt_placement.draft-loan-application-package
+name: Draft Loan Application Package
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: debt_placement
+  deliverable_type: draft_agreement
+  jurisdictions: [us]
+  description: |
+    Assembles a CRE loan application package for a target lender:
+    sponsor profile, property summary, rent roll, T-12 + projections,
+    proposed loan structure, and exit / refinance plan. Output is a
+    multi-section DOCX suitable for direct submission to a lender's
+    underwriting team.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: sponsor_summary
+      label: Sponsor / borrower entity summary (track record, AUM)
+      type: text
+      required: true
+    - id: property_files
+      label: Property files folder (OM, rent roll, financials, photos)
+      type: vault_folder
+      required: true
+    - id: proposed_structure
+      label: Proposed loan structure (amount, term, LTV target, recourse)
+      type: text
+      required: true
+
+spec:
+  agent_id: cre-debt-placement
+  intent: |
+    Assemble a complete loan application package for the named
+    lender. Include sponsor profile, property summary, financial
+    summary, proposed structure, and exit plan.
+  procedure: |
+    1. vault_analyze_folder on property_files to surface OM,
+       rent roll, T-12, photos, and any third-party reports.
+    2. firm_knowledge_check on "loan application package template
+       CRE" for firm structure.
+    3. Compose the package with these sections:
+       - Cover letter (sponsor, property, requested loan, timing)
+       - Sponsor profile (entity, principals, track record, AUM,
+         prior lender relationships)
+       - Property summary (asset class, size, location, vintage,
+         occupancy)
+       - Rent roll snapshot
+       - T-12 + 5-year projection (with underwriting adjustments)
+       - Proposed loan structure (amount, LTV, DSCR, term,
+         amortization, prepayment, recourse)
+       - Exit plan (refinance / sale, target window)
+       - Supporting documents (appendix list)
+    4. Run costar_query for submarket benchmarks to validate
+       T-12 vs. market.
+  house_rules: |
+    - Numeric claims must carry citation markers ([PROV:...] for
+      property documents, [COSTAR:...] for market benchmarks).
+    - Sponsor track record: must include $ AUM, # of properties
+      transacted, and any default / workout history. Suppress
+      defaults discussion only with explicit instruction.
+    - LTV: state both cost-basis LTV and market-value LTV.
+    - DSCR computed on T-12 NOI / proposed debt service at
+      proposed rate.
+    - Exit plan must address rate-environment risk (refinance
+      rate sensitivity) — never assume current rates persist.
+  output_template_id: null
+  plan_mode_policy: always

@@ -1,0 +1,78 @@
+workflow_id: insurance.fraud.draft-fraud-investigation-report
+name: Draft Fraud Investigation Report
+
+catalog:
+  vertical: insurance
+  practice_area: fraud
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a structured Special Investigation Unit (SIU) report
+    on a flagged claim. Covers investigation scope, timeline of
+    events, claimant interview findings, public-records research,
+    medical/repair-shop pattern analysis, evidence summary, and
+    a recommended disposition (clear / continue investigation /
+    deny / refer to law enforcement). Suitable for SIU manager +
+    claims-committee review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: investigation_file
+      label: Investigation file (claim docs, prior alerts, interview transcripts)
+      type: vault_folder
+      required: true
+    - id: investigation_scope
+      label: Investigation scope (1-2 sentences on what's being investigated)
+      type: text
+      required: true
+
+spec:
+  agent_id: fraud-insights
+  intent: |
+    Produce a fraud investigation report with disposition
+    recommendation.
+  procedure: |
+    1. vault_analyze_folder on investigation file.
+    2. firm_knowledge_check on "fraud investigation report template
+       SIU disposition" for firm structure.
+    3. Build the report:
+       - Privileged + confidential header (work product, attorney
+         direction if applicable)
+       - Investigation scope + assignment
+       - Timeline of events (claim filing through current)
+       - Subject(s) information (claimant, witnesses, providers,
+         repair shops)
+       - Investigation activities completed:
+         - Claimant interview (recorded statement)
+         - Witness interviews
+         - Public records research (criminal, civil, business,
+           property)
+         - Medical / repair / vendor pattern analysis
+         - Surveillance (if conducted)
+         - Forensic analysis (if applicable)
+       - Evidence summary
+       - Key findings (per investigation activity)
+       - Inconsistencies / red flags identified
+       - Disposition recommendation: CLEAR (no fraud indicators,
+         release for normal claim adjustment) / CONTINUE
+         INVESTIGATION (specific next steps + completion criteria)
+       / DENY (specific policy provisions invoked) /
+         REFER (to law enforcement + state insurance fraud bureau)
+       - Supporting documentation appendix list
+  house_rules: |
+    - PRIVILEGED + CONFIDENTIAL header is mandatory.
+    - Disposition: ONE of the four options, with clear criteria.
+      Hedged dispositions get rejected.
+    - Inconsistencies must be SPECIFIC (claimant statement page X
+      vs. document Y) — not vague.
+    - Surveillance evidence: confirm consent / legal requirements
+      were met; jurisdictional rules vary.
+    - Refer-to-law-enforcement disposition: triggers state insurance
+      fraud bureau filing requirements (mandatory in most states);
+      flag the deadline.
+    - Tipping-off prohibition: never communicate the investigation's
+      existence to subjects in a way that could compromise law-
+      enforcement coordination.
+    - Privacy: minimize personally-identifiable information in the
+      report body; use ID references where possible.
+  output_template_id: null
+  plan_mode_policy: always

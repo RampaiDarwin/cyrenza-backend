@@ -1,0 +1,71 @@
+workflow_id: residential_real_estate.buyer_advisory.draft-buyer-offer-strategy
+name: Draft Buyer Offer Strategy
+
+catalog:
+  vertical: residential_real_estate
+  practice_area: buyer_advisory
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces an offer strategy memo for a buyer pursuing a specific
+    listing. Covers comp-supported offer-price recommendation,
+    contingency strategy (financing, inspection, appraisal),
+    earnest money, closing timeline, escalation clause sizing,
+    competitive positioning, and seller-favorable terms to win.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: target_listing
+      label: Target listing details (price, days on market, condition)
+      type: text
+      required: true
+    - id: comparable_sales
+      label: Comparable sales for the listing
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: buyer_situation
+      label: Buyer situation (cash / financing, max budget, timeline)
+      type: text
+      required: true
+
+spec:
+  agent_id: residential-buyer-intelligence
+  intent: |
+    Produce an offer strategy that maximizes buyer's chances of
+    winning while protecting against overpay.
+  procedure: |
+    1. document_extract on comparable sales.
+    2. firm_knowledge_check on "buyer offer strategy template
+       contingencies escalation" for firm structure.
+    3. Compute fair-market value range from comps.
+    4. Assess market velocity:
+       - Days on market for the target
+       - Submarket DOM median
+       - Active vs. pending ratio
+       - Recent comps sold over / under list
+    5. Recommend offer structure:
+       - Offer price (vs. list, with rationale)
+       - Escalation clause cap (if competitive submarket)
+       - Earnest money
+       - Financing contingency (waive / shorten / standard)
+       - Inspection contingency (waive / informational only / standard)
+       - Appraisal contingency (waive / gap-coverage / standard)
+       - Closing timeline (preferred by seller per disclosure)
+       - Concessions (post-close occupancy, repair credits)
+    6. Project competing offers + how the recommended structure
+       compares.
+    7. Generate DOCX with strategy, term-by-term reasoning, and
+       a worst-case-overpay calculation.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] for comp data.
+    - Contingency waivers: explicit risk callout per waiver. Buyer
+      MUST acknowledge the risk in writing before agent recommends
+      submission.
+    - Escalation clause: cap must be supported by the comp range —
+      escalating above documented value is buyer's overpay risk.
+    - Inspection waiver: never recommend waiver on properties > 30
+      years old absent a recent professional inspection.
+    - Appraisal gap: state the dollar exposure explicitly.
+    - This strategy is buyer's representation; never use to disadvantage
+      the buyer in service of getting the deal closed.
+  output_template_id: null

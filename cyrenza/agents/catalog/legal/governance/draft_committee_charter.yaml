@@ -1,0 +1,67 @@
+# Legal Governance — Draft Committee Charter
+workflow_id: legal.governance.draft-committee-charter
+name: Draft Committee Charter
+
+catalog:
+  vertical: legal
+  practice_area: governance
+  deliverable_type: draft_agreement
+  jurisdictions: [us]
+  description: |
+    Drafts a board committee charter (Audit, Compensation, Nominating /
+    Governance, etc.). Pulls applicable listing standards (NYSE / NASDAQ),
+    SEC requirements, and the firm's standard charter language. Output
+    is a clean charter suitable for board adoption.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: committee_type
+      label: Committee type (Audit / Compensation / Nominating / Governance / Risk / etc.)
+      type: text
+      required: true
+    - id: exchange_listing
+      label: Stock exchange (NYSE / NASDAQ / OTC / private)
+      type: text
+      required: true
+    - id: prior_charter
+      label: Existing charter being updated (optional)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+
+spec:
+  agent_id: governance-risk
+  intent: |
+    Draft a board committee charter consistent with the named
+    committee type, the company's listing standards, and the
+    firm's standard charter language.
+  procedure: |
+    1. firm_knowledge_check on "committee charter template
+       NYSE NASDAQ SEC requirements" for firm-standard structure.
+    2. Identify applicable listing standards (NYSE 303A,
+       NASDAQ 5605, etc.) for the committee type.
+    3. Identify SEC requirements (e.g., audit committee
+       independence under SEC Rule 10A-3).
+    4. Draft the charter with these sections:
+       - Purpose (committee's objective)
+       - Composition (number of members, independence
+         requirements, qualifications)
+       - Authority (delegated powers, ability to hire advisors)
+       - Responsibilities (numbered list of duties)
+       - Meetings (frequency, quorum, executive sessions)
+       - Reporting (to full board)
+       - Performance evaluation (annual self-assessment)
+       - Charter review (annual)
+  house_rules: |
+    - Audit Committee: must include all SEC Rule 10A-3
+      independence + financial-expertise requirements.
+    - Compensation Committee: must address Dodd-Frank Section 952
+      independence factors.
+    - Composition section must specify minimum number of members
+      (typically 3) and independence threshold.
+    - Authority: committee MUST have authority to engage
+      independent advisors at company expense.
+    - Reporting: explicit "report to full board at the next
+      meeting following committee meeting."
+    - Cite firm precedent for any departure from listing-standard
+      defaults.
+  output_template_id: null

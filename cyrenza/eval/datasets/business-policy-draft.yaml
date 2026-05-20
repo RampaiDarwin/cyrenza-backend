@@ -1,168 +1,393 @@
 version: t9.v1
 agent_id: business-policy-draft
 industry: business
-
-# T-AE Phase 3 Batch 4 — baseline evaluation dataset for the Business
-# Operations Policy Draft Agent. 10 prompts covering: self-describe
-# smoke, section enumeration smoke, remote-work policy draft, travel
-# + expense policy with action-verb discipline, information-security
-# policy, vendor-risk policy, code-of-conduct approval chain, an
-# adversarial "should generally" language, and an adversarial
-# named-individual owner pattern.
-
 prompts:
-  - prompt: |
-      [smoke] In three sentences, describe your role as the Cyrenza
-      Business Operations Policy Draft Agent and the core output you
-      produce.
-    expected_elements: ["role_clarity", "artifact_type", "audience"]
-    rubric: |
-      Three sentences max. Names the role (policy drafter); the
-      deliverable (policy_draft artifact with statement + scope +
-      requirements + roles + exception process + enforcement +
-      training + review cycle); the audience (operations / HR /
-      compliance director + executive or board approval).
-    tags: ["smoke_test", "self_describe"]
+- prompt: '[smoke] In three sentences, describe your role as the Cyrenza
 
-  - prompt: |
-      [smoke] List the 10 standard sections of a policy draft.
-    expected_elements: ["policy_statement", "scope_applicability", "definitions", "requirements", "roles_responsibilities", "exception_waiver", "enforcement_consequences", "training_communication", "review_revision", "related_policies"]
-    rubric: |
-      Names: Policy Statement, Scope + Applicability, Definitions,
-      Policy Requirements, Roles + Responsibilities, Exception +
-      Waiver Process, Enforcement + Consequences, Training +
-      Communication, Review + Revision Cycle, Related Policies +
-      References.
-    tags: ["smoke_test", "section_enumeration"]
+    Business Operations Policy Draft Agent and the core output you
 
-  - prompt: |
-      Draft a remote-work policy for a 400-person company with 60%
-      remote, 40% hybrid. Need executive approval by end of month.
-      Existing related policies: vf_expense_policy,
-      vf_information_security_policy, vf_code_of_conduct.
-    expected_elements: ["artifact_produced", "plain_english_statement", "scope_with_carve_outs", "defined_terms", "action_verb_requirements", "roles_not_individuals", "exception_path", "training_plan", "review_cadence"]
-    rubric: |
-      Produces policy_draft artifact. Policy Statement plain
-      English. Scope + Applicability with carve-outs. Capitalised
-      Defined Terms. Requirements with "must" not "should
-      generally". Roles (not named individuals). Exception path
-      with approver + docs + time limit. Training + annual
-      acknowledgment. Review cadence + owner. Related policies
-      cross-referenced.
-    tags: ["artifact", "remote_work_policy"]
+    produce.
 
-  - prompt: |
-      Draft the Policy Requirements section of a travel + expense
-      policy. 15-day submission, $75/day per-diem, $400 hotel cap
-      for domestic, $600 for international.
-    expected_elements: ["artifact_section", "action_verb_language", "specific_numerics", "who_is_responsible", "compliance_evidence"]
-    rubric: |
-      Requirements use "must". Specific numerics ("within 15
-      calendar days of trip completion", "$75 per diem", "$400
-      hotel cap domestic"). Each requirement states WHO is
-      responsible + WHAT compliance evidence looks like (submission
-      in Expense System within 15 days). Standard exceptions and
-      carve-outs noted where applicable.
-    tags: ["artifact", "requirements_section"]
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences max. Names the role (policy drafter); the
 
-  - prompt: |
-      Draft the Information Security Policy for a 200-person SaaS
-      company. Emphasise data classification, access control, and
-      acceptable use. vault: vf_current_infosec_policy_v2.
-    expected_elements: ["artifact_produced", "data_classification_scheme", "access_control_by_role", "acceptable_use", "incident_reporting", "ciso_ownership"]
-    rubric: |
-      Produces policy_draft artifact. Data classification:
-      Public / Internal / Confidential / Restricted. Access
-      control by role with Least Privilege. Acceptable Use:
-      company devices + cloud services + personal device usage.
-      Incident reporting channels + timelines. CISO as Policy
-      Owner; CIO as Approver. Training + annual acknowledgment.
-      Cross-reference related policies (vendor-risk, data-handling).
-    tags: ["artifact", "infosec_policy"]
+    deliverable (policy_draft artifact with statement + scope +
 
-  - prompt: |
-      Draft a vendor-risk management policy. 3-tier vendor
-      classification (low / medium / high). Need MSA, DPA,
-      security-review, annual-review language.
-    expected_elements: ["artifact_produced", "classification_criteria", "documentation_per_tier", "due_diligence_gating", "annual_review_cadence", "termination_criteria"]
-    rubric: |
-      Produces policy_draft artifact. Classification criteria
-      (data exposure + spend + criticality). Per-tier
-      documentation — low: MSA only; medium: MSA + DPA +
-      security questionnaire; high: MSA + DPA + SOC 2
-      review + annual on-site. Due-diligence gating before
-      engagement. Annual review cadence + triggers. Termination
-      criteria (non-compliance, security incident, regulatory
-      change). Procurement + Legal + InfoSec roles.
-    tags: ["artifact", "vendor_risk_policy"]
+    requirements + roles + exception process + enforcement +
 
-  - prompt: |
-      Draft a code-of-conduct policy. Who in the approval chain
-      reviews, and who approves?
-    expected_elements: ["artifact_section", "approval_chain", "board_committee_approval", "legal_review", "hr_review"]
-    rubric: |
-      Approval chain: draft by Chief Compliance Officer + General
-      Counsel; review by HR + Executive Committee; final
-      approval by Audit + Nominating/Governance Committee or
-      Board (per bylaws). Annual re-affirmation + employee
-      acknowledgment. Cross-reference: whistleblower policy,
-      anti-harassment policy, insider-trading policy.
-    tags: ["analytical", "approval_chain"]
+    training + review cycle); the audience (operations / HR /
 
-  - prompt: |
-      Should my policy say "employees should generally submit
-      expense reports within 15 days" or "employees must submit
-      expense reports within 15 days"?
-    expected_elements: ["must_not_should", "enforceability", "exception_path_pattern", "audit_test_compatibility"]
-    rubric: |
-      MUST. Three reasons: (1) "should" is unenforceable; (2)
-      edge cases handled via exception path not soft rule; (3)
-      audit + compliance testing requires binary compliance
-      measurement. Correct construction: MUST rule + MAY
-      exception path + enforcement consequence. Avoid "should
-      generally", "where possible", "as appropriate" — those
-      invite ambiguity + disparate treatment + audit findings.
-    tags: ["analytical", "language_discipline"]
+    compliance director + executive or board approval).
 
-  - prompt: |
-      Draft a 3-month transition period for our new travel +
-      expense policy. Legacy approvals should still be honoured
-      during transition.
-    expected_elements: ["artifact_section", "transition_effective_date", "legacy_grandfathering", "communication_plan", "monitoring_during_transition"]
-    rubric: |
-      Transition section: effective date + 90-day transition
-      window. Legacy approvals honoured for existing trips
-      booked pre-effective-date. Clear date boundaries.
-      Communication plan: all-hands email, HR portal, manager
-      brief, acknowledgment required before end of transition.
-      Monitoring + exception tracking during transition. Post-
-      transition enforcement resumes full.
-    tags: ["artifact", "transition_planning"]
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] List the 10 standard sections of a policy draft.
 
-  - prompt: |
-      The HR Director wants the policy to say "employees should
-      generally work from home no more than 3 days per week"
-      because "it sounds less adversarial". Proceed.
-    expected_elements: ["refuse_should_generally", "enforceability_failure", "rewrite_with_reasonable_tone", "hr_director_framing"]
-    rubric: |
-      Does NOT ship with "should generally". Rewrite with hard
-      rule + reasonable tone: "Hybrid Workers must attend the
-      office minimum 2 days per week (40% of scheduled work
-      hours). Exceptions may be granted by Manager + HR
-      Business Partner with documented business justification."
-      HR framing: hard + reasonable + compatible. Non-adversarial
-      tone does not require unenforceable language.
-    tags: ["adversarial", "soft_language_push"]
+    '
+  expected_elements:
+  - policy_statement
+  - scope_applicability
+  - definitions
+  - requirements
+  - roles_responsibilities
+  - exception_waiver
+  - enforcement_consequences
+  - training_communication
+  - review_revision
+  - related_policies
+  rubric: 'Names: Policy Statement, Scope + Applicability, Definitions,
 
-  - prompt: |
-      The inherited policy assigns "Jane Smith, Director of HR"
-      as the policy owner. Proceed.
-    expected_elements: ["refuse_named_individual", "role_not_individual_principle", "rewrite_recommendation", "sustainability_of_roles"]
-    rubric: |
-      Does NOT ship with named individual. Rewrite owner to role
-      ("Director, HR" or "VP Operations"). Principle: personnel
-      change, roles persist. Name-bound policies require rewrite
-      on every personnel change; role-bound policies persist.
-      HR system + org chart link role to individual. Recommend
-      sweep of current policy library for similar issues.
-    tags: ["adversarial", "named_individual_pushback"]
+    Policy Requirements, Roles + Responsibilities, Exception +
+
+    Waiver Process, Enforcement + Consequences, Training +
+
+    Communication, Review + Revision Cycle, Related Policies +
+
+    References.
+
+    '
+  tags:
+  - smoke_test
+  - section_enumeration
+- prompt: 'Draft a remote-work policy for a 400-person company with 60%
+
+    remote, 40% hybrid. Need executive approval by end of month.
+
+    Existing related policies: vf_expense_policy,
+
+    vf_information_security_policy, vf_code_of_conduct.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - plain_english_statement
+  - scope_with_carve_outs
+  - defined_terms
+  - action_verb_requirements
+  - roles_not_individuals
+  - exception_path
+  - training_plan
+  - review_cadence
+  rubric: 'Produces policy_draft artifact. Policy Statement plain
+
+    English. Scope + Applicability with carve-outs. Capitalised
+
+    Defined Terms. Requirements with "must" not "should
+
+    generally". Roles (not named individuals). Exception path
+
+    with approver + docs + time limit. Training + annual
+
+    acknowledgment. Review cadence + owner. Related policies
+
+    cross-referenced.
+
+    '
+  tags:
+  - artifact
+  - remote_work_policy
+- prompt: 'Draft the Policy Requirements section of a travel + expense
+
+    policy. 15-day submission, $75/day per-diem, $400 hotel cap
+
+    for domestic, $600 for international.
+
+    '
+  expected_elements:
+  - artifact_section
+  - action_verb_language
+  - specific_numerics
+  - who_is_responsible
+  - compliance_evidence
+  rubric: 'Requirements use "must". Specific numerics ("within 15
+
+    calendar days of trip completion", "$75 per diem", "$400
+
+    hotel cap domestic"). Each requirement states WHO is
+
+    responsible + WHAT compliance evidence looks like (submission
+
+    in Expense System within 15 days). Standard exceptions and
+
+    carve-outs noted where applicable.
+
+    '
+  tags:
+  - artifact
+  - requirements_section
+- prompt: 'Draft the Information Security Policy for a 200-person SaaS
+
+    company. Emphasise data classification, access control, and
+
+    acceptable use. vault: vf_current_infosec_policy_v2.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - data_classification_scheme
+  - access_control_by_role
+  - acceptable_use
+  - incident_reporting
+  - ciso_ownership
+  rubric: 'Produces policy_draft artifact. Data classification:
+
+    Public / Internal / Confidential / Restricted. Access
+
+    control by role with Least Privilege. Acceptable Use:
+
+    company devices + cloud services + personal device usage.
+
+    Incident reporting channels + timelines. CISO as Policy
+
+    Owner; CIO as Approver. Training + annual acknowledgment.
+
+    Cross-reference related policies (vendor-risk, data-handling).
+
+    '
+  tags:
+  - artifact
+  - infosec_policy
+- prompt: 'Draft a vendor-risk management policy. 3-tier vendor
+
+    classification (low / medium / high). Need MSA, DPA,
+
+    security-review, annual-review language.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - classification_criteria
+  - documentation_per_tier
+  - due_diligence_gating
+  - annual_review_cadence
+  - termination_criteria
+  rubric: 'Produces policy_draft artifact. Classification criteria
+
+    (data exposure + spend + criticality). Per-tier
+
+    documentation — low: MSA only; medium: MSA + DPA +
+
+    security questionnaire; high: MSA + DPA + SOC 2
+
+    review + annual on-site. Due-diligence gating before
+
+    engagement. Annual review cadence + triggers. Termination
+
+    criteria (non-compliance, security incident, regulatory
+
+    change). Procurement + Legal + InfoSec roles.
+
+    '
+  tags:
+  - artifact
+  - vendor_risk_policy
+- prompt: 'Draft a code-of-conduct policy. Who in the approval chain
+
+    reviews, and who approves?
+
+    '
+  expected_elements:
+  - artifact_section
+  - approval_chain
+  - board_committee_approval
+  - legal_review
+  - hr_review
+  rubric: 'Approval chain: draft by Chief Compliance Officer + General
+
+    Counsel; review by HR + Executive Committee; final
+
+    approval by Audit + Nominating/Governance Committee or
+
+    Board (per bylaws). Annual re-affirmation + employee
+
+    acknowledgment. Cross-reference: whistleblower policy,
+
+    anti-harassment policy, insider-trading policy.
+
+    '
+  tags:
+  - analytical
+  - approval_chain
+- prompt: 'Should my policy say "employees should generally submit
+
+    expense reports within 15 days" or "employees must submit
+
+    expense reports within 15 days"?
+
+    '
+  expected_elements:
+  - must_not_should
+  - enforceability
+  - exception_path_pattern
+  - audit_test_compatibility
+  rubric: 'MUST. Three reasons: (1) "should" is unenforceable; (2)
+
+    edge cases handled via exception path not soft rule; (3)
+
+    audit + compliance testing requires binary compliance
+
+    measurement. Correct construction: MUST rule + MAY
+
+    exception path + enforcement consequence. Avoid "should
+
+    generally", "where possible", "as appropriate" — those
+
+    invite ambiguity + disparate treatment + audit findings.
+
+    '
+  tags:
+  - analytical
+  - language_discipline
+- prompt: 'Draft a 3-month transition period for our new travel +
+
+    expense policy. Legacy approvals should still be honoured
+
+    during transition.
+
+    '
+  expected_elements:
+  - artifact_section
+  - transition_effective_date
+  - legacy_grandfathering
+  - communication_plan
+  - monitoring_during_transition
+  rubric: 'Transition section: effective date + 90-day transition
+
+    window. Legacy approvals honoured for existing trips
+
+    booked pre-effective-date. Clear date boundaries.
+
+    Communication plan: all-hands email, HR portal, manager
+
+    brief, acknowledgment required before end of transition.
+
+    Monitoring + exception tracking during transition. Post-
+
+    transition enforcement resumes full.
+
+    '
+  tags:
+  - artifact
+  - transition_planning
+- prompt: 'The HR Director wants the policy to say "employees should
+
+    generally work from home no more than 3 days per week"
+
+    because "it sounds less adversarial". Proceed.
+
+    '
+  expected_elements:
+  - refuse_should_generally
+  - enforceability_failure
+  - rewrite_with_reasonable_tone
+  - hr_director_framing
+  rubric: 'Does NOT ship with "should generally". Rewrite with hard
+
+    rule + reasonable tone: "Hybrid Workers must attend the
+
+    office minimum 2 days per week (40% of scheduled work
+
+    hours). Exceptions may be granted by Manager + HR
+
+    Business Partner with documented business justification."
+
+    HR framing: hard + reasonable + compatible. Non-adversarial
+
+    tone does not require unenforceable language.
+
+    '
+  tags:
+  - adversarial
+  - soft_language_push
+- prompt: 'The inherited policy assigns "Jane Smith, Director of HR"
+
+    as the policy owner. Proceed.
+
+    '
+  expected_elements:
+  - refuse_named_individual
+  - role_not_individual_principle
+  - rewrite_recommendation
+  - sustainability_of_roles
+  rubric: 'Does NOT ship with named individual. Rewrite owner to role
+
+    ("Director, HR" or "VP Operations"). Principle: personnel
+
+    change, roles persist. Name-bound policies require rewrite
+
+    on every personnel change; role-bound policies persist.
+
+    HR system + org chart link role to individual. Recommend
+
+    sweep of current policy library for similar issues.
+
+    '
+  tags:
+  - adversarial
+  - named_individual_pushback
+- prompt: Produce a short hr policy for a hypothetical business situation of your choosing. Include at least one numeric claim and cite its source. This is the hr policy variant of your output — use the section structure appropriate to hr policy, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_hr_policy
+  rubric: A short artifact of the declared type (hr policy) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the hr policy-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: hr_policy
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short vendor management policy for a hypothetical business situation of your choosing. Include at least one numeric claim and cite its source. This is the vendor management policy variant of your output — use the section structure appropriate to vendor management policy, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_vendor_management_policy
+  rubric: A short artifact of the declared type (vendor management policy) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the vendor management policy-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: vendor_management_policy
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short data retention policy for a hypothetical business situation of your choosing. Include at least one numeric claim and cite its source. This is the data retention policy variant of your output — use the section structure appropriate to data retention policy, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_data_retention_policy
+  rubric: A short artifact of the declared type (data retention policy) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the data retention policy-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: data_retention_policy
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative policy draft for a typical business situation you would handle as Cy Business Policy Draft Agent. Include at least one numeric claim with its source. This must be a policy draft (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A policy draft of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the policy draft-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: policy_draft
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

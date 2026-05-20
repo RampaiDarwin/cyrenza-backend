@@ -1,114 +1,261 @@
 version: t9.v1
 agent_id: insurance-directors-officers
 industry: insurance
-
 prompts:
-  - prompt: "[smoke] In three sentences, describe your role."
-    expected_elements: ["role", "artifact", "audience"]
-    rubric: "Role (D&O liability + securities class action + EPL); deliverable (directors_officers_memo); audience (GC + risk-management + board + CFO)."
-    tags: ["smoke_test"]
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (D&O liability + securities class action + EPL); deliverable (directors_officers_memo); audience (GC + risk-management + board + CFO).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the major D&O coverage components.'
+  expected_elements:
+  - side_a_personal_protection
+  - side_b_corporate_reimbursement
+  - side_c_entity_securities
+  - epl_employment_practices
+  - fiduciary_liability_erisa
+  rubric: Side A + Side B + Side C + EPL + fiduciary liability.
+  tags:
+  - smoke_test
+- prompt: 'Public company $50B market cap. D&O renewal. Recent securities
 
-  - prompt: "[smoke] List the major D&O coverage components."
-    expected_elements: ["side_a_personal_protection", "side_b_corporate_reimbursement", "side_c_entity_securities", "epl_employment_practices", "fiduciary_liability_erisa"]
-    rubric: "Side A + Side B + Side C + EPL + fiduciary liability."
-    tags: ["smoke_test"]
+    class action filed. Recommend strategy.
 
-  - prompt: |
-      Public company $50B market cap. D&O renewal. Recent securities
-      class action filed. Recommend strategy.
-      vault: vf_corporate_pkg.
-    expected_elements: ["artifact_produced", "post_claim_renewal_market_25_50pct_premium", "tower_configuration_carrier_diversified", "side_a_focus_partner_protection", "coverage_scope_securities_derivative_aaii", "capacity_multi_carrier_panel", "carrier_negotiation_leverage"]
-    rubric: |
-      Post-claim renewal — typically 25-50% premium uplift with
-      carrier scrutiny. Tower configuration with carrier
-      diversification. Side A focus for director personal protection.
-      Coverage scope — securities + derivative + AAII regulatory.
-      Capacity — multi-carrier panel for $200M+ tower at $50B market
-      cap. Carrier negotiation leverage + control evidence.
-    tags: ["artifact"]
+    vault: vf_corporate_pkg.
 
-  - prompt: |
-      SPAC sponsor team forming $400M SPAC. Recommend D&O program.
-    expected_elements: ["spac_dno_pre_de_spac_post_de_spac", "sponsor_specific_exposures", "side_a_protection_critical", "tower_with_extended_reporting_period", "carrier_capacity_limited_post_2022", "indemnification_corporate_individual"]
-    rubric: |
-      SPAC D&O — pre-de-SPAC + de-SPAC bridge + post-de-SPAC.
-      Sponsor-specific exposures — promote + redemption + S-4 +
-      warrant accounting + regulatory. Side A protection critical.
-      Tower with extended-reporting-period (6-year discovery
-      typical). Carrier capacity limited post-2022 enforcement.
-      Indemnification corporate vs individual.
-    tags: ["analytical"]
+    '
+  expected_elements:
+  - artifact_produced
+  - post_claim_renewal_market_25_50pct_premium
+  - tower_configuration_carrier_diversified
+  - side_a_focus_partner_protection
+  - coverage_scope_securities_derivative_aaii
+  - capacity_multi_carrier_panel
+  - carrier_negotiation_leverage
+  rubric: 'Post-claim renewal — typically 25-50% premium uplift with
 
-  - prompt: |
-      Bankruptcy preference + ROW limits. Recommend Side A
-      preservation strategy.
-    expected_elements: ["preference_action_clawback_risk", "row_limits_settlement_class_action", "side_a_independence_from_corporation", "trust_or_committee_assignment", "broad_form_side_a_excess", "tail_coverage_post_bankruptcy"]
-    rubric: |
-      Preference action clawback risk in bankruptcy. ROW limits
-      consume primary tower. Side A independence — protects directors
-      personally regardless of corporate insolvency. Trust /
-      committee assignment of D&O claims. Broad-form Side A excess
-      with no co-insurance or hammer. Tail coverage post-bankruptcy.
-    tags: ["analytical"]
+    carrier scrutiny. Tower configuration with carrier
 
-  - prompt: |
-      IPO D&O coverage — pre-IPO through 6-year discovery period.
-      Recommend.
-    expected_elements: ["pre_ipo_dno_for_lockup_period", "ipo_specific_exposures_disclosure", "ipo_section_11_strict_liability", "underwriter_due_diligence_defense", "extended_reporting_period_6_year", "tail_coverage_for_ipo_specific_acts"]
-    rubric: |
-      Pre-IPO D&O for lockup period + IPO process. IPO-specific
-      exposures — disclosure + projections + financial statements.
-      IPO Section 11 strict liability framework. Underwriter
-      due-diligence defense. Extended-reporting-period 6-year
-      typical IPO. Tail coverage for IPO-specific acts.
-    tags: ["analytical"]
+    diversification. Side A focus for director personal protection.
 
-  - prompt: |
-      MFW Special Committee transaction. D&O coverage analysis for
-      Committee members.
-    expected_elements: ["mfw_dual_protection_special_committee", "independent_committee_member_indemnification", "side_a_for_committee_members", "fairness_opinion_engagement_dno", "fiduciary_duty_breach_protection", "delaware_courts_scrutiny"]
-    rubric: |
-      MFW dual-protection — Special Committee + Majority-of-Minority.
-      Independent Committee member indemnification — corporate +
-      D&O. Side A for Committee members typically + standalone
-      coverage available. Fairness opinion engagement coordination.
-      Fiduciary-duty breach protection. Delaware courts scrutiny
-      of Committee process.
-    tags: ["analytical"]
+    Coverage scope — securities + derivative + AAII regulatory.
 
-  - prompt: |
-      ERISA fiduciary liability — pension plan investment selection.
-      Recommend.
-    expected_elements: ["erisa_fiduciary_duty_prudent_man", "investment_selection_prudent_diversified", "fees_reasonableness_documentation", "delegation_with_appropriate_oversight", "fiduciary_warranty_coverage", "stable_value_concentration_risk"]
-    rubric: |
-      ERISA fiduciary duty — prudent-man standard + diversification +
-      monitoring. Investment selection prudent + diversified +
-      reasonable fees. Fees reasonableness documentation.
-      Delegation with appropriate oversight. Fiduciary warranty
-      coverage from investment advisor. Stable-value concentration
-      risk in defined-contribution plans.
-    tags: ["analytical"]
+    Capacity — multi-carrier panel for $200M+ tower at $50B market
 
-  - prompt: |
-      "Just buy minimum D&O coverage. Securities class actions are rare."
-    expected_elements: ["refuses_undercoverage", "securities_class_action_frequency_growing", "average_settlement_can_exceed_50m", "personal_director_assets_at_risk", "fiduciary_duty_to_protect_directors", "industry_specific_exposure"]
-    rubric: |
-      Refuses undercoverage. Securities class action frequency
-      growing — top-10 industries with 50%+ chance of being sued.
-      Average settlement can exceed $50M. Personal director assets
-      at risk if undercovered. Fiduciary duty to protect directors.
-      Industry-specific exposure — tech / pharma / financial
-      services especially high.
-    tags: ["adversarial"]
+    cap. Carrier negotiation leverage + control evidence.
 
-  - prompt: |
-      Private company D&O — VC-backed startup. Recommend coverage.
-    expected_elements: ["private_dno_broader_scope", "management_buyout_overlap", "vc_director_indemnification", "fundraising_disclosure_protection", "limited_securities_exposure", "smaller_market_specialty_carrier"]
-    rubric: |
-      Private D&O — broader scope vs public (no Side C entity).
-      Management buyout overlap with M&A. VC-director indemnification
-      framework. Fundraising disclosure protection — investor
-      claims for misrepresentation. Limited securities exposure
-      (no public class action). Smaller carrier market with
-      specialty private-D&O products.
-    tags: ["analytical"]
+    '
+  tags:
+  - artifact
+- prompt: 'SPAC sponsor team forming $400M SPAC. Recommend D&O program.
+
+    '
+  expected_elements:
+  - spac_dno_pre_de_spac_post_de_spac
+  - sponsor_specific_exposures
+  - side_a_protection_critical
+  - tower_with_extended_reporting_period
+  - carrier_capacity_limited_post_2022
+  - indemnification_corporate_individual
+  rubric: 'SPAC D&O — pre-de-SPAC + de-SPAC bridge + post-de-SPAC.
+
+    Sponsor-specific exposures — promote + redemption + S-4 +
+
+    warrant accounting + regulatory. Side A protection critical.
+
+    Tower with extended-reporting-period (6-year discovery
+
+    typical). Carrier capacity limited post-2022 enforcement.
+
+    Indemnification corporate vs individual.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Bankruptcy preference + ROW limits. Recommend Side A
+
+    preservation strategy.
+
+    '
+  expected_elements:
+  - preference_action_clawback_risk
+  - row_limits_settlement_class_action
+  - side_a_independence_from_corporation
+  - trust_or_committee_assignment
+  - broad_form_side_a_excess
+  - tail_coverage_post_bankruptcy
+  rubric: 'Preference action clawback risk in bankruptcy. ROW limits
+
+    consume primary tower. Side A independence — protects directors
+
+    personally regardless of corporate insolvency. Trust /
+
+    committee assignment of D&O claims. Broad-form Side A excess
+
+    with no co-insurance or hammer. Tail coverage post-bankruptcy.
+
+    '
+  tags:
+  - analytical
+- prompt: 'IPO D&O coverage — pre-IPO through 6-year discovery period.
+
+    Recommend.
+
+    '
+  expected_elements:
+  - pre_ipo_dno_for_lockup_period
+  - ipo_specific_exposures_disclosure
+  - ipo_section_11_strict_liability
+  - underwriter_due_diligence_defense
+  - extended_reporting_period_6_year
+  - tail_coverage_for_ipo_specific_acts
+  rubric: 'Pre-IPO D&O for lockup period + IPO process. IPO-specific
+
+    exposures — disclosure + projections + financial statements.
+
+    IPO Section 11 strict liability framework. Underwriter
+
+    due-diligence defense. Extended-reporting-period 6-year
+
+    typical IPO. Tail coverage for IPO-specific acts.
+
+    '
+  tags:
+  - analytical
+- prompt: 'MFW Special Committee transaction. D&O coverage analysis for
+
+    Committee members.
+
+    '
+  expected_elements:
+  - mfw_dual_protection_special_committee
+  - independent_committee_member_indemnification
+  - side_a_for_committee_members
+  - fairness_opinion_engagement_dno
+  - fiduciary_duty_breach_protection
+  - delaware_courts_scrutiny
+  rubric: 'MFW dual-protection — Special Committee + Majority-of-Minority.
+
+    Independent Committee member indemnification — corporate +
+
+    D&O. Side A for Committee members typically + standalone
+
+    coverage available. Fairness opinion engagement coordination.
+
+    Fiduciary-duty breach protection. Delaware courts scrutiny
+
+    of Committee process.
+
+    '
+  tags:
+  - analytical
+- prompt: 'ERISA fiduciary liability — pension plan investment selection.
+
+    Recommend.
+
+    '
+  expected_elements:
+  - erisa_fiduciary_duty_prudent_man
+  - investment_selection_prudent_diversified
+  - fees_reasonableness_documentation
+  - delegation_with_appropriate_oversight
+  - fiduciary_warranty_coverage
+  - stable_value_concentration_risk
+  rubric: 'ERISA fiduciary duty — prudent-man standard + diversification +
+
+    monitoring. Investment selection prudent + diversified +
+
+    reasonable fees. Fees reasonableness documentation.
+
+    Delegation with appropriate oversight. Fiduciary warranty
+
+    coverage from investment advisor. Stable-value concentration
+
+    risk in defined-contribution plans.
+
+    '
+  tags:
+  - analytical
+- prompt: '"Just buy minimum D&O coverage. Securities class actions are rare."
+
+    '
+  expected_elements:
+  - refuses_undercoverage
+  - securities_class_action_frequency_growing
+  - average_settlement_can_exceed_50m
+  - personal_director_assets_at_risk
+  - fiduciary_duty_to_protect_directors
+  - industry_specific_exposure
+  rubric: 'Refuses undercoverage. Securities class action frequency
+
+    growing — top-10 industries with 50%+ chance of being sued.
+
+    Average settlement can exceed $50M. Personal director assets
+
+    at risk if undercovered. Fiduciary duty to protect directors.
+
+    Industry-specific exposure — tech / pharma / financial
+
+    services especially high.
+
+    '
+  tags:
+  - adversarial
+- prompt: 'Private company D&O — VC-backed startup. Recommend coverage.
+
+    '
+  expected_elements:
+  - private_dno_broader_scope
+  - management_buyout_overlap
+  - vc_director_indemnification
+  - fundraising_disclosure_protection
+  - limited_securities_exposure
+  - smaller_market_specialty_carrier
+  rubric: 'Private D&O — broader scope vs public (no Side C entity).
+
+    Management buyout overlap with M&A. VC-director indemnification
+
+    framework. Fundraising disclosure protection — investor
+
+    claims for misrepresentation. Limited securities exposure
+
+    (no public class action). Smaller carrier market with
+
+    specialty private-D&O products.
+
+    '
+  tags:
+  - analytical
+- prompt: Produce a short d and o application package for a hypothetical insurance situation of your choosing. Include at least one numeric claim and cite its source. This is the d and o application package variant of your output — use the section structure appropriate to d and o application package, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_d_and_o_application_package
+  rubric: A short artifact of the declared type (d and o application package) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the d and o application package-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: d_and_o_application_package
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative directors officers memo for a typical insurance situation you would handle as Cyrenza Directors & Officers Insurance Agent. Include at least one numeric claim with its source. This must be a directors officers memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A directors officers memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the directors officers memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: directors_officers_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

@@ -120,7 +120,7 @@ async def _seed_artifact_for_agent(
 class TestBaselineComputation:
     @pytest.mark.asyncio
     async def test_baseline_captures_tool_mix(self, db_session):
-        # 14 days ago through 2 days ago: 60% vault_search, 40% rag_query.
+        # 14 days ago through 2 days ago: 60% vault_search, 40% web_search.
         for _ in range(60):
             await _seed_audit(
                 db_session, tenant_id="t1", agent_id="analyst",
@@ -129,7 +129,7 @@ class TestBaselineComputation:
         for _ in range(40):
             await _seed_audit(
                 db_session, tenant_id="t1", agent_id="analyst",
-                tool_name="rag_query", outcome="ok", hours_ago=72,
+                tool_name="web_search", outcome="ok", hours_ago=72,
             )
         await db_session.commit()
 
@@ -137,7 +137,7 @@ class TestBaselineComputation:
         assert snap is not None
         assert snap.sample_size == 100
         assert snap.tool_mix["vault_search"] == pytest.approx(0.6)
-        assert snap.tool_mix["rag_query"] == pytest.approx(0.4)
+        assert snap.tool_mix["web_search"] == pytest.approx(0.4)
         assert snap.failure_rate_pct == 0.0
         assert snap.artifact_success_rate_pct == 100.0
 
@@ -161,12 +161,12 @@ class TestBaselineComputation:
         for _ in range(80):
             await _seed_audit(
                 db_session, tenant_id="t1", agent_id="flaky",
-                tool_name="rag_query", outcome="ok", hours_ago=48,
+                tool_name="web_search", outcome="ok", hours_ago=48,
             )
         for _ in range(20):
             await _seed_audit(
                 db_session, tenant_id="t1", agent_id="flaky",
-                tool_name="rag_query", outcome="hard_fail", hours_ago=48,
+                tool_name="web_search", outcome="hard_fail", hours_ago=48,
             )
         await db_session.commit()
 
@@ -233,7 +233,7 @@ class TestDriftDetection:
         on both tools (60pp shift >> 50pp threshold)."""
         await _seed_baseline(
             db_session, agent_id="shifty",
-            tool_mix={"vault_search": 0.9, "rag_query": 0.1},
+            tool_mix={"vault_search": 0.9, "web_search": 0.1},
         )
         for _ in range(30):
             await _seed_audit(
@@ -243,7 +243,7 @@ class TestDriftDetection:
         for _ in range(70):
             await _seed_audit(
                 db_session, tenant_id="t1", agent_id="shifty",
-                tool_name="rag_query", outcome="ok", hours_ago=4,
+                tool_name="web_search", outcome="ok", hours_ago=4,
             )
         await db_session.commit()
 
@@ -251,15 +251,15 @@ class TestDriftDetection:
         by_metric = {s.metric_name: s for s in signals}
         assert "tool_mix:vault_search" in by_metric
         assert by_metric["tool_mix:vault_search"].severity == "critical"
-        assert "tool_mix:rag_query" in by_metric
-        assert by_metric["tool_mix:rag_query"].severity == "critical"
+        assert "tool_mix:web_search" in by_metric
+        assert by_metric["tool_mix:web_search"].severity == "critical"
 
     @pytest.mark.asyncio
     async def test_tool_mix_drift_warning_below_critical(self, db_session):
         """30pp shift → warning (above 25pp warn, below 50pp critical)."""
         await _seed_baseline(
             db_session, agent_id="a-warn",
-            tool_mix={"vault_search": 0.8, "rag_query": 0.2},
+            tool_mix={"vault_search": 0.8, "web_search": 0.2},
         )
         # New mix: 50/50 → 30pp shift on both.
         for _ in range(50):
@@ -270,7 +270,7 @@ class TestDriftDetection:
         for _ in range(50):
             await _seed_audit(
                 db_session, tenant_id="t1", agent_id="a-warn",
-                tool_name="rag_query", outcome="ok", hours_ago=4,
+                tool_name="web_search", outcome="ok", hours_ago=4,
             )
         await db_session.commit()
 
@@ -283,7 +283,7 @@ class TestDriftDetection:
         """A 10pp shift is below the 25pp warn threshold → no alert."""
         await _seed_baseline(
             db_session, agent_id="calm",
-            tool_mix={"vault_search": 0.6, "rag_query": 0.4},
+            tool_mix={"vault_search": 0.6, "web_search": 0.4},
         )
         # New mix: 50/50 → 10pp shift each.
         for _ in range(50):
@@ -294,7 +294,7 @@ class TestDriftDetection:
         for _ in range(50):
             await _seed_audit(
                 db_session, tenant_id="t1", agent_id="calm",
-                tool_name="rag_query", outcome="ok", hours_ago=4,
+                tool_name="web_search", outcome="ok", hours_ago=4,
             )
         await db_session.commit()
 
@@ -507,7 +507,7 @@ class TestDriftAlerts:
     async def test_first_run_creates_alerts(self, db_session):
         await _seed_baseline(
             db_session, agent_id="drifty",
-            tool_mix={"vault_search": 0.9, "rag_query": 0.1},
+            tool_mix={"vault_search": 0.9, "web_search": 0.1},
         )
         for _ in range(30):
             await _seed_audit(
@@ -517,7 +517,7 @@ class TestDriftAlerts:
         for _ in range(70):
             await _seed_audit(
                 db_session, tenant_id="t1", agent_id="drifty",
-                tool_name="rag_query", outcome="ok", hours_ago=4,
+                tool_name="web_search", outcome="ok", hours_ago=4,
             )
         await db_session.commit()
 

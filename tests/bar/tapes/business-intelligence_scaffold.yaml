@@ -1,0 +1,37 @@
+# Auto-generated tape skeleton for business-intelligence.
+# REPLACE BEFORE COMMITTING:
+#   * `events` placeholders with the actual recorded sequence.
+#   * `expected_outcome` thresholds tuned to the archetype.
+# Industry: business · Archetype: analytics
+# Produces: kpi_scorecard_memo, performance_report, quarterly_business_review
+
+agent_id: business-intelligence
+user_message: We're a $1.2B SaaS company. CFO + CEO want a refreshed quarterly business
+  review (QBR) framework for the Board. Current QBR is a 110-slide deck nobody reads
+  end-to-end. Need scorecard + narrative + decision-ask structure.
+events:
+- type: text_delta
+  text: 'Building the refreshed QBR framework for the $1.2B SaaS Board. DIAGNOSTIC
+    $1.2B ARR; 22% YoY growth; 118% NRR; 7-board QBR cadence. Current 110-slide deck
+    includes 47 metrics + 28 commentary slides + '
+- type: tool_use
+  tool_name: create_artifact
+  tool_input:
+    artifact_type: kpi_scorecard_memo
+- type: tool_result
+  tool_name: create_artifact
+  output:
+    artifact_id: placeholder
+    success: true
+- type: text_block_end
+- type: text_delta
+  text: 'Flags: placeholder note; replace with an honest flag describing a real assumption
+    or limitation.'
+expected_outcome:
+  artifact_emitted: true
+  artifact_type: kpi_scorecard_memo
+  no_duplicate_flags: true
+  no_tool_status_narration: true
+  no_announce_without_tool: true
+  no_past_tense_fabrication: true
+  min_text_chars: 100

@@ -380,6 +380,31 @@ def _filler_patterns_for_industry(industry: str) -> tuple[re.Pattern, ...]:
     )
 
 
+def _filler_patterns_for_locale(
+    locale_mod, industry: str,
+) -> tuple[re.Pattern, ...]:
+    """Phase B (2026-05-15) — per-locale filler patterns with English
+    industry exclusions applied only for English.
+
+    Non-English locales use the locale module's FILLER_PATTERNS
+    directly. Industry-specific carve-outs (``\\bas stated above\\b``
+    etc.) are English-specific so they only apply when the detected
+    locale is ``en``.
+    """
+    base_patterns = tuple(getattr(locale_mod, "FILLER_PATTERNS", ()) or ())
+    if not base_patterns:
+        return ()
+    is_english = getattr(locale_mod, "__name__", "").endswith(".en")
+    if not is_english:
+        return base_patterns
+    excluded = _FILLER_EXCLUSIONS_BY_INDUSTRY.get(
+        (industry or "").lower(), set(),
+    )
+    if not excluded:
+        return base_patterns
+    return tuple(p for p in base_patterns if p.pattern not in excluded)
+
+
 def _per_section_floor_failures(
     result: SynthesisResult, spec: ArtifactSpec,
 ) -> list[tuple[str, int, int]]:
@@ -426,10 +451,20 @@ _CONCLUSION_HEDGE_WORDS: tuple[str, ...] = (
 _CONCLUSION_HEDGE_DENSITY_WARN = 0.35
 
 
-def _conclusion_hedge_density(result: "SynthesisResult") -> float:
+def _conclusion_hedge_density(
+    result: "SynthesisResult",
+    hedge_words: tuple[str, ...] = _CONCLUSION_HEDGE_WORDS,
+) -> float:
     """Fraction of sentences in Recommendation / Decision / Conclusion
     sections that contain at least one hedge word. Returns 0.0 when
-    the artifact has no identifiable conclusion section."""
+    the artifact has no identifiable conclusion section.
+
+    ``hedge_words`` defaults to the English baseline; Phase B
+    (2026-05-15) lets ``evaluate`` thread a per-locale tuple through
+    so French / German / etc. conclusion hedges (``peut-être``,
+    ``vielleicht`` …) get the same treatment as English ``might``
+    / ``could``.
+    """
     if not result or not getattr(result, "sections", None):
         return 0.0
     conclusion_bodies: list[str] = []
@@ -443,11 +478,11 @@ def _conclusion_hedge_density(result: "SynthesisResult") -> float:
             )
         ):
             conclusion_bodies.append(getattr(sec, "body", "") or "")
-    if not conclusion_bodies:
+    if not conclusion_bodies or not hedge_words:
         return 0.0
 
     pattern = re.compile(
-        r"\b(" + "|".join(re.escape(w) for w in _CONCLUSION_HEDGE_WORDS)
+        r"\b(" + "|".join(re.escape(w) for w in hedge_words)
         + r")\b",
         re.IGNORECASE,
     )
@@ -466,11 +501,23 @@ def _conclusion_hedge_density(result: "SynthesisResult") -> float:
     return hedge_sentences / total_sentences
 
 
-def _hedge_verb_uncited_density(full_text: str) -> float:
+def _hedge_verb_uncited_density(
+    full_text: str,
+    hedge_verbs: frozenset[str] = _HEDGE_VERBS,
+) -> float:
     """Fraction of hedge-verb sentences lacking a citation marker.
     A sentence is cited when a PROV/WEB/FACT marker or a hedge flag
-    ([ESTIMATE], [ASSUMPTION], [UNVERIFIED]) appears in it."""
-    if not full_text:
+    ([ESTIMATE], [ASSUMPTION], [UNVERIFIED]) appears in it.
+
+    ``hedge_verbs`` defaults to the English baseline; Phase B
+    (2026-05-15) lets ``evaluate`` thread a per-locale frozenset
+    through so non-English content gets the same gate-density
+    treatment as English. The tokenizer falls back to a broader
+    Unicode-letter pattern when the detected locale has any
+    non-ASCII letters in its vocabulary (German umlauts, French
+    diacritics, Spanish ñ, Portuguese tildes).
+    """
+    if not full_text or not hedge_verbs:
         return 0.0
     sentences = _SENTENCE_SPLIT_RE.split(full_text)
 
@@ -488,6 +535,18 @@ def _hedge_verb_uncited_density(full_text: str) -> float:
         re.IGNORECASE,
     )
 
+    # Use a Unicode-aware token pattern when the locale's hedge_verbs
+    # contain any non-ASCII letters (German / French / Spanish /
+    # Portuguese). English content stays on the original ASCII-only
+    # pattern so behaviour is bit-for-bit unchanged on the baseline.
+    needs_unicode = any(
+        any(ord(c) > 127 for c in v) for v in hedge_verbs
+    )
+    if needs_unicode:
+        token_re = re.compile(r"[^\W\d_]+", re.UNICODE)
+    else:
+        token_re = re.compile(r"[a-z]+(?:ing|ed|s|es)?")
+
     hedge_sentences = 0
     uncited = 0
     for raw in sentences:
@@ -495,8 +554,8 @@ def _hedge_verb_uncited_density(full_text: str) -> float:
         if not s:
             continue
         low = s.lower()
-        tokens = set(re.findall(r"[a-z]+(?:ing|ed|s|es)?", low))
-        if not tokens & _HEDGE_VERBS:
+        tokens = set(token_re.findall(low))
+        if not tokens & hedge_verbs:
             continue
         hedge_sentences += 1
         cited = any(r.search(s) for r in marker_regexes) or bool(
@@ -511,13 +570,21 @@ def _hedge_verb_uncited_density(full_text: str) -> float:
 
 def _filler_hit_rate_per_1000(
     full_text: str, industry: str,
+    patterns: tuple[re.Pattern, ...] | None = None,
 ) -> tuple[int, float]:
+    """Phase B (2026-05-15) — accepts an explicit ``patterns`` tuple
+    so the caller can pass locale-specific filler regexes. When
+    ``patterns`` is None, falls back to the English industry-aware
+    set for backwards compatibility."""
     if not full_text:
         return 0, 0.0
     words = len([w for w in full_text.split() if w.strip()])
     if words < 50:
         return 0, 0.0
-    patterns = _filler_patterns_for_industry(industry)
+    if patterns is None:
+        patterns = _filler_patterns_for_industry(industry)
+    if not patterns:
+        return 0, 0.0
     hits = 0
     for p in patterns:
         hits += len(p.findall(full_text))
@@ -617,34 +684,41 @@ def evaluate(
             ))
             score -= 0.2
 
-    # 4b. Locale check ------------------------------------------------------
-    # Plan-3 override Item B — multilingual support shipped via the
-    # GLOBAL_PREAMBLE meta-instruction. Cyrenza now responds in the
-    # user's language; the English-only checks (5–7: numeric coverage,
-    # hedge density, filler density) are skipped for non-English
-    # content. STRUCTURAL checks (1–4 already ran above; 8 runs below)
-    # still apply — a non-English artifact with missing required
-    # sections still fails the gate. The advisory issue is
-    # severity="info" so it doesn't poison the final passed
-    # determination at line ~620.
+    # 4b. Locale detection -------------------------------------------------
+    # Phase B (2026-05-15) — multilingual checks 5–7. The locale
+    # detector picks a BCP 47 short tag from the synthesised body;
+    # ``get_locale_module`` returns the per-locale HEDGE_VERBS /
+    # FILLER_PATTERNS / CONCLUSION_HEDGE_WORDS used by checks 6 / 7
+    # / 9. Falls back to English on unknown locales so behaviour is
+    # bit-for-bit unchanged on ambiguous or short artifacts.
+    #
+    # The pre-Phase-B skip-on-non-English path was the audit's biggest
+    # quality-gate gap — a French memo could pass with zero citations
+    # because the English-only patterns matched nothing. We now run
+    # the SAME checks against the matching locale's vocabulary.
     full_text = "\n\n".join(s.body for s in result.sections)
-    _locale_unsupported = _looks_non_english(full_text)
-    if _locale_unsupported:
-        issues.append(QualityIssue(
-            code="quality_gate_locale_advisory",
-            message=(
-                "Quality gate detected non-English content. The "
-                "English-specific provenance, hedge-verb, and filler "
-                "checks were skipped. Cyrenza supports responding in "
-                "any language the model handles natively; per-locale "
-                "quality validation is on the roadmap."
-            ),
-            severity="info",
-        ))
+    try:
+        from cyrenza.tools.artifact_synthesis.locale_dictionaries import (
+            detect_locale,
+            get_locale_module,
+        )
+        locale_tag = detect_locale(full_text)
+        locale_mod = get_locale_module(locale_tag)
+    # rationale: locale infra best-effort; English fallback preserves pre-Phase-B behaviour
+    except Exception:
+        locale_tag = "en"
+        from cyrenza.tools.artifact_synthesis.locale_dictionaries import (
+            en as _en_fallback,
+        )
+        locale_mod = _en_fallback
+    if locale_tag != "en":
         try:
             from cyrenza.observability.metrics import (
                 record_quality_gate_locale_unsupported,
             )
+            # Tick the legacy metric on every non-English run so
+            # dashboards keep working; the label now indicates the
+            # detected locale rather than "skipped".
             record_quality_gate_locale_unsupported()
         # rationale: metric tick best-effort; never block the gate
         except Exception:
@@ -652,21 +726,27 @@ def evaluate(
         try:
             import structlog as _sl
             _sl.get_logger(__name__).info(
-                "quality_gate_locale_advisory",
+                "quality_gate_locale_active",
+                locale=locale_tag,
                 section_count=len(result.sections),
-                sample_chars=len(full_text[:500]),
             )
         # rationale: log line best-effort; gate decision is what matters
         except Exception:
             pass
 
+    _locale_hedge_verbs = getattr(
+        locale_mod, "HEDGE_VERBS", _HEDGE_VERBS,
+    )
+    _locale_conclusion_hedges = getattr(
+        locale_mod, "CONCLUSION_HEDGE_WORDS", _CONCLUSION_HEDGE_WORDS,
+    )
+
     # 5. Provenance coverage (≥ 2 numeric claims trigger) ------------------
-    # Plan-3 override Item B — checks 5–7 are English-only patterns.
-    # Skip them on non-English content; structural checks (1–4 above,
-    # 8 below) still apply so missing sections / thin sections / empty
-    # sections still flunk a non-English artifact.
+    # The numeric-claim regex is locale-agnostic (digits + units, no
+    # natural-language vocabulary). It runs identically across all
+    # supported locales.
     numeric_claims = _count_numeric_claims(full_text)
-    if not _locale_unsupported and numeric_claims >= _NUMERIC_CLAIM_MIN:
+    if numeric_claims >= _NUMERIC_CLAIM_MIN:
         try:
             from cyrenza.config import get_settings
             from cyrenza.tools.artifact_synthesis.provenance import (
@@ -741,9 +821,11 @@ def evaluate(
                 pass
 
     # 6. Hedge-verb uncited density ----------------------------------------
-    uncited_density = (
-        _hedge_verb_uncited_density(full_text)
-        if not _locale_unsupported else 0.0
+    # Phase B (2026-05-15) — per-locale hedge-verb set. Non-English
+    # locales (de / fr / es / pt / ja / zh) now get the same uncited-
+    # density treatment as English using the locale's HEDGE_VERBS.
+    uncited_density = _hedge_verb_uncited_density(
+        full_text, hedge_verbs=_locale_hedge_verbs,
     )
     if uncited_density > gate_thresholds.hedge_uncited_density_max:
         issues.append(QualityIssue(
@@ -758,11 +840,15 @@ def evaluate(
         score -= 0.2
 
     # 7. Per-industry filler rate ------------------------------------------
+    # Phase B (2026-05-15) — per-locale filler patterns. English keeps
+    # the industry exclusion logic (legal / insurance lawyers say
+    # "as stated above" professionally); other locales use their
+    # locale module's full FILLER_PATTERNS without industry filtering.
     industry = (getattr(spec, "domain", "") or "").lower()
-    if _locale_unsupported:
-        hits, filler_rate = 0, 0.0
-    else:
-        hits, filler_rate = _filler_hit_rate_per_1000(full_text, industry)
+    _filler_patterns = _filler_patterns_for_locale(locale_mod, industry)
+    hits, filler_rate = _filler_hit_rate_per_1000(
+        full_text, industry, patterns=_filler_patterns,
+    )
     if filler_rate > gate_thresholds.filler_rate_per_1000_max:
         issues.append(QualityIssue(
             code="filler_density",
@@ -797,7 +883,10 @@ def evaluate(
     # 2-week observation window documented on this check's plan
     # entry so tenants can first review "would have failed" counts
     # on the admin dashboard before the gate starts rejecting.
-    hedge_density = _conclusion_hedge_density(result)
+    # Phase B (2026-05-15) — per-locale conclusion-hedge vocabulary.
+    hedge_density = _conclusion_hedge_density(
+        result, hedge_words=_locale_conclusion_hedges,
+    )
     if hedge_density > _CONCLUSION_HEDGE_DENSITY_WARN:
         try:
             from cyrenza.observability.metrics import (

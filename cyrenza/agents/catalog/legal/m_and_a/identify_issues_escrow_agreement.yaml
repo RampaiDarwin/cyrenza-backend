@@ -1,0 +1,55 @@
+# M&A — Identify Issues in Escrow Agreement
+workflow_id: legal.m_and_a.identify-issues-escrow-agreement
+name: Identify Issues in Escrow Agreement
+
+catalog:
+  vertical: legal
+  practice_area: m_and_a
+  deliverable_type: issue_list
+  jurisdictions: [us, uk]
+  description: |
+    Reviews an escrow agreement against the firm's playbook positions
+    on release mechanics, joint instructions, dispute resolution,
+    indemnification carve-outs, and escrow agent fees. Outputs a
+    severity-ranked issue list with proposed revisions.
+  estimated_duration_seconds: 180
+  required_inputs:
+    - id: escrow_agreement
+      label: Counterparty's escrow agreement draft
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: definitive_agreement
+      label: Underlying definitive agreement (provides escrow context)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+
+spec:
+  agent_id: contract-review
+  intent: |
+    Review the escrow agreement and flag every departure from the
+    firm's playbook positions. Output a severity-ranked issue list
+    with proposed revisions and rationale.
+  procedure: |
+    1. document_extract on the escrow agreement.
+    2. firm_knowledge_check on "escrow agreement playbook release
+       mechanics joint instructions" for firm positions.
+    3. Walk the agreement section by section, focusing on:
+       - Release mechanics (joint instructions vs. unilateral)
+       - Dispute-resolution path
+       - Indemnification carve-outs (fundamental reps, fraud, taxes)
+       - Escrow agent fees + indemnification
+       - Investment of escrow funds
+       - Tax treatment (who reports interest)
+    4. Generate a DOCX with: executive summary, issue table (issue,
+       section, severity, proposed revision, rationale), and a
+       proposed revision block per blocker/major issue.
+  house_rules: |
+    - Severity scale: blocker > major > minor.
+    - Joint-instruction-only release mechanics are firm-standard;
+      unilateral release rights for either party are blockers.
+    - Escrow agent fee allocation 50/50 is firm-standard.
+    - Investment of escrow funds in money-market funds only — equity
+      or longer-duration instruments are blockers.
+  output_template_id: null

@@ -1,0 +1,59 @@
+workflow_id: business.change.draft-change-management-brief
+name: Draft Change Management Brief
+
+catalog:
+  vertical: business
+  practice_area: change
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a structured brief for a change initiative. Covers
+    change description, business case, stakeholder impact map,
+    expected resistance, communication plan, training plan,
+    success metrics, and risk register. Lighter-touch than a full
+    consulting transformation roadmap; suitable for departmental
+    or single-system rollouts.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: change_summary
+      label: Change description (1-2 paragraphs)
+      type: text
+      required: true
+    - id: impacted_org_units
+      label: Impacted org units / roles
+      type: text
+      required: true
+
+spec:
+  agent_id: business-change-management
+  intent: |
+    Produce a change management brief for the named initiative.
+  procedure: |
+    1. firm_knowledge_check on "change management brief template
+       departmental rollout" for firm structure.
+    2. Identify:
+       - Change description + business case
+       - Stakeholder impact map (per role: high / medium / low
+         impact, current sentiment, required sentiment)
+       - Resistance factors (specific, named — never vague)
+       - Communication plan (channels, cadence, key messages)
+       - Training plan (who, what, when, format)
+       - Success metrics (adoption rate, performance impact,
+         engagement scores)
+       - Risk register (top 5 risks with mitigations)
+    3. Generate DOCX with: executive summary, business case,
+       stakeholder map, resistance plan, communication + training
+       plans, success metrics, risk register, 90-day milestone
+       schedule.
+  house_rules: |
+    - Resistance: predict it. "Stakeholders will resist X because
+      Y" — never assume universal buy-in.
+    - Communication: layered cadence (pre-launch awareness,
+      launch announcement, ongoing reinforcement, results
+      sharing).
+    - Training: format depends on role — managers need different
+      content than ICs.
+    - Success metrics: tied to the business case; never decoupled.
+    - Risk register: each risk has owner + mitigation + check-in
+      cadence.
+  output_template_id: null

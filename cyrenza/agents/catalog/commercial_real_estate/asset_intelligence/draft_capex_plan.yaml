@@ -1,0 +1,92 @@
+workflow_id: commercial_real_estate.asset_intelligence.draft-capex-plan
+name: Draft Capex Plan
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: asset_intelligence
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk]
+  description: |
+    Produces a 5-year capital-expenditure plan for a CRE property.
+    Covers building-systems condition assessment, capex
+    classifications (life-cycle replacement, value-add, deferred-
+    maintenance recovery, regulatory compliance), prioritization
+    framework, ROI estimates, and phased execution plan. Suitable
+    for asset-management committee + ownership review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: property_summary
+      label: Property summary (asset class, age, sqft, occupancy)
+      type: text
+      required: true
+    - id: condition_assessment
+      label: Recent property condition assessment / engineering report
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+    - id: prior_capex_history
+      label: Last 3-5 years capex history
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: false
+
+spec:
+  agent_id: cre-asset-intelligence
+  intent: |
+    Produce a 5-year capex plan with prioritization + ROI estimates.
+  procedure: |
+    1. document_extract on condition assessment + capex history.
+    2. firm_knowledge_check on "capex plan template asset
+       management 5-year" for firm structure.
+    3. Building-systems condition assessment:
+       - Roof (age + remaining useful life)
+       - HVAC (age + remaining useful life)
+       - Plumbing
+       - Electrical
+       - Building envelope (windows, façade, sealants)
+       - Parking + paving
+       - Landscaping + irrigation
+       - Common-area finishes
+    4. Capex categorization:
+       - Life-cycle replacement (timing-driven, predictable)
+       - Value-add (lobby renovation, amenity addition, tenant
+         improvement programs)
+       - Deferred-maintenance recovery (catch-up on under-investment)
+       - Regulatory compliance (ADA, environmental, energy codes)
+    5. Per item:
+       - Estimated cost ($ + per-sqft / per-unit)
+       - Timing (year 1-5)
+       - ROI estimate (life-cycle: avoid larger costs; value-add:
+         rent uplift; compliance: avoid penalties + tenant loss)
+       - Sequencing dependencies (e.g., façade work before window
+         replacement)
+    6. Prioritization framework:
+       - Required Year 1 (compliance + safety + lease commitments)
+       - Recommended Year 1-2 (high-ROI value-add + life-cycle on
+         critical systems)
+       - Recommended Year 3-5 (lower-priority items + life-cycle
+         on lower-criticality systems)
+       - Discretionary (if-budget items)
+    7. Phased budget:
+       - Year-by-year capex total
+       - Reserves required (typical $0.20-$0.50/sqft for office;
+         $250-$500/unit for multifamily)
+    8. Generate DOCX + XLSX with: condition assessment summary,
+       capex item list with ROI, prioritization framework,
+       phased budget, financing recommendations.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to condition
+      assessment + cost data.
+    - Useful-life estimates: cite source (BOMA, ASHRAE, RS Means).
+      Generic "old roof" gets rejected; "roof installed 2008,
+      40-year membrane = remaining useful life ~22 years"
+      survives scrutiny.
+    - ROI estimates: SPECIFIC. Value-add capex without rent-uplift
+      data is speculative; compliance capex without penalty
+      avoidance is mis-prioritized.
+    - Reserves: state both reserves COLLECTED and reserves NEEDED.
+      Most properties under-reserve; flag the gap.
+    - Sequencing: dependency-driven. Year 5 façade work after Year
+      3 window replacement is a common error.
+  output_template_id: null
+  plan_mode_policy: always

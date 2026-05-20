@@ -13,7 +13,7 @@ inputs and need to expand them into the file list to operate on.
 PR2.B1: every caller MUST pass ``auth`` so :func:`apply_vault_acl` can
 strip ``confidential`` / ``restricted`` files the caller doesn't own.
 Without ACL applied here, vault_analyze_folder / vault_analyze_corpus /
-rag_query were exposing files the per-tool ACL would have hidden.
+vault_search was exposing files the per-tool ACL would have hidden.
 """
 
 from __future__ import annotations

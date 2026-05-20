@@ -564,6 +564,8 @@ async def store_correction(
     conversation_id: str | None,
     agent_id: str | None,
     user_role: str = "member",
+    entity_type: str | None = None,
+    entity_id: str | None = None,
     db: AsyncSession | None = None,
 ) -> str | None:
     """Persist a user correction as a ``memory_type='user_correction'``
@@ -625,6 +627,11 @@ async def store_correction(
         scope=scope,
         trigger="user_correction",
         auto_generated=True,
+        # Phase H.6 — anchor the correction to the matter so memory recall
+        # on this matter preferentially surfaces the correction over
+        # generic user-scoped corrections from other engagements.
+        entity_type=entity_type,
+        entity_id=entity_id,
     )
     try:
         from cyrenza.observability.metrics import (

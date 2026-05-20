@@ -1,0 +1,239 @@
+"""Tests for incremental streaming persistence + the /state endpoint.
+
+Covers:
+* Helper module (start / update / finalize / mark_interrupted /
+  fetch_snapshot) against a real session.
+* Throttling — repeated update calls within the throttle window only
+  hit the DB once.
+* The GET /v1/chat/completions/{stream_id}/state endpoint returns the
+  expected JSON shape, surfaces tenant isolation as 404, and reflects
+  status transitions.
+"""
+from __future__ import annotations
+
+import asyncio
+import time
+
+import pytest
+
+# Import models so Base.metadata is populated before db_session's
+# create_all runs — pytest fixture ordering doesn't guarantee an
+# earlier importer has loaded models for us.
+import cyrenza.models  # noqa: F401
+from cyrenza.pipeline import stream_persistence as sp
+from tests.conftest import auth_headers
+
+
+# ---------------------------------------------------------------------------
+# Helper-module unit tests (use the test_client's in-memory SQLite session)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestSnapshotHelpers:
+    """Each test uses a single session for setup + assertions because
+    in-memory SQLite drops state across connections."""
+
+    async def test_start_then_fetch_returns_streaming(
+        self, db_session,
+    ):
+        session = db_session
+        await sp.start_snapshot(
+            session=session, stream_id="test-stream-1",
+            tenant_id="test-tenant-456",
+            conversation_id="conv-1", message_id="msg-1",
+            user_id="test-user-123",
+            agent_id="contract-review", model="claude-sonnet-4-6",
+        )
+        snap = await sp.fetch_snapshot(
+            session=session, stream_id="test-stream-1",
+            tenant_id="test-tenant-456",
+        )
+        assert snap is not None
+        assert snap["status"] == "streaming"
+        assert snap["content"] == ""
+        assert snap["agent_id"] == "contract-review"
+
+    async def test_update_writes_content(self, db_session):
+        session = db_session
+        await sp.start_snapshot(
+            session=session, stream_id="test-stream-2",
+            tenant_id="test-tenant-456",
+            conversation_id="conv-1", message_id="msg-2",
+            user_id="test-user-123", agent_id="x", model=None,
+        )
+        wrote = await sp.update_snapshot(
+            session=session, stream_id="test-stream-2",
+            content="Hello, partial output...", force=True,
+        )
+        assert wrote is True
+        snap = await sp.fetch_snapshot(
+            session=session, stream_id="test-stream-2",
+            tenant_id="test-tenant-456",
+        )
+        assert snap["content"] == "Hello, partial output..."
+        assert snap["status"] == "streaming"
+
+    async def test_update_is_throttled(self, db_session):
+        session = db_session
+        await sp.start_snapshot(
+            session=session, stream_id="test-stream-throttle",
+            tenant_id="test-tenant-456",
+            conversation_id="conv-1", message_id="msg-3",
+            user_id="test-user-123", agent_id="x", model=None,
+        )
+        wrote_first = await sp.update_snapshot(
+            session=session, stream_id="test-stream-throttle",
+            content="first batch", force=True,
+        )
+        wrote_second = await sp.update_snapshot(
+            session=session, stream_id="test-stream-throttle",
+            content="first batch and a tiny bit more", force=False,
+        )
+        assert wrote_first is True
+        assert wrote_second is False
+
+    async def test_finalize_flips_status(self, db_session):
+        session = db_session
+        await sp.start_snapshot(
+            session=session, stream_id="test-stream-final",
+            tenant_id="test-tenant-456",
+            conversation_id="conv-1", message_id="msg-final",
+            user_id="test-user-123", agent_id="x", model=None,
+        )
+        await sp.finalize_snapshot(
+            session=session, stream_id="test-stream-final",
+            final_content="Final assembled output",
+            final_tool_calls=[{"name": "vault_search", "input": {}}],
+            final_thinking="brief plan",
+        )
+        snap = await sp.fetch_snapshot(
+            session=session, stream_id="test-stream-final",
+            tenant_id="test-tenant-456",
+        )
+        assert snap["status"] == "completed"
+        assert snap["content"] == "Final assembled output"
+        assert snap["final_committed_at"] is not None
+        assert snap["tool_calls"] == [{"name": "vault_search", "input": {}}]
+
+    async def test_mark_interrupted_flips_status(self, db_session):
+        session = db_session
+        await sp.start_snapshot(
+            session=session, stream_id="test-stream-irq",
+            tenant_id="test-tenant-456",
+            conversation_id="conv-1", message_id="msg-irq",
+            user_id="test-user-123", agent_id="x", model=None,
+        )
+        await sp.update_snapshot(
+            session=session, stream_id="test-stream-irq",
+            content="halfway there...", force=True,
+        )
+        await sp.mark_snapshot_interrupted(
+            session=session, stream_id="test-stream-irq",
+            final_content="halfway there...",
+            reason="client_disconnected",
+        )
+        snap = await sp.fetch_snapshot(
+            session=session, stream_id="test-stream-irq",
+            tenant_id="test-tenant-456",
+        )
+        assert snap["status"] == "interrupted"
+        assert snap["content"] == "halfway there..."
+
+    async def test_fetch_returns_none_for_other_tenant(self, db_session):
+        session = db_session
+        await sp.start_snapshot(
+            session=session, stream_id="test-stream-iso",
+            tenant_id="test-tenant-456",
+            conversation_id="conv-1", message_id="msg-iso",
+            user_id="test-user-123", agent_id="x", model=None,
+        )
+        snap = await sp.fetch_snapshot(
+            session=session, stream_id="test-stream-iso",
+            tenant_id="some-other-tenant",
+        )
+        assert snap is None
+
+
+# ---------------------------------------------------------------------------
+# Endpoint tests: GET /v1/chat/completions/{stream_id}/state
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestStateEndpoint:
+    async def _seed(self, stream_id: str, content: str = "", status: str | None = None):
+        from cyrenza import db as _db_module
+        async for s in _db_module.get_session():
+            await sp.start_snapshot(
+                session=s, stream_id=stream_id,
+                tenant_id="test-tenant-456",
+                conversation_id="conv-1",
+                message_id=f"msg-{stream_id}",
+                user_id="test-user-123",
+                agent_id="contract-review",
+                model="claude-sonnet-4-6",
+            )
+            if content:
+                await sp.update_snapshot(
+                    session=s, stream_id=stream_id,
+                    content=content, force=True,
+                )
+            if status == "completed":
+                await sp.finalize_snapshot(
+                    session=s, stream_id=stream_id,
+                    final_content=content,
+                )
+            elif status == "interrupted":
+                await sp.mark_snapshot_interrupted(
+                    session=s, stream_id=stream_id,
+                    final_content=content,
+                )
+            await s.commit()
+            break
+
+    async def test_state_endpoint_returns_streaming(self, test_client):
+        await self._seed("ep-stream-1", content="partial...", status=None)
+        r = await test_client.get(
+            "/v1/chat/completions/ep-stream-1/state",
+            headers=auth_headers(),
+        )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["status"] == "streaming"
+        assert body["content"] == "partial..."
+        assert body["agent_id"] == "contract-review"
+
+    async def test_state_endpoint_returns_completed(self, test_client):
+        await self._seed("ep-stream-2", content="final form", status="completed")
+        r = await test_client.get(
+            "/v1/chat/completions/ep-stream-2/state",
+            headers=auth_headers(),
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert body["status"] == "completed"
+        assert body["final_committed_at"] is not None
+
+    async def test_state_endpoint_returns_interrupted(self, test_client):
+        await self._seed("ep-stream-3", content="half", status="interrupted")
+        r = await test_client.get(
+            "/v1/chat/completions/ep-stream-3/state",
+            headers=auth_headers(),
+        )
+        assert r.status_code == 200
+        assert r.json()["status"] == "interrupted"
+
+    async def test_state_endpoint_404_on_unknown_stream(self, test_client):
+        r = await test_client.get(
+            "/v1/chat/completions/does-not-exist/state",
+            headers=auth_headers(),
+        )
+        assert r.status_code == 404
+
+    async def test_state_endpoint_requires_auth(self, test_client):
+        # Test client config in conftest puts ENVIRONMENT=test (not
+        # development), so the dev-mode auth bypass is OFF — no header
+        # → 401.
+        r = await test_client.get("/v1/chat/completions/x/state")
+        assert r.status_code == 401

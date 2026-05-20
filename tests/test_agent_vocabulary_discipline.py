@@ -39,7 +39,7 @@ DEFINITIONS_ROOT = REPO_ROOT / "cyrenza" / "agents" / "definitions"
 REFERENCES_ROOT = DEFINITIONS_ROOT / "_archetype_references"
 VOCAB_ROOT = REPO_ROOT / "docs" / "architecture" / "vocabulary_discipline_lists"
 
-SKIP_DIRS = {"_archetype_references", "_archived", "_defaults"}
+SKIP_DIRS = {"_archetype_references", "_archive_history", "_archived", "_defaults"}
 
 
 def _load_vocab_whitelist(vertical: str) -> dict[str, Any] | None:

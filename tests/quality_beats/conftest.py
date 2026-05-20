@@ -125,8 +125,23 @@ def assert_beat_quality(
     required_vocab: Iterable[str],
     min_words: int = 1500,
     min_citation_density: float = 0.005,  # 1 citation per ~200 words
+    per_section_min_words: dict[str, int] | None = None,
 ) -> None:
-    """Assert the beat result meets the shared quality floor."""
+    """Assert the beat result meets the shared quality floor.
+
+    ``per_section_min_words`` (2026-05-11): a dict mapping section
+    heading (without the leading ``##``) to its own ``min_words``
+    floor. When provided, every named section must clear its
+    per-section floor IN ADDITION to the global ``min_words``. This
+    catches the "shallow filler section" failure mode that a global
+    word count alone misses — a 2000-word artifact with a 150-word
+    Methodology section was the canonical Aurora-style symptom.
+
+    The section walker is intentionally simple: split the text on
+    ``\\n## `` markdown headings and bucket the body between each
+    pair of headings under the first heading's name. Sections not
+    listed in ``per_section_min_words`` are not enforced.
+    """
     words = result.text.split()
     word_count = len(words)
     assert word_count >= min_words, (
@@ -144,3 +159,52 @@ def assert_beat_quality(
         f"Citation density too low: {citations} citations / "
         f"{word_count} words = {density:.4f} (floor {min_citation_density})"
     )
+
+    if per_section_min_words:
+        section_counts = _walk_sections(result.text)
+        section_failures: list[str] = []
+        for heading, floor in per_section_min_words.items():
+            # Match case-insensitively and tolerate trailing whitespace
+            key = next(
+                (k for k in section_counts if k.lower().strip() == heading.lower().strip()),
+                None,
+            )
+            if key is None:
+                section_failures.append(
+                    f"section '{heading}' missing entirely"
+                )
+                continue
+            actual = section_counts[key]
+            if actual < floor:
+                section_failures.append(
+                    f"section '{heading}': {actual} words (floor {floor})"
+                )
+        assert not section_failures, (
+            "Per-section word floor failures:\n  - "
+            + "\n  - ".join(section_failures)
+        )
+
+
+def _walk_sections(text: str) -> dict[str, int]:
+    """Return a ``{section_heading: word_count}`` map for the text.
+
+    Section boundaries are ``##`` markdown headings (the canonical
+    template_spec shape). Body between two headings is attributed to
+    the FIRST heading. Text before the first heading is bucketed
+    under ``"__preamble__"`` (rarely useful but kept for parity).
+    """
+    out: dict[str, int] = {}
+    # Split keeping headings as boundary markers
+    parts = re.split(r"(?m)^##\s+(.+?)\s*$", text)
+    if not parts:
+        return out
+    # parts[0] is the preamble (text before the first heading)
+    preamble = parts[0].strip()
+    if preamble:
+        out["__preamble__"] = len(preamble.split())
+    # Subsequent pairs: (heading_name, body)
+    for i in range(1, len(parts), 2):
+        heading = parts[i].strip()
+        body = parts[i + 1] if i + 1 < len(parts) else ""
+        out[heading] = len(body.split())
+    return out

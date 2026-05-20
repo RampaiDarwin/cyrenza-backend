@@ -68,6 +68,12 @@ dev = [
     "aiosqlite>=0.20.0",
     "pytest-cov>=6.0.0",
     "ruff>=0.8.0",
+    # 2026-05 — property-based testing for SSE wire invariants.
+    # Locks the lifecycle contract (one stop per block, ordering,
+    # tool_use_id correlation) under random fuzz so future regressions
+    # cannot slip the kind of "tool blocks duplicate-close" bug that
+    # shipped in the agentic-loop refactor.
+    "hypothesis>=6.150.0",
 ]
 
 [tool.setuptools.packages.find]

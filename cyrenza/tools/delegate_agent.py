@@ -151,6 +151,13 @@ class AgentConsultation:
 
 
 class DelegateAgentTool(BaseTool):
+    # Silent — agent-to-agent consultation. The user-facing surface
+    # is the [CONSULT:...] citation in the visible response and the
+    # ``## Consultations`` appendix in rendered artifacts. The
+    # mid-flight tool chip would announce "Consulting <agent>…"
+    # which is plumbing the user shouldn't see.
+    user_visible: bool = False
+
     @property
     def name(self) -> str:
         return "delegate_to_agent"
@@ -458,6 +465,7 @@ class DelegateAgentTool(BaseTool):
                 sub_question=sub_question,
                 expected_answer_shape=expected_shape,
             )
+        # rationale: emit best-effort — stream-side failure never halts the consultation itself
         except Exception:
             pass
 
@@ -552,6 +560,7 @@ class DelegateAgentTool(BaseTool):
                 caveats=list(consultation.caveats) if consultation.caveats else None,
                 status=status,
                 duration_ms=duration_ms,
+            # rationale: emit best-effort — stream-side failure never halts the consultation itself
             )
         except Exception:
             pass
@@ -575,6 +584,36 @@ class DelegateAgentTool(BaseTool):
             status=status,
             created_at=created_at,
         )
+
+        # --- Phase H — fire delegation_complete trigger on the matter. -
+        # When this delegation belongs to a matter-anchored chat, enqueue
+        # a delegation_complete trigger so the async loop can roll the
+        # answer into the workplan + decide whether to surface it. The
+        # hook fail-opens — a missing matter / DB hiccup never breaks the
+        # consultation itself.
+        try:
+            _ent_type = getattr(ctx, "_phase_h_entity_type", None)
+            _ent_id = getattr(ctx, "_phase_h_entity_id", None)
+            if _ent_type and _ent_id and status == "completed":
+                from cyrenza.matters.event_hooks import (
+                    maybe_enqueue_for_delegation_complete,
+                )
+                await maybe_enqueue_for_delegation_complete(
+                    tenant_id=ctx.tenant_id,
+                    entity_type=_ent_type,
+                    entity_id=_ent_id,
+                    delegation_id=consultation_id,
+                    from_agent=from_agent,
+                    to_agent=agent_id,
+                    db=ctx.db,
+                )
+        # rationale: hook is best-effort — consultation must complete
+        # even if matter-trigger enqueue fails
+        except Exception as _hook_err:
+            logger.debug(
+                "phase_h_delegation_complete_hook_failed",
+                error=str(_hook_err)[:200],
+            )
 
         # Thread into tool_results_this_turn under the
         # "agent_consultation" key so the artifact persistence layer
@@ -633,6 +672,14 @@ class DelegateAgentTool(BaseTool):
 
         # --- Return envelope. ----------------------------------------
         marker = f"[CONSULT:{consultation_id}:{from_agent}:{agent_id}]"
+        # Phase D (2026-05-15) — emit a structured ``agent_handoff``
+        # payload alongside the standard return shape. The dialogue-
+        # bridge hook in ``_tool_execution`` reads ``_agent_handoff``
+        # and emits an ``agent_handoff`` SSE event so the FE renders
+        # the consultation as a nested sub-thread under the calling
+        # assistant message rather than a plain "another tool ran"
+        # bullet. Failure to emit is non-fatal — the persisted
+        # AgentConsultationRow remains the durable record.
         return ToolResult.success({
             "agent_id": agent_id,
             "agent_name": target.name,
@@ -644,6 +691,20 @@ class DelegateAgentTool(BaseTool):
             "caveats": consultation.caveats,
             "tokens_used": tokens_used,
             "status": status,
+            "_agent_handoff": {
+                "consultation_id": consultation_id,
+                "from_agent_id": from_agent,
+                "to_agent_id": agent_id,
+                "from_agent_name": from_agent,
+                "to_agent_name": target.name or agent_id,
+                "sub_question": sub_question,
+                "answer_summary": consultation.answer or "",
+                "confidence": consultation.confidence,
+                "caveats": list(consultation.caveats or []),
+                "evidence_marker_ids": list(consultation.sources or []),
+                "tokens_used": tokens_used,
+                "status": status,
+            },
         })
 
 

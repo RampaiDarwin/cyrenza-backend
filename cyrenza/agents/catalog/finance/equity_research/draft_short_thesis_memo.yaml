@@ -1,0 +1,93 @@
+workflow_id: finance.equity_research.draft-short-thesis-memo
+name: Draft Short Thesis Memo
+
+catalog:
+  vertical: finance
+  practice_area: equity_research
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a short-thesis memo on a public company. Covers the
+    short case (named flaws or risks), valuation analysis (downside
+    fair value), catalysts that would crystallize the short, position
+    sizing + risk management, and counter-arguments + bull-case
+    consideration. Suitable for portfolio-management team review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: target_company
+      label: Target company (ticker + business overview)
+      type: text
+      required: true
+    - id: thesis_summary
+      label: Initial thesis summary (1-2 paragraphs on why short)
+      type: text
+      required: true
+    - id: research_data
+      label: Company filings + sector research
+      type: vault_folder
+      required: true
+
+spec:
+  agent_id: finance-equity-research
+  intent: |
+    Produce a short-thesis memo on the target company.
+  procedure: |
+    1. vault_analyze_folder on research data.
+    2. capiq_query for company financials, peer multiples, short-
+       interest data.
+    3. firm_knowledge_check on "short thesis memo template
+       valuation catalysts" for firm structure.
+    4. Compose memo with these sections:
+       - Investment thesis (3-5 bullets summarizing the short case)
+       - Business overview (revenue mix, segment economics, competitive
+         position)
+       - Thesis development:
+         - Flawed business model (if applicable)
+         - Deteriorating fundamentals (margin trend, market-share
+           loss)
+         - Accounting concerns (revenue recognition, working-capital
+           manipulation, off-balance-sheet)
+         - Governance issues (insider selling, related-party
+           transactions, board composition)
+         - Sector / macro risks (regulatory, technology disruption)
+       - Valuation analysis:
+         - Downside fair value (DCF + comparable on stressed
+           assumptions)
+         - Bear case (-30% / -50% / -70% scenarios)
+       - Catalysts (12-month + 12-24 month):
+         - Earnings disappointment
+         - Regulatory action
+         - Refinancing pressure (if levered)
+         - Technological obsolescence event
+         - Insider selling / 8-K disclosures
+       - Position sizing:
+         - Recommended position size (% of portfolio)
+         - Borrow availability + cost
+         - Crowded short-risk (high short-interest = squeeze risk)
+       - Risk management:
+         - Stop-loss thresholds (% adverse move triggering trim)
+         - Hedge alternatives (puts, pair trade)
+       - Counter-arguments + bull case:
+         - What we'd be wrong about
+         - Bull-case price target
+         - Indicators that would trigger thesis-revision
+  house_rules: |
+    - Numeric claims must carry citation markers — [PROV:...] for
+      filings, [CAPIQ:...] for trading + financial data, [WEB:...]
+      for external research.
+    - Short thesis must include explicit COUNTER-ARGUMENTS — strong
+      shorts are mistaken for fraud accusations when they ignore
+      the bull case.
+    - Catalysts: SPECIFIC events with timing. "Stock will fall when
+      the truth comes out" is not a catalyst. "Q3 earnings on
+      Nov 8 will reveal margin compression visible in supplier
+      checks" is.
+    - Borrow + crowdedness: if short interest > 15% of float OR
+      borrow cost > 5% annualized, surface squeeze risk.
+    - Risk management: stop-loss is non-negotiable for shorts.
+      Unhedged shorts have unlimited downside; sizing + stop-loss
+      bound the risk.
+    - Avoid defamation risk: stick to verifiable claims; never
+      accuse fraud without specific documented evidence.
+  output_template_id: null
+  plan_mode_policy: always

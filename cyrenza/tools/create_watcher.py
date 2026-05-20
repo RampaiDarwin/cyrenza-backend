@@ -32,6 +32,11 @@ _VALID_LEVELS = ("low", "normal", "high")
 
 
 class CreateWatcherTool(BaseTool):
+    # Silent — watcher setup is proactive plumbing. The user feels
+    # the effect when the watcher FIRES (notification, daily brief).
+    # No chip for the setup itself.
+    user_visible: bool = False
+
     @property
     def name(self) -> str:
         return "create_watcher"

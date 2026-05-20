@@ -71,7 +71,7 @@ generic tool-call path doesn't replicate.
   named `mcp_{tool_name}_{YYYY-MM-DD}.json`, with `document_type =
   "mcp_tool_result"` so agents can retrieve, chunk, and cite it.
 - **Agent access:** agents use `vault_search` / `vault_fetch_chunks`
-  / `rag_query` against the Vault — they never address the MCP
+  / `vault_search` against the Vault — they never address the MCP
   server directly. The Bridge is a data source, not a tool surface.
 
 ## Protocol contract

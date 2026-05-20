@@ -1,0 +1,73 @@
+# Capital Markets — Draft Pricing Supplement
+workflow_id: legal.capital_markets.draft-pricing-supplement
+name: Draft Pricing Supplement
+
+catalog:
+  vertical: legal
+  practice_area: capital_markets
+  deliverable_type: draft_agreement
+  jurisdictions: [us]
+  description: |
+    Drafts a pricing supplement to a base prospectus for a debt
+    or equity offering. Pulls offering specifics (size, price,
+    coupon, settlement) and produces the SEC-ready supplement
+    consistent with the base prospectus structure and the issuer's
+    prior pricing-supplement format.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: base_prospectus
+      label: Base prospectus (S-3 or shelf)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: pricing_terms
+      label: Pricing terms (size, price, coupon, settlement date, use of proceeds)
+      type: text
+      required: true
+    - id: prior_supplement
+      label: Prior pricing supplement (format precedent)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+      auto_detect: true
+      auto_detect_query: pricing supplement same issuer same security type
+
+spec:
+  agent_id: contract-review
+  intent: |
+    Draft a pricing supplement consistent with the base prospectus
+    and the named pricing terms.
+  procedure: |
+    1. document_extract on base prospectus + prior supplement (if
+       provided).
+    2. firm_knowledge_check on "pricing supplement template SEC
+       capital markets" for firm-standard structure.
+    3. Draft the supplement with these sections:
+       - Cover page (offering summary + free-writing-prospectus
+         legend if applicable)
+       - The offering (size, price, security type, settlement)
+       - Use of proceeds
+       - Capitalization (post-offering)
+       - Underwriting (firm or best-efforts)
+       - Plan of distribution
+       - Material U.S. tax considerations (for debt: OID,
+         applicable; for equity: standard)
+       - Legal matters
+       - Independent registered public accounting firm
+       - Where you can find more information (SEC EDGAR refs)
+       - Incorporation by reference
+    4. Cross-reference the base prospectus for sections that
+       apply unmodified.
+  house_rules: |
+    - Cover page legends must match the SEC's most recent
+      requirements (free-writing-prospectus, communication-with-
+      investors notices).
+    - Use of proceeds must specifically allocate the proceeds (do
+      NOT default to "general corporate purposes" unless the
+      issuer's MD&A provides cover).
+    - Tax sections must reference the issuer's specific
+      circumstances; cite the prior supplement's tax discussion
+      if structurally identical.
+    - Settlement: T+2 default for equity, T+3 for debt unless the
+      pricing terms specify otherwise.
+  output_template_id: null

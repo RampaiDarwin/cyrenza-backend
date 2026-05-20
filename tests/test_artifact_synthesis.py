@@ -723,13 +723,21 @@ class TestShouldRunSynthesis:
 
 class TestGlobalPromptInjection:
     def test_system_prompt_steers_agent_to_findings_model(self):
-        """All 80 agents now pick up this guidance via build_system_prompt."""
+        """All 160 specialist agents pick up this guidance via build_system_prompt.
+
+        The ARTIFACT CREATION block now renders only for agents whose
+        tools include ``create_artifact`` — i.e. the 160 specialists.
+        Reviewers (35 _system agents) don't have the tool and don't
+        need the block.
+        """
         from cyrenza.pipeline.prompt import build_system_prompt
 
         spec = {
             "agent_id": "test",
             "name": "Test",
             "system_prompt": "You are a test agent.",
+            "tools": ["create_artifact", "vault_search"],
+            "produces": ["credit_analysis"],
         }
         out = build_system_prompt(spec)
         lowered = out.lower()

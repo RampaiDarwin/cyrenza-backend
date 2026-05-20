@@ -1,0 +1,69 @@
+workflow_id: finance.fpa.draft-budget-variance-analysis
+name: Draft Budget Variance Analysis
+
+catalog:
+  vertical: finance
+  practice_area: fpa
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk]
+  description: |
+    Produces a monthly or quarterly budget variance analysis. Covers
+    revenue, gross profit, operating expense, and EBITDA variance
+    by line item, driver-level decomposition (volume / price / mix /
+    cost), trend analysis, and prescriptive callouts for management
+    attention. Output is XLSX with the variance table + DOCX
+    commentary.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: actuals
+      label: Period actuals (P&L by line item)
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: budget
+      label: Period budget (P&L by line item)
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: prior_period
+      label: Prior period actuals (for YoY comparison)
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: false
+
+spec:
+  agent_id: fpa-research
+  intent: |
+    Produce a budget variance analysis with driver decomposition
+    and management callouts.
+  procedure: |
+    1. document_extract on actuals + budget + prior period.
+    2. firm_knowledge_check on "budget variance analysis template
+       FP&A driver decomposition" for firm structure.
+    3. Compute variance per line item:
+       - Actual vs. Budget ($ and %)
+       - Actual vs. Prior Period ($ and %)
+       - Year-to-Date roll-up
+    4. Materiality flagging: $-threshold + %-threshold per line type
+       (revenue lines: > $X or > 5%; opex lines: > $Y or > 10%).
+    5. Driver decomposition for material variances:
+       - Revenue: volume vs. price vs. mix vs. timing
+       - COGS: input cost vs. yield vs. mix
+       - Opex: headcount vs. comp/rate vs. discretionary spend vs.
+         timing
+    6. Trend analysis: is this variance a one-time or trend?
+    7. Management callouts: top 3-5 items needing decision/action.
+    8. Generate XLSX with variance table + DOCX commentary covering:
+       headline message, materiality-flagged items, driver
+       decomposition, recommended management actions.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Variance attribution: every material variance attributed to
+      a specific driver. "Performance" without driver is rejected.
+    - Trend vs. one-time: critical distinction. State which it is
+      based on prior-quarter pattern.
+    - Management callouts: 3-5 items max. Longer lists dilute
+      focus; FP&A's job is to surface what matters.
+    - Favorable variances also get callouts when material — over-
+      performance signals as well as under-performance.
+  output_template_id: null

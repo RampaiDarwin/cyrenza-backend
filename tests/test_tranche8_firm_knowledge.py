@@ -654,7 +654,12 @@ async def test_recall_for_system_prompt_respects_scope(db_session, monkeypatch):
 
 
 def test_memory_vocab_constants():
-    assert MEMORY_SCOPES == ("conversation", "workspace", "tenant")
+    # Phase D added "consultation" scope — agent-to-agent consultation
+    # memories are exempt from dedup + consolidation because two agents
+    # consulting twice on the same topic is a valuable signal, not noise.
+    assert MEMORY_SCOPES == (
+        "conversation", "workspace", "tenant", "consultation",
+    )
     assert "user_correction" in MEMORY_TRIGGERS
     assert "remember_tool" in MEMORY_TRIGGERS
 

@@ -80,16 +80,22 @@ async def real_db():
                 await session.execute(text("SET LOCAL app.is_admin = 'true'"))
                 for tid in (TENANT_A, TENANT_B):
                     session.add(TenantRow(id=tid, name=tid, slug=tid, plan="enterprise"))
+                    # Flush between parent and child rows so FKs (tenants.id,
+                    # users.id, workspaces.id) resolve before the dependent
+                    # inserts hit the wire.
+                    await session.flush()
                     session.add(UserRow(
                         id=f"user-{tid}", tenant_id=tid,
                         email=f"u@{tid}.example", username=f"u-{tid}",
                         password_hash="x", role="owner", status="active",
                         email_verified=True,
                     ))
+                    await session.flush()
                     session.add(WorkspaceRow(
                         id=f"ws-{tid}", tenant_id=tid, name="ws", slug="ws",
                         owner_id=f"user-{tid}", is_personal=True,
                     ))
+                    await session.flush()
                     session.add(ConversationRow(
                         id=f"conv-{tid}", tenant_id=tid, user_id=f"user-{tid}",
                         workspace_id=f"ws-{tid}", title=f"conv {tid}",
@@ -97,14 +103,15 @@ async def real_db():
                     session.add(MessageRow(
                         id=f"msg-{tid}", tenant_id=tid,
                         conversation_id=f"conv-{tid}", role="user",
-                        content=f"hello from {tid}",
+                        content=f"hello from {tid}", sequence=0,
                     ))
+                    await session.flush()
                     session.add(VaultFileRow(
                         id=f"vf-{tid}", tenant_id=tid,
-                        workspace_id=f"ws-{tid}", uploader_id=f"user-{tid}",
-                        filename=f"f-{tid}.txt", display_name=f"f-{tid}",
-                        storage_path=f"/{tid}/f.txt", file_type="text/plain",
-                        size_bytes=10, status="ready",
+                        workspace_id=f"ws-{tid}", owner_id=f"user-{tid}",
+                        filename=f"f-{tid}.txt",
+                        storage_path=f"/{tid}/f.txt",
+                        document_type="text", size_bytes=10, status="ready",
                     ))
                     session.add(MemoryRow(
                         id=f"mem-{tid}", tenant_id=tid,
@@ -276,3 +283,36 @@ async def test_join_does_not_leak_across_tenants(real_db):
         rows = [r[0] for r in result]
         assert len(rows) == 1
         assert rows[0].endswith(TENANT_A)
+
+
+@pytest.mark.asyncio
+async def test_guc_is_visible_inside_application_transaction(real_db):
+    """Targeted regression for the begin-event RLS hook.
+
+    Pre-fix the hook ran on ``checkout`` with ``set_config(..., true)``. asyncpg
+    runs ``cursor.execute`` outside any explicit transaction, so the LOCAL GUC
+    landed in an autocommit micro-txn and was discarded before the application
+    transaction even started. ``current_setting('app.current_tenant_id', true)``
+    then returned '' inside the real query, so RLS predicates silently failed
+    open or denied everything depending on policy shape.
+
+    The fix moves the listener to ``begin`` so the GUC is set inside the real
+    transaction. This test proves that — and that the binding survives across
+    multiple statements in the same transaction, which is the actual contract
+    every RLS predicate depends on.
+    """
+    from cyrenza.db import set_current_tenant
+
+    _engine, session_factory = real_db
+
+    set_current_tenant(TENANT_A)
+    async with session_factory() as session:
+        async with session.begin():
+            for _ in range(3):
+                result = await session.execute(text(
+                    "SELECT current_setting('app.current_tenant_id', true)"
+                ))
+                assert result.scalar() == TENANT_A, (
+                    "GUC must be visible to every statement in the txn — "
+                    "this is the contract RLS USING clauses depend on"
+                )

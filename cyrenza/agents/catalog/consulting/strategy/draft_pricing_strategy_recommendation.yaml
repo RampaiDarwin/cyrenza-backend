@@ -1,0 +1,73 @@
+workflow_id: consulting.strategy.draft-pricing-strategy-recommendation
+name: Draft Pricing Strategy Recommendation
+
+catalog:
+  vertical: consulting
+  practice_area: strategy
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a pricing-strategy recommendation. Covers current pricing
+    architecture, willingness-to-pay analysis, competitor benchmarks,
+    margin-elasticity scenarios, recommended pricing structure, and
+    implementation considerations. Suitable for CRO / CFO review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: pricing_data
+      label: Current pricing + transaction history
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: customer_research
+      label: Customer survey / interview synthesis (optional)
+      type: vault_file
+      accepts: [pdf, docx, xlsx]
+      required: false
+    - id: competitor_pricing
+      label: Competitor pricing intel
+      type: vault_file
+      accepts: [pdf, xlsx, docx]
+      required: false
+
+spec:
+  agent_id: consulting-pricing-strategy
+  intent: |
+    Produce a pricing-strategy recommendation for the named scope.
+  procedure: |
+    1. document_extract on pricing data + customer research +
+       competitor pricing.
+    2. Compute current pricing analytics:
+       - Average selling price (ASP) by segment
+       - Price realization vs. list (discount %)
+       - Price-volume mix decomposition
+       - Margin by tier
+    3. firm_knowledge_check on "pricing strategy recommendation
+       template willingness to pay value-based" for firm structure.
+    4. Identify strategic options:
+       - Price restructure (good / better / best tiering)
+       - Bundling / unbundling
+       - Subscription vs. transactional
+       - Geographic / segment differentiation
+    5. Run elasticity scenarios for each option (revenue / margin
+       impact under +/- 5% volume response).
+    6. Generate DOCX with:
+       - Executive summary + recommendation
+       - Current state (pricing analytics)
+       - Customer willingness-to-pay (if data available)
+       - Competitor benchmarks
+       - Strategic options with elasticity scenarios
+       - Recommended structure with rationale
+       - Implementation considerations (channel, sales-comp, comms)
+       - Risks (top 3 ranked)
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Elasticity assumptions: state explicitly; never use a single
+      assumed elasticity without stating its source.
+    - Recommended structure: price increase > 10% requires a clear
+      transition plan (grandfathering, phasing).
+    - Never recommend volume-discount changes without modeling
+      mix-shift impact.
+    - Sales-comp implications: always address — pricing changes
+      that misalign with comp plans fail in execution.
+  output_template_id: null
+  plan_mode_policy: always

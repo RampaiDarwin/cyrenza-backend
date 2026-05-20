@@ -574,6 +574,7 @@ async def extract_all_documents(
                     # failure falls back to re-running the original
                     # content through the escalated LLM tier (same as
                     # the pre-F2 retry path).
+                    # rationale: per-document extraction best-effort; surface error in DocumentResult, never crash the batch
                     except Exception as exc:
                         logger.debug(
                             "hi_fi_ocr_retry_failed",

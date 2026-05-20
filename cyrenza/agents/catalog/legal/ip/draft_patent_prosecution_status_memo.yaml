@@ -1,0 +1,71 @@
+workflow_id: legal.ip.draft-patent-prosecution-status-memo
+name: Draft Patent Prosecution Status Memo
+
+catalog:
+  vertical: legal
+  practice_area: ip
+  deliverable_type: memo
+  jurisdictions: [us, eu]
+  description: |
+    Produces a patent prosecution status memo for a portfolio.
+    Covers per-application status (filed / examined / rejected /
+    allowed / abandoned), pending office actions with deadlines,
+    PCT national-phase deadlines, family relationships (priority
+    chains, continuations, divisionals), and recommended next
+    actions. Suitable for IP committee + business sponsor review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: portfolio_data
+      label: Patent portfolio data (USPTO / EPO file histories)
+      type: vault_folder
+      required: true
+    - id: business_priorities
+      label: Business priorities (which inventions are strategically critical)
+      type: text
+      required: false
+
+spec:
+  agent_id: legal-patent-prosecution-support
+  intent: |
+    Produce a patent prosecution status memo for the named
+    portfolio.
+  procedure: |
+    1. vault_analyze_folder on portfolio data.
+    2. firm_knowledge_check on "patent portfolio status memo
+       template prosecution" for firm structure.
+    3. For each application, identify:
+       - Application number + filing date + priority date
+       - Title + lead inventor
+       - Current status (filed / examined / rejected / allowed /
+         issued / abandoned)
+       - Pending office action + response deadline
+       - PCT national-phase deadlines (if international)
+       - Family relationships (parent, continuation, divisional)
+       - Maintenance fees due (issued patents)
+       - Recommended action (respond, claim amendment, abandon)
+    4. Identify portfolio-level patterns:
+       - Filings per year (trend)
+       - Allowance rate
+       - Backlog of pending office actions
+       - Strategic alignment (per business priorities)
+    5. Generate DOCX with: portfolio summary, per-application
+       status table, family-tree diagrams, deadline calendar,
+       recommended actions ranked by urgency + strategic value.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to file
+      histories.
+    - Deadlines: surface the EARLIEST-deadline applications first
+      — missed responses cause abandonment.
+    - PCT national phase: 30 / 31 month deadlines are HARD; any
+      pending PCT > 24 months from priority gets flagged.
+    - Allowance rate: state the firm's overall rate AND the
+      portfolio's; deviation > 20 percentage points is a Major
+      flag.
+    - Recommended abandonment: only on inventions clearly outside
+      business priority OR with serial rejections + low patentability
+      probability. Flag for inventor + business-sponsor review.
+    - This memo is a status report; substantive prosecution
+      decisions require examiner-response strategy memos
+      (separate procedure).
+  output_template_id: null
+  plan_mode_policy: always

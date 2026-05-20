@@ -9,7 +9,6 @@ Verifies the plumbing:
   and threads them onto the context.
 * ``tool_progress_event`` renders a well-formed SSE with tool_use_id +
   tool_name + phase and clamps ``percent`` to [0, 100].
-* ``rag_query`` emits two progress events (searching → done).
 * ``batch_process`` emits ≥4 progress events in phase order.
 """
 
@@ -196,49 +195,6 @@ def test_tool_progress_event_truncates_long_messages() -> None:
         message="x" * 5000,
     )
     assert len(ev.data["message"]) == 200
-
-
-# =============================================================================
-# rag_query emits searching → done
-# =============================================================================
-
-
-@pytest.mark.asyncio
-async def test_rag_query_emits_progress_events() -> None:
-    from cyrenza.tools.rag_query import RAGQueryTool
-
-    tool = RAGQueryTool()
-    q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=16)
-    ctx = ToolContext(
-        tenant_id="t1", user_id="u1", workspace_id="w1",
-        db=AsyncMock(), redis=AsyncMock(),
-        progress_queue=q,
-        _tool_use_id="tu_rag",
-        _tool_name_hint="rag_query",
-    )
-
-    # Mock semantic_search to return two fake results.
-    async def _fake_search(**_: Any) -> list[dict[str, Any]]:
-        return [
-            {"content": "a", "score": 0.9, "source_id": "s1",
-             "source_name": "f.pdf", "chunk_id": "c1"},
-            {"content": "b", "score": 0.8, "source_id": "s2",
-             "source_name": "g.pdf", "chunk_id": "c2"},
-        ]
-
-    async def _fake_audit(**_: Any) -> None:
-        return None
-
-    with patch("cyrenza.rag.query.semantic_search", _fake_search), \
-         patch("cyrenza.tools.tool_audit.record_invocation", _fake_audit):
-        result = await tool.execute({"query": "what is rag"}, ctx)
-
-    assert not result.is_error
-    phases = []
-    while not q.empty():
-        phases.append(q.get_nowait()["phase"])
-    assert "searching" in phases
-    assert "done" in phases
 
 
 # =============================================================================

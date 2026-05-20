@@ -1,339 +1,739 @@
-# Consulting document catalog — 14 types.
-# See legal.yaml for field definitions.
+# Consulting document catalog — 37 types (+ 8 cross-vertical).
+#
+# Regenerated 2026-05-07 from cyrenza/tools/artifact_synthesis/
+# template_specs/. The script that produced this file is
+# /tmp/g7_catalog_refresh.py — re-run when new template_specs
+# ship to keep this catalog in lockstep with the production
+# enum the create_artifact tool exposes.
+#
+# Fields:
+#   id              — kebab-case artifact_type matching template_specs filename stem
+#   name            — human label
+#   status          — "existing" (all 295 ship today)
+#   default_audience — primary reader (executive | board | client | internal_peer | regulator)
+#   typical_sections — section headings the synthesis prompt will produce
+#   length_band     — sum of section min_words → 1.6x as a soft cap
+#   notes           — guidance string from the template_spec (when present)
+#
+# cross_vertical_types — generic types (report / memo / analysis /
+#   brief / plan / proposal) usable from any industry agent.
 
 industry: consulting
-description: >
-  Management consulting deliverables span engagement lifecycle from
-  proposal through closure. Structured around the consulting narrative
-  arc: situation → complication → resolution. Register is analytical,
-  slide-friendly, and benchmark-heavy.
-
+description: 'Management consulting deliverables span engagement lifecycle from proposal through closure. Structured around the consulting narrative arc: situation → complication → resolution. Register is analytical, slide-friendly, and benchmark-heavy.'
 sub_domains:
-  - diagnosis          # current state, benchmarks, gap analysis
-  - strategy           # strategic recommendation, industry study
-  - transformation     # roadmaps, change management, org design
-  - engagement         # proposals, capabilities, closure
-
+- diagnosis
+- strategy
+- transformation
+- engagement
 document_types:
-  - id: strategic_recommendation
-    name: Strategic Recommendation
-    status: existing
-    default_audience: board
-    distinct_shape: >
-      Top-down, pyramid-principle recommendation. Situation →
-      complication → resolution arc. Board-facing.
-    typical_sections:
-      - Executive Summary (Single-Slide Recommendation)
-      - Situation
-      - Complication
-      - Key Question
-      - Analysis and Evidence
-      - Options Considered
-      - Recommended Course
-      - Implementation Implications
-      - Risks and Mitigations
-    length_band: "3000-5500 words"
-    sources:
-      - https://www.tcgen.com/product-management/consulting-deliverables/
-    notes: >
-      Pyramid-principle ordering is mandatory — guidance must enforce
-      recommendation-first.
-
-  - id: client_proposal
-    name: Client Proposal
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Engagement proposal covering scope, approach, team, deliverables,
-      timeline, and fees. Commercial document, not an analysis.
-    typical_sections:
-      - Executive Summary
-      - Client Context and Objectives
-      - Scope of Work
-      - Approach and Methodology
-      - Workstreams and Deliverables
-      - Timeline and Milestones
-      - Team and Credentials
-      - Investment and Commercial Terms
-      - Next Steps and References
-    length_band: "2500-4500 words"
-    sources:
-      - https://www.docsie.io/blog/articles/consulting-deliverable-templates-2026/
-    notes: >
-      Must include commercial terms — fee structure, expenses, IP.
-
-  - id: transformation_roadmap
-    name: Transformation Roadmap
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Multi-year plan from current to target state. Organised by
-      workstream and phase.
-    typical_sections:
-      - Executive Summary and Ambition
-      - Current State Summary
-      - Target State Vision
-      - Workstreams (Tabular)
-      - Phase 1 Roadmap (0-6 months)
-      - Phase 2 Roadmap (6-18 months)
-      - Phase 3 Roadmap (18+ months)
-      - Governance and Operating Model
-      - Investment Envelope
-      - Benefits Realisation Plan
-      - Key Risks
-    length_band: "3500-6500 words"
-    sources:
-      - https://www.pathwaytoconsulting.com/articles/types-of-consulting-deliverables-explained/
-    notes: >
-      Benefits realisation must be quantified.
-
-  - id: org_design_document
-    name: Organisational Design Document
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Structured around design principles, structure options, roles,
-      spans, and transition plan.
-    typical_sections:
-      - Executive Summary
-      - Design Principles
-      - Current State Structure
-      - Target State Options
-      - Recommended Structure
-      - Role Definitions
-      - Spans and Layers
-      - Transition Plan
-      - Talent Implications
-      - Change Risks
-    length_band: "3000-5500 words"
-    sources:
-      - https://www.deloitte.com/us/en/insights/topics/talent/
-    notes: >
-      Role definitions are typically tabular.
-
-  - id: benchmark_study
-    name: Benchmark Study
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Peer-set metrics comparison with quartile analysis and gap
-      diagnosis. Heavy on data, light on narrative.
-    typical_sections:
-      - Executive Summary and Key Findings
-      - Methodology and Peer Set
-      - Metric Universe
-      - Quartile Analysis (by Metric)
-      - Gap Diagnosis
-      - Top Quartile Practices
-      - Improvement Opportunities
-      - Recommendations
-    length_band: "2500-4500 words"
-    sources:
-      - https://www.mckinsey.com/capabilities/
-    notes: >
-      Most content is charts and tables; narrative is commentary.
-
-  - id: industry_study
-    name: Industry Study
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Outside-in view of a market: size, segmentation, trends, players,
-      and outlook.
-    typical_sections:
-      - Executive Summary
-      - Market Definition and Taxonomy
-      - Market Size and Segmentation
-      - Growth Drivers and Headwinds
-      - Competitive Landscape
-      - Value Chain and Economics
-      - Disruption and Emerging Models
-      - Outlook and Scenarios
-      - Strategic Implications
-    length_band: "3000-5500 words"
-    sources:
-      - https://www.bain.com/insights/
-    notes: >
-      Sizing should cite methodology (bottom-up vs top-down).
-
-  - id: capabilities_deck
-    name: Capabilities Deck
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Firm credentials / capabilities. Used pre-sale. Heavy on case
-      studies and team experience.
-    typical_sections:
-      - Who We Are
-      - Areas of Expertise
-      - Methodology and Approach
-      - Case Studies
-      - Team and Senior Leadership
-      - Client Roster (with Permissions)
-      - Thought Leadership
-      - Why Choose Us
-    length_band: "2000-3500 words"
-    sources:
-      - https://www.docsie.io/blog/articles/consulting-deliverable-templates-2026/
-    notes: >
-      Case studies are the centrepiece — findings needs a case-study
-      bucket.
-
-  - id: stakeholder_map
-    name: Stakeholder Map
-    status: new
-    default_audience: internal_peer
-    distinct_shape: >
-      Matrix of stakeholders by influence × interest with positions and
-      engagement plan.
-    typical_sections:
-      - Executive Summary
-      - Methodology
-      - Stakeholder Inventory
-      - Influence × Interest Matrix
-      - Position Analysis (Champion / Neutral / Blocker)
-      - Coalition Opportunities
-      - Risk Stakeholders
-      - Engagement Plan
-    length_band: "1800-3200 words"
-    sources:
-      - https://www.pmi.org/learning/library/
-    notes: >
-      Matrix is the centrepiece; narrative is commentary.
-
-  - id: change_management_plan
-    name: Change Management Plan
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      People-side plan for a transformation. Readiness, communications,
-      training, resistance, and metrics.
-    typical_sections:
-      - Executive Summary
-      - Change Impact Assessment
-      - Stakeholder Readiness
-      - Communications Plan
-      - Training Plan
-      - Resistance Management
-      - Sponsorship and Governance
-      - Success Metrics
-      - Risk Register
-    length_band: "2800-5000 words"
-    sources:
-      - https://www.prosci.com/
-    notes: >
-      ADKAR or Kotter framework references are common — guidance can
-      hint at framework choice.
-
-  - id: current_state_assessment
-    name: Current State Assessment (AS-IS)
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Diagnostic-phase deliverable. Processes, pain points, metrics, root
-      causes. No recommendations — that's the next document.
-    typical_sections:
-      - Executive Summary
-      - Scope of Assessment
-      - Process Inventory
-      - Process Flows (AS-IS)
-      - Pain Points and Root Causes
-      - Current Metrics and Performance
-      - People and Skills Assessment
-      - Technology Landscape
-      - Implications
-    length_band: "3000-5000 words"
-    sources:
-      - https://www.pathwaytoconsulting.com/articles/types-of-consulting-deliverables-explained/
-    notes: >
-      Deliberately excludes recommendations — that's target_state_design
-      or gap_analysis.
-
-  - id: target_state_design
-    name: Target State Design (TO-BE)
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Design-phase deliverable. Target state principles, design, and
-      transition considerations.
-    typical_sections:
-      - Executive Summary
-      - Design Principles
-      - Target Process Flows (TO-BE)
-      - Target Operating Model
-      - Target Technology Architecture
-      - Target Performance Metrics
-      - Transition Considerations
-      - Success Criteria
-    length_band: "3000-5000 words"
-    sources:
-      - https://www.deloitte.com/us/en/insights/
-    notes: >
-      Pairs with `current_state_assessment` and `gap_analysis`.
-
-  - id: gap_analysis
-    name: Gap Analysis
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Bridge document between current and target state. Quantifies gaps
-      and sizes closure initiatives.
-    typical_sections:
-      - Executive Summary
-      - Methodology
-      - Current vs Target State (Tabular)
-      - Gap Sizing
-      - Closure Initiatives (Ranked)
-      - Investment Required
-      - Benefits Projection
-      - Prioritisation Framework
-    length_band: "2500-4200 words"
-    sources:
-      - https://www.pmi.org/learning/library/
-    notes: >
-      Pairs with AS-IS and TO-BE assessments.
-
-  - id: governance_model
-    name: Governance Model
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Structured governance document: bodies, decision rights, RACI,
-      cadence, escalation.
-    typical_sections:
-      - Executive Summary
-      - Governance Principles
-      - Governance Bodies (Charter Summaries)
-      - Decision Rights
-      - RACI Matrix
-      - Meeting Cadence
-      - Escalation Paths
-      - Performance and Reporting
-      - Governance Risks
-    length_band: "2500-4000 words"
-    sources:
-      - https://www.pmi.org/learning/library/
-    notes: >
-      RACI matrix is typically tabular.
-
-  - id: project_closure_report
-    name: Project Closure Report
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      End-of-engagement deliverable. Objectives, delivered, benefits
-      tracking, lessons learned.
-    typical_sections:
-      - Executive Summary
-      - Objectives and Success Criteria
-      - Delivered vs Planned
-      - Benefits Realised (vs Projected)
-      - Variances and Explanations
-      - Lessons Learned
-      - Open Items and Handover
-      - Acknowledgements
-    length_band: "2200-3800 words"
-    sources:
-      - https://www.pmi.org/learning/library/
-    notes: >
-      Benefits tracking should compare to proposal-stage projections.
+- id: benchmark_study
+  name: Benchmark Study
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary and Key Findings
+  - Methodology and Peer Set
+  - Metric Universe
+  - Quartile Analysis (by Metric)
+  - Gap Diagnosis
+  - Top Quartile Practices
+  - Improvement Opportunities
+  - Recommendations
+  length_band: 2560-4096 words
+  notes: Heavy on data; narrative is commentary. Peer Set section must name peers and justify inclusion. Quartile Analysis must compare the client to named peers, not "the benchmark".
+- id: capabilities_deck
+  name: Capabilities Deck
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Who We Are
+  - Areas of Expertise
+  - Methodology and Approach
+  - Case Studies
+  - Team and Senior Leadership
+  - Client Roster (with Permissions)
+  - Thought Leadership
+  - Why Choose Us
+  length_band: 2160-3456 words
+  notes: Firm credentials document used pre-sale. Case Studies are the centrepiece — each one named (with client permission or anonymised), with measurable outcome. Thought Leadership references real publications by name.
+- id: capability_gap_assessment
+  name: Capability Gap Assessment
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Assessment Context + Scope
+  - Capability Framework Definition
+  - Benchmark + Required Level
+  - Current-State Capability Rating
+  - Gap Identification + Prioritisation
+  - Closure Approach per Priority Capability
+  - Build Investments
+  - Buy + M&A Implications
+  - Partner + Alliance Implications
+  - Implementation Roadmap
+  length_band: 4300-6880 words
+  notes: Assessment of an organisation's capabilities against a required set (current strategy, proposed strategy, competitor benchmark, industry best-practice). Identifies gaps, prioritises, + recommends build / buy / partner for closure. Foundation for talent + operating-model + M&A strategy.
+- id: case_team_brief
+  name: Case Team Brief
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Engagement Overview
+  - Central Question + Working Hypothesis
+  - Hypothesis Tree
+  - Workstreams
+  - Client Access + Logistics
+  - Expert-Interview Plan
+  - Week-1 Deliverable
+  - Timeline + Milestones
+  - Risks + Watch Items
+  - Appendix
+  length_band: 2750-4400 words
+  notes: The first deliverable of every consulting engagement — distributed on Day 1 (or just before) to orient the case team on the engagement, client context, working hypothesis tree, workstreams, team allocations, and Week-1 deliverable. Built for the engagement manager + partner, reviewed by the team during the kickoff meeting. Pyramid-principle structure — the engagement's central hypothesis + supporting workstreams + first-week's evidence-gathering plan.
+- id: client_proposal
+  name: Client Proposal
+  status: existing
+  default_audience: client
+  typical_sections:
+  - Executive Summary
+  - Client Context and Objectives
+  - Scope of Work
+  - Approach and Methodology
+  - Workstreams and Deliverables
+  - Timeline and Milestones
+  - Team and Credentials
+  - Investment and Commercial Terms
+  - Next Steps and References
+  length_band: 2720-4352 words
+  notes: Commercial engagement proposal. Investment section must include an explicit fee structure (not "to be discussed"). Workstreams section names specific deliverables per workstream. References require named clients with permissions.
+- id: competitive_battlecard
+  name: Competitive Battlecard
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Competitor Identification
+  - Their Core Value Proposition
+  - Their Strengths (Acknowledge)
+  - Their Weaknesses (Probe)
+  - Key Differentiators (Lead With)
+  - Common Objections + Responses
+  - Proof Points + Customer Evidence
+  - Pricing + Commercial Strategy
+  - Red Flags + Escalation
+  length_band: 3050-4880 words
+  notes: Sales-facing one-page battlecard for a specific competitor. Covers positioning, strengths to acknowledge, weaknesses to probe, common objections + responses, differentiators to lead with, and competitive proof points. Designed for sales- rep quick-reference during discovery + closing conversations.
+- id: consulting_pricing_strategy_memo
+  name: Consulting Pricing Strategy Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary + Recommendation
+  - Current State Diagnosis
+  - Customer Segmentation + WTP
+  - Pricing Methodology Framework
+  - Value-Based + EVC Analysis
+  - Tier / Bundle Structure
+  - Dynamic + Revenue Management
+  - Elasticity + Conjoint Analysis
+  - RFP + Contract Pricing
+  - Implementation Plan
+  - Pricing Analytics + Measurement
+  - Appendix
+  length_band: 4800-7680 words
+  notes: B2B / B2C product / service pricing strategy + revenue management + segment-pricing + cost-plus + value-based + dynamic pricing + price elasticity + conjoint analysis + bundle pricing + freemium + tiered pricing + EVC economic value to customer + pricing analytics + willingness-to-pay analysis. Audience is CMO + CFO + product team + sales leadership. Distinct from residential real estate listing pricing (pricing_strategy_memo template).
+- id: current_state_assessment
+  name: Current State Assessment (AS-IS)
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Scope of Assessment
+  - Process Inventory
+  - Process Flows (AS-IS)
+  - Pain Points and Root Causes
+  - Current Metrics and Performance
+  - People and Skills Assessment
+  - Technology Landscape
+  - Implications
+  length_band: 2700-4320 words
+  notes: Diagnostic-only — no recommendations. If you catch yourself writing "we recommend", move it to the `gap_analysis` or `target_state_design` template. Root Causes section uses 5-whys or similar structure, not just symptom restating.
+- id: executive_summary_deck
+  name: Executive Summary Deck
+  status: existing
+  default_audience: executive
+  typical_sections:
+  - Cover + Context
+  - Situation-Complication Summary
+  - Headline Finding
+  - Recommendations Summary
+  - Expected Outcomes + Value
+  - Roadmap + Next Steps
+  - Appendix Reference
+  length_band: 2300-3680 words
+  notes: 3-5 slide executive summary deck distilling a consulting engagement's findings + recommendations for a C-suite + board audience. Distinct from full engagement deck — this is the TSR-only version. Every slide uses pyramid-principle title, MECE sub-messages, and one chart or visualization per slide.
+- id: expert_network_synthesis
+  name: Expert Network Synthesis
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Expert Pool Composition
+  - Thematic Findings
+  - Contradictions + Divergence
+  - Key Numerical Claims
+  - Working-Hypothesis Updates
+  - Follow-up Recommendations
+  - Methodology Notes
+  - Appendix
+  length_band: 3100-4960 words
+  notes: 'Synthesis of expert-network interviews (GLG / AlphaSights / Third Bridge / Guidepoint) into a single deliverable that informs the hypothesis tree. Every claim cites the specific expert interview (redacted identifier — e.g. "Expert #3, former VP Ops at Target Industry, 12 years tenure"). Contradictions between experts surfaced explicitly. Working hypothesis updates traced to specific expert input. Never over-generalise — a single expert is one data point, not a market pattern.'
+- id: gap_analysis
+  name: Gap Analysis
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Methodology
+  - Current vs Target State (Tabular)
+  - Gap Sizing
+  - Closure Initiatives (Ranked)
+  - Investment Required
+  - Benefits Projection
+  - Prioritisation Framework
+  length_band: 2300-3680 words
+  notes: Bridge document between AS-IS and TO-BE. Each gap must be sized (cost, effort, time). Closure Initiatives are ranked using a named prioritisation framework (impact × feasibility, etc.). Prioritisation Framework section shows the scoring transparently.
+- id: governance_model
+  name: Governance Model
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Governance Principles
+  - Governance Bodies (Charter Summaries)
+  - Decision Rights
+  - RACI Matrix
+  - Meeting Cadence
+  - Escalation Paths
+  - Performance and Reporting
+  - Governance Risks
+  length_band: 2480-3968 words
+  notes: Structured governance document. RACI matrix is mandatory (tabular). Every body has a named charter summary, decision rights, meeting cadence. Escalation paths include timeboxing.
+- id: growth_model
+  name: Growth Model
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Growth Equation
+  - Funnel and Conversion Analysis
+  - Unit Economics (LTV, CAC, Payback)
+  - Channel Contribution
+  - Growth Levers (Ranked)
+  - Scenarios (Base/Bear/Bull)
+  - Sensitivity Analysis
+  - Investment and Expected Return
+  length_band: 2660-4256 words
+  notes: Levered growth math — unit economics (LTV, CAC, payback) is required. Growth Equation section must show the explicit formula driving the model (e.g. Revenue = New Customers × AOV × Frequency × Retention). Scenarios use three cases, not vague ranges.
+- id: hundred_day_plan
+  name: New Leader 100-Day Plan
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Leader + Role Context
+  - Stated Objectives for First 100 Days
+  - Days 1-30 — Listen + Learn
+  - Days 31-60 — Assess + Plan
+  - Days 61-90 — Decide + Act
+  - Quick Wins + Signal Establishment
+  - Team + Talent Decisions
+  - Strategic Direction + 100-Day Synthesis
+  - Days 101+ — Sustaining Momentum
+  length_band: 3600-5760 words
+  notes: 100-day plan for a new senior leader — CEO, C-suite arrival, newly-promoted BU head, or post-acquisition integration-leader. Covers listening-tour, quick-wins, team assessment, culture read, and strategic direction setting. Critical for establishing credibility + accelerating impact.
+- id: industry_study
+  name: Industry Study
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Market Definition and Taxonomy
+  - Market Size and Segmentation
+  - Growth Drivers and Headwinds
+  - Competitive Landscape
+  - Value Chain and Economics
+  - Disruption and Emerging Models
+  - Outlook and Scenarios
+  - Strategic Implications
+  length_band: 2820-4512 words
+  notes: Outside-in view of a market. Sizing methodology (top-down vs bottom-up) must be explicit. Competitive Landscape names 5-10 players with share estimates. Strategic Implications is for the commissioning client, not the industry at large.
+- id: mbb_slide
+  name: MBB-Style Consulting Slide
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Slide Title (TSR)
+  - Tracker / Navigation
+  - Key Messages (Body)
+  - Data Visualization Description
+  - Source Footer
+  - Analyst Comments / Footnotes
+  - Related Deck Sections
+  - Appendix / Data Backup
+  length_band: 1530-2448 words
+  notes: A single consulting slide in McKinsey / BCG / Bain grammar. Pyramid Principle — the slide's title states the governing thought (the "so what", not the topic); supporting sub-messages roll up to the title; visuals + data support the sub-messages. MECE (mutually exclusive, collectively exhaustive) on any categorical breakdown. TSR (title-slide- recommendation) structure. Action-oriented title phrasing in full sentences. Every number + every claim carries an in-slide source cite.
+- id: meeting_decision_memo
+  name: Meeting Decision Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Meeting Context
+  - Purpose + Agenda
+  - Decisions Made
+  - Action Items
+  - Open Questions + Parking Lot
+  - Key Discussion Points + Context
+  - Risks + Watch Items
+  - Next Meeting + Follow-Up
+  length_band: 2850-4560 words
+  notes: Post-meeting decision memo capturing decisions made, action items assigned, and open questions from a specific meeting. Distinct from minutes_of_meeting (which is formal board minutes); this is the action-oriented summary for operational meetings, distributed within 24 hours of meeting.
+- id: onboarding_plan_memo
+  name: New-Hire Onboarding Plan Memo
+  status: existing
+  default_audience: board
+  typical_sections:
+  - New Hire + Role Context
+  - Role Objectives + 90-Day Success
+  - Days 1-7 (Orientation)
+  - Days 8-30 (Learn + Observe)
+  - Days 31-60 (Apply + Contribute)
+  - Days 61-90 (Own + Deliver)
+  - Key Stakeholder Meetings
+  - Learning Resources + Training
+  - Performance Checkpoints
+  length_band: 3350-5360 words
+  notes: New-hire onboarding plan — 30 / 60 / 90 day plan for a specific new employee. Covers role context, learning objectives, stakeholder meetings, initial-deliverables, performance- checkpoints, + success metrics. Distinct from generic company- onboarding — this is role + person specific.
+- id: operational_review
+  name: Operational Review
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Scope & Baseline
+  - Process Assessment
+  - Performance Analysis
+  - Improvement Opportunities
+  - Implementation Roadmap
+  - Governance & Measurement
+  - Appendix
+  length_band: 2580-4128 words
+  notes: '"Ops review. Improvement Opportunities section shows a table with columns: Opportunity / Impact ($ or % or time saved) / Effort / Payback / Owner / Quick-win vs Strategic. Rank ordered by impact/ effort ratio."'
+- id: org_design_document
+  name: Organisational Design Document
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Design Principles
+  - Current State Structure
+  - Target State Options
+  - Recommended Structure
+  - Role Definitions
+  - Spans and Layers
+  - Transition Plan
+  - Talent Implications
+  - Change Risks
+  length_band: 3080-4928 words
+  notes: Design-principles-first document. Structure Options section must show at least two distinct org-structure options with explicit trade-offs — recommending one as default. Role Definitions are tabular.
+- id: org_redesign_memo
+  name: Organisational Redesign Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Engagement Context + Mandate
+  - Current-State Diagnostic
+  - Strategic Imperatives + Design Principles
+  - Target Operating Model
+  - Role + Level + Span Framework
+  - Decision-Rights + Governance
+  - Transition Plan
+  - Change Management + Communications
+  - Talent + Workforce Implications
+  - Risk + Mitigants
+  - Measurement + Success Criteria
+  - Recommendation + Next Steps
+  length_band: 4700-7520 words
+  notes: End-to-end organisational redesign deliverable. Distinct from generic organizational_planning agent — this is the consulting-firm engagement memo for executing org-redesign for a client (typically post-M&A, post-leadership-change, post-strategic-pivot, or in response to material organisational dysfunction). Covers diagnostic, target operating model, structural design, role + level + span framework, transition plan, change management, and measurement.
+- id: pe_value_creation_memo
+  name: PE Value-Creation Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary + Recommendation
+  - Current State + Performance Diagnosis
+  - 100-Day Plan
+  - Value-Creation Plan (VCP)
+  - Commercial Excellence Initiatives
+  - Operational Efficiency Initiatives
+  - Digital Transformation
+  - Bolt-on M&A Strategy
+  - Management Team + Governance
+  - EBITDA Bridge
+  - Exit Positioning
+  - Implementation + Governance
+  - Appendix
+  length_band: 5300-8480 words
+  notes: PE value-creation + 100-day plan + portfolio company operating model + commercial excellence + operational efficiency + digital transformation + bolt-on M&A + exit positioning + management team development + EBITDA bridge planning + value-creation plan VCP execution. Audience is PE sponsor + portfolio company leadership + LP investors + board.
+- id: positioning_doc
+  name: Positioning Document
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Positioning Summary
+  - Target Audience
+  - Frame of Reference & Competitive Set
+  - Point of Difference
+  - Reason to Believe
+  - Brand Essence & Personality
+  - Messaging Architecture
+  - Activation Guidance
+  - Appendix
+  length_band: 2530-4048 words
+  notes: '"Classic positioning document: For [target] who [need], [brand] is the [frame of reference] that [point of difference] because [reason to believe]. Messaging Architecture must show the cascade from primary claim to pillars to variants."'
+- id: post_mortem_memo
+  name: Engagement Post-Mortem Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Engagement Overview
+  - Objectives + Outcomes
+  - What Worked Well
+  - What Did Not Work
+  - Client Relationship + Future Work
+  - Financial + Margin Assessment
+  - Team Development + Learning
+  - Recommendations for Future
+  length_band: 2800-4480 words
+  notes: End-of-engagement post-mortem capturing what worked, what didn't, and what should change for future engagements. Used for internal firm learning + client-relationship continuity. Distinct from client-deliverable — this is internal reflection + improvement doc.
+- id: pricing_strategy_memo
+  name: Pricing Strategy Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary and Recommendation
+  - Market Context
+  - Comparable Sales Summary
+  - Pricing Tier Analysis (Table)
+  - DOM Projections per Tier
+  - Net Proceeds per Tier
+  - Negotiation Room Considerations
+  - Recommended Strategy
+  length_band: 2000-3200 words
+  notes: Tiered pricing analysis. Table with at least 3 price tiers × DOM projection × net proceeds is mandatory. Recommended Strategy must name one tier as the recommendation (not "consider either X or Y").
+- id: program_portfolio_memo
+  name: Strategic Program Portfolio Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Portfolio Context + Strategic Alignment
+  - Program Inventory + Status
+  - Strategic-Priority Mapping
+  - Resource Allocation + Capacity
+  - Inter-Program Dependencies
+  - Risk + Issue Management
+  - Prioritisation + Trade-off Decisions
+  - Reporting Cadence + Governance
+  - Top-Performers + Underperformers
+  - Strategic Recommendations + Sponsor Decisions
+  - Appendix
+  length_band: 4100-6560 words
+  notes: Strategic program-portfolio management deliverable for PMO + COO + executive teams managing multi-project strategic programs. Distinct from individual project charter / change-planning — this is the portfolio-level memo coordinating dependencies + resource allocation + prioritisation + status reporting across simultaneous strategic initiatives.
+- id: project_charter
+  name: Project Charter
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Project Identification
+  - Business Justification + Objectives
+  - Scope
+  - Key Deliverables
+  - Stakeholders + Governance
+  - Team + Roles
+  - Timeline + Milestones
+  - Budget + Resources
+  - Risks + Assumptions
+  - Approval + Authorisation
+  length_band: 3850-6160 words
+  notes: Project charter formally initiating a project — scope, objectives, stakeholders, team, timeline, budget, governance. Distinct from project_closure_report (end-of-project); this is project-initiation. Signed by sponsor + project manager to commit the project launch.
+- id: project_closure_report
+  name: Project Closure Report
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Objectives and Success Criteria
+  - Delivered vs Planned
+  - Benefits Realised (vs Projected)
+  - Variances and Explanations
+  - Lessons Learned
+  - Open Items and Handover
+  - Acknowledgements
+  length_band: 2180-3488 words
+  notes: End-of-engagement deliverable. Benefits tracking compares to proposal-stage projections — variances must be explained. Lessons Learned names specific things to repeat and specific things to avoid; no generic "communication was important".
+- id: quarterly_business_review
+  name: Quarterly Business Review
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - BU + Quarter Overview
+  - Financial Performance
+  - Operational Performance
+  - Strategic Initiatives Progress
+  - Key Wins + Losses
+  - Market + Competitive Update
+  - Risks + Mitigations
+  - Forward Outlook + Plan Refresh
+  - Resource Requests + Asks
+  length_band: 3750-6000 words
+  notes: Quarterly business review (QBR) — operational performance review typically delivered to CEO / C-suite / board by business unit leader. Covers performance vs plan, key wins + losses, forward outlook, risks + mitigations, + resource requests. Distinct from operational_review — more forward-looking + strategic.
+- id: rfp_document
+  name: RFP Document
+  status: existing
+  default_audience: client
+  typical_sections:
+  - RFP Overview + Instructions
+  - Company Background + Context
+  - Scope of Work
+  - Functional + Technical Requirements
+  - Evaluation Criteria + Scoring
+  - Pricing + Commercial Terms
+  - Vendor Qualifications Required
+  - Response Format + Submission
+  - Timeline + Process
+  - Legal + Terms
+  length_band: 3950-6320 words
+  notes: Request-for-Proposal document issued to potential vendors for services, products, or systems. Distinct from rfp_response (which is vendor's answer to an RFP); this is the buyer's document inviting proposals. Covers requirements, evaluation criteria, timeline, submission instructions, contractual framework.
+- id: stakeholder_map
+  name: Stakeholder Map
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Methodology
+  - Stakeholder Inventory
+  - Influence × Interest Matrix
+  - Position Analysis (Champion / Neutral / Blocker)
+  - Coalition Opportunities
+  - Risk Stakeholders
+  - Engagement Plan
+  length_band: 2160-3456 words
+  notes: Matrix-centred document. Influence × Interest matrix mandatory. Position Analysis classifies every stakeholder as Champion / Neutral / Blocker — no "likely supportive". Engagement Plan specifies touchpoint, owner, frequency.
+- id: steering_committee_update
+  name: Steering Committee Update
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Cover + Reporting Period
+  - Progress vs Plan
+  - Key Findings + Insights This Period
+  - Decisions Required This Meeting
+  - Risks + Watch Items
+  - Next Period Plan
+  - Open Questions
+  length_band: 2500-4000 words
+  notes: Periodic (weekly / bi-weekly) steering-committee update deck during a live consulting engagement. Covers progress vs plan, key findings + insights, decisions needed, risks + watch items, next-period priorities. Short, decision-oriented.
+- id: strategic_recommendation
+  name: Strategic Recommendation
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Situation
+  - Complication
+  - Strategic Options
+  - Recommended Path
+  - Implementation Plan
+  - Expected Impact & Measurement
+  - Risks & Mitigations
+  - Appendix
+  length_band: 3050-4880 words
+  notes: Consulting deliverable. Situation-Complication-Resolution structure runs through the document. Every option considered (not just the chosen one) shown in the Strategic Options section.
+- id: supply_chain_strategy_memo
+  name: Supply Chain Strategy Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary + Recommendation
+  - Current State Assessment
+  - S&OP / IBP Framework
+  - Procurement + Sourcing Strategy
+  - Logistics + Network Design
+  - Inventory Optimization
+  - Supplier Relationship Management
+  - Resilience + Risk Management
+  - Digital Supply Chain + ESG
+  - Implementation Roadmap
+  - Financial Impact + Business Case
+  - Appendix
+  length_band: 4950-7920 words
+  notes: Supply chain strategy + S&OP sales and operations planning + procurement / sourcing + logistics + inventory optimization + network design + supplier relationship management + nearshoring / reshoring + ESG supply chain + supply chain risk management + digital supply chain. Audience is COO + CSCO + procurement + operations + supply-chain functional leaders.
+- id: target_state_design
+  name: Target State Design (TO-BE)
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Design Principles
+  - Target Process Flows (TO-BE)
+  - Target Operating Model
+  - Target Technology Architecture
+  - Target Performance Metrics
+  - Transition Considerations
+  - Success Criteria
+  length_band: 2500-4000 words
+  notes: Design-phase deliverable — pairs with ``current_state_assessment`` and ``gap_analysis``. Design Principles lead. Target flows must be concrete (named roles, systems), not vague ("optimised, streamlined").
+- id: transformation_roadmap
+  name: Transformation Roadmap
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary and Ambition
+  - Current State Summary
+  - Target State Vision
+  - Workstreams (Tabular)
+  - Phase 1 Roadmap (0-6 months)
+  - Phase 2 Roadmap (6-18 months)
+  - Phase 3 Roadmap (18+ months)
+  - Governance and Operating Model
+  - Investment Envelope
+  - Benefits Realisation Plan
+  - Key Risks
+  length_band: 3220-5152 words
+  notes: Multi-year change plan. Benefits realisation must be quantified — generic "improved customer experience" fails. Each phase has a go/no-go decision gate and investment envelope.
+- id: value_capture_plan
+  name: Value Capture Plan
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Deal + Value-Capture Scope
+  - Value-Capture Workstream Structure
+  - Synergy Target by Workstream
+  - Value-Capture Tracking + Reporting
+  - Early Wins + Quick-Hit Programme
+  - Integration Risks + Mitigation
+  - Governance + Decision Rights
+  - Communication + Change Management
+  - Operating-Model Transition
+  length_band: 3650-5840 words
+  notes: Post-close M&A value-capture plan operationalising the synergy thesis from deal DD. Owner-level + workstream-level accountability for each synergy. Weekly / monthly cadence + visibility. Distinct from synergy_analysis_memo (which quantifies pre-close); this is execution-level post-close.
+cross_vertical_types:
+- id: analysis
+  name: Analysis
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Summary of Findings
+  - Framework & Approach
+  - Data & Evidence
+  - Quantitative Analysis
+  - Qualitative Analysis
+  - Conclusions
+  - Appendix
+  length_band: 2130-3408 words
+- id: brief
+  name: Brief
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Bottom Line
+  - Key Facts
+  - Analysis
+  - Decision Options
+  - Next Steps
+  length_band: 1150-1840 words
+- id: market_study_memo
+  name: Market Study Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Study Scope + Purpose
+  - Submarket Fundamentals
+  - Supply Analysis
+  - Demand Analysis
+  - Vacancy + Rent Analysis
+  - Recent Comparable Transactions
+  - Competitive Landscape
+  - Forward Outlook + Risks
+  - Implications + Recommendations
+  length_band: 3600-5760 words
+  notes: Submarket study memo for a CRE investment decision or business- plan validation. Covers submarket fundamentals, supply + demand, competitive landscape, recent transactions, and demand forecast. Used for acquisition, disposition, development, or asset- management planning decisions.
+- id: memo
+  name: Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Summary
+  - Background
+  - Analysis
+  - Recommendation
+  - Open Questions
+  - References
+  length_band: 1320-2112 words
+- id: plan
+  name: Plan
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Objectives & Success Criteria
+  - Current State Assessment
+  - Strategy & Approach
+  - Resource Requirements
+  - Timeline & Milestones
+  - Risks & Mitigations
+  - Governance & Measurement
+  length_band: 2500-4000 words
+- id: proposal
+  name: Proposal
+  status: existing
+  default_audience: client
+  typical_sections:
+  - Proposal Summary
+  - Situation & Need
+  - Proposed Solution
+  - Why Us / Why Now
+  - Commercials
+  - Implementation Plan
+  - Risks & Assumptions
+  - Next Steps
+  length_band: 2300-3680 words
+- id: report
+  name: Report
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Context & Objectives
+  - Methodology & Data Sources
+  - Detailed Findings
+  - Implications
+  - Recommendations
+  - Risks & Caveats
+  - Appendix
+  length_band: 2350-3760 words
+- id: rfp_response
+  name: RFP Response
+  status: existing
+  default_audience: client
+  typical_sections:
+  - Cover Letter
+  - Executive Summary
+  - Company Overview
+  - Proposed Solution and Approach
+  - Implementation Plan and Timeline
+  - Pricing and Commercial Terms
+  - Service Levels and Support
+  - References and Case Studies
+  - Risk Management and Compliance
+  - Assumptions and Exceptions
+  length_band: 3680-5888 words
+  notes: Commercial response document. Every RFP question must be answered — use the findings `extras.questions` bucket. Pricing must be specific (not "competitive"). References section includes at least 3 named client references relevant to the scope.

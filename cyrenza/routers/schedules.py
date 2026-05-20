@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from cyrenza.app_deps import get_current_user, get_session, AuthContext
-from cyrenza.app_utils import require_org_role, validate_workspace_access
+from cyrenza.app_utils import require_org_role, require_workspace_member
 
 router = APIRouter(tags=["schedules"])
 
@@ -27,7 +27,8 @@ async def create_schedule(
     if not all([agent_id, message, cron_expression]):
         raise HTTPException(400, "agent_id, message, and cron_expression are required")
 
-    await validate_workspace_access(workspace_id, auth.tenant_id, session)
+    # Schedules create messages + artifacts; require EDITOR.
+    await require_workspace_member(workspace_id, auth, session, min_role="editor")
 
     schedule = ScheduledRunRow(
         tenant_id=auth.tenant_id,
@@ -51,6 +52,15 @@ async def list_schedules(
 ):
     from sqlalchemy import select
     from cyrenza.models import ScheduledRunRow
+
+    # Workspace membership enforcement (read-only). Only checked when
+    # ``workspace_id`` is provided — listing across the entire tenant
+    # remains tenant-admin-bypassed via the existing app-layer scope.
+    if workspace_id:
+        await require_workspace_member(
+            workspace_id, auth, session, min_role="viewer",
+        )
+
     stmt = select(ScheduledRunRow).where(ScheduledRunRow.tenant_id == auth.tenant_id)
     if workspace_id:
         stmt = stmt.where(ScheduledRunRow.workspace_id == workspace_id)
@@ -73,5 +83,10 @@ async def delete_schedule(
     schedule = await session.get(ScheduledRunRow, schedule_id)
     if not schedule or schedule.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Schedule not found")
+    # Workspace membership enforcement — delete is destructive; require EDITOR.
+    if schedule.workspace_id:
+        await require_workspace_member(
+            schedule.workspace_id, auth, session, min_role="editor",
+        )
     await session.delete(schedule)
     await session.commit()

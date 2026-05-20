@@ -1,0 +1,61 @@
+workflow_id: insurance.claims.identify-issues-claim-denial
+name: Identify Issues in Claim Denial
+
+catalog:
+  vertical: insurance
+  practice_area: claims
+  deliverable_type: issue_list
+  jurisdictions: [us, uk]
+  description: |
+    Reviews a claim denial letter against the policy and loss facts
+    to identify issues that may support reconsideration, mediation,
+    or litigation. Output is a severity-ranked issue list keyed to
+    specific policy provisions and denial rationales.
+  estimated_duration_seconds: 180
+  required_inputs:
+    - id: denial_letter
+      label: Carrier's denial letter
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: policy_documents
+      label: Underlying policy
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: claim_file
+      label: Claim file (loss report, statements, supporting docs)
+      type: vault_folder
+      required: true
+
+spec:
+  agent_id: claims-review
+  intent: |
+    Identify every issue with the carrier's denial. Output severity-
+    ranked issue list to support reconsideration / dispute strategy.
+  procedure: |
+    1. document_extract on denial letter and policy.
+    2. vault_analyze_folder on claim file.
+    3. Identify each rationale cited for denial; for each:
+       - Is the cited policy provision correctly invoked?
+       - Are the loss facts as represented in the denial accurate?
+       - Are there policy provisions overlooked that may afford
+         coverage?
+       - Are there state-specific case law authorities supporting
+         the insured's position?
+    4. Screen for procedural issues: was the denial timely under
+       state prompt-payment laws? Was the investigation reasonable?
+    5. Generate DOCX with: severity-ranked issue table (issue,
+       supporting facts, policy provision / case law, severity,
+       recommended position).
+  house_rules: |
+    - Severity scale: blocker (denial is on its face wrong) >
+      major (denial contestable on the merits) > minor (procedural
+      cleanup).
+    - Cite specific policy section AND specific denial-letter
+      paragraph for every issue raised.
+    - Bad-faith indicators: surface but flag as separate-analysis
+      items; never conclude bad faith without the full elements.
+    - State prompt-payment laws: cite the specific statute applicable
+      to the claim's jurisdiction.
+  output_template_id: null

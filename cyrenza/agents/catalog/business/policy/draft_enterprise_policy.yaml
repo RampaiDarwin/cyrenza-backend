@@ -1,0 +1,63 @@
+workflow_id: business.policy.draft-enterprise-policy
+name: Draft Enterprise Policy
+
+catalog:
+  vertical: business
+  practice_area: policy
+  deliverable_type: draft_agreement
+  jurisdictions: [us, uk]
+  description: |
+    Drafts an enterprise policy document on a named topic (acceptable
+    use, BYOD, AI use, expense, vendor management, data governance,
+    code of conduct, etc.). Covers purpose, scope, definitions,
+    responsibilities, policy statements (numbered), enforcement,
+    related policies, review cadence, and approval signatures.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: policy_topic
+      label: Policy topic + scope (1-2 sentences)
+      type: text
+      required: true
+    - id: prior_policies
+      label: Existing policies + style guide (auto-detected)
+      type: vault_folder
+      required: false
+      auto_detect: true
+      auto_detect_query: enterprise policy template style guide
+
+spec:
+  agent_id: business-policy-draft
+  intent: |
+    Draft an enterprise policy on the named topic, consistent with
+    firm style and applicable regulatory requirements.
+  procedure: |
+    1. vault_analyze_folder on prior policies + style guide.
+    2. firm_knowledge_check on "enterprise policy template
+       structure responsibilities enforcement" for firm style.
+    3. Identify applicable regulatory requirements (HIPAA, GDPR,
+       CCPA, SOX, industry-specific) for the topic.
+    4. Draft the policy with these sections:
+       - Purpose
+       - Scope (who + what + where it applies)
+       - Definitions
+       - Responsibilities (per role: employee, manager,
+         policy owner, compliance officer)
+       - Policy statements (numbered, prescriptive)
+       - Exceptions process
+       - Enforcement (consequences for violation)
+       - Related policies
+       - Review cadence (annual / biennial)
+       - Approval block
+  house_rules: |
+    - Style: declarative + prescriptive, never aspirational.
+      "Employees must..." not "Employees should consider..."
+    - Definitions: any term used 3+ times in the policy is defined
+      formally.
+    - Exceptions: every policy needs a stated exception process —
+      policies without exceptions are violated, not followed.
+    - Enforcement: tied to existing HR / disciplinary framework;
+      never invent new disciplinary tracks.
+    - Review cadence: annual is standard; biennial only for low-
+      change policies.
+  output_template_id: null
+  plan_mode_policy: always

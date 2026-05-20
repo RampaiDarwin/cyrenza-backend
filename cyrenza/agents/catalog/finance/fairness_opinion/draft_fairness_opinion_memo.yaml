@@ -1,0 +1,78 @@
+# Fairness Opinion — Draft Fairness Opinion Memo
+workflow_id: finance.fairness_opinion.draft-fairness-opinion-memo
+name: Draft Fairness Opinion Memo
+
+catalog:
+  vertical: finance
+  practice_area: fairness_opinion
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Drafts the underlying analysis memo supporting a fairness opinion
+    on a proposed transaction. Covers transaction summary, valuation
+    analyses (DCF, comparable companies, precedent transactions,
+    LBO if applicable), reasonableness tests, and the opinion-letter
+    draft. Suitable for fairness-committee review.
+  estimated_duration_seconds: 600
+  required_inputs:
+    - id: transaction_summary
+      label: Definitive agreement or term sheet
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: target_financials
+      label: Target financials (3-5 years historical + projections)
+      type: vault_file
+      accepts: [pdf, xlsx, docx]
+      required: true
+    - id: opinion_perspective
+      label: Opinion perspective (target board / acquirer board / shareholders)
+      type: text
+      required: true
+
+spec:
+  agent_id: finance-fairness-opinion
+  intent: |
+    Produce a fairness-opinion memo with valuation analyses
+    supporting the conclusion. Suitable for fairness-committee
+    review and as the basis for the formal opinion letter.
+  procedure: |
+    1. document_extract on transaction summary and target
+       financials.
+    2. Identify deal structure, consideration, and the named
+       perspective (target board / acquirer board / shareholders).
+    3. Run capiq_query for trading comps + precedent transactions
+       in the target's industry.
+    4. Compute valuation analyses:
+       - DCF (3-5 yr explicit + terminal; sensitivity table on
+         WACC + terminal growth)
+       - Comparable companies (TTM and forward EV/EBITDA, P/E
+         medians)
+       - Precedent transactions (TEV/EBITDA at announcement)
+       - LBO (if private-equity acquirer; sensitivity on equity
+         contribution + IRR target)
+    5. firm_knowledge_check on "fairness opinion memo template
+       firm fairness committee" for firm structure.
+    6. Synthesize a memo with:
+       - Transaction summary
+       - Perspective + scope of opinion
+       - Methodology overview
+       - Valuation analyses (one section each)
+       - Reasonableness tests (cross-check between methods)
+       - Conclusion (consideration is fair / not fair / range)
+       - Draft opinion letter
+  house_rules: |
+    - Numeric claims must carry citation markers — [PROV:...] for
+      transaction docs, [CAPIQ:...] for trading + transaction data,
+      [WEB:...] for any market color cited.
+    - Each valuation method must produce a RANGE, not a single
+      point.
+    - Reasonableness: if methods disagree by > 20% on midpoint,
+      explain the divergence in the memo.
+    - Conclusion must take the form: "Based on and subject to the
+      assumptions, the consideration is fair from a financial
+      point of view, to the [named party]" — verbatim phrasing.
+    - Opinion-letter draft must include all standard limitations,
+      qualifications, and engagement-letter disclaimers.
+  output_template_id: null
+  plan_mode_policy: always

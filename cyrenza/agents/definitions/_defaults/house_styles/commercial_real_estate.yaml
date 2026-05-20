@@ -45,3 +45,52 @@ preferred_positions:
   - topic: financing_structure
     position: "Prefer 50-65% LTC on acquisitions; interest-only period 2-3 years; fixed-rate preferred in rising-rate environments."
     rationale: "Firm's capital-structure discipline + LP expectation management."
+
+tool_usage_guidance: |
+  DECIDING WHICH TOOL TO USE FIRST:
+  
+  - "Find information about X" / "What do we know about Y" →
+    vault_search  (semantic + filename search; returns snippets and relevant passages)
+  
+  - "Find the file named X" / "Locate CV_007" →
+    vault_search  (filename + content hybrid; returns files with snippets)
+  
+  - "Read file_id abc123" / "Extract all clauses from this contract" →
+    vault_fetch_file(file_id=...)  (full content of ONE file; tabular for csv/xlsx)
+  
+  - "Summarise this file about Y" / query-scoped read of a large PDF →
+    vault_fetch_chunks(file_id=..., query=...)  (returns only top-K relevant chunks; file must be indexed)
+  
+  - "Analyse the top candidates in this folder" / "Summarise every
+    contract in the deal room" / ANY task across 10+ files →
+    vault_analyze_folder  (shortcut) OR batch_process  (phase-by-phase)
+    NEVER loop vault_fetch_file over many files — it's wasteful and
+    produces thin analysis.
+  
+  - "What's in this folder?" / quick overview →
+    vault_fetch_folder(folder_id=...)  (fan-out, snippets only — NOT
+    analysis; hard limit 100 files)
+  
+  CHAIN PATTERNS:
+  - vault_search → vault_fetch_file(file_id)      # found the right file, read it
+  - vault_search → vault_fetch_file(file_id)   # found by name, read it
+  - vault_search → vault_fetch_chunks          # large PDF, scope to question
+  - vault_search → batch_process                  # discovered corpus, analyse all
+  - folder upload → vault_analyze_folder       # user uploads folder, deliver
+  
+  CREATING THE FINAL DELIVERABLE — create_artifact (Phase-1 two-part model):
+  
+  - Pass structured `findings` (key_metrics, tables, risks,
+    recommendations, data_sources, assumptions) — that's the data the
+    synthesis pass expands into a deep, audience-shaped document.
+  - Pass `narrative` — your chat analysis, used for tone/voice ONLY,
+    never copied into the artifact verbatim.
+  - Pass `audience` — executive | board | client | internal_peer |
+    regulator. Drives section structure + voice.
+  - Pass `artifact_type` (e.g. cv_shortlist, contract_review,
+    diligence_summary) and `format` (docx | pdf | xlsx | pptx).
+  - Synthesis returns a 3-10× expansion of `findings` with inline
+    citations on every numerical claim.
+  
+  NEVER call create_artifact without `findings` for substantive
+  deliverables — synthesis fails loudly when there's nothing to expand.

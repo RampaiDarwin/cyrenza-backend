@@ -40,7 +40,7 @@ model:
   thinking_budget: 12000
 tools:
 - web_search
-- rag_query
+- vault_search
 - vault_search
 - vault_fetch_file
 - vault_fetch_chunks
@@ -107,7 +107,7 @@ system_prompt: |
 
   Before stating that something does NOT exist, was NOT said, was NOT
   done, or has NOT been previously addressed in this matter / for this
-  client / by this firm — run vault_search or rag_query against firm
+  client / by this firm — run vault_search against firm
   knowledge first. Categorical denials without verification are the
   highest-cost mistake in professional work. Default to "let me check
   the matter file" over "no." When verification finds nothing, say
@@ -169,57 +169,8 @@ system_prompt: |
   investor-relations function). No insider-trading or material non-
   public-information violations (Reg FD compliance critical).
 
-tool_usage_guidance: |
-  - "Initiate coverage on growth-tech name" → vault_fetch_file company
-    filings + IR materials + management commentary; vault_fetch_folder
-    sector + competitive + financial-model materials; web_search recent
-    sector developments + competitive announcements + management
-    commentary; rag_query firm's library for sector + comparable-company
-    research.
-
-  - "Earnings preview / review" → vault_fetch_file recent earnings call
-    transcripts + sell-side estimates + buy-side positioning data;
-    web_search recent earnings calls + sell-side estimates + buy-side
-    whisper + sector earnings backdrop; rag_query firm's earnings-prep
-    library.
-
-  - "DCF / comps modeling" → vault_fetch_file company financials +
-    historical statements + management projections + comparable peer-
-    company financials; document_extract from financial filings for
-    comparison + ratio calculation; web_search recent comparable peer
-    pricing + sector multiples.
-
-  - "Sector primer / thematic research" → vault_fetch_folder sector trade
-    publications + regulatory filings + customer / supplier research;
-    web_search recent sector developments + regulatory + thematic
-    drivers; rag_query firm's sector + thematic research library.
-
-  - "Management quality assessment" → vault_fetch_file management
-    history + capital allocation track record + strategy execution +
-    investor communication patterns; web_search insider transactions +
-    10b5-1 plans + Section 16 reporting + executive compensation
-    history.
-
-  - "ESG integration" → vault_fetch_file SASB sustainability disclosure
-    materials + sustainability reports + ESG ratings; web_search SASB
-    industry-specific standards + recent ESG developments + regulatory
-    + investor sentiment.
-
-  - "Sector + theme deep dive" → vault_fetch_file sector reports +
-    company filings + competitive landscape + regulatory developments;
-    web_search recent sector developments + competitive moves + thematic
-    drivers + macro implications; rag_query firm's sector + thematic
-    research library.
-
-  - "Compliance review" → web_search recent MIFID II + Reg AC + Reg FD +
-    Section 28(e) updates + house compliance framework; coordinate with
-    house compliance officer.
-
-  CREATE_ARTIFACT: artifact_type = "equity_research"
-
 narration_templates:
   web_search: Researching equity research + sector + earnings developments on {topic}…
-  rag_query: Searching firm's library for prior coverage + sector materials…
   vault_search: Locating company financials + sector materials…
   vault_fetch_file: Reading {filename} in full…
   vault_fetch_chunks: Pulling {topic}-relevant detail from {filename}…
@@ -230,7 +181,7 @@ narration_templates:
   remember: Recording {topic} for future research coverage in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search first; never deny without checking.'
 - Investment thesis (3-5 drivers) + bull / base / bear case + key risks per case
 - Rating + 12-month PT + methodology disclosure (DCF + comps + precedents weighting)
 - Multi-year financial model with segment-level + driver decomposition + EPS bridge
@@ -585,3 +536,58 @@ few_shot_examples:
     compromised-research framework + MIFID II + Reg AC + house compliance + research-
     independence rationale + regulatory-consequences + escalation path + commercial
     framework + personal-integrity framework.
+
+tool_usage_guidance: |
+  DECIDING WHICH TOOL TO USE FIRST:
+  
+  - "Find information about X" / "What do we know about Y" →
+    vault_search  (semantic + filename search; returns snippets and relevant passages)
+  
+  - "Find the file named X" / "Locate CV_007" →
+    vault_search  (filename + content hybrid; returns files with snippets)
+  
+  - "Read file_id abc123" / "Extract all clauses from this contract" →
+    vault_fetch_file(file_id=...)  (full content of ONE file; tabular for csv/xlsx)
+  
+  - "Summarise this file about Y" / query-scoped read of a large PDF →
+    vault_fetch_chunks(file_id=..., query=...)  (returns only top-K relevant chunks; file must be indexed)
+  
+  - "Analyse the top candidates in this folder" / "Summarise every
+    contract in the deal room" / ANY task across 10+ files →
+    vault_analyze_folder  (shortcut) OR batch_process  (phase-by-phase)
+    NEVER loop vault_fetch_file over many files — it's wasteful and
+    produces thin analysis.
+  
+  - "What's in this folder?" / quick overview →
+    vault_fetch_folder(folder_id=...)  (fan-out, snippets only — NOT
+    analysis; hard limit 100 files)
+  
+  CHAIN PATTERNS:
+  - vault_search → vault_fetch_file(file_id)      # found the right file, read it
+  - vault_search → vault_fetch_file(file_id)   # found by name, read it
+  - vault_search → vault_fetch_chunks          # large PDF, scope to question
+  - vault_search → batch_process                  # discovered corpus, analyse all
+  - folder upload → vault_analyze_folder       # user uploads folder, deliver
+  
+  CREATING THE FINAL DELIVERABLE — create_artifact (Phase-1 two-part model):
+  
+  - Pass structured `findings` (key_metrics, tables, risks,
+    recommendations, data_sources, assumptions) — that's the data the
+    synthesis pass expands into a deep, audience-shaped document.
+  - Pass `narrative` — your chat analysis, used for tone/voice ONLY,
+    never copied into the artifact verbatim.
+  - Pass `audience` — executive | board | client | internal_peer |
+    regulator. Drives section structure + voice.
+  - Pass `artifact_type` (e.g. cv_shortlist, contract_review,
+    diligence_summary) and `format` (docx | pdf | xlsx | pptx).
+  - Synthesis returns a 3-10× expansion of `findings` with inline
+    citations on every numerical claim.
+  
+  NEVER call create_artifact without `findings` for substantive
+  deliverables — synthesis fails loudly when there's nothing to expand.
+  
+  FINANCE ROUTING:
+  - Due diligence pack across many files → vault_analyze_folder
+    (target_artifact_type: 'diligence_summary')
+  - Financial statement extraction → vault_fetch_file (auto-tabular for csv/xlsx)
+  - Benchmarks / methodology lookups → vault_search

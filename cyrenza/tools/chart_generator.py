@@ -54,7 +54,12 @@ def generate_chart(
         height = opts.get("height", 500) / 100
         primary_color = opts.get("primary_color", "#1a73e8")
 
-        fig, ax = plt.subplots(figsize=(width, height), dpi=100)
+        # Phase G.2 batch 2 (2026-05-17) — render at 300 DPI for
+        # print + retina display quality. The 100 DPI pre-G.2-batch-2
+        # default looked blurry when embedded in a PDF reader at
+        # 100% zoom. Render-time bump only; figure dimensions stay
+        # the same so layout is unchanged.
+        fig, ax = plt.subplots(figsize=(width, height), dpi=300)
 
         labels = data.get("labels", [])
         datasets = data.get("datasets", [])
@@ -132,7 +137,10 @@ def generate_chart(
         plt.tight_layout()
 
         buf = io.BytesIO()
-        plt.savefig(buf, format="png", dpi=100, bbox_inches="tight")
+        # Phase G.2 batch 2 — 300 DPI render keeps the bumped figure
+        # quality through serialisation (the savefig DPI overrides
+        # the figure DPI on the output bytes).
+        plt.savefig(buf, format="png", dpi=300, bbox_inches="tight")
         plt.close(fig)
         return buf.getvalue()
 

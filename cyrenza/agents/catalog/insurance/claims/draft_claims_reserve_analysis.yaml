@@ -1,0 +1,59 @@
+workflow_id: insurance.claims.draft-claims-reserve-analysis
+name: Draft Claims Reserve Analysis
+
+catalog:
+  vertical: insurance
+  practice_area: claims
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk]
+  description: |
+    Produces a claims-reserve adequacy analysis for a portfolio.
+    Pulls historical loss-development triangles, computes ultimate
+    loss estimates using chain-ladder + Bornhuetter-Ferguson methods,
+    compares to current case reserves, and quantifies the IBNR
+    component. Output is an XLSX with reserve commentary suitable
+    for finance + actuarial review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: loss_triangles
+      label: Historical loss-development triangles (paid + incurred)
+      type: vault_file
+      accepts: [xlsx, csv]
+      required: true
+    - id: current_reserves
+      label: Current case reserve summary
+      type: vault_file
+      accepts: [xlsx, pdf]
+      required: true
+
+spec:
+  agent_id: insurance-claims-reserve-analysis
+  intent: |
+    Compute reserve adequacy for the portfolio. Produce an analysis
+    suitable for finance + actuarial review.
+  procedure: |
+    1. document_extract on loss triangles (paid + incurred development).
+    2. document_extract on current reserve summary.
+    3. firm_knowledge_check on "reserve adequacy template chain ladder
+       Bornhuetter Ferguson" for firm-standard methodology.
+    4. Compute ultimate loss estimates using:
+       - Chain ladder method (loss-development factors from triangles)
+       - Bornhuetter-Ferguson method (a priori loss ratio + emerged)
+       - Average of both (Stanard-Buhlmann credibility weighting)
+    5. Compare ultimate estimates to current case reserves to
+       compute IBNR (Incurred But Not Reported).
+    6. Generate XLSX with: triangle inputs, development factor
+       computation, ultimate loss estimates by method, IBNR
+       quantification, reserve adequacy verdict per accident year.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to source
+      triangles + reserve summaries.
+    - Stanard-Buhlmann credibility: use 50/50 chain-ladder /
+      Bornhuetter-Ferguson for accident years 1-3; weight more
+      heavily toward chain-ladder for older accident years.
+    - Reserve adequacy verdict: Adequate / Inadequate / Redundant.
+      Inadequate requires a specific shortfall figure ($M).
+    - Tail factor: must be supported by industry data or firm
+      precedent; never assume zero tail without stating the rationale.
+  output_template_id: null
+  plan_mode_policy: always

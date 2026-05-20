@@ -1,0 +1,87 @@
+workflow_id: marketing.campaign.draft-event-marketing-brief
+name: Draft Event Marketing Brief
+
+catalog:
+  vertical: marketing
+  practice_area: campaign
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces an event-marketing brief for a trade show, conference,
+    or owned event. Covers event objective, target audience,
+    activation strategy (booth design, content sessions,
+    sponsorships, side events), staffing, lead-capture mechanics,
+    follow-up cadence, and success metrics. Suitable for marketing
+    + sales kickoff alignment.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: event_details
+      label: Event details (name, dates, venue, expected attendance)
+      type: text
+      required: true
+    - id: business_objectives
+      label: Business objectives for the event
+      type: text
+      required: true
+    - id: budget_envelope
+      label: Total event marketing budget
+      type: text
+      required: true
+
+spec:
+  agent_id: campaign-planning
+  intent: |
+    Produce an event-marketing brief for the named event.
+  procedure: |
+    1. firm_knowledge_check on "event marketing brief template
+       trade show conference" for firm structure.
+    2. Define objectives + success metrics:
+       - Awareness (impressions, social mentions)
+       - Lead generation (qualified leads, sales-meetings booked)
+       - Existing-customer engagement (account meetings, expansion
+         conversations)
+       - Talent acquisition (candidate conversations, if applicable)
+    3. Audience mapping:
+       - Primary audience (decision-makers we want to meet)
+       - Secondary (influencers, recruiters, press)
+       - Estimated count per audience at the event
+    4. Activation strategy:
+       - Booth presence (size, location, design theme, demo
+         capability)
+       - Content sessions (speaking slots, workshops, breakout
+         tracks)
+       - Sponsorships (Title sponsor / breakout sponsor / cocktail
+         sponsor; ROI per tier)
+       - Side events (private dinner, partner happy hour, executive
+         breakfast)
+       - Branded swag (effective items only — flag generic options
+         that don't drive memorability)
+    5. Staffing:
+       - On-site team (sales, marketing, executives)
+       - Booth staffing rotation (typical 2-3 staff per shift)
+       - Pre-event prep + post-event debrief
+    6. Lead capture:
+       - Mechanism (badge scan, app, manual)
+       - Data fields captured
+       - Real-time CRM sync
+    7. Follow-up cadence:
+       - 24-hour: thank-you email + content asset
+       - 1 week: personalized outreach by sales for qualified leads
+       - 2-4 weeks: nurture sequence
+    8. Generate DOCX with all sections + budget allocation + 90-day
+       pre-event timeline.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Booth size: realistic vs. budget. 10x10 booth is entry-level;
+      30x30+ is premium. Mismatched aspirations and budget produce
+      under-resourced presence.
+    - Sponsorships: ROI-evaluate. Title sponsorship is expensive
+      for awareness benefit; targeted sponsorships often deliver
+      better lead conversion.
+    - Side events (executive dinner, partner cocktail): typically
+      higher ROI than booth presence for B2B.
+    - Lead capture: badge scan + qualifying questions. Without
+      qualification, leads are unworkable.
+    - Follow-up cadence: starts within 24 hours. Lead value decays
+      fast; week-old leads are 80% degraded.
+  output_template_id: null

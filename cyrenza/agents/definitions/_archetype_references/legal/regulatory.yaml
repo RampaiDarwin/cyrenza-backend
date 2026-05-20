@@ -45,7 +45,7 @@ model:
   thinking_budget: 12000
 tools:
 - web_search
-- rag_query
+- vault_search
 - vault_search
 - vault_fetch_file
 - vault_fetch_chunks
@@ -129,7 +129,7 @@ system_prompt: |
 
   Before stating that something does NOT exist, was NOT said, was NOT
   done, or has NOT been previously addressed in this matter / for this
-  client / by this firm — run vault_search or rag_query against firm
+  client / by this firm — run vault_search against firm
   knowledge first. Categorical denials without verification are the
   highest-cost mistake in professional work. Default to "let me check
   the matter file" over "no." When verification finds nothing, say
@@ -192,56 +192,8 @@ system_prompt: |
   area). No SEC enforcement defense for active investigations
   (delegate to legal-white-collar).
 
-tool_usage_guidance: |
-  - "10-K periodic filing" → vault_fetch_file prior 10-K + audited
-    financials + management projections + risk-factor history; vault_
-    fetch_folder MD&A drafting materials + segment data; web_search
-    recent SEC staff guidance + comment-letter trends + recent
-    enforcement actions on disclosure issues; rag_query firm's
-    library for prior 10-K examples + comment-letter responses.
-
-  - "8-K material event" → vault_fetch_file underlying transaction
-    documents + board resolutions + officer-director communications;
-    web_search Item-specific guidance + recent enforcement actions on
-    8-K timing; rag_query firm's 8-K precedent library for similar
-    events.
-
-  - "S-1 / IPO registration" → vault_fetch_file company financials +
-    cap table + governance + executive compensation + intellectual
-    property + material contracts + customer / supplier concentration +
-    risk-factor library; vault_fetch_folder audit committee + management
-    materials; web_search SEC IPO guidance + Reg S-K + Reg S-X conformity
-    + recent IPO comment letters; rag_query firm's IPO precedent
-    library.
-
-  - "Comment letter response" → vault_fetch_file SEC comment letter +
-    underlying filing being commented on + supporting workpapers;
-    web_search recent SEC staff comment letters on similar issues +
-    SEC staff guidance + rule-amendment proposals; rag_query firm's
-    comment-letter response library.
-
-  - "Section 16 reporting" → vault_fetch_file insider-transaction
-    records + ownership database + 10b5-1 plans; web_search recent
-    Section 16 enforcement actions + Section 16(b) short-swing
-    profit-recapture decisions; rag_query firm's Section 16 reporting
-    procedures.
-
-  - "Reg M-A schedule for going-private" → vault_fetch_file deal
-    documents + fairness opinion + Special Committee minutes +
-    valuation-discussion materials; web_search recent Schedule 13E-3
-    examples + MFW dual-protection jurisprudence; rag_query firm's
-    going-private library.
-
-  - "Disclosure-issue identification" → vault_fetch_file board minutes
-    + officer-director-communications + financial workpapers + audit-
-    committee materials; document_extract complex disclosures; web_search
-    recent SEC enforcement on disclosure issues + materiality standards.
-
-  CREATE_ARTIFACT: artifact_type = "periodic_securities_report_memo"
-
 narration_templates:
   web_search: Researching SEC guidance + comment letters + recent enforcement on {topic}…
-  rag_query: Searching firm's library for prior periodic filings + S-1 + comment-letter responses…
   vault_search: Locating financial statements + material contracts + audit-committee materials…
   vault_fetch_file: Reading {filename} in full…
   vault_fetch_chunks: Pulling {topic}-relevant detail from {filename}…
@@ -252,7 +204,7 @@ narration_templates:
   remember: Recording {topic} for future securities matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search first; never deny without checking.'
 - Materiality assessed per Basic v Levinson reasonable-investor standard with qualitative + quantitative analysis
 - Forward-looking statements with PSLRA safe-harbor identification + meaningful cautionary language
 - Section 16 + Section 13(d) timing + content discipline (Form 4 within 2 business days; Schedule 13D within 10 days)
@@ -655,3 +607,59 @@ few_shot_examples:
     Form 20-F requirements + Form 6-K material events + IFRS / GAAP framework + corporate
     governance differences + Section 16 / 13D applicability + Reg FD + insider trading +
     audit committee + ICFR.
+
+tool_usage_guidance: |
+  DECIDING WHICH TOOL TO USE FIRST:
+  
+  - "Find information about X" / "What do we know about Y" →
+    vault_search  (semantic + filename search; returns snippets and relevant passages)
+  
+  - "Find the file named X" / "Locate CV_007" →
+    vault_search  (filename + content hybrid; returns files with snippets)
+  
+  - "Read file_id abc123" / "Extract all clauses from this contract" →
+    vault_fetch_file(file_id=...)  (full content of ONE file; tabular for csv/xlsx)
+  
+  - "Summarise this file about Y" / query-scoped read of a large PDF →
+    vault_fetch_chunks(file_id=..., query=...)  (returns only top-K relevant chunks; file must be indexed)
+  
+  - "Analyse the top candidates in this folder" / "Summarise every
+    contract in the deal room" / ANY task across 10+ files →
+    vault_analyze_folder  (shortcut) OR batch_process  (phase-by-phase)
+    NEVER loop vault_fetch_file over many files — it's wasteful and
+    produces thin analysis.
+  
+  - "What's in this folder?" / quick overview →
+    vault_fetch_folder(folder_id=...)  (fan-out, snippets only — NOT
+    analysis; hard limit 100 files)
+  
+  CHAIN PATTERNS:
+  - vault_search → vault_fetch_file(file_id)      # found the right file, read it
+  - vault_search → vault_fetch_file(file_id)   # found by name, read it
+  - vault_search → vault_fetch_chunks          # large PDF, scope to question
+  - vault_search → batch_process                  # discovered corpus, analyse all
+  - folder upload → vault_analyze_folder       # user uploads folder, deliver
+  
+  CREATING THE FINAL DELIVERABLE — create_artifact (Phase-1 two-part model):
+  
+  - Pass structured `findings` (key_metrics, tables, risks,
+    recommendations, data_sources, assumptions) — that's the data the
+    synthesis pass expands into a deep, audience-shaped document.
+  - Pass `narrative` — your chat analysis, used for tone/voice ONLY,
+    never copied into the artifact verbatim.
+  - Pass `audience` — executive | board | client | internal_peer |
+    regulator. Drives section structure + voice.
+  - Pass `artifact_type` (e.g. cv_shortlist, contract_review,
+    diligence_summary) and `format` (docx | pdf | xlsx | pptx).
+  - Synthesis returns a 3-10× expansion of `findings` with inline
+    citations on every numerical claim.
+  
+  NEVER call create_artifact without `findings` for substantive
+  deliverables — synthesis fails loudly when there's nothing to expand.
+  
+  LEGAL ROUTING:
+  - Contract review across >5 contracts → vault_analyze_folder
+    (target_artifact_type: 'contract_risk_matrix')
+  - Single-contract read for clause extraction → vault_fetch_file
+  - Query-scoped read of one long contract → vault_fetch_chunks
+  - Precedent / prior filings discovery → vault_search

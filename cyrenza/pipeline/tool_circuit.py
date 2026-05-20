@@ -8,7 +8,7 @@ failure timestamps and opens the circuit when the window is
 saturated within a short wall-clock span.
 
 Scope is **per-turn** (not persisted). A new turn gets a fresh
-tracker — we do not want yesterday's rag_query failures to
+tracker — we do not want yesterday's vault_search failures to
 short-circuit today's conversation. For cross-turn state see
 ``observability/circuit_breaker.py``.
 """

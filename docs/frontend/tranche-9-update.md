@@ -84,7 +84,7 @@ POST   /v1/watchers/firings/{id}/ack
 
 | `watcher_type` | Required config | Fires when |
 |---|---|---|
-| `topic_change` | `query`, `sources` | rag_query / web_search results diff materially |
+| `topic_change` | `query`, `sources` | vault_search / web_search results diff materially |
 | `deadline` | `target_date`, `alert_days` | N days before target; once each per marker |
 | `market_data` | `feed`, `symbol`, `metric`, `operator`, `threshold` | crosses or meets threshold |
 | `document_event` | `connector`, `event`, `filter_match` | connector sync emits a matching event |

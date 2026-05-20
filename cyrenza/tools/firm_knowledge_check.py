@@ -27,10 +27,20 @@ from __future__ import annotations
 from time import perf_counter
 from typing import Any
 
+import structlog
+
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
+
+_log = structlog.get_logger(__name__)
 
 
 class FirmKnowledgeCheckTool(BaseTool):
+    # Silent — firm-knowledge verification is the agent's MEMORY of
+    # the firm. Announcing "Searching firm knowledge..." as a chip
+    # turns memory into theater. The effect surfaces in the response
+    # quality (FIRM citations, "we previously concluded X" phrasing).
+    user_visible: bool = False
+
     @property
     def name(self) -> str:
         return "firm_knowledge_check"
@@ -53,7 +63,7 @@ class FirmKnowledgeCheckTool(BaseTool):
             "base for this matter' — never 'X does not exist.'\n\n"
             "Do NOT use for: general industry research (web_search), "
             "reading a specific known document (vault_fetch_file), or "
-            "broad semantic search across mixed sources (rag_query). "
+            "broad semantic search across mixed sources (vault_search). "
             "This tool is purpose-built for verifying prior firm work."
         )
 
@@ -106,36 +116,143 @@ class FirmKnowledgeCheckTool(BaseTool):
         topic = (args.get("topic") or "").strip()
         if not topic:
             return ToolResult.error(
-                error="topic is required",
-                error_code=ErrorCode.VALIDATION,
+                message="topic is required",
+                code=ErrorCode.VALIDATION,
             )
         top_k = min(int(args.get("top_k", 8) or 8), 20)
         matter_id = (args.get("matter_id") or "").strip() or None
         started = perf_counter()
+
+        # Conversation-scoped negative cache. If a prior turn of this
+        # SAME conversation already ran the same firm_knowledge_check
+        # and got zero hits, short-circuit with the cached "no prior
+        # firm work for this topic" verdict — instant, no DB or
+        # embedding spend. The agent will still see the same advice
+        # string ("I cannot find X…") it would have written from a
+        # fresh empty result.
+        cache_args = {
+            "topic": topic.lower(),
+            "matter_id": matter_id,
+        }
+        try:
+            from cyrenza.tools._conversation_negative_cache import (
+                is_cached_empty as _is_cached_empty,
+            )
+            _cached_empty = await _is_cached_empty(
+                redis=ctx.redis,
+                tenant_id=ctx.tenant_id,
+                conversation_id=ctx.conversation_id,
+                tool_name="firm_knowledge_check",
+                args=cache_args,
+            )
+        # rationale: negative-cache lookup is best-effort; fall through to fresh execution on failure
+        except Exception:
+            _cached_empty = False
+
+        if _cached_empty:
+            elapsed_ms = (perf_counter() - started) * 1000
+            await record_invocation(
+                ctx=ctx, tool_name="firm_knowledge_check",
+                outcome=OUTCOME_OK, duration_ms=int(elapsed_ms),
+                input_summary={
+                    "topic": topic[:120],
+                    "top_k": top_k,
+                    "matter_id": matter_id,
+                    "hit_count": 0,
+                    "denial_class": "absent_results",
+                    "served_from_negative_cache": True,
+                },
+            )
+            return ToolResult.success(
+                data={
+                    "hits": [],
+                    "hit_count": 0,
+                    "topic": topic,
+                    "advice": (
+                        "Already verified earlier in this conversation: "
+                        "no prior firm-generated artifacts on this topic. "
+                        "Do not re-check — say 'I cannot find X in the "
+                        "firm-knowledge base for this matter.'"
+                    ),
+                    "cached_from_prior_turn": True,
+                },
+                execution_time_ms=elapsed_ms,
+                # Phase D — silent tools don't render chips at all,
+                # but ``preview_text`` flows through to the persisted
+                # MessageRow.tool_calls record so the FE's working-log
+                # rebuild surface (and admin debug tools) can see
+                # that this call short-circuited on the cache.
+                preview_text="checked previously · no firm-prior work",
+            )
+
         try:
             from cyrenza.knowledge.retrieval import firm_knowledge_search
             from cyrenza.rag.embeddings import embed_text
 
-            query_vector = await embed_text(topic)
+            # embed_text is synchronous (returns list[float] directly).
+            # Earlier code awaited it, which raises
+            # TypeError: object list can't be used in 'await' expression
+            # — masquerading as a "tool failure" on every call. This was
+            # the underlying cause of the firm_knowledge_check failures
+            # observed across every workflow + chat turn.
+            query_vector = embed_text(topic)
+
+            # Phase H/I follow-on — matter-preferential ranking.
+            # When the chat is matter-anchored, we still want to surface
+            # firm-prior work from the same matter at the top of
+            # results. The underlying firm_knowledge_search isn't
+            # matter-aware natively, so we ask for a wider batch and
+            # re-rank: matching-matter hits first, rest after. This
+            # keeps Verification-Before-Denial relevant ("we did this
+            # on this matter before") without losing access to prior
+            # firm work on adjacent matters.
+            from cyrenza.matters.retrieval_scoping import (
+                matter_context_from_tool_context,
+            )
+            ent_type, ent_id = matter_context_from_tool_context(ctx)
+
+            # If the caller passed an explicit matter_id, honour it as a
+            # hard filter (legacy contract). Otherwise, use the chat's
+            # matter scope to rerank without dropping cross-matter hits.
+            effective_matter_id = matter_id or ent_id
+
+            search_top_k = top_k
+            if effective_matter_id and not matter_id:
+                # Soft scope: pull more so the rerank has enough to fill.
+                search_top_k = min(top_k * 3, 60)
+
             hits = await firm_knowledge_search(
                 query_vector=query_vector,
                 query_text=topic,
                 tenant_id=ctx.tenant_id,
                 user_id=ctx.user_id,
                 workspace_id=ctx.workspace_id,
-                top_k=top_k,
+                top_k=search_top_k,
                 firm_only=True,
                 db=ctx.db,
             )
-            # Optional matter_id post-filter (the underlying search isn't
-            # matter-aware in v4 — applied here so the tool contract still
-            # honours the filter when the caller is matter-scoped).
+            # Hard filter (caller passed matter_id explicitly).
             if matter_id and hits:
                 hits = [
                     h for h in hits
                     if (h.get("matter_id") or h.get("matter") or "")
                     == matter_id
                 ]
+            elif effective_matter_id and hits:
+                # Soft rerank — same-matter hits to the top, others
+                # follow. Order within each bucket is preserved so
+                # the relevance ranking still informs the tail.
+                same_matter = [
+                    h for h in hits
+                    if (h.get("matter_id") or h.get("matter") or "")
+                    == effective_matter_id
+                ]
+                other = [
+                    h for h in hits
+                    if (h.get("matter_id") or h.get("matter") or "")
+                    != effective_matter_id
+                ]
+                hits = (same_matter + other)[:top_k]
 
             shaped = []
             for h in hits:
@@ -197,24 +314,50 @@ class FirmKnowledgeCheckTool(BaseTool):
                 # rationale: metric best-effort; never block tool result
                 except Exception:
                     pass
-            return ToolResult.ok(
+                # Cache the empty verdict for the rest of this
+                # conversation so subsequent same-topic checks
+                # short-circuit instead of re-embedding + re-querying.
+                try:
+                    from cyrenza.tools._conversation_negative_cache import (
+                        mark_empty as _mark_empty,
+                    )
+                    await _mark_empty(
+                        redis=ctx.redis,
+                        tenant_id=ctx.tenant_id,
+                        conversation_id=ctx.conversation_id,
+                        tool_name="firm_knowledge_check",
+                        args=cache_args,
+                    )
+                # rationale: cache write best-effort; tool result already shaped
+                except Exception:
+                    pass
+            return ToolResult.success(
                 data={
                     "hits": shaped,
                     "hit_count": len(shaped),
                     "topic": topic,
                     "advice": advice,
                 },
-                preview=(
-                    f"firm_knowledge_check('{topic[:60]}'): "
-                    f"{len(shaped)} hit(s)"
-                ),
+                execution_time_ms=elapsed_ms,
             )
         # rationale: fail-soft — the agent should still respond with
         # verification-language ("let me check") even when the tool itself
         # has a transient failure. Returning a structured error preserves
         # that behaviour without claiming "no prior work exists".
+        # rationale: structured-error fail-soft preserves verification-language behaviour
         except Exception as e:  # noqa: BLE001
             elapsed_ms = (perf_counter() - started) * 1000
+            # Phase G diagnostic — surface the actual exception so we can
+            # tell which downstream call (embed_text / firm_knowledge_search /
+            # record_invocation) is breaking the tool.
+            _log.warning(
+                "firm_knowledge_check_caught_exception",
+                exc_type=type(e).__name__,
+                error=str(e)[:300],
+                tenant_id=ctx.tenant_id,
+                workspace_id=ctx.workspace_id,
+                topic=topic[:80],
+            )
             await record_invocation(
                 ctx=ctx, tool_name="firm_knowledge_check",
                 outcome=OUTCOME_HARD_FAIL, duration_ms=int(elapsed_ms),
@@ -236,11 +379,11 @@ class FirmKnowledgeCheckTool(BaseTool):
             except Exception:
                 pass
             return ToolResult.error(
-                error=(
+                message=(
                     f"firm_knowledge_check failed: {e}. "
                     "Treat this as INCONCLUSIVE — do NOT proceed to "
                     "deny prior firm work; instead use verification "
                     "language ('let me check the matter file')."
                 ),
-                error_code=ErrorCode.PROVIDER,
+                code=ErrorCode.PROVIDER,
             )

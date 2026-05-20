@@ -102,7 +102,7 @@ When `auto_index=True`, every artifact the tenant generates is
 indexed into the firm's RAG corpus tagged `source_type='firm_generated'`.
 Subsequent agent responses will:
 
-* Consult the firm's prior work via `rag_query` before drafting.
+* Consult the firm's prior work via `vault_search` before drafting.
 * Cite prior artifacts with attribution: *"Per your firm's prior
   work on X (artifact_id=...), the standard approach is..."*
 * Apply a 1.25x relevance boost to firm-generated hits over vault

@@ -1,0 +1,62 @@
+# Audit Support — Compare Financials against Prior Year
+workflow_id: finance.audit_support.compare-financials-prior-year
+name: Compare Financials against Prior Year
+
+catalog:
+  vertical: finance
+  practice_area: audit_support
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk]
+  description: |
+    Produces a year-over-year financial comparison flagging
+    significant variances at the line-item level. Suitable for
+    audit-team review or management's audit-committee package.
+    Output is an XLSX with variance flagging plus a narrative
+    explanation memo.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: current_year_financials
+      label: Current year audited or unaudited financials
+      type: vault_file
+      accepts: [pdf, xlsx, csv]
+      required: true
+    - id: prior_year_financials
+      label: Prior year audited financials
+      type: vault_file
+      accepts: [pdf, xlsx, csv]
+      required: true
+
+spec:
+  agent_id: audit-support
+  intent: |
+    Compare current-year financials to prior year. Flag every
+    line-item variance > 10% absolute or > $1M absolute. Provide
+    narrative explanations from MD&A or notes when available.
+  procedure: |
+    1. document_extract on both financial statements.
+    2. Build line-item-level variance table:
+       - Line item
+       - Prior year amount
+       - Current year amount
+       - $ variance
+       - % variance
+       - Materiality (>10% AND >$1M = "Material"; >10% only =
+         "Notable"; else "Routine")
+    3. For Material + Notable items, search MD&A / footnotes for
+       management's explanation; cite the source.
+    4. Generate an XLSX with three tabs:
+       - "Variance Summary" (table of every line item with flags)
+       - "Material Variances" (filtered to flagged rows + narrative)
+       - "Source" (extraction provenance for both financials)
+    5. Generate a companion DOCX narrative memo summarizing the
+       material variances and management's explanations.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers to source
+      financials.
+    - Variance flagging thresholds are firm-standard; cite the
+      threshold source for non-default usage.
+    - Never speculate on cause; if MD&A is silent, mark the
+      variance "no explanation found — follow-up with management."
+    - Never bucket or net variances; show every line item even
+      when small.
+  output_template_id: null

@@ -1,0 +1,67 @@
+workflow_id: consulting.operations.draft-mbb-slide-deck
+name: Draft MBB Slide Deck
+
+catalog:
+  vertical: consulting
+  practice_area: operations
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a structured MBB-style slide deck (10-30 slides) on a
+    named topic. Each slide follows action-title format with body
+    visual. Covers cover, executive summary, situation, complication,
+    analysis (multiple slides), recommendation, and implementation.
+    Suitable for client-facing steering committee.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: deck_topic
+      label: Deck topic + key business question
+      type: text
+      required: true
+    - id: supporting_data
+      label: Supporting data + analyses
+      type: vault_folder
+      required: true
+    - id: deck_length
+      label: Target slide count (10-30)
+      type: text
+      required: false
+
+spec:
+  agent_id: consulting-mbb-slide-builder
+  intent: |
+    Produce slide-deck content (DOCX format) suitable for client
+    presentation. FE renders to PPTX.
+  procedure: |
+    1. document_extract / vault_analyze_folder on supporting data.
+    2. firm_knowledge_check on "MBB slide deck template
+       action-title executive presentation" for firm conventions.
+    3. Build slide outline:
+       - Cover slide
+       - Executive summary (1 slide, headline = recommendation)
+       - Situation slides (1-2)
+       - Complication slides (1-2)
+       - Analysis slides (3-15, depending on deck length)
+       - Recommendation slides (1-3)
+       - Implementation slides (1-3)
+    4. For each slide draft:
+       - Action title (1-line headline that conveys the takeaway)
+       - Body bullets (3-5 max)
+       - Source citations
+       - Visual recommendation (chart type, table, schematic)
+    5. Generate DOCX with one section per slide containing all
+       elements above.
+  house_rules: |
+    - Action titles MUST convey the takeaway, not the topic. Wrong:
+      "Customer Segments." Right: "Three customer segments drive
+      80% of margin."
+    - Bullets max 12 words each.
+    - One claim per slide (Pyramid Principle); never multi-claim
+      slides.
+    - Numeric claims must carry citation markers — [PROV:...] for
+      data, [WEB:...] for external research.
+    - Visual recommendation per slide is MANDATORY — slides without
+      visuals are rejected (text-only slides exist for cover and
+      summary only).
+  output_template_id: null
+  plan_mode_policy: always

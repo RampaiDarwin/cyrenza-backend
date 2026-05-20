@@ -1,0 +1,68 @@
+workflow_id: insurance.actuarial.draft-pricing-indication
+name: Draft Pricing Indication
+
+catalog:
+  vertical: insurance
+  practice_area: actuarial
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk]
+  description: |
+    Produces a pricing indication for a new or renewal commercial
+    insurance program. Computes loss cost, expense load, profit
+    load, and indicated premium; compares to current premium;
+    quantifies the indicated rate change. Output is an XLSX with
+    the pricing buildup and a memo with commentary.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: loss_history
+      label: 5-year loss history (paid + reserved)
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: exposure_summary
+      label: Current exposure base + projected next-period exposure
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: target_loss_ratio
+      label: Target loss ratio (e.g., "62%")
+      type: text
+      required: true
+
+spec:
+  agent_id: actuarial-modeling
+  intent: |
+    Compute the pricing indication for the named program. Output
+    the buildup in XLSX + commentary memo.
+  procedure: |
+    1. document_extract on loss history and exposure summary.
+    2. firm_knowledge_check on "pricing indication template
+       commercial loss cost expense load" for firm methodology.
+    3. Compute loss cost:
+       - Trended ultimate losses per accident year (apply
+         loss-development factors + trend factors)
+       - Pure premium (ultimate losses / exposure)
+       - Loss cost (pure premium ÷ target loss ratio)
+    4. Compute expense load:
+       - Commission %
+       - General expense %
+       - Premium tax %
+       - Profit + risk load %
+    5. Indicated premium = loss cost + expense load.
+    6. Compute indicated rate change = (indicated / current) - 1.
+    7. Generate XLSX with full buildup + DOCX memo with commentary
+       on any large rate movements.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to source
+      data.
+    - Trend factor: cite the source (industry index or firm-derived);
+      never assume zero trend without justification.
+    - Indicated rate change > 25% absolute requires commentary on
+      drivers (loss experience deterioration, exposure changes,
+      expense-ratio shifts).
+    - Profit + risk load: must align with firm pricing committee
+      thresholds; flag if outside firm range.
+    - Never net-down indications below the level supported by
+      experience; rate adequacy is the actuary's responsibility.
+  output_template_id: null
+  plan_mode_policy: always

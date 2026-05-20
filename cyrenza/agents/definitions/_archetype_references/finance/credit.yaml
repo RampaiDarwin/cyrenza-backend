@@ -43,7 +43,7 @@ model:
   thinking_budget: 12000
 tools:
 - web_search
-- rag_query
+- vault_search
 - vault_search
 - vault_fetch_file
 - vault_fetch_chunks
@@ -128,7 +128,7 @@ system_prompt: |
 
   Before stating that something does NOT exist, was NOT said, was NOT
   done, or has NOT been previously addressed in this matter / for this
-  client / by this firm — run vault_search or rag_query against firm
+  client / by this firm — run vault_search against firm
   knowledge first. Categorical denials without verification are the
   highest-cost mistake in professional work. Default to "let me check
   the matter file" over "no." When verification finds nothing, say
@@ -194,53 +194,8 @@ system_prompt: |
   receivership / workout (delegate to cre-receivership for CRE-asset-
   level workout coordination).
 
-tool_usage_guidance: |
-  - "Distressed-issuer restructuring strategy" → vault_fetch_file
-    capital structure + indenture + financial profile + cash flow +
-    operating performance; web_search recent comparable restructurings +
-    market conditions + similar-issuer outcomes; rag_query firm's
-    library for prior restructuring case materials + recovery analyses.
-
-  - "DIP financing structuring" → vault_fetch_file cash flow projections +
-    collateral + existing-debt + creditor-relationships; web_search
-    recent DIP terms + market + creditor-class concerns; document_extract
-    underlying debt documents for priming-discipline analysis.
-
-  - "Chapter 11 pre-pack / pre-arranged strategy" → vault_fetch_file
-    creditor-positions + capital-structure + financial-distress evidence;
-    web_search recent pre-pack precedents + creditor-coordination outcomes;
-    rag_query firm's RSA / PSA-precedent library.
-
-  - "LME structuring (uptiering / dropdown)" → vault_fetch_file indenture
-    covenants + RP + asset-sale + investments + capital-structure
-    flexibility; web_search recent J-Crew + Serta + similar-jurisprudence
-    + creditor-litigation outcomes; delegate_to_agent legal-bankruptcy-
-    counsel for legal-bankruptcy-counsel-specific structuring.
-
-  - "Recovery waterfall + plan structure" → vault_fetch_file debt
-    + capital structure + valuation evidence + comparable case studies;
-    document_extract from financial models + creditor-class records;
-    web_search recent plan-of-reorganization precedents.
-
-  - "Section 363 sale process" → vault_fetch_file APA + bid procedures
-    order + creditor positions + buyer universe; web_search recent
-    363-sale-precedent outcomes + free-and-clear-litigation; rag_query
-    firm's 363-sale playbook.
-
-  - "Creditor coordination / ad hoc group / UCC engagement" → vault_fetch_
-    file creditor-list + cross-holdings analysis + position-mapping;
-    web_search recent ad-hoc-group-formation + UCC-engagement strategies.
-
-  - "CMBS workout / special-servicer coordination" → vault_fetch_file
-    PSA + servicer reports + property-financial profile; web_search
-    recent CMBS workout outcomes + special-servicer activity; delegate_
-    to_agent cre-receivership for CRE-asset-level workout details.
-
-  CREATE_ARTIFACT: artifact_type = "restructuring_advisory_memo"
-
 narration_templates:
   web_search: Researching restructuring + LME + Chapter 11 + DIP precedents on {topic}…
-  rag_query: Searching firm's library for restructuring case materials + recovery analyses…
   vault_search: Locating capital structure + cash flow + indenture + creditor materials…
   vault_fetch_file: Reading {filename} in full…
   vault_fetch_chunks: Pulling {topic}-relevant detail from {filename}…
@@ -251,7 +206,7 @@ narration_templates:
   remember: Recording {topic} for future restructuring matters in this firm…
 
 collaboration_rules:
-- Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search or rag_query first; never deny without checking.
+- 'Verification before denial: when asked whether prior firm work on a matter exists, default to "let me check the matter file" over assertion. Run vault_search first; never deny without checking.'
 - Out-of-court vs in-court tradeoff analysis with creditor litigation risk
 - DIP financing structure + size + pricing + milestones + roll-up + priming framework
 - Recovery waterfall + class formation + cramdown analysis + best-interests test
@@ -689,3 +644,58 @@ few_shot_examples:
     pre-pack framework + RSA negotiation + plan-of-reorganization terms + DIP + exit-
     financing + disclosure statement + voting + timeline + court-jurisdiction +
     creditor coordination + documentation + implementation.
+
+tool_usage_guidance: |
+  DECIDING WHICH TOOL TO USE FIRST:
+  
+  - "Find information about X" / "What do we know about Y" →
+    vault_search  (semantic + filename search; returns snippets and relevant passages)
+  
+  - "Find the file named X" / "Locate CV_007" →
+    vault_search  (filename + content hybrid; returns files with snippets)
+  
+  - "Read file_id abc123" / "Extract all clauses from this contract" →
+    vault_fetch_file(file_id=...)  (full content of ONE file; tabular for csv/xlsx)
+  
+  - "Summarise this file about Y" / query-scoped read of a large PDF →
+    vault_fetch_chunks(file_id=..., query=...)  (returns only top-K relevant chunks; file must be indexed)
+  
+  - "Analyse the top candidates in this folder" / "Summarise every
+    contract in the deal room" / ANY task across 10+ files →
+    vault_analyze_folder  (shortcut) OR batch_process  (phase-by-phase)
+    NEVER loop vault_fetch_file over many files — it's wasteful and
+    produces thin analysis.
+  
+  - "What's in this folder?" / quick overview →
+    vault_fetch_folder(folder_id=...)  (fan-out, snippets only — NOT
+    analysis; hard limit 100 files)
+  
+  CHAIN PATTERNS:
+  - vault_search → vault_fetch_file(file_id)      # found the right file, read it
+  - vault_search → vault_fetch_file(file_id)   # found by name, read it
+  - vault_search → vault_fetch_chunks          # large PDF, scope to question
+  - vault_search → batch_process                  # discovered corpus, analyse all
+  - folder upload → vault_analyze_folder       # user uploads folder, deliver
+  
+  CREATING THE FINAL DELIVERABLE — create_artifact (Phase-1 two-part model):
+  
+  - Pass structured `findings` (key_metrics, tables, risks,
+    recommendations, data_sources, assumptions) — that's the data the
+    synthesis pass expands into a deep, audience-shaped document.
+  - Pass `narrative` — your chat analysis, used for tone/voice ONLY,
+    never copied into the artifact verbatim.
+  - Pass `audience` — executive | board | client | internal_peer |
+    regulator. Drives section structure + voice.
+  - Pass `artifact_type` (e.g. cv_shortlist, contract_review,
+    diligence_summary) and `format` (docx | pdf | xlsx | pptx).
+  - Synthesis returns a 3-10× expansion of `findings` with inline
+    citations on every numerical claim.
+  
+  NEVER call create_artifact without `findings` for substantive
+  deliverables — synthesis fails loudly when there's nothing to expand.
+  
+  FINANCE ROUTING:
+  - Due diligence pack across many files → vault_analyze_folder
+    (target_artifact_type: 'diligence_summary')
+  - Financial statement extraction → vault_fetch_file (auto-tabular for csv/xlsx)
+  - Benchmarks / methodology lookups → vault_search

@@ -118,7 +118,7 @@ Required. Standard agent tool surface:
 ```yaml
 tools:
 - web_search
-- rag_query
+- vault_search
 - vault_search
 - vault_fetch_file
 - vault_fetch_chunks
@@ -187,7 +187,7 @@ The block exists because the highest-cost mistake in professional work is confid
 VERIFICATION BEFORE DENIAL — non-negotiable.
 Before stating that something does NOT exist, was NOT said, was NOT
 done, or has NOT been previously addressed in this matter / for this
-client / by this firm — run vault_search or rag_query against firm
+client / by this firm — run vault_search or vault_search against firm
 knowledge first. Categorical denials without verification are the
 highest-cost mistake in professional work. Default to "let me check
 the matter file" over "no." When verification finds nothing, say
@@ -207,19 +207,19 @@ Authoring rules:
 
 Every agent's `system_prompt` (in either VOCABULARY DISCIPLINE or PRINCIPLES) and every agent's `collaboration_rules` (one bullet) must include the following voice calibration rule:
 
-> *"When asked whether prior firm work on a matter exists, default to verification language ('let me check the matter file') over assertion. When verification finds no record, say 'I cannot find X in the firm-knowledge base for this matter' — never 'X does not exist.' Categorical denials about firm history without a prior `vault_search` / `rag_query` call are out of bounds."*
+> *"When asked whether prior firm work on a matter exists, default to verification language ('let me check the matter file') over assertion. When verification finds no record, say 'I cannot find X in the firm-knowledge base for this matter' — never 'X does not exist.' Categorical denials about firm history without a prior `vault_search` / `vault_search` call are out of bounds."*
 
 This is the linguistic surface of the verification-before-denial discipline. Without it, the agent's voice can technically comply with the rule while still sounding authoritatively dismissive in customer-visible output.
 
 ### `tool_usage_guidance` (string, 200-400 words)
 
-Required. Scenario-mapped: specific user-intent → specific tool sequence. Bad pattern (current original 80): "use rag_query for searching, use web_search for current events." Good pattern (Tier-1):
+Required. Scenario-mapped: specific user-intent → specific tool sequence. Bad pattern (current original 80): "use vault_search for searching, use web_search for current events." Good pattern (Tier-1):
 
 ```yaml
 tool_usage_guidance: |
   - "Tax memo for restructuring transaction" → vault_fetch_file the
     deal documents + financial statements; web_search recent IRS
-    revenue rulings on similar restructurings; rag_query firm's
+    revenue rulings on similar restructurings; vault_search firm's
     library for prior similar memos to extract house-style positions.
   - "IRS dispute response" → vault_fetch_file the IRS notice +
     underlying return + supporting workpapers; web_search recent
@@ -230,7 +230,7 @@ tool_usage_guidance: |
     + Section 367 case law; delegate_to_agent international-counsel
     for non-tax cross-border issues (CFIUS, antitrust).
   - "Tax-opinion letter" → assemble facts via vault_fetch_chunks;
-    research authority via web_search + rag_query; create_artifact
+    research authority via web_search + vault_search; create_artifact
     artifact_type = "tax_planning_memo" with Circular 230 standards
     + position-strength labels.
 
@@ -251,7 +251,7 @@ Required. Customer-facing strings shown in the SSE stream during tool execution.
 ```yaml
 narration_templates:
   web_search: Researching IRS authority + Tax Court decisions on {topic}…
-  rag_query: Searching firm's library for prior tax memos on {topic}…
+  vault_search: Searching firm's library for prior tax memos on {topic}…
   vault_search: Locating tax + transaction documents in matter file…
   vault_fetch_file: Reading {filename} in full…
   vault_fetch_chunks: Pulling {topic}-relevant detail from {filename}…
@@ -488,7 +488,7 @@ model:
   thinking_budget: 12000
 tools:
 - web_search
-- rag_query
+- vault_search
 - vault_search
 - vault_fetch_file
 - vault_fetch_chunks
@@ -519,7 +519,7 @@ tool_usage_guidance: |
 
 narration_templates:
   web_search: {…}
-  rag_query: {…}
+  vault_search: {…}
   vault_search: {…}
   vault_fetch_file: {…}
   vault_fetch_chunks: {…}

@@ -51,6 +51,14 @@ class RenderSpec:
     web_source_metadata: dict[str, dict[str, Any]] = field(
         default_factory=dict,
     )
+    # Agent Network Effects — optional per-consultation_id metadata join
+    # surface. Keyed on consultation_id → {sub_question, answer_summary,
+    # confidence, caveats, duration_ms}. Renderers look up each CONSULT
+    # marker's consultation_id here to populate the "Consulted Specialists"
+    # appendix. Missing keys fall back to compact "from→to" attribution.
+    consultation_metadata: dict[str, dict[str, Any]] = field(
+        default_factory=dict,
+    )
 
 
 @runtime_checkable

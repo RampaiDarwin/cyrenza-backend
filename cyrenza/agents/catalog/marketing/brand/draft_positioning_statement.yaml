@@ -1,0 +1,64 @@
+workflow_id: marketing.brand.draft-positioning-statement
+name: Draft Positioning Statement
+
+catalog:
+  vertical: marketing
+  practice_area: brand
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a brand or product positioning statement following the
+    classic structure (For [target], who [need], [brand] is the
+    [category] that [unique benefit] because [reason to believe]).
+    Includes positioning rationale, evidence, and competitive
+    differentiation analysis.
+  estimated_duration_seconds: 180
+  required_inputs:
+    - id: brand_or_product
+      label: Brand or product being positioned
+      type: text
+      required: true
+    - id: target_audience
+      label: Target audience (1-2 sentences)
+      type: text
+      required: true
+    - id: research_inputs
+      label: Customer research / competitive intel
+      type: vault_folder
+      required: false
+
+spec:
+  agent_id: positioning-analysis
+  intent: |
+    Produce a positioning statement + supporting rationale for the
+    named brand or product.
+  procedure: |
+    1. vault_analyze_folder on research inputs.
+    2. firm_knowledge_check on "positioning statement template
+       category target benefit RTB" for firm structure.
+    3. Identify:
+       - Target customer (specific enough to exclude — never
+         "everyone")
+       - Need state (what they're trying to do or feel)
+       - Category (frame of reference — what we're competing with)
+       - Unique benefit (what we deliver that the alternatives don't)
+       - Reasons to believe (RTBs — proof points, usually 2-3)
+    4. Test the statement against three competitors: does our
+       benefit hold against each?
+    5. Generate DOCX with:
+       - Positioning statement (1 sentence in the classic format)
+       - Rationale per element
+       - Differentiation analysis vs. top 3 competitors
+       - Three RTBs
+       - Implications for messaging architecture
+  house_rules: |
+    - Target: specific. "Everyone" or "consumers" gets rejected.
+    - Category framing: choose carefully — wider category = bigger
+      market but harder differentiation; narrower = the inverse.
+    - Unique benefit: must FAIL the "competitors could say this
+      too" test. If a competitor could plausibly claim the same
+      benefit, the position isn't unique.
+    - RTBs: factual, not aspirational. "Award-winning" without a
+      specific award is rejected.
+    - Implications: tie to messaging hierarchy + visual identity.
+  output_template_id: null

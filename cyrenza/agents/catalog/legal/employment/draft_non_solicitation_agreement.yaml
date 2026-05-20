@@ -1,0 +1,73 @@
+# Employment — Draft Non-Solicitation Agreement
+workflow_id: legal.employment.draft-non-solicitation-agreement
+name: Draft Non-Solicitation Agreement
+
+catalog:
+  vertical: legal
+  practice_area: employment
+  deliverable_type: draft_agreement
+  jurisdictions: [us]
+  description: |
+    Drafts a non-solicitation agreement for an employee, customized
+    to the firm's enforceability framework in the named jurisdiction.
+    Restrictions include customer non-solicitation, employee
+    non-solicitation, and confidentiality. Excludes non-compete
+    by default (state-specific).
+  estimated_duration_seconds: 150
+  required_inputs:
+    - id: employee_role
+      label: Employee role and seniority (e.g., "Senior Sales Director")
+      type: text
+      required: true
+    - id: jurisdiction
+      label: Governing-law jurisdiction (e.g., "California", "New York")
+      type: text
+      required: true
+    - id: company_name
+      label: Company name
+      type: text
+      required: true
+    - id: prior_template
+      label: Firm's prior non-solicitation template (auto-detected)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+      auto_detect: true
+      auto_detect_query: non solicitation agreement template firm standard
+
+spec:
+  agent_id: legal-employment-law
+  intent: |
+    Draft a non-solicitation agreement for the named employee role,
+    customized to the named jurisdiction's enforceability framework.
+    Include customer non-solicit, employee non-solicit, and
+    confidentiality. Default to no non-compete; add only if the
+    jurisdiction enforces them.
+  procedure: |
+    1. firm_knowledge_check on "non-solicitation template
+       jurisdiction-specific" for firm precedent in the named
+       jurisdiction.
+    2. firm_knowledge_check on "non-compete enforceability state"
+       for whether non-compete is enforceable in this jurisdiction.
+    3. Draft the agreement with these sections:
+       - Recitals
+       - Definitions (Confidential Information, Customer, Employee)
+       - Customer non-solicit (reasonable scope, duration 12 months)
+       - Employee non-solicit (no hire / no recruit, 12 months)
+       - Confidentiality covenant
+       - Return of property
+       - Remedies (injunctive relief)
+       - Severability + blue-pencil
+       - Governing law + dispute resolution
+       - Signatures
+  house_rules: |
+    - Default duration: 12 months. State higher only with explicit
+      jurisdiction support.
+    - California: customer non-solicit must be limited to use of
+      trade-secret information; broader is unenforceable.
+    - California / Oklahoma / North Dakota: do NOT include non-compete.
+    - Texas / Florida: non-compete may be added if employer provides
+      consideration beyond at-will employment.
+    - Always include severability + blue-pencil so courts can narrow.
+    - Cite firm-prior position when adopting a non-default scope or duration.
+  output_template_id: null

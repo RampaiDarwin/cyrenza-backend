@@ -1,0 +1,63 @@
+workflow_id: business.operations.draft-compliance-report
+name: Draft Compliance Report
+
+catalog:
+  vertical: business
+  practice_area: operations
+  deliverable_type: memo
+  jurisdictions: [us, uk, eu]
+  description: |
+    Produces a quarterly compliance report covering policy
+    attestation rates, training completion, audit findings status,
+    incident summaries, regulatory changes affecting the business,
+    and recommended compliance program actions. Suitable for
+    audit-committee + chief compliance officer review.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: compliance_data
+      label: Compliance data folder (training records, attestation logs, audit findings)
+      type: vault_folder
+      required: true
+    - id: regulatory_focus
+      label: Regulatory areas (e.g., "FCPA, GDPR, SEC reporting")
+      type: text
+      required: true
+
+spec:
+  agent_id: compliance-intelligence
+  intent: |
+    Produce a quarterly compliance report covering training,
+    audits, incidents, and regulatory changes.
+  procedure: |
+    1. vault_analyze_folder on compliance data.
+    2. web_search (regulatory backend) for active regulatory
+       changes in the named focus areas.
+    3. firm_knowledge_check on "compliance report template
+       quarterly audit committee" for firm structure.
+    4. Compute / surface:
+       - Policy attestation completion rates (vs. target 95%+)
+       - Training completion rates by program
+       - Audit findings: open / aged / closed since last report
+       - Incident summaries (without PII)
+       - Regulatory change impact (which policies / processes
+         require update)
+    5. Recommend program actions: training cadence shifts, policy
+       updates, additional monitoring controls.
+    6. Generate DOCX with: executive summary, attestation +
+       training metrics, audit-findings status, incident summary,
+       regulatory change watch list, recommended actions.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Attestation rates: < 95% triggers Major flag; the program
+      isn't working if employees aren't attesting.
+    - Audit findings: aged > 90 days = Major; aged > 180 days =
+      Blocker requiring board-level visibility.
+    - Incidents: report aggregate counts + severity distribution;
+      never include personal-identifying info.
+    - Regulatory changes: distinguish ENACTED (action required)
+      from PROPOSED (monitoring); both surface but with different
+      urgency.
+    - Privileged content: any compliance investigation under
+      attorney-client privilege flagged separately.
+  output_template_id: null
+  plan_mode_policy: always

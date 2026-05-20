@@ -58,7 +58,21 @@ FILE_SIZE_MIN_BYTES = 20_000
 # (~810 bytes including the indented YAML block scalar + collaboration
 # rule bullet). Same rationale: the guardrail is structural fixed-cost
 # content uniform across all agents, not authored bloat.
-FILE_SIZE_MAX_BYTES = 66_000
+#
+# Bumped from 66,000 to 75,000 in 2026-05 (Phase 12 prep — Wave 2 + Wave 3)
+# to accommodate four uniform per-agent additions:
+#   * G2 — DELEGATION-ROUTING block in tool_usage_guidance (~1.0KB)
+#   * G3 — BATCH-PROCESSING block in tool_usage_guidance (~1.2KB)
+#   * G1 — VERIFICATION-BEFORE-DENIAL block (already on the prior bump
+#     for the 10 reference agents; rolled out to all 160 in Wave 1)
+#   * G4 — grounded CREATE_ARTIFACT line per few-shot example (~80 bytes
+#     × 8-10 examples = ~700 bytes)
+# Aggregate per-agent fixed-cost growth ~3-4 KB. Pre-Wave-2 median was
+# ~58 KB; post Wave-3 median is ~64 KB; max is ~71 KB. 75,000 gives
+# 4 KB headroom for future structural additions while still flagging
+# genuine authored bloat (>75 KB indicates synthetic filler, not
+# uniform tool-wiring + grounding).
+FILE_SIZE_MAX_BYTES = 75_000
 
 SYSTEM_PROMPT_MIN_CHARS = 4_000
 # Bumped from 8,000 to 8,800 in 2026-04 to accommodate the mandatory
@@ -117,10 +131,9 @@ REMOVED_FIELDS = {
 VERIFICATION_BEFORE_DENIAL_SENTINELS = (
     "verification before denial",
     "vault_search",
-    "rag_query",
     "let me check",
 )
-"""All four sentinels must appear (case-insensitive) in either ``system_prompt``
+"""All sentinels must appear (case-insensitive) in either ``system_prompt``
 or ``collaboration_rules`` of every Tier-1 agent. The combination is a strong
 fingerprint of the mandatory block from
 ``docs/architecture/agent_authoring_spec.md``."""
@@ -329,8 +342,8 @@ def _validate_yaml_file(path: Path, spec: dict[str, Any]) -> list[str]:
             "agent_authoring_spec.md (every agent MUST contain the "
             "VERIFICATION-BEFORE-DENIAL block + voice-calibration rule). "
             f"Missing sentinel phrase(s): {missing_sentinels}. The block "
-            "must reference 'verification before denial', 'vault_search' or "
-            "'rag_query', and 'let me check' at minimum."
+            "must reference 'verification before denial', 'vault_search', "
+            "and 'let me check' at minimum."
         )
 
     # few_shot_examples count
@@ -451,7 +464,6 @@ def _validate_yaml_file(path: Path, spec: dict[str, Any]) -> list[str]:
     # require narration for the standard agent-facing tools.
     NARRATION_REQUIRED_TOOLS = {
         "web_search",
-        "rag_query",
         "vault_search",
         "vault_fetch_file",
         "vault_fetch_chunks",

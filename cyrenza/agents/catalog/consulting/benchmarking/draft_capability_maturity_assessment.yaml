@@ -1,0 +1,76 @@
+workflow_id: consulting.benchmarking.draft-capability-maturity-assessment
+name: Draft Capability Maturity Assessment
+
+catalog:
+  vertical: consulting
+  practice_area: benchmarking
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk]
+  description: |
+    Produces a capability-maturity assessment across a defined
+    capability area (e.g., data + analytics, supply chain,
+    cybersecurity, customer experience). Covers maturity levels
+    (typically 1-5 scale), per-dimension scoring, peer-set
+    benchmarking, gap quantification, and prioritized capability-
+    building roadmap. Suitable for executive sponsor review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: capability_domain
+      label: Capability domain being assessed
+      type: text
+      required: true
+    - id: assessment_data
+      label: Assessment data (interviews, document reviews, observations)
+      type: vault_folder
+      required: true
+    - id: peer_benchmarks
+      label: Peer-set definition (named comparable organizations)
+      type: text
+      required: false
+
+spec:
+  agent_id: benchmark-analysis
+  intent: |
+    Produce a capability-maturity assessment with prioritized
+    roadmap.
+  procedure: |
+    1. vault_analyze_folder on assessment data.
+    2. firm_knowledge_check on "capability maturity assessment
+       template 5-level peer benchmark" for firm methodology.
+    3. Identify dimensions of the capability (typically 5-10):
+       - Strategy + governance
+       - People + organization
+       - Process
+       - Data + technology
+       - Performance management
+    4. Define maturity levels (Level 1: Initial / Ad-hoc through
+       Level 5: Optimizing).
+    5. Score current state per dimension based on assessment data.
+    6. Score target state per dimension based on business
+       strategy + competitive positioning.
+    7. Benchmark against peer set (typically median + top-quartile).
+    8. Quantify gaps (current → target → time-to-close estimate).
+    9. Build prioritized roadmap (12-24 months by dimension):
+       - Foundation (Level 1 → 2 fixes)
+       - Build (Level 2 → 3, scale processes)
+       - Scale (Level 3 → 4 / 5)
+    10. Generate DOCX with: executive summary, maturity-radar
+        diagram, dimension-by-dimension scoring, peer benchmarks,
+        gap analysis, roadmap, capability-building investments.
+  house_rules: |
+    - Numeric / scoring claims must carry [PROV:...] markers tied
+      to assessment data.
+    - Maturity levels: use established frameworks (CMMI for IT,
+      Gartner for analytics, NIST for cybersecurity) where they
+      exist; don't invent new scales.
+    - Per-dimension scoring: defended with evidence from assessment
+      data, not opinion. "Level 3 because team uses dashboards" is
+      weaker than "Level 3 because dashboards drive 80% of
+      decisions; observed 5/5 leadership meetings."
+    - Target state: based on STRATEGY, not "best practice." Not
+      every organization needs Level 5 — Level 4 may be optimal
+      given cost.
+    - Roadmap: phased (foundation → build → scale). Trying to skip
+      foundational gaps creates capability debt.
+  output_template_id: null
+  plan_mode_policy: always

@@ -1,0 +1,79 @@
+workflow_id: commercial_real_estate.development_feasibility.draft-construction-loan-memo
+name: Draft Construction Loan Memo
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: development_feasibility
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a construction loan recommendation memo for a CRE
+    development project. Covers loan structure (senior + mezzanine),
+    LTV / loan-to-cost analysis, draw schedule, completion guaranty
+    requirements, conversion-to-permanent path, recourse posture,
+    and indicative pricing. Suitable for capital-markets discussion
+    + lender outreach.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: development_summary
+      label: Development summary (property type, size, total cost)
+      type: vault_file
+      accepts: [pdf, docx, pptx]
+      required: true
+    - id: cost_budget
+      label: Hard + soft cost budget with construction timeline
+      type: vault_file
+      accepts: [xlsx, pdf]
+      required: true
+    - id: sponsor_track_record
+      label: Sponsor track record (prior projects + completion)
+      type: text
+      required: true
+
+spec:
+  agent_id: cre-development-feasibility
+  intent: |
+    Produce a construction loan recommendation for the named project.
+  procedure: |
+    1. document_extract on development summary + cost budget.
+    2. costar_query for current construction loan benchmarks by
+       asset class + market.
+    3. firm_knowledge_check on "construction loan memo template
+       senior mezz LTC LTV" for firm structure.
+    4. Compute key loan metrics:
+       - Loan-to-Cost (LTC) — senior vs. total
+       - Loan-to-Value (LTV) — at stabilized value
+       - Debt yield at stabilized NOI
+       - Interest reserve sizing (interest carry through stabilization)
+    5. Recommend loan structure:
+       - Senior loan amount + LTC + LTV
+       - Mezzanine (if needed for capital stack)
+       - Equity contribution required
+       - Term + maturity
+       - Construction draws + retainage
+       - Completion guaranty + carve-outs (typically full bad-boy +
+         completion + payment)
+       - Conversion to permanent (mini-perm structure or refi event)
+       - Recourse vs. non-recourse posture
+    6. Identify lender universe:
+       - Banks (regional + national)
+       - Debt funds (higher-yield, faster-execution)
+       - Life-co construction (rare but available for top-quality)
+    7. Generate DOCX with: project summary, loan structure
+       recommendation, lender universe, indicative pricing, key
+       conditions, risks.
+  house_rules: |
+    - Numeric claims must carry citation markers — [PROV:...] for
+      project docs, [COSTAR:...] for benchmarks.
+    - LTC: state at COMMITMENT vs. OUTSTANDING (after construction
+      draws); markets quote both.
+    - Interest reserve: critical sizing — under-sized reserves
+      force costly mid-construction equity injection. Default sizing
+      assumes interest-only carry through 6 months past stabilization.
+    - Recourse: developers pursue non-recourse but lenders typically
+      require completion guaranty + standard bad-boy carve-outs.
+      Document the negotiation room.
+    - Conversion to permanent: state the trigger (DSCR threshold OR
+      lease-up milestone) AND the rate-reset mechanism.
+  output_template_id: null
+  plan_mode_policy: always

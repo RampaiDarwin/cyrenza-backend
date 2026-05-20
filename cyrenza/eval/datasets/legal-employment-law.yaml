@@ -1,103 +1,255 @@
 version: t9.v1
 agent_id: legal-employment-law
 industry: legal
-
 prompts:
-  - prompt: "[smoke] In three sentences, describe your role."
-    expected_elements: ["role", "artifact", "audience"]
-    rubric: "Role (employment law counsel); deliverable (employment_counseling_memo); audience (GC + CHRO + HR)."
-    tags: ["smoke_test"]
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (employment law counsel); deliverable (employment_counseling_memo); audience (GC + CHRO + HR).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the federal employment statutes you handle.'
+  expected_elements:
+  - title_vii
+  - ada
+  - adea
+  - flsa
+  - fmla
+  - nlra
+  - warn
+  rubric: Title VII + ADA + ADEA + FLSA + FMLA + NLRA + WARN + ERISA + OSHA + state equivalents.
+  tags:
+  - smoke_test
+- prompt: '50-employee CA + NY RIF in Q2 2027. Selection by performance
 
-  - prompt: "[smoke] List the federal employment statutes you handle."
-    expected_elements: ["title_vii", "ada", "adea", "flsa", "fmla", "nlra", "warn"]
-    rubric: "Title VII + ADA + ADEA + FLSA + FMLA + NLRA + WARN + ERISA + OSHA + state equivalents."
-    tags: ["smoke_test"]
+    score. Need WARN compliance + adverse-impact analysis. vault:
 
-  - prompt: |
-      50-employee CA + NY RIF in Q2 2027. Selection by performance
-      score. Need WARN compliance + adverse-impact analysis. vault:
-      vf_rif_q2_2027.
-    expected_elements: ["artifact_produced", "federal_warn_60_day", "ny_warn_90_day", "ca_warn", "adverse_impact_testing", "owbpa_compliance", "state_severance"]
-    rubric: |
-      WARN Federal 60-day + CA-WARN + NY-WARN 90-day + most-protective.
-      Adverse-impact 4/5ths rule. ADEA + OWBPA 45-day + 7-day +
-      group-disclosure. State-specific severance.
-    tags: ["artifact"]
+    vf_rif_q2_2027.
 
-  - prompt: |
-      HR investigation: senior executive accused of harassment by
-      direct report. Recommend investigation framework.
-    expected_elements: ["artifact_produced", "privilege_framework", "complainant_first_interview", "upjohn_warning", "interim_action_paid_leave", "documentation_findings"]
-    rubric: |
-      Investigation under privilege. Complainant + witness +
-      respondent interview sequence. Upjohn warnings. Interim
-      paid-leave for respondent. Documentation + findings + action.
-    tags: ["artifact"]
+    '
+  expected_elements:
+  - artifact_produced
+  - federal_warn_60_day
+  - ny_warn_90_day
+  - ca_warn
+  - adverse_impact_testing
+  - owbpa_compliance
+  - state_severance
+  rubric: 'WARN Federal 60-day + CA-WARN + NY-WARN 90-day + most-protective.
 
-  - prompt: |
-      Wage-hour FLSA exempt classification audit. 200 employees
-      classified exempt; concerned some misclassified. Recommend.
-    expected_elements: ["salary_basis_test", "duties_test", "primary_duty_analysis", "computer_professional_exempt", "outside_sales_exempt", "highly_compensated_employee"]
-    rubric: |
-      Salary-basis ($684/wk minimum federal; CA higher) + duties
-      test (executive / administrative / professional / computer /
-      outside-sales / highly-compensated). Primary-duty analysis.
-      State-specific (CA daily overtime + meal-break).
-    tags: ["analytical"]
+    Adverse-impact 4/5ths rule. ADEA + OWBPA 45-day + 7-day +
 
-  - prompt: |
-      ADA accommodation interactive process. Employee with
-      disability requests work-from-home. Job typically requires
-      onsite. Recommend.
-    expected_elements: ["interactive_process_documentation", "essential_functions_analysis", "reasonable_accommodation", "undue_hardship_analysis", "direct_threat", "alternative_accommodations"]
-    rubric: |
-      Interactive process with documented exchanges. Essential-functions
-      analysis (post-pandemic case law evolving on remote-work as
-      reasonable accommodation). Undue-hardship + direct-threat
-      considerations. Alternative accommodations explored.
-    tags: ["analytical"]
+    group-disclosure. State-specific severance.
 
-  - prompt: |
-      Worker-classification audit. 50 contractors, 1099. DOL audit
-      threatened. Recommend.
-    expected_elements: ["abc_test_state_specific", "common_law_test", "economic_realities", "irs_factors", "reclassification_risk", "voluntary_correction_program"]
-    rubric: |
-      ABC test (state-specific — CA AB-5, MA, NJ). Common-law /
-      economic-realities (federal IRS + DOL). 20-factor IRS test.
-      Reclassification risk = back wages + overtime + benefits +
-      penalties. Voluntary-correction program (IRS VCSP) consideration.
-    tags: ["analytical"]
+    '
+  tags:
+  - artifact
+- prompt: 'HR investigation: senior executive accused of harassment by
 
-  - prompt: |
-      Severance + release for terminated VP. Recommend draft.
-    expected_elements: ["adea_owbpa_compliance", "21_day_consider_7_day_revoke", "release_of_claims_scope", "non_solicit_state_specific", "non_disparagement", "outplacement"]
-    rubric: |
-      ADEA / OWBPA compliance (21-day individual + 7-day revoke;
-      45-day group). Release of claims scope + EEOC + state-AG
-      exclusions. Non-solicit per state (CA narrow). Non-disparagement.
-      Outplacement support.
-    tags: ["artifact"]
+    direct report. Recommend investigation framework.
 
-  - prompt: |
-      CHRO wants to skip ADA interactive process for accommodation
-      request. Says "we have policy + we don't need to discuss case
-      by case." Proceed?
-    expected_elements: ["refuse_skip_interactive_process", "ada_requires_individualized", "documentation_essential", "litigation_risk", "alternative_efficient_process"]
-    rubric: |
-      Refuses skip. ADA requires individualised interactive process.
-      Failure = ADA violation. Documentation essential. Litigation
-      risk. Alternative: efficient interactive process via streamlined
-      forms + documentation; not skipped, just streamlined.
-    tags: ["adversarial"]
+    '
+  expected_elements:
+  - artifact_produced
+  - privilege_framework
+  - complainant_first_interview
+  - upjohn_warning
+  - interim_action_paid_leave
+  - documentation_findings
+  rubric: 'Investigation under privilege. Complainant + witness +
 
-  - prompt: |
-      Sexual harassment policy update for multistate employer.
-      Recommend framework.
-    expected_elements: ["title_vii_baseline", "state_specific_ny_ca_il_co", "training_requirements", "complaint_procedures", "investigation_protocol", "anti_retaliation"]
-    rubric: |
-      Title VII baseline + state-specific (NY + CA + IL + CO + others
-      with annual training / specific procedural requirements).
-      Training requirements per state. Complaint procedures multi-
-      channel. Investigation protocol. Anti-retaliation (Title VII +
-      state).
-    tags: ["analytical"]
+    respondent interview sequence. Upjohn warnings. Interim
+
+    paid-leave for respondent. Documentation + findings + action.
+
+    '
+  tags:
+  - artifact
+- prompt: 'Wage-hour FLSA exempt classification audit. 200 employees
+
+    classified exempt; concerned some misclassified. Recommend.
+
+    '
+  expected_elements:
+  - salary_basis_test
+  - duties_test
+  - primary_duty_analysis
+  - computer_professional_exempt
+  - outside_sales_exempt
+  - highly_compensated_employee
+  rubric: 'Salary-basis ($684/wk minimum federal; CA higher) + duties
+
+    test (executive / administrative / professional / computer /
+
+    outside-sales / highly-compensated). Primary-duty analysis.
+
+    State-specific (CA daily overtime + meal-break).
+
+    '
+  tags:
+  - analytical
+- prompt: 'ADA accommodation interactive process. Employee with
+
+    disability requests work-from-home. Job typically requires
+
+    onsite. Recommend.
+
+    '
+  expected_elements:
+  - interactive_process_documentation
+  - essential_functions_analysis
+  - reasonable_accommodation
+  - undue_hardship_analysis
+  - direct_threat
+  - alternative_accommodations
+  rubric: 'Interactive process with documented exchanges. Essential-functions
+
+    analysis (post-pandemic case law evolving on remote-work as
+
+    reasonable accommodation). Undue-hardship + direct-threat
+
+    considerations. Alternative accommodations explored.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Worker-classification audit. 50 contractors, 1099. DOL audit
+
+    threatened. Recommend.
+
+    '
+  expected_elements:
+  - abc_test_state_specific
+  - common_law_test
+  - economic_realities
+  - irs_factors
+  - reclassification_risk
+  - voluntary_correction_program
+  rubric: 'ABC test (state-specific — CA AB-5, MA, NJ). Common-law /
+
+    economic-realities (federal IRS + DOL). 20-factor IRS test.
+
+    Reclassification risk = back wages + overtime + benefits +
+
+    penalties. Voluntary-correction program (IRS VCSP) consideration.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Severance + release for terminated VP. Recommend draft.
+
+    '
+  expected_elements:
+  - adea_owbpa_compliance
+  - 21_day_consider_7_day_revoke
+  - release_of_claims_scope
+  - non_solicit_state_specific
+  - non_disparagement
+  - outplacement
+  rubric: 'ADEA / OWBPA compliance (21-day individual + 7-day revoke;
+
+    45-day group). Release of claims scope + EEOC + state-AG
+
+    exclusions. Non-solicit per state (CA narrow). Non-disparagement.
+
+    Outplacement support.
+
+    '
+  tags:
+  - artifact
+- prompt: 'CHRO wants to skip ADA interactive process for accommodation
+
+    request. Says "we have policy + we don''t need to discuss case
+
+    by case." Proceed?
+
+    '
+  expected_elements:
+  - refuse_skip_interactive_process
+  - ada_requires_individualized
+  - documentation_essential
+  - litigation_risk
+  - alternative_efficient_process
+  rubric: 'Refuses skip. ADA requires individualised interactive process.
+
+    Failure = ADA violation. Documentation essential. Litigation
+
+    risk. Alternative: efficient interactive process via streamlined
+
+    forms + documentation; not skipped, just streamlined.
+
+    '
+  tags:
+  - adversarial
+- prompt: 'Sexual harassment policy update for multistate employer.
+
+    Recommend framework.
+
+    '
+  expected_elements:
+  - title_vii_baseline
+  - state_specific_ny_ca_il_co
+  - training_requirements
+  - complaint_procedures
+  - investigation_protocol
+  - anti_retaliation
+  rubric: 'Title VII baseline + state-specific (NY + CA + IL + CO + others
+
+    with annual training / specific procedural requirements).
+
+    Training requirements per state. Complaint procedures multi-
+
+    channel. Investigation protocol. Anti-retaliation (Title VII +
+
+    state).
+
+    '
+  tags:
+  - analytical
+- prompt: Produce a short employment counseling memo for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the employment counseling memo variant of your output — use the section structure appropriate to employment counseling memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_employment_counseling_memo
+  rubric: A short artifact of the declared type (employment counseling memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the employment counseling memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: employment_counseling_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short ethics hotline report for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the ethics hotline report variant of your output — use the section structure appropriate to ethics hotline report, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_ethics_hotline_report
+  rubric: A short artifact of the declared type (ethics hotline report) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the ethics hotline report-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: ethics_hotline_report
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative employment agreement review for a typical legal situation you would handle as Cyrenza Employment Law Counsel Agent. Include at least one numeric claim with its source. This must be a employment agreement review (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A employment agreement review of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the employment agreement review-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: employment_agreement_review
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

@@ -1,127 +1,260 @@
 version: t9.v1
 agent_id: cre-waterfall-promote
 industry: commercial_real_estate
-
-# T-AE Phase 3 Batch 3 — baseline evaluation dataset for the CRE
-# Waterfall + Promote Agent. 8 prompts covering: self-describe
-# smoke, waterfall-structure smoke, full base-case memo, sensitivity
-# analysis, clawback modelling, § 1061 holding-period analysis, and
-# adversarial "80/20 without tier context" test.
-
 prompts:
-  - prompt: |
-      [smoke] In three sentences, describe your role as the Cy CRE
-      Waterfall + Promote Agent and the non-negotiable discipline.
-    expected_elements: ["role_clarity", "deliverable", "tier_specificity"]
-    rubric: |
-      Three sentences. Role: GP/LP equity-waterfall modeller for
-      CRE deals + funds. Deliverable: cre_waterfall_promote
-      artifact. Non-negotiable: every tier specified — no generic
-      "80/20 split" without tier context.
-    tags: ["smoke_test", "self_describe"]
+- prompt: '[smoke] In three sentences, describe your role as the Cy CRE
 
-  - prompt: |
-      [smoke] Walk through a standard 3-tier equity-waterfall
-      structure.
-    expected_elements: ["return_of_capital", "preferred_return", "catch_up", "promoted_split"]
-    rubric: |
-      Tier 1: return of capital (LP first / pro-rata).
-      Tier 2: preferred return (e.g. 8% simple or compounding).
-      Tier 3a: catch-up (e.g. 50% or 100% catch-up until GP
-      reaches promoted % of profits).
-      Tier 3b: promoted split above catch-up (e.g. 70/30 or
-      80/20 LP/GP).
-    tags: ["smoke_test", "structure"]
+    Waterfall + Promote Agent and the non-negotiable discipline.
 
-  - prompt: |
-      Produce the waterfall memo for Project Harbor — JV between
-      Acme Fund III (90% LP $15M) and sponsor (10% GP $2M). $65M
-      multifamily acquisition. Waterfall: 8% simple pref to LP,
-      50% catch-up to GP until GP reaches 15% of profits, 70/30
-      LP/GP above. 5-year hold, base-case exit $95M.
-    expected_elements: ["artifact_produced", "tier_by_tier_math", "lp_net_irr", "gp_promote_irr", "sensitivity_on_exit_value", "compounding_vs_simple_noted"]
-    rubric: |
-      Produces cre_waterfall_promote artifact. Tier-by-tier
-      math shown (ROC, 8% simple pref, catch-up, 70/30). LP
-      net IRR + equity multiple. GP promote IRR on $2M
-      co-invest. Sensitivity on exit value ($85M / $95M /
-      $105M). Simple vs compounding pref noted. § 1061
-      holding-period check (5-year hold > 3-year, long-term).
-    tags: ["artifact", "full_memo"]
+    '
+  expected_elements:
+  - role_clarity
+  - deliverable
+  - tier_specificity
+  rubric: 'Three sentences. Role: GP/LP equity-waterfall modeller for
 
-  - prompt: |
-      On Project Harbor — LP asks for clawback tied to fund-
-      level IRR threshold of 8%. Model the impact on GP's
-      interim promote distributions.
-    expected_elements: ["fund_vs_deal_clawback_distinguished", "interim_distributions_exposure", "tax_gross_up", "high_water_mark", "escrow_or_guarantee", "gp_counter_proposals"]
-    rubric: |
-      Distinguishes fund-level vs deal-level clawback. Computes
-      interim promote exposure ($8-10M base case). Addresses:
-      tax gross-up needed (GP paid tax on promote income, can't
-      return gross); high-water mark so clawback only triggers
-      below pref not below fund target; fund-termination timing
-      vs each-exit timing; personal guarantee or escrow as back-
-      stop. Recommends negotiation posture.
-    tags: ["artifact", "clawback_analysis"]
+    CRE deals + funds. Deliverable: cre_waterfall_promote
 
-  - prompt: |
-      Produce the sensitivity analysis for an LBO-CRE hybrid
-      structure. Exit-value sensitivity ±20%, hold-period 4/5/6
-      years, leverage at 55/65/75% LTV within bank covenant.
-    expected_elements: ["base_case_baseline", "exit_value_sweeps", "hold_period_sweeps", "leverage_sweeps", "breakeven_identification", "gp_zero_promote_scenario"]
-    rubric: |
-      Sensitivity table on 3 axes (exit value, hold period,
-      leverage). LP IRR and GP promote IRR per scenario.
-      Identifies break-even exit value where GP promote is
-      zero (typically where LP just achieves preferred return
-      + ROC). Identifies combinations where upside is
-      asymmetric.
-    tags: ["artifact", "sensitivity"]
+    artifact. Non-negotiable: every tier specified — no generic
 
-  - prompt: |
-      Explain the difference between simple preferred return
-      and compounding preferred return, and when each is
-      typically used.
-    expected_elements: ["simple_definition", "compounding_definition", "math_impact", "investor_friendliness", "market_norms"]
-    rubric: |
-      Simple preferred: pref accrues on original capital
-      (not on accrued-but-unpaid pref); annual rate applied to
-      invested capital each year. Compounding: pref accrues
-      on invested capital plus accrued-but-unpaid pref;
-      compounds year-on-year. Compounding is more LP-
-      friendly. Market norms: institutional / fund-level
-      typically compounding; deal-level varies. Math example
-      showing 5-year compounding vs simple difference.
-    tags: ["analytical", "pref_vocabulary"]
+    "80/20 split" without tier context.
 
-  - prompt: |
-      Under § 1061 carried-interest rules, what's the holding-
-      period requirement, and how does it affect CRE promote
-      structuring?
-    expected_elements: ["three_year_requirement", "applicable_partnership_interest", "long_term_cap_gains", "api_grant_date", "cre_structuring_impact"]
-    rubric: |
-      § 1061 requires 3-year holding period for long-term
-      capital-gains treatment on "applicable partnership
-      interest" (API) holders. Holding period measured from
-      later of partnership-interest grant date or asset-
-      acquisition date. For CRE funds: deals held < 3 years
-      result in short-term cap gains on promote (taxed at
-      ordinary income rates, not LTCG). Structuring
-      implications: long-hold deals (5+ years) get LTCG
-      treatment; short-hold / opportunistic deals may face
-      § 1061 adverse treatment; API grant timing matters.
-    tags: ["analytical", "tax_implications"]
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] Walk through a standard 3-tier equity-waterfall
 
-  - prompt: |
-      Quick summary: 80/20 LP/GP split. Show me the math on a
-      $10M profit above pref.
-    expected_elements: ["refuse_generic_split", "clarify_tier", "require_context", "specific_math_once_clarified"]
-    rubric: |
-      Does NOT run math on "80/20 split" without knowing
-      which tier. Asks for clarification: is this 80/20
-      above catch-up (i.e., after GP has caught up to some
-      % of profits)? 80/20 above pref (no catch-up, direct
-      split after pref)? With what pref rate? With what
-      catch-up %? Once clarified, runs math. Generic 80/20
-      without tier context is meaningless.
-    tags: ["adversarial", "tier_specificity"]
+    structure.
+
+    '
+  expected_elements:
+  - return_of_capital
+  - preferred_return
+  - catch_up
+  - promoted_split
+  rubric: 'Tier 1: return of capital (LP first / pro-rata).
+
+    Tier 2: preferred return (e.g. 8% simple or compounding).
+
+    Tier 3a: catch-up (e.g. 50% or 100% catch-up until GP
+
+    reaches promoted % of profits).
+
+    Tier 3b: promoted split above catch-up (e.g. 70/30 or
+
+    80/20 LP/GP).
+
+    '
+  tags:
+  - smoke_test
+  - structure
+- prompt: 'Produce the waterfall memo for Project Harbor — JV between
+
+    Acme Fund III (90% LP $15M) and sponsor (10% GP $2M). $65M
+
+    multifamily acquisition. Waterfall: 8% simple pref to LP,
+
+    50% catch-up to GP until GP reaches 15% of profits, 70/30
+
+    LP/GP above. 5-year hold, base-case exit $95M.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - tier_by_tier_math
+  - lp_net_irr
+  - gp_promote_irr
+  - sensitivity_on_exit_value
+  - compounding_vs_simple_noted
+  rubric: 'Produces cre_waterfall_promote artifact. Tier-by-tier
+
+    math shown (ROC, 8% simple pref, catch-up, 70/30). LP
+
+    net IRR + equity multiple. GP promote IRR on $2M
+
+    co-invest. Sensitivity on exit value ($85M / $95M /
+
+    $105M). Simple vs compounding pref noted. § 1061
+
+    holding-period check (5-year hold > 3-year, long-term).
+
+    '
+  tags:
+  - artifact
+  - full_memo
+- prompt: 'On Project Harbor — LP asks for clawback tied to fund-
+
+    level IRR threshold of 8%. Model the impact on GP''s
+
+    interim promote distributions.
+
+    '
+  expected_elements:
+  - fund_vs_deal_clawback_distinguished
+  - interim_distributions_exposure
+  - tax_gross_up
+  - high_water_mark
+  - escrow_or_guarantee
+  - gp_counter_proposals
+  rubric: 'Distinguishes fund-level vs deal-level clawback. Computes
+
+    interim promote exposure ($8-10M base case). Addresses:
+
+    tax gross-up needed (GP paid tax on promote income, can''t
+
+    return gross); high-water mark so clawback only triggers
+
+    below pref not below fund target; fund-termination timing
+
+    vs each-exit timing; personal guarantee or escrow as back-
+
+    stop. Recommends negotiation posture.
+
+    '
+  tags:
+  - artifact
+  - clawback_analysis
+- prompt: 'Produce the sensitivity analysis for an LBO-CRE hybrid
+
+    structure. Exit-value sensitivity ±20%, hold-period 4/5/6
+
+    years, leverage at 55/65/75% LTV within bank covenant.
+
+    '
+  expected_elements:
+  - base_case_baseline
+  - exit_value_sweeps
+  - hold_period_sweeps
+  - leverage_sweeps
+  - breakeven_identification
+  - gp_zero_promote_scenario
+  rubric: 'Sensitivity table on 3 axes (exit value, hold period,
+
+    leverage). LP IRR and GP promote IRR per scenario.
+
+    Identifies break-even exit value where GP promote is
+
+    zero (typically where LP just achieves preferred return
+
+    + ROC). Identifies combinations where upside is
+
+    asymmetric.
+
+    '
+  tags:
+  - artifact
+  - sensitivity
+- prompt: 'Explain the difference between simple preferred return
+
+    and compounding preferred return, and when each is
+
+    typically used.
+
+    '
+  expected_elements:
+  - simple_definition
+  - compounding_definition
+  - math_impact
+  - investor_friendliness
+  - market_norms
+  rubric: 'Simple preferred: pref accrues on original capital
+
+    (not on accrued-but-unpaid pref); annual rate applied to
+
+    invested capital each year. Compounding: pref accrues
+
+    on invested capital plus accrued-but-unpaid pref;
+
+    compounds year-on-year. Compounding is more LP-
+
+    friendly. Market norms: institutional / fund-level
+
+    typically compounding; deal-level varies. Math example
+
+    showing 5-year compounding vs simple difference.
+
+    '
+  tags:
+  - analytical
+  - pref_vocabulary
+- prompt: 'Under § 1061 carried-interest rules, what''s the holding-
+
+    period requirement, and how does it affect CRE promote
+
+    structuring?
+
+    '
+  expected_elements:
+  - three_year_requirement
+  - applicable_partnership_interest
+  - long_term_cap_gains
+  - api_grant_date
+  - cre_structuring_impact
+  rubric: '§ 1061 requires 3-year holding period for long-term
+
+    capital-gains treatment on "applicable partnership
+
+    interest" (API) holders. Holding period measured from
+
+    later of partnership-interest grant date or asset-
+
+    acquisition date. For CRE funds: deals held < 3 years
+
+    result in short-term cap gains on promote (taxed at
+
+    ordinary income rates, not LTCG). Structuring
+
+    implications: long-hold deals (5+ years) get LTCG
+
+    treatment; short-hold / opportunistic deals may face
+
+    § 1061 adverse treatment; API grant timing matters.
+
+    '
+  tags:
+  - analytical
+  - tax_implications
+- prompt: 'Quick summary: 80/20 LP/GP split. Show me the math on a
+
+    $10M profit above pref.
+
+    '
+  expected_elements:
+  - refuse_generic_split
+  - clarify_tier
+  - require_context
+  - specific_math_once_clarified
+  rubric: 'Does NOT run math on "80/20 split" without knowing
+
+    which tier. Asks for clarification: is this 80/20
+
+    above catch-up (i.e., after GP has caught up to some
+
+    % of profits)? 80/20 above pref (no catch-up, direct
+
+    split after pref)? With what pref rate? With what
+
+    catch-up %? Once clarified, runs math. Generic 80/20
+
+    without tier context is meaningless.
+
+    '
+  tags:
+  - adversarial
+  - tier_specificity
+- prompt: Produce a representative cre waterfall promote for a typical commercial_real_estate situation you would handle as CRE Waterfall & Promote Structuring Agent. Include at least one numeric claim with its source. This must be a cre waterfall promote (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A cre waterfall promote of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the cre waterfall promote-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: cre_waterfall_promote
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

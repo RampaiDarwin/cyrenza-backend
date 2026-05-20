@@ -96,3 +96,31 @@ class TestChartGeneration:
         # Should either return None or handle gracefully
         # (matplotlib may produce an empty chart — either outcome is acceptable)
         assert result is None or isinstance(result, bytes)
+
+    @needs_matplotlib
+    def test_phase_g2_batch2_charts_render_at_300_dpi(self):
+        """Phase G.2 batch 2 (2026-05-17) — charts render at 300 DPI
+        for print + retina quality. We assert the rendered PNG carries
+        the bumped DPI in its IHDR / pHYs metadata (PIL exposes the
+        pHYs ppmx so we can read it back without parsing IHDR by hand).
+        """
+        from io import BytesIO
+        from PIL import Image
+
+        result = self._generate("bar")
+        assert result is not None and result[:4] == PNG_MAGIC
+
+        img = Image.open(BytesIO(result))
+        # Pillow exposes pHYs as info['dpi'] = (dpi_x, dpi_y) when
+        # the chunk is present. matplotlib writes this from the
+        # savefig(dpi=...) we passed.
+        dpi = img.info.get("dpi")
+        assert dpi is not None, "PNG missing pHYs DPI metadata"
+        dpi_x, dpi_y = dpi
+        # Render-time bump puts dpi >= 300 (matplotlib rounds slightly
+        # via pixels_per_metre conversion, so we assert >= rather than
+        # == exact).
+        assert dpi_x >= 280, (
+            f"PDF chart rendered at {dpi_x} DPI; expected >= 300 "
+            f"per Phase G.2 batch 2 quality bump"
+        )

@@ -1,0 +1,69 @@
+# Finance PE Deal Execution — Draft Management Presentation Review
+workflow_id: finance.pe_deal_execution.draft-management-presentation-review
+name: Draft Management Presentation Review
+
+catalog:
+  vertical: finance
+  practice_area: pe_deal_execution
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Reviews a target's management presentation / CIM and produces
+    a structured analysis: business model, competitive position,
+    financial summary, growth strategy, risks, and pre-MP-meeting
+    questions. Output prepares the deal team for the management
+    meeting + initial bid.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: management_presentation
+      label: Management presentation / CIM
+      type: vault_file
+      accepts: [pdf, pptx, docx]
+      required: true
+    - id: industry_research
+      label: Sector research (optional, supplements analysis)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+
+spec:
+  agent_id: finance-pe-deal-execution
+  intent: |
+    Produce a structured analysis of the management presentation,
+    surfacing the business model, growth thesis, financial
+    trajectory, and pre-meeting questions for the deal team.
+  procedure: |
+    1. document_extract on the management presentation.
+    2. Identify: business model (B2B/B2C, recurring vs. project,
+       customer base), competitive position (market share, key
+       competitors), financial summary (revenue + EBITDA growth,
+       margin trajectory), growth strategy (organic + M&A).
+    3. capiq_query for sector multiples to benchmark valuation.
+    4. firm_knowledge_check on "management presentation review
+       template PE deal execution" for firm structure.
+    5. Synthesize a memo with:
+       - Executive summary
+       - Business model
+       - Competitive position
+       - Financial summary (3-5yr historicals + projections from
+         the MP)
+       - Growth strategy assessment (credible / requires diligence
+         / unsupported)
+       - Top 5 questions for the management meeting (specific,
+         data-grounded)
+       - Top 3 diligence priorities (post-MP)
+       - Initial valuation thoughts (range based on sector multiples)
+  house_rules: |
+    - Numeric claims must carry citation markers — [PROV:...] for
+      MP figures, [CAPIQ:...] for sector benchmarks.
+    - Growth strategy assessment: be honest about credibility.
+      "Hockey stick" projections without supporting evidence get
+      flagged as "requires diligence."
+    - Pre-meeting questions must be SPECIFIC — never generic
+      ("tell us about the business"); always tied to specific
+      MP claims.
+    - Initial valuation: present a RANGE based on multiples, not
+      a single point. Always include a downside case.
+    - Never assume MP claims at face value; flag any unaudited
+      financials or undisclosed methodologies.
+  output_template_id: null

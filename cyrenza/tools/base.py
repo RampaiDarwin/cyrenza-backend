@@ -100,6 +100,17 @@ class ToolContext:
     # tool_use block.
     _tool_use_id: str | None = None
     _tool_name_hint: str | None = None
+    # Phase H Week 3 — matter id for the current turn, set when the
+    # ChatRequest carried entity_type + entity_id and the resolver
+    # succeeded. Read by update_matter_workplan so the agent can write
+    # to the workplan without spoofing a different matter id.
+    _phase_h_matter_id: str | None = None
+    # Phase H Week 3 — matter entity_type / entity_id for the current
+    # turn. Set alongside _phase_h_matter_id so tools that need to
+    # enqueue post-action triggers (delegate_agent → delegation_complete
+    # hook, future similar) can resolve the matter without a DB read.
+    _phase_h_entity_type: str | None = None
+    _phase_h_entity_id: str | None = None
 
     async def emit_progress(
         self,
@@ -136,12 +147,30 @@ class ToolContext:
 
 @dataclass
 class ToolResult:
-    """Result from a tool execution."""
+    """Result from a tool execution.
+
+    Phase D (2026-05-15) adds ``preview_text`` — a ≤120-char one-line
+    summary surfaced on the ``tool_result`` SSE chip alongside
+    ``display_label`` + ``is_error`` + ``execution_time_ms``. The audit
+    flagged that an earlier "output_summary" field was removed because
+    "Harvey-grade working logs don't show outcomes for every tool" —
+    that bar is correct, but it removed the signal callers need for
+    HIGH-SIGNAL outcomes: zero-hit vault searches, web_search
+    fallbacks, domain-native provider fallbacks (CapIQ → EDGAR),
+    negative-cache short-circuits. ``preview_text`` is the targeted
+    replacement: tools set it ONLY when the outcome carries
+    information the user can't infer from the display_label alone.
+    Most tools leave it None and the chip stays the existing minimal
+    Harvey-style bullet.
+    """
     data: dict[str, Any] = field(default_factory=dict)
     error_message: str | None = None
     error_code: str | None = None
     is_error: bool = False
     execution_time_ms: float = 0.0
+    # Phase D (2026-05-15) — optional ≤120-char preview surfaced on the
+    # tool_result SSE chip. See dataclass docstring for the rationale.
+    preview_text: str | None = None
 
     def to_content_string(self) -> str:
         """Format result for the LLM."""
@@ -150,16 +179,30 @@ class ToolResult:
         return json.dumps(self.data, default=str, ensure_ascii=False)
 
     @classmethod
-    def success(cls, data: dict[str, Any], execution_time_ms: float = 0.0) -> ToolResult:
-        return cls(data=data, execution_time_ms=execution_time_ms)
+    def success(
+        cls,
+        data: dict[str, Any],
+        execution_time_ms: float = 0.0,
+        preview_text: str | None = None,
+    ) -> ToolResult:
+        return cls(
+            data=data,
+            execution_time_ms=execution_time_ms,
+            preview_text=preview_text,
+        )
 
     @classmethod
     def error(
-        cls, message: str, code: str = ErrorCode.INTERNAL, execution_time_ms: float = 0.0,
+        cls,
+        message: str,
+        code: str = ErrorCode.INTERNAL,
+        execution_time_ms: float = 0.0,
+        preview_text: str | None = None,
     ) -> ToolResult:
         return cls(
             error_message=message, error_code=code,
             is_error=True, execution_time_ms=execution_time_ms,
+            preview_text=preview_text,
         )
 
 
@@ -172,7 +215,40 @@ class BaseTool(ABC):
     - description: str — what the tool does (shown to LLM)
     - parameters: dict — JSON Schema for the tool's input
     - execute(args, ctx) — the actual implementation
+
+    Subclasses MAY override:
+    - user_visible: bool — whether the FE should render a working-log
+      chip when this tool runs. Defaults to True (tool surfaces as a
+      chip). Set to False for internal mechanisms — memory recall,
+      firm-knowledge lookups, control-flow signals, etc. — whose
+      effect should be felt in the AGENT'S OUTPUT, not announced
+      mid-stream. See 2026-05-11 chip-visibility audit:
+
+        VISIBLE (Tier 1 — evidence-gathering the user wants to see):
+          - Vault family (search, fetch_file, fetch_folder, etc.)
+          - web_search, web_fetch
+          - capiq_query, westlaw_query, costar_query
+          - document_extract
+          - batch_process
+          - create_artifact
+
+        SILENT (Tier 2 — internal mechanisms; the work product is
+        the surface, not a chip):
+          - vault_search  (semantic recall over indexed content)
+          - firm_knowledge_check  (firm memory; verification, not search)
+          - remember  (memory write)
+          - create_watcher  (proactive setup; firing IS the surface)
+          - delegate_agent  (coordination; CONSULT citations carry it)
+          - calculator  (internal computation)
+          - update_matter_workplan, declare_*  (control flow)
+
+      Telemetry (audit rows, metrics, traces) fires for all tools
+      regardless of visibility — only the SSE chip emission is
+      suppressed for silent tools.
     """
+
+    # Default: visible. Subclasses opt out via `user_visible = False`.
+    user_visible: bool = True
 
     @property
     @abstractmethod

@@ -9,22 +9,51 @@ import pytest
 from cyrenza.tools.registry import ToolRegistry, init_tool_registry
 
 
+# Phase D (2026-05-15) — registry shape change.
+#
+# Removed: ``declare_multi_stage_plan`` and ``declare_incomplete``
+# were demoted because they're control-flow directives, not
+# user-facing tools. They remain importable from
+# ``cyrenza.tools.dynamic_response`` for the legacy
+# [PLAN:...]/[INCOMPLETE:...] marker handler path.
+#
+# Added: five dialogue-control tools — ``ask_user``,
+# ``present_options``, ``pause_at_checkpoint``, ``propose_next_step``,
+# ``request_vault_upload``. Each emits a structured ``choice`` SSE
+# event via the dialogue-bridge hook in ``_tool_execution`` so
+# back-and-forth between agent and user is mediated by structured
+# affordances instead of prose. All five are ``user_visible=False`` —
+# the affordance IS the surface, the chip would clutter.
 EXPECTED_TOOL_NAMES = sorted([
-    "web_search",
+    "ask_user",
+    "batch_process",
     "calculator",
-    # Tranche 7: old vault_fetch split into three tools.
-    "vault_fetch_file",
+    "capiq_query",
+    "costar_query",
+    "create_artifact",
+    "create_watcher",
+    "delegate_to_agent",
+    "document_extract",
+    "firm_knowledge_check",
+    # Phase H.4 (2026-05-16) — cross-source unified retrieval tool.
+    "firm_knowledge_corpus_search",
+    "pause_at_checkpoint",
+    "present_options",
+    "propose_next_step",
+    "remember",
+    "request_vault_upload",
+    "update_matter_workplan",
+    "vault_analyze_corpus",
+    "vault_analyze_folder",
+    "vault_corpus_cluster_details",
+    "vault_entity_search",
     "vault_fetch_chunks",
+    "vault_fetch_file",
     "vault_fetch_folder",
     "vault_search",
-    "rag_query",
-    "create_artifact",
-    "document_extract",
-    "batch_process",
-    "delegate_to_agent",
-    "vault_analyze_folder",  # Tranche 6 — folder-wide analysis shortcut
-    "remember",               # Tranche 8 Loop C — agent-facing memory-save tool
-    "create_watcher",         # Tranche 9 9B — agent-facing watcher-setup tool
+    "web_fetch_url",
+    "web_search",
+    "westlaw_query",
 ])
 
 
@@ -33,7 +62,9 @@ class TestInitToolRegistry:
         registry = init_tool_registry()
         registered = sorted(t.name for t in registry.list_all())
         assert registered == EXPECTED_TOOL_NAMES
-        assert len(registered) == 14
+        # Phase D (2026-05-15) — 22 registered tools (was 24 before the
+        # declare_multi_stage_plan + declare_incomplete demotion).
+        assert len(registered) == len(EXPECTED_TOOL_NAMES)
 
 
 class TestGet:
@@ -52,8 +83,9 @@ class TestListAll:
     def test_returns_all_registered_tools(self):
         registry = init_tool_registry()
         tools = registry.list_all()
-        # Tranche 9 added the ``create_watcher`` tool → 14 tools.
-        assert len(tools) == 14
+        # Phase D — 22 registered tools (was 24 pre-Phase-D before the
+        # declare_* demotion).
+        assert len(tools) == len(EXPECTED_TOOL_NAMES)
         names = {t.name for t in tools}
         assert names == set(EXPECTED_TOOL_NAMES)
 
@@ -77,11 +109,13 @@ class TestGetAnthropicTools:
 
     def test_unknown_tool_id_excluded(self):
         registry = init_tool_registry()
-        schemas = registry.get_anthropic_tools(["calculator", "fake_tool", "rag_query"])
+        schemas = registry.get_anthropic_tools(
+            ["calculator", "fake_tool", "vault_search"],
+        )
 
         assert len(schemas) == 2
         schema_names = {s["name"] for s in schemas}
-        assert schema_names == {"calculator", "rag_query"}
+        assert schema_names == {"calculator", "vault_search"}
 
     def test_empty_list_returns_empty(self):
         registry = init_tool_registry()

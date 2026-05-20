@@ -1,0 +1,68 @@
+# Equity Research — Draft Initiation of Coverage
+workflow_id: finance.equity_research.draft-initiation-of-coverage
+name: Draft Initiation of Coverage
+
+catalog:
+  vertical: finance
+  practice_area: equity_research
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Drafts an initiation-of-coverage report on a public company.
+    Covers business overview, industry context, financial summary,
+    valuation framework (DCF + comps), key catalysts, key risks,
+    and rating with price target. Suitable for sell-side or
+    buy-side initiation note.
+  estimated_duration_seconds: 480
+  required_inputs:
+    - id: company_filings
+      label: Recent 10-K, 10-Q, and proxy
+      type: vault_folder
+      required: true
+    - id: peer_comp_set
+      label: Peer comp set names (comma-separated tickers)
+      type: text
+      required: true
+    - id: rating
+      label: Recommended rating (Buy / Hold / Sell)
+      type: text
+      required: true
+
+spec:
+  agent_id: finance-equity-research
+  intent: |
+    Produce an initiation-of-coverage report on the company in
+    the materials. Apply the rating and target price provided by
+    the analyst.
+  procedure: |
+    1. vault_analyze_folder on the company filings; extract
+       business segments, recent financials, MD&A.
+    2. Run capiq_query on the peer comp set for trading multiples
+       (P/E, EV/EBITDA, P/Sales) at TTM and forward.
+    3. Run web_search for recent news + sell-side commentary on
+       the company and peers.
+    4. firm_knowledge_check on "initiation-of-coverage template
+       firm research" for firm-standard structure.
+    5. Synthesize a memo with:
+       - Rating + price target (from input)
+       - Investment thesis (3-5 bullets)
+       - Business overview (segments, revenue mix, geography)
+       - Industry context (TAM, growth, competitive dynamics)
+       - Financial summary (3yr historicals + 2yr projections)
+       - Valuation (DCF + comps; show both)
+       - Key catalysts (numbered, with timing)
+       - Key risks (numbered, with severity)
+       - Conclusion
+  house_rules: |
+    - Numeric claims must carry citation markers: [PROV:...] for
+      filings, [WEB:...] for news, [CAPIQ:...] for trading data.
+    - Valuation: never present DCF or comps as a single point —
+      always show a range with high/base/low scenarios.
+    - Risks must rank by severity (high / medium / low) and call
+      out at least one tail risk explicitly.
+    - Catalysts must include timing (next quarter / next 12 months
+      / 12-24 months).
+    - Never overlap with non-public information; flag any inputs
+      that look like leaks for compliance review.
+  output_template_id: null
+  plan_mode_policy: always

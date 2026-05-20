@@ -1,0 +1,74 @@
+workflow_id: marketing.growth.draft-lifecycle-email-strategy
+name: Draft Lifecycle Email Strategy
+
+catalog:
+  vertical: marketing
+  practice_area: growth
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a lifecycle email strategy spanning new-subscriber
+    welcome, onboarding, activation, retention, win-back, and
+    re-engagement. Per-stage covers trigger, audience, message,
+    timing, frequency, and success metric. Suitable for
+    marketing + product alignment.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: customer_journey_data
+      label: Customer journey data (funnel metrics, drop-off points)
+      type: vault_file
+      accepts: [pdf, xlsx, csv]
+      required: true
+    - id: existing_email_inventory
+      label: Existing email programs (welcome, transactional, promotional)
+      type: text
+      required: false
+
+spec:
+  agent_id: customer-journey
+  intent: |
+    Produce a lifecycle email strategy across the customer journey.
+  procedure: |
+    1. document_extract on customer journey data.
+    2. firm_knowledge_check on "lifecycle email strategy template
+       welcome onboarding retention win-back" for firm structure.
+    3. Map the lifecycle stages:
+       - Stage 1 — Welcome (first 24 hours after sign-up)
+       - Stage 2 — Onboarding (first 7-14 days)
+       - Stage 3 — Activation (key feature/value moment)
+       - Stage 4 — Engagement (regular value-additive content)
+       - Stage 5 — Retention (renewal, upsell, cross-sell)
+       - Stage 6 — Win-back (lapsed users, 30/60/90-day re-engage)
+       - Stage 7 — Reactivation (long-dormant)
+    4. Per stage define:
+       - Trigger event (sign-up, day-7-no-action, renewal-30-days,
+         etc.)
+       - Audience segmentation (new vs. returning, plan tier,
+         behavior signal)
+       - Message theme + draft subject lines (3 variants for A/B)
+       - Send timing (day of week, time of day per audience)
+       - Frequency cap (no more than X emails / week)
+       - Success metric (open rate, click rate, conversion to
+         next stage)
+    5. Cross-stage rules:
+       - Suppression (users in Stage 5 don't receive Stage 4
+         content)
+       - Deliverability (sender reputation, list hygiene)
+       - Compliance (CAN-SPAM, GDPR consent, CASL)
+    6. Generate DOCX with: stage map, per-stage briefs, suppression
+       matrix, send-time recommendations, KPI dashboard.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Welcome series: 3-5 emails over 14 days max. Beyond that
+      dilutes the welcome moment.
+    - Frequency cap: protect deliverability — over-emailing
+      degrades sender reputation.
+    - A/B testing: subject lines + send times are the two most-
+      impactful test dimensions; don't test creative without
+      first nailing those.
+    - Compliance: CAN-SPAM (US) requires unsubscribe + sender
+      address. GDPR (EU) requires explicit consent + double-
+      opt-in for many use cases. CASL (Canada) is strict.
+    - Suppression matrix: prevents email overlap (e.g., active
+      Stage 4 users shouldn't get Stage 3 onboarding).
+  output_template_id: null

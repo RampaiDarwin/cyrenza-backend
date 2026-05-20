@@ -1,0 +1,106 @@
+workflow_id: legal.employment.draft-independent-contractor-memo
+name: Draft Independent Contractor Classification Memo
+
+catalog:
+  vertical: legal
+  practice_area: employment
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a worker-classification memo analyzing whether an
+    engagement should be structured as employee or independent
+    contractor. Covers federal IRS test, state ABC tests (where
+    applicable), DOL economic-realities test, classification risk,
+    misclassification consequences (back wages, benefits, taxes,
+    penalties), and recommended structure. Suitable for HR +
+    in-house counsel review.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: engagement_description
+      label: Engagement description (services, duration, payment terms, control level)
+      type: text
+      required: true
+    - id: governing_states
+      label: States where worker performs services
+      type: text
+      required: true
+    - id: existing_agreement
+      label: Existing or proposed agreement (if any)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+
+spec:
+  agent_id: legal-employment-law
+  intent: |
+    Produce a worker-classification memo analyzing the engagement
+    under federal + state tests and recommending a structure.
+  procedure: |
+    1. document_extract on existing agreement if provided.
+    2. web_search (regulatory backend) for current state ABC-test
+       statutes + recent enforcement guidance in the governing
+       states.
+    3. firm_knowledge_check on "independent contractor
+       classification memo template" for firm structure.
+    4. Compose the memo with these sections:
+       - Engagement overview:
+         - Services + deliverables
+         - Duration + termination terms
+         - Payment terms (hourly, project, retainer)
+         - Control over work (schedule, location, methodology,
+           supervision)
+         - Tools + materials provided
+         - Exclusivity / concurrent engagements
+       - Federal IRS classification:
+         - Behavioral control factors
+         - Financial control factors
+         - Relationship-of-parties factors
+         - Conclusion + risk level
+       - DOL economic-realities test:
+         - Six-factor analysis (opportunity for profit/loss,
+           investment, permanence, control, skill required, integral
+           part of business)
+         - Conclusion under 2024 DOL final rule
+       - State ABC test (where applicable — CA, MA, NJ, others):
+         - A: free from control + direction
+         - B: outside the usual course of business
+         - C: independently established trade
+         - All three must be satisfied; failure on any one =
+           employee classification under state law
+       - Classification risk assessment:
+         - Federal risk
+         - State-by-state risk (for multi-state engagements)
+         - Aggregate risk level (low / medium / high)
+       - Misclassification consequences:
+         - Back wages + overtime (FLSA)
+         - Unemployment + workers' comp contributions
+         - Employee benefits (ERISA exposure)
+         - Federal + state tax withholding + penalties
+         - State penalties + private right of action (CA PAGA)
+       - Recommended structure:
+         - Classification recommendation (employee, IC, agency
+           placement)
+         - If IC: recommended contract terms to support classification
+         - If employee: payroll setup + benefits-eligibility
+           determination
+  house_rules: |
+    - State ABC test states: CA, MA, NJ, IL (limited), CT (limited).
+      Other states use IRS-style multi-factor tests. Map each state
+      explicitly.
+    - Misclassification penalties are NOT minor: CA PAGA exposure
+      can reach 5-7 figures even for single-worker matters.
+      Treat HIGH-risk classifications as recommended-against.
+    - 1099 vs W-2: tax-form choice does not determine classification.
+      A misclassified worker on 1099 is still misclassified.
+    - Industry safe harbors: section 530 relief is fact-specific and
+      typically not available for new engagements; flag if relevant.
+    - Recommended structure: where IC classification is high-risk,
+      recommend EMPLOYEE classification or AGENCY PLACEMENT
+      (staffing firm as employer-of-record). Don't paper over risk
+      with a stronger contract.
+    - This is a DRAFT for HR + in-house counsel review; final
+      classification decisions require client sign-off and may
+      benefit from IRS Form SS-8 determination or state agency
+      ruling.
+  output_template_id: null
+  plan_mode_policy: always

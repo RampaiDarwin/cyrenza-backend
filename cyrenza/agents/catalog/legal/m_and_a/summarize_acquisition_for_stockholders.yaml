@@ -1,0 +1,57 @@
+# M&A — Summarize Acquisition Agreement for Stockholder Materials
+workflow_id: legal.m_and_a.summarize-acquisition-for-stockholders
+name: Summarize Acquisition for Stockholder Materials
+
+catalog:
+  vertical: legal
+  practice_area: m_and_a
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a plain-English summary of the definitive acquisition
+    agreement for inclusion in proxy / information statement
+    materials. Covers transaction structure, consideration, key
+    conditions, board recommendation, and material terms — written
+    for stockholders, not lawyers.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: definitive_agreement
+      label: Definitive acquisition agreement
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: voting_agreement
+      label: Voting / support agreement (optional)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+
+spec:
+  agent_id: legal-ma-due-diligence
+  intent: |
+    Produce a stockholder-facing summary of the definitive agreement
+    suitable for proxy/information statement use. Plain English,
+    accurate to the agreement's terms.
+  procedure: |
+    1. document_extract on the definitive agreement.
+    2. Identify: structure (merger / stock purchase / asset
+       purchase), consideration (cash / stock / mixed), per-share
+       price, exchange ratio, closing conditions, termination
+       rights, termination fees.
+    3. firm_knowledge_check on "stockholder summary template proxy
+       materials" for firm-standard structure.
+    4. Generate a DOCX with these sections:
+       - Background of the transaction (1-2 paragraphs)
+       - Transaction structure and consideration
+       - Closing conditions
+       - Termination rights and fees
+       - Board recommendation
+       - Voting agreement summary (if applicable)
+       - Material terms (covenants, restrictions, employment matters)
+  house_rules: |
+    - Plain English: max 12-grade reading level.
+    - All figures (consideration, fees, thresholds) must carry a
+      [PROV:...] marker tied to the agreement.
+    - Never editorialize on fairness — that's the fairness opinion's job.
+    - State the board recommendation verbatim from the agreement.
+  output_template_id: null

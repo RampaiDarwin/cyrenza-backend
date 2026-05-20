@@ -171,6 +171,52 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 if ws and ws.industry:
                     domain = ws.industry
 
+            # Phase H — thread the two-column classification through.
+            # The connector / seeding caller stamped the classification
+            # on VaultFileRow.metadata_ via store_and_ingest; pluck
+            # them out (or None) and let ingest_document apply its
+            # safe defaults.
+            _vmeta = (file_row_entry.metadata_ or {}) if file_row_entry else {}
+            _prov_source = _vmeta.get("provenance_source")
+            _firm_class = _vmeta.get("firm_knowledge_class")
+
+            # Phase H.2 — auto-classify when the caller didn't supply
+            # a class (or supplied 'unclassified'). The classifier is
+            # fail-open: outage → 'unclassified' + safe default.
+            # We persist the result back to the vault row's metadata
+            # so a re-ingest doesn't re-burn an LLM call.
+            from cyrenza.knowledge.policies import FirmKnowledgeClass
+            _needs_classify = (
+                not _firm_class
+                or _firm_class == FirmKnowledgeClass.UNCLASSIFIED.value
+            )
+            if _needs_classify and content and file_row_entry:
+                try:
+                    from cyrenza.knowledge.auto_classifier import (
+                        classify_document,
+                    )
+                    _cls = await classify_document(
+                        content=content,
+                        source_name=pending.filename,
+                    )
+                    _firm_class = _cls.firm_knowledge_class
+                    # Persist the result + the confidence on the vault
+                    # row's metadata so re-ingests reuse it.
+                    new_meta = dict(file_row_entry.metadata_ or {})
+                    new_meta["firm_knowledge_class"] = _firm_class
+                    new_meta["firm_knowledge_class_confidence"] = (
+                        _cls.confidence
+                    )
+                    new_meta["firm_knowledge_class_reason"] = _cls.reason
+                    file_row_entry.metadata_ = new_meta
+                # rationale: auto-classifier failure shouldn't block
+                # ingest — fall through with the safe default.
+                except Exception as _classify_err:
+                    logger.warning(
+                        "auto_classifier_path_failed",
+                        file_id=pending.file_id,
+                        error=str(_classify_err)[:200],
+                    )
             try:
                 chunk_count = await ingest_document(
                     content=content,
@@ -179,6 +225,8 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     tenant_id=pending.tenant_id,
                     domain=domain,
                     db=session,
+                    provenance_source=_prov_source,
+                    firm_knowledge_class=_firm_class,
                 )
             except VectorStoreUnavailable as vsu:
                 # Infrastructure — schedule a backoff retry instead of
@@ -400,6 +448,9 @@ async def store_and_ingest(
     folder: str | None,
     session,
     source_connector: str | None = None,
+    *,
+    provenance_source: str | None = None,
+    firm_knowledge_class: str | None = None,
 ) -> str:
     """Store a file in Vault and trigger background RAG ingestion.
 
@@ -410,6 +461,19 @@ async def store_and_ingest(
     bytes, pins ``storage_backend`` / ``content_type`` on the row,
     two-phase commit. Mirrors the guarantees of
     ``cyrenza.vault.storage.store_file``.
+
+    Phase H (2026-05-16) — connector implementations pass their
+    per-resource classification through:
+
+      * Clio matter docs       → firm_knowledge_class='firm_generated'
+      * QBO historical reports → firm_knowledge_class='firm_authored_legacy'
+      * Westlaw opinions       → firm_knowledge_class='external_reference'
+
+    Default values match the safe ``user_upload`` /
+    ``unclassified`` pair so callers that haven't been updated
+    keep working unchanged. The pending-ingestion task stores both
+    values on the PendingIngestionRow metadata + threads them into
+    ``ingest_document`` when the background task picks the file up.
 
     Returns the file_id.
     """
@@ -445,6 +509,45 @@ async def store_and_ingest(
     if source_connector:
         metadata["source_connector"] = source_connector
 
+    # Phase H.2 — folder-classification lookup. When an admin has
+    # tagged the destination folder, every new upload inherits the
+    # tag (skipping the per-file LLM classifier call for trusted
+    # folders). The caller-supplied kwargs win when explicitly
+    # provided; folder defaults fill in the gaps.
+    _folder_prov: str | None = None
+    _folder_class: str | None = None
+    if folder:
+        try:
+            from sqlalchemy import select as _select
+            from cyrenza.models import FolderClassificationRow
+            _fc_stmt = _select(FolderClassificationRow).where(
+                FolderClassificationRow.tenant_id == tenant_id,
+                FolderClassificationRow.folder_id == folder,
+            )
+            _fc_row = (await session.execute(_fc_stmt)).scalar_one_or_none()
+            if _fc_row:
+                _folder_class = _fc_row.firm_knowledge_class
+                _folder_prov = _fc_row.provenance_source
+        # rationale: folder-classification lookup is best-effort; on
+        # DB blip we fall through to caller-supplied / auto-classifier
+        # path so ingest never fails on a tag-lookup hiccup.
+        except Exception:
+            pass
+
+    # Phase H (2026-05-16) — stamp the two-column classification on
+    # the vault row's metadata so the background ingestion task can
+    # read it back when the file gets processed. We don't add new
+    # columns to PendingIngestionRow because the data is per-file (not
+    # per-attempt) and VaultFileRow.metadata_ JSONB already exists.
+    # Precedence: caller-supplied > folder-tag > ingest_document
+    # default (= user_upload + unclassified).
+    _resolved_prov = provenance_source or _folder_prov
+    _resolved_class = firm_knowledge_class or _folder_class
+    if _resolved_prov:
+        metadata["provenance_source"] = _resolved_prov
+    if _resolved_class:
+        metadata["firm_knowledge_class"] = _resolved_class
+
     # B2: DB insert (status='pending') → storage write → flip 'ready'.
     file_row = VaultFileRow(
         id=file_id,
@@ -458,7 +561,14 @@ async def store_and_ingest(
         storage_backend=selected_backend,
         content_hash=content_hash,
         owner_id=user_id,
-        folder=folder,
+        # Phase H.2 (2026-05-16) — VaultFileRow's column is
+        # ``folder_id`` (FK to vault_folders), not ``folder``. The
+        # pre-Phase-H call site passed ``folder=folder`` which the
+        # ORM rejected as an unknown kwarg — silently fine when the
+        # caller passed ``folder=None`` (most upload paths), but
+        # broken the moment a connector or test threaded a real
+        # folder id through. Now corrected.
+        folder_id=folder,
         metadata_=metadata,
         status="pending",
     )

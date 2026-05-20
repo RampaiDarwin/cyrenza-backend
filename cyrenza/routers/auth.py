@@ -12,10 +12,65 @@ from cyrenza.auth.models import LoginRequest, RefreshRequest, SignupRequest, Tok
 router = APIRouter(tags=["auth"])
 
 
+@router.get("/auth/dev-token", response_model=TokenResponse)
+async def dev_token(session=Depends(get_session)):
+    """Issue a short-lived dev token for the seeded `dev@cyrenza.com` user.
+
+    Refuses outside `environment=development` so production never exposes a
+    password-less login. Consumed by the admin app's auto-login on first
+    page load and by the workspace app's dev preview routes.
+    """
+    if settings.environment != "development":
+        raise HTTPException(404, "Not found")
+
+    from sqlalchemy import select, text
+
+    from cyrenza.auth.middleware import create_refresh_token, create_token
+    from cyrenza.db import set_current_tenant
+    from cyrenza.exceptions import InvalidTenantIDError
+    from cyrenza.models import UserRow
+    from cyrenza.security.tenant_id_format import validate_tenant_id
+
+    # Same cross-tenant lookup pattern login uses — the dev user owns a
+    # specific tenant we don't know in advance.
+    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+
+    stmt = select(UserRow).where(UserRow.email == "dev@cyrenza.com")
+    result = await session.execute(stmt)
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(503, "dev user not seeded — restart backend")
+
+    try:
+        login_tenant_id = validate_tenant_id(user.tenant_id)
+    except InvalidTenantIDError:
+        raise HTTPException(500, "dev user has invalid tenant binding")
+
+    set_current_tenant(login_tenant_id)
+    token = create_token(
+        user_id=user.id,
+        tenant_id=login_tenant_id,
+        email=user.email,
+        role=user.role,
+    )
+    refresh = await create_refresh_token(
+        user_id=user.id,
+        tenant_id=login_tenant_id,
+        redis=get_redis(),
+    )
+    return TokenResponse(
+        access_token=token,
+        refresh_token=refresh,
+        expires_in=settings.jwt_expiry_seconds,
+        user_id=user.id,
+        tenant_id=login_tenant_id,
+    )
+
+
 @router.post("/auth/login", response_model=TokenResponse)
 async def login(body: LoginRequest, session=Depends(get_session)):
     import bcrypt
-    from sqlalchemy import select
+    from sqlalchemy import select, text
 
     from cyrenza.auth.middleware import create_refresh_token, create_token
     from cyrenza.db import set_current_tenant
@@ -24,6 +79,12 @@ async def login(body: LoginRequest, session=Depends(get_session)):
     from cyrenza.security.tenant_id_format import validate_tenant_id
 
     await check_rate_limit(f"login:{body.email}", max_requests=5, window_seconds=60)
+
+    # Login is inherently cross-tenant: the email is the only identifier and
+    # the tenant_id is what we are about to discover. Bypass RLS for this
+    # transaction so the lookup can see every tenant's users; the JWT issued
+    # below binds the caller to a single tenant from this point on.
+    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
 
     stmt = select(UserRow).where(UserRow.email == body.email)
     result = await session.execute(stmt)
@@ -222,13 +283,18 @@ async def accept_invite(
     session=Depends(get_session),
 ):
     import bcrypt
-    from sqlalchemy import select
+    from sqlalchemy import select, text
 
     from cyrenza.auth.middleware import create_refresh_token, create_token
     from cyrenza.db import set_current_tenant
     from cyrenza.exceptions import InvalidTenantIDError
     from cyrenza.models import InvitationRow, UserRow, WorkspaceRow
     from cyrenza.security.tenant_id_format import validate_tenant_id
+
+    # Invitation token is tenant-agnostic: we discover the tenant from the
+    # invitation row itself. Bypass RLS for the lookup; tenant context is
+    # set explicitly below before any tenant-scoped writes.
+    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
 
     stmt = select(InvitationRow).where(InvitationRow.token == body.token, InvitationRow.status == "pending")
     result = await session.execute(stmt)

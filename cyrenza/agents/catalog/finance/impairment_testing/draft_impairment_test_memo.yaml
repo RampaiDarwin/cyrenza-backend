@@ -1,0 +1,77 @@
+# Finance Impairment Testing — Draft Impairment Test Memo
+workflow_id: finance.impairment_testing.draft-impairment-test-memo
+name: Draft Impairment Test Memo
+
+catalog:
+  vertical: finance
+  practice_area: impairment_testing
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Drafts an impairment-test memo for goodwill or long-lived assets
+    under ASC 350 / ASC 360. Covers reporting unit identification,
+    triggering events analysis, fair-value step (DCF + market
+    multiples), carrying-value comparison, and conclusion.
+    Suitable for audit-team review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: reporting_unit_summary
+      label: Reporting unit / asset group description + carrying value
+      type: text
+      required: true
+    - id: forecast_workbook
+      label: Forecast workbook (DCF inputs)
+      type: vault_file
+      accepts: [xlsx, csv]
+      required: true
+    - id: peer_set
+      label: Public peer set for market-multiples step
+      type: text
+      required: false
+
+spec:
+  agent_id: finance-impairment-testing
+  intent: |
+    Produce an impairment-test memo for the named reporting unit /
+    asset group. Apply the appropriate ASC framework, document the
+    fair-value computation, and conclude on impairment.
+  procedure: |
+    1. Identify whether ASC 350 (goodwill) or ASC 360 (long-lived
+       assets) applies based on the reporting unit description.
+    2. Identify triggering events (if applicable) — sustained
+       market-cap decline, adverse macroeconomic conditions,
+       loss of significant customer, etc.
+    3. document_extract on the forecast workbook; verify DCF
+       inputs (revenue forecast, margin assumptions, terminal
+       value, discount rate).
+    4. capiq_query for peer trading multiples to support the
+       market-approach step.
+    5. firm_knowledge_check on "impairment test memo template
+       ASC 350 ASC 360 audit support" for firm structure.
+    6. Compute fair value via DCF (income approach) and market
+       multiples (market approach); reconcile to a single fair-
+       value range.
+    7. Compare fair value to carrying value; conclude on impairment.
+    8. Generate a DOCX memo with:
+       - Background (reporting unit, prior-period testing history)
+       - Applicable framework (ASC 350 or ASC 360)
+       - Triggering events analysis
+       - Fair-value computation (income + market approach)
+       - Reconciliation to single fair-value range
+       - Carrying value comparison
+       - Conclusion (impairment / no impairment / quantification)
+       - Sensitivity analysis (key assumptions + impact)
+  house_rules: |
+    - Numeric claims must carry citation markers ([PROV:...] for
+      forecast workbook, [CAPIQ:...] for peer multiples).
+    - Discount rate (WACC): must be supported by peer beta data
+      and current risk-free rate; flag any WACC derivation that
+      doesn't reconcile to peer benchmarks within 100 bps.
+    - Terminal growth rate: cap at long-run GDP growth (~2-3%
+      US); higher rates require explicit defense.
+    - Conclusion language: "impaired" or "not impaired" — never
+      "potentially impaired" without a quantified test.
+    - Sensitivity analysis is MANDATORY — show fair value at +/-
+      100bps WACC and +/- 50bps terminal growth.
+  output_template_id: null
+  plan_mode_policy: always

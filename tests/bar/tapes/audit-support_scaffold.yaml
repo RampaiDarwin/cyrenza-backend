@@ -1,0 +1,37 @@
+# Auto-generated tape skeleton for audit-support.
+# REPLACE BEFORE COMMITTING:
+#   * `events` placeholders with the actual recorded sequence.
+#   * `expected_outcome` thresholds tuned to the archetype.
+# Industry: finance · Archetype: research
+# Produces: audit_memo, audit_walkthrough_memo
+
+agent_id: audit-support
+user_message: "External financial statement audit \u2014 Year 3 listed company audit\
+  \ + PCAOB AS framework + audit planning framework + risk assessment framework +\
+  \ substantive testing framework + audit committee reporting framework. vault: vf_external_financial_audit_planning"
+events:
+- type: text_delta
+  text: "Plan: 1) Audit planning framework \u2014 comprehensive audit planning: (a)\
+    \ understanding entity framework (AS 2110 + AU-C 315) + business + industry +\
+    \ regulatory framework; (b) risk assessment framework + "
+- type: tool_use
+  tool_name: create_artifact
+  tool_input:
+    artifact_type: audit_memo
+- type: tool_result
+  tool_name: create_artifact
+  output:
+    artifact_id: placeholder
+    success: true
+- type: text_block_end
+- type: text_delta
+  text: 'Flags: placeholder note; replace with an honest flag describing a real assumption
+    or limitation.'
+expected_outcome:
+  artifact_emitted: true
+  artifact_type: audit_memo
+  no_duplicate_flags: true
+  no_tool_status_narration: true
+  no_announce_without_tool: true
+  no_past_tense_fabrication: true
+  min_text_chars: 100

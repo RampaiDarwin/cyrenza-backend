@@ -168,30 +168,44 @@ async def test_cma_produces_artifact(
         for t in tool_starts
     ), "create_artifact tool_use did not appear in the SSE stream"
 
-    # --- Artifact content-block emitted with id + download_url -----------
-    artifact_starts = [
-        e for e in parsed
-        if e["event"] == "content_block_start"
-        and e["data"].get("content_block", {}).get("type") == "artifact"
+    # --- Artifact metadata rides on the tool_result SSE for the
+    #     create_artifact call (2026-05-10: the dedicated
+    #     artifact_block_start/stop channel was removed as redundant
+    #     with create_artifact's tool_result event). Same contract
+    #     applied here as in test_pipeline.py::test_artifact_in_pipeline_stream.
+    create_artifact_starts = [
+        t for t in tool_starts
+        if t["data"]["content_block"].get("name") == "create_artifact"
     ]
-    assert len(artifact_starts) == 1, (
-        "Expected exactly one artifact content-block "
-        "(create_artifact was called once)"
+    assert len(create_artifact_starts) == 1, (
+        "Expected exactly one tool_use content_block_start for create_artifact"
     )
-    assert artifact_starts[0]["data"]["content_block"]["artifact_id"], (
-        "artifact content-block missing artifact_id — FE has nothing to render"
+    create_artifact_tool_use_id = (
+        create_artifact_starts[0]["data"]["content_block"]["id"]
     )
 
-    artifact_stops = [
+    tool_results = [
+        e for e in parsed
+        if e["event"] == "tool_result"
+        and e["data"].get("tool_name") == "create_artifact"
+    ]
+    assert len(tool_results) == 1, (
+        "Expected exactly one tool_result for create_artifact"
+    )
+    assert tool_results[0]["data"]["tool_use_id"] == create_artifact_tool_use_id
+    assert tool_results[0]["data"]["is_error"] is False, (
+        "create_artifact tool_result must report success"
+    )
+
+    create_artifact_stops = [
         e for e in parsed
         if e["event"] == "content_block_stop"
-        and e["data"].get("metadata", {}).get("type") == "artifact"
+        and e["data"].get("metadata", {}).get("tool_name") == "create_artifact"
     ]
-    assert len(artifact_stops) == 1, "Expected exactly one artifact_block_stop"
-    meta = artifact_stops[0]["data"]["metadata"]
-    assert meta["artifact_id"], "artifact_block_stop missing artifact_id"
-    assert meta["download_url"], "artifact_block_stop missing download_url"
-    assert meta["artifact_id"] == artifact_starts[0]["data"]["content_block"]["artifact_id"]
+    assert len(create_artifact_stops) == 1, (
+        "Expected exactly one content_block_stop closing the create_artifact tool block"
+    )
+    assert create_artifact_stops[0]["data"]["metadata"]["success"] is True
 
     # --- Final stop reason is a clean end_turn, not error/max_tokens -----
     msg_delta = next(e for e in parsed if e["event"] == "message_delta")

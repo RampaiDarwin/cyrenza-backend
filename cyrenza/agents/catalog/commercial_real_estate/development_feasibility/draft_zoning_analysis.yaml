@@ -1,0 +1,90 @@
+workflow_id: commercial_real_estate.development_feasibility.draft-zoning-analysis
+name: Draft Zoning Analysis
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: development_feasibility
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a zoning analysis for a target development site.
+    Covers current zoning designation, permitted uses, dimensional
+    requirements (setbacks, FAR, height, lot coverage, parking),
+    bonus / variance availability, comparable approvals in the
+    submarket, and recommended development program within zoning.
+    Suitable for site-selection + entitlements team review.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: site_information
+      label: Site information (address, parcel ID, acreage)
+      type: text
+      required: true
+    - id: zoning_documents
+      label: Local zoning code + general plan documents
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+    - id: development_objectives
+      label: Development objectives (use type, size target, timing)
+      type: text
+      required: true
+
+spec:
+  agent_id: cre-zoning-compliance
+  intent: |
+    Produce a zoning analysis memo for the target development site
+    covering current designation, dimensional requirements, and
+    feasible development program.
+  procedure: |
+    1. document_extract on zoning documents if provided.
+    2. web_search (regulatory backend) for current zoning code +
+       recent amendments in the jurisdiction.
+    3. firm_knowledge_check on "zoning analysis memo template
+       development feasibility" for firm structure.
+    4. Current zoning summary:
+       - Designation (R-3, C-2, MU-1, etc.)
+       - Permitted uses (by-right + conditional)
+       - Dimensional requirements:
+         - Front / side / rear setbacks
+         - FAR (Floor-to-Area Ratio) maximum
+         - Height limit
+         - Lot coverage maximum
+         - Parking minimums (often per use type)
+         - Open-space requirements
+         - Density (units/acre for residential)
+    5. Bonus / variance availability:
+       - Density bonus (e.g., affordable-housing bonus in CA)
+       - Height bonus
+       - Reduced parking (transit-oriented districts)
+       - Setback variance (hardship-based)
+    6. Comparable approvals in submarket:
+       - Recent approved projects + their entitlements path
+       - Common variances granted vs. denied
+       - Average entitlement timeline
+    7. Recommended development program within zoning:
+       - Maximum-build scenario (push every dimensional limit)
+       - Conservative scenario (clearly within zoning, fast approval)
+       - Hybrid (some limits + minimal variance requests)
+    8. Generate DOCX with: site context, zoning summary,
+       dimensional analysis, bonus opportunities, comparable
+       approvals, recommended program scenarios, entitlement
+       timeline + risks.
+  house_rules: |
+    - Numeric claims must carry citation markers tied to zoning
+      code sections.
+    - Dimensional requirements: state the SECTION OF ZONING CODE
+      for each. Errors here are common in informal analysis.
+    - Variance vs. by-right: explicit. By-right development is
+      faster + cheaper; variances add 6-18 months + risk.
+    - Comparable approvals: SPECIFIC project names + outcomes.
+      "City has approved similar projects" without specifics gets
+      rejected.
+    - Entitlement timeline: typical jurisdictions take 6-12 months
+      for by-right; 12-24 months for conditional / variance;
+      18-36 months for rezoning. Adjust per jurisdiction's
+      reputation.
+    - This is a DRAFT for entitlements counsel + planning
+      consultant review; final entitlement analysis requires
+      local-counsel sign-off.
+  output_template_id: null
+  plan_mode_policy: always

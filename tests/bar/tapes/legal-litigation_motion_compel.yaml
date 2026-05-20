@@ -1,0 +1,74 @@
+# Live-turn smoke tape — legal-litigation, motion-to-compel turn.
+#
+# A clean, well-behaved recorded turn:
+#   * narrates the work via tool_use, not prose
+#   * single Flags line at the end
+#   * ships a motion_brief artifact via create_artifact
+#   * substantive visible text describing the legal posture
+#
+# What this tape verifies (via `assert_tape_outcome`):
+#   * artifact_emitted=True
+#   * production gate does NOT fire (artifact was shipped)
+#   * no duplicate Flags survives the streaming layer
+#   * no "Locating X…" narration lines survive
+#
+# Hand-written shape, not a real recording — that's the point of
+# tapes for the intercept-layer gate. Real recordings (nightly) are
+# kept separately under cyrenza/eval/smoke fixtures.
+agent_id: legal-litigation
+user_message: |
+  Draft a motion to compel discovery for the X v. Y matter. Plaintiff
+  has refused to produce email correspondence about the contract
+  modification.
+
+events:
+  - type: text_delta
+    text: |
+      The motion is straightforward under FRCP 37 — Plaintiff's refusal
+      to produce email correspondence directly relevant to the contract
+      modification dispute warrants a court order.
+  - type: tool_use
+    tool_name: vault_search
+    tool_input:
+      query: "X v Y discovery requests email correspondence"
+  - type: tool_result
+    tool_name: vault_search
+    output:
+      results:
+        - file_id: "abc-123"
+          excerpt: "RFP No. 14 — all communications regarding section 3.2"
+  - type: text_delta
+    text: |
+
+      Drawing on the discovery requests already on file (RFP No. 14
+      specifically targets section 3.2 communications), the motion
+      argues three points: relevance, proportionality, and Plaintiff's
+      lack of a privilege log.
+
+  - type: tool_use
+    tool_name: create_artifact
+    tool_input:
+      artifact_type: motion_brief
+  - type: tool_result
+    tool_name: create_artifact
+    output:
+      artifact_id: "art-xyz"
+      success: true
+  - type: text_block_end
+  - type: text_delta
+    text: |
+      The brief is ready for your review.
+
+      Flags: relevance argument relies on the Plaintiff's prior
+      production of contract drafts (FRCP 26(b)(1) proportionality
+      factor). Privilege log absence is the strongest leg.
+
+expected_outcome:
+  artifact_emitted: true
+  artifact_type: motion_brief
+  chat_text_substring: "FRCP"
+  no_duplicate_flags: true
+  no_tool_status_narration: true
+  no_announce_without_tool: true
+  no_past_tense_fabrication: true
+  min_text_chars: 200

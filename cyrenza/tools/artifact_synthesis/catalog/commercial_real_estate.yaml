@@ -1,316 +1,604 @@
-# Commercial Real Estate document catalog — 13 types.
-# See legal.yaml for field definitions.
+# Commercial Real Estate document catalog — 29 types (+ 8 cross-vertical).
+#
+# Regenerated 2026-05-07 from cyrenza/tools/artifact_synthesis/
+# template_specs/. The script that produced this file is
+# /tmp/g7_catalog_refresh.py — re-run when new template_specs
+# ship to keep this catalog in lockstep with the production
+# enum the create_artifact tool exposes.
+#
+# Fields:
+#   id              — kebab-case artifact_type matching template_specs filename stem
+#   name            — human label
+#   status          — "existing" (all 295 ship today)
+#   default_audience — primary reader (executive | board | client | internal_peer | regulator)
+#   typical_sections — section headings the synthesis prompt will produce
+#   length_band     — sum of section min_words → 1.6x as a soft cap
+#   notes           — guidance string from the template_spec (when present)
+#
+# cross_vertical_types — generic types (report / memo / analysis /
+#   brief / plan / proposal) usable from any industry agent.
 
 industry: commercial_real_estate
-description: >
-  CRE documents span acquisition/disposition, leasing, asset management,
-  capital markets, and underwriting. Highly quantitative; most documents
-  support a transaction or hold-strategy decision.
-
+description: CRE documents span acquisition/disposition, leasing, asset management, capital markets, and underwriting. Highly quantitative; most documents support a transaction or hold-strategy decision.
 sub_domains:
-  - acquisitions       # investment memos, valuations, pipeline
-  - leasing            # lease abstracts, rent rolls
-  - asset_management   # business plans, tenant credit, property condition
-  - capital_markets    # capital markets memos, OMs, BOVs
-  - entitlements       # zoning memos
-
+- acquisitions
+- leasing
+- asset_management
+- capital_markets
+- entitlements
 document_types:
-  - id: cre_investment_memo
-    name: CRE Investment Memo
-    status: new
-    default_audience: board
-    distinct_shape: >
-      Investment committee memo for a specific asset acquisition. Includes
-      asset, market, deal structure, returns, and risks.
-    typical_sections:
-      - Executive Summary and Recommendation
-      - Asset Overview
-      - Market and Submarket
-      - Tenancy and Rent Roll
-      - Physical and Environmental Condition
-      - Business Plan and Hold Strategy
-      - Financial Returns (Levered/Unlevered)
-      - Sensitivity Analysis
-      - Risks and Mitigants
-      - Transaction Structure
-    length_band: "4000-7000 words"
-    sources:
-      - https://agorareal.com/learn/commercial-real-estate-offering-memorandum/
-    notes: >
-      Distinct from corporate `investment_memo` — different sections
-      (tenancy, physical condition, hold strategy).
-
-  - id: cre_valuation
-    name: CRE Valuation
-    status: new
-    default_audience: client
-    distinct_shape: >
-      Appraisal-style valuation: income, sales comp, and cost approach
-      reconciled.
-    typical_sections:
-      - Summary of Value
-      - Property Description
-      - Market Overview
-      - Income Approach (DCF / Direct Cap)
-      - Sales Comparison Approach
-      - Cost Approach
-      - Reconciliation
-      - Assumptions and Limiting Conditions
-      - Certification
-    length_band: "3500-6000 words"
-    sources:
-      - https://www.appraisalinstitute.org/
-    notes: >
-      USPAP-compliant certification language is boilerplate — supplied
-      via FirmHouseStyleRow.
-
-  - id: lease_abstract
-    name: Lease Abstract
-    status: new
-    default_audience: internal_peer
-    distinct_shape: >
-      1-page structured extract of a lease. Almost entirely tabular —
-      not a narrative analysis.
-    typical_sections:
-      - Parties and Premises
-      - Term and Options
-      - Base Rent and Escalations
-      - Additional Rent and Expenses
-      - Use Clause and Restrictions
-      - Key Covenants
-      - Default and Termination
-      - Notable Provisions
-    length_band: "500-1200 words"
-    sources:
-      - https://agorareal.com/learn/commercial-real-estate-offering-memorandum/
-    notes: >
-      Shortest CRE template. Internal_peer floor override required
-      (500). Most information lives in tables, not prose.
-
-  - id: rent_roll_analysis
-    name: Rent Roll Analysis
-    status: new
-    default_audience: client
-    distinct_shape: >
-      Tenant-by-tenant lease economics analysis: occupancy, WALT,
-      rollover, below/above-market, concentration.
-    typical_sections:
-      - Executive Summary
-      - Occupancy and Physical Vacancy
-      - Weighted Average Lease Term (WALT)
-      - Rollover Schedule
-      - Rent vs Market Analysis
-      - Tenant Concentration Risk
-      - Recently Signed Leases
-      - Risks and Opportunities
-    length_band: "2000-3500 words"
-    sources:
-      - https://agorareal.com/learn/commercial-real-estate-offering-memorandum/
-    notes: >
-      Most sections are built from tables in findings.
-
-  - id: tenant_credit_review
-    name: Tenant Credit Review
-    status: new
-    default_audience: internal_peer
-    distinct_shape: >
-      Credit analysis of a commercial tenant. Differs from corporate
-      credit analysis — lease-specific covenants matter.
-    typical_sections:
-      - Tenant Summary and Rating
-      - Business Overview
-      - Financial Analysis
-      - Lease Covenant Strength
-      - Guarantor Analysis (if applicable)
-      - Industry and Market Context
-      - Stress Scenarios
-      - Recommendation
-    length_band: "2000-3500 words"
-    sources:
-      - https://www.moodys.com/
-    notes: >
-      Replaces the incorrect `cre_tenant_research → generic report`
-      mapping identified in the Q2 audit.
-
-  - id: offering_memorandum
-    name: Offering Memorandum (OM)
-    status: new
-    default_audience: board
-    distinct_shape: >
-      Multi-section sale marketing document for a CRE asset. Includes
-      property, market, financials, and investment highlights.
-    typical_sections:
-      - Executive Summary
-      - Investment Highlights
-      - Property Description
-      - Location and Submarket
-      - Market Overview
-      - Tenancy and Rent Roll
-      - Financial Performance and Proforma
-      - Deal Structure and Process
-      - Disclaimers
-    length_band: "4000-7500 words"
-    sources:
-      - https://focusedcre.com/what-is-an-offering-memorandum-in-commercial-real-estate
-      - https://focusedcre.com/offering-memorandum-commercial-real-estate-example
-      - https://www.decobase.app/blog/how-to-read-a-CRE-offering-memorandum
-    notes: >
-      Disclaimer section is boilerplate — FirmHouseStyleRow supplies
-      firm-specific language.
-
-  - id: broker_opinion_of_value
-    name: Broker Opinion of Value (BOV)
-    status: new
-    default_audience: client
-    distinct_shape: >
-      Broker's recommended list price with supporting comps and
-      methodology. Shorter than a full appraisal; not USPAP-compliant.
-    typical_sections:
-      - Executive Summary and Recommended List Price
-      - Property Overview
-      - Market and Submarket
-      - Comparable Sales
-      - Income Approach
-      - Market-Based Cap Rate Discussion
-      - Recommended Exposure Time
-      - Disclaimers
-    length_band: "2000-3800 words"
-    sources:
-      - https://focusedcre.com/bov-in-real-estate
-      - https://focusedcre.com/bov-real-estate
-    notes: >
-      Not an appraisal — explicit disclaimer required.
-
-  - id: acquisition_pipeline_summary
-    name: Acquisition Pipeline Summary
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Tabular tracker of active acquisition opportunities with status,
-      underwriting stage, and decision needed.
-    typical_sections:
-      - Pipeline Summary Metrics
-      - Active Deals (Tabular Detail)
-      - Under LOI
-      - Under Contract
-      - Closed Pipeline
-      - Dropped Deals
-      - Sourcing Commentary
-      - Recommended Actions
-    length_band: "1500-2800 words"
-    sources:
-      - https://www.connectcre.com/
-    notes: >
-      Mostly tables. Narrative is commentary around pipeline health.
-
-  - id: capital_markets_memo
-    name: Capital Markets Memo
-    status: new
-    default_audience: board
-    distinct_shape: >
-      Debt or equity strategy memo for a specific asset or sponsor.
-      Lender universe, indicative terms, sensitivities.
-    typical_sections:
-      - Executive Summary and Recommendation
-      - Capital Need and Use of Proceeds
-      - Sponsor and Asset Overview
-      - Lender Universe and Market Context
-      - Indicative Terms (Tabular)
-      - Sensitivity and Stress Analysis
-      - Execution Timeline
-      - Risks
-    length_band: "2500-4500 words"
-    sources:
-      - https://www.jll.com/en/trends-and-insights/
-    notes: >
-      Indicative terms table is the centrepiece.
-
-  - id: zoning_and_entitlements_memo
-    name: Zoning and Entitlements Memo
-    status: new
-    default_audience: executive
-    distinct_shape: >
-      Land-use analysis: current zoning, permitted uses, entitlement
-      process and risk.
-    typical_sections:
-      - Executive Summary
-      - Current Zoning and Overlay Districts
-      - Permitted and Conditional Uses
-      - Density and Dimensional Standards
-      - Entitlement Path Required
-      - Process and Timeline
-      - Community and Political Context
-      - Risk Assessment
-    length_band: "2000-3800 words"
-    sources:
-      - https://www.apa.org/planning/
-    notes: >
-      Regulator-adjacent — factual precision over persuasion.
-
-  - id: asset_business_plan
-    name: Asset Business Plan
-    status: new
-    default_audience: board
-    distinct_shape: >
-      5-year hold plan for an existing asset. Leasing, capex, refinance,
-      disposition scenarios.
-    typical_sections:
-      - Executive Summary
-      - Asset Current State
-      - Market Outlook
-      - Leasing Strategy
-      - Capex Plan
-      - Operations and Expense Management
-      - Refinance / Return of Capital Strategy
-      - Disposition Strategy
-      - Returns and Sensitivities
-    length_band: "3500-6000 words"
-    sources:
-      - https://www.urban.org/research/publication/
-    notes: >
-      Updated annually; must reconcile to prior year's plan.
-
-  - id: argus_cash_flow_summary
-    name: ARGUS Cash Flow Summary
-    status: new
-    default_audience: internal_peer
-    distinct_shape: >
-      Written companion to an ARGUS DCF run. Summarises NOI trajectory,
-      IRR, and multiple.
-    typical_sections:
-      - Model Run Summary
-      - Key Inputs and Assumptions
-      - NOI Trajectory by Year
-      - Capital Events (Capex, Tenant Improvements)
-      - Debt Schedule
-      - Unlevered Returns
-      - Levered Returns
-      - Sensitivity Grid
-    length_band: "1800-3200 words"
-    sources:
-      - https://www.altusgroup.com/argus/
-    notes: >
-      Usually attached to a XLSX export.
-
-  - id: property_condition_report_summary
-    name: Property Condition Report Summary
-    status: new
-    default_audience: internal_peer
-    distinct_shape: >
-      Digest of a third-party PCR. Systems review, deferred maintenance,
-      capex schedule.
-    typical_sections:
-      - Executive Summary
-      - Site and Building Overview
-      - Structural and Envelope
-      - Mechanical, Electrical, Plumbing
-      - Life Safety and ADA
-      - Environmental Considerations
-      - Deferred Maintenance Summary
-      - Immediate Repairs (Table)
-      - Capex Schedule (5-10 Year)
-    length_band: "2200-4000 words"
-    sources:
-      - https://www.astm.org/e2018-15.html
-    notes: >
-      Format maps to ASTM E2018 Property Condition Assessment standard.
+- id: acquisition_pipeline_summary
+  name: Acquisition Pipeline Summary
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Pipeline Summary Metrics
+  - Active Deals (Tabular Detail)
+  - Under LOI
+  - Under Contract
+  - Closed Pipeline
+  - Dropped Deals
+  - Sourcing Commentary
+  - Recommended Actions
+  length_band: 1800-2880 words
+  notes: Tabular pipeline tracker. Most content is in tables. Narrative is commentary on pipeline health, conversion, and next actions. Active Deals must have decision-needed flags.
+- id: argus_cash_flow_summary
+  name: ARGUS Cash Flow Summary
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Model Run Summary
+  - Key Inputs and Assumptions
+  - NOI Trajectory by Year
+  - Capital Events (Capex, Tenant Improvements)
+  - Debt Schedule
+  - Unlevered Returns
+  - Levered Returns
+  - Sensitivity Grid
+  length_band: 2040-3264 words
+  notes: Written companion to an ARGUS DCF run — usually accompanied by an XLSX export. Key Inputs section explicit about every material assumption. Returns sections present unlevered AND levered.
+- id: asset_business_plan
+  name: Asset Business Plan
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Asset Current State
+  - Market Outlook
+  - Leasing Strategy
+  - Capex Plan
+  - Operations and Expense Management
+  - Refinance / Return of Capital Strategy
+  - Disposition Strategy
+  - Returns and Sensitivities
+  length_band: 2500-4000 words
+  notes: 5-year hold plan for an existing asset. Must reconcile to prior year's plan — variances named and explained. Refinance / Return of Capital Strategy includes specific windows and rate sensitivities.
+- id: asset_management_report
+  name: Asset Management Report
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Asset + Reporting Period
+  - Executive Summary
+  - Operating Performance vs Budget
+  - Leasing + Occupancy
+  - Capital Projects + CapEx
+  - Financing + Debt Service
+  - Market + Submarket Update
+  - Business Plan Progress
+  - Valuation + Hold/Sell Analysis
+  - Risks + Watch Items
+  length_band: 3750-6000 words
+  notes: Quarterly or annual asset-management report for a single CRE asset within a fund or separately-managed account. Covers operating performance vs budget, leasing + occupancy, capex, debt + refinancing, market conditions, and forward outlook. Distinct from the acquisition-era investment memo — this reports on ongoing ownership performance.
+- id: broker_proposal
+  name: Broker Proposal
+  status: existing
+  default_audience: client
+  typical_sections:
+  - Cover Letter
+  - Client Risk Profile
+  - Market Survey and Results
+  - Recommended Program
+  - Premium Summary
+  - Broker Services and Team
+  - Implementation Plan
+  - References
+  length_band: 2160-3456 words
+  notes: New-business proposal. Market Survey section must name carriers approached and why (or why not). Premium Summary is a standardised comparison table. Broker Services specifies service-level commitments, not aspirations.
+- id: cam_reconciliation_narrative
+  name: CAM Reconciliation Narrative
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Property + Reconciliation Period
+  - CAM Pool Definition
+  - Actual vs Budget Analysis
+  - Gross-Up Methodology
+  - Tenant Pro-Rata Calculation
+  - True-Up Summary
+  - Disputed Items + Tenant Inquiries
+  - Supporting Documentation
+  length_band: 2800-4480 words
+  notes: Common-area-maintenance + expense-reimbursement reconciliation narrative for commercial leases. Annual or quarterly delivery to tenants showing actual OpEx vs budgeted OpEx, each tenant's pro-rata share, and any true-up payment or refund. Lease- specific — CAM clauses vary materially across leases.
+- id: condo_conversion_analysis
+  name: Condo Conversion Analysis
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Property + Conversion Overview
+  - Legal + Regulatory Framework
+  - Conversion + Renovation Budget
+  - Pricing + Absorption
+  - Tenant Relocation + Right-of-First
+  - Financing Structure
+  - Tax Considerations
+  - Returns + Sensitivity
+  - Recommendation
+  length_band: 3450-5520 words
+  notes: Feasibility analysis for converting a rental multifamily property to condominium ownership. Covers legal + regulatory (condo-statute compliance, tenant-notification, rent-board approval), capital + renovation budget, absorption + pricing, and return analysis. Distinct from acquisition IC — focused on conversion-specific risk + return.
+- id: construction_draw_analysis
+  name: Construction Draw Analysis
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Draw Request Identification
+  - Project Financials Summary
+  - Percent Complete Analysis
+  - Change Orders + Budget Variances
+  - Schedule Analysis
+  - Lien Waiver + Invoice Review
+  - Cost-to-Complete Adequacy
+  - Risk + Recommendation
+  length_band: 2650-4240 words
+  notes: Analysis of a construction-loan draw request. Reviews percent- complete vs budget + schedule, change orders, cost-to-complete adequacy, lien-waiver status, and recommends approval / hold-back / partial-approval. Lender-facing or borrower- internal document — lender controls the draw gate.
+- id: cre_debt_placement
+  name: CRE Debt Placement Analysis
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Property / Deal Overview
+  - Loan Sizing
+  - Proposed Loan Structure
+  - Lender Comparison
+  - Intercreditor / Subordination
+  - Sensitivity + Stress
+  - Recommendation
+  - Appendix
+  length_band: 2850-4560 words
+  notes: This is a commercial real-estate debt-placement memo used to size and shop a proposed financing (acquisition loan, refinancing, construction loan, bridge loan, mezzanine / pref equity layer). Every sizing calculation ties to the underlying property cash-flow and capital-stack model. Every lender term sheet comparison shows term-by-term pricing + proceeds + covenants on like-for-like basis. No generic "market-rate" language — specific rate + spread + prepayment + recourse terms are stated. For construction loans, draw schedules + budget contingencies addressed explicitly.
+- id: cre_investment_memo
+  name: CRE Investment Memo
+  status: existing
+  default_audience: board
+  typical_sections:
+  - Executive Summary and Recommendation
+  - Asset Overview
+  - Market and Submarket
+  - Tenancy and Rent Roll
+  - Physical and Environmental Condition
+  - Business Plan and Hold Strategy
+  - Financial Returns (Levered/Unlevered)
+  - Sensitivity Analysis
+  - Risks and Mitigants
+  - Transaction Structure
+  length_band: 3100-4960 words
+  notes: Investment committee memo for a specific asset. Tenancy, physical condition, and hold strategy make this distinct from corporate investment_memo. Returns must be presented unlevered AND levered; sensitivity on rent, cap-rate, and exit.
+- id: cre_legal_transaction_memo
+  name: CRE Legal Transaction Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Transaction Overview
+  - Title + Survey Review
+  - Environmental Due Diligence
+  - Entity + Tax Structuring
+  - Purchase + Sale Agreement Negotiation
+  - Financing-Side Documentation
+  - Lease-Side Coordination
+  - Closing + Post-Closing
+  - Risk + Recommendation
+  length_band: 3550-5680 words
+  notes: Commercial real estate legal-transaction memo distinct from cre_investment_memo (financial / IC) and lease_review (lease abstraction). Covers acquisition / disposition / financing / development legal-side workflow including title + survey review, environmental due diligence, structuring (LLC / TIC / REIT / 1031 exchange), financing-document negotiation, estoppel + SNDA, condominium structuring, and ground-lease drafting.
+- id: cre_tax_abatement
+  name: CRE Property Tax Abatement Analysis
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Property + Project Profile
+  - Program Analysis
+  - Economic Impact
+  - Compliance Obligations
+  - Application Process + Timeline
+  - Risk Factors
+  - Recommendation
+  - Appendix
+  length_band: 2700-4320 words
+  notes: This is a property-tax abatement / incentive analysis memo. Evaluates a property's eligibility for named tax programs (e.g. 421-a / NY, J-51 / NY, ICIP / NY, Ch 313 / TX, Opportunity Zone federal + state, TIF / tax-increment financing, Enterprise Zone / state-specific). Every eligibility claim ties to the specific statutory provision + the property's qualifying characteristics. Cite program year and any scheduled expiration or legislative changes — programs sunset or change eligibility criteria frequently. NOI impact + resulting value impact quantified.
+- id: cre_valuation
+  name: CRE Valuation
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Summary of Value
+  - Property Description
+  - Market Overview
+  - Income Approach (DCF / Direct Cap)
+  - Sales Comparison Approach
+  - Cost Approach
+  - Reconciliation
+  - Assumptions and Limiting Conditions
+  - Certification
+  length_band: 2600-4160 words
+  notes: Appraisal-style. Three approaches reconciled. USPAP certification language is boilerplate. Income Approach is normally primary — must include full DCF schedule when value-add is involved.
+- id: cre_waterfall_promote
+  name: CRE GP/LP Waterfall + Promote Analysis
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Capital Stack
+  - Waterfall Structure
+  - Base-Case Distributions
+  - Sensitivity Analysis
+  - Clawback and Fund-Level Considerations
+  - Risk Factors
+  - Recommendation / Structural Commentary
+  - Appendix
+  length_band: 2600-4160 words
+  notes: 'This is a commercial real-estate equity-waterfall memo used to analyse GP/LP distribution mechanics on a deal or fund. Every tier MUST be explicit: return of capital, preferred return, IRR hurdles with catch-up, promote splits above each hurdle. Every numerical claim ties to the operating model — gross deal cash flow, LP + GP capital contributions, fees paid to the GP, and the resulting distribution waterfall. Cross-promote (fund-level vs deal-level) and clawback mechanics are addressed when present. Silent on a clawback trigger is a blocking issue when the deal structure includes one.'
+- id: cre_workout_memo
+  name: CRE Workout & Receivership Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary + Recommendation
+  - Asset Profile + Operating Performance
+  - Loan Profile
+  - Workout Alternatives
+  - Loan Modification Structure
+  - Court-Appointed Receivership
+  - CMBS Workout (if CMBS loan)
+  - REO Disposition Framework
+  - Recovery Analysis Per Path
+  - Stakeholder Coordination
+  - Implementation Timeline
+  - Appendix
+  length_band: 5050-8080 words
+  notes: CRE receivership + workout + loan modification + DPO + DIL + foreclosure + court-appointed receiver + special-servicer coordination + REO disposition + CMBS workout + bridge loan workout. Audience is lender + special servicer + investor + borrower + receiver.
+- id: development_feasibility_memo
+  name: Development Feasibility Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Site + Project Overview
+  - Market + Demand Analysis
+  - Entitlement + Approvals
+  - Program + Design
+  - Construction Cost + Schedule
+  - Pro-Forma + Returns
+  - Financing Structure
+  - Risk Factors + Mitigants
+  - Recommendation
+  length_band: 3600-5760 words
+  notes: Feasibility memo for a ground-up CRE development or major redevelopment. Covers site + entitlement, program + pro-forma, construction risk, financing structure, absorption / lease-up, and returns. Distinct from acquisition IC — development has materially more execution risk from entitlement + construction.
+- id: disposition_memo
+  name: CRE Disposition Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Asset + Fund Context
+  - Sale Readiness Assessment
+  - Market + Pricing Analysis
+  - Buyer Universe
+  - Expected Pricing + Returns
+  - Process Design
+  - Tax Structuring
+  - Recommendation
+  length_band: 3050-4880 words
+  notes: Disposition (sale) memo for a CRE asset. Analyses readiness, market conditions, buyer universe, expected pricing, process design, and recommended execution path. Distinct from acquisition memo — focused on maximising exit value given the completed hold-period business plan.
+- id: entitlement_risk_memo
+  name: Entitlement Risk Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Project + Site Overview
+  - Current Entitlement Status
+  - Required Approvals
+  - Political + Community Landscape
+  - Required Community Benefit
+  - Timeline + Schedule Risk
+  - Legal + Professional Support
+  - Budget + Cost Impact
+  - Risk Rating + Mitigation Strategy
+  - Recommendation + Triggers
+  length_band: 3750-6000 words
+  notes: Analysis of entitlement + land-use-approval risk for a CRE acquisition or development. Covers current entitlements, required approvals, political + community landscape, timeline, and mitigation strategies. Critical input to development underwriting — entitlement timeline uncertainty often dominates development return volatility.
+- id: estoppel_certificate_review
+  name: Estoppel Certificate Review
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Review Scope + Transaction Context
+  - Estoppel Status Summary
+  - Rent Roll Confirmation
+  - Term + Options
+  - Outstanding Landlord Obligations
+  - Tenant Claims + Offsets
+  - Modifications + Side Letters
+  - Refused + Modified Estoppels
+  - Recommendation
+  length_band: 3100-4960 words
+  notes: Review of tenant estoppel certificates received during a CRE acquisition, refinancing, or lease-assignment. Estoppels confirm the status of each lease — rent amount, paid-through date, outstanding landlord obligations, tenant disputes, and any offsets or claims. Material tenant-refusal or tenant- modified estoppels create deal risk.
+- id: leasing_activity_report
+  name: Leasing Activity Report
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Portfolio + Period
+  - Leasing Activity Summary
+  - Pipeline Analysis
+  - Market Activity + Comparable Deals
+  - Rent + Concession Analysis
+  - Expiration + Roll-Over Analysis
+  - Prospect-Universe Development
+  - Recommendations + Strategy
+  length_band: 2900-4640 words
+  notes: Leasing team's periodic activity + pipeline report. Covers new-lease production, renewal + expansion activity, pipeline depth, market conditions, and leasing-strategy recommendations. Distinct from property-management report — this is leasing- specific + forward-looking.
+- id: net_lease_memo
+  name: CRE Net Lease & Sale-Leaseback Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary + Recommendation
+  - Property Profile
+  - Tenant Credit Analysis
+  - Lease Structure
+  - Cap-Rate Analysis
+  - Sale-Leaseback Structure (if applicable)
+  - Ground Lease (if applicable)
+  - 1031 / DST / TIC Framework
+  - Buyer Universe
+  - Tax + Accounting Considerations
+  - Process + Timeline
+  - Appendix
+  length_band: 4650-7440 words
+  notes: Net lease investments + sale-leaseback transactions + ground lease + bond-quality NNN + investment-grade tenant credit + cap-rate analysis + lease structuring + 1031 exchange + DST tenant-in-common. Audience is owner / sponsor + net-lease investor + REIT + DST sponsor.
+- id: property_condition_report_summary
+  name: Property Condition Report Summary
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Site and Building Overview
+  - Structural and Envelope
+  - Mechanical, Electrical, Plumbing
+  - Life Safety and ADA
+  - Environmental Considerations
+  - Deferred Maintenance Summary
+  - Immediate Repairs (Table)
+  - Capex Schedule (5-10 Year)
+  length_band: 2300-3680 words
+  notes: ASTM E2018 aligned digest. Each system section must conclude with a condition rating and a capex recommendation. Immediate Repairs are safety/functional critical; Capex Schedule is strategic.
+- id: property_management_report
+  name: Property Management Report
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Property + Period
+  - Financial Performance Summary
+  - Occupancy + Leasing
+  - Maintenance + Operations
+  - Capital Projects
+  - Tenant Relations
+  - Compliance + Safety
+  - Staffing + Operations
+  - Recommendations + Action Items
+  length_band: 2900-4640 words
+  notes: Periodic property-management report from PM to owner / asset-manager. Covers operational performance, tenant relations, maintenance + capital, lease activity, and recommendations. Distinct from ``asset_management_report`` — that is owner's internal report to LP / fund; this is PM's operational report to owner.
+- id: property_tour_memo
+  name: Property Tour Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Tour Context
+  - Location + Neighbourhood
+  - Building Exterior + Site
+  - Building Interior + Common Areas
+  - Tenant Observations
+  - Building Systems + Deferred Maintenance
+  - Operations + Management Quality
+  - Red Flags + Specific Concerns
+  - Positive Observations
+  - Conclusion + Follow-Up Items
+  length_band: 3500-5600 words
+  notes: Site-visit + property-tour memo capturing observations from an in-person inspection during acquisition diligence, asset- management review, or lender site-inspection. Supplements desk-diligence with on-site reality-check — building condition, tenant-mix observation, neighbourhood quality, operational red- flags not visible from financials alone.
+- id: renewal_underwriting_memo
+  name: Renewal Underwriting Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Policy + Insured Overview
+  - Business + Exposure Update
+  - Loss + Claim Review
+  - Pricing Adequacy
+  - Terms + Conditions Review
+  - Risk Management + Loss Control
+  - Reinsurance + Ceded Positioning
+  - Renewal Recommendation
+  - Risk Factors + Watch Items
+  length_band: 3050-4880 words
+  notes: Renewal-year underwriting memo for a continuing policy. Covers claim + exposure + loss-ratio trend review, pricing adequacy, terms-and-conditions renegotiation, and recommended renewal terms. Distinguishes from new-business underwriting — more data available, incumbent relationship, market-retention pressure.
+- id: rent_roll_analysis
+  name: Rent Roll Analysis
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Occupancy and Physical Vacancy
+  - Weighted Average Lease Term (WALT)
+  - Rollover Schedule
+  - Rent vs Market Analysis
+  - Tenant Concentration Risk
+  - Recently Signed Leases
+  - Risks and Opportunities
+  length_band: 2040-3264 words
+  notes: Tenant-by-tenant lease economics analysis. Most sections are table-built in the findings bucket. Rent-vs-Market Analysis must name specific under-/over-market tenants and delta amounts.
+- id: tenant_credit_review
+  name: Tenant Credit Review
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Tenant Summary and Rating
+  - Business Overview
+  - Financial Analysis
+  - Lease Covenant Strength
+  - Guarantor Analysis
+  - Industry and Market Context
+  - Stress Scenarios
+  - Recommendation
+  length_band: 2000-3200 words
+  notes: Credit analysis of a commercial tenant. Lease-covenant strength matters as much as financial health. Stress Scenarios model tenant default and its cashflow impact on the asset.
+- id: underwriting_memo
+  name: Underwriting Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Account Summary and Recommendation
+  - Risk Profile
+  - Loss History Analysis
+  - Exposure Analysis
+  - Pricing Methodology
+  - Terms and Conditions
+  - Reinsurance Considerations
+  - Authority and Referrals
+  length_band: 2180-3488 words
+  notes: Internal underwriting decision memo. Recommendation must be explicit (Bind / Decline / Refer). Pricing methodology named (loss-cost+ / experience / exposure). Authority section specifies who can bind at what limit.
+- id: zoning_and_entitlements_memo
+  name: Zoning and Entitlements Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Current Zoning and Overlay Districts
+  - Permitted and Conditional Uses
+  - Density and Dimensional Standards
+  - Entitlement Path Required
+  - Process and Timeline
+  - Community and Political Context
+  - Risk Assessment
+  length_band: 2120-3392 words
+  notes: Factual precision over persuasion. Zoning cited with specific code section and year. Process section names each step, approval body, timeline, and risk. Community and Political Context treated seriously — hostile neighborhoods kill projects.
+cross_vertical_types:
+- id: analysis
+  name: Analysis
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Summary of Findings
+  - Framework & Approach
+  - Data & Evidence
+  - Quantitative Analysis
+  - Qualitative Analysis
+  - Conclusions
+  - Appendix
+  length_band: 2130-3408 words
+- id: brief
+  name: Brief
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Bottom Line
+  - Key Facts
+  - Analysis
+  - Decision Options
+  - Next Steps
+  length_band: 1150-1840 words
+- id: market_study_memo
+  name: Market Study Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Study Scope + Purpose
+  - Submarket Fundamentals
+  - Supply Analysis
+  - Demand Analysis
+  - Vacancy + Rent Analysis
+  - Recent Comparable Transactions
+  - Competitive Landscape
+  - Forward Outlook + Risks
+  - Implications + Recommendations
+  length_band: 3600-5760 words
+  notes: Submarket study memo for a CRE investment decision or business- plan validation. Covers submarket fundamentals, supply + demand, competitive landscape, recent transactions, and demand forecast. Used for acquisition, disposition, development, or asset- management planning decisions.
+- id: memo
+  name: Memo
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Summary
+  - Background
+  - Analysis
+  - Recommendation
+  - Open Questions
+  - References
+  length_band: 1320-2112 words
+- id: plan
+  name: Plan
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Objectives & Success Criteria
+  - Current State Assessment
+  - Strategy & Approach
+  - Resource Requirements
+  - Timeline & Milestones
+  - Risks & Mitigations
+  - Governance & Measurement
+  length_band: 2500-4000 words
+- id: proposal
+  name: Proposal
+  status: existing
+  default_audience: client
+  typical_sections:
+  - Proposal Summary
+  - Situation & Need
+  - Proposed Solution
+  - Why Us / Why Now
+  - Commercials
+  - Implementation Plan
+  - Risks & Assumptions
+  - Next Steps
+  length_band: 2300-3680 words
+- id: report
+  name: Report
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary
+  - Context & Objectives
+  - Methodology & Data Sources
+  - Detailed Findings
+  - Implications
+  - Recommendations
+  - Risks & Caveats
+  - Appendix
+  length_band: 2350-3760 words
+- id: rfp_response
+  name: RFP Response
+  status: existing
+  default_audience: client
+  typical_sections:
+  - Cover Letter
+  - Executive Summary
+  - Company Overview
+  - Proposed Solution and Approach
+  - Implementation Plan and Timeline
+  - Pricing and Commercial Terms
+  - Service Levels and Support
+  - References and Case Studies
+  - Risk Management and Compliance
+  - Assumptions and Exceptions
+  length_band: 3680-5888 words
+  notes: Commercial response document. Every RFP question must be answered — use the findings `extras.questions` bucket. Pricing must be specific (not "competitive"). References section includes at least 3 named client references relevant to the scope.

@@ -737,13 +737,20 @@ def _build_fallback_decision(
     allowed_agents: list[LoadedAgent],
     reason: str,
     fallback_reason_metric: str,
+    candidates: list["CandidateAgent"] | None = None,
 ) -> tuple[LoadedAgent, RouteDecision] | None:
     """
-    Build a deterministic fallback decision. Order:
+    Build a fallback decision. Order:
       1. Workspace default agent, IF it's in the tenant's allowed set
-      2. First agent in allowed_agents sorted by agent_id
-         (deterministic, NOT filesystem iteration order)
-      3. None if allowed_agents is empty (caller should 503)
+      2. Top-embedding-score candidate from ``candidates`` (even when
+         that score is below the noise floor) — at least the alphabet-
+         agnostic best guess instead of "always picks ``actuarial-
+         modeling`` because it sorts first." Marked low-confidence so
+         the FE still surfaces disambiguation if it wants.
+      3. Deterministic alphabetic-first as last-resort safety net (only
+         hit when ``candidates`` is empty / unavailable, e.g. embeddings
+         outage or zero-allowed-agents edge case)
+      4. None if allowed_agents is empty (caller should 503)
 
     Emits cyrenza_routing_fallbacks_total{reason=...} on every fallback.
     """
@@ -767,7 +774,41 @@ def _build_fallback_decision(
                 routing_version=_routing_version,
             )
 
-    # 2. Deterministic first-allowed
+    # 2. Top-embedding-score fallback — when we have candidates, use the
+    # top scorer even if below the noise floor. This is "least-bad guess"
+    # rather than "alphabetic luck-of-the-draw." A buyer-side fairness
+    # opinion prompt that scores 0.28 on `finance-fairness-opinion` and
+    # 0.05 on `actuarial-modeling` will now route to the former even
+    # under the FALLBACK path, not the latter (which used to win because
+    # `actuarial-modeling` sorts first alphabetically).
+    if candidates:
+        # Filter to candidates that are still in the tenant-allowed set.
+        # `candidates` comes from the embedding step, which already
+        # respects the allowed_agents set; this re-filter is defensive.
+        for cand in candidates:
+            if cand.agent_id in allowed_ids:
+                top_agent = registry.get(cand.agent_id)
+                if top_agent is not None:
+                    return top_agent, RouteDecision(
+                        agent_id=top_agent.agent_id,
+                        agent_name=top_agent.name,
+                        industry=top_agent.industry,
+                        # Surface the actual score even though it's low —
+                        # FE displays this; users see "63% match" instead
+                        # of an opaque 0.0.
+                        confidence=float(getattr(cand, "score", 0.0) or 0.0),
+                        reason=(
+                            f"low-confidence top match ({reason}; "
+                            f"score={getattr(cand, 'score', 0.0):.3f})"
+                        ),
+                        source="fallback",
+                        confidence_tier="low",
+                        candidates=[],
+                        routing_version=_routing_version,
+                    )
+
+    # 3. Last-resort safety net — alphabetic-first only when we have no
+    # embedding candidates at all (embedding service down, etc.).
     if allowed_agents:
         sorted_agents = sorted(allowed_agents, key=lambda a: a.agent_id)
         first = sorted_agents[0]
@@ -776,7 +817,7 @@ def _build_fallback_decision(
             agent_name=first.name,
             industry=first.industry,
             confidence=0.0,
-            reason=f"deterministic fallback ({reason})",
+            reason=f"alphabetic last-resort fallback ({reason})",
             source="fallback",
             confidence_tier="low",
             candidates=[],
@@ -967,13 +1008,32 @@ async def route_to_agent(
         source = "embedding"
         reason = f"medium confidence accepted: {gate.reason}"
     elif gate.action == GateAction.FALLBACK:
+        # Pass embedding candidates so the fallback can pick the top-
+        # scoring match instead of alphabetic-first.
         fb = _build_fallback_decision(
             registry,
             tenant_ctx,
             allowed_agents,
             reason="scores below noise floor",
             fallback_reason_metric="low_confidence",
+            candidates=candidates,
         )
+        # Diagnostic: when fallback fires, record the top-3 scores so
+        # we can tell from logs WHY embedding routing missed.
+        try:
+            _top3 = candidates[:3] if candidates else []
+            logger.warning(
+                "routing_fallback_low_confidence",
+                top_candidates=[
+                    {"agent_id": c.agent_id, "score": float(c.score)}
+                    for c in _top3
+                ],
+                tenant_id=tenant_ctx.tenant_id,
+                noise_threshold=thresholds.noisy,
+            )
+        # rationale: diagnostic best-effort; never block routing
+        except Exception:
+            pass
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
         agent, decision = fb
@@ -1003,6 +1063,7 @@ async def route_to_agent(
             allowed_agents,
             reason="LLM tiebreak produced no valid candidate",
             fallback_reason_metric=reason_metric,
+            candidates=candidates,
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")

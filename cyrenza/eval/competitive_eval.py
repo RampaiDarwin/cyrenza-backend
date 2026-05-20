@@ -186,6 +186,104 @@ COMPETITOR_PROFILES: dict[str, CompetitorProfile] = {
             "lift Cyrenza's specialist agents add over raw model."
         ),
     ),
+    # 2026-05-11 — extended from 2 verticals to 8 per the plan.
+    # Insurance, CRE, Residential RE, Marketing got dedicated proxy
+    # profiles so the benchmark gate has a credible per-vertical
+    # comp beyond the cross-cutting frontier baseline.
+    "insurance_proxy": CompetitorProfile(
+        competitor_id="insurance_proxy",
+        display_name="Insurance Generalist (proxy)",
+        verticals=("insurance",),
+        rival_provider="openai",
+        rival_model="gpt-5-4",
+        proxy_system_prompt=(
+            "You are an AI assistant for insurance professionals — "
+            "underwriters, claims adjusters, actuaries, broker / agent "
+            "operations. Produce thorough, citation-backed analysis "
+            "with explicit reference to policy language, coverage "
+            "terms, exclusions, applicable statutes / regulations, and "
+            "loss-history data. Address coverage triggers, defense "
+            "obligations, reservation-of-rights posture, and material "
+            "exposure explicitly. Maintain a professional underwriting "
+            "/ claims tone."
+        ),
+        notes=(
+            "Proxy: GPT-5.4 with insurance-generalist system prompt. "
+            "No named dominant AI competitor for the insurance "
+            "vertical as of 2026-05; replace with a real API when "
+            "one emerges."
+        ),
+    ),
+    "cre_proxy": CompetitorProfile(
+        competitor_id="cre_proxy",
+        display_name="CRE Generalist (proxy)",
+        verticals=("commercial_real_estate",),
+        rival_provider="openai",
+        rival_model="gpt-5-4",
+        proxy_system_prompt=(
+            "You are an AI assistant for commercial real estate "
+            "professionals — acquisitions, capital markets, asset "
+            "management, leasing, development. Produce thorough, "
+            "citation-backed analysis with explicit reference to "
+            "comparable transactions, lease structures, cap rates, "
+            "DSCR, LTV, in-place vs market rent, vacancy assumptions, "
+            "exit assumptions, and applicable land-use / zoning / tax "
+            "context. Quantify findings with precise numbers and "
+            "linked sources. Maintain an institutional-CRE tone."
+        ),
+        notes=(
+            "Proxy: GPT-5.4 with CRE-generalist system prompt. No "
+            "named dominant AI competitor in CRE as of 2026-05; "
+            "replace with a real API when one emerges."
+        ),
+    ),
+    "residential_proxy": CompetitorProfile(
+        competitor_id="residential_proxy",
+        display_name="Residential RE Generalist (proxy)",
+        verticals=("residential_real_estate",),
+        rival_provider="openai",
+        rival_model="gpt-5-4",
+        proxy_system_prompt=(
+            "You are an AI assistant for residential real estate "
+            "professionals — buyer / seller agents, mortgage brokers, "
+            "appraisers, property managers. Produce thorough analysis "
+            "with explicit reference to comparable sales, days-on-"
+            "market, list-to-sale ratios, mortgage rate context, HOA "
+            "and tax cost considerations, market-trend signals, and "
+            "applicable local regulation. Quantify findings with "
+            "precise numbers and cite the comps. Maintain a "
+            "client-advisory tone appropriate for retail buyers + "
+            "sellers."
+        ),
+        notes=(
+            "Proxy: GPT-5.4 with residential-generalist system "
+            "prompt. No named dominant AI competitor in residential "
+            "RE as of 2026-05."
+        ),
+    ),
+    "marketing_proxy": CompetitorProfile(
+        competitor_id="marketing_proxy",
+        display_name="Marketing Generalist (proxy)",
+        verticals=("marketing",),
+        rival_provider="openai",
+        rival_model="gpt-5-4",
+        proxy_system_prompt=(
+            "You are an AI assistant for senior marketing operators — "
+            "CMOs, brand directors, growth leads, media planners. "
+            "Produce thorough, evidence-backed analysis with explicit "
+            "reference to channel performance data, attribution "
+            "methodology, audience segments, creative strategy "
+            "frameworks, brand-equity considerations, and competitive "
+            "positioning. Quantify findings (CAC, LTV, ROAS, MER, "
+            "incremental lift) with precise numbers and cite sources. "
+            "Maintain a senior-marketing-operator tone."
+        ),
+        notes=(
+            "Proxy: GPT-5.4 with marketing-generalist system "
+            "prompt. No named dominant AI competitor for the "
+            "marketing vertical as of 2026-05."
+        ),
+    ),
 }
 
 

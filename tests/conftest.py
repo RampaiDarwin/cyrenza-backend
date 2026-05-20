@@ -88,7 +88,6 @@ def agent_registry(tmp_path):
             {"tool_id": "calculator"},
             {"tool_id": "vault_search"},
             {"tool_id": "vault_fetch"},
-            {"tool_id": "rag_query"},
             {"tool_id": "create_artifact"},
         ],
         "system_prompt": "You are a test financial analyst agent.",
@@ -276,9 +275,17 @@ def make_test_token(
 def auth_headers(
     user_id: str = "test-user-123",
     tenant_id: str = "test-tenant-456",
+    role: str = "admin",
 ) -> dict[str, str]:
-    """Return Authorization headers with a valid JWT."""
-    token = make_test_token(user_id=user_id, tenant_id=tenant_id)
+    """Return Authorization headers with a valid JWT.
+
+    ``role`` defaults to ``"admin"`` for back-compat with existing tests
+    that don't care about workspace-membership checks (admin bypass means
+    they continue to pass without test rewrites). Pass ``role="user"``
+    explicitly when testing membership / workspace-role enforcement —
+    tenant admins bypass the workspace gate by design.
+    """
+    token = make_test_token(user_id=user_id, tenant_id=tenant_id, role=role)
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -343,6 +350,11 @@ async def test_client(agent_registry):
 
     # Inject test dependencies
     app.state.agent_registry = agent_registry
+    # Expose the test session_factory on app.state so tests can seed
+    # data through direct DB access without re-creating a fixture.
+    # Read by tests via `test_client._transport.app.state.session_factory_test`
+    # (httpx.AsyncClient with ASGITransport exposes `_transport.app`).
+    app.state.session_factory_test = session_factory
 
     # Override get_session to use our test DB
     async def _test_get_session():

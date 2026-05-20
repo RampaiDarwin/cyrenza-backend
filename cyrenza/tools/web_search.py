@@ -226,7 +226,7 @@ class WebSearchTool(BaseTool):
             "with titles, snippets, and URLs. Use for live market data, current rates, "
             "regulatory changes, news, and any information that may have changed recently. "
             "Do NOT use for information already in the vault or knowledge base — "
-            "use vault_search or rag_query for internal documents. "
+            "use vault_search for internal documents. "
             "EFFICIENCY: Use broad queries that cover multiple sub-topics rather than "
             "one narrow search per question. For a research briefing, 2-4 well-crafted "
             "searches beat 10+ narrow ones. Set num_results=15-20 for comprehensive coverage. "
@@ -385,7 +385,12 @@ class WebSearchTool(BaseTool):
                 outcome=OUTCOME_OK,
                 error=None,
             )
-            return ToolResult.success({**cached, "retry_count": 0})
+            return ToolResult.success(
+                {**cached, "retry_count": 0},
+                preview_text=_build_web_search_preview(
+                    cached, retry_count=0, cache_hit=True,
+                ),
+            )
 
         # Dispatch to the selected backend. ``search_fn`` returns the
         # unified ToolResult shape every backend emits.
@@ -470,6 +475,14 @@ class WebSearchTool(BaseTool):
             error=result.error_message if result.is_error else last_error,
         )
 
+        # Phase D — surface result count + retry/fallback context on
+        # the chip so the user sees "12 results via Serper (Parallel
+        # AI 3 retries failed)" rather than guessing whether anything
+        # came back.
+        if not result.is_error and isinstance(result.data, dict):
+            result.preview_text = _build_web_search_preview(
+                result.data, retry_count=retry_count, cache_hit=False,
+            )
         return result
 
 
@@ -485,6 +498,58 @@ def _domain_of(url: str) -> str:
     # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
     except Exception:
         return ""
+
+
+def _build_web_search_preview(
+    data: dict,
+    *,
+    retry_count: int,
+    cache_hit: bool,
+) -> str | None:
+    """Phase D (2026-05-15) — web_search preview-text generator.
+
+    Surfaces a one-line summary on the tool_result chip:
+      * 0 hits → ``"0 results"`` (silent-failure signal the user can see)
+      * cache hit → ``"N results · cached"``
+      * Parallel AI fallback to Serper → ``"N results via Serper"``
+      * retries on Parallel AI → ``"N results · 3 retries"``
+      * primary success → ``"N results · top: foo.com, bar.com, baz.com"``
+    """
+    if not isinstance(data, dict):
+        return None
+    try:
+        results = data.get("results") or []
+        count = len(results)
+        provider = (data.get("provider") or "").strip()
+    # rationale: chip preview is best-effort; fall back to no preview on unexpected shape
+    except Exception:
+        return None
+    if count == 0:
+        if retry_count:
+            return f"0 results · {retry_count} retr" + ("ies" if retry_count != 1 else "y")
+        return "0 results"
+    bits: list[str] = [
+        f"{count} result" + ("s" if count != 1 else "")
+    ]
+    if cache_hit:
+        bits.append("cached")
+    elif provider and provider != "parallel":
+        bits.append(f"via {provider.title()}")
+    if retry_count:
+        bits.append(
+            f"{retry_count} retr" + ("ies" if retry_count != 1 else "y")
+        )
+    # Top-3 domain hints — keep within the 120-char ceiling.
+    if not cache_hit:
+        domains: list[str] = []
+        for r in results[:3]:
+            if isinstance(r, dict):
+                d = (r.get("domain") or _domain_of(r.get("url") or "")).strip()
+                if d:
+                    domains.append(d[:24])
+        if domains:
+            bits.append("top: " + ", ".join(domains))
+    return " · ".join(bits)
 
 
 def _excerpt_to_snippet(excerpts: list, fallback: str = "") -> str:

@@ -27,6 +27,11 @@ _VALID_SCOPES = ("conversation", "workspace", "tenant")
 
 
 class RememberTool(BaseTool):
+    # Silent — memory writes are internal. The user feels the effect
+    # when the agent recalls the saved fact in a later turn, not via
+    # a "Remembering…" chip mid-stream.
+    user_visible: bool = False
+
     @property
     def name(self) -> str:
         return "remember"

@@ -1,0 +1,66 @@
+workflow_id: business.operations.draft-process-improvement-proposal
+name: Draft Process Improvement Proposal
+
+catalog:
+  vertical: business
+  practice_area: operations
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a process-improvement proposal. Covers current-state
+    process map, baseline metrics (cycle time, error rate, FTE
+    hours), pain points + root causes, target-state process,
+    improvement levers (automation, redesign, role shifts),
+    expected savings, implementation plan, and risk mitigations.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: process_documentation
+      label: Current process documentation + metrics
+      type: vault_folder
+      required: true
+    - id: process_focus
+      label: Process scope (e.g., "expense reimbursement", "vendor onboarding")
+      type: text
+      required: true
+
+spec:
+  agent_id: process-improvement
+  intent: |
+    Produce a process improvement proposal for the named scope.
+  procedure: |
+    1. vault_analyze_folder on process documentation.
+    2. firm_knowledge_check on "process improvement proposal
+       template root cause savings" for firm structure.
+    3. Map current state:
+       - Process steps with owners
+       - Hand-off points
+       - Cycle time per step + total
+       - Error / rework rate
+       - FTE hours consumed
+    4. Identify pain points + root causes (5 Whys per major pain
+       point).
+    5. Design target state with named improvement levers:
+       - Automation candidates
+       - Redesign opportunities
+       - Role / responsibility shifts
+       - Tool consolidation
+    6. Quantify expected impact (cycle time reduction, error
+       reduction, FTE-hour savings, cost savings).
+    7. Build implementation plan (phasing, dependencies, owner).
+    8. Generate DOCX with current-state map, target-state map,
+       improvement levers, savings analysis, implementation plan,
+       risks.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to source
+      data.
+    - Root causes: 5 Whys minimum for each surfaced pain point;
+      never recommend a fix without root-cause analysis.
+    - Automation: estimate the engineering cost honestly — most
+      automation costs more than its first-year savings.
+    - Savings: recognize ANNUALIZED, not one-time. State the run-
+      rate.
+    - Implementation phasing: Foundation (3 mo) → Build (6 mo) →
+      Scale (12 mo) is the typical arc; deviation requires
+      justification.
+  output_template_id: null
+  plan_mode_policy: always

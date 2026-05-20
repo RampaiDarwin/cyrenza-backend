@@ -286,6 +286,11 @@ async def get_house_style(
         "section_label_aliases": dict(row.section_label_aliases or {}),
         "preferred_heading_depth": int(row.preferred_heading_depth or 3),
         "preferred_voice": str(row.preferred_voice or "third_person_formal"),
+        # 2026-05 Tier 2 / workstream 2: surface preferred_positions
+        # to the system-prompt assembler so the firm's standing stances
+        # ("we hold indemnity at 1× for SaaS deals") shape every output,
+        # not just synthesis. Each entry is {topic, position, rationale}.
+        "preferred_positions": list(row.preferred_positions or []),
     }
     _house_style_cache[tenant_id] = (payload, time.monotonic())
     return payload

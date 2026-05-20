@@ -246,39 +246,54 @@ async def run_artifact_bellwether(
         f"in the SSE stream"
     )
 
-    # --- Artifact content-block emitted with id + download_url -----------
-    artifact_starts = [
-        e for e in parsed
-        if e["event"] == "content_block_start"
-        and e["data"].get("content_block", {}).get("type") == "artifact"
+    # --- Artifact metadata travels on the create_artifact tool_result
+    #     event (2026-05-10: the dedicated artifact_block_start/stop
+    #     SSE channel was deleted as redundant with the tool_result
+    #     payload for the same call). One channel, one source of
+    #     truth. See `_DELETED_artifact_block_factories_2026_05_10`
+    #     in `cyrenza/pipeline/events.py` for the rationale.
+    create_artifact_starts = [
+        t for t in tool_starts
+        if t["data"]["content_block"].get("name") == expected_tool_name
     ]
-    assert len(artifact_starts) == 1, (
-        f"[{vertical_slug}] expected exactly one artifact content-block, "
-        f"got {len(artifact_starts)}"
+    assert len(create_artifact_starts) == 1, (
+        f"[{vertical_slug}] expected exactly one tool_use "
+        f"content_block_start for {expected_tool_name}, got "
+        f"{len(create_artifact_starts)}"
     )
-    assert artifact_starts[0]["data"]["content_block"]["artifact_id"], (
-        f"[{vertical_slug}] artifact content-block missing artifact_id"
+    artifact_tool_use_id = (
+        create_artifact_starts[0]["data"]["content_block"]["id"]
     )
 
-    artifact_stops = [
+    artifact_tool_results = [
+        e for e in parsed
+        if e["event"] == "tool_result"
+        and e["data"].get("tool_name") == expected_tool_name
+    ]
+    assert len(artifact_tool_results) == 1, (
+        f"[{vertical_slug}] expected exactly one tool_result for "
+        f"{expected_tool_name}, got {len(artifact_tool_results)}"
+    )
+    assert artifact_tool_results[0]["data"]["tool_use_id"] == artifact_tool_use_id, (
+        f"[{vertical_slug}] tool_result tool_use_id does not match the "
+        f"corresponding content_block_start"
+    )
+    assert artifact_tool_results[0]["data"]["is_error"] is False, (
+        f"[{vertical_slug}] {expected_tool_name} tool_result must "
+        f"report success"
+    )
+
+    artifact_tool_stops = [
         e for e in parsed
         if e["event"] == "content_block_stop"
-        and e["data"].get("metadata", {}).get("type") == "artifact"
+        and e["data"].get("metadata", {}).get("tool_name") == expected_tool_name
     ]
-    assert len(artifact_stops) == 1, (
-        f"[{vertical_slug}] expected exactly one artifact_block_stop"
+    assert len(artifact_tool_stops) == 1, (
+        f"[{vertical_slug}] expected exactly one content_block_stop "
+        f"closing the {expected_tool_name} tool block"
     )
-    meta = artifact_stops[0]["data"]["metadata"]
-    assert meta["artifact_id"], (
-        f"[{vertical_slug}] artifact_block_stop missing artifact_id"
-    )
-    assert meta["download_url"], (
-        f"[{vertical_slug}] artifact_block_stop missing download_url"
-    )
-    assert meta["artifact_id"] == (
-        artifact_starts[0]["data"]["content_block"]["artifact_id"]
-    ), (
-        f"[{vertical_slug}] artifact_id mismatch between start and stop"
+    assert artifact_tool_stops[0]["data"]["metadata"]["success"] is True, (
+        f"[{vertical_slug}] tool block did not close with success=True"
     )
 
     # --- Final stop reason is a clean end_turn ---------------------------

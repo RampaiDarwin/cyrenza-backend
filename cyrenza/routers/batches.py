@@ -211,6 +211,7 @@ async def _corpus_resume_generator(
         # interrupted producers.
         try:
             fresh = await fetch_stream_meta(redis, stream_id=stream_id)
+        # rationale: batch SSE streaming — best-effort frame; never break the response stream
         except Exception:
             fresh = meta
         if fresh and fresh.get("status") != "in_progress":

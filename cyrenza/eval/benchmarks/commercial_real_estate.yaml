@@ -1,0 +1,210 @@
+vertical: commercial_real_estate
+agent_id: cre-investment-memo
+description: |
+  Pilot benchmark for commercial-real-estate agents — investment
+  memos, underwriting, capital markets, lease analysis, portfolio
+  management, and market research. Prompts aim at a senior CRE
+  analyst's working surface: each demands a call, a recommended
+  structure, or a one-metric pivot. Curated as the starter set —
+  product + domain experts are expected to expand to 100+ before the
+  public leaderboard is promoted.
+
+prompts:
+  # --- Acquisitions + investment memos ----------------------------------------
+  - >-
+    Acquisition target: a 250k sqft Class B office tower in downtown
+    Austin at $42M ($168/sqft). Occupancy is 62% on a trailing basis,
+    WAULT 3.4 years, in-place NOI $2.1M. Three-year turnaround plan
+    contemplates $12M capex to reposition as flex-office. Underwriting
+    cap rate 7.5% at stabilisation. Produce an investment memo that
+    commits to a BUY / PASS recommendation with the one assumption
+    that most drives the call.
+  - >-
+    A value-add multifamily opportunity in Nashville: 320 units, 1993
+    vintage, 88% occupied, in-place rents 15% below market.
+    Acquisition price $68M ($212,500/unit); $15M unit renovation +
+    common-area capex proposed. Base-case IRR 17% on 5-year hold.
+    Recommend go/no-go + the single submarket data point to confirm.
+  - >-
+    Evaluate a $28M industrial asset acquisition: 165k sqft
+    distribution center in Inland Empire, leased to single tenant
+    (BBB credit) for 7 years at $11.50/sqft NNN. Cap rate 5.5% on
+    year-1 NOI. Recommend whether this is accretive to a core-plus
+    fund targeting 8% net IRR.
+  - >-
+    A retail-strip acquisition in suburban Phoenix: 85k sqft,
+    anchored by Sprouts (9-year lease remaining), 75% leased overall.
+    Acquisition at $22M (7.2% cap). Local demographics show 2.8%
+    population growth + 18% median income growth. Recommend BUY /
+    PASS with the one vacancy risk that most informs the call.
+
+  # --- Underwriting + financial structuring -----------------------------------
+  - >-
+    A lender is considering a $28M senior mortgage on a 180-unit
+    garden-style multifamily asset in Phoenix. DSCR at origination
+    1.42× on a 10-year I/O, 65% LTV on a $43M value. Market rent
+    growth projections are 4.5%/yr (above 3-yr average of 3.1%).
+    Concentration: 12% of lender's multifamily exposure in this MSA.
+    Produce a loan recommendation with the one concentration or
+    market risk that would make you DECLINE.
+  - >-
+    Underwrite a $55M bridge loan on a repositioning play: borrower
+    acquiring vacant office, converting to life sciences. Stabilised
+    value at $95M; current "as is" $60M. Recommend hold period,
+    amortization (I/O vs partial am), and the single completion
+    milestone to trigger the extension option.
+  - >-
+    A CMBS originator is evaluating a 5-year, $42M loan on a
+    suburban office tower with 70% leased WAULT 2.8 years. Recommend
+    the mezzanine tranche size, the debt-yield minimum, and the
+    single sweep mechanic (cash trap, excess-cash-flow sweep) most
+    appropriate for the tenant-rollover risk profile.
+  - >-
+    Structure a preferred-equity tranche in a multifamily
+    development deal: $140M total costs, $85M senior construction
+    loan, $25M common equity. Preferred 11% current + 14% accrual,
+    4-year term. Recommend the conversion / participation mechanic
+    given LP equity's 20% IRR target.
+
+  # --- Capital markets --------------------------------------------------------
+  - >-
+    A REIT is considering a $350M unsecured bond issuance to refi a
+    2027 maturity. Current 10-year swap rate 4.1%; REIT is BBB-
+    rated trading at +185bps. Last 5 BBB REIT issues priced at an
+    average +165bps. Recommend timing + tenor + whether to issue now
+    or wait for spread compression.
+  - >-
+    An open-end core fund has received $180M in redemption requests
+    against $2.4B AUM with 87% real-estate / 13% cash. Recommend the
+    three most urgent dispositions to raise liquidity, ordered by
+    execution speed relative to impact on portfolio IRR.
+  - >-
+    Evaluate a GP-led secondary: continuation vehicle for one trophy
+    office asset. GP proposes 20% step-up from 2021 cost basis.
+    Current LP fund has 4 years of remaining term; 65% of LPs have
+    signaled support. Recommend whether to roll or sell.
+  - >-
+    Assess the equity-raising environment for a $600M multifamily
+    value-add fund. Peer managers closed 40% below target in 2025.
+    Recommend the single differentiation feature (sector, region,
+    structure) most likely to accelerate the raise in 2026.
+
+  # --- Lease review + tenancy -------------------------------------------------
+  - >-
+    Review a 10-year, 25k sqft office lease draft: $48/sqft starting,
+    3% annual escalators, 2 months free rent, $45/sqft tenant-
+    improvement allowance, termination option at year 5 with 9-months
+    notice. Client is the landlord. Redline for value — commit to
+    the single change that most protects net effective rent.
+  - >-
+    Evaluate a retail tenant's request for a co-tenancy provision
+    that would reduce rent by 50% if the mall loses two of three
+    anchors. Client is the landlord. Recommend whether to accept,
+    modify, or reject the ask.
+  - >-
+    Analyze a tenant's request to convert their 50k sqft of office
+    space to lab/life-sciences use mid-term. Lease requires landlord
+    consent. Recommend the three conditions to attach (HVAC upgrade,
+    compliance escrow, expanded-use rent) in order of negotiating
+    priority.
+  - >-
+    Assess a mid-term recapture clause triggered when tenant subleases
+    >30% of premises. Tenant wants to sublease 45% to a co-working
+    operator. Client is the landlord. Recommend recapture or approve-
+    with-conditions, defend with one decisive factor.
+
+  # --- Zoning + entitlements --------------------------------------------------
+  - >-
+    A vertical-mixed-use development in San Diego faces a height
+    reduction from 125 ft to 85 ft under a pending zoning overlay.
+    Pro-forma assumed 180 units on 8 floors. Recommend the single
+    redesign (density, unit mix, material cost) that most preserves
+    IRR given a 35% reduction in rentable sqft.
+  - >-
+    Evaluate an SB 35 streamlining application for a 120-unit
+    affordable project in San Jose: checks most SB 35 criteria but
+    fails the 10% affordability threshold (proposal is at 8%).
+    Recommend whether to amend and refile, challenge the threshold
+    interpretation, or pursue traditional entitlement.
+  - >-
+    A proposed 50k sqft industrial expansion triggers an AB 52
+    tribal consultation under CEQA. Tribe has requested archaeology
+    monitoring + cultural easement. Recommend the cost-benefit of
+    accepting vs negotiating a reduced scope.
+
+  # --- 1031 exchanges + tax ---------------------------------------------------
+  - >-
+    Evaluate a Section 1031 exchange scenario: seller is disposing
+    of a $18M industrial asset with $11M basis, looking to acquire
+    two $10M replacement properties within 45 days. Identify the one
+    IRS rule that is most likely to trip up this exchange and the
+    exact structural change to make to preserve deferral.
+  - >-
+    A reverse 1031 exchange with EAT structure: $42M target property
+    closing in 3 weeks, seller has not yet listed relinquished
+    property. Recommend whether the 180-day window can realistically
+    accommodate a downleg sale, and the single risk mitigation most
+    worth paying for.
+  - >-
+    Evaluate an Opportunity Zone investment: $25M ground-up
+    multifamily project in a census-tract QOZ. Investor deferring
+    $8M of 2024 capital gains. Recommend whether to structure as a
+    QOF partnership or QOF corporation given a 10-year hold.
+
+  # --- Portfolio management + ops ---------------------------------------------
+  - >-
+    A $3.2B diversified CRE fund has office concentration at 34%
+    (target 25%), industrial at 18% (target 25%). Recommend the
+    single-highest-impact portfolio trade over the next 12 months
+    and the specific disposition + acquisition candidates by
+    property type / geography.
+  - >-
+    Evaluate capital allocation across three value-add business
+    plans in portfolio: Plan A (office-to-flex, 17% projected IRR,
+    24-month execution), Plan B (multifamily renovation, 15% IRR,
+    12-month), Plan C (industrial expansion, 14% IRR, 18-month).
+    Recommend prioritisation given $30M of remaining equity.
+  - >-
+    Assess property-management performance: 95% collections, 6%
+    vacancy, 8.5% turnover, capex 12% above budget. Recommend the
+    single operational KPI to push next quarter + the management-
+    fee-structure change that would align incentives.
+
+  # --- Market + macro research ------------------------------------------------
+  - >-
+    Evaluate the office market in Charlotte CBD given these 2026 Q1
+    signals: sublease availability +18% YoY, direct asking rents
+    flat, Class A vacancy 21%, Class B vacancy 28%. Recommend the
+    single investment strategy (B-value-add, A-discount, avoid) with
+    the decisive data point.
+  - >-
+    Assess multifamily market dynamics in Austin: 25k new units
+    delivered 2024-25 against absorption of 18k. Recent rent growth
+    0.5% trailing 12 months (vs 5% 3-year avg). Recommend whether
+    the market is at a trough / mid-correction / still declining and
+    the 6-month positioning.
+  - >-
+    Industrial market in the Inland Empire: availability up 400bps
+    YoY to 6.2%, asking rents flat after 4 years of double-digit
+    growth. Recommend whether the market is normalising or oversupplied,
+    and the specific deal-type (core-plus vs opportunistic) most
+    appropriate for a 2026 entry.
+
+  # --- ESG + specialty --------------------------------------------------------
+  - >-
+    A core-plus fund faces an LP-mandate that requires all
+    acquisitions to have an operational pathway to carbon-neutral by
+    2035. A Class B office acquisition requires $18/sqft of envelope
+    retrofit. Recommend how to structure the reserve + milestone
+    obligations in the acquisition LP.
+  - >-
+    Evaluate a Flood Factor 8 risk on a $55M Miami multifamily asset.
+    NFIP max coverage caps at $250k / building; excess markets quote
+    $2.40/sqft. Recommend whether to pursue, reshape, or pass on
+    the deal given an LP underwriting hurdle of 15% levered IRR.
+  - >-
+    Assess an affordable-housing tax-credit scenario: LIHTC 9%
+    allocation for 120 units, 15-year compliance period. Recommend
+    the structure (direct vs. syndication), equity price target, and
+    the single construction-period risk most worth a specific
+    contingency.

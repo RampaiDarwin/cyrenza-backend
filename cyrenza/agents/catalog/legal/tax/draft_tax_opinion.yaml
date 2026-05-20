@@ -1,0 +1,79 @@
+workflow_id: legal.tax.draft-tax-opinion
+name: Draft Tax Opinion
+
+catalog:
+  vertical: legal
+  practice_area: tax
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a tax opinion analyzing the federal income-tax
+    treatment of a proposed transaction or structure. Covers
+    factual background, applicable law (IRC sections, regulations,
+    revenue rulings, case authority), analysis, qualifications +
+    limitations, and conclusion at the appropriate confidence
+    level (more-likely-than-not / should / will). Suitable for
+    in-house tax + transaction-team review.
+  estimated_duration_seconds: 480
+  required_inputs:
+    - id: transaction_summary
+      label: Transaction / structure summary
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: opinion_question
+      label: Specific tax question (1-3 sentences)
+      type: text
+      required: true
+    - id: confidence_level
+      label: Requested confidence level (more-likely-than-not / should / will)
+      type: text
+      required: true
+
+spec:
+  agent_id: legal-tax-counsel
+  intent: |
+    Produce a tax opinion at the requested confidence level on the
+    named question.
+  procedure: |
+    1. document_extract on the transaction summary.
+    2. firm_knowledge_check on "tax opinion template federal income
+       tax confidence level" for firm structure.
+    3. web_search (regulatory backend) for current IRC sections,
+       Treasury regulations, revenue rulings, revenue procedures,
+       and case authority on the issue.
+    4. Compose the opinion with these sections:
+       - Facts (the assumed-true factual predicate)
+       - Issue presented
+       - Brief answer (at the named confidence level)
+       - Analysis:
+         - Statutory framework (IRC sections at issue)
+         - Regulatory guidance (Treasury regulations)
+         - Administrative authority (revenue rulings + procedures,
+           PLRs as persuasive only)
+         - Case authority (with weight per court hierarchy)
+         - Application to the facts
+       - Qualifications + limitations (assumptions, factual reliance,
+         scope)
+       - Conclusion at the requested level
+       - Signature block
+  house_rules: |
+    - Confidence levels are HIERARCHICAL:
+      - "more-likely-than-not" (>50% prob) — minimum for treaty
+        positions, certain disclosed positions
+      - "should" (~70-80% prob) — standard opinion level
+      - "will" (~90% prob) — highest, used for tax-shelter exemption
+        threshold under IRC §6664
+    - Citations to IRC must be precise (e.g., "IRC §382(l)(5)(B)").
+    - Treasury regulations: cite by Treas. Reg. §1.X-Y(a)(b).
+    - Cases: cite by case name + court + year. Tax Court opinions
+      have ~equal authority to district courts in their jurisdictions.
+    - Qualifications: standard tax-opinion qualifications are
+      MANDATORY (factual reliance, no-changes-in-law assumption,
+      scope limitation to federal tax — state tax separate).
+    - Conclusion: never exceed the requested confidence level.
+      Lower it if the analysis doesn't support the requested level.
+    - This is a DRAFT for tax-counsel review; the issued opinion
+      requires partner sign-off + client engagement letter scope.
+  output_template_id: null
+  plan_mode_policy: always

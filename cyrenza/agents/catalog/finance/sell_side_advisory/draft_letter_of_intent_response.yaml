@@ -1,0 +1,82 @@
+workflow_id: finance.sell_side_advisory.draft-letter-of-intent-response
+name: Draft Letter of Intent Response
+
+catalog:
+  vertical: finance
+  practice_area: sell_side_advisory
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a structured response analysis for a Letter of Intent
+    received in a sell-side process. Covers price comparison vs.
+    other bidders + valuation range, key term assessment (cash vs.
+    rollover, financing certainty, conditions), seller-friendliness
+    scoring, and recommended counter-positions. Suitable for seller
+    + bank discussion before LOI countersigned.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: received_loi
+      label: LOI received from bidder
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: process_context
+      label: Process context (other bidders + indicative ranges)
+      type: text
+      required: true
+    - id: seller_priorities
+      label: Seller priorities (price vs. structure vs. timing)
+      type: text
+      required: true
+
+spec:
+  agent_id: finance-sell-side-advisory
+  intent: |
+    Produce a structured response analysis on the received LOI.
+  procedure: |
+    1. document_extract on the LOI.
+    2. firm_knowledge_check on "LOI response template seller-side
+       term comparison" for firm structure.
+    3. Identify per the LOI:
+       - Headline price + structure (cash, stock, mixed)
+       - Bidder identity + financing source
+       - Conditions to closing (financing contingency, regulatory,
+         diligence, board approval)
+       - Exclusivity period requested
+       - Earnest deposit + escrow
+       - Definitive-agreement timeline
+       - Specific employment + retention provisions for management
+    4. Compare against:
+       - Other bidders' indicative ranges
+       - Seller's reservation price + walkaway
+       - Sector valuation comps
+    5. Score the LOI on 5 dimensions (each 1-5):
+       - Headline price
+       - Certainty of close (financing + conditions)
+       - Speed to close
+       - Tax efficiency to seller
+       - Strategic fit (employee continuity, brand preservation)
+    6. Recommend counter-positions:
+       - Counter on price (with floor)
+       - Tighten conditions (delete certain ones, narrow scope of
+         others)
+       - Shorten exclusivity (request 30 days, not 60)
+       - Increase deposit (to demonstrate certainty)
+       - Limit MAE definition + carve-outs
+    7. Generate DOCX memo with: LOI summary, comparison table vs.
+       alternatives + reservation price, dimension scoring,
+       counter-position recommendations, ranked priorities for
+       seller's negotiation strategy.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Price comparison: state HEADLINE vs. NET. After-tax + after-
+      transaction-cost net is what the seller actually receives.
+    - Certainty-of-close: heavily weight financing source. Strategic
+      buyers with cash on hand close faster than financial buyers
+      with financing contingencies.
+    - Exclusivity is the seller's biggest concession; recommend
+      shortest period the bidder accepts (30 days typical, 45-60
+      acceptable for complex deals).
+    - Counter-positions: SPECIFIC dollar/days/percentage targets,
+      not vague directional asks.
+  output_template_id: null

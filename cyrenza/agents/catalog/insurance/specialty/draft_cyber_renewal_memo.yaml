@@ -1,0 +1,77 @@
+workflow_id: insurance.specialty.draft-cyber-renewal-memo
+name: Draft Cyber Renewal Memo
+
+catalog:
+  vertical: insurance
+  practice_area: specialty
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a cyber-insurance renewal recommendation. Covers prior
+    claims activity, security control posture changes, ransomware
+    exposure, third-party / supply chain risk, regulatory exposure
+    (GDPR / state data-breach laws), recommended coverage structure
+    (1st party + 3rd party), sublimits, and waiting periods.
+    Suitable for broker / underwriter discussion.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: security_assessment
+      label: Most recent security assessment / pen-test report
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: claims_history
+      label: Prior cyber claims (if any) + near-miss incidents
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: false
+    - id: expiring_terms
+      label: Expiring cyber policy terms (limits, retentions, pricing)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+
+spec:
+  agent_id: insurance-cyber
+  intent: |
+    Produce a cyber-insurance renewal recommendation memo.
+  procedure: |
+    1. document_extract on security assessment, claims history,
+       and expiring terms.
+    2. firm_knowledge_check on "cyber insurance renewal template
+       ransomware controls" for firm structure.
+    3. Identify control posture changes since last renewal:
+       - MFA coverage (admin + remote + privileged users)
+       - EDR / XDR deployment + monitoring
+       - Backup posture (immutable / off-network / tested)
+       - Patch management cadence
+       - Privileged access management
+       - Email security (DMARC, sandbox)
+       - Awareness training cadence
+       - Incident response plan testing
+    4. Identify exposure changes: revenue, employee count, data
+       volume, third-party SaaS dependencies, regulatory environment.
+    5. Generate DOCX with:
+       - Executive summary + renewal recommendation
+       - Control posture vs. last renewal
+       - Exposure changes
+       - Recommended limit + retention
+       - Recommended sublimits (ransomware, BI, regulatory,
+         system failure)
+       - Waiting periods (BI hours)
+       - Co-insurance considerations
+       - Open items requiring underwriter follow-up
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to
+      assessment / claims / expiring policy.
+    - Ransomware sublimit: market trend is sub-$1M absent best-
+      in-class controls; flag if control posture supports higher.
+    - MFA gaps: any gap on admin or privileged users is a Major
+      flag — most carriers will decline or restrict ransomware
+      coverage absent full coverage.
+    - Backup posture: immutable + off-network + tested in last 12
+      months is the firm-standard for full ransomware coverage.
+    - Never quote a final premium — output is recommendation,
+      not binding.
+  output_template_id: null
+  plan_mode_policy: always

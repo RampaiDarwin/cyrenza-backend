@@ -168,16 +168,25 @@ async def test_tool_use_in_stream(agent_registry, db_session, mock_redis, auth_c
     parsed = _parse_sse_events(events)
     event_types = [e["event"] for e in parsed]
 
-    # Should have tool_use content blocks
+    # 2026-05-11 — chip-visibility audit: calculator is now a SILENT
+    # tool (internal computation, not user-visible evidence). The
+    # tool still EXECUTES (verified via call_count == 2 below), but
+    # no content_block_start / tool_executing / tool_result chip is
+    # emitted to the FE. The numeric answer surfaces in the agent's
+    # prose response.
     tool_starts = [
         e for e in parsed
         if e["event"] == "content_block_start"
         and e["data"].get("content_block", {}).get("type") == "tool_use"
     ]
-    assert len(tool_starts) >= 1
-    assert tool_starts[0]["data"]["content_block"]["name"] == "calculator"
+    # Calculator is silent — must NOT appear as a tool_use chip
+    assert not any(
+        t["data"]["content_block"].get("name") == "calculator"
+        for t in tool_starts
+    ), "Silent tool 'calculator' must not emit a content_block_start chip"
 
-    # Model should have been called twice (tool call + final answer)
+    # Model should have been called twice (tool call + final answer) —
+    # the tool ran on the server side regardless of chip visibility.
     assert call_count == 2
 
 
@@ -415,27 +424,47 @@ async def test_artifact_in_pipeline_stream(agent_registry, db_session, mock_redi
     ]
     assert any(t["data"]["content_block"]["name"] == "create_artifact" for t in tool_starts)
 
-    # Must have artifact SSE events with artifact_id
-    artifact_starts = [
-        e for e in parsed
-        if e["event"] == "content_block_start"
-        and e["data"].get("content_block", {}).get("type") == "artifact"
+    # 2026-05-10 — the dedicated artifact_block_start/stop SSE events
+    # were removed. Artifact metadata (artifact_id, title, format,
+    # download_url, etc.) now ships once: it is baked into the
+    # ``create_artifact`` tool_result content (model-visible) and onto
+    # the persisted ``MessageRow.tool_calls`` entry the FE reads on
+    # render. The SSE contract for the FE is just:
+    #   1) a ``tool_use`` content_block_start for ``create_artifact``
+    #      (asserted above)
+    #   2) a ``tool_result`` SSE event for the same tool_use_id with
+    #      ``is_error=false``
+    #   3) a ``content_block_stop`` closing the tool_use block with
+    #      ``tool_name='create_artifact'`` and ``success=true``
+    create_artifact_starts = [
+        t for t in tool_starts
+        if t["data"]["content_block"]["name"] == "create_artifact"
     ]
-    assert len(artifact_starts) == 1, "Expected exactly one artifact_block_start event"
-    assert artifact_starts[0]["data"]["content_block"]["artifact_id"], (
-        "artifact_block_start must include artifact_id for frontend rendering"
+    assert len(create_artifact_starts) == 1, (
+        "Expected exactly one tool_use content_block_start for create_artifact"
+    )
+    tool_use_id = create_artifact_starts[0]["data"]["content_block"]["id"]
+
+    tool_results = [
+        e for e in parsed
+        if e["event"] == "tool_result"
+        and e["data"].get("tool_name") == "create_artifact"
+    ]
+    assert len(tool_results) == 1, "Expected exactly one tool_result for create_artifact"
+    assert tool_results[0]["data"]["tool_use_id"] == tool_use_id
+    assert tool_results[0]["data"]["is_error"] is False, (
+        "create_artifact tool_result must report success"
     )
 
-    artifact_stops = [
+    create_artifact_stops = [
         e for e in parsed
         if e["event"] == "content_block_stop"
-        and e["data"].get("metadata", {}).get("type") == "artifact"
+        and e["data"].get("metadata", {}).get("tool_name") == "create_artifact"
     ]
-    assert len(artifact_stops) == 1, "Expected exactly one artifact_block_stop event"
-    stop_meta = artifact_stops[0]["data"]["metadata"]
-    assert stop_meta["artifact_id"], "artifact_block_stop must include artifact_id"
-    assert stop_meta["download_url"], "artifact_block_stop must include download_url"
-    assert stop_meta["artifact_id"] == artifact_starts[0]["data"]["content_block"]["artifact_id"]
+    assert len(create_artifact_stops) == 1, (
+        "Expected exactly one content_block_stop closing the create_artifact tool block"
+    )
+    assert create_artifact_stops[0]["data"]["metadata"]["success"] is True
 
     # Must complete with final text
     text_deltas = [

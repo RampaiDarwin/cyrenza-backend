@@ -1,0 +1,73 @@
+workflow_id: marketing.comms.draft-thought-leadership-calendar
+name: Draft Thought Leadership Calendar
+
+catalog:
+  vertical: marketing
+  practice_area: comms
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a quarterly thought-leadership content calendar covering
+    article topics, target authors, target publications, target
+    audiences, distribution mechanics, and success metrics.
+    Aligned with the firm's strategic narrative + business priorities.
+    Suitable for marketing + communications + executive sponsor
+    review.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: business_priorities
+      label: Quarterly business priorities + strategic narrative
+      type: text
+      required: true
+    - id: author_roster
+      label: Available authors (executives, partners, subject experts)
+      type: text
+      required: true
+    - id: prior_content_metrics
+      label: Prior thought-leadership performance (engagement, leads)
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: false
+
+spec:
+  agent_id: marketing-pr-plan
+  intent: |
+    Produce a quarterly thought-leadership content calendar.
+  procedure: |
+    1. document_extract on prior content metrics.
+    2. firm_knowledge_check on "thought leadership calendar template
+       quarterly content" for firm structure.
+    3. Map business priorities to content themes (typically 3-5
+       themes per quarter).
+    4. Per theme, develop 3-5 content concepts:
+       - Article / op-ed (long-form, named publication target)
+       - Podcast appearance (target shows + audience fit)
+       - Conference talk (target events with timing)
+       - Original research (proprietary data + survey-based)
+       - Webinar / video (in-house production)
+    5. Per content piece:
+       - Author + co-author
+       - Working title + 2-sentence abstract
+       - Target publication / venue
+       - Target audience
+       - Production timeline (research → draft → review → publish)
+       - Distribution channels (LinkedIn, email, paid amplification)
+       - Success metrics (downloads, leads, share-of-voice)
+    6. Build the quarterly calendar (week-by-week publication
+       schedule).
+    7. Generate DOCX with: theme overview, calendar table, per-
+       piece briefs, production tracker, success metrics.
+  house_rules: |
+    - Authors: 2-4 named per quarter; spreading across 10+ authors
+      dilutes voice and overburdens production.
+    - Target publications: TIER (T1: WSJ/HBR/Economist; T2: trade
+      pubs; T3: industry blogs). Realistic placement targets per
+      author's profile.
+    - Original research: at least 1-2 per quarter; sets the firm
+      apart from competitors recycling stale takes.
+    - Production timeline: realistic. Op-ed pitches to T1
+      publications take 2-4 weeks; original research 8-12 weeks
+      end-to-end.
+    - Distribution: planned simultaneously with creation, not
+      after. Publication-only without distribution is invisible.
+  output_template_id: null

@@ -61,21 +61,68 @@ _SOURCE_TYPE_TO_KIND: dict[str, CitationKind] = {
 
 
 # Incomplete-marker guard. Matches a trailing fragment that could
-# still grow into any of the three registered grammars. The regex
-# is an alternation of every kind's incomplete prefix so a stream
-# that flushes mid-``[WEB:...`` or mid-``[FACT:...`` is held back
-# exactly the same way the original PROV-only buffer handled
-# mid-``[PROV:...``.
+# still grow into any of the three registered grammars OR any of the
+# decoration patterns we strip server-side. The regex is an alternation
+# of every kind's incomplete prefix so a stream that flushes
+# mid-``[WEB:...`` or mid-``[CONFIDENCE:...`` is held back exactly the
+# same way the original PROV-only buffer handled mid-``[PROV:...``.
 #
-# A trailing ``[`` with any other letter (``[E``, ``[n``, ``[1``)
-# does *not* match — ordinary brackets flow through without latency.
+# A trailing ``[`` with any other letter (``[n``, ``[1``) does *not*
+# match — ordinary brackets flow through without latency.
 _INCOMPLETE_MARKER_RE = re.compile(
     r"\[(?:"
-    r"P(?:R(?:O(?:V(?::[^\]]*)?)?)?)?"       # PROV prefixes
-    r"|W(?:E(?:B(?::[^\]]*)?)?)?"            # WEB prefixes
-    r"|F(?:A(?:C(?:T(?::[^\]]*)?)?)?)?"      # FACT prefixes
+    r"P(?:R(?:O(?:V(?::[^\]]*)?)?)?)?"                   # PROV prefixes
+    r"|W(?:E(?:B(?::[^\]]*)?)?)?"                        # WEB prefixes
+    r"|F(?:A(?:C(?:T(?::[^\]]*)?)?)?)?"                  # FACT prefixes
+    # 2026-05 — hold-back decoration markers we strip server-side so
+    # split chunks like "[CONFI" + "DENCE:high:...]" don't leak the
+    # opening bracket through to the FE before the strip can match.
+    r"|C(?:O(?:N(?:F(?:I(?:D(?:E(?:N(?:C(?:E(?::[^\]]*)?)?)?)?)?)?)?)?)?)?"  # CONFIDENCE
+    r"|E(?:S(?:T(?:I(?:M(?:A(?:T(?:E)?)?)?)?)?)?)?"      # ESTIMATE
+    r"|U(?:N(?:V(?:E(?:R(?:I(?:F(?:I(?:E(?:D)?)?)?)?)?)?)?)?)?"  # UNVERIFIED
+    r"|V(?:E(?:R(?:I(?:F(?:Y)?)?)?)?)?"                  # VERIFY
+    r"|S(?:P(?:E(?:C(?:I(?:A(?:L(?:I(?:S(?:T(?: (?:R(?:E(?:V(?:I(?:E(?:W)?)?)?)?)?)?)?)?)?)?)?)?)?)?)?)?"  # SPECIALIST REVIEW
     r")?$"
 )
+
+
+# 2026-05 — decoration markers the model still emits despite the
+# system-prompt prohibition. Belt-and-suspenders strip so the user
+# never sees them even when the model leaks them. The list mirrors
+# every marker pattern the May 2026 cleanup explicitly removed from
+# the directives:
+#   [CONFIDENCE:level:reason]   — replaced by prose calibration
+#   [ESTIMATE], [UNVERIFIED]    — replaced by prose uncertainty statements
+#   [VERIFY], [SPECIALIST REVIEW] — older bracket-tag patterns from the
+#                                   GLOBAL_PREAMBLE that were also removed.
+# We strip aggressively but conservatively: only the literal patterns
+# above. Any other bracketed content (citation markers PROV/WEB/FACT/
+# FIRM/CONSULT, domain-native markers, defined-term tags like [Contract])
+# flows through untouched.
+_DECORATION_MARKER_RE = re.compile(
+    r"\[CONFIDENCE:[^\]]*\]"
+    r"|\[ESTIMATE\]"
+    r"|\[UNVERIFIED\]"
+    r"|\[VERIFY\]"
+    r"|\[SPECIALIST REVIEW\]"
+)
+
+
+def _strip_decoration_markers(text: str) -> str:
+    """Remove decoration markers from the visible text. Also collapses
+    any double-space artifact left behind ("X [CONFIDENCE:...] Y" → "X
+    Y" not "X  Y") and trims trailing whitespace before sentence-end
+    punctuation so a stripped marker at the end of a sentence doesn't
+    leave a floating space before the period."""
+    if not text:
+        return text
+    out = _DECORATION_MARKER_RE.sub("", text)
+    # Collapse runs of internal whitespace to a single space; preserve
+    # newlines and other intentional whitespace.
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    # Tidy "word ." → "word."
+    out = re.sub(r"[ \t]+([.,;:!?])", r"\1", out)
+    return out
 
 
 @dataclass
@@ -246,12 +293,35 @@ class StreamCitationBuffer:
         self._pending = ""
 
         # Hold back the tail if it looks like an in-progress marker
-        # of any registered kind. Ordinary brackets don't match.
+        # of any registered kind OR a decoration marker we strip
+        # server-side. Ordinary brackets don't match.
         tail_match = _INCOMPLETE_MARKER_RE.search(text)
         if tail_match is not None:
-            self._pending = text[tail_match.start():]
-            text = text[:tail_match.start()]
+            start = tail_match.start()
+            # Pull any preceding whitespace into pending too. Reason:
+            # when the held-back fragment turns out to be a stripped
+            # decoration marker (CONFIDENCE / ESTIMATE / etc.), the
+            # adjacent whitespace must vanish with it — otherwise
+            # sentence-end punctuation in the next chunk lands after
+            # a stray space ("Result is solid ." instead of "Result
+            # is solid."). When the fragment is a real citation
+            # marker, the whitespace returns to the text on the next
+            # chunk and the citation processing preserves it normally.
+            while start > 0 and text[start - 1] in " \t":
+                start -= 1
+            self._pending = text[start:]
+            text = text[:start]
 
+        if not text:
+            return "", []
+
+        # 2026-05 — strip decoration markers (CONFIDENCE / ESTIMATE /
+        # UNVERIFIED / VERIFY / SPECIALIST REVIEW) BEFORE the citation
+        # marker pass so they never reach the FE, even when the model
+        # leaks them despite the prompt prohibition. The hold-back
+        # logic above ensures split-across-chunks markers get assembled
+        # in `pending` before the strip runs.
+        text = _strip_decoration_markers(text)
         if not text:
             return "", []
 

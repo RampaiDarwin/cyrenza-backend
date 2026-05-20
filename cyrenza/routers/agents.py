@@ -35,19 +35,68 @@ async def list_models(
     }
 
 
+async def _resolve_agent_allowlist(
+    auth: AuthContext,
+    session,
+    workspace_id: str | None,
+) -> tuple[list[str], list[str]]:
+    """Compute (enabled_industries, disabled_agents) for the caller.
+
+    Two-tier filtering:
+      * Tenant tier — tenant.enabled_industries +
+        tenant.settings.disabled_agents (existing behaviour)
+      * Workspace tier — when ``workspace_id`` is provided, the union of
+        the tenant's disabled list AND the workspace's
+        ``settings.disabled_agents`` JSON list applies. Workspace admins
+        can disable specific agents within their workspace beyond the
+        tenant-level rules.
+
+    Returns (enabled_industries, effective_disabled_agents). The agent
+    registry consumes the second list to filter the agent fleet.
+    """
+    from cyrenza.models import TenantRow, WorkspaceRow
+
+    tenant = await session.get(TenantRow, auth.tenant_id)
+    enabled = tenant.enabled_industries if tenant else []
+    tenant_disabled = list(
+        (tenant.settings or {}).get("disabled_agents", []) if tenant else []
+    )
+    if workspace_id:
+        ws = await session.get(WorkspaceRow, workspace_id)
+        if ws and ws.tenant_id == auth.tenant_id:
+            ws_disabled = list((ws.settings or {}).get("disabled_agents", []))
+            # Union — both tiers' disable lists apply.
+            tenant_disabled = sorted(set(tenant_disabled) | set(ws_disabled))
+    return enabled, tenant_disabled
+
+
 @router.get("/agents", response_model=list[AgentInfo])
 async def list_agents(
     request: Request,
     industry: str | None = Query(None),
+    workspace_id: str | None = Query(
+        None,
+        description=(
+            "Optional. When provided, the result is filtered by the workspace's "
+            "agent allowlist (settings.disabled_agents) in addition to the "
+            "tenant-level rules. Caller must be a member of the workspace."
+        ),
+    ),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import TenantRow
+    from cyrenza.app_utils import require_workspace_member
     registry: AgentRegistry = request.app.state.agent_registry
 
-    tenant = await session.get(TenantRow, auth.tenant_id)
-    enabled = tenant.enabled_industries if tenant else []
-    disabled = (tenant.settings or {}).get("disabled_agents", []) if tenant else []
+    # Membership enforcement on workspace-scoped queries.
+    if workspace_id:
+        await require_workspace_member(
+            workspace_id, auth, session, min_role="viewer",
+        )
+
+    enabled, disabled = await _resolve_agent_allowlist(
+        auth, session, workspace_id,
+    )
     agents = registry.get_for_tenant(enabled, disabled)
 
     if industry:
@@ -71,15 +120,21 @@ async def list_agents(
 async def get_agent(
     agent_id: str,
     request: Request,
+    workspace_id: str | None = Query(None),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import TenantRow
+    from cyrenza.app_utils import require_workspace_member
     registry: AgentRegistry = request.app.state.agent_registry
 
-    tenant = await session.get(TenantRow, auth.tenant_id)
-    enabled = tenant.enabled_industries if tenant else []
-    disabled = (tenant.settings or {}).get("disabled_agents", []) if tenant else []
+    if workspace_id:
+        await require_workspace_member(
+            workspace_id, auth, session, min_role="viewer",
+        )
+
+    enabled, disabled = await _resolve_agent_allowlist(
+        auth, session, workspace_id,
+    )
     allowed_ids = {a.agent_id for a in registry.get_for_tenant(enabled, disabled)}
 
     if agent_id not in allowed_ids:

@@ -56,29 +56,39 @@ def clear_current_tenant() -> None:
 def _register_rls_hooks(engine: AsyncEngine) -> None:
     """
     Register SQLAlchemy event hooks that propagate tenant_id to PostgreSQL sessions.
-    SET LOCAL scopes to the current transaction — safe for connection pooling.
+
+    Listens on the per-transaction ``begin`` event (not ``checkout``) so that
+    ``set_config(..., is_local=true)`` lands inside the transaction the
+    application query will actually run in. The earlier ``checkout`` variant
+    set the GUC inside an implicit autocommit micro-transaction that ended
+    immediately after the call — by the time the real transaction began, the
+    setting was already gone, so RLS policies (``current_setting('app.current_tenant_id', true)``)
+    saw NULL and silently let every row through.
+
+    Uses ``set_config(name, value, is_local=true)`` rather than ``SET LOCAL``
+    because the latter does not accept parameter binding for the value;
+    ``set_config`` does via SQLAlchemy ``text()`` bindparams, so the tenant_id
+    is never interpolated into the SQL string.
+
     No-op for SQLite (tests).
     """
-    is_postgres = "postgresql" in str(engine.url)
-    if not is_postgres:
+    if "postgresql" not in str(engine.url):
         return
 
-    @event.listens_for(engine.sync_engine, "checkout")
-    def _set_tenant_on_checkout(dbapi_conn, connection_record, connection_proxy):
-        """Set tenant_id when a connection is checked out from the pool.
+    @event.listens_for(engine.sync_engine, "begin")
+    def _set_tenant_on_begin(conn):
+        """Bind ``app.current_tenant_id`` for the duration of this transaction.
 
-        Uses ``set_config(name, value, is_local=true)`` rather than ``SET LOCAL``
-        because the latter does not accept parameter binding for the value;
-        ``set_config`` does, so the tenant_id never enters the SQL string.
+        Fires after ``BEGIN`` on the real connection so the GUC outlives
+        the call and is visible to RLS predicates on subsequent statements
+        in this transaction.
         """
         tenant_id = _current_tenant_id.get(None)
         if tenant_id:
-            cursor = dbapi_conn.cursor()
-            cursor.execute(
-                "SELECT set_config('app.current_tenant_id', %s, true)",
-                (tenant_id,),
+            conn.execute(
+                text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                {"tid": tenant_id},
             )
-            cursor.close()
 
     logger.info("rls_hooks_registered")
 

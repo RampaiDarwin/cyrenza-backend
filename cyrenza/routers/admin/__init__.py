@@ -38,6 +38,9 @@ from cyrenza.routers.admin.debug import (
     admin_reindex,
     admin_reload_agents,
     admin_review_rollup,
+    admin_chat_reviewer_flagged_messages,
+    admin_chat_reviewer_stats,
+    admin_quality_overview,
     list_ingestion_dlq,
     retry_ingestion,
 )
@@ -139,6 +142,34 @@ from cyrenza.routers.admin.walls import (
     update_wall,
 )
 from cyrenza.routers.admin.walls import router as _walls_router
+# Phase H Week 5 — admin endpoints for the matter async-work queue.
+from cyrenza.routers.admin.async_work import router as _async_work_router
+# Phase G8 — conversation→catalog-workflow promotion.
+from cyrenza.routers.admin.workflow_promotion import (
+    promote_from_message,
+)
+from cyrenza.routers.admin.workflow_promotion import (
+    router as _workflow_promotion_router,
+)
+# Phase G6 — per-workflow learning dashboard.
+from cyrenza.routers.admin.workflow_learning import (
+    get_workflow_learning_report,
+)
+from cyrenza.routers.admin.workflow_learning import (
+    router as _workflow_learning_router,
+)
+# Phase H.3 — historical-seeding admin endpoints (firm-knowledge bulk
+# legacy upload + admin approval flow).
+from cyrenza.routers.admin.firm_knowledge_seed import (
+    approve_seed_job_endpoint,
+    create_and_stage_seed_job,
+    get_seed_job,
+    list_seed_jobs,
+    reject_seed_job_endpoint,
+)
+from cyrenza.routers.admin.firm_knowledge_seed import (
+    router as _firm_knowledge_seed_router,
+)
 
 
 router = APIRouter(tags=["admin"])
@@ -156,6 +187,10 @@ router.include_router(_benchmarks_admin_router)
 router.include_router(_firm_pov_router)
 router.include_router(_embedding_budget_router)
 router.include_router(_walls_router)
+router.include_router(_workflow_promotion_router)
+router.include_router(_workflow_learning_router)
+router.include_router(_async_work_router)
+router.include_router(_firm_knowledge_seed_router)
 
 
 __all__ = [
@@ -197,6 +232,9 @@ __all__ = [
     "admin_reindex",
     "admin_reload_agents",
     "admin_review_rollup",
+    "admin_chat_reviewer_flagged_messages",
+    "admin_chat_reviewer_stats",
+    "admin_quality_overview",
     "list_ingestion_dlq",
     "retry_ingestion",
     # corpus budgets (Tier E5)
@@ -226,4 +264,8 @@ __all__ = [
     "list_walls",
     "toggle_wall",
     "update_wall",
+    # workflow promotion (Phase G8)
+    "promote_from_message",
+    # workflow learning (Phase G6)
+    "get_workflow_learning_report",
 ]

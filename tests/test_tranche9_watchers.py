@@ -65,10 +65,11 @@ async def _seed_tenant(db_session):
 def test_parse_topic_change_config():
     cfg = parse_config("topic_change", {
         "query": "SEC guidance on ETF share classes",
-        "sources": ["rag_query", "web_search"],
+        "sources": ["vault_search", "web_search"],
     })
     assert isinstance(cfg, TopicChangeConfig)
     assert cfg.query.startswith("SEC")
+    assert "vault_search" in cfg.sources
     assert "web_search" in cfg.sources
     assert cfg.notification_level == "normal"
 

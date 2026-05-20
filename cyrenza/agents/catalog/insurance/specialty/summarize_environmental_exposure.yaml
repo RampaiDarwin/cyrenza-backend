@@ -1,0 +1,62 @@
+workflow_id: insurance.specialty.summarize-environmental-exposure
+name: Summarize Environmental Exposure
+
+catalog:
+  vertical: insurance
+  practice_area: specialty
+  deliverable_type: extraction
+  jurisdictions: [us]
+  description: |
+    Extracts a structured environmental-exposure summary from a
+    site investigation report or Phase II ESA. Covers historic
+    operations, identified contaminants, regulatory status,
+    remediation cost estimates, and recommended insurance product
+    (PLL, secured creditor, contractor pollution).
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: site_assessment
+      label: Phase I or Phase II ESA report
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: regulatory_correspondence
+      label: Regulatory correspondence folder (NOVs, consent orders)
+      type: vault_folder
+      required: false
+
+spec:
+  agent_id: insurance-environmental
+  intent: |
+    Extract a structured environmental exposure summary from the
+    named site assessment.
+  procedure: |
+    1. document_extract on the site assessment.
+    2. vault_analyze_folder on regulatory correspondence if
+       provided.
+    3. Identify and extract:
+       - Site address, current use, prior uses (chronological)
+       - Identified contaminants (substance + medium + extent)
+       - Regulatory status (open / closed / under investigation)
+       - Remediation cost estimate (if disclosed)
+       - Active enforcement (NOVs, consent orders)
+       - Adjacent-property concerns
+       - Vapor intrusion considerations (commercial / residential)
+    4. firm_knowledge_check on "environmental exposure summary
+       template insurance product matching" for product mapping.
+    5. Generate DOCX with: site overview, exposure summary table,
+       regulatory status, recommended insurance product (with
+       rationale), and open diligence items.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers to source ESA.
+    - Recommended product depends on transaction structure:
+      - Pollution Legal Liability (PLL): owner / operator standard
+      - Secured Creditor: lender protection on financing
+      - Contractor Pollution Liability (CPL): operations or
+        construction
+      - Site Pollution Incident Legal Liability (SPILL): industrial
+        operations
+    - Never represent the assessment as exhaustive — Phase II ESAs
+      have known limitations (sample density, depth).
+    - Vapor intrusion: always flag for residential or office use
+      cases when contaminants include VOCs.
+  output_template_id: null

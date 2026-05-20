@@ -26,7 +26,16 @@ def _yaml_files() -> list[Path]:
     """
     return sorted(
         p for p in AGENT_ROOT.rglob("*.yaml")
-        if p.is_file() and "_system" not in p.parts
+        if p.is_file()
+        and not any(
+            part in {
+                "_archive_history",
+                "_archetype_references",
+                "_defaults",
+                "_system",
+            }
+            for part in p.parts
+        )
     )
 
 
@@ -57,7 +66,6 @@ def test_canonical_template_present():
         spec = yaml.safe_load(f.read_text()) or {}
         guidance = spec.get("tool_usage_guidance", "")
         assert "DECIDING WHICH TOOL TO USE FIRST" in guidance, f
-        assert "rag_query" in guidance, f
         assert "vault_search" in guidance, f
         # Tranche 7: the three split tools must all be mentioned in
         # the routing matrix.
@@ -150,13 +158,13 @@ def test_hr_talent_management_routing_mentions_cv_shortlist():
 
 
 def test_chain_patterns_present_for_discovery_then_batch():
-    """The CHAIN PATTERNS section names rag_query → batch_process
+    """The CHAIN PATTERNS section names vault_search → batch_process
     so agents know multi-file analysis follows discovery."""
     for f in _yaml_files():
         spec = yaml.safe_load(f.read_text()) or {}
         guidance = spec.get("tool_usage_guidance", "")
         assert "CHAIN PATTERNS" in guidance
-        assert "rag_query → batch_process" in guidance
+        assert "vault_search → batch_process" in guidance
 
 
 def test_legacy_metadata_only_phrasing_removed():

@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>G4 Procedure Library — Visual Mockup</title>
+<style>
+  /* ---------------------------------------------------------------------
+     Visual mockup for G4 Procedure Library + Run Dialog. Static HTML/CSS
+     only — no backend calls. Three views toggled by the top tab bar:
+       1. Gallery
+       2. Detail
+       3. Run Dialog
+     Aesthetic mirrors the existing Cyrenza Platform Vite app:
+     monochrome neutrals, system-font stack, generous whitespace.
+     This file is intended as a design reference for the FE team — the
+     production implementation will use Next.js + Tailwind + shadcn-ui.
+     --------------------------------------------------------------------- */
+
+  :root {
+    --bg: #ffffff;
+    --bg-subtle: #fafafa;
+    --bg-muted: #f5f5f5;
+    --border: #e5e5e5;
+    --border-strong: #d4d4d4;
+    --text: #171717;
+    --text-muted: #737373;
+    --text-subtle: #a3a3a3;
+    --primary: #171717;
+    --primary-fg: #fafafa;
+    --accent: #f5f5f5;
+    --ring: #171717;
+    --success: #16a34a;
+    --warning: #d97706;
+    --danger: #dc2626;
+    --radius: 8px;
+    --radius-sm: 6px;
+    --radius-lg: 12px;
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.07), 0 2px 4px -2px rgb(0 0 0 / 0.05);
+    --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.05);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---- Mockup chrome (the tab bar that's NOT part of the real UI) ---- */
+  .mockup-chrome {
+    background: #18181b;
+    color: #fafafa;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border-bottom: 1px solid #27272a;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .mockup-chrome .label {
+    font-size: 12px;
+    color: #71717a;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .mockup-chrome button {
+    background: transparent;
+    border: 1px solid #3f3f46;
+    color: #a1a1aa;
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 13px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.15s;
+  }
+  .mockup-chrome button:hover {
+    background: #27272a;
+    color: #fafafa;
+  }
+  .mockup-chrome button.active {
+    background: #fafafa;
+    color: #18181b;
+    border-color: #fafafa;
+  }
+  .mockup-chrome .note {
+    margin-left: auto;
+    font-size: 12px;
+    color: #71717a;
+  }
+
+  /* ---- App shell (sidebar + main) ---- */
+  .app-shell { display: flex; min-height: calc(100vh - 49px); }
+  .app-sidebar {
+    width: 220px;
+    background: var(--bg-subtle);
+    border-right: 1px solid var(--border);
+    padding: 20px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .app-sidebar .brand {
+    font-weight: 600;
+    font-size: 16px;
+    padding: 6px 12px 16px;
+    color: var(--text);
+    letter-spacing: -0.01em;
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    cursor: pointer;
+    font-size: 13.5px;
+    font-weight: 500;
+    transition: all 0.12s;
+  }
+  .nav-item:hover { background: var(--accent); color: var(--text); }
+  .nav-item.active { background: var(--primary); color: var(--primary-fg); }
+  .nav-item .new-badge {
+    margin-left: auto;
+    font-size: 10px;
+    background: var(--primary);
+    color: var(--primary-fg);
+    padding: 2px 6px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .nav-item.active .new-badge { background: var(--primary-fg); color: var(--primary); }
+
+  .app-main { flex: 1; overflow-y: auto; }
+  .view { display: none; }
+  .view.active { display: block; }
+
+  /* ============================================================
+     VIEW 1 — Gallery
+     ============================================================ */
+  .gallery-header {
+    padding: 24px 32px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .gallery-header .title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    margin-bottom: 4px;
+  }
+  .gallery-header h1 {
+    font-size: 24px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: -0.02em;
+  }
+  .gallery-header .subtitle {
+    color: var(--text-muted);
+    font-size: 13.5px;
+  }
+  .gallery-header .search-row {
+    margin-top: 16px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  .search-input {
+    flex: 1;
+    max-width: 480px;
+    padding: 8px 12px 8px 36px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-size: 13.5px;
+    background: var(--bg-subtle) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2'><circle cx='11' cy='11' r='8'/><path d='m21 21-4.3-4.3'/></svg>") no-repeat 12px center;
+    font-family: inherit;
+    transition: all 0.15s;
+  }
+  .search-input:focus {
+    outline: none;
+    border-color: var(--ring);
+    background-color: var(--bg);
+  }
+
+  .gallery-body {
+    display: grid;
+    grid-template-columns: 240px 1fr;
+    gap: 32px;
+    padding: 24px 32px;
+    align-items: start;
+  }
+
+  /* Filter sidebar */
+  .filters {
+    position: sticky;
+    top: 24px;
+  }
+  .filter-section {
+    margin-bottom: 24px;
+  }
+  .filter-section h3 {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin: 0 0 8px;
+  }
+  .filter-item {
+    display: flex;
+    align-items: center;
+    padding: 4px 0;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--text);
+  }
+  .filter-item input { margin-right: 8px; accent-color: var(--primary); }
+  .filter-item .count {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  /* Card grid */
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 16px;
+  }
+  .procedure-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 18px 16px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 196px;
+  }
+  .procedure-card:hover {
+    border-color: var(--text-muted);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-1px);
+  }
+  .card-icon-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .card-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+    flex-shrink: 0;
+  }
+  .card-icon svg { width: 18px; height: 18px; }
+  .card-meta {
+    flex: 1;
+    min-width: 0;
+  }
+  .card-meta .practice {
+    font-size: 11px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-weight: 500;
+  }
+  .card-meta .name {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    margin-top: 2px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .card-description {
+    font-size: 13px;
+    color: var(--text-muted);
+    line-height: 1.45;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    flex: 1;
+  }
+  .card-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    margin-top: 4px;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 8px;
+    border-radius: 9999px;
+    background: var(--bg-muted);
+    color: var(--text-muted);
+  }
+  .badge.deliverable { background: var(--text); color: var(--primary-fg); }
+  .card-actions {
+    margin-left: auto;
+    display: flex;
+    gap: 6px;
+  }
+  .btn-ghost-sm {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.12s;
+  }
+  .btn-ghost-sm:hover { color: var(--text); border-color: var(--text-muted); }
+  .btn-primary-sm {
+    background: var(--primary);
+    color: var(--primary-fg);
+    border: 1px solid var(--primary);
+    padding: 4px 14px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.12s;
+  }
+  .btn-primary-sm:hover { background: #000; }
+
+  /* ============================================================
+     VIEW 2 — Detail page
+     ============================================================ */
+  .detail-header {
+    padding: 16px 32px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .breadcrumb {
+    font-size: 13px;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .breadcrumb:hover { color: var(--text); }
+
+  .detail-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    gap: 32px;
+    padding: 32px;
+    max-width: 1200px;
+  }
+  .detail-title-row {
+    grid-column: 1 / -1;
+    margin-bottom: 8px;
+  }
+  .detail-title-row h1 {
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin: 0 0 6px;
+  }
+  .detail-title-row .meta {
+    color: var(--text-muted);
+    font-size: 13.5px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .detail-title-row .meta .dot { color: var(--text-subtle); }
+  .detail-title-row .meta .juris-tag {
+    background: var(--bg-muted);
+    padding: 1px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .detail-section { margin-bottom: 28px; }
+  .detail-section h2 {
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin: 0 0 10px;
+  }
+  .detail-section .body {
+    font-size: 14px;
+    color: var(--text);
+    line-height: 1.65;
+  }
+  .detail-section .body p { margin: 0 0 8px; }
+  .detail-section .body code {
+    font-family: 'SF Mono', 'Monaco', 'Menlo', monospace;
+    font-size: 12.5px;
+    background: var(--bg-muted);
+    padding: 1px 5px;
+    border-radius: 3px;
+    color: var(--text);
+  }
+  .procedure-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    counter-reset: step;
+  }
+  .procedure-list li {
+    counter-increment: step;
+    padding: 8px 0 8px 32px;
+    position: relative;
+    border-bottom: 1px dashed var(--border);
+  }
+  .procedure-list li:last-child { border-bottom: 0; }
+  .procedure-list li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 8px;
+    width: 22px;
+    height: 22px;
+    background: var(--primary);
+    color: var(--primary-fg);
+    border-radius: 50%;
+    font-size: 11px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .house-rules-list { margin: 0; padding: 0 0 0 18px; color: var(--text); }
+  .house-rules-list li { padding: 4px 0; }
+
+  .right-rail { display: flex; flex-direction: column; gap: 18px; }
+  .panel {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-subtle);
+    padding: 18px;
+  }
+  .panel h3 {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin: 0 0 10px;
+  }
+  .btn-primary-lg {
+    width: 100%;
+    background: var(--primary);
+    color: var(--primary-fg);
+    border: 1px solid var(--primary);
+    padding: 10px 14px;
+    border-radius: var(--radius);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.12s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .btn-primary-lg:hover { background: #000; }
+  .sample-thumb {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background: var(--bg);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-subtle);
+    font-size: 12px;
+    margin-bottom: 8px;
+    background-image:
+      linear-gradient(180deg, transparent 95%, var(--border) 95%),
+      linear-gradient(90deg, var(--bg) 8%, var(--border) 8%, var(--border) 9%, var(--bg) 9%, var(--bg) 24%, var(--border) 24%, var(--border) 25%, var(--bg) 25%, var(--bg) 70%, var(--border) 70%, var(--border) 71%, var(--bg) 71%);
+    background-size: 100% 18px, 100% 18px;
+    background-repeat: repeat-y;
+  }
+  .sample-thumb-tag {
+    background: var(--bg);
+    padding: 4px 10px;
+    border-radius: 9999px;
+    border: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .learning-stat {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .learning-stat:last-child { border-bottom: 0; }
+  .learning-stat .label { color: var(--text-muted); }
+  .learning-stat .value { color: var(--text); font-weight: 500; }
+  .trend-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .trend-chip.declining { background: #ecfdf5; color: var(--success); }
+  .trend-chip.improving { background: #fef2f2; color: var(--danger); }
+  .trend-chip.stable { background: var(--bg-muted); color: var(--text-muted); }
+
+  .cluster-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    font-size: 13px;
+  }
+  .cluster-row .name { color: var(--text); }
+  .cluster-row .badge-eligible {
+    background: var(--text);
+    color: var(--primary-fg);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  /* ============================================================
+     VIEW 3 — Run dialog modal
+     ============================================================ */
+  .modal-backdrop {
+    position: fixed;
+    inset: 49px 0 0 0;
+    background: rgba(0,0,0,0.5);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 64px 24px;
+    z-index: 50;
+  }
+  .modal {
+    background: var(--bg);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    width: 100%;
+    max-width: 560px;
+    max-height: calc(100vh - 200px);
+    overflow-y: auto;
+  }
+  .modal-header {
+    padding: 20px 24px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .modal-header h2 {
+    font-size: 18px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+  .modal-header .sub {
+    margin-top: 2px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+  .modal-body { padding: 20px 24px; }
+  .form-field { margin-bottom: 18px; }
+  .form-field label {
+    display: block;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 6px;
+  }
+  .form-field label .required { color: var(--danger); margin-left: 2px; }
+  .form-field .helper {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 4px;
+  }
+  .field-input {
+    width: 100%;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-size: 13.5px;
+    font-family: inherit;
+    background: var(--bg);
+    transition: all 0.12s;
+  }
+  .field-input:focus {
+    outline: none;
+    border-color: var(--ring);
+  }
+  .file-drop {
+    border: 1.5px dashed var(--border-strong);
+    border-radius: var(--radius);
+    padding: 18px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 13px;
+    background: var(--bg-subtle);
+  }
+  .file-drop strong { color: var(--text); font-weight: 500; }
+  .file-drop .browse-link {
+    color: var(--text);
+    font-weight: 500;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .auto-detected {
+    background: #f0fdf4;
+    border: 1px solid #bbf7d0;
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    color: #14532d;
+    font-size: 13px;
+  }
+  .auto-detected .check {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--success);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+  .auto-detected .filename { font-weight: 500; }
+  .auto-detected .source {
+    color: #166534;
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  .auto-detected .actions {
+    margin-top: 6px;
+    display: flex;
+    gap: 12px;
+  }
+  .auto-detected .actions a {
+    color: #166534;
+    text-decoration: underline;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .modal-footer {
+    padding: 16px 24px 20px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 16px;
+    border-radius: var(--radius-sm);
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .btn-ghost:hover { background: var(--accent); }
+  .btn-primary {
+    background: var(--primary);
+    color: var(--primary-fg);
+    border: 1px solid var(--primary);
+    padding: 8px 18px;
+    border-radius: var(--radius-sm);
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .btn-primary:hover { background: #000; }
+
+  .footnote {
+    background: #fefce8;
+    border: 1px solid #fde68a;
+    color: #713f12;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    margin: 0 24px 16px;
+  }
+</style>
+</head>
+<body>
+
+<!-- ============================================================
+     Mockup chrome (NOT part of the production UI)
+     ============================================================ -->
+<div class="mockup-chrome">
+  <span class="label">Mockup view</span>
+  <button id="tab-gallery" class="active" onclick="switchView('gallery')">Gallery</button>
+  <button id="tab-detail" onclick="switchView('detail')">Detail page</button>
+  <button id="tab-run" onclick="switchView('run')">Run dialog</button>
+  <button id="tab-fork" onclick="switchView('fork')">Fork dialog</button>
+  <span class="note">Unified workflows + procedures · static HTML reference</span>
+</div>
+
+<div class="app-shell">
+
+  <!-- ============================================================
+       Sidebar (shared across all views in real app)
+       ============================================================ -->
+  <aside class="app-sidebar">
+    <div class="brand">Cyrenza</div>
+    <div class="nav-item">Chat</div>
+    <div class="nav-item">Vault</div>
+    <div class="nav-item">Conversations</div>
+    <div class="nav-item active" id="nav-procedures">Procedures<span class="new-badge">New</span></div>
+    <div class="nav-item">Workspaces</div>
+    <div class="nav-item">Workflows</div>
+    <div style="margin-top:auto; padding-top:24px; border-top:1px solid var(--border); margin-left:-12px; margin-right:-12px; padding-left:12px; padding-right:12px">
+      <div class="nav-item">Settings</div>
+    </div>
+  </aside>
+
+  <main class="app-main">
+
+    <!-- ============================================================
+         VIEW 1 — Gallery
+         ============================================================ -->
+    <section id="view-gallery" class="view active">
+      <div class="gallery-header">
+        <div class="title-row">
+          <h1>Procedures</h1>
+          <span class="subtitle">110 procedures across 8 verticals</span>
+        </div>
+        <div class="search-row">
+          <input class="search-input" placeholder="Search procedures..." />
+          <span style="color:var(--text-muted); font-size:13px;">Sort by: Default</span>
+        </div>
+      </div>
+      <div class="gallery-body">
+
+        <!-- Filter sidebar -->
+        <div class="filters">
+          <div class="filter-section">
+            <h3>Vertical</h3>
+            <label class="filter-item"><input type="checkbox" />Legal<span class="count">24</span></label>
+            <label class="filter-item"><input type="checkbox" />Finance<span class="count">16</span></label>
+            <label class="filter-item"><input type="checkbox" />Consulting<span class="count">15</span></label>
+            <label class="filter-item"><input type="checkbox" />Insurance<span class="count">14</span></label>
+            <label class="filter-item"><input type="checkbox" />Residential RE<span class="count">11</span></label>
+            <label class="filter-item"><input type="checkbox" />Commercial RE<span class="count">10</span></label>
+            <label class="filter-item"><input type="checkbox" />Business<span class="count">10</span></label>
+            <label class="filter-item"><input type="checkbox" />Marketing<span class="count">10</span></label>
+          </div>
+          <div class="filter-section">
+            <h3>Deliverable</h3>
+            <label class="filter-item"><input type="checkbox" />Memo<span class="count">59</span></label>
+            <label class="filter-item"><input type="checkbox" />Comparative<span class="count">16</span></label>
+            <label class="filter-item"><input type="checkbox" />Draft Agreement<span class="count">15</span></label>
+            <label class="filter-item"><input type="checkbox" />Extraction<span class="count">9</span></label>
+            <label class="filter-item"><input type="checkbox" />Markup Document<span class="count">5</span></label>
+            <label class="filter-item"><input type="checkbox" />Issue List<span class="count">6</span></label>
+          </div>
+          <div class="filter-section">
+            <h3>Jurisdiction</h3>
+            <label class="filter-item"><input type="checkbox" />US</label>
+            <label class="filter-item"><input type="checkbox" />UK</label>
+            <label class="filter-item"><input type="checkbox" />EU</label>
+          </div>
+        </div>
+
+        <!-- Card grid (8 representative cards from the real catalog) -->
+        <div class="card-grid">
+
+          <!-- Card 1 - Markup -->
+          <div class="procedure-card" onclick="switchView('detail')">
+            <div class="card-icon-row">
+              <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6"/><path d="M3 8 18 8"/><path d="M3 16 18 16"/><path d="M14 20h6v-6"/></svg>
+              </div>
+              <div class="card-meta">
+                <div class="practice">Legal · M&amp;A</div>
+                <div class="name">Draft Markup of NDA</div>
+              </div>
+            </div>
+            <div class="card-description">Produces a redlined markup of a counterparty's NDA against the firm's standard playbook positions for M&amp;A confidentiality agreements.</div>
+            <div class="card-footer">
+              <span class="badge deliverable">Markup</span>
+              <span class="badge">~3 min</span>
+              <div class="card-actions">
+                <button class="btn-ghost-sm" onclick="event.stopPropagation()">Sample</button>
+                <button class="btn-primary-sm" onclick="event.stopPropagation(); switchView('run')">Run</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2 - Memo -->
+          <div class="procedure-card" onclick="switchView('detail')">
+            <div class="card-icon-row">
+              <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+              </div>
+              <div class="card-meta">
+                <div class="practice">Finance · Credit</div>
+                <div class="name">Draft Credit Memo</div>
+              </div>
+            </div>
+            <div class="card-description">Produces a partner-grade credit memorandum for a middle-market lending opportunity. Borrower overview, structure, financial summary, risks, recommendation.</div>
+            <div class="card-footer">
+              <span class="badge deliverable">Memo</span>
+              <span class="badge">~6 min</span>
+              <div class="card-actions">
+                <button class="btn-ghost-sm" onclick="event.stopPropagation()">Sample</button>
+                <button class="btn-primary-sm" onclick="event.stopPropagation(); switchView('run')">Run</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3 - Memo -->
+          <div class="procedure-card" onclick="switchView('detail')">
+            <div class="card-icon-row">
+              <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+              </div>
+              <div class="card-meta">
+                <div class="practice">Commercial RE · Underwriting</div>
+                <div class="name">Draft Investment Memo</div>
+              </div>
+            </div>
+            <div class="card-description">Institutional-quality investment memo for a CRE acquisition. Covers property, market positioning, NOI, cap rate, return scenarios, risks, bid range.</div>
+            <div class="card-footer">
+              <span class="badge deliverable">Memo</span>
+              <span class="badge">~7 min</span>
+              <div class="card-actions">
+                <button class="btn-ghost-sm" onclick="event.stopPropagation()">Sample</button>
+                <button class="btn-primary-sm" onclick="event.stopPropagation(); switchView('run')">Run</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4 - Comparative -->
+          <div class="procedure-card" onclick="switchView('detail')">
+            <div class="card-icon-row">
+              <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-5"/></svg>
+              </div>
+              <div class="card-meta">
+                <div class="practice">Commercial RE · Underwriting</div>
+                <div class="name">Compute NOI Summary</div>
+              </div>
+            </div>
+            <div class="card-description">Builds an NOI summary from T-12 financials. Computes income, expense recoveries, vacancy, operating expenses, NOI, with standard underwriting adjustments.</div>
+            <div class="card-footer">
+              <span class="badge deliverable">Comparative</span>
+              <span class="badge">~3 min</span>
+              <div class="card-actions">
+                <button class="btn-ghost-sm" onclick="event.stopPropagation()">Sample</button>
+                <button class="btn-primary-sm" onclick="event.stopPropagation(); switchView('run')">Run</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 5 - Markup -->
+          <div class="procedure-card" onclick="switchView('detail')">
+            <div class="card-icon-row">
+              <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 4h6v6"/><path d="M3 8 18 8"/><path d="M3 16 18 16"/><path d="M14 20h6v-6"/></svg>
+              </div>
+              <div class="card-meta">
+                <div class="practice">Legal · Capital Markets</div>
+                <div class="name">Draft Markup of Underwriting Agreement</div>
+              </div>
+            </div>
+            <div class="card-description">Redlined markup of an underwriting agreement against issuer-side playbook. Flags departures on reps, indemnification, lock-ups, expense reimbursement.</div>
+            <div class="card-footer">
+              <span class="badge deliverable">Markup</span>
+              <span class="badge">~4 min</span>
+              <div class="card-actions">
+                <button class="btn-ghost-sm" onclick="event.stopPropagation()">Sample</button>
+                <button class="btn-primary-sm" onclick="event.stopPropagation(); switchView('run')">Run</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 6 - Issue list -->
+          <div class="procedure-card" onclick="switchView('detail')">
+            <div class="card-icon-row">
+              <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="1.5"/><circle cx="6" cy="12" r="1.5"/><circle cx="6" cy="18" r="1.5"/><path d="M11 6h10M11 12h10M11 18h7"/></svg>
+              </div>
+              <div class="card-meta">
+                <div class="practice">Legal · Litigation</div>
+                <div class="name">Identify Issues in Counterparty RFP</div>
+              </div>
+            </div>
+            <div class="card-description">Reviews counterparty Requests for Production and flags requests that are objectionable on standard grounds — vague, overbroad, burdensome, irrelevant.</div>
+            <div class="card-footer">
+              <span class="badge deliverable">Issues</span>
+              <span class="badge">~3 min</span>
+              <div class="card-actions">
+                <button class="btn-ghost-sm" onclick="event.stopPropagation()">Sample</button>
+                <button class="btn-primary-sm" onclick="event.stopPropagation(); switchView('run')">Run</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 7 - Extraction -->
+          <div class="procedure-card" onclick="switchView('detail')">
+            <div class="card-icon-row">
+              <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+              </div>
+              <div class="card-meta">
+                <div class="practice">Commercial RE · Underwriting</div>
+                <div class="name">Draft Rent Roll Summary</div>
+              </div>
+            </div>
+            <div class="card-description">Extracts top tenants, lease expiration schedule, weighted-average lease term, mark-to-market analysis. Output XLSX with standard underwriting tabs.</div>
+            <div class="card-footer">
+              <span class="badge deliverable">Extraction</span>
+              <span class="badge">~3 min</span>
+              <div class="card-actions">
+                <button class="btn-ghost-sm" onclick="event.stopPropagation()">Sample</button>
+                <button class="btn-primary-sm" onclick="event.stopPropagation(); switchView('run')">Run</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 8 - Memo -->
+          <div class="procedure-card" onclick="switchView('detail')">
+            <div class="card-icon-row">
+              <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+              </div>
+              <div class="card-meta">
+                <div class="practice">Insurance · Coverage</div>
+                <div class="name">Draft Coverage Opinion</div>
+              </div>
+            </div>
+            <div class="card-description">Analyzes whether a specific loss triggers coverage under a named policy. Walks insuring agreement, exclusions, conditions; applies governing-jurisdiction case law.</div>
+            <div class="card-footer">
+              <span class="badge deliverable">Memo</span>
+              <span class="badge">~6 min</span>
+              <div class="card-actions">
+                <button class="btn-ghost-sm" onclick="event.stopPropagation()">Sample</button>
+                <button class="btn-primary-sm" onclick="event.stopPropagation(); switchView('run')">Run</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 9 - Comparative -->
+          <div class="procedure-card" onclick="switchView('detail')">
+            <div class="card-icon-row">
+              <div class="card-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-5"/></svg>
+              </div>
+              <div class="card-meta">
+                <div class="practice">Consulting · Benchmarking</div>
+                <div class="name">Draft Benchmark Analysis</div>
+              </div>
+            </div>
+            <div class="card-description">Compares client's metrics against a defined peer set. Quantifies gaps to median + top-quartile. Sizes improvement opportunity.</div>
+            <div class="card-footer">
+              <span class="badge deliverable">Comparative</span>
+              <span class="badge">~6 min</span>
+              <div class="card-actions">
+                <button class="btn-ghost-sm" onclick="event.stopPropagation()">Sample</button>
+                <button class="btn-primary-sm" onclick="event.stopPropagation(); switchView('run')">Run</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================
+         VIEW 2 — Detail page (Draft Markup of NDA)
+         ============================================================ -->
+    <section id="view-detail" class="view">
+      <div class="detail-header">
+        <span class="breadcrumb" onclick="switchView('gallery')">← Procedures library</span>
+      </div>
+      <div class="detail-body">
+
+        <div class="detail-title-row">
+          <h1>Draft Markup of NDA</h1>
+          <div class="meta">
+            <span>Legal</span><span class="dot">·</span>
+            <span>M&amp;A</span><span class="dot">·</span>
+            <span>Markup document</span><span class="dot">·</span>
+            <span>~3 min</span><span class="dot">·</span>
+            <span class="juris-tag">US</span>
+            <span class="juris-tag">UK</span>
+          </div>
+        </div>
+
+        <div>
+          <div class="detail-section">
+            <h2>Description</h2>
+            <div class="body">
+              <p>Produces a redlined markup of a counterparty's NDA against the firm's standard playbook positions for M&amp;A confidentiality agreements. Flags departures, suggests revisions, cites reasoning to firm precedent.</p>
+              <p>Backed by <code>contract-review</code> agent. Output is a DOCX with executive summary, clause-by-clause redline, and a departure issues table.</p>
+            </div>
+          </div>
+
+          <div class="detail-section">
+            <h2>Procedure</h2>
+            <div class="body">
+              <ol class="procedure-list">
+                <li>Use <code>document_extract</code> on the counterparty NDA to get the full clause-by-clause text.</li>
+                <li>Run <code>firm_knowledge_check</code> on "NDA playbook standard markup positions M&amp;A confidentiality" to surface the firm's house positions.</li>
+                <li>Run <code>firm_knowledge_check</code> on "prior NDA markups counterparty precedent" to find the closest prior firm markup for citation.</li>
+                <li>Walk the counterparty NDA clause by clause. For each clause: identify the playbook position that maps to it; mark up the clause with revisions to bring it in line; note the rationale + cite the firm-prior position.</li>
+                <li>Generate the markup as a DOCX artifact with three required sections: executive summary, clause-by-clause markup, issues table.</li>
+              </ol>
+            </div>
+          </div>
+
+          <div class="detail-section">
+            <h2>House rules</h2>
+            <div class="body">
+              <ul class="house-rules-list">
+                <li>Always flag any indemnity broader than the firm's standard.</li>
+                <li>Quote the firm-playbook position verbatim when proposing a revision.</li>
+                <li>If the counterparty NDA is mutual, mark up only their side; do not introduce asymmetric obligations against the firm.</li>
+                <li>Severity scale: <strong>blocker</strong> &gt; <strong>major</strong> &gt; <strong>minor</strong>.</li>
+                <li>Never invent a firm position; if <code>firm_knowledge_check</code> returns no result, mark the clause as "no firm precedent — flag for partner review."</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right rail -->
+        <aside class="right-rail">
+
+          <div class="panel">
+            <button class="btn-primary-lg" onclick="switchView('run')">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              Run procedure
+            </button>
+            <p style="margin: 10px 0 0; font-size: 12.5px; color: var(--text-muted); text-align: center;">Run in your active workspace</p>
+          </div>
+
+          <div class="panel">
+            <h3>Sample output</h3>
+            <div class="sample-thumb">
+              <span class="sample-thumb-tag">Real run · regenerated weekly</span>
+            </div>
+            <button class="btn-ghost" style="width: 100%">Open sample</button>
+          </div>
+
+          <div class="panel">
+            <h3>How this gets sharper for your firm</h3>
+            <div class="learning-stat"><span class="label">Runs (last 30 days)</span><span class="value">47</span></div>
+            <div class="learning-stat"><span class="label">Edits to output</span><span class="value">12 · 25.5%</span></div>
+            <div class="learning-stat"><span class="label">Trend</span><span class="value"><span class="trend-chip declining">↘ Declining</span></span></div>
+            <h3 style="margin-top: 16px;">Edit patterns</h3>
+            <div class="cluster-row"><span class="name">Additions</span><span><span class="badge">×7</span> <span class="badge-eligible">Eligible</span></span></div>
+            <div class="cluster-row"><span class="name">Deletions</span><span><span class="badge">×3</span></span></div>
+            <p style="margin-top: 10px; font-size: 12.5px; color: var(--text-muted);">As your team uses this procedure, the prompt sharpens to your firm's preferences. <a href="#" style="color: var(--text);">View admin detail →</a></p>
+          </div>
+
+        </aside>
+
+      </div>
+    </section>
+
+    <!-- ============================================================
+         VIEW 3 — Run dialog (modal over Detail)
+         ============================================================ -->
+    <section id="view-run" class="view">
+      <!-- Render the detail page underneath, plus the modal -->
+      <div class="detail-header">
+        <span class="breadcrumb" onclick="switchView('gallery')">← Procedures library</span>
+      </div>
+      <div class="detail-body" style="filter: blur(2px); pointer-events: none; opacity: 0.55;">
+        <div class="detail-title-row">
+          <h1>Draft Markup of NDA</h1>
+          <div class="meta">
+            <span>Legal</span><span class="dot">·</span>
+            <span>M&amp;A</span><span class="dot">·</span>
+            <span>Markup document</span>
+          </div>
+        </div>
+        <div>
+          <div class="detail-section"><h2>Description</h2><div class="body"><p>Produces a redlined markup of a counterparty's NDA against the firm's standard playbook positions...</p></div></div>
+        </div>
+        <aside class="right-rail">
+          <div class="panel" style="height: 120px;"></div>
+        </aside>
+      </div>
+
+      <!-- The modal -->
+      <div class="modal-backdrop">
+        <div class="modal">
+          <div class="modal-header">
+            <h2>Run: Draft Markup of NDA</h2>
+            <div class="sub">Inputs are validated before the procedure runs.</div>
+          </div>
+          <div class="modal-body">
+
+            <div class="form-field">
+              <label>Workspace<span class="required">*</span></label>
+              <select class="field-input">
+                <option>Sea Point Realty (personal)</option>
+                <option>Litigation Practice Group</option>
+                <option>Capital Markets Team</option>
+              </select>
+            </div>
+
+            <div class="form-field">
+              <label>Counterparty's draft NDA<span class="required">*</span></label>
+              <div class="file-drop">
+                <div><strong>Drop a .pdf or .docx</strong>, or <span class="browse-link">browse vault</span></div>
+                <div style="margin-top: 4px; color: var(--text-subtle); font-size: 12px;">Accepts: pdf, docx</div>
+              </div>
+              <div class="helper">The NDA the counterparty has shared. Drop it here or pick from your vault.</div>
+            </div>
+
+            <div class="form-field">
+              <label>Firm playbook</label>
+              <div class="auto-detected">
+                <div class="check">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg>
+                </div>
+                <div style="flex: 1;">
+                  <div><span class="filename">NDA Standard Markup Positions v3.pdf</span></div>
+                  <div class="source">Auto-detected from your firm knowledge · last updated Mar 2026</div>
+                  <div class="actions">
+                    <a>Change</a>
+                    <a>Skip — agent will use general best practice</a>
+                  </div>
+                </div>
+              </div>
+              <div class="helper">Firm playbook (auto-detected when absent)</div>
+            </div>
+
+            <div class="form-field">
+              <label>Add specifics (optional)</label>
+              <textarea class="field-input" rows="3" placeholder="e.g., focus on indemnity sections; counterparty has flagged §7 as a sticking point..."></textarea>
+            </div>
+
+          </div>
+          <div class="modal-footer">
+            <button class="btn-ghost" onclick="switchView('detail')">Cancel</button>
+            <button class="btn-primary" onclick="alert('Real flow: POST /v1/catalog/procedures/legal.m_and_a.draft-markup-nda/run')">Run procedure</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+  function switchView(name) {
+    ['gallery', 'detail', 'run'].forEach(function(v) {
+      document.getElementById('view-' + v).classList.remove('active');
+      document.getElementById('tab-' + v).classList.remove('active');
+    });
+    document.getElementById('view-' + name).classList.add('active');
+    document.getElementById('tab-' + name).classList.add('active');
+    window.scrollTo(0, 0);
+  }
+</script>
+</body>
+</html>

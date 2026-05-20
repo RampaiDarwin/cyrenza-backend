@@ -66,6 +66,64 @@ async def dispatch_firing_notifications(
     except Exception:
         pass
 
+    # Option A — high-severity firings emit an event-triggered brief.
+    # The deadline watcher and the topic-change / market-data /
+    # document-event watchers all share this path. The trigger kind
+    # is ``deadline_imminent`` when the firing carries a
+    # ``fired_marker`` set by the deadline watcher (see
+    # ``watchers/deadline.py``); everything else is the generic
+    # ``watcher_fired`` kind. Severity 8 for deadlines, 7 for other
+    # high-severity watchers — both above the default user
+    # materiality_floor of 5.
+    if firing.severity == "high":
+        try:
+            from cyrenza.scheduler.brief_composer import BriefItem
+            from cyrenza.scheduler.brief_events import (
+                TRIGGER_DEADLINE_IMMINENT,
+                TRIGGER_WATCHER_FIRED,
+                emit_brief_event,
+            )
+            payload = firing.result_payload if isinstance(
+                getattr(firing, "result_payload", None), dict
+            ) else {}
+            fired_marker = str(payload.get("fired_marker") or "")
+            is_deadline = (
+                fired_marker == "past_due"
+                or fired_marker.isdigit()  # day-count marker from deadline.py
+            )
+            trigger = (
+                TRIGGER_DEADLINE_IMMINENT if is_deadline
+                else TRIGGER_WATCHER_FIRED
+            )
+            severity_score = 8 if is_deadline else 7
+            await emit_brief_event(
+                session=db,
+                tenant_id=watcher.tenant_id,
+                user_id=watcher.user_id,
+                workspace_id=getattr(watcher, "workspace_id", None),
+                trigger_kind=trigger,
+                severity=severity_score,
+                item=BriefItem(
+                    kind="watcher_firing",
+                    title=str(getattr(watcher, "label", "") or "Watcher")[:200],
+                    summary=str(firing.message or "")[:500],
+                    # Use the firing row id as the dedup source — each
+                    # WatcherFiringRow is unique so a re-dispatched
+                    # notification cannot double-emit a brief.
+                    source_id=firing.id,
+                    delta="new",
+                    extra={
+                        "watcher_id": firing.watcher_id,
+                        "firing_severity": firing.severity,
+                    },
+                ),
+            )
+        # rationale: brief emission best-effort; never breaks the firing dispatch
+        except Exception as e:
+            logger.debug(
+                "watcher_brief_event_failed", error=str(e)[:200],
+            )
+
 
 # PR3.D4 — sliding-window per-(user, watcher) rate limit.
 #

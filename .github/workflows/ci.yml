@@ -41,6 +41,29 @@ jobs:
       - name: Audit allowlist for stale entries
         run: python scripts/check_no_dormant_flags.py --audit
 
+  agent-produces-gate:
+    # Validates the agent → artifact mapping declared in every
+    # active industry agent's `produces:` field. Fails fast (in
+    # under a minute) rather than waiting for the full unit suite,
+    # so a regression in the agent ↔ template_spec contract surfaces
+    # at the top of the PR check list. The same test runs again as
+    # part of unit-tests for completeness.
+    name: Agent produces gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install minimal deps
+        run: pip install pyyaml pytest
+      - name: Verify every agent's produces list resolves
+        run: |
+          pytest tests/test_agent_produces_resolves.py -v \
+            --no-header --override-ini="addopts=" \
+            -p no:cacheprovider --confcutdir=tests/__noconf__
+
   unit-tests:
     name: Unit tests (mocked LLM)
     runs-on: ubuntu-latest

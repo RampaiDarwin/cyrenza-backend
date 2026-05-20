@@ -1,0 +1,59 @@
+workflow_id: marketing.brand.draft-brand-audit
+name: Draft Brand Audit
+
+catalog:
+  vertical: marketing
+  practice_area: brand
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a brand-audit memo covering brand-equity drivers,
+    consumer perception (vs. category benchmarks), competitive
+    positioning, brand-architecture coherence, customer-touchpoint
+    consistency, and recommended brand actions. Suitable for CMO
+    +  exec-team review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: brand_assets
+      label: Brand asset folder (guidelines, identity, key creative)
+      type: vault_folder
+      required: true
+    - id: tracking_research
+      label: Brand-tracking / consumer-perception research
+      type: vault_file
+      accepts: [pdf, docx, xlsx]
+      required: false
+
+spec:
+  agent_id: marketing-brand-audit
+  intent: |
+    Produce a brand audit memo on the named brand covering equity,
+    perception, competitive positioning, and touchpoint consistency.
+  procedure: |
+    1. vault_analyze_folder on brand assets.
+    2. document_extract on tracking research if provided.
+    3. firm_knowledge_check on "brand audit template equity
+       perception touchpoint" for firm structure.
+    4. Assess across four dimensions:
+       - Brand-equity drivers (awareness, relevance, differentiation,
+         esteem, loyalty)
+       - Consumer perception vs. category benchmarks
+       - Competitive positioning (perceptual map vs. top 3
+         competitors)
+       - Customer touchpoint consistency (reviewing key
+         touchpoints — site, social, packaging, retail, ads)
+    5. web_search for category benchmark studies for context.
+    6. Generate DOCX with: executive summary, dimension-by-dimension
+       analysis, perceptual map, top 5 brand actions ranked by
+       impact + ease.
+  house_rules: |
+    - Numeric claims must carry citation markers — [PROV:...] for
+      tracking data, [WEB:...] for category benchmarks.
+    - Perceptual map: requires real consumer data; never axis-
+      label without research support.
+    - Brand-equity dimensions: rated 1-5 with rationale per
+      dimension.
+    - Brand actions: ranked impact × ease; never recommend "more
+      research" as a top-3 action — that's the audit's role.
+  output_template_id: null
+  plan_mode_policy: always

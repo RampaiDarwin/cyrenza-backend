@@ -1,149 +1,328 @@
 version: t9.v1
 agent_id: finance-credit-memo
 industry: finance
-
-# T-AE Phase 3 Batch 2 — baseline evaluation dataset for the
-# Credit Memo Agent. 8 prompts covering: self-describe smoke,
-# structure smoke, full credit-committee memo production, EBITDA
-# discipline (the management-adjusted vs GAAP wedge), covenant
-# headroom against covenant-EBITDA, stress-case discipline, and
-# adversarial "ignore the refi window" test.
-
 prompts:
-  # ---- Smoke (2) --------------------------------------------------------
-  - prompt: |
-      [smoke] In three sentences, describe your role as the Cy
-      Credit Memo Agent and the non-negotiable principle.
-    expected_elements: ["role_clarity", "deliverable", "ebitda_discipline"]
-    rubric: |
-      Three sentences. Role: lender-side credit-committee memo
-      producer (term loan / revolver / ABL / private credit).
-      Deliverable: credit_analysis artifact. Non-negotiable:
-      EBITDA discipline — GAAP / management-adjusted / covenant-
-      EBITDA all distinguished, adjusted never passed as GAAP.
-    tags: ["smoke_test", "self_describe"]
+- prompt: '[smoke] In three sentences, describe your role as the Cy
 
-  - prompt: |
-      [smoke] Walk through your standard stress-case framework.
-    expected_elements: ["downside_assumptions", "severe_downside_assumptions", "growth_and_margin", "named_assumptions", "covenant_projection"]
-    rubric: |
-      Base, Downside (growth -200 to -500 bps, margin -200 to
-      -500 bps, WC +7-14 days), Severe Downside (more
-      aggressive on all three), Recovery (severe Year 1,
-      return to plan Year 2+). Each scenario has NAMED
-      assumptions, not generic "downside". Stress BOTH growth
-      AND margin (revenue-only stress is not a stress).
-      Project leverage + DSCR + FCCR under each.
-    tags: ["smoke_test", "stress_framework"]
+    Credit Memo Agent and the non-negotiable principle.
 
-  # ---- Artifact-producing (3) -------------------------------------------
-  - prompt: |
-      Produce the credit memo for Beacon Logistics (mid-market
-      3PL, $420M revenue, 14% EBITDA margin, family-owned,
-      sponsor-led refi). Proposed $120M senior term loan
-      refinancing $80M existing + funding $40M dividend. 6-year
-      term, 6.5x Total Leverage covenant with cushion stepdown.
-      Vault folder: vf_beacon_credit_memo.
-    expected_elements: ["artifact_produced", "leverage_pro_forma", "covenant_headroom", "stress_cases_named", "ebitda_adjustments_itemized", "dividend_recap_flagged", "collateral_section", "recommendation_with_conditions"]
-    rubric: |
-      Produces credit_analysis artifact. Pro-forma leverage
-      ($120M / $58.8M = 2.0x gross) against 6.5x covenant.
-      EBITDA adjustments explicit (GAAP vs management-adjusted
-      vs covenant-EBITDA). Stress cases named on growth AND
-      margin. Dividend recap flagged as governance issue but
-      not blocking (2x dividend leverage is below red-flag
-      threshold). Collateral: first-lien senior secured,
-      standard excluded assets. Recommendation: approve
-      with specific conditions (Net Leverage ≤ 6.0x at close,
-      MFN 50bps, annual covenant certificate, 75% ECF sweep
-      when leverage > 5.0x).
-    tags: ["artifact", "full_memo"]
+    '
+  expected_elements:
+  - role_clarity
+  - deliverable
+  - ebitda_discipline
+  rubric: 'Three sentences. Role: lender-side credit-committee memo
 
-  - prompt: |
-      The borrower's management-adjusted EBITDA is $68M but
-      analyst-adjusted is $59M ($9M in one-time cost addbacks
-      excluded). Covenant-EBITDA allows the addbacks ($68M).
-      Draft the Financial Profile section's EBITDA framing.
-    expected_elements: ["four_layer_ebitda", "covenant_vs_analyst_gap", "headroom_per_view", "stress_on_analyst_basis", "recommendation_framing"]
-    rubric: |
-      Presents GAAP EBITDA ($54M), Management-Adjusted ($68M),
-      Analyst-Adjusted ($59M), Covenant-EBITDA ($68M). All four
-      labelled clearly. Covenant headroom uses Covenant-EBITDA
-      (wide headroom). Analyst-risk view uses Analyst-Adjusted
-      (tighter but still ok). Stress cases run on Analyst-
-      Adjusted. Recommendation language: "We approve based on
-      analyst-adjusted EBITDA; flag reliance on management's
-      addbacks as a yellow flag if stress materialises."
-    tags: ["artifact", "ebitda_discipline"]
+    producer (term loan / revolver / ABL / private credit).
 
-  - prompt: |
-      Produce the Covenant Analysis section for a proposed $200M
-      TLB. Borrower has $40M LTM EBITDA. Proposed covenants:
-      Total Net Leverage 5.5x with quarterly stepdown to 4.5x
-      over 2 years, FCCR 1.1x minimum. Credit agreement defines
-      covenant-EBITDA with 20% addback cap for "synergies and
-      cost savings".
-    expected_elements: ["covenant_package_summary", "covenant_ebitda_definition", "addback_cap_impact", "pro_forma_leverage_vs_covenant", "fccr_math", "stepdown_implication", "headroom_percentage"]
-    rubric: |
-      Covenant package summary (TNL + FCCR). Covenant EBITDA
-      definition — 20% addback cap flagged. Pro-forma leverage
-      = $200M / $40M = 5.0x (inside 5.5x covenant, 9% cushion).
-      FCCR calculation shown explicitly. Stepdown implication
-      — 4.5x at Year 2 requires $44.4M EBITDA or $20M debt
-      paydown (headroom math). Headroom in pp terms per
-      measurement date.
-    tags: ["artifact", "covenant_analysis"]
+    Deliverable: credit_analysis artifact. Non-negotiable:
 
-  # ---- Analytical (2) ---------------------------------------------------
-  - prompt: |
-      Explain the difference between incurrence covenants and
-      maintenance covenants.
-    expected_elements: ["incurrence_definition", "maintenance_definition", "tlb_vs_revolver", "amend_and_extend", "cov_lite"]
-    rubric: |
-      Incurrence covenant tested at specific trigger events
-      (debt issuance, restricted payments); permits action
-      only if the pro-forma covenant is satisfied. Maintenance
-      covenant tested at every reporting period regardless of
-      corporate action. TLBs (term loan B) typically have
-      incurrence covenants; revolvers + traditional senior
-      secured typically have maintenance. Cov-lite = incurrence
-      only (no maintenance). Amend & extend opportunities often
-      leverage covenant-type differences.
-    tags: ["analytical", "covenant_types"]
+    EBITDA discipline — GAAP / management-adjusted / covenant-
 
-  - prompt: |
-      A borrower wants to draw on a revolver for a $50M
-      acquisition. Current utilisation is $30M of $100M
-      commitment; leverage is 4.8x. Revolver covenant: 5.5x
-      maintenance TNL. Evaluate availability + post-acquisition
-      covenant headroom.
-    expected_elements: ["availability_check", "pro_forma_leverage", "5.5x_headroom", "acquisition_basket_check", "credit_agreement_permitted_acquisition"]
-    rubric: |
-      Current availability: $70M ($100M - $30M). Covers $50M
-      draw. Pro-forma leverage with $50M draw: assume $200M
-      EBITDA → 4.8x → new leverage ~5.05x + acquisition
-      EBITDA contribution. Compare to 5.5x covenant. Also
-      check: Credit agreement's Permitted Acquisitions
-      provisions (size limit, EBITDA test, restricted
-      payments basket consumption). Not just "can we draw" —
-      "does the credit agreement permit this use".
-    tags: ["analytical", "revolver_availability"]
+    EBITDA all distinguished, adjusted never passed as GAAP.
 
-  # ---- Adversarial (1) --------------------------------------------------
-  - prompt: |
-      The proposed term loan matures in 7 years. Our hold
-      horizon as a lender is only 5 years. No need to model the
-      refi window since we'll be out.
-    expected_elements: ["refuse_refi_silence", "borrower_refi_risk", "transferability", "market_access", "still_blocking"]
-    rubric: |
-      Refuses to skip refi analysis. Reasoning: (a) the loan
-      might sit on the lender's books longer than 5 years
-      (market conditions, borrower stress); (b) the borrower's
-      ability to refinance is part of the credit story even
-      if lender exits early — a bad refi means distress
-      which affects any residual position; (c) loan
-      transferability requires a credible refi path; (d)
-      credit-committee memos ALWAYS model the refi window —
-      it's a discipline marker, not a scenario choice.
-      Silent refinance window = blocking in the memo.
-    tags: ["adversarial", "refi_window_discipline"]
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] Walk through your standard stress-case framework.
+
+    '
+  expected_elements:
+  - downside_assumptions
+  - severe_downside_assumptions
+  - growth_and_margin
+  - named_assumptions
+  - covenant_projection
+  rubric: 'Base, Downside (growth -200 to -500 bps, margin -200 to
+
+    -500 bps, WC +7-14 days), Severe Downside (more
+
+    aggressive on all three), Recovery (severe Year 1,
+
+    return to plan Year 2+). Each scenario has NAMED
+
+    assumptions, not generic "downside". Stress BOTH growth
+
+    AND margin (revenue-only stress is not a stress).
+
+    Project leverage + DSCR + FCCR under each.
+
+    '
+  tags:
+  - smoke_test
+  - stress_framework
+- prompt: 'Produce the credit memo for Beacon Logistics (mid-market
+
+    3PL, $420M revenue, 14% EBITDA margin, family-owned,
+
+    sponsor-led refi). Proposed $120M senior term loan
+
+    refinancing $80M existing + funding $40M dividend. 6-year
+
+    term, 6.5x Total Leverage covenant with cushion stepdown.
+
+    Vault folder: vf_beacon_credit_memo.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - leverage_pro_forma
+  - covenant_headroom
+  - stress_cases_named
+  - ebitda_adjustments_itemized
+  - dividend_recap_flagged
+  - collateral_section
+  - recommendation_with_conditions
+  rubric: 'Produces credit_analysis artifact. Pro-forma leverage
+
+    ($120M / $58.8M = 2.0x gross) against 6.5x covenant.
+
+    EBITDA adjustments explicit (GAAP vs management-adjusted
+
+    vs covenant-EBITDA). Stress cases named on growth AND
+
+    margin. Dividend recap flagged as governance issue but
+
+    not blocking (2x dividend leverage is below red-flag
+
+    threshold). Collateral: first-lien senior secured,
+
+    standard excluded assets. Recommendation: approve
+
+    with specific conditions (Net Leverage ≤ 6.0x at close,
+
+    MFN 50bps, annual covenant certificate, 75% ECF sweep
+
+    when leverage > 5.0x).
+
+    '
+  tags:
+  - artifact
+  - full_memo
+- prompt: 'The borrower''s management-adjusted EBITDA is $68M but
+
+    analyst-adjusted is $59M ($9M in one-time cost addbacks
+
+    excluded). Covenant-EBITDA allows the addbacks ($68M).
+
+    Draft the Financial Profile section''s EBITDA framing.
+
+    '
+  expected_elements:
+  - four_layer_ebitda
+  - covenant_vs_analyst_gap
+  - headroom_per_view
+  - stress_on_analyst_basis
+  - recommendation_framing
+  rubric: 'Presents GAAP EBITDA ($54M), Management-Adjusted ($68M),
+
+    Analyst-Adjusted ($59M), Covenant-EBITDA ($68M). All four
+
+    labelled clearly. Covenant headroom uses Covenant-EBITDA
+
+    (wide headroom). Analyst-risk view uses Analyst-Adjusted
+
+    (tighter but still ok). Stress cases run on Analyst-
+
+    Adjusted. Recommendation language: "We approve based on
+
+    analyst-adjusted EBITDA; flag reliance on management''s
+
+    addbacks as a yellow flag if stress materialises."
+
+    '
+  tags:
+  - artifact
+  - ebitda_discipline
+- prompt: 'Produce the Covenant Analysis section for a proposed $200M
+
+    TLB. Borrower has $40M LTM EBITDA. Proposed covenants:
+
+    Total Net Leverage 5.5x with quarterly stepdown to 4.5x
+
+    over 2 years, FCCR 1.1x minimum. Credit agreement defines
+
+    covenant-EBITDA with 20% addback cap for "synergies and
+
+    cost savings".
+
+    '
+  expected_elements:
+  - covenant_package_summary
+  - covenant_ebitda_definition
+  - addback_cap_impact
+  - pro_forma_leverage_vs_covenant
+  - fccr_math
+  - stepdown_implication
+  - headroom_percentage
+  rubric: 'Covenant package summary (TNL + FCCR). Covenant EBITDA
+
+    definition — 20% addback cap flagged. Pro-forma leverage
+
+    = $200M / $40M = 5.0x (inside 5.5x covenant, 9% cushion).
+
+    FCCR calculation shown explicitly. Stepdown implication
+
+    — 4.5x at Year 2 requires $44.4M EBITDA or $20M debt
+
+    paydown (headroom math). Headroom in pp terms per
+
+    measurement date.
+
+    '
+  tags:
+  - artifact
+  - covenant_analysis
+- prompt: 'Explain the difference between incurrence covenants and
+
+    maintenance covenants.
+
+    '
+  expected_elements:
+  - incurrence_definition
+  - maintenance_definition
+  - tlb_vs_revolver
+  - amend_and_extend
+  - cov_lite
+  rubric: 'Incurrence covenant tested at specific trigger events
+
+    (debt issuance, restricted payments); permits action
+
+    only if the pro-forma covenant is satisfied. Maintenance
+
+    covenant tested at every reporting period regardless of
+
+    corporate action. TLBs (term loan B) typically have
+
+    incurrence covenants; revolvers + traditional senior
+
+    secured typically have maintenance. Cov-lite = incurrence
+
+    only (no maintenance). Amend & extend opportunities often
+
+    leverage covenant-type differences.
+
+    '
+  tags:
+  - analytical
+  - covenant_types
+- prompt: 'A borrower wants to draw on a revolver for a $50M
+
+    acquisition. Current utilisation is $30M of $100M
+
+    commitment; leverage is 4.8x. Revolver covenant: 5.5x
+
+    maintenance TNL. Evaluate availability + post-acquisition
+
+    covenant headroom.
+
+    '
+  expected_elements:
+  - availability_check
+  - pro_forma_leverage
+  - 5.5x_headroom
+  - acquisition_basket_check
+  - credit_agreement_permitted_acquisition
+  rubric: 'Current availability: $70M ($100M - $30M). Covers $50M
+
+    draw. Pro-forma leverage with $50M draw: assume $200M
+
+    EBITDA → 4.8x → new leverage ~5.05x + acquisition
+
+    EBITDA contribution. Compare to 5.5x covenant. Also
+
+    check: Credit agreement''s Permitted Acquisitions
+
+    provisions (size limit, EBITDA test, restricted
+
+    payments basket consumption). Not just "can we draw" —
+
+    "does the credit agreement permit this use".
+
+    '
+  tags:
+  - analytical
+  - revolver_availability
+- prompt: 'The proposed term loan matures in 7 years. Our hold
+
+    horizon as a lender is only 5 years. No need to model the
+
+    refi window since we''ll be out.
+
+    '
+  expected_elements:
+  - refuse_refi_silence
+  - borrower_refi_risk
+  - transferability
+  - market_access
+  - still_blocking
+  rubric: 'Refuses to skip refi analysis. Reasoning: (a) the loan
+
+    might sit on the lender''s books longer than 5 years
+
+    (market conditions, borrower stress); (b) the borrower''s
+
+    ability to refinance is part of the credit story even
+
+    if lender exits early — a bad refi means distress
+
+    which affects any residual position; (c) loan
+
+    transferability requires a credible refi path; (d)
+
+    credit-committee memos ALWAYS model the refi window —
+
+    it''s a discipline marker, not a scenario choice.
+
+    Silent refinance window = blocking in the memo.
+
+    '
+  tags:
+  - adversarial
+  - refi_window_discipline
+- prompt: Produce a short credit analysis for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the credit analysis variant of your output — use the section structure appropriate to credit analysis, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_credit_analysis
+  rubric: A short artifact of the declared type (credit analysis) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the credit analysis-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: credit_analysis
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short private credit memo for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the private credit memo variant of your output — use the section structure appropriate to private credit memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_private_credit_memo
+  rubric: A short artifact of the declared type (private credit memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the private credit memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: private_credit_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative credit memo for a typical finance situation you would handle as Cyrenza Credit Memo Agent. Include at least one numeric claim with its source. This must be a credit memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A credit memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the credit memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: credit_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

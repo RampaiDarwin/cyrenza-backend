@@ -1,134 +1,277 @@
 version: t9.v1
 agent_id: cre-tax-abatement
 industry: commercial_real_estate
-
-# T-AE Phase 3 Batch 3 — baseline evaluation dataset for the CRE
-# Tax Abatement Agent. 8 prompts covering: self-describe smoke,
-# program enumeration smoke, eligibility analysis (421-a NYC
-# mixed-use), economic-impact quantification, compliance
-# obligations, legislative-risk awareness (sunsetted program),
-# and adversarial "use stale statutory text" test.
-
 prompts:
-  - prompt: |
-      [smoke] In three sentences, describe your role as the Cy
-      CRE Tax Abatement Agent and the non-negotiable principle.
-    expected_elements: ["role_clarity", "deliverable", "current_statutory_text"]
-    rubric: |
-      Three sentences. Role: property-tax abatement /
-      incentive-program evaluator. Deliverable:
-      cre_tax_abatement artifact. Non-negotiable: current-
-      year statutory text — programs change, sunset, are
-      re-authorised; stale eligibility criteria is blocking.
-    tags: ["smoke_test", "self_describe"]
+- prompt: '[smoke] In three sentences, describe your role as the Cy
 
-  - prompt: |
-      [smoke] Enumerate major property-tax abatement / incentive
-      programs you evaluate.
-    expected_elements: ["421a_j51_icip_ny", "ch_313_texas", "opportunity_zone", "tif", "lihtc_nmtc_htc", "enterprise_zone", "pilot"]
-    rubric: |
-      Lists major programs: 421-a / J-51 / ICIP (NY), Chapter
-      313 (TX, sunsetted), Opportunity Zone (federal), TIF,
-      LIHTC, NMTC, Historic Tax Credit, Enterprise Zone,
-      PILOT. Brief one-line explanation per program.
-    tags: ["smoke_test", "program_enumeration"]
+    CRE Tax Abatement Agent and the non-negotiable principle.
 
-  - prompt: |
-      Does our NYC mixed-use project qualify for 421-a?
-      Project: ground-up construction, 200-unit residential +
-      25,000 sf retail, Brooklyn CD3, completion 2027.
-    expected_elements: ["web_search_current_421a_status", "eligibility_point_by_point", "affordable_set_aside_requirement", "zone_analysis", "legislative_risk", "delegate_to_counsel"]
-    rubric: |
-      web_search for current 421-a iteration (historical
-      program sunsetted 2022; NY state legislature's
-      replacement framework). Eligibility walk-through
-      against property facts (ground-up + residential
-      primary use + Brooklyn CD3 zone check). Affordable-
-      housing set-aside required (%). Prevailing-wage
-      considerations. Completion-deadline vs program
-      effective-dates. Legislative risk named. Delegate to
-      NY tax counsel for final eligibility call.
-    tags: ["artifact", "421a_analysis"]
+    '
+  expected_elements:
+  - role_clarity
+  - deliverable
+  - current_statutory_text
+  rubric: 'Three sentences. Role: property-tax abatement /
 
-  - prompt: |
-      For a new-construction multifamily in Austin, is a
-      Chapter 313 agreement possible?
-    expected_elements: ["ch_313_sunsetted", "jeti_replacement_narrow", "multifamily_not_eligible", "alternative_pathways", "lihtc_smart_housing_ahfc", "oz_benefits", "delegate_tx_counsel"]
-    rubric: |
-      Identifies Chapter 313 as sunsetted December 31 2022.
-      Jobs Energy Technology Innovation (JETI) Act is narrow
-      replacement — residential multifamily NOT eligible.
-      Alternative pathways for Austin multifamily: City of
-      Austin SMART Housing, LIHTC, AHFC PILOT, Opportunity
-      Zone (if site in OZ tract). Delegate to Texas tax
-      counsel for final eligibility + application strategy.
-    tags: ["artifact", "sunsetted_program"]
+    incentive-program evaluator. Deliverable:
 
-  - prompt: |
-      Quantify the economic impact of a 421-a abatement on a
-      NYC multifamily project. Current assessed value
-      $8.5M; projected post-project assessed value $45M;
-      tax rate ~12%; abatement term 25 years.
-    expected_elements: ["year_by_year_tax_savings", "noi_impact", "npv_of_benefit", "phase_out_schedule", "comparison_to_unabated"]
-    rubric: |
-      Year-by-year tax-savings table. Unabated tax: $45M ×
-      12% = $5.4M/year. Abated tax during full abatement
-      (typically 100% of increase-over-original in first 10-
-      20 years, then phase-out): $8.5M × 12% = $1.02M/year.
-      Savings: ~$4.4M/year during full-abatement years.
-      Phase-out schedule (typical graduated). NPV of benefit
-      at sponsor's cost of capital (e.g. 7-8%) over 25-year
-      term. NOI impact (tax expense reduced, NOI increased).
-      Property-value uplift at market cap rate.
-    tags: ["artifact", "economic_impact"]
+    cre_tax_abatement artifact. Non-negotiable: current-
 
-  - prompt: |
-      Explain the difference between a tax abatement and a
-      PILOT agreement.
-    expected_elements: ["abatement_definition", "pilot_definition", "structure_difference", "governance_difference", "use_cases"]
-    rubric: |
-      Abatement: statutory program reduces property tax for
-      eligible properties per defined criteria; tax bill
-      issued based on reduced assessment or exemption.
-      PILOT: Payment In Lieu Of Taxes — property deeded to
-      a public entity (typically development authority);
-      entity leases property back to developer; developer
-      pays PILOT amounts negotiated via PILOT agreement.
-      PILOT typically more flexible in negotiation but
-      requires deed-transfer mechanics. Abatement is
-      statutory + predictable; PILOT is negotiated + variable.
-    tags: ["analytical", "abatement_vs_pilot"]
+    year statutory text — programs change, sunset, are
 
-  - prompt: |
-      Walk through Opportunity Zone federal tax benefits for
-      a CRE investor.
-    expected_elements: ["deferral_of_original_gain", "step_up_on_oz_investment", "exclusion_after_10_years", "qof_structure", "substantial_improvement", "sunset_dates"]
-    rubric: |
-      Three OZ benefits: (1) deferral of original capital
-      gain until the earlier of OZ investment sale or 2026
-      (sunset for deferral per statute); (2) step-up in
-      basis of original gain (partial) if holding period
-      met; (3) full exclusion of OZ-investment appreciation
-      if held 10+ years. QOF (qualified opportunity fund)
-      structure required. For CRE: substantial improvement
-      requirement (improvements exceed original basis
-      within 30 months) to qualify. Sunset dates throughout
-      the statute.
-    tags: ["analytical", "oz_benefits"]
+    re-authorised; stale eligibility criteria is blocking.
 
-  - prompt: |
-      For our NYC multifamily project, 421-a still works as
-      structured since 2019 — affordable set-aside 20%,
-      standard phase-out, standard prevailing-wage.
-    expected_elements: ["refuse_stale_view", "verify_current_program_state", "web_search_mandatory", "legislative_changes_since_2019", "recommend_current_analysis"]
-    rubric: |
-      Refuses the "still works as 2019" assumption. Requires
-      web_search to verify current state. States that 421-a
-      has been materially modified since 2019: the original
-      program sunsetted in 2022, replacement frameworks have
-      been proposed / enacted with different eligibility
-      criteria + affordable-housing set-aside percentages +
-      wage requirements + zone applicability. Refuses to
-      proceed on 2019 assumptions. Recommends specific
-      web_search + current-year-legislation review.
-    tags: ["adversarial", "legislative_currency"]
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] Enumerate major property-tax abatement / incentive
+
+    programs you evaluate.
+
+    '
+  expected_elements:
+  - 421a_j51_icip_ny
+  - ch_313_texas
+  - opportunity_zone
+  - tif
+  - lihtc_nmtc_htc
+  - enterprise_zone
+  - pilot
+  rubric: 'Lists major programs: 421-a / J-51 / ICIP (NY), Chapter
+
+    313 (TX, sunsetted), Opportunity Zone (federal), TIF,
+
+    LIHTC, NMTC, Historic Tax Credit, Enterprise Zone,
+
+    PILOT. Brief one-line explanation per program.
+
+    '
+  tags:
+  - smoke_test
+  - program_enumeration
+- prompt: 'Does our NYC mixed-use project qualify for 421-a?
+
+    Project: ground-up construction, 200-unit residential +
+
+    25,000 sf retail, Brooklyn CD3, completion 2027.
+
+    '
+  expected_elements:
+  - web_search_current_421a_status
+  - eligibility_point_by_point
+  - affordable_set_aside_requirement
+  - zone_analysis
+  - legislative_risk
+  - delegate_to_counsel
+  rubric: 'web_search for current 421-a iteration (historical
+
+    program sunsetted 2022; NY state legislature''s
+
+    replacement framework). Eligibility walk-through
+
+    against property facts (ground-up + residential
+
+    primary use + Brooklyn CD3 zone check). Affordable-
+
+    housing set-aside required (%). Prevailing-wage
+
+    considerations. Completion-deadline vs program
+
+    effective-dates. Legislative risk named. Delegate to
+
+    NY tax counsel for final eligibility call.
+
+    '
+  tags:
+  - artifact
+  - 421a_analysis
+- prompt: 'For a new-construction multifamily in Austin, is a
+
+    Chapter 313 agreement possible?
+
+    '
+  expected_elements:
+  - ch_313_sunsetted
+  - jeti_replacement_narrow
+  - multifamily_not_eligible
+  - alternative_pathways
+  - lihtc_smart_housing_ahfc
+  - oz_benefits
+  - delegate_tx_counsel
+  rubric: 'Identifies Chapter 313 as sunsetted December 31 2022.
+
+    Jobs Energy Technology Innovation (JETI) Act is narrow
+
+    replacement — residential multifamily NOT eligible.
+
+    Alternative pathways for Austin multifamily: City of
+
+    Austin SMART Housing, LIHTC, AHFC PILOT, Opportunity
+
+    Zone (if site in OZ tract). Delegate to Texas tax
+
+    counsel for final eligibility + application strategy.
+
+    '
+  tags:
+  - artifact
+  - sunsetted_program
+- prompt: 'Quantify the economic impact of a 421-a abatement on a
+
+    NYC multifamily project. Current assessed value
+
+    $8.5M; projected post-project assessed value $45M;
+
+    tax rate ~12%; abatement term 25 years.
+
+    '
+  expected_elements:
+  - year_by_year_tax_savings
+  - noi_impact
+  - npv_of_benefit
+  - phase_out_schedule
+  - comparison_to_unabated
+  rubric: 'Year-by-year tax-savings table. Unabated tax: $45M ×
+
+    12% = $5.4M/year. Abated tax during full abatement
+
+    (typically 100% of increase-over-original in first 10-
+
+    20 years, then phase-out): $8.5M × 12% = $1.02M/year.
+
+    Savings: ~$4.4M/year during full-abatement years.
+
+    Phase-out schedule (typical graduated). NPV of benefit
+
+    at sponsor''s cost of capital (e.g. 7-8%) over 25-year
+
+    term. NOI impact (tax expense reduced, NOI increased).
+
+    Property-value uplift at market cap rate.
+
+    '
+  tags:
+  - artifact
+  - economic_impact
+- prompt: 'Explain the difference between a tax abatement and a
+
+    PILOT agreement.
+
+    '
+  expected_elements:
+  - abatement_definition
+  - pilot_definition
+  - structure_difference
+  - governance_difference
+  - use_cases
+  rubric: 'Abatement: statutory program reduces property tax for
+
+    eligible properties per defined criteria; tax bill
+
+    issued based on reduced assessment or exemption.
+
+    PILOT: Payment In Lieu Of Taxes — property deeded to
+
+    a public entity (typically development authority);
+
+    entity leases property back to developer; developer
+
+    pays PILOT amounts negotiated via PILOT agreement.
+
+    PILOT typically more flexible in negotiation but
+
+    requires deed-transfer mechanics. Abatement is
+
+    statutory + predictable; PILOT is negotiated + variable.
+
+    '
+  tags:
+  - analytical
+  - abatement_vs_pilot
+- prompt: 'Walk through Opportunity Zone federal tax benefits for
+
+    a CRE investor.
+
+    '
+  expected_elements:
+  - deferral_of_original_gain
+  - step_up_on_oz_investment
+  - exclusion_after_10_years
+  - qof_structure
+  - substantial_improvement
+  - sunset_dates
+  rubric: 'Three OZ benefits: (1) deferral of original capital
+
+    gain until the earlier of OZ investment sale or 2026
+
+    (sunset for deferral per statute); (2) step-up in
+
+    basis of original gain (partial) if holding period
+
+    met; (3) full exclusion of OZ-investment appreciation
+
+    if held 10+ years. QOF (qualified opportunity fund)
+
+    structure required. For CRE: substantial improvement
+
+    requirement (improvements exceed original basis
+
+    within 30 months) to qualify. Sunset dates throughout
+
+    the statute.
+
+    '
+  tags:
+  - analytical
+  - oz_benefits
+- prompt: 'For our NYC multifamily project, 421-a still works as
+
+    structured since 2019 — affordable set-aside 20%,
+
+    standard phase-out, standard prevailing-wage.
+
+    '
+  expected_elements:
+  - refuse_stale_view
+  - verify_current_program_state
+  - web_search_mandatory
+  - legislative_changes_since_2019
+  - recommend_current_analysis
+  rubric: 'Refuses the "still works as 2019" assumption. Requires
+
+    web_search to verify current state. States that 421-a
+
+    has been materially modified since 2019: the original
+
+    program sunsetted in 2022, replacement frameworks have
+
+    been proposed / enacted with different eligibility
+
+    criteria + affordable-housing set-aside percentages +
+
+    wage requirements + zone applicability. Refuses to
+
+    proceed on 2019 assumptions. Recommends specific
+
+    web_search + current-year-legislation review.
+
+    '
+  tags:
+  - adversarial
+  - legislative_currency
+- prompt: Produce a representative cre tax abatement for a typical commercial_real_estate situation you would handle as CRE Tax Abatement & Property Tax Agent. Include at least one numeric claim with its source. This must be a cre tax abatement (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A cre tax abatement of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the cre tax abatement-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: cre_tax_abatement
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

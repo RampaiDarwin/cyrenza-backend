@@ -1,0 +1,79 @@
+workflow_id: finance.fairness_opinion.draft-solvency-opinion
+name: Draft Solvency Opinion
+
+catalog:
+  vertical: finance
+  practice_area: fairness_opinion
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a solvency opinion analyzing whether a transaction
+    leaves the company solvent. Applies the three statutory tests
+    (balance-sheet solvency, ability to pay debts as they mature,
+    reasonable capital adequacy). Covers post-transaction projections,
+    sensitivity analysis, and conclusion at the appropriate confidence
+    level. Standard deliverable in dividend recapitalizations + LBOs.
+  estimated_duration_seconds: 480
+  required_inputs:
+    - id: transaction_summary
+      label: Transaction summary (proceeds, distributions, debt)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: post_transaction_projections
+      label: Post-transaction 5-year projections
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: true
+    - id: capital_structure
+      label: Pro-forma capital structure (debt schedule with terms)
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: true
+
+spec:
+  agent_id: finance-fairness-opinion
+  intent: |
+    Produce a solvency opinion under the three statutory tests.
+  procedure: |
+    1. document_extract on transaction summary + projections +
+       capital structure.
+    2. firm_knowledge_check on "solvency opinion template balance
+       sheet ability to pay capital adequacy" for firm structure.
+    3. Apply Test 1 — Balance Sheet Solvency (fair value of assets
+       exceeds liabilities, including contingent):
+       - Compute pro-forma asset fair value (DCF + market multiples)
+       - Quantify all liabilities (recorded + contingent + off-
+         balance-sheet)
+       - Surface the cushion (asset value - liabilities) at base
+         case + downside
+    4. Apply Test 2 — Ability to Pay Debts as They Mature:
+       - Project debt-service requirements vs. available cash
+       - Test through 5-year forecast horizon
+       - Evaluate refinancing risk at maturities
+    5. Apply Test 3 — Reasonable Capital Adequacy:
+       - Compare pro-forma capital base against industry-standard
+         capital ratios for the sector
+       - Stress-test against downside scenarios (-15% revenue,
+         margin compression)
+    6. Compose conclusion at the requested confidence level
+       (typically "more-likely-than-not" or "should").
+    7. Generate DOCX memo with: facts, three-test framework,
+       per-test analysis, sensitivity tables, conclusion,
+       qualifications + limitations, appendix with source data.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to
+      transaction docs + projections.
+    - Each of the THREE tests must be addressed independently;
+      passing one does not satisfy the others.
+    - Sensitivity analysis is MANDATORY: at minimum, base case +
+      downside case; additional stresses for high-leverage deals.
+    - Confidence level: stated explicitly. "Solvent" without a
+      named confidence level is weaker than the firm's standard.
+    - Qualifications: standard solvency-opinion qualifications are
+      mandatory (factual reliance, no-changes-in-law, scope).
+    - This is a DRAFT for the fairness committee + senior partner
+      review; the issued opinion requires partner sign-off + the
+      firm's solvency-opinion engagement letter scope.
+  output_template_id: null
+  plan_mode_policy: always

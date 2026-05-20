@@ -1,0 +1,93 @@
+workflow_id: business.policy.draft-records-retention-policy
+name: Draft Records Retention Policy
+
+catalog:
+  vertical: business
+  practice_area: policy
+  deliverable_type: draft_agreement
+  jurisdictions: [us, uk, eu]
+  description: |
+    Drafts an enterprise records retention policy. Covers record
+    categories (financial, employment, customer, legal, regulatory,
+    operational), retention periods per category (statutory minimums
+    + business-need extensions), legal-hold procedures, secure
+    destruction protocols, and ownership/responsibility framework.
+    Compliant with applicable regulatory frameworks. Suitable for
+    legal + compliance + IT review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: industry_context
+      label: Industry context (drives industry-specific retention rules)
+      type: text
+      required: true
+    - id: jurisdictions_of_operation
+      label: Jurisdictions where the company operates
+      type: text
+      required: true
+
+spec:
+  agent_id: business-policy-draft
+  intent: |
+    Draft an enterprise records retention policy for the named
+    industry + jurisdictions.
+  procedure: |
+    1. firm_knowledge_check on "records retention policy template
+       enterprise compliance" for firm structure.
+    2. Identify applicable retention rules:
+       - SOX (US public companies): financial records 7 years,
+         audit work papers 7 years
+       - HIPAA (US healthcare): PHI 6 years
+       - GDPR (EU): purpose-limitation + storage-limitation
+         principles
+       - State-specific (California CRA, NY SHIELD): 3-year
+         minimums for various
+       - Industry-specific (FERPA, GLBA, etc.)
+    3. Identify record categories:
+       - Financial (general ledger, journals, bank records, tax
+         returns)
+       - Employment (personnel files, payroll, benefits, I-9)
+       - Customer (contracts, transactions, communications)
+       - Legal (litigation files, contracts, IP)
+       - Regulatory (filings, correspondence with regulators)
+       - Operational (meeting minutes, policies, vendor records)
+    4. Per category, define:
+       - Retention period (statutory minimum + business-need
+         extension)
+       - Storage location (physical / digital / both)
+       - Access controls
+       - Destruction method (secure shredding for paper, certified
+         deletion for digital)
+    5. Legal-hold procedures:
+       - Hold trigger criteria
+       - Notice mechanics + acknowledgment
+       - Hold management (who tracks, audit cadence)
+       - Release procedures
+    6. Compose the policy with these sections:
+       - Purpose + scope
+       - Definitions (record, retention, legal hold)
+       - Record categories + retention table
+       - Legal hold procedures
+       - Storage + access controls
+       - Destruction procedures
+       - Roles + responsibilities
+       - Compliance monitoring + audit
+       - Review cadence (typically annual)
+       - Approval block
+  house_rules: |
+    - Retention periods: statutory minimum is the FLOOR; business
+      needs may extend (financial-fraud claims may have longer
+      look-backs in some states).
+    - Legal-hold trumps retention: when a legal hold is in place,
+      records are preserved regardless of retention schedule.
+      Make this explicit.
+    - GDPR specifics: storage-limitation is principle-based, not
+      numeric. Categorize records by purpose + define retention
+      tied to purpose (not blanket "X years").
+    - Destruction: secure mechanism per data type. Paper requires
+      cross-cut shred; digital requires certified deletion (NIST
+      800-88 guidelines).
+    - Roles: name the position responsible. "Records Manager OR
+      designee" is too vague — name the title.
+    - Annual review: policies that don't get reviewed get violated.
+  output_template_id: null
+  plan_mode_policy: always

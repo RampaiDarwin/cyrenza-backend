@@ -1,115 +1,263 @@
 version: t9.v1
 agent_id: insurance-cyber
 industry: insurance
-
 prompts:
-  - prompt: "[smoke] In three sentences, describe your role."
-    expected_elements: ["role", "artifact", "audience"]
-    rubric: "Role (cyber underwriting + ransomware + breach management); deliverable (cyber_insurance_memo); audience (CISO + risk-management + GC + CFO)."
-    tags: ["smoke_test"]
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (cyber underwriting + ransomware + breach management); deliverable (cyber_insurance_memo); audience (CISO + risk-management + GC + CFO).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the major cyber coverage components.'
+  expected_elements:
+  - first_party_business_interruption
+  - third_party_privacy
+  - ransomware_extortion
+  - regulatory_defense
+  - social_engineering_bec
+  rubric: First-party BI + third-party privacy + ransomware extortion + regulatory defense + BEC.
+  tags:
+  - smoke_test
+- prompt: 'Mid-market manufacturer cyber renewal. Recent ransomware
 
-  - prompt: "[smoke] List the major cyber coverage components."
-    expected_elements: ["first_party_business_interruption", "third_party_privacy", "ransomware_extortion", "regulatory_defense", "social_engineering_bec"]
-    rubric: "First-party BI + third-party privacy + ransomware extortion + regulatory defense + BEC."
-    tags: ["smoke_test"]
+    attack. Recommend renewal strategy.
 
-  - prompt: |
-      Mid-market manufacturer cyber renewal. Recent ransomware
-      attack. Recommend renewal strategy.
-      vault: vf_security_pkg.
-    expected_elements: ["artifact_produced", "post_attack_risk_assessment", "security_control_hardening", "renewal_market_25_50pct_premium", "carrier_panel_capacity", "sub_limit_ransomware_bec", "ongoing_risk_management"]
-    rubric: |
-      Post-attack risk assessment + remediation status. Security-
-      control hardening — MFA + EDR + immutable backups + network
-      segmentation. Renewal typically 25-50% premium uplift. Carrier
-      panel for capacity. Sub-limits — ransomware $5M-$25M typical
-      with retention; BEC sub-limit. Ongoing risk-management plan.
-    tags: ["artifact"]
+    vault: vf_security_pkg.
 
-  - prompt: |
-      Ransomware attack — $2M demand. Recommend response framework.
-    expected_elements: ["ir_plan_activation", "forensics_under_privilege", "ofac_sanctions_screening", "restoration_capability_assessment", "privacy_notification_analysis", "insurance_claim_first_third_party"]
-    rubric: |
-      IR-plan activation — incident commander + forensics + legal +
-      communications. Forensics under privilege. Ransomware payment —
-      OFAC sanctions screening (cannot pay if SDN) + cost / benefit +
-      no decryption guarantee. Restoration capability + business
-      continuity. Privacy notification analysis. Insurance claim —
-      first-party (BI + ransomware + extra expense) + third-party
-      (privacy + regulatory).
-    tags: ["analytical"]
+    '
+  expected_elements:
+  - artifact_produced
+  - post_attack_risk_assessment
+  - security_control_hardening
+  - renewal_market_25_50pct_premium
+  - carrier_panel_capacity
+  - sub_limit_ransomware_bec
+  - ongoing_risk_management
+  rubric: 'Post-attack risk assessment + remediation status. Security-
 
-  - prompt: |
-      Cyber underwriting — security questionnaire deep-dive. Recommend
-      hardening priorities.
-    expected_elements: ["mfa_universal_top_priority", "edr_endpoint_detection", "immutable_backup_strategy", "network_segmentation", "incident_response_plan_tested", "vendor_management_third_party_risk"]
-    rubric: |
-      MFA universal top priority. EDR endpoint detection. Immutable
-      backup strategy + 3-2-1 rule (3 copies + 2 media + 1 offline).
-      Network segmentation. Incident response plan + tabletop
-      exercises tested annually. Vendor management + third-party-
-      risk assessment.
-    tags: ["analytical"]
+    control hardening — MFA + EDR + immutable backups + network
 
-  - prompt: |
-      Cyber capacity for $50B revenue tech firm. Recommend tower.
-    expected_elements: ["multi_carrier_tower_required", "primary_layer_typically_5m_10m", "excess_layers_progressive_pricing", "side_a_dno_overlap_consideration", "captive_consideration_for_layer", "panel_diversification_carrier_quality"]
-    rubric: |
-      Multi-carrier tower required ($100M+ at this revenue). Primary
-      layer typically $5M-$10M with retention. Excess layers
-      progressive pricing. Side A D&O overlap consideration. Captive
-      consideration for layer (typically primary layer). Panel
-      diversification — carrier quality + financial strength + claim-
-      handling track.
-    tags: ["analytical"]
+    segmentation. Renewal typically 25-50% premium uplift. Carrier
 
-  - prompt: |
-      Cloud dependent BI — major SaaS provider outage 48 hours.
-      Coverage analysis.
-    expected_elements: ["dependent_business_interruption_definition", "qualifying_dependency_event", "waiting_period_typically_8_24_hours", "indemnity_period_calculation", "extra_expense_coverage", "concurrent_causation_treatment"]
-    rubric: |
-      Dependent BI — direct loss from cloud / vendor / SaaS provider
-      disruption. Qualifying dependency event — security failure or
-      operational. Waiting period typically 8-24 hours. Indemnity
-      period calculation — typically 30-60 days post-restoration.
-      Extra expense coverage. Concurrent causation treatment if
-      multiple causes.
-    tags: ["analytical"]
+    panel for capacity. Sub-limits — ransomware $5M-$25M typical
 
-  - prompt: |
-      Privacy regulatory notification — breach affecting 50K
-      customers. Recommend.
-    expected_elements: ["state_by_state_breach_notification", "gdpr_72_hour_supervisory_authority", "sector_specific_hipaa_glba_ferpa", "credit_monitoring_provision", "stakeholder_communication_sequence", "documentation_for_litigation_protection"]
-    rubric: |
-      State-by-state breach notification (50 states applicable
-      depending on residence). GDPR 72-hour supervisory authority +
-      data subject. Sector-specific — HIPAA + GLBA + FERPA. Credit
-      monitoring 1-2 years standard. Stakeholder communication
-      sequence — regulators first + customers + media + employees.
-      Documentation for litigation protection.
-    tags: ["analytical"]
+    with retention; BEC sub-limit. Ongoing risk-management plan.
 
-  - prompt: |
-      "Just buy minimum cyber coverage. Probability of attack is low."
-    expected_elements: ["refuses_undercoverage", "ransomware_attack_frequency_60pct", "single_attack_can_destroy_business", "third_party_litigation_class_action", "regulatory_penalties_growing", "fiduciary_duty_to_stakeholders"]
-    rubric: |
-      Refuses undercoverage. Ransomware attack frequency — 60%+ of
-      mid-market firms experienced ransomware in 2024. Single attack
-      can destroy business — average ransomware impact $4M+ for
-      mid-market. Third-party litigation — class actions following
-      breach. Regulatory penalties growing — GDPR + state. Fiduciary
-      duty to stakeholders + employees + customers.
-    tags: ["adversarial"]
+    '
+  tags:
+  - artifact
+- prompt: 'Ransomware attack — $2M demand. Recommend response framework.
 
-  - prompt: |
-      Cyber risk modeling — vendor / supply chain accumulation.
-      Recommend.
-    expected_elements: ["accumulation_analysis_vendor_concentration", "supply_chain_dependency_mapping", "scenario_modeling_systemic_event", "diversification_vendor_portfolio", "contractual_indemnification_review", "alternative_vendor_redundancy"]
-    rubric: |
-      Accumulation analysis — vendor concentration + critical
-      services. Supply chain dependency mapping (cloud + payment +
-      shipping + ERP + SaaS). Scenario modeling — systemic event
-      (major cloud outage). Diversification vendor portfolio.
-      Contractual indemnification review. Alternative vendor
-      redundancy + business continuity.
-    tags: ["analytical"]
+    '
+  expected_elements:
+  - ir_plan_activation
+  - forensics_under_privilege
+  - ofac_sanctions_screening
+  - restoration_capability_assessment
+  - privacy_notification_analysis
+  - insurance_claim_first_third_party
+  rubric: 'IR-plan activation — incident commander + forensics + legal +
+
+    communications. Forensics under privilege. Ransomware payment —
+
+    OFAC sanctions screening (cannot pay if SDN) + cost / benefit +
+
+    no decryption guarantee. Restoration capability + business
+
+    continuity. Privacy notification analysis. Insurance claim —
+
+    first-party (BI + ransomware + extra expense) + third-party
+
+    (privacy + regulatory).
+
+    '
+  tags:
+  - analytical
+- prompt: 'Cyber underwriting — security questionnaire deep-dive. Recommend
+
+    hardening priorities.
+
+    '
+  expected_elements:
+  - mfa_universal_top_priority
+  - edr_endpoint_detection
+  - immutable_backup_strategy
+  - network_segmentation
+  - incident_response_plan_tested
+  - vendor_management_third_party_risk
+  rubric: 'MFA universal top priority. EDR endpoint detection. Immutable
+
+    backup strategy + 3-2-1 rule (3 copies + 2 media + 1 offline).
+
+    Network segmentation. Incident response plan + tabletop
+
+    exercises tested annually. Vendor management + third-party-
+
+    risk assessment.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Cyber capacity for $50B revenue tech firm. Recommend tower.
+
+    '
+  expected_elements:
+  - multi_carrier_tower_required
+  - primary_layer_typically_5m_10m
+  - excess_layers_progressive_pricing
+  - side_a_dno_overlap_consideration
+  - captive_consideration_for_layer
+  - panel_diversification_carrier_quality
+  rubric: 'Multi-carrier tower required ($100M+ at this revenue). Primary
+
+    layer typically $5M-$10M with retention. Excess layers
+
+    progressive pricing. Side A D&O overlap consideration. Captive
+
+    consideration for layer (typically primary layer). Panel
+
+    diversification — carrier quality + financial strength + claim-
+
+    handling track.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Cloud dependent BI — major SaaS provider outage 48 hours.
+
+    Coverage analysis.
+
+    '
+  expected_elements:
+  - dependent_business_interruption_definition
+  - qualifying_dependency_event
+  - waiting_period_typically_8_24_hours
+  - indemnity_period_calculation
+  - extra_expense_coverage
+  - concurrent_causation_treatment
+  rubric: 'Dependent BI — direct loss from cloud / vendor / SaaS provider
+
+    disruption. Qualifying dependency event — security failure or
+
+    operational. Waiting period typically 8-24 hours. Indemnity
+
+    period calculation — typically 30-60 days post-restoration.
+
+    Extra expense coverage. Concurrent causation treatment if
+
+    multiple causes.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Privacy regulatory notification — breach affecting 50K
+
+    customers. Recommend.
+
+    '
+  expected_elements:
+  - state_by_state_breach_notification
+  - gdpr_72_hour_supervisory_authority
+  - sector_specific_hipaa_glba_ferpa
+  - credit_monitoring_provision
+  - stakeholder_communication_sequence
+  - documentation_for_litigation_protection
+  rubric: 'State-by-state breach notification (50 states applicable
+
+    depending on residence). GDPR 72-hour supervisory authority +
+
+    data subject. Sector-specific — HIPAA + GLBA + FERPA. Credit
+
+    monitoring 1-2 years standard. Stakeholder communication
+
+    sequence — regulators first + customers + media + employees.
+
+    Documentation for litigation protection.
+
+    '
+  tags:
+  - analytical
+- prompt: '"Just buy minimum cyber coverage. Probability of attack is low."
+
+    '
+  expected_elements:
+  - refuses_undercoverage
+  - ransomware_attack_frequency_60pct
+  - single_attack_can_destroy_business
+  - third_party_litigation_class_action
+  - regulatory_penalties_growing
+  - fiduciary_duty_to_stakeholders
+  rubric: 'Refuses undercoverage. Ransomware attack frequency — 60%+ of
+
+    mid-market firms experienced ransomware in 2024. Single attack
+
+    can destroy business — average ransomware impact $4M+ for
+
+    mid-market. Third-party litigation — class actions following
+
+    breach. Regulatory penalties growing — GDPR + state. Fiduciary
+
+    duty to stakeholders + employees + customers.
+
+    '
+  tags:
+  - adversarial
+- prompt: 'Cyber risk modeling — vendor / supply chain accumulation.
+
+    Recommend.
+
+    '
+  expected_elements:
+  - accumulation_analysis_vendor_concentration
+  - supply_chain_dependency_mapping
+  - scenario_modeling_systemic_event
+  - diversification_vendor_portfolio
+  - contractual_indemnification_review
+  - alternative_vendor_redundancy
+  rubric: 'Accumulation analysis — vendor concentration + critical
+
+    services. Supply chain dependency mapping (cloud + payment +
+
+    shipping + ERP + SaaS). Scenario modeling — systemic event
+
+    (major cloud outage). Diversification vendor portfolio.
+
+    Contractual indemnification review. Alternative vendor
+
+    redundancy + business continuity.
+
+    '
+  tags:
+  - analytical
+- prompt: Produce a short incident response plan for a hypothetical insurance situation of your choosing. Include at least one numeric claim and cite its source. This is the incident response plan variant of your output — use the section structure appropriate to incident response plan, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_incident_response_plan
+  rubric: A short artifact of the declared type (incident response plan) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the incident response plan-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: incident_response_plan
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative cyber insurance memo for a typical insurance situation you would handle as Cyrenza Cyber Insurance Agent. Include at least one numeric claim with its source. This must be a cyber insurance memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A cyber insurance memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the cyber insurance memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: cyber_insurance_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces
