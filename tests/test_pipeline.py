@@ -325,6 +325,86 @@ async def test_conversation_history_sent_to_llm(agent_registry, db_session, mock
 
 
 @pytest.mark.asyncio
+async def test_history_reload_pairs_tool_use_with_tool_result(db_session, auth_context):
+    """Regression for the 2026-05-21 'All LLM providers unavailable' bug:
+    when an assistant message in history carried ``tool_calls`` but the
+    follow-up user turn carried no synthetic tool_result blocks,
+    Anthropic 400'd with ``tool_use ids were found without tool_result
+    blocks``. The loader now appends a synthetic user message with one
+    ``tool_result`` block per ``tool_call`` reconstructed from the
+    persisted ``result_content`` / ``result_is_error`` fields.
+    """
+    from cyrenza.models import ConversationRow, MessageRow
+    from cyrenza.pipeline.context import load_conversation_history
+
+    conv_id = "conv-tool-history"
+    conv = ConversationRow(
+        id=conv_id, tenant_id=auth_context.tenant_id,
+        workspace_id="test-ws", user_id=auth_context.user_id,
+        agent_id="test-analyst", message_count=2,
+    )
+    db_session.add(conv)
+    db_session.add_all([
+        MessageRow(
+            conversation_id=conv_id, tenant_id=auth_context.tenant_id,
+            role="user", content="Search the vault for X", sequence=1,
+        ),
+        MessageRow(
+            conversation_id=conv_id, tenant_id=auth_context.tenant_id,
+            role="assistant",
+            content="I'll search now.",
+            tool_calls=[
+                {
+                    "id": "toolu_001", "name": "vault_search",
+                    "input": {"query": "X"},
+                    "result_content": "Found 2 hits", "result_is_error": False,
+                },
+                {
+                    "id": "toolu_002", "name": "vault_fetch_file",
+                    "input": {"file_id": "abc"},
+                    "result_content": "content here", "result_is_error": False,
+                },
+            ],
+            sequence=2,
+        ),
+    ])
+    await db_session.commit()
+
+    _, messages, _ = await load_conversation_history(
+        conv_id, auth_context.tenant_id, db_session,
+    )
+
+    # Anthropic shape contract: every tool_use block must be IMMEDIATELY
+    # followed by a user message carrying matching tool_result blocks.
+    assistant_idx = next(i for i, m in enumerate(messages) if m["role"] == "assistant")
+    assistant = messages[assistant_idx]
+    tool_use_ids = [
+        b["id"] for b in assistant["content"]
+        if isinstance(b, dict) and b.get("type") == "tool_use"
+    ]
+    assert tool_use_ids == ["toolu_001", "toolu_002"], (
+        "assistant content should carry tool_use blocks in tool_call order"
+    )
+    follower = messages[assistant_idx + 1]
+    assert follower["role"] == "user", (
+        "tool_use must be immediately followed by a user message of tool_results"
+    )
+    follower_blocks = follower["content"]
+    assert isinstance(follower_blocks, list)
+    follower_ids = [
+        b["tool_use_id"] for b in follower_blocks
+        if isinstance(b, dict) and b.get("type") == "tool_result"
+    ]
+    assert follower_ids == tool_use_ids, (
+        "every tool_use must have a matching tool_result by id, in order"
+    )
+    # And the results carry the persisted content (not a placeholder).
+    assert follower_blocks[0]["content"] == "Found 2 hits"
+    assert follower_blocks[1]["content"] == "content here"
+    assert follower_blocks[0]["is_error"] is False
+
+
+@pytest.mark.asyncio
 async def test_error_produces_error_event(agent_registry, db_session, mock_redis, auth_context):
     """Verify API errors produce proper error SSE events."""
     request = ChatRequest(

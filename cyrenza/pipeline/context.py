@@ -1705,7 +1705,40 @@ async def load_conversation_history(
                     "input": tc.get("input", {}),
                 })
             msg["content"] = content_blocks
+            messages.append(msg)
+            # 2026-05-21 — Anthropic (and OpenAI's tool protocol)
+            # require every assistant ``tool_use`` block to be
+            # IMMEDIATELY followed by a user message carrying the
+            # matching ``tool_result`` blocks. Pre-2026-05-21 this
+            # loader emitted only the ``tool_use`` side on history
+            # reload — so on any follow-up turn after a tool-using
+            # assistant message, Anthropic returned a 400
+            # ``tool_use ids were found without tool_result blocks``
+            # and the fallback chain cascaded to "All LLM providers
+            # unavailable" on the FE. The tool results were never
+            # missing from persistence — they live on each tc dict
+            # as ``result_content`` / ``result_is_error`` — they
+            # just weren't being projected back to the LLM message
+            # shape on reload.
+            tool_result_blocks: list[dict[str, Any]] = []
+            for tc in row.tool_calls:
+                tool_result_blocks.append({
+                    "type": "tool_result",
+                    "tool_use_id": tc["id"],
+                    "content": tc.get(
+                        "result_content",
+                        "[tool result unavailable on history reload]",
+                    ),
+                    "is_error": bool(tc.get("result_is_error", False)),
+                })
+            messages.append({"role": "user", "content": tool_result_blocks})
+            continue
         elif row.role == "tool" and row.tool_results:
+            # Dead branch in production (no row is ever persisted
+            # with role="tool" today). Kept defensively in case a
+            # future migration starts persisting separate tool rows
+            # — the projection still produces a valid Anthropic
+            # message shape.
             tool_result_blocks = []
             for tr in row.tool_results:
                 tool_result_blocks.append({
