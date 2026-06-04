@@ -6,7 +6,7 @@ Runs as a background loop, checking every 60 seconds for due runs.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import structlog
 
@@ -21,74 +21,74 @@ async def scheduler_loop(interval: int = 60) -> None:
     Phase 5 memory jobs: nightly consolidation + weekly profile sync.
     """
     logger.info("scheduler_started", interval=interval)
-    last_purge_run = datetime.now(timezone.utc)
-    last_consolidation_run = datetime.now(timezone.utc)
-    last_profile_sync = datetime.now(timezone.utc)
+    last_purge_run = datetime.now(UTC)
+    last_consolidation_run = datetime.now(UTC)
+    last_profile_sync = datetime.now(UTC)
     # Tranche 8 Loop B — nightly edit-refinement job.
-    last_learning_refinement = datetime.now(timezone.utc)
+    last_learning_refinement = datetime.now(UTC)
     # Phase 7 vault remediation (B2 / B4 / M5): 15-minute reconciler.
     # Kicks off a long-delay first run so the service has time to finish
     # startup before we start sweeping tables.
-    last_vault_reconciler = datetime.now(timezone.utc)
+    last_vault_reconciler = datetime.now(UTC)
     # Tranche 5 byte-budget ledger sweep — every 5 min. Marks orphan
     # pending reservations as expired and trims the ledger past 24h.
-    last_byte_ledger_sweep = datetime.now(timezone.utc)
+    last_byte_ledger_sweep = datetime.now(UTC)
     # Tranche 4 PR-C concurrent-upload semaphore GC — every 60s.
-    last_upload_semaphore_gc = datetime.now(timezone.utc)
+    last_upload_semaphore_gc = datetime.now(UTC)
     # Tranche 6 tool-invocation audit sweep — every 5 min. Drops rows
     # older than 48h (observability-only, bounded retention).
-    last_tool_audit_sweep = datetime.now(timezone.utc)
+    last_tool_audit_sweep = datetime.now(UTC)
     # Tranche 9 9A — weekly eval suite (Sundays 2am local). Runs
     # unconditionally — regression signal is worth $40-80/week.
-    last_eval_suite = datetime.now(timezone.utc)
+    last_eval_suite = datetime.now(UTC)
     # Tranche 9 9B — watcher engine ticks every 60s.
-    last_watcher_tick = datetime.now(timezone.utc)
+    last_watcher_tick = datetime.now(UTC)
     # Phase H Week 5 — matter async-work loop ticks every 60s.
-    last_phase_h_async_tick = datetime.now(timezone.utc)
+    last_phase_h_async_tick = datetime.now(UTC)
     # Phase H Week 6 — daily stale-matter scan + deadline proximity
     # scan. Both run once a day around 02:00 UTC; the actual fire
     # happens on the first scheduler tick on or after the threshold,
     # rather than at exactly 02:00, so we don't depend on a precise
     # cron primitive in the scheduler today.
-    last_phase_h_daily_scan = datetime.now(timezone.utc) - timedelta(hours=24)
+    last_phase_h_daily_scan = datetime.now(UTC) - timedelta(hours=24)
     # 2026-05-11 — edit-clustering nightly. Initialise 24h in the past so
     # the first scheduler tick fires immediately on boot (catches up any
     # tenant edits accumulated during downtime).
-    last_edit_clustering_tick = datetime.now(timezone.utc) - timedelta(hours=24)
+    last_edit_clustering_tick = datetime.now(UTC) - timedelta(hours=24)
     # Phase B1 — failure-rate rollup every 60 min. Runs BEFORE the
     # 5-min tool-audit sweep so no row is lost in the gap.
-    last_failure_rollup = datetime.now(timezone.utc)
+    last_failure_rollup = datetime.now(UTC)
     # Phase B3 — agent behavioural-drift timers.
-    last_agent_baseline_recompute = datetime.now(timezone.utc)
-    last_agent_drift_check = datetime.now(timezone.utc)
+    last_agent_baseline_recompute = datetime.now(UTC)
+    last_agent_drift_check = datetime.now(UTC)
     # T12.P6 — reviewer-rollup nightly tick.
-    last_reviewer_rollup = datetime.now(timezone.utc)
+    last_reviewer_rollup = datetime.now(UTC)
     # PR7 — weekly routing-tuner aggregation (Sundays 04:00 UTC).
-    last_routing_tuner = datetime.now(timezone.utc)
+    last_routing_tuner = datetime.now(UTC)
     # Capability 2 — weekly learning-effectiveness rollup per
     # (tenant, agent). Runs Mondays 04:30 UTC (after the reviewer
     # rollup's daily 03:00 tick has covered the prior week).
-    last_learning_effectiveness = datetime.now(timezone.utc)
+    last_learning_effectiveness = datetime.now(UTC)
     # Capability 3 — weekly firm-POV synthesis. Sundays 05:00 UTC,
     # after the eval suite (02:00) and routing tuner (04:00) so the
     # POV synthesis sees the week's work product.
-    last_pov_synthesis = datetime.now(timezone.utc)
+    last_pov_synthesis = datetime.now(UTC)
     # Capability 5 — daily brief composer. Runs daily 06:00 UTC
     # (simplified from the plan's per-user local time — initial
     # build uses a single UTC sweep; localisation lands next).
-    last_daily_brief = datetime.now(timezone.utc)
+    last_daily_brief = datetime.now(UTC)
     # Phase C — nightly agent smoke runner + 115-artifact smoke.
     # Agent smoke runs the 5-prompt ``smoke_test`` subset against
     # every active agent with a dataset. Artifact smoke exercises
     # each registered artifact_type's renderer + integrity gate.
     # Offset so the DB write bursts don't collide.
-    last_nightly_agent_smoke = datetime.now(timezone.utc)
-    last_nightly_artifact_smoke = datetime.now(timezone.utc)
+    last_nightly_agent_smoke = datetime.now(UTC)
+    last_nightly_artifact_smoke = datetime.now(UTC)
     # Phase 4 (routing v2) — synthetic LLM provider probes. Each tick
     # sends a 1-token "ping" per registered (provider, model_id) and
     # records the outcome into the Redis health aggregator. Default
     # cadence 300s; 0 disables probing.
-    last_llm_probe = datetime.now(timezone.utc)
+    last_llm_probe = datetime.now(UTC)
 
     while True:
         try:
@@ -96,7 +96,7 @@ async def scheduler_loop(interval: int = 60) -> None:
             await _check_and_run()
 
             # Daily purges (every 24h)
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if (now - last_purge_run).total_seconds() >= 86400:
                 await _run_daily_purges()
                 last_purge_run = now
@@ -250,7 +250,7 @@ async def scheduler_loop(interval: int = 60) -> None:
             # (Sundays 01:00 UTC, i.e. BEFORE the weekly eval suite
             # at 02:00 so drift input is fresh). Uses the UTC clock
             # to stay independent of local-time daylight-saving.
-            _utc_now = datetime.now(timezone.utc)
+            _utc_now = datetime.now(UTC)
             if (
                 _utc_now.weekday() == 6        # Sunday UTC
                 and _utc_now.hour == 1
@@ -571,7 +571,7 @@ async def _run_phase_h_daily_scan() -> None:
     from cyrenza.models import MatterRow, MatterWorkplanRow
     from cyrenza.workers import TriggerKind, enqueue_trigger
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stale_cutoff = now - timedelta(days=7)
     deadline_cutoff = now + timedelta(hours=48)
 
@@ -637,7 +637,7 @@ async def _run_phase_h_daily_scan() -> None:
                     except (ValueError, AttributeError):
                         continue
                     if when_dt.tzinfo is None:
-                        when_dt = when_dt.replace(tzinfo=timezone.utc)
+                        when_dt = when_dt.replace(tzinfo=UTC)
                     if now <= when_dt <= deadline_cutoff:
                         try:
                             await enqueue_trigger(
@@ -826,7 +826,7 @@ async def _run_reviewer_rollup() -> None:
                 rollup_reviewer_outcomes,
             )
 
-            window_end = datetime.now(timezone.utc)
+            window_end = datetime.now(UTC)
             window_start = window_end - timedelta(days=7)
             rows = await rollup_reviewer_outcomes(
                 session,
@@ -886,7 +886,7 @@ async def _run_daily_purges() -> None:
 
             from cyrenza.models import VaultFileRow
 
-            cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+            cutoff = datetime.now(UTC) - timedelta(days=30)
             result = await session.execute(
                 sql_delete(VaultFileRow).where(
                     VaultFileRow.deleted_at.isnot(None),
@@ -902,7 +902,7 @@ async def _run_daily_purges() -> None:
         # 2. Purge soft-deleted artifacts older than 30 days
         try:
             from cyrenza.models import ArtifactRow
-            cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+            cutoff = datetime.now(UTC) - timedelta(days=30)
             result = await session.execute(
                 sql_delete(ArtifactRow).where(
                     ArtifactRow.deleted_at.isnot(None),
@@ -1103,7 +1103,7 @@ async def _purge_activity_logs(session) -> None:
     days = int(getattr(get_settings(), "activity_log_retention_days", 365) or 0)
     if days <= 0:
         return
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    cutoff = datetime.now(UTC) - timedelta(days=days)
 
     # Move immutable rows to the archive table FIRST so the subsequent
     # DELETE doesn't lose them. Use raw SQL because the archive table
@@ -1133,7 +1133,7 @@ async def _purge_activity_logs(session) -> None:
     try:
         archive_result = await session.execute(
             archive_sql,
-            {"cutoff": cutoff, "archived_at": datetime.now(timezone.utc)},
+            {"cutoff": cutoff, "archived_at": datetime.now(UTC)},
         )
         archived_count = archive_result.rowcount or 0
         await session.execute(delete_immutable_sql, {"cutoff": cutoff})
@@ -1181,7 +1181,7 @@ async def _purge_expired_memories(session) -> None:
     from cyrenza.config import get_settings
     from cyrenza.models import MemoryRow
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # 1. Explicit TTL sweep — unconditional.
     explicit_result = await session.execute(
@@ -1224,7 +1224,7 @@ async def _check_and_run() -> None:
     if not _session_factory:
         return
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async with _session_factory() as session:
         stmt = select(ScheduledRunRow).where(and_(
@@ -1300,7 +1300,7 @@ async def _execute_scheduled_run(run, session) -> None:
         )
 
     # Update run timestamps
-    run.last_run_at = datetime.now(timezone.utc)
+    run.last_run_at = datetime.now(UTC)
     run.next_run_at = _compute_next_run(run.cron_expression)
     await session.commit()
 
@@ -1404,7 +1404,7 @@ async def _run_learning_edit_refinement() -> None:
         from sqlalchemy import select as _select
 
         from cyrenza.models import WorkflowOutputEditRow
-        cutoff = datetime.now(timezone.utc) - timedelta(days=1)
+        cutoff = datetime.now(UTC) - timedelta(days=1)
         async with _session_factory() as session:
             tenant_stmt = (
                 _select(WorkflowOutputEditRow.tenant_id)
@@ -1448,19 +1448,19 @@ def _compute_next_run(cron_expression: str) -> datetime:
     """Compute next run time from cron expression."""
     try:
         from croniter import croniter
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         cron = croniter(cron_expression, now)
-        return cron.get_next(datetime).replace(tzinfo=timezone.utc)
+        return cron.get_next(datetime).replace(tzinfo=UTC)
     except ImportError:
         # If croniter not installed, default to 1 hour from now
         from datetime import timedelta
         logger.warning("croniter_not_installed", fallback="1 hour")
-        return datetime.now(timezone.utc) + timedelta(hours=1)
+        return datetime.now(UTC) + timedelta(hours=1)
     # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
         from datetime import timedelta
         logger.warning("cron_parse_failed", expression=cron_expression, error=str(e))
-        return datetime.now(timezone.utc) + timedelta(hours=1)
+        return datetime.now(UTC) + timedelta(hours=1)
 
 # Tranche 9 9A + 9B scheduler hooks
 

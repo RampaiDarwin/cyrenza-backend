@@ -15,7 +15,7 @@ Locks the contract that:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
@@ -320,13 +320,13 @@ async def test_brief_matter_async_items_workspace_scoped(db_session) -> None:
 
     items_alice = await _collect_matter_async_items(
         db_session, tenant_id="t1", user_id="alice",
-        window_start=datetime.now(timezone.utc) - timedelta(hours=24),
+        window_start=datetime.now(UTC) - timedelta(hours=24),
     )
     assert items_alice == []
 
     items_bob = await _collect_matter_async_items(
         db_session, tenant_id="t1", user_id="bob",
-        window_start=datetime.now(timezone.utc) - timedelta(hours=24),
+        window_start=datetime.now(UTC) - timedelta(hours=24),
     )
     assert len(items_bob) == 1
     assert items_bob[0].source_id == "d-bob"

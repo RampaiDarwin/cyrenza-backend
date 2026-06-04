@@ -42,7 +42,7 @@ from __future__ import annotations
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import structlog
 from sqlalchemy import and_, func, select, update
@@ -328,7 +328,7 @@ async def check_and_reserve(
             redis = None
 
     # Degraded: DB-only sliding-window check.
-    cutoff = datetime.now(timezone.utc) - timedelta(seconds=window)
+    cutoff = datetime.now(UTC) - timedelta(seconds=window)
     user_used = (await db.execute(
         select(func.coalesce(func.sum(UploadByteLedgerRow.bytes_reserved), 0))
         .where(
@@ -393,7 +393,7 @@ async def commit_reservation(
     row.status = "committed"
     row.bytes_committed = actual_bytes
     row.file_id = file_id
-    row.settled_at = datetime.now(timezone.utc)
+    row.settled_at = datetime.now(UTC)
 
     # If the actual write was smaller than the reservation, refund the
     # delta back to Redis so the user's window has accurate headroom.
@@ -437,7 +437,7 @@ async def refund_reservation(
         return
 
     row.status = "refunded"
-    row.settled_at = datetime.now(timezone.utc)
+    row.settled_at = datetime.now(UTC)
 
     # Best-effort Redis refund. If it fails, the bytes will age out
     # naturally within the window.
@@ -513,7 +513,7 @@ async def get_status(
 
     if user_used == 0 and tenant_used == 0:
         # Either zero usage or Redis unavailable — fall back to DB ledger.
-        cutoff_dt = datetime.now(timezone.utc) - timedelta(seconds=window)
+        cutoff_dt = datetime.now(UTC) - timedelta(seconds=window)
         user_used = int((await db.execute(
             select(func.coalesce(func.sum(UploadByteLedgerRow.bytes_reserved), 0))
             .where(
@@ -557,7 +557,7 @@ async def sweep_orphan_reservations(db: AsyncSession) -> int:
 
     Also hard-deletes ledger rows older than 24h to bound table size.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expiry_cutoff = now - timedelta(minutes=5)
 
     expired = (await db.execute(

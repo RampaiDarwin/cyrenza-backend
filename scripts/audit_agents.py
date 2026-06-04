@@ -370,7 +370,7 @@ def score_objectives(spec: dict[str, Any], notes: list[str]) -> float:
 
 
 def audit_one(path: Path) -> AgentScore | None:
-    with open(path, "r") as f:
+    with open(path) as f:
         spec = yaml.safe_load(f) or {}
     if not isinstance(spec, dict) or not spec.get("agent_id"):
         return None

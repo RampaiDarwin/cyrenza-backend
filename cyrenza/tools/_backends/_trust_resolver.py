@@ -54,7 +54,7 @@ def _clear_cache() -> None:
 
 
 async def _load_tenant_overrides(
-    tenant_id: str, db: "AsyncSession | None",
+    tenant_id: str, db: AsyncSession | None,
 ) -> dict[str, int]:
     """Return a ``{domain: tier}`` map for this tenant. Result is
     cached for the process lifetime; an admin write that needs
@@ -93,7 +93,7 @@ async def resolve_trust_tier(
     *,
     industry: str | None,
     tenant_id: str | None,
-    db: "AsyncSession | None" = None,
+    db: AsyncSession | None = None,
 ) -> int:
     """Lookup order:
 

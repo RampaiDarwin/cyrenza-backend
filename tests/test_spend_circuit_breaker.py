@@ -6,7 +6,7 @@ column on ``tenant_quotas``, and the admin endpoints.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 import pytest_asyncio
@@ -42,7 +42,7 @@ async def tenant_fixture(db_session):
             total_tokens=tokens,
             cost_usd=cost_usd,
             model_id=model_id,
-            created_at=datetime.now(timezone.utc) - timedelta(seconds=seconds_ago),
+            created_at=datetime.now(UTC) - timedelta(seconds=seconds_ago),
         ))
         await db_session.flush()
 

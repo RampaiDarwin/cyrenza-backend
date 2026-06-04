@@ -117,7 +117,7 @@ def build_system_prompt(
     agent_spec: dict[str, Any],
     vault_files: list[dict[str, Any]] | None = None,
     workspace_context: dict[str, Any] | None = None,
-    workflow_context: "WorkflowContext | None" = None,
+    workflow_context: WorkflowContext | None = None,
     firm_knowledge_enabled: bool = False,
     prompt_overrides: list[Any] | None = None,
     memory_context: str | None = None,
@@ -1347,7 +1347,7 @@ def _render_narration_block(
 
 def build_few_shot_messages(
     agent_spec: dict[str, Any],
-    workflow_context: "WorkflowContext | None" = None,
+    workflow_context: WorkflowContext | None = None,
 ) -> list[dict[str, str]]:
     """
     Convert agent's few-shot examples into message pairs for the API.

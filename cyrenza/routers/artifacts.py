@@ -1,6 +1,6 @@
 """Artifact endpoints — download, preview, delete, versions."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -211,7 +211,7 @@ async def delete_artifact(
     if artifact.deleted_at:
         return  # Already deleted
 
-    artifact.deleted_at = datetime.now(timezone.utc)
+    artifact.deleted_at = datetime.now(UTC)
     await session.commit()
 
 

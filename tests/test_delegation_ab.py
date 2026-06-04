@@ -19,7 +19,7 @@ calls.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
@@ -294,8 +294,8 @@ async def test_compute_delta_uses_median_not_mean(db_session):
 @pytest.mark.asyncio
 async def test_compute_delta_respects_since_days_window(db_session):
     """Old rows outside the window are excluded."""
-    old = datetime.now(timezone.utc) - timedelta(days=60)
-    recent = datetime.now(timezone.utc)
+    old = datetime.now(UTC) - timedelta(days=60)
+    recent = datetime.now(UTC)
 
     # Old rows — should be excluded from a 28-day window
     await _seed_eval_row(

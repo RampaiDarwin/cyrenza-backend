@@ -23,7 +23,7 @@ Locks the contract that:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -358,7 +358,7 @@ async def test_retry_path_uses_claim_after_at_not_claimed_status(
     db_session.add(item)
     await db_session.commit()
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     await _record_failure(
         item=item, db=db_session,
         error=RuntimeError("transient"),
@@ -382,7 +382,7 @@ async def test_retry_path_uses_claim_after_at_not_claimed_status(
     # SQLite roundtrip can strip tzinfo; coerce both sides to UTC for comparison.
     after = refreshed.claim_after_at
     if after.tzinfo is None:
-        after = after.replace(tzinfo=timezone.utc)
+        after = after.replace(tzinfo=UTC)
     assert after > now
 
 
@@ -415,7 +415,7 @@ async def test_claim_skips_retry_backoff_via_claim_after_at(
     await _record_failure(
         item=item, db=db_session,
         error=RuntimeError("transient"),
-        now=datetime.now(timezone.utc),
+        now=datetime.now(UTC),
     )
     await db_session.commit()
 

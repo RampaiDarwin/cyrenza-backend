@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -155,7 +155,7 @@ async def compute_daily_spend_status(
     # Sum spend over the last 24h. ``cost_usd`` is already stamped on
     # every UsageEventRow by ``record_usage`` so we don't re-derive
     # from tokens here.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     window_start = now - timedelta(seconds=86_400)
     spend_stmt = select(
         func.coalesce(func.sum(UsageEventRow.cost_usd), 0.0),
@@ -304,7 +304,7 @@ async def get_usage_summary(
     db: AsyncSession,
 ) -> UsageSummaryResponse:
     """Get usage summary for the current billing period (this month)."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     period_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     period_end = now
 

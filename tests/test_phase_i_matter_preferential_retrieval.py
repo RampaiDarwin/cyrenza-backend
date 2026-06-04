@@ -28,6 +28,7 @@ from cyrenza.models import (
     VaultFileRow,
     WorkspaceRow,
 )
+from datetime import UTC
 
 
 async def _seed(db_session) -> None:
@@ -139,7 +140,7 @@ async def test_resolve_matter_source_ids_skips_deleted_and_unready(
         size_bytes=1, storage_path="/x/d",
         entity_type="matter", entity_id="aurora",
         status="ready", owner_id="u1",
-        deleted_at=datetime.now(timezone.utc),
+        deleted_at=datetime.now(UTC),
     ))
     # pending status — must not appear.
     db_session.add(VaultFileRow(

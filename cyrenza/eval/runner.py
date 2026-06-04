@@ -21,7 +21,7 @@ import statistics
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
 from typing import Any
 
@@ -262,7 +262,7 @@ async def _compute_regression(
     settings = get_settings()
     k = float(getattr(settings, "eval_regression_stdev", 1.5) or 1.5)
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=56)  # ~8 weeks
+    cutoff = datetime.now(UTC) - timedelta(days=56)  # ~8 weeks
     where_clauses = [
         AgentEvalRunRow.agent_id == agent_id,
         AgentEvalRunRow.prompt_hash == prompt_hash,
@@ -516,7 +516,7 @@ async def run_prompt_pair_for_ab(
     agent_model_id: str | None = None,
     judge_models_override: list[str] | None = None,
     persist: bool = True,
-) -> "DelegationABResult":
+) -> DelegationABResult:
     """Run one prompt twice — once with delegation on, once with it off —
     and return both results as a :class:`DelegationABResult` including
     the composite-score delta.

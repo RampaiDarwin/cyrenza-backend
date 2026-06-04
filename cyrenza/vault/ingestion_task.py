@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import structlog
 
@@ -42,7 +42,7 @@ def _compute_next_retry_at(retry_count: int) -> datetime:
         _BACKOFF_BASE_SECONDS * (2 ** max(0, retry_count)),
         _BACKOFF_MAX_SECONDS,
     )
-    return datetime.now(timezone.utc) + timedelta(seconds=delay)
+    return datetime.now(UTC) + timedelta(seconds=delay)
 
 
 async def ingest_vault_file(pending_id: str) -> None:
@@ -74,7 +74,7 @@ async def ingest_vault_file(pending_id: str) -> None:
                         row.status = "dead_letter"
                         row.last_error = f"unhandled: {str(e)[:200]}"
                         row.last_error_detail = str(e)
-                        row.completed_at = datetime.now(timezone.utc)
+                        row.completed_at = datetime.now(UTC)
                         await session.commit()
         # rationale: ingestion is background + retriable; log + defer to the retry path
         except Exception:
@@ -104,11 +104,11 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
         # don't burn through attempts before the backoff expires.
         if pending.status not in ("pending", "processing", "retrying"):
             return
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if pending.next_retry_at is not None:
             retry_at = pending.next_retry_at
             if retry_at.tzinfo is None:
-                retry_at = retry_at.replace(tzinfo=timezone.utc)
+                retry_at = retry_at.replace(tzinfo=UTC)
             if retry_at > now:
                 return
 
@@ -140,7 +140,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 pending.last_error = msg
                 pending.last_error_detail = str(read_err)
                 pending.status = "dead_letter"
-                pending.completed_at = datetime.now(timezone.utc)
+                pending.completed_at = datetime.now(UTC)
                 if file_row_entry:
                     file_row_entry.indexing_status = "failed"
                     file_row_entry.indexing_error = msg
@@ -151,7 +151,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
             # Empty / unextractable content — record, don't retry.
             if not content or len(content.strip()) < 10:
                 pending.status = "completed"
-                pending.completed_at = datetime.now(timezone.utc)
+                pending.completed_at = datetime.now(UTC)
                 if file_row_entry:
                     file_row_entry.indexing_status = "unsupported"
                     file_row_entry.indexing_error = "no extractable content"
@@ -250,7 +250,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 file_row_entry.is_indexed = True
                 file_row_entry.chunk_count = chunk_count
                 file_row_entry.indexing_status = "indexed"
-                file_row_entry.indexed_at = datetime.now(timezone.utc)
+                file_row_entry.indexed_at = datetime.now(UTC)
                 from cyrenza.vault import reader as _reader
                 extraction_method = getattr(_reader, "_last_extraction_method", "")
                 if isinstance(extraction_method, str) and extraction_method.endswith("_partial"):
@@ -300,7 +300,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     )
 
             pending.status = "completed"
-            pending.completed_at = datetime.now(timezone.utc)
+            pending.completed_at = datetime.now(UTC)
             pending.next_retry_at = None
             parent_id_for_cleanup = (
                 file_row_entry.parent_file_id if file_row_entry else None
@@ -337,7 +337,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 # retry. (Old ``failed`` is kept for anything already
                 # classified before Phase 7.)
                 pending.status = "dead_letter"
-                pending.completed_at = datetime.now(timezone.utc)
+                pending.completed_at = datetime.now(UTC)
                 pending.next_retry_at = None
                 if file_row_entry:
                     file_row_entry.indexing_status = "failed"
@@ -409,7 +409,7 @@ async def retry_pending_ingestions() -> None:
         return
 
     async with _session_factory() as session:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         stmt = select(PendingIngestionRow).where(
             PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
             PendingIngestionRow.attempts < PendingIngestionRow.max_attempts,
@@ -424,7 +424,7 @@ async def retry_pending_ingestions() -> None:
                 return True
             retry_at = row.next_retry_at
             if retry_at.tzinfo is None:
-                retry_at = retry_at.replace(tzinfo=timezone.utc)
+                retry_at = retry_at.replace(tzinfo=UTC)
             return retry_at <= now
 
         ready = [r for r in pending_rows if _ready(r)]

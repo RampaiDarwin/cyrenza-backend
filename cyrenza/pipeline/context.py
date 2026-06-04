@@ -66,7 +66,7 @@ _CTX_CACHE_KEY_PREFIX = "cyrenza:ctx_cache:"
 _CTX_CACHE_TTL_SECONDS = 30
 
 
-async def _try_read_ctx_cache(request_hash: str) -> "CompiledContext | None":
+async def _try_read_ctx_cache(request_hash: str) -> CompiledContext | None:
     """Redis-backed read of a previously-compiled context. Returns None
     on miss or on any Redis/deserialization error — the caller proceeds
     with a full compile.
@@ -87,7 +87,7 @@ async def _try_read_ctx_cache(request_hash: str) -> "CompiledContext | None":
         return None
 
 
-async def _try_write_ctx_cache(request_hash: str, compiled: "CompiledContext") -> None:
+async def _try_write_ctx_cache(request_hash: str, compiled: CompiledContext) -> None:
     """Fire-and-forget cache write with 30s TTL. Any failure is swallowed;
     a cache that cannot be written is not a request-level error.
     """
@@ -338,7 +338,7 @@ async def fetch_context_parallel(
             try:
                 result = await asyncio.wait_for(coro, timeout=15.0)
                 return name, result
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning("context_fetch_timeout", source=name)
                 return name, []
             # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
@@ -1427,7 +1427,7 @@ _CITABLE_SOURCE_TYPES = {"rag", "vault_rag"}
 _ID_SAFE_RE = re.compile(r"^[A-Za-z0-9._\-]+$")
 
 
-def _src_tag(provenance: "Provenance") -> str:
+def _src_tag(provenance: Provenance) -> str:
     """Return a ``[SRC:chunk_id:source_file_id:page]`` tag for citable
     fragments, or ``""`` when the fragment can't be cited (e.g. identity,
     workspace, raw conversation history).

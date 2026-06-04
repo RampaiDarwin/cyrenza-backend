@@ -8,7 +8,7 @@ import collections
 import threading
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import jwt
 import structlog
@@ -135,7 +135,7 @@ def create_token(
 ) -> str:
     """Create a signed access JWT."""
     settings = get_settings()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     payload = {
         "sub": user_id,
@@ -144,7 +144,7 @@ def create_token(
         "role": role,
         "type": "access",
         "iat": now,
-        "exp": datetime.fromtimestamp(now.timestamp() + settings.jwt_expiry_seconds, tz=timezone.utc),
+        "exp": datetime.fromtimestamp(now.timestamp() + settings.jwt_expiry_seconds, tz=UTC),
     }
     if scopes:
         payload["scopes"] = scopes
@@ -159,7 +159,7 @@ async def create_refresh_token(
 ) -> str:
     """Create a refresh JWT with Redis-backed revocation."""
     settings = get_settings()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     jti = str(uuid.uuid4())
 
     payload = {
@@ -254,11 +254,11 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
             raise HTTPException(401, "Invalid API key")
 
         # Check expiry
-        if api_key.expires_at and api_key.expires_at < datetime.now(timezone.utc):
+        if api_key.expires_at and api_key.expires_at < datetime.now(UTC):
             raise HTTPException(401, "API key expired")
 
         # Update last used
-        api_key.last_used_at = datetime.now(timezone.utc)
+        api_key.last_used_at = datetime.now(UTC)
         await session.commit()
 
         try:

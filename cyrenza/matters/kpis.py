@@ -19,7 +19,7 @@ can switch between live + persisted readings transparently.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -128,7 +128,7 @@ async def compute_matter_kpis(
 
     ``period_end`` defaults to ``datetime.now(timezone.utc)``.
     """
-    period_end = period_end or datetime.now(timezone.utc)
+    period_end = period_end or datetime.now(UTC)
 
     kpis = MatterKpis(
         tenant_id=matter.tenant_id,
@@ -157,9 +157,9 @@ async def compute_matter_kpis(
                 acked = d.acked_at
                 # Coerce naive timestamps to UTC for delta math.
                 if created.tzinfo is None:
-                    created = created.replace(tzinfo=timezone.utc)
+                    created = created.replace(tzinfo=UTC)
                 if acked.tzinfo is None:
-                    acked = acked.replace(tzinfo=timezone.utc)
+                    acked = acked.replace(tzinfo=UTC)
                 if (acked - created).total_seconds() < 60:
                     kpis.surfaces_dismissed_under_60s += 1
 
@@ -273,7 +273,7 @@ async def persist_daily_snapshot(
 
     ``day`` defaults to "yesterday in UTC."
     """
-    day = day or (datetime.now(timezone.utc) - timedelta(days=1))
+    day = day or (datetime.now(UTC) - timedelta(days=1))
     period_start = day.replace(hour=0, minute=0, second=0, microsecond=0)
     period_end = period_start + timedelta(days=1)
 

@@ -19,6 +19,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from datetime import UTC
 
 # =============================================================================
 # top_entities_across_documents
@@ -364,8 +365,8 @@ class TestVaultCorpusClusterDetailsTool:
             attempts=1, max_attempts=3, payload={}, agent_context={},
             result_data={"total_processed": 5},
         )
-        row.created_at = datetime.now(timezone.utc)
-        row.updated_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
+        row.updated_at = datetime.now(UTC)
         ctx.db.get = AsyncMock(return_value=row)
 
         result = await VaultCorpusClusterDetailsTool().execute(
@@ -399,8 +400,8 @@ class TestVaultCorpusClusterDetailsTool:
                 "errors": [],
             },
         )
-        row.created_at = datetime.now(timezone.utc)
-        row.updated_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
+        row.updated_at = datetime.now(UTC)
         ctx.db.get = AsyncMock(return_value=row)
 
         result = await VaultCorpusClusterDetailsTool().execute(
@@ -437,8 +438,8 @@ class TestVaultCorpusClusterDetailsTool:
                 "errors": [],
             },
         )
-        row.created_at = datetime.now(timezone.utc)
-        row.updated_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
+        row.updated_at = datetime.now(UTC)
         ctx.db.get = AsyncMock(return_value=row)
 
         result = await VaultCorpusClusterDetailsTool().execute(
@@ -465,8 +466,8 @@ class TestVaultCorpusClusterDetailsTool:
             attempts=1, max_attempts=3, payload={}, agent_context={},
             result_data={"total_processed": 1},
         )
-        row.created_at = datetime.now(timezone.utc)
-        row.updated_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
+        row.updated_at = datetime.now(UTC)
         ctx.db.get = AsyncMock(return_value=row)
 
         with patch(

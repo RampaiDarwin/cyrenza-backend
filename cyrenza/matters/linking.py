@@ -18,7 +18,7 @@ matters. Callers must resolve the matter first via
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import structlog
 from sqlalchemy import select, update
@@ -48,7 +48,7 @@ async def link_conversation_to_matter(
     if not matter_id or not conversation_id or not tenant_id:
         return
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Check if the link already exists.
     stmt = (

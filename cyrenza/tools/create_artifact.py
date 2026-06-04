@@ -360,7 +360,7 @@ class CreateArtifactTool(BaseTool):
             raise
 
     @staticmethod
-    def _audit_summary(args: dict[str, Any], result: "ToolResult") -> dict:
+    def _audit_summary(args: dict[str, Any], result: ToolResult) -> dict:
         """Small replay-friendly JSON blob for ``tool_invocation_audit``."""
         data = result.data or {}
         synthesis = data.get("synthesis") or {}
@@ -1206,7 +1206,7 @@ from cyrenza.tools._artifact_helpers import (  # noqa: E402,F401
 
 async def _reconstitute_content_from_history(
     *,
-    ctx: "ToolContext",
+    ctx: ToolContext,
     min_chars: int = 400,
     max_assistant_turns: int = 6,
 ) -> str:

@@ -19,7 +19,7 @@ tenant-scoped (admins cannot cross-approve for other tenants).
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -87,7 +87,7 @@ async def create_corpus_budget_approval(
     except (TypeError, ValueError):
         hours = _DEFAULT_EXPIRES_HOURS
     hours = max(1, min(hours, 24 * 30))  # clamp to [1h, 30d]
-    expires_at = datetime.now(timezone.utc) + timedelta(hours=hours)
+    expires_at = datetime.now(UTC) + timedelta(hours=hours)
 
     from cyrenza.models import CorpusBudgetApprovalRow
 

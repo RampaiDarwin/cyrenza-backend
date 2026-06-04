@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -82,7 +82,7 @@ async def run_async_worker_tick(
     handle mutual exclusion via ``status='queued'`` + UPDATE WHERE.
     """
     worker_id = worker_id or f"worker-{uuid.uuid4().hex[:12]}"
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     counters = {"claimed": 0, "succeeded": 0, "failed": 0, "dlq_moved": 0}
 
     # Move expired retries back to status='queued' before we claim.
@@ -135,7 +135,7 @@ async def claim_work(
     distributed lock is needed; with multi-pod scheduling, the WHERE
     status='queued' clause still serialises claims at the row level.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     # Find queue ids to claim. Order by created_at to keep FIFO.
     # Phase H.6 — items with claim_after_at in the future stay
     # invisible to the claim until that time arrives. That's how
@@ -201,7 +201,7 @@ async def process_work_item(
     On exception, the caller (``run_async_worker_tick``) handles
     retry / DLQ via :func:`_record_failure`.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
 
     # Mark in_progress so a follower tick doesn't pick it up if our
     # claim was stale (defense in depth — the WHERE status='queued'
@@ -231,7 +231,7 @@ async def process_work_item(
         await db.execute(
             update(AsyncWorkQueueRow)
             .where(AsyncWorkQueueRow.id == item.id)
-            .values(status="done", completed_at=datetime.now(timezone.utc))
+            .values(status="done", completed_at=datetime.now(UTC))
         )
         await db.commit()
         return
@@ -251,7 +251,7 @@ async def process_work_item(
             _run_sub_task(item=item, matter=matter, workplan=workplan, db=db),
             timeout=60,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         sub_task_result = _SubTaskResult(
             work_done_summary=(
                 "Sub-task hit 60s wall-clock timeout; no progress recorded."

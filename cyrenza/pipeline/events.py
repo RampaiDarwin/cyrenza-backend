@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from enum import Enum
 from typing import Any
 
@@ -504,7 +504,7 @@ def tool_executing_event(
             "display_label": make_tool_display_label(
                 tool_name, input_args, narration_templates,
             ),
-            "started_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "started_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         },
     )
 

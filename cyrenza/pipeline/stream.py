@@ -17,7 +17,8 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
-from typing import Any, AsyncGenerator
+from typing import Any
+from collections.abc import AsyncGenerator
 
 import structlog
 from redis.asyncio import Redis
@@ -67,6 +68,7 @@ from cyrenza.pipeline.events import (
 from cyrenza.pipeline.prompt import build_few_shot_messages, build_system_prompt
 from cyrenza.pipeline.prov_streaming import StreamCitationBuffer
 from cyrenza.tools.registry import ToolRegistry, get_tool_registry
+from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -740,7 +742,7 @@ async def run_pipeline(
         )
         _attached_file_count = len(all_vault_file_ids) + _inline_file_count
         _message_length_chars = len(
-            (getattr(request, "message", "") or "")
+            getattr(request, "message", "") or ""
         )
         _routing_below_high = (
             (getattr(route_decision, "confidence_tier", "") or "").lower()
@@ -3079,7 +3081,7 @@ async def run_pipeline(
                         ),
                         title_length=len(_fallback),
                     )
-            except (asyncio.TimeoutError, Exception) as _te:
+            except (TimeoutError, Exception) as _te:
                 logger.warning("title_generation_failed_using_fallback", error=str(_te))
                 if conv and not _title_emitted:
                     _fallback = _generate_title_fallback(request.message)
@@ -3118,7 +3120,7 @@ async def run_pipeline(
                         _chat_review_event.wait(),
                         timeout=_crv_wait,
                     )
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass
             _crv = _chat_review_verdict_holder.get("verdict")
             if _crv is not None and _crv.issues:
@@ -3805,7 +3807,7 @@ async def _build_tenant_context(
     *,
     stream_id: str | None = None,
     request_id: str | None = None,
-) -> "TenantContext":
+) -> TenantContext:
     """
     Assemble the TenantContext that the router needs for tenant-safe routing.
 
@@ -3883,7 +3885,7 @@ async def _resolve_agent(
     *,
     stream_id: str | None = None,
     request_id: str | None = None,
-) -> tuple[LoadedAgent, "RouteDecision"]:
+) -> tuple[LoadedAgent, RouteDecision]:
     """
     Resolve which agent handles this request.
 
@@ -4536,7 +4538,7 @@ async def _persist(
                 raise RuntimeError(
                     "matter not found for follow-up queue write"
                 )
-            _now_q = _dt.now(_tzq.utc)
+            _now_q = _dt.now(UTC)
             # Multi-stage: stage 2..N (stage 1 was the inline response).
             for stage in _followup_intents.plan_stages:
                 if stage.stage_index <= 1:

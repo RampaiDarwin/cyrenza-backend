@@ -9,7 +9,7 @@ tests to the full app lifespan.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -195,9 +195,9 @@ class TestVaultFileInfoResponse:
             file_id="f1", filename="x.pdf", document_type="pdf",
             size_bytes=10,
             indexing_status="indexed",
-            indexed_at=datetime.now(timezone.utc),
+            indexed_at=datetime.now(UTC),
             error_message=None,
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         as_dict = info.model_dump()
         assert as_dict["indexing_status"] == "indexed"

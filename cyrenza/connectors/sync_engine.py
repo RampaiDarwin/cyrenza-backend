@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import structlog
 
@@ -50,7 +50,7 @@ async def _check_and_sync() -> None:
     if not _session_factory:
         return
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async with _session_factory() as session:
         # Cross-tenant scan: this background loop walks every tenant to find
@@ -108,7 +108,7 @@ async def _execute_connector_sync(connector_id: str) -> None:
     from cyrenza.models import ConnectorConfigRow, ConnectorSyncLogRow
 
     settings = get_settings()
-    started_at = datetime.now(timezone.utc)
+    started_at = datetime.now(UTC)
     start_mono = time.monotonic()
 
     if not _session_factory:
@@ -173,7 +173,7 @@ async def _execute_connector_sync(connector_id: str) -> None:
             sync_result = await connector.sync(ctx, options)
 
             # Update config row
-            completed_at = datetime.now(timezone.utc)
+            completed_at = datetime.now(UTC)
             duration_ms = (time.monotonic() - start_mono) * 1000
 
             config_row.last_sync_at = completed_at
@@ -260,7 +260,7 @@ async def _execute_connector_sync(connector_id: str) -> None:
                     tenant_id=config_row.tenant_id if config_row else "",
                     status="failed",
                     started_at=started_at,
-                    completed_at=datetime.now(timezone.utc),
+                    completed_at=datetime.now(UTC),
                     duration_ms=round((time.monotonic() - start_mono) * 1000, 1),
                     error=str(e)[:2000],
                 )
@@ -279,14 +279,14 @@ def _compute_next_sync(cron_expression: str | None) -> datetime | None:
         return None
     try:
         from croniter import croniter
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         cron = croniter(cron_expression, now)
-        return cron.get_next(datetime).replace(tzinfo=timezone.utc)
+        return cron.get_next(datetime).replace(tzinfo=UTC)
     # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
     except Exception:
         # Fallback: 6 hours from now
         from datetime import timedelta
-        return datetime.now(timezone.utc) + timedelta(hours=6)
+        return datetime.now(UTC) + timedelta(hours=6)
 
 
 # ---------------------------------------------------------------------------

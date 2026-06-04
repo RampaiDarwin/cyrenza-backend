@@ -13,7 +13,7 @@ suite remains fast and doesn't need live auth — the same pattern
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 import pytest_asyncio
@@ -48,7 +48,7 @@ async def trace_fixture(db_session):
     asst_message_id = "m-asst-trace"
     artifact_id = "a-trace"
 
-    t0 = datetime.now(timezone.utc) - timedelta(minutes=2)
+    t0 = datetime.now(UTC) - timedelta(minutes=2)
 
     db_session.add(TenantRow(
         id=tenant_id, name="Trace Test Tenant", slug="trace-test",

@@ -11,7 +11,7 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 import pytest_asyncio
@@ -69,7 +69,7 @@ def _mk_artifact(
         review_status=status,
         reviewed_by=reviewer,
         review_issues=issues,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
     )
 
 
@@ -80,8 +80,8 @@ class TestRollupAggregation:
     ):
         rows = await rollup_reviewer_outcomes(
             db_session,
-            window_start=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            window_end=datetime(2026, 1, 8, tzinfo=timezone.utc),
+            window_start=datetime(2026, 1, 1, tzinfo=UTC),
+            window_end=datetime(2026, 1, 8, tzinfo=UTC),
         )
         assert rows == []
 
@@ -89,7 +89,7 @@ class TestRollupAggregation:
         self, db_session, setup_tenant,
     ):
         tenant, conv = setup_tenant
-        ts = datetime(2026, 4, 10, tzinfo=timezone.utc)
+        ts = datetime(2026, 4, 10, tzinfo=UTC)
         for i, (status, reviewer) in enumerate([
             ("passed", "reviewer-opus"),
             ("passed", "reviewer-opus"),
@@ -123,7 +123,7 @@ class TestRollupAggregation:
         self, db_session, setup_tenant,
     ):
         tenant, conv = setup_tenant
-        ts = datetime(2026, 4, 10, tzinfo=timezone.utc)
+        ts = datetime(2026, 4, 10, tzinfo=UTC)
         db_session.add(_mk_artifact(
             tenant.id, conv.id, idx=1, status="failed",
             reviewer="reviewer-opus",
@@ -155,7 +155,7 @@ class TestRollupAggregation:
         self, db_session, setup_tenant,
     ):
         tenant, conv = setup_tenant
-        ts = datetime(2026, 4, 10, tzinfo=timezone.utc)
+        ts = datetime(2026, 4, 10, tzinfo=UTC)
         db_session.add(_mk_artifact(
             tenant.id, conv.id, idx=1, status="passed",
             reviewer="reviewer-opus", created_at=ts,
@@ -200,9 +200,9 @@ class TestReviewerDrift:
                 id=f"r-{i}",
                 tenant_id=tenant.id,
                 reviewer_model="reviewer-opus",
-                window_start=datetime(2026, 1, 1, tzinfo=timezone.utc)
+                window_start=datetime(2026, 1, 1, tzinfo=UTC)
                              + timedelta(weeks=i),
-                window_end=datetime(2026, 1, 8, tzinfo=timezone.utc)
+                window_end=datetime(2026, 1, 8, tzinfo=UTC)
                            + timedelta(weeks=i),
                 total_reviews=10, passed_count=10, failed_count=0,
                 not_reviewed_count=0, blocking_issues=0,
@@ -217,7 +217,7 @@ class TestReviewerDrift:
         self, db_session, setup_tenant,
     ):
         tenant, _ = setup_tenant
-        base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        base = datetime(2026, 1, 1, tzinfo=UTC)
         for i in range(8):
             db_session.add(ArtifactReviewRollupRow(
                 id=f"r-b-{i}",
@@ -254,7 +254,7 @@ class TestReviewerDrift:
         self, db_session, setup_tenant,
     ):
         tenant, _ = setup_tenant
-        base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        base = datetime(2026, 1, 1, tzinfo=UTC)
         for i in range(9):
             db_session.add(ArtifactReviewRollupRow(
                 id=f"r-s-{i}",

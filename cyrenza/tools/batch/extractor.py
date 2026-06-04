@@ -409,7 +409,7 @@ async def extract_all_documents(
                     processing_time_ms=elapsed,
                 )
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 elapsed = (time.monotonic() - start) * 1000
                 logger.warning("extraction_timeout", file_id=file_id,
                                filename=row.filename, elapsed_ms=elapsed)

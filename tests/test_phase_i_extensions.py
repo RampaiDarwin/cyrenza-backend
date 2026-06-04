@@ -18,7 +18,7 @@ Locks the contract for:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import pytest
@@ -99,7 +99,7 @@ async def test_kpis_zero_for_quiet_matter(db_session) -> None:
     await db_session.commit()
     kpis = await compute_matter_kpis(
         matter=matter, db=db_session,
-        period_start=datetime.now(timezone.utc) - timedelta(days=7),
+        period_start=datetime.now(UTC) - timedelta(days=7),
     )
     assert kpis.cycles_run == 0
     assert kpis.surfaces_count == 0
@@ -116,7 +116,7 @@ async def test_kpis_count_cycles_and_surfaces(db_session) -> None:
         entity_id="aurora", db=db_session,
         workspace_id="ws-1",
     )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # 4 silent updates + 3 surfaces (2 acked, 1 dismissed under 60s).
     for i in range(4):
         db_session.add(AgentInitiativeDecisionRow(
@@ -175,7 +175,7 @@ async def test_persist_daily_snapshot_is_idempotent(db_session) -> None:
         decision_reason="r",
     ))
     await db_session.commit()
-    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+    yesterday = datetime.now(UTC) - timedelta(days=1)
     snap1 = await persist_daily_snapshot(
         matter=matter, db=db_session, day=yesterday,
     )
@@ -199,7 +199,7 @@ async def test_create_share_returns_raw_token_only_once(db_session) -> None:
         entity_id="aurora", db=db_session,
         workspace_id="ws-1",
     )
-    expires = datetime.now(timezone.utc) + timedelta(days=7)
+    expires = datetime.now(UTC) + timedelta(days=7)
     share = await create_share(
         matter=matter,
         audience_label="client",
@@ -234,7 +234,7 @@ async def test_resolve_share_returns_none_for_expired_share(
     share = await create_share(
         matter=matter,
         audience_label="client",
-        expires_at=datetime.now(timezone.utc) + timedelta(days=1),
+        expires_at=datetime.now(UTC) + timedelta(days=1),
         created_by_user_id="u1",
         db=db_session,
     )
@@ -243,7 +243,7 @@ async def test_resolve_share_returns_none_for_expired_share(
     row = (await db_session.execute(
         select(MatterShareRow).where(MatterShareRow.id == share.share_id)
     )).scalar_one()
-    row.expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
+    row.expires_at = datetime.now(UTC) - timedelta(hours=1)
     await db_session.commit()
 
     assert await resolve_share_by_token(
@@ -262,7 +262,7 @@ async def test_revoke_share_makes_token_unresolvable(db_session) -> None:
     share = await create_share(
         matter=matter,
         audience_label="client",
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
         created_by_user_id="u1",
         db=db_session,
     )
@@ -309,7 +309,7 @@ async def test_render_external_view_redacts_unauthorised_fields(
     share = await create_share(
         matter=matter,
         audience_label="client",
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
         created_by_user_id="u1",
         db=db_session,
     )
@@ -366,7 +366,7 @@ async def test_recompute_with_insufficient_signal_keeps_defaults(
             trigger_kind="vault_upload", trigger_payload={},
             work_done_summary="x", decision="surfaced_now",
             decision_reason="r", surfaced_via="in_app",
-            acked_at=datetime.now(timezone.utc),
+            acked_at=datetime.now(UTC),
             acked_by="u1",
         ))
     await db_session.commit()
@@ -391,7 +391,7 @@ async def test_recompute_with_signal_writes_proposed_ceilings(
         entity_id="aurora", db=db_session,
         workspace_id="ws-1",
     )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # 100 silent + 25 surfaced (all acked, none under 60s).
     for i in range(100):
         db_session.add(AgentInitiativeDecisionRow(

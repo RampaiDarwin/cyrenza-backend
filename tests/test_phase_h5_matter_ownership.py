@@ -20,7 +20,7 @@ Locks the contract that:
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import patch
 
 import pytest
@@ -283,7 +283,7 @@ async def test_reassignment_suggestion_window_excludes_old_consultations(
         tenant_id="t1",
     ))
     # Old (30 days ago) consultations to corporate — should not count.
-    old = datetime.now(timezone.utc) - timedelta(days=30)
+    old = datetime.now(UTC) - timedelta(days=30)
     for i in range(20):
         row = AgentConsultationRow(
             id=f"old-{i}", tenant_id="t1", conversation_id="c1",

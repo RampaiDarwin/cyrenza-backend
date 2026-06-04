@@ -18,7 +18,7 @@ this router.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -125,7 +125,7 @@ async def retry_dlq_item(
         )
     )
     await session.commit()
-    return {"item_id": item_id, "status": "queued", "retried_at": datetime.now(timezone.utc).isoformat()}
+    return {"item_id": item_id, "status": "queued", "retried_at": datetime.now(UTC).isoformat()}
 
 
 @router.get("/admin/async-work/drift")
@@ -226,7 +226,7 @@ async def get_async_work_cost(
 
     from cyrenza.models import AgentInitiativeDecisionRow, UsageEventRow
 
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=window_hours)
+    cutoff = datetime.now(UTC) - timedelta(hours=window_hours)
 
     # Cycle counts (from the audit log — always accurate, no LLM dependency).
     by_action_stmt = (

@@ -28,7 +28,7 @@ Called from:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -65,7 +65,7 @@ async def promote_decisions_for_matter(
     The workplan write goes through the standard optimistic-locking
     path; on conflict, retries once.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
+    cutoff = datetime.now(UTC) - timedelta(days=window_days)
 
     stmt = (
         select(MemoryRow)
@@ -105,7 +105,7 @@ async def promote_decisions_for_matter(
             "decision_id": derived_id,
             "decision": decision_text,
             "rationale": "Promoted from agent memory.",
-            "made_at": (mem.created_at or datetime.now(timezone.utc))
+            "made_at": (mem.created_at or datetime.now(UTC))
                 .isoformat(),
             "source_memory_id": mem.id,
         }

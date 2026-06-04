@@ -12,7 +12,7 @@ refactors stay safe when the shape evolves.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from typing import Any
 
 import structlog
@@ -100,7 +100,7 @@ async def persist_artifact(
         ),
         review_status=review_status,
         reviewed_at=(
-            datetime.now(timezone.utc)
+            datetime.now(UTC)
             if review_status != "not_reviewed" else None
         ),
         reviewed_by=reviewer_model_used,

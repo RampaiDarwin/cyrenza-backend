@@ -192,8 +192,8 @@ class AgentSpec(BaseModel):
     @field_validator("few_shot_examples")
     @classmethod
     def require_minimum_examples(
-        cls, v: list["FewShotExample"]
-    ) -> list["FewShotExample"]:
+        cls, v: list[FewShotExample]
+    ) -> list[FewShotExample]:
         """Reject YAMLs with fewer than 2 usable few-shot examples.
 
         An example is "usable" when both its user and assistant messages are

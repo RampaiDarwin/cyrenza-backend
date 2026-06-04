@@ -45,7 +45,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 # ---------------------------------------------------------------------------
 # Locale-aware number / date formats.

@@ -17,7 +17,7 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -44,7 +44,7 @@ class TestTemporalClusterHelper:
     def test_sorts_ascending_and_splits_into_windows(self):
         from cyrenza.tools.batch.hierarchical import _temporal_cluster
 
-        base = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        base = datetime(2024, 1, 1, tzinfo=UTC)
         rows = [
             _mk_row("f-oldest", base),
             _mk_row("f-mid", base + timedelta(days=30)),
@@ -63,7 +63,7 @@ class TestTemporalClusterHelper:
         they don't pollute the oldest bucket."""
         from cyrenza.tools.batch.hierarchical import _temporal_cluster
 
-        base = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        base = datetime(2024, 1, 1, tzinfo=UTC)
         rows = [
             _mk_row("f-known", base),
             _mk_row("f-unknown", None),
@@ -77,7 +77,7 @@ class TestTemporalClusterHelper:
         from cyrenza.tools.batch.hierarchical import _temporal_cluster
 
         rows = [
-            _mk_row(f"f{i}", datetime.now(timezone.utc))
+            _mk_row(f"f{i}", datetime.now(UTC))
             for i in range(3)
         ]
         # Temporal _helper_ is called only by the clustering path after
@@ -94,7 +94,7 @@ class TestTemporalClusterHelper:
         acceptable for the tail window)."""
         from cyrenza.tools.batch.hierarchical import _temporal_cluster
 
-        base = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        base = datetime(2024, 1, 1, tzinfo=UTC)
         rows = [
             _mk_row(f"f{i}", base + timedelta(days=i))
             for i in range(10)
@@ -118,7 +118,7 @@ class TestClusterDocumentsTemporal:
         """Temporal mode must not invoke the embedding batch."""
         from cyrenza.tools.batch.hierarchical import cluster_documents
 
-        base = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        base = datetime(2024, 1, 1, tzinfo=UTC)
         rows = [
             _mk_row(f"f{i}", base + timedelta(days=i))
             for i in range(500)
@@ -161,7 +161,7 @@ class TestClusterDocumentsTemporal:
         from cyrenza.tools.batch.hierarchical import cluster_documents
 
         rows = [
-            _mk_row(f"f{i}", datetime.now(timezone.utc))
+            _mk_row(f"f{i}", datetime.now(UTC))
             for i in range(3)
         ]
 
@@ -198,7 +198,7 @@ class TestClusterDocumentsTemporal:
         so downstream batch_process ceiling isn't violated."""
         from cyrenza.tools.batch.hierarchical import cluster_documents
 
-        base = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        base = datetime(2024, 1, 1, tzinfo=UTC)
         rows = [
             _mk_row(f"f{i}", base + timedelta(hours=i))
             for i in range(250)

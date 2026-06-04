@@ -14,7 +14,7 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import pytest
 import pytest_asyncio
@@ -227,7 +227,7 @@ class TestRevisionsDiff:
         self, db_session, *, tenant_id="t-p5",
     ) -> list[ArtifactRow]:
         """Chain: v1 → v2 → v3 with pass-fail state transitions."""
-        ts = datetime(2026, 4, 10, tzinfo=timezone.utc)
+        ts = datetime(2026, 4, 10, tzinfo=UTC)
         v1 = ArtifactRow(
             id="a-v1", tenant_id=tenant_id,
             conversation_id="c-1", title="CMA v1",
@@ -264,7 +264,7 @@ class TestRevisionsDiff:
     async def test_single_version_has_no_transitions(
         self, db_session,
     ):
-        ts = datetime(2026, 4, 10, tzinfo=timezone.utc)
+        ts = datetime(2026, 4, 10, tzinfo=UTC)
         solo = ArtifactRow(
             id="a-solo", tenant_id="t-p5",
             conversation_id="c-1", title="Solo", format="docx",

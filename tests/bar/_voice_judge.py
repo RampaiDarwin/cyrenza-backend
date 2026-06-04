@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Pattern
+from re import Pattern
 
 # ---------------------------------------------------------------------------
 # Forbidden-pattern library — derived from the VOICE block in

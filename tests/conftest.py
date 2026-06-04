@@ -10,7 +10,7 @@ import hashlib
 import json
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -269,7 +269,7 @@ def make_test_token(
         "tenant_id": tenant_id,
         "email": email,
         "role": role,
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=expires_minutes),
+        "exp": datetime.now(UTC) + timedelta(minutes=expires_minutes),
     }
     return pyjwt.encode(payload, TEST_JWT_SECRET, algorithm="HS256")
 
@@ -867,7 +867,7 @@ async def populated_memories(db_session):
     """Insert 10 MemoryRow objects with varying types, ages, and entities."""
     from cyrenza.models import MemoryRow
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     memories = [
         MemoryRow(
             id=str(uuid.uuid4()),

@@ -26,7 +26,7 @@ API:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -70,7 +70,7 @@ class BudgetStatus:
 def _next_utc_midnight(now: datetime) -> datetime:
     """Return the next UTC 00:00:00 strictly after *now*."""
     tomorrow_date = (now + timedelta(days=1)).date()
-    return datetime.combine(tomorrow_date, time.min, tzinfo=timezone.utc)
+    return datetime.combine(tomorrow_date, time.min, tzinfo=UTC)
 
 
 async def _get_or_create(
@@ -86,7 +86,7 @@ async def _get_or_create(
         daily_cap_tokens=int(
             getattr(settings, "embedding_budget_daily_cap_tokens", 5_000_000)
         ),
-        reset_at_utc=_next_utc_midnight(datetime.now(timezone.utc)),
+        reset_at_utc=_next_utc_midnight(datetime.now(UTC)),
     )
     db.add(row)
     await db.flush()
@@ -122,7 +122,7 @@ async def check_and_reserve(
     # Scheduled daily reset happens at UTC midnight; this is a
     # read-side guard that self-heals when the scheduler is late or
     # missing (dev envs without a running scheduler).
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if _as_utc_aware(row.reset_at_utc) <= now:
         row.tokens_used_today = 0
         row.reset_at_utc = _next_utc_midnight(now)
@@ -179,7 +179,7 @@ async def reset_daily_budgets(db: AsyncSession) -> int:
 
     Returns the number of rows reset.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stmt = select(TenantEmbeddingBudgetRow).where(
         TenantEmbeddingBudgetRow.reset_at_utc <= now,
     )
@@ -213,4 +213,4 @@ def _as_utc_aware(dt: datetime) -> datetime:
     """SQLite drops tzinfo on write; re-attach UTC for Python comparisons."""
     if dt is None:
         return dt
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)

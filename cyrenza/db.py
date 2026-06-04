@@ -5,7 +5,7 @@ Includes tenant context propagation for PostgreSQL Row-Level Security.
 
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import AsyncGenerator
+from collections.abc import AsyncGenerator
 
 import redis.asyncio as aioredis
 import structlog

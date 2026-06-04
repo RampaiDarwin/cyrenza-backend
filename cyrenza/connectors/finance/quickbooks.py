@@ -7,7 +7,7 @@ files in the Vault.
 from __future__ import annotations
 
 import io
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import httpx
 import openpyxl
@@ -130,7 +130,7 @@ class QuickBooksConnector(BaseConnector):
         result = SyncResult()
 
         report_ids = options.resource_ids or list(_REPORT_TYPES.keys())
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
 
         async with httpx.AsyncClient(timeout=30) as client:
             for report_key in report_ids:

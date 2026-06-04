@@ -40,6 +40,7 @@ from cyrenza.models import (
     MatterRow,
     MatterWorkplanRow,
 )
+from datetime import UTC
 
 
 class MatterReassignRequest(BaseModel):
@@ -402,7 +403,7 @@ async def get_matter_kpis(
 
     matter = await _load_matter_or_404(matter_id, auth, session)
     period_start = (
-        datetime.now(timezone.utc) - timedelta(days=window_days)
+        datetime.now(UTC) - timedelta(days=window_days)
     )
     kpis = await compute_matter_kpis(
         matter=matter, db=session, period_start=period_start,
@@ -580,7 +581,7 @@ async def list_user_proactive_messages(
     from datetime import datetime, timedelta, timezone
 
     from cyrenza.app_utils import list_user_visible_workspace_ids
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    cutoff = datetime.now(UTC) - timedelta(days=days)
 
     # Phase H — restrict to workspaces this user can see (their personal
     # workspace + any shared workspaces they're a member of). Without
@@ -663,7 +664,7 @@ async def ack_proactive_message(
         raise HTTPException(status_code=404, detail="Message not found")
 
     if row.acked_at is None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         await session.execute(
             sa_update(AgentInitiativeDecisionRow)
             .where(AgentInitiativeDecisionRow.id == decision_id)
@@ -679,7 +680,7 @@ async def ack_proactive_message(
     acked_at = row.acked_at
     if acked_at is not None and acked_at.tzinfo is None:
         from datetime import timezone as _tz
-        acked_at = acked_at.replace(tzinfo=_tz.utc)
+        acked_at = acked_at.replace(tzinfo=UTC)
     return {
         "decision_id": decision_id,
         "acked_at": acked_at.isoformat(),

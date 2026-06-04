@@ -33,7 +33,8 @@ Why this is at the pipeline level rather than the prompt:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 
 
 @dataclass(frozen=True)

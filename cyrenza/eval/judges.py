@@ -84,8 +84,8 @@ class JudgeEnsembleResult:
       * ``to_persistable()`` — list of ``(model_id, dim_scores, composite)``
         triples for ``AgentEvalRunRow.judge_models`` JSONB serialisation.
     """
-    primary: "JudgeScores | None" = None
-    extras: list["JudgeScores"] = field(default_factory=list)
+    primary: JudgeScores | None = None
+    extras: list[JudgeScores] = field(default_factory=list)
 
     @property
     def n_valid(self) -> int:
@@ -133,7 +133,7 @@ class JudgeEnsembleResult:
                 out[d] = (vs[mid - 1] + vs[mid]) / 2.0
         return out
 
-    def to_persistable(self) -> list[dict[str, "Any"]]:
+    def to_persistable(self) -> list[dict[str, Any]]:
         """Per-judge persistence shape for the ``judge_models`` JSONB
         column on ``AgentEvalRunRow``. Returns one row per judge that
         returned parseable scores; the parse-failed judges are dropped

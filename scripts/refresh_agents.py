@@ -366,7 +366,7 @@ def _reorder_keys_for_readability(spec: dict[str, Any]) -> dict[str, Any]:
 def process_file(path: Path, dry_run: bool = False) -> bool:
     """Enrich a single YAML file. Returns True if the file was (or would be)
     modified."""
-    with open(path, "r") as f:
+    with open(path) as f:
         spec = yaml.safe_load(f) or {}
     if not isinstance(spec, dict) or "agent_id" not in spec:
         return False
@@ -711,7 +711,7 @@ def rewrite_tool_usage(spec: dict[str, Any]) -> bool:
 
 def process_file_rewrite_tool_usage(path: Path, dry_run: bool = False) -> bool:
     """Apply the --rewrite-tool-usage pass to a single YAML."""
-    with open(path, "r") as f:
+    with open(path) as f:
         spec = yaml.safe_load(f) or {}
     if not isinstance(spec, dict) or "agent_id" not in spec:
         return False

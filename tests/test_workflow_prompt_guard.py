@@ -14,6 +14,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from datetime import UTC
 
 
 def _make_request() -> MagicMock:
@@ -50,7 +51,7 @@ def _make_session_with_workflow():
         name="Test",
         status="active",
         current_revision_id=revision_id,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
     revision = WorkflowRevisionRow(
         id=revision_id,

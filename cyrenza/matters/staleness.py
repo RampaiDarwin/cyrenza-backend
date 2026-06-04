@@ -39,7 +39,7 @@ the agent's prior output may have violated the corrected pattern.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 from sqlalchemy import select
@@ -218,9 +218,9 @@ def _check_deadline_moved_into_48h(
     deadlines = workplan.upcoming_deadlines or []
     if not deadlines:
         return out
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     msg_age_seconds = (
-        now - message.created_at.replace(tzinfo=timezone.utc)
+        now - message.created_at.replace(tzinfo=UTC)
         if message.created_at and message.created_at.tzinfo is None
         else now - (message.created_at or now)
     ).total_seconds()
@@ -233,7 +233,7 @@ def _check_deadline_moved_into_48h(
         try:
             when = datetime.fromisoformat(when_raw.replace("Z", "+00:00"))
             if when.tzinfo is None:
-                when = when.replace(tzinfo=timezone.utc)
+                when = when.replace(tzinfo=UTC)
         except (ValueError, AttributeError):
             continue
         seconds_until = (when - now).total_seconds()
@@ -272,7 +272,7 @@ def _check_new_blockers_or_decisions(
     if msg_at is None:
         return out
     if msg_at.tzinfo is None:
-        msg_at = msg_at.replace(tzinfo=timezone.utc)
+        msg_at = msg_at.replace(tzinfo=UTC)
 
     # Field name for the "when added" timestamp varies by list.
     timestamp_keys = {
@@ -294,7 +294,7 @@ def _check_new_blockers_or_decisions(
         try:
             ts = datetime.fromisoformat(str(ts_raw).replace("Z", "+00:00"))
             if ts.tzinfo is None:
-                ts = ts.replace(tzinfo=timezone.utc)
+                ts = ts.replace(tzinfo=UTC)
         except (ValueError, AttributeError):
             continue
         if ts > msg_at:
@@ -319,7 +319,7 @@ def _check_open_item_closed(
         return out
     msg_at = message.created_at
     if msg_at.tzinfo is None:
-        msg_at = msg_at.replace(tzinfo=timezone.utc)
+        msg_at = msg_at.replace(tzinfo=UTC)
     for item in items:
         if not isinstance(item, dict):
             continue
@@ -333,7 +333,7 @@ def _check_open_item_closed(
                 str(closed_raw).replace("Z", "+00:00")
             )
             if closed.tzinfo is None:
-                closed = closed.replace(tzinfo=timezone.utc)
+                closed = closed.replace(tzinfo=UTC)
         except (ValueError, AttributeError):
             continue
         if closed > msg_at:
@@ -363,7 +363,7 @@ async def _check_memory_corrections(
         return out
     msg_at = message.created_at
     if msg_at.tzinfo is None:
-        msg_at = msg_at.replace(tzinfo=timezone.utc)
+        msg_at = msg_at.replace(tzinfo=UTC)
 
     matter_stmt = select(MatterRow).where(MatterRow.id == matter_id)
     matter = (await db.execute(matter_stmt)).scalar_one_or_none()

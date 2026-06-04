@@ -18,7 +18,7 @@ Coverage:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import patch
 
 import pytest
@@ -75,7 +75,7 @@ def _audit(*, tenant_id: str, source: str, was_overridden: bool = False) -> Rout
         selected_agent_id="legal-contract-review",
         routing_source=source,
         was_overridden=was_overridden,
-        created_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        created_at=datetime.now(UTC) - timedelta(hours=1),
     )
 
 

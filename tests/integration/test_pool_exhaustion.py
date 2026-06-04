@@ -165,5 +165,5 @@ async def test_redis_outage_midstream_is_observable():
         # After explicit close, subsequent commands must raise, not hang.
         with pytest.raises(Exception):
             await asyncio.wait_for(client.get("alive-check"), timeout=2.0)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pytest.fail("Redis client hung after close instead of raising")

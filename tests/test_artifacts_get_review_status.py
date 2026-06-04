@@ -13,7 +13,7 @@ states.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import pytest
 
@@ -67,7 +67,7 @@ async def test_passed_review_returns_all_three_keys(test_client):
         test_client,
         artifact_id="art-r6-passed",
         review_status="passed",
-        reviewed_at=datetime(2026, 4, 18, 12, 0, tzinfo=timezone.utc),
+        reviewed_at=datetime(2026, 4, 18, 12, 0, tzinfo=UTC),
         review_issues=[],
     )
 
@@ -97,7 +97,7 @@ async def test_failed_review_returns_issue_list(test_client):
         test_client,
         artifact_id="art-r6-failed",
         review_status="failed",
-        reviewed_at=datetime(2026, 4, 18, 12, 0, tzinfo=timezone.utc),
+        reviewed_at=datetime(2026, 4, 18, 12, 0, tzinfo=UTC),
         review_issues=issues,
     )
 

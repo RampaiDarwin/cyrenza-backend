@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
@@ -103,7 +103,7 @@ async def test_sweep_drops_old_rows(db_session):
         id="old-1", tenant_id="t-1", user_id="u-1",
         tool_name="vault_search", input_summary={},
         duration_ms=10, outcome="ok",
-        created_at=datetime.now(timezone.utc) - timedelta(hours=100),
+        created_at=datetime.now(UTC) - timedelta(hours=100),
     )
     recent = ToolInvocationAuditRow(
         id="recent-1", tenant_id="t-1", user_id="u-1",

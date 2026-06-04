@@ -15,7 +15,7 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -182,7 +182,7 @@ class TestDrainBatchRuns:
                            "agent_industry": "legal", "agent_prompt": "p"},
         )
         row.updated_at = updated_at or (
-            datetime.now(timezone.utc) - timedelta(minutes=15)
+            datetime.now(UTC) - timedelta(minutes=15)
         )
         row.created_at = row.updated_at
         return row
@@ -252,7 +252,7 @@ class TestDrainBatchRuns:
         assert row.attempts == 2
         assert "transient" in (row.last_error or "")
         # Next retry scheduled — delay[attempts-1] = delay[1] = 60s.
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         assert row.next_retry_at is not None
         delta = (row.next_retry_at - now).total_seconds()
         assert abs(delta - _RETRY_DELAYS_SECONDS[1]) < 5  # ~60s window
@@ -425,8 +425,8 @@ class TestBatchStatusEndpoint:
             payload={}, agent_context={},
             result_data={"foo": "bar"},
         )
-        row.created_at = datetime.now(timezone.utc)
-        row.updated_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
+        row.updated_at = datetime.now(UTC)
 
         session = MagicMock()
         session.get = AsyncMock(return_value=row)
@@ -453,8 +453,8 @@ class TestBatchStatusEndpoint:
             user_id="u", stream_id="s", status="processing",
             attempts=0, max_attempts=3, payload={}, agent_context={},
         )
-        row.created_at = datetime.now(timezone.utc)
-        row.updated_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
+        row.updated_at = datetime.now(UTC)
 
         session = MagicMock()
         session.get = AsyncMock(return_value=row)

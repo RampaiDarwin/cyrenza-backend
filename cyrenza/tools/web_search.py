@@ -56,6 +56,7 @@ from cyrenza.config import get_settings
 from cyrenza.tools._web_search_cache import cache_get as _cache_get
 from cyrenza.tools._web_search_cache import cache_set as _cache_set
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
+from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -688,7 +689,7 @@ def _today_iso() -> str:
     """UTC access-date for citation markers, ISO-8601 YYYY-MM-DD.
     Broken out so tests can monkeypatch it deterministically."""
     from datetime import datetime, timezone
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return datetime.now(UTC).strftime("%Y-%m-%d")
 
 
 def _build_fact_marker(fact_text: str, source_domain: str, kind: str) -> str:

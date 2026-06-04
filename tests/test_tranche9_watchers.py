@@ -15,7 +15,7 @@ Covers:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -142,7 +142,7 @@ def test_parse_topic_change_requires_query():
 @pytest.mark.asyncio
 async def test_deadline_fires_at_14_days_when_baseline_empty(db_session):
     await _seed_tenant(db_session)
-    target = datetime.now(timezone.utc) + timedelta(days=14)
+    target = datetime.now(UTC) + timedelta(days=14)
     w = AgentWatcherRow(
         id="w-14", tenant_id=TENANT, user_id=USER,
         workspace_id=WORKSPACE, watcher_type="deadline",
@@ -160,7 +160,7 @@ async def test_deadline_fires_at_14_days_when_baseline_empty(db_session):
 @pytest.mark.asyncio
 async def test_deadline_fires_1_day_alert_on_target_day(db_session):
     await _seed_tenant(db_session)
-    target = datetime.now(timezone.utc) + timedelta(hours=6)  # today
+    target = datetime.now(UTC) + timedelta(hours=6)  # today
     w = AgentWatcherRow(
         id="w-1", tenant_id=TENANT, user_id=USER,
         workspace_id=WORKSPACE, watcher_type="deadline",
@@ -179,7 +179,7 @@ async def test_deadline_fires_1_day_alert_on_target_day(db_session):
 @pytest.mark.asyncio
 async def test_deadline_no_duplicate_fire(db_session):
     await _seed_tenant(db_session)
-    target = datetime.now(timezone.utc) + timedelta(days=5)
+    target = datetime.now(UTC) + timedelta(days=5)
     w = AgentWatcherRow(
         id="w-d", tenant_id=TENANT, user_id=USER,
         workspace_id=WORKSPACE, watcher_type="deadline",
@@ -198,7 +198,7 @@ async def test_deadline_no_duplicate_fire(db_session):
 @pytest.mark.asyncio
 async def test_deadline_past_due_fires_once(db_session):
     await _seed_tenant(db_session)
-    target = datetime.now(timezone.utc) - timedelta(days=2)
+    target = datetime.now(UTC) - timedelta(days=2)
     w = AgentWatcherRow(
         id="w-past", tenant_id=TENANT, user_id=USER,
         workspace_id=WORKSPACE, watcher_type="deadline",
@@ -474,7 +474,7 @@ async def test_create_watcher_tool_persists_deadline(db_session, monkeypatch):
         AsyncMock(return_value=None),
     )
     tool = CreateWatcherTool()
-    target = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    target = (datetime.now(UTC) + timedelta(days=30)).isoformat()
     r = await tool.execute(
         {
             "watcher_type": "deadline",

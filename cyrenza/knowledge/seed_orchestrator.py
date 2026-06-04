@@ -46,8 +46,8 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Iterable
+from datetime import datetime, timezone, UTC
+from collections.abc import Iterable
 
 import structlog
 from sqlalchemy import select, update
@@ -348,7 +348,7 @@ async def approve_seed_job(
         await _trigger_ingestion(file_row=file_row, session=session)
 
     job.reviewed_by = reviewed_by
-    job.reviewed_at = datetime.now(timezone.utc)
+    job.reviewed_at = datetime.now(UTC)
     job.status = SeedJobStatus.APPROVED
     if note:
         job.note = (job.note or "") + "\n[approve] " + note
@@ -429,7 +429,7 @@ async def reject_seed_job(
         )
 
     staged_files = await _find_staged_files(job_id=job_id, session=session)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for file_row in staged_files:
         file_row.deleted_at = now
         file_row.deleted_by = reviewed_by

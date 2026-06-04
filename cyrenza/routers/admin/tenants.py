@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import sqlalchemy
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -32,7 +32,7 @@ async def admin_list_tenants(
             select(func.count(UserRow.id)).where(UserRow.tenant_id == t.id)
         )).scalar() or 0
 
-        month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        month_start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         token_sum = (await session.execute(
             select(func.coalesce(func.sum(UsageEventRow.total_tokens), 0))
             .where(UsageEventRow.tenant_id == t.id, UsageEventRow.created_at >= month_start)

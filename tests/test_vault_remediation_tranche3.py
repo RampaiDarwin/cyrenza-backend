@@ -9,7 +9,7 @@ doc, L4 error-message consistency).
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -25,7 +25,7 @@ class TestM7RetryBackoff:
     def test_backoff_doubles_until_clamp(self):
         from cyrenza.vault.ingestion_task import _compute_next_retry_at
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         d0 = (_compute_next_retry_at(0) - now).total_seconds()
         d3 = (_compute_next_retry_at(3) - now).total_seconds()
         d10 = (_compute_next_retry_at(10) - now).total_seconds()
@@ -219,7 +219,7 @@ class TestM10WorkspaceCascade:
             id="f-gone", tenant_id="t1", workspace_id="ws-trashed",
             filename="x.pdf", document_type="pdf", size_bytes=1,
             storage_path="x", owner_id="u1", status="ready",
-            deleted_at=datetime.now(timezone.utc),
+            deleted_at=datetime.now(UTC),
         ))
         await db_session.commit()
         # Soft-deleted rows don't block a workspace deletion.

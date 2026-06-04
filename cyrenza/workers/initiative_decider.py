@@ -27,7 +27,7 @@ async-work budget envelope.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any, Literal
 
 import structlog
@@ -113,7 +113,7 @@ async def decide_initiative(
       4. Otherwise: LLM call (standard tier) reads the full context
          and decides. The LLM is instructed to bias toward silence.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
 
     # ------- 1. Hard rules ----------------------------------------------
     if not matter.async_work_enabled:

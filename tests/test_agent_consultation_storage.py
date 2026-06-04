@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza import models as _models  # noqa: F401
+from datetime import UTC
 
 
 class TestAgentConsultationRow:
@@ -74,7 +75,7 @@ class TestAgentConsultationRow:
 
         from cyrenza.models import AgentConsultationRow
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for i, delta in enumerate([timedelta(hours=3), timedelta(hours=1), timedelta(hours=2)]):
             db_session.add(AgentConsultationRow(
                 id=str(uuid.uuid4()),

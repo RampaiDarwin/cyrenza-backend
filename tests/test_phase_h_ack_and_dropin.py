@@ -11,7 +11,7 @@ Locks:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
@@ -83,7 +83,7 @@ async def test_inbox_only_unread_filter(test_client) -> None:
             decision="surfaced_now", decision_reason="r",
             surfaced_via="in_app",
             proactive_message_text="acked message",
-            acked_at=datetime.now(timezone.utc),
+            acked_at=datetime.now(UTC),
             acked_by="test-user-123",
         ))
         session.add(AgentInitiativeDecisionRow(
@@ -227,7 +227,7 @@ async def test_load_pending_surfaces_returns_unacked(db_session) -> None:
         work_done_summary="acked", decision="surfaced_now",
         decision_reason="r", surfaced_via="in_app",
         proactive_message_text="acked message",
-        acked_at=datetime.now(timezone.utc), acked_by="u1",
+        acked_at=datetime.now(UTC), acked_by="u1",
     ))
     db_session.add(AgentInitiativeDecisionRow(
         id="d-silent", tenant_id="t1", matter_id=matter.id,

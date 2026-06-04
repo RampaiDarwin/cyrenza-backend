@@ -23,6 +23,7 @@ from cyrenza.app_utils import (
 )
 from cyrenza.config import get_settings
 from cyrenza.models import VaultFileInfo, VaultFileListResponse
+from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -299,7 +300,7 @@ async def delete_vault_file(
     )
 
     # Soft delete — file stays in storage, just hidden from queries
-    file_row.deleted_at = datetime.now(timezone.utc)
+    file_row.deleted_at = datetime.now(UTC)
     file_row.deleted_by = auth.user_id
 
     # Audit: log file deletion
@@ -1401,7 +1402,7 @@ async def _try_acquire_with_timeout(
     try:
         await asyncio.wait_for(sem.acquire(), timeout=timeout)
         return True
-    except asyncio.TimeoutError:
+    except TimeoutError:
         return False
 
 

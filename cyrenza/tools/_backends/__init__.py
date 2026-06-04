@@ -26,7 +26,8 @@ stub layer.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any
+from collections.abc import Awaitable, Callable
 
 import structlog
 
@@ -59,7 +60,7 @@ class Backend:
 
     intent: str
     description: str
-    search_fn: Callable[..., "Awaitable[ToolResult]"]
+    search_fn: Callable[..., Awaitable[ToolResult]]
     requires_config: tuple[str, ...] = field(default_factory=tuple)
 
 

@@ -30,7 +30,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -108,7 +108,7 @@ async def create_share(
     ``expires_at`` must be in the future. Hard server-side check —
     creating a pre-expired share is rejected.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if expires_at <= now:
         raise ValueError("expires_at must be in the future")
 
@@ -158,7 +158,7 @@ async def revoke_share(
 ) -> bool:
     """Revoke a share. Idempotent — revoking an already-revoked or
     already-expired share is a no-op that returns False."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     res = await db.execute(
         update(MatterShareRow)
         .where(MatterShareRow.id == share_id)
@@ -184,7 +184,7 @@ async def resolve_share_by_token(
     if not raw_token or len(raw_token) < 16:
         return None
     token_hash = _hash_token(raw_token)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stmt = (
         select(MatterShareRow)
         .where(MatterShareRow.token_hash == token_hash)

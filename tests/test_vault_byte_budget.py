@@ -20,7 +20,7 @@ Coverage:
 from __future__ import annotations
 
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 import pytest_asyncio
@@ -197,8 +197,8 @@ async def test_sliding_window_old_rows_dont_count(db_session, monkeypatch):
     db_session.add(UploadByteLedgerRow(
         id="old-1", tenant_id=tenant, user_id=user,
         bytes_reserved=90 * 1024, status="committed",
-        reserved_at=datetime.now(timezone.utc) - timedelta(minutes=2),
-        settled_at=datetime.now(timezone.utc) - timedelta(minutes=2),
+        reserved_at=datetime.now(UTC) - timedelta(minutes=2),
+        settled_at=datetime.now(UTC) - timedelta(minutes=2),
     ))
     await db_session.commit()
 
@@ -252,7 +252,7 @@ async def test_sweep_marks_orphan_pending_expired(db_session):
     db_session.add(UploadByteLedgerRow(
         id="orphan-1", tenant_id="t-sweep", user_id="u-sweep",
         bytes_reserved=1024, status="pending",
-        reserved_at=datetime.now(timezone.utc) - timedelta(minutes=10),
+        reserved_at=datetime.now(UTC) - timedelta(minutes=10),
     ))
     await db_session.commit()
 

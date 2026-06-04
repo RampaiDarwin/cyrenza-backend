@@ -4610,7 +4610,7 @@ class ChatRequest(BaseModel):
     # branch on (choice_id, option_id) without parsing free text.
     # See `cyrenza/pipeline/events.py::choice_event` for the
     # emit side.
-    choice_response: "ChoiceResponse | None" = None
+    choice_response: ChoiceResponse | None = None
 
 
 class ChoiceResponse(BaseModel):

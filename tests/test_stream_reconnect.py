@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
 import pytest
 
@@ -181,7 +181,7 @@ class FakeRedisStreams:
                 ),
                 timeout=block / 1000.0,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return []
 
         snapshot = {}
@@ -218,7 +218,7 @@ def _id_tuple(entry_id: str) -> tuple[int, int]:
 
 
 def _sse_bytes(event_type: str, data: str = "{}", event_id: str = "uuid-xyz") -> bytes:
-    return f"event: {event_type}\nid: {event_id}\ndata: {data}\n\n".encode("utf-8")
+    return f"event: {event_type}\nid: {event_id}\ndata: {data}\n\n".encode()
 
 
 async def _mock_pipeline(events: list[tuple[str, str]]) -> AsyncIterator[bytes]:

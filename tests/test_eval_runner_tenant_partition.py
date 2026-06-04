@@ -10,7 +10,7 @@ Cross-tenant data does NOT contribute to a tenant's baseline.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 import pytest_asyncio
@@ -46,7 +46,7 @@ def _seed(score: float, *, tenant_id: str | None) -> AgentEvalRunRow:
         scores={},
         composite_score=score,
         judge_model="claude-opus-4-6",
-        run_at=datetime.now(timezone.utc) - timedelta(days=2),
+        run_at=datetime.now(UTC) - timedelta(days=2),
     )
 
 

@@ -15,7 +15,7 @@ Two regressions:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import patch
 
 import pytest
@@ -42,7 +42,7 @@ async def isolated_db(tmp_path):
 
 
 def _row(*, age_days: int, immutable: bool, action: str = "x") -> ActivityLogRow:
-    created = datetime.now(timezone.utc) - timedelta(days=age_days)
+    created = datetime.now(UTC) - timedelta(days=age_days)
     return ActivityLogRow(
         id=str(uuid.uuid4()),
         tenant_id="t1",

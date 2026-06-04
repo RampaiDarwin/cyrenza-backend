@@ -25,7 +25,7 @@ inspect and that the alerting layer reads.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -112,7 +112,7 @@ async def compute_initiative_drift(
     Returns a structured snapshot the admin endpoint serialises and
     the alerting layer reads.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     cutoff = now - timedelta(hours=window_hours)
 
     # Total + counts by action.
@@ -150,9 +150,9 @@ async def compute_initiative_drift(
             surfaces_acked += 1
             # SQLite drops tz on roundtrip; coerce to UTC for delta math.
             if created.tzinfo is None:
-                created = created.replace(tzinfo=timezone.utc)
+                created = created.replace(tzinfo=UTC)
             if acked.tzinfo is None:
-                acked = acked.replace(tzinfo=timezone.utc)
+                acked = acked.replace(tzinfo=UTC)
             seconds = (acked - created).total_seconds()
             ack_durations_s.append(seconds)
             if seconds < 60:

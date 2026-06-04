@@ -5,7 +5,7 @@ Marks accounts for deletion, then purges all associated data after retention per
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import structlog
 from sqlalchemy import delete, select, update
@@ -30,7 +30,7 @@ async def schedule_data_purge(
     """
     from cyrenza.models import UserRow
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     await db.execute(
         update(UserRow)
@@ -335,7 +335,7 @@ async def check_and_run_pending_purges(db: AsyncSession) -> int:
 
     from cyrenza.models import UserRow
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=DELETION_RETENTION_DAYS)
+    cutoff = datetime.now(UTC) - timedelta(days=DELETION_RETENTION_DAYS)
 
     stmt = select(UserRow).where(
         UserRow.status == "deletion_pending",

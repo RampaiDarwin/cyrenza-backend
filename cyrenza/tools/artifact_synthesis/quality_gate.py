@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Iterable
+from collections.abc import Iterable
 
 import structlog
 
@@ -452,7 +452,7 @@ _CONCLUSION_HEDGE_DENSITY_WARN = 0.35
 
 
 def _conclusion_hedge_density(
-    result: "SynthesisResult",
+    result: SynthesisResult,
     hedge_words: tuple[str, ...] = _CONCLUSION_HEDGE_WORDS,
 ) -> float:
     """Fraction of sentences in Recommendation / Decision / Conclusion

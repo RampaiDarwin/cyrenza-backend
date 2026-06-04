@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import httpx
 import structlog
@@ -125,7 +125,7 @@ class BambooHRConnector(BaseConnector):
         subdomain = creds["subdomain"]
         api_key = creds["api_key"]
         result = SyncResult()
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
 
         report_ids = options.resource_ids or list(_REPORT_TYPES.keys())
 
@@ -211,9 +211,9 @@ class BambooHRConnector(BaseConnector):
         start = (
             since.strftime("%Y-%m-%d")
             if since
-            else (datetime.now(timezone.utc) - timedelta(days=90)).strftime("%Y-%m-%d")
+            else (datetime.now(UTC) - timedelta(days=90)).strftime("%Y-%m-%d")
         )
-        end = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        end = datetime.now(UTC).strftime("%Y-%m-%d")
 
         resp = await client.get(
             f"{_BAMBOO_BASE}/{subdomain}/v1/time_off/requests/",

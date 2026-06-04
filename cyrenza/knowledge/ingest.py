@@ -36,6 +36,7 @@ from cyrenza.knowledge.policies import (
     classify_quality,
     get_tenant_settings,
 )
+from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -382,7 +383,7 @@ async def drain_firm_knowledge_ingest_queue(
 
     from cyrenza.models import FirmKnowledgeIngestRow
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stmt = (
         select(FirmKnowledgeIngestRow)
         .where(

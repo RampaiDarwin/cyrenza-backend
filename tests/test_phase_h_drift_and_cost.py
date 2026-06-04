@@ -9,7 +9,7 @@ Locks:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
@@ -90,7 +90,7 @@ async def test_drift_counts_ack_metrics(db_session) -> None:
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # 4 surfaced — 2 auto-dismiss (acked < 60s after creation),
     # 1 read-and-acked (acked 5 min after creation), 1 unacked.

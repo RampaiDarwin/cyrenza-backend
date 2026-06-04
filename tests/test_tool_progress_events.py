@@ -231,7 +231,7 @@ async def test_batch_process_emits_phase_progress_in_order() -> None:
         def __init__(self, rows: list) -> None:
             self._rows = rows
 
-        def scalars(self) -> "_FakeScalarsResult":
+        def scalars(self) -> _FakeScalarsResult:
             return self
 
         def all(self) -> list:

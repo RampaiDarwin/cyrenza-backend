@@ -10,7 +10,7 @@ supersessions) are seeded directly against the isolated SQLite DB.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -75,7 +75,7 @@ async def _seed_tenant(db, tenant_id="t1", user_id="u1", workspace_id="w1"):
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 async def _seed_watcher(

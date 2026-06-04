@@ -27,7 +27,7 @@ audit log directly.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from typing import Any
 
 import structlog
@@ -64,7 +64,7 @@ async def deliver_proactive_message(
     logs the intent so we can validate the path; full provider wiring
     is the only thing left to make those channels real.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
 
     # Bump the matter's last_proactive_message_at so the daily-cap
     # counter and the ## MATTER STATE block are consistent.

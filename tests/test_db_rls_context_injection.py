@@ -20,6 +20,7 @@ from cyrenza.security.tenant_id_format import (
     is_valid_tenant_id,
     validate_tenant_id,
 )
+from datetime import UTC
 
 
 class TestValidateTenantIDAccepts:
@@ -95,7 +96,7 @@ class TestMiddlewareRejectsBadTenantID:
             {
                 "sub": "user-1",
                 "tenant_id": "tenant'; DROP TABLE users; --",
-                "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+                "exp": datetime.now(UTC) + timedelta(minutes=5),
             },
             settings.jwt_secret,
             algorithm=settings.jwt_algorithm,

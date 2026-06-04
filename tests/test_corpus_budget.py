@@ -19,7 +19,7 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -42,7 +42,7 @@ class TestCorpusBudgetApprovalRow:
         row = CorpusBudgetApprovalRow(
             tenant_id="t-1", budget_usd=500.0,
             approved_by_user_id="u-1",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+            expires_at=datetime.now(UTC) + timedelta(days=7),
         )
         # Python-level defaults; server defaults apply on INSERT so we
         # tolerate None here.
@@ -178,7 +178,7 @@ class TestCreateCorpusBudgetApproval:
         # Expiry ~7 days from now.
         expires = datetime.fromisoformat(body["expires_at"])
         delta_hours = (
-            expires - datetime.now(timezone.utc)
+            expires - datetime.now(UTC)
         ).total_seconds() / 3600
         assert 167.5 <= delta_hours <= 168.5
         # Row was persisted.
@@ -196,7 +196,7 @@ class TestCreateCorpusBudgetApproval:
         )
         expires = datetime.fromisoformat(body["expires_at"])
         delta_hours = (
-            expires - datetime.now(timezone.utc)
+            expires - datetime.now(UTC)
         ).total_seconds() / 3600
         assert delta_hours <= 24 * 30 + 1
 
@@ -234,7 +234,7 @@ class TestRevokeCorpusBudgetApproval:
         row = CorpusBudgetApprovalRow(
             id="a-1", tenant_id="t-1", budget_usd=100.0,
             approved_by_user_id="u-admin", status="active",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+            expires_at=datetime.now(UTC) + timedelta(days=7),
         )
         session = MagicMock()
         session.get = AsyncMock(return_value=row)
@@ -269,7 +269,7 @@ class TestRevokeCorpusBudgetApproval:
         row = CorpusBudgetApprovalRow(
             id="a-1", tenant_id="t-1", budget_usd=100.0,
             approved_by_user_id="u-admin", status="consumed",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+            expires_at=datetime.now(UTC) + timedelta(days=7),
         )
         session = MagicMock()
         session.get = AsyncMock(return_value=row)
@@ -296,9 +296,9 @@ class TestConsumeCorpusBudgetApproval:
             id="a-1", tenant_id="t-1", corpus_run_id=corpus_run_id,
             budget_usd=budget_usd, approved_by_user_id="u-admin",
             status=status,
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=expires_hours),
+            expires_at=datetime.now(UTC) + timedelta(hours=expires_hours),
         )
-        row.created_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
         return row
 
     def _mk_db(self, rows):

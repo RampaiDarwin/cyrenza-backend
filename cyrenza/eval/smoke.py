@@ -45,6 +45,7 @@ from cyrenza.models import (
     ArtifactProvenanceRow,
     ToolInvocationAuditRow,
 )
+from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -255,7 +256,7 @@ async def run_one_smoke_prompt(
     from datetime import datetime, timezone
 
     started = time.monotonic()
-    window_start = datetime.now(timezone.utc)
+    window_start = datetime.now(UTC)
 
     try:
         response, agent_model = await _invoke_agent(

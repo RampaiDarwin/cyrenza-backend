@@ -377,7 +377,7 @@ async def compute_current_snapshot(
 def _diff_signals(
     *,
     agent_id: str,
-    baseline: "AgentBehaviorBaselineRow",
+    baseline: AgentBehaviorBaselineRow,
     current: AgentBaselineSnapshot,
 ) -> list[DriftSignal]:
     """Compute per-metric drift signals from a baseline row + current

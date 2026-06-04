@@ -279,7 +279,7 @@ def _load_agent_file(filepath: Path) -> LoadedAgent | None:
     """Parse a single agent YAML file and validate against AgentSpec."""
     raw_content = ""
     try:
-        with open(filepath, "r") as f:
+        with open(filepath) as f:
             raw_content = f.read()
         spec = yaml.safe_load(raw_content)
     # rationale: YAML syntax errors used to fall through to the outer load()

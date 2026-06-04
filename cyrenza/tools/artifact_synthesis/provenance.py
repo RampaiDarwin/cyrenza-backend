@@ -39,7 +39,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass, field
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
 
 import structlog
 
@@ -667,7 +667,7 @@ class MarkerType:
     source_type: str
     regex: re.Pattern[str]
     record_cls: type
-    parse_match: Callable[[re.Match, int], "AnyProvenanceRecord"]
+    parse_match: Callable[[re.Match, int], AnyProvenanceRecord]
 
 
 class MarkerRegistry:
@@ -689,7 +689,7 @@ class MarkerRegistry:
     def get(self, source_type: str) -> MarkerType | None:
         return self._entries.get(source_type)
 
-    def __iter__(self) -> "Iterable[MarkerType]":
+    def __iter__(self) -> Iterable[MarkerType]:
         return iter(self._entries.values())
 
     def __contains__(self, source_type: str) -> bool:
@@ -699,7 +699,7 @@ class MarkerRegistry:
 MARKER_REGISTRY = MarkerRegistry()
 
 
-def _parse_prov_match(m: re.Match, ordinal: int) -> "ProvenanceRecord":
+def _parse_prov_match(m: re.Match, ordinal: int) -> ProvenanceRecord:
     chunk_id = m.group("chunk_id")
     source_file_id = m.group("source_file_id")
     page = int(m.group("page") or 0)
@@ -712,7 +712,7 @@ def _parse_prov_match(m: re.Match, ordinal: int) -> "ProvenanceRecord":
     )
 
 
-def _parse_web_match(m: re.Match, ordinal: int) -> "WebProvenanceRecord":
+def _parse_web_match(m: re.Match, ordinal: int) -> WebProvenanceRecord:
     url_hash = m.group("url_hash").lower()
     domain = m.group("domain").lower()
     accessed_date = m.group("date")
@@ -737,7 +737,7 @@ def _parse_web_match(m: re.Match, ordinal: int) -> "WebProvenanceRecord":
     )
 
 
-def _parse_fact_match(m: re.Match, ordinal: int) -> "FactProvenanceRecord":
+def _parse_fact_match(m: re.Match, ordinal: int) -> FactProvenanceRecord:
     """T11.P5 — parse one ``[FACT:fact_id:source_id:kind]`` into a
     :class:`FactProvenanceRecord`. Fact ordinals are independent of
     vault + web so the rendered output reads ``[1], [W1], [F1]`` in
@@ -756,7 +756,7 @@ def _parse_fact_match(m: re.Match, ordinal: int) -> "FactProvenanceRecord":
 
 def _parse_consult_match(
     m: re.Match, ordinal: int,
-) -> "ConsultationProvenanceRecord":
+) -> ConsultationProvenanceRecord:
     """Agent Network Effects — parse one
     ``[CONSULT:consultation_id:from_agent:to_agent]`` into a
     :class:`ConsultationProvenanceRecord`. Consultation ordinals are
@@ -778,7 +778,7 @@ def _parse_consult_match(
 
 def _parse_firm_match(
     m: re.Match, ordinal: int,
-) -> "FirmPriorProvenanceRecord":
+) -> FirmPriorProvenanceRecord:
     """Verification-Before-Denial guardrail — parse one
     ``[FIRM:artifact_id:matter_id_or_topic]`` into a
     :class:`FirmPriorProvenanceRecord`. Firm-prior ordinals are

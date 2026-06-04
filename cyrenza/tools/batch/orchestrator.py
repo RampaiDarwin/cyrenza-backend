@@ -282,7 +282,7 @@ async def run_batch_pipeline(
             ),
             timeout=settings.batch_total_timeout_seconds,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         truncated_by_timeout = True
         record_batch_timeout(agent_industry=industry)
         logger.warning(

@@ -8,7 +8,7 @@ Locks:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
@@ -32,7 +32,7 @@ async def test_delivery_bumps_last_proactive_message_at(db_session) -> None:
     )
     assert matter.last_proactive_message_at is None
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     await deliver_proactive_message(
         matter=matter,
         decision_id="d1",
@@ -145,7 +145,7 @@ async def test_proactive_messages_endpoint_respects_lookback_window(
         session.add(old)
         await session.flush()
         # Manually backdate the old row.
-        old.created_at = datetime.now(timezone.utc) - timedelta(days=10)
+        old.created_at = datetime.now(UTC) - timedelta(days=10)
         await session.commit()
 
     # Default 7-day window — only recent item.
@@ -234,7 +234,7 @@ async def test_brief_composer_picks_up_queued_for_brief_items(
         db_session,
         tenant_id="t1",
         user_id="u1",
-        window_start=datetime.now(timezone.utc) - timedelta(hours=24),
+        window_start=datetime.now(UTC) - timedelta(hours=24),
     )
     assert len(items) == 1
     assert items[0].kind == "matter_async_update"
@@ -273,6 +273,6 @@ async def test_brief_composer_skips_surfaced_now_items(db_session) -> None:
         db_session,
         tenant_id="t1",
         user_id="u1",
-        window_start=datetime.now(timezone.utc) - timedelta(hours=24),
+        window_start=datetime.now(UTC) - timedelta(hours=24),
     )
     assert items == []

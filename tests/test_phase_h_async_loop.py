@@ -11,7 +11,7 @@ Locks the contract for the queue + worker + initiative decider:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
@@ -148,7 +148,7 @@ async def test_claim_work_skips_items_in_debounce_window(db_session) -> None:
         entity_id="aurora-cabrera", db=db_session,
     )
     # Seed a recently-completed item.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     completed = await enqueue_trigger(
         matter=matter, trigger_kind="vault_upload", db=db_session,
     )
@@ -396,7 +396,7 @@ async def test_decider_quiet_hours_park_unless_urgent(db_session) -> None:
     matter.quiet_hours_end_utc = 6  # late-night window 22:00 → 06:00 UTC
     await db_session.flush()
     # Pin the clock to 03:00 UTC — solidly inside the quiet window.
-    inside_quiet = datetime(2026, 5, 10, 3, 0, 0, tzinfo=timezone.utc)
+    inside_quiet = datetime(2026, 5, 10, 3, 0, 0, tzinfo=UTC)
 
     # Non-urgent — workplan changed but no deadline / no new blocker.
     decision = await decide_initiative(
@@ -441,7 +441,7 @@ async def test_decider_caps_daily_proactive_messages(db_session) -> None:
     await db_session.flush()
 
     # Pre-seed the cap as already hit.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     already = AgentInitiativeDecisionRow(
         id="d1", tenant_id=matter.tenant_id, matter_id=matter.id,
         trigger_kind="vault_upload", trigger_payload={},

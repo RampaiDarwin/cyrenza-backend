@@ -8,7 +8,7 @@ GDPR commitments — this test is the regression fence.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -60,7 +60,7 @@ async def test_retention_constant_is_30_days():
 async def test_29_day_old_request_survives_retention_sweep(db_session):
     """A user marked for deletion 29 days ago is still within the
     retention window and must NOT be purged."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     await _seed_tenant(db_session, tenant_id="t-retain")
     await _seed_user(
         db_session,
@@ -93,7 +93,7 @@ async def test_29_day_old_request_survives_retention_sweep(db_session):
 async def test_31_day_old_request_is_purged(db_session):
     """A user marked for deletion 31 days ago has passed the retention
     window and should be queued for purge."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     await _seed_tenant(db_session, tenant_id="t-purge")
     await _seed_user(
         db_session,
@@ -122,7 +122,7 @@ async def test_31_day_old_request_is_purged(db_session):
 async def test_mixed_ages_only_past_retention_purged(db_session):
     """Seed both 29-day and 31-day requests; only the 31-day one
     should be purged. Boundary test of the 30-day retention rule."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     await _seed_tenant(db_session, tenant_id="t-mixed")
     await _seed_user(
         db_session, user_id="u-keep",

@@ -39,6 +39,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import VaultFileRow, VaultFolderRow
+from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -374,7 +375,7 @@ async def soft_delete_folder(
     folder = await get_folder_or_404(
         folder_id, tenant_id, workspace_id, db,
     )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Collect every folder in the subtree (including the root).
     subtree_stmt = select(VaultFolderRow).where(

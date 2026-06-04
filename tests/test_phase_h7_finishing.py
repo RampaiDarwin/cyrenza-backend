@@ -18,7 +18,7 @@ Locks the contract that:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 from sqlalchemy import select
@@ -139,7 +139,7 @@ async def test_dlq_path_marks_parent_message_followup_failed(
     await _record_failure(
         item=item, db=db_session,
         error=RuntimeError("synthetic exhaustion"),
-        now=datetime.now(timezone.utc),
+        now=datetime.now(UTC),
     )
     await db_session.commit()
 
@@ -183,7 +183,7 @@ async def test_dlq_does_not_touch_non_followon_triggers(
     await _record_failure(
         item=item, db=db_session,
         error=RuntimeError("x"),
-        now=datetime.now(timezone.utc),
+        now=datetime.now(UTC),
     )
     await db_session.commit()
 
@@ -235,7 +235,7 @@ async def test_brief_collects_failed_followon_promises(db_session) -> None:
         db_session,
         tenant_id="t1",
         user_id="u1",
-        window_start=datetime.now(timezone.utc) - timedelta(days=1),
+        window_start=datetime.now(UTC) - timedelta(days=1),
     )
     assert len(items) == 1
     assert items[0].kind == "failed_followon_promise"
@@ -331,7 +331,7 @@ async def test_resource_specific_wait_fires_on_matching_resource(
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    future = datetime.now(timezone.utc) + timedelta(minutes=30)
+    future = datetime.now(UTC) + timedelta(minutes=30)
     db_session.add(AsyncWorkQueueRow(
         id="job-court",
         tenant_id="t1", matter_id=matter.id,
@@ -366,7 +366,7 @@ async def test_resource_specific_wait_silent_on_other_resource(
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    future = datetime.now(timezone.utc) + timedelta(minutes=30)
+    future = datetime.now(UTC) + timedelta(minutes=30)
     db_session.add(AsyncWorkQueueRow(
         id="job-court",
         tenant_id="t1", matter_id=matter.id,
@@ -402,7 +402,7 @@ async def test_resource_specific_wait_silent_when_connector_omits_resources(
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    future = datetime.now(timezone.utc) + timedelta(minutes=30)
+    future = datetime.now(UTC) + timedelta(minutes=30)
     db_session.add(AsyncWorkQueueRow(
         id="job-court",
         tenant_id="t1", matter_id=matter.id,
@@ -437,7 +437,7 @@ async def test_type_level_wait_still_fires_without_resources(
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    future = datetime.now(timezone.utc) + timedelta(minutes=30)
+    future = datetime.now(UTC) + timedelta(minutes=30)
     db_session.add(AsyncWorkQueueRow(
         id="job-type",
         tenant_id="t1", matter_id=matter.id,
@@ -472,7 +472,7 @@ async def test_explicit_resource_wildcard_releases_on_any_sync(
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    future = datetime.now(timezone.utc) + timedelta(minutes=30)
+    future = datetime.now(UTC) + timedelta(minutes=30)
     db_session.add(AsyncWorkQueueRow(
         id="job-wild",
         tenant_id="t1", matter_id=matter.id,

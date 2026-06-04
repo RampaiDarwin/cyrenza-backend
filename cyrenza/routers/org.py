@@ -1,7 +1,7 @@
 """Organization management — invitations, users, billing, settings, industries, activity."""
 
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, func, select
@@ -38,7 +38,7 @@ async def invite_user(
         role=role,
         invited_by=auth.user_id,
         token=token,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
     )
     session.add(invitation)
     await session.commit()
@@ -77,7 +77,7 @@ async def bulk_invite(
         invitation = InvitationRow(
             tenant_id=auth.tenant_id, email=email, role=role,
             invited_by=auth.user_id, token=token,
-            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+            expires_at=datetime.now(UTC) + timedelta(days=7),
         )
         session.add(invitation)
         results.append({"email": email, "status": "invited", "token": token})
@@ -205,7 +205,7 @@ async def org_billing_dashboard(
     if not tenant:
         raise HTTPException(404, "Tenant not found")
 
-    month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    month_start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
     token_sum = (await session.execute(
         select(func.coalesce(func.sum(UsageEventRow.total_tokens), 0))
@@ -237,7 +237,7 @@ async def org_billing_dashboard(
     result = {
         "plan": tenant.plan,
         "enabled_industries": tenant.enabled_industries,
-        "billing_period": {"start": month_start.isoformat(), "end": datetime.now(timezone.utc).isoformat()},
+        "billing_period": {"start": month_start.isoformat(), "end": datetime.now(UTC).isoformat()},
         "tokens": {"used": token_sum, "limit": token_limit, "remaining": max(0, token_limit - token_sum), "percent_used": percent_used},
         "cost_usd": round(cost_sum, 2),
         "by_agent": [{"agent_id": a or "unknown", "tokens": int(t), "runs": int(c)} for a, t, c in by_agent],

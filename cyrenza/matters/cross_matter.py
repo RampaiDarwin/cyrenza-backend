@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -104,7 +104,7 @@ async def analyse_workspace(
     Returns an empty list when there's no signal — the workspace is
     quiet or the matters are too diverse.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
+    cutoff = datetime.now(UTC) - timedelta(days=window_days)
 
     matters_stmt = (
         select(MatterRow)
@@ -382,7 +382,7 @@ async def analyse_user_cross_workspace(
     if not visible_ws:
         return []
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
+    cutoff = datetime.now(UTC) - timedelta(days=window_days)
     matters_stmt = (
         select(MatterRow)
         .where(MatterRow.tenant_id == tenant_id)
@@ -519,7 +519,7 @@ def _detect_deadline_clustering(
             except (ValueError, AttributeError):
                 continue
             if when.tzinfo is None:
-                when = when.replace(tzinfo=timezone.utc)
+                when = when.replace(tzinfo=UTC)
             week_key = when.strftime("%G-W%V")
             deadlines_by_week[week_key].append((wp.matter_id, dl))
 

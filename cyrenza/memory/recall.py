@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from typing import Any
 
 import structlog
@@ -216,7 +216,7 @@ async def recall_by_entity(
     from cyrenza.memory.store import _normalize_entity
     normalized = _normalize_entity(entity_name)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stmt = (
         select(MemoryRow)
         .where(
@@ -553,7 +553,7 @@ async def _keyword_recall(
     T-AE Phase 1 P1.2 — ``wall_excluded_entity_ids`` drops any row
     whose entity_id is in the caller's wall-exclusion set.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     filters = [
         MemoryRow.tenant_id == tenant_id,

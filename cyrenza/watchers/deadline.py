@@ -7,7 +7,7 @@ entry fires AT MOST ONCE (tracked via the watcher's
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from typing import Any
 
 import structlog
@@ -41,7 +41,7 @@ async def check_deadline(
     if not alert_days:
         return []
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     days_remaining = int((target - now).total_seconds() // 86400)
 
     # Past-due handling: fire once ON/AFTER the target, severity high.
@@ -113,6 +113,6 @@ def _parse_last_fired_days(last_state_hash: str | None) -> set[str]:
 
 def _parse_datetime(value: Any) -> datetime:
     if isinstance(value, datetime):
-        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        return value.astimezone(UTC) if value.tzinfo else value.replace(tzinfo=UTC)
     parsed = date_parser.parse(str(value))
-    return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)

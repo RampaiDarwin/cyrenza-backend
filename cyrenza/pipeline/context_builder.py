@@ -313,7 +313,7 @@ async def _build_tenant_context(
     *,
     stream_id: str | None = None,
     request_id: str | None = None,
-) -> "TenantContext":
+) -> TenantContext:
     """
     Assemble the TenantContext that the router needs for tenant-safe routing.
 
@@ -391,7 +391,7 @@ async def _resolve_agent(
     *,
     stream_id: str | None = None,
     request_id: str | None = None,
-) -> tuple[LoadedAgent, "RouteDecision"]:
+) -> tuple[LoadedAgent, RouteDecision]:
     """
     Resolve which agent handles this request.
 

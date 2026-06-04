@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
-from typing import Any, AsyncIterator
+from typing import Any
+from collections.abc import AsyncIterator
 
 import httpx
 
@@ -309,10 +310,10 @@ def _normalise_teams_message(
 ) -> NormalisedChatMessage:
     """Convert a Graph ``chatMessage`` resource to a NormalisedChatMessage."""
     sender = (
-        ((raw.get("from") or {}).get("user") or {})
+        (raw.get("from") or {}).get("user") or {}
     )
     application_sender = (
-        ((raw.get("from") or {}).get("application") or {})
+        (raw.get("from") or {}).get("application") or {}
     )
     author_id = (
         sender.get("id")

@@ -19,7 +19,7 @@ workspaces) it needs into the same in-memory DB by reusing the
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
@@ -318,7 +318,7 @@ async def test_list_workspace_artifacts_pagination(test_client):
     await _seed_workspace(test_client, workspace_id=ws_id)
     await _seed_conversation(test_client, conversation_id="conv-pag", workspace_id=ws_id)
 
-    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    base = datetime(2026, 1, 1, tzinfo=UTC)
     for i in range(5):
         await _seed_artifact(
             test_client,
@@ -363,7 +363,7 @@ async def test_list_workspace_artifacts_excludes_soft_deleted(test_client):
         test_client,
         artifact_id="art-deleted",
         conversation_id="conv-sd",
-        deleted_at=datetime(2026, 4, 1, tzinfo=timezone.utc),
+        deleted_at=datetime(2026, 4, 1, tzinfo=UTC),
     )
 
     resp = await test_client.get(

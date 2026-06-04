@@ -14,7 +14,7 @@ Locks the contract that:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 from sqlalchemy import func, select
@@ -314,7 +314,7 @@ async def test_cost_endpoint_respects_window_hours(test_client) -> None:
         session.add(old)
         await session.flush()
         # Backdate
-        old.created_at = datetime.now(timezone.utc) - timedelta(days=30)
+        old.created_at = datetime.now(UTC) - timedelta(days=30)
         await session.commit()
 
     response = await test_client.get(

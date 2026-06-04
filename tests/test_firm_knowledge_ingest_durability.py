@@ -24,6 +24,7 @@ from cyrenza.knowledge.ingest import (
     drain_firm_knowledge_ingest_queue,
     enqueue_firm_knowledge_ingest,
 )
+from datetime import UTC
 
 
 class TestStripCitationMarkers:
@@ -249,7 +250,7 @@ class TestDurabilitySurvivesProviderFailure:
                 self.next_retry_at = None
                 self.payload = kw.get("payload", {})
                 self.last_error: str | None = None
-                self.created_at = datetime.now(timezone.utc)
+                self.created_at = datetime.now(UTC)
 
         rows = [_FakeRow(
             tenant_id="t1", artifact_id="a1",
@@ -330,7 +331,7 @@ class TestDurabilitySurvivesProviderFailure:
                     "audience": "internal_peer", "format": "docx",
                 }
                 self.last_error = "previous failure"
-                self.created_at = datetime.now(timezone.utc)
+                self.created_at = datetime.now(UTC)
 
         row = _FakeRow()
 
@@ -390,7 +391,7 @@ class TestDurabilitySurvivesProviderFailure:
                     "audience": "internal_peer", "format": "docx",
                 }
                 self.last_error = None
-                self.created_at = datetime.now(timezone.utc)
+                self.created_at = datetime.now(UTC)
 
         row = _FakeRow()
         call_count = {"n": 0}

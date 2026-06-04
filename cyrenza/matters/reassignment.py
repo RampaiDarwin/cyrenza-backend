@@ -18,7 +18,7 @@ detail endpoint and confirm via ``PATCH /v1/matters/{id}``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 from sqlalchemy import func, select
@@ -96,7 +96,7 @@ async def suggest_matter_reassignment(
     detail endpoint calls it; the admin / user makes the final call via
     ``PATCH /v1/matters/{id}``.
     """
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     cutoff = now - timedelta(days=window_days)
 
     # No assignment yet — nothing to drift away from.

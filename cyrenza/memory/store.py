@@ -22,6 +22,7 @@ import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import MemoryRow
+from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -542,7 +543,7 @@ async def _get_recent_memories(
 
     from sqlalchemy import and_, select
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    cutoff = datetime.now(UTC) - timedelta(days=days)
     stmt = (
         select(MemoryRow.content)
         .where(and_(

@@ -28,9 +28,9 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "047"
-down_revision: Union[str, None] = "046"
-branch_labels: Union[str, None] = None
-depends_on: Union[str, None] = None
+down_revision: str | None = "046"
+branch_labels: str | None = None
+depends_on: str | None = None
 
 
 def upgrade() -> None:

@@ -27,7 +27,8 @@ PR-S1's ``execute_round_tool_calls``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, AsyncIterator
+from typing import Any
+from collections.abc import AsyncIterator
 
 import structlog
 

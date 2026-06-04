@@ -161,7 +161,7 @@ class TenantProviderOverride(BaseModel):
 
 async def get_tenant_provider_override(
     *, tenant_id: str, db: Any,
-) -> Optional[TenantProviderOverride]:
+) -> TenantProviderOverride | None:
     """Fetch the tenant's provider override, if configured.
 
     Returns ``None`` when:

@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from typing import Any
 
 import structlog
@@ -194,7 +194,7 @@ async def run_tick() -> None:
             return
 
         fired = 0
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         # PR3.D3 — per-handler timeout. A hung handler (e.g. provider
         # client without an inner timeout) used to block the whole tick;
         # at scale a single hang could starve every other watcher and
@@ -211,7 +211,7 @@ async def run_tick() -> None:
                     _dispatch_watcher(w, db=db),
                     timeout=_watcher_timeout,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning(
                     "watcher_handler_timeout",
                     watcher_id=w.id, kind=w.kind,
@@ -310,7 +310,7 @@ def _should_check(w: AgentWatcherRow, now: datetime) -> bool:
     try:
         from croniter import croniter
         cr = croniter(cron, last.replace(tzinfo=None))
-        next_due = cr.get_next(datetime).replace(tzinfo=timezone.utc)
+        next_due = cr.get_next(datetime).replace(tzinfo=UTC)
     # rationale: watcher tick is best-effort; one watcher's failure must not stop the others
     except Exception:
         # Unparseable cron — check every tick so the user sees firings.
@@ -333,7 +333,7 @@ async def push_document_event(
     ))
     rows = list((await db.execute(stmt)).scalars().all())
     fired = 0
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for w in rows:
         cfg = w.config or {}
         if cfg.get("connector") != connector or cfg.get("event") != event:

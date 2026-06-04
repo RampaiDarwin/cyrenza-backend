@@ -50,7 +50,8 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Any, AsyncIterator
+from typing import Any
+from collections.abc import AsyncIterator
 
 import structlog
 
@@ -121,7 +122,7 @@ def _reassemble_sse_frame(event_type: str, entry_id: str, data: str) -> bytes:
     ``Last-Event-ID`` works off a single authoritative sequence."""
     return (
         f"event: {event_type}\nid: {entry_id}\ndata: {data}\n\n"
-    ).encode("utf-8")
+    ).encode()
 
 
 # ---------------------------------------------------------------------------

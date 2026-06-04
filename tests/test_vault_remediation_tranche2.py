@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import io
 import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -231,7 +231,7 @@ class TestH9EmbeddingBudget:
             tenant_id="tenant-tiny",
             tokens_used_today=0,
             daily_cap_tokens=100,
-            reset_at_utc=datetime.now(timezone.utc) + timedelta(hours=1),
+            reset_at_utc=datetime.now(UTC) + timedelta(hours=1),
         ))
         await db_session.commit()
 
@@ -258,7 +258,7 @@ class TestH9EmbeddingBudget:
             tenant_id="tenant-enforce",
             tokens_used_today=80,
             daily_cap_tokens=100,
-            reset_at_utc=datetime.now(timezone.utc) + timedelta(hours=1),
+            reset_at_utc=datetime.now(UTC) + timedelta(hours=1),
         ))
         await db_session.commit()
 
@@ -286,13 +286,13 @@ class TestH9EmbeddingBudget:
                 tenant_id="tenant-expired",
                 tokens_used_today=4_000_000,
                 daily_cap_tokens=5_000_000,
-                reset_at_utc=datetime.now(timezone.utc) - timedelta(hours=2),
+                reset_at_utc=datetime.now(UTC) - timedelta(hours=2),
             ),
             TenantEmbeddingBudgetRow(
                 tenant_id="tenant-fresh",
                 tokens_used_today=100,
                 daily_cap_tokens=5_000_000,
-                reset_at_utc=datetime.now(timezone.utc) + timedelta(hours=5),
+                reset_at_utc=datetime.now(UTC) + timedelta(hours=5),
             ),
         ])
         await db_session.commit()

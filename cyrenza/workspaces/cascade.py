@@ -24,7 +24,7 @@ caller explicitly opts in; fail-loud beats data loss.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 
 import structlog
 from sqlalchemy import select, update
@@ -114,7 +114,7 @@ async def cascade_delete_vault_for_workspace(
     window; the vault reconciler sweeps Weaviate orphans on its
     15-min cadence.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stmt = update(VaultFileRow).where(
         VaultFileRow.workspace_id == workspace_id,
         VaultFileRow.deleted_at.is_(None),

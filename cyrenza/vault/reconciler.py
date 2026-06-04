@@ -33,7 +33,7 @@ constant regardless of tenant count.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import structlog
 from sqlalchemy import delete, select
@@ -77,7 +77,7 @@ async def sweep_orphan_pending_rows(
 
     Returns the number of rows deleted.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
+    cutoff = datetime.now(UTC) - timedelta(minutes=max_age_minutes)
     # ``synchronize_session=False`` tells SQLAlchemy to execute the
     # DELETE at the DB level without evaluating the predicate in
     # Python. Critical here because SQLite drops tzinfo on write, so
@@ -109,7 +109,7 @@ async def sweep_expired_purge_locks(db: AsyncSession) -> int:
 
     Returns the number of expired locks removed.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # See sweep_orphan_pending_rows for rationale on synchronize_session=False.
     stmt = delete(GdprPurgeLockRow).where(
         GdprPurgeLockRow.lease_expires_at < now,

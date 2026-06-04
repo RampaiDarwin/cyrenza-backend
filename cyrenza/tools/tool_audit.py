@@ -38,7 +38,7 @@ schema not yet migrated in tests), the caller is not affected.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -177,7 +177,7 @@ async def sweep_old_audit_rows(db: AsyncSession, *, max_age_hours: int = 48) -> 
     obligation.
     """
     from cyrenza.models import ToolInvocationAuditRow
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=max_age_hours)
+    cutoff = datetime.now(UTC) - timedelta(hours=max_age_hours)
     # ``synchronize_session=False`` avoids the ORM evaluator's
     # naive/aware datetime comparison, which tripped on SQLite in
     # tests. PG doesn't care either way — this is faster everywhere.

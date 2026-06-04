@@ -16,7 +16,7 @@ Covers:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import patch
 
 import pytest
@@ -95,7 +95,7 @@ async def _seed_artifacts(
         user_id=user_id,
         agent_id=agent_id,
     ))
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for i in range(count):
         db.add(ArtifactRow(
             id=f"a-{agent_id}-{i}",
@@ -230,7 +230,7 @@ async def test_supersede_chain_on_stance_shift(isolated_db):
         pov_text="Spreads are tight.",
         supporting_artifact_ids=["a1", "a2", "a3"],
         confidence=0.7,
-        approved_at=datetime.now(timezone.utc) - timedelta(days=30),
+        approved_at=datetime.now(UTC) - timedelta(days=30),
         approved_by="u1",
     )
     isolated_db.add(old_row)
@@ -281,7 +281,7 @@ async def test_supersede_no_dup_when_stance_identical(isolated_db):
         pov_text="Spreads are tight.",
         supporting_artifact_ids=["a1", "a2", "a3"],
         confidence=0.7,
-        approved_at=datetime.now(timezone.utc) - timedelta(days=5),
+        approved_at=datetime.now(UTC) - timedelta(days=5),
         approved_by="u1",
     )
     isolated_db.add(live_row)
@@ -334,7 +334,7 @@ async def test_retrieval_hides_draft_rows(isolated_db):
         pov_text="Live.",
         supporting_artifact_ids=["a4", "a5", "a6"],
         confidence=0.8,
-        approved_at=datetime.now(timezone.utc),
+        approved_at=datetime.now(UTC),
         approved_by="u1",
     ))
     isolated_db.add(FirmKnowledgePOVRow(
@@ -345,9 +345,9 @@ async def test_retrieval_hides_draft_rows(isolated_db):
         pov_text="Old.",
         supporting_artifact_ids=["a7", "a8", "a9"],
         confidence=0.7,
-        approved_at=datetime.now(timezone.utc) - timedelta(days=30),
+        approved_at=datetime.now(UTC) - timedelta(days=30),
         approved_by="u1",
-        superseded_at=datetime.now(timezone.utc) - timedelta(days=1),
+        superseded_at=datetime.now(UTC) - timedelta(days=1),
     ))
     await isolated_db.commit()
 
@@ -371,7 +371,7 @@ async def test_retrieval_tenant_isolated(isolated_db):
             pov_text=f"{tid} stance.",
             supporting_artifact_ids=["a1", "a2", "a3"],
             confidence=0.8,
-            approved_at=datetime.now(timezone.utc),
+            approved_at=datetime.now(UTC),
             approved_by=f"u{tid}",
         ))
     await isolated_db.commit()
@@ -396,7 +396,7 @@ def test_firm_pov_block_rendered_in_system_prompt():
         pov_text="This firm favours 50bps cushion on unitranche spreads.",
         supporting_artifact_ids=["a1", "a2", "a3"],
         confidence=0.8,
-        approved_at=datetime.now(timezone.utc),
+        approved_at=datetime.now(UTC),
     )
     agent_spec = {
         "agent_id": "finance-credit-risk",

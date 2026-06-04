@@ -16,7 +16,7 @@ Endpoints:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, UTC
 from typing import Any
 
 import structlog
@@ -222,7 +222,7 @@ async def get_smoke_status(
 
     from cyrenza.models import AgentSmokeRunRow
 
-    cutoff = _dt.now(_tz.utc) - timedelta(days=window_days)
+    cutoff = _dt.now(UTC) - timedelta(days=window_days)
     stmt = select(AgentSmokeRunRow).where(
         AgentSmokeRunRow.run_at >= cutoff,
     )

@@ -29,7 +29,7 @@ import argparse
 import asyncio
 import sys
 from collections import defaultdict
-from typing import Iterable
+from collections.abc import Iterable
 
 import structlog
 from sqlalchemy import select, text

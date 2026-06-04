@@ -21,7 +21,7 @@ Locks the contract that:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 from sqlalchemy import select
@@ -254,7 +254,7 @@ async def test_staleness_fires_on_new_blocker_after_message(db_session) -> None:
     db_session.add(msg)
     await db_session.flush()
     # Backdate the message so the blocker's "since" lands AFTER it.
-    msg.created_at = datetime.now(timezone.utc) - timedelta(hours=2)
+    msg.created_at = datetime.now(UTC) - timedelta(hours=2)
     await db_session.commit()
 
     # Add a blocker with since = 1 hour ago (after the message).
@@ -266,7 +266,7 @@ async def test_staleness_fires_on_new_blocker_after_message(db_session) -> None:
                 "blocker_id": "b1",
                 "description": "client awaiting signature",
                 "since": (
-                    datetime.now(timezone.utc) - timedelta(hours=1)
+                    datetime.now(UTC) - timedelta(hours=1)
                 ).isoformat(),
                 "source": "test",
             }],
@@ -307,7 +307,7 @@ async def test_staleness_fires_on_correction_after_message(db_session) -> None:
     )
     db_session.add(msg)
     await db_session.flush()
-    msg.created_at = datetime.now(timezone.utc) - timedelta(hours=2)
+    msg.created_at = datetime.now(UTC) - timedelta(hours=2)
 
     # Bump the workplan revision so the staleness check actually
     # evaluates rules (delta > 0 is the gate).
@@ -329,7 +329,7 @@ async def test_staleness_fires_on_correction_after_message(db_session) -> None:
     )
     db_session.add(correction)
     await db_session.flush()
-    correction.created_at = datetime.now(timezone.utc) - timedelta(minutes=30)
+    correction.created_at = datetime.now(UTC) - timedelta(minutes=30)
     await db_session.commit()
 
     report = await check_message_staleness(message=msg, db=db_session)
@@ -509,7 +509,7 @@ async def test_release_incomplete_followups_clears_claim_after(
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    future = datetime.now(timezone.utc) + timedelta(minutes=30)
+    future = datetime.now(UTC) + timedelta(minutes=30)
     job = AsyncWorkQueueRow(
         tenant_id="t1", matter_id=matter.id,
         agent_id="legal_litigation",
@@ -545,7 +545,7 @@ async def test_release_incomplete_followups_ignores_other_connector(
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    future = datetime.now(timezone.utc) + timedelta(minutes=30)
+    future = datetime.now(UTC) + timedelta(minutes=30)
     db_session.add(AsyncWorkQueueRow(
         tenant_id="t1", matter_id=matter.id,
         agent_id="legal_litigation",
@@ -578,7 +578,7 @@ async def test_release_incomplete_followups_wildcard_matches_any(
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    future = datetime.now(timezone.utc) + timedelta(minutes=30)
+    future = datetime.now(UTC) + timedelta(minutes=30)
     db_session.add(AsyncWorkQueueRow(
         tenant_id="t1", matter_id=matter.id,
         agent_id="legal_litigation",
@@ -615,7 +615,7 @@ async def test_claim_work_skips_items_with_future_claim_after_at(
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    future = datetime.now(timezone.utc) + timedelta(minutes=30)
+    future = datetime.now(UTC) + timedelta(minutes=30)
     db_session.add(AsyncWorkQueueRow(
         tenant_id="t1", matter_id=matter.id,
         agent_id="legal_litigation",
@@ -635,7 +635,7 @@ async def test_claim_work_skips_items_with_future_claim_after_at(
         db=db_session, max_items=5, worker_id="test-worker",
     )
     # Future-dated item must NOT be claimed.
-    assert all(c.claim_after_at is None or c.claim_after_at <= datetime.now(timezone.utc)
+    assert all(c.claim_after_at is None or c.claim_after_at <= datetime.now(UTC)
                for c in claimed)
     assert len(claimed) == 0
 
@@ -650,7 +650,7 @@ async def test_claim_work_picks_up_item_after_claim_after_at(
         tenant_id="t1", entity_type="matter",
         entity_id="aurora", db=db_session,
     )
-    past = datetime.now(timezone.utc) - timedelta(minutes=1)
+    past = datetime.now(UTC) - timedelta(minutes=1)
     db_session.add(AsyncWorkQueueRow(
         tenant_id="t1", matter_id=matter.id,
         agent_id="legal_litigation",

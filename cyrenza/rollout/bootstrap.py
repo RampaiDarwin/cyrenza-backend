@@ -155,7 +155,7 @@ def _load_workflow_library_yaml(industry: str) -> list[dict[str, Any]]:
 async def _install_house_style(
     tenant_id: str,
     industry: str,
-    session: "AsyncSession",
+    session: AsyncSession,
     result: BootstrapResult,
 ) -> None:
     """Install the industry default FirmHouseStyleRow for a tenant.
@@ -211,7 +211,7 @@ async def _install_workflow_library(
     workspace_id: str,
     user_id: str,
     industry: str,
-    session: "AsyncSession",
+    session: AsyncSession,
     result: BootstrapResult,
 ) -> None:
     """Install the industry default workflow library for a tenant.
@@ -300,7 +300,7 @@ async def _install_workflow_library(
 async def install_defaults_for_tenant(
     tenant_id: str,
     industries: list[str] | None,
-    session: "AsyncSession",
+    session: AsyncSession,
     *,
     workspace_id: str | None = None,
     user_id: str | None = None,

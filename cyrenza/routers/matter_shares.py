@@ -16,7 +16,7 @@ matter-shaped resource. The token gates the view; everything else
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query
@@ -88,7 +88,7 @@ async def create_matter_share(
     the database stores only the hash; the raw token is unrecoverable.
     """
     matter = await _load_owned_matter_or_404(matter_id, auth, session)
-    expires_at = datetime.now(timezone.utc) + timedelta(
+    expires_at = datetime.now(UTC) + timedelta(
         days=body.expires_in_days,
     )
     share = await create_share(

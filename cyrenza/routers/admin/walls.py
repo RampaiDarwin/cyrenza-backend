@@ -24,7 +24,7 @@ Validation:
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from typing import Any
 
 import structlog
@@ -194,7 +194,7 @@ async def update_wall(
     row.side_b_user_ids = payload.side_b_user_ids
     row.side_b_entity_ids = payload.side_b_entity_ids
     row.active = payload.active
-    row.updated_at = datetime.now(timezone.utc)
+    row.updated_at = datetime.now(UTC)
     await session.commit()
     await session.refresh(row)
     logger.info(
@@ -215,7 +215,7 @@ async def toggle_wall(
     require_admin_role(auth)
     row = await _load_wall(wall_id, auth.tenant_id, session)
     row.active = not bool(row.active)
-    row.updated_at = datetime.now(timezone.utc)
+    row.updated_at = datetime.now(UTC)
     await session.commit()
     await session.refresh(row)
     logger.info(

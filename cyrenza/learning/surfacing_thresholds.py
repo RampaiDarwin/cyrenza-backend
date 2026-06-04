@@ -38,7 +38,7 @@ against learning from a one-off week. A tenant with no signal yet
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -157,7 +157,7 @@ async def _compute_observed_rates(
 ) -> _ObservedRates:
     """Compute observed surfacing rates for one tenant over the
     rolling ``window_days``. Pure read."""
-    cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
+    cutoff = datetime.now(UTC) - timedelta(days=window_days)
 
     # Total decisions
     total_stmt = (
@@ -194,9 +194,9 @@ async def _compute_observed_rates(
     for created, acked in (await db.execute(ack_stmt)).all():
         acked_count += 1
         if created.tzinfo is None:
-            created = created.replace(tzinfo=timezone.utc)
+            created = created.replace(tzinfo=UTC)
         if acked.tzinfo is None:
-            acked = acked.replace(tzinfo=timezone.utc)
+            acked = acked.replace(tzinfo=UTC)
         if (acked - created).total_seconds() < 60:
             auto_dismissed += 1
 
@@ -277,7 +277,7 @@ async def recompute_tenant_thresholds(
     )
     sr_ceil, ad_ceil, mp_ceil = _propose_thresholds(observed)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # Upsert. We can't rely on Postgres-only ON CONFLICT in the SQLite
     # test env, so do a read-modify-write.
     stmt = select(TenantSurfacingThresholdsRow).where(

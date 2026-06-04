@@ -17,7 +17,7 @@ Two layers:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 
@@ -38,7 +38,7 @@ from tests.conftest import auth_headers
 class TestWeekStartBucketing:
     def test_buckets_to_monday_midnight_utc(self):
         # Wed 2026-04-15T14:30 UTC → Mon 2026-04-13T00:00 UTC
-        when = datetime(2026, 4, 15, 14, 30, tzinfo=timezone.utc)
+        when = datetime(2026, 4, 15, 14, 30, tzinfo=UTC)
         out = _bucket_week_start(when)
         assert out.year == 2026 and out.month == 4 and out.day == 13
         assert out.hour == 0 and out.minute == 0
@@ -46,14 +46,14 @@ class TestWeekStartBucketing:
     def test_naive_datetime_treated_as_utc(self):
         when = datetime(2026, 4, 15, 14, 30)  # no tzinfo
         out = _bucket_week_start(when)
-        assert out.tzinfo is timezone.utc
+        assert out.tzinfo is UTC
 
 
 class TestTrendClassification:
     def test_insufficient_data_with_short_history(self):
         weekly = [
-            WeeklyTrendCell(week_start=datetime.now(timezone.utc), runs=10, edits=2),
-            WeeklyTrendCell(week_start=datetime.now(timezone.utc), runs=10, edits=3),
+            WeeklyTrendCell(week_start=datetime.now(UTC), runs=10, edits=2),
+            WeeklyTrendCell(week_start=datetime.now(UTC), runs=10, edits=3),
         ]
         assert _classify_trend(weekly) == "insufficient_data"
 
@@ -61,7 +61,7 @@ class TestTrendClassification:
         # 8 weeks but only 3 runs total in each half
         weekly = [
             WeeklyTrendCell(
-                week_start=datetime.now(timezone.utc) - timedelta(days=i * 7),
+                week_start=datetime.now(UTC) - timedelta(days=i * 7),
                 runs=0, edits=0,
             )
             for i in range(8)
@@ -76,13 +76,13 @@ class TestTrendClassification:
         # Prior 4 weeks: edit rate ~ 50%
         for i in range(4):
             weekly.append(WeeklyTrendCell(
-                week_start=datetime.now(timezone.utc) - timedelta(days=(7 - i) * 7),
+                week_start=datetime.now(UTC) - timedelta(days=(7 - i) * 7),
                 runs=10, edits=5,
             ))
         # Recent 4 weeks: edit rate ~ 20%
         for i in range(4):
             weekly.append(WeeklyTrendCell(
-                week_start=datetime.now(timezone.utc) - timedelta(days=(3 - i) * 7),
+                week_start=datetime.now(UTC) - timedelta(days=(3 - i) * 7),
                 runs=10, edits=2,
             ))
         assert _classify_trend(weekly) == "declining"
@@ -92,12 +92,12 @@ class TestTrendClassification:
         weekly: list[WeeklyTrendCell] = []
         for i in range(4):
             weekly.append(WeeklyTrendCell(
-                week_start=datetime.now(timezone.utc) - timedelta(days=(7 - i) * 7),
+                week_start=datetime.now(UTC) - timedelta(days=(7 - i) * 7),
                 runs=10, edits=2,
             ))
         for i in range(4):
             weekly.append(WeeklyTrendCell(
-                week_start=datetime.now(timezone.utc) - timedelta(days=(3 - i) * 7),
+                week_start=datetime.now(UTC) - timedelta(days=(3 - i) * 7),
                 runs=10, edits=5,
             ))
         assert _classify_trend(weekly) == "improving"
@@ -106,7 +106,7 @@ class TestTrendClassification:
         weekly: list[WeeklyTrendCell] = []
         for i in range(8):
             weekly.append(WeeklyTrendCell(
-                week_start=datetime.now(timezone.utc) - timedelta(days=(7 - i) * 7),
+                week_start=datetime.now(UTC) - timedelta(days=(7 - i) * 7),
                 runs=10, edits=3,
             ))
         assert _classify_trend(weekly) == "stable"
@@ -164,7 +164,7 @@ class TestAggregatorEndToEnd:
             existing.current_revision_id = rev.id
 
         # Seed N runs spread evenly across the last 7 days.
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for i in range(run_count):
             session.add(WorkflowRunRow(
                 id=str(uuid.uuid4()),

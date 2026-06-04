@@ -619,7 +619,7 @@ def _empty_footnotes_xml() -> bytes:
         f'<w:p><w:r><w:continuationSeparator/></w:r></w:p>'
         f"</w:footnote>"
         f"</w:footnotes>"
-    ).encode("utf-8")
+    ).encode()
 
 
 _SAFE_BM_RE = None

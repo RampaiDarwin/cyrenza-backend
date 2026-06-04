@@ -74,7 +74,8 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
+from collections.abc import Sequence
 
 import numpy as np
 import structlog
@@ -618,7 +619,7 @@ async def _route_by_llm(
                 ):
                     if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
                         response_text += event.text
-        except asyncio.TimeoutError:
+        except TimeoutError:
             _metrics.record_routing_llm_outcome("timeout")
             logger.debug("routing_llm_timeout", tenant_id=tenant_ctx.tenant_id)
             return None
@@ -737,7 +738,7 @@ def _build_fallback_decision(
     allowed_agents: list[LoadedAgent],
     reason: str,
     fallback_reason_metric: str,
-    candidates: list["CandidateAgent"] | None = None,
+    candidates: list[CandidateAgent] | None = None,
 ) -> tuple[LoadedAgent, RouteDecision] | None:
     """
     Build a fallback decision. Order:

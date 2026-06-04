@@ -15,7 +15,7 @@ live artifacts + edits + eval runs. These tests verify:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 
 import pytest
 import pytest_asyncio
@@ -98,7 +98,7 @@ def _artifact(
 
 @pytest.mark.asyncio
 async def test_rollup_computes_per_agent_pass_rate(isolated_db):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     window_start = now - timedelta(days=7)
     window_end = now
 
@@ -145,7 +145,7 @@ async def test_rollup_computes_per_agent_pass_rate(isolated_db):
 
 @pytest.mark.asyncio
 async def test_rollup_is_tenant_isolated(isolated_db):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     window_start = now - timedelta(days=7)
     window_end = now
 
@@ -175,7 +175,7 @@ async def test_rollup_is_tenant_isolated(isolated_db):
 
 @pytest.mark.asyncio
 async def test_rollup_persist_computes_delta_vs_prior_week(isolated_db):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     this_week_start = now - timedelta(days=7)
     this_week_end = now
     prior_week_start = now - timedelta(days=14)
@@ -231,7 +231,7 @@ async def test_rollup_persist_computes_delta_vs_prior_week(isolated_db):
 @pytest.mark.asyncio
 async def test_rollup_upsert_is_idempotent(isolated_db):
     """Running the rollup twice for the same window updates, not duplicates."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     window_start = now - timedelta(days=7)
     window_end = now
 

@@ -127,7 +127,7 @@ def test_pdf_no_markers_falls_back_to_legacy_path_cleanly():
     assert b"Footnotes" not in blob
     # The sentinel character (U+FEFF) MUST NOT leak into the
     # rendered bytes — that would mean the parser missed sentinels.
-    sentinel = "FN:".encode("utf-8")
+    sentinel = b"FN:"
     # We can't search for raw U+FEFF since ReportLab may encode it,
     # but we can look for the "FN:" substring which is unique to
     # the sentinel pattern.

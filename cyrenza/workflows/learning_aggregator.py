@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 from sqlalchemy import select
@@ -124,10 +124,10 @@ class WorkflowLearningReport:
 def _bucket_week_start(when: datetime) -> datetime:
     """Floor a timestamp to its ISO-week start (Monday UTC, midnight)."""
     if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
+        when = when.replace(tzinfo=UTC)
     week_start = when - timedelta(days=when.weekday())
     return week_start.replace(
-        hour=0, minute=0, second=0, microsecond=0, tzinfo=timezone.utc,
+        hour=0, minute=0, second=0, microsecond=0, tzinfo=UTC,
     )
 
 
@@ -182,7 +182,7 @@ async def compute_workflow_learning_report(
     catalog workflow's report reflects the CALLER's firm's edit
     history, not other firms'.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(days=max(1, window_days))
+    cutoff = datetime.now(UTC) - timedelta(days=max(1, window_days))
 
     # Total runs in the window (any status — completed, failed, running).
     runs_stmt = (
@@ -214,7 +214,7 @@ async def compute_workflow_learning_report(
     # series visualization needs continuous bins.
     week_starts: list[datetime] = []
     cursor = _bucket_week_start(cutoff)
-    end = _bucket_week_start(datetime.now(timezone.utc))
+    end = _bucket_week_start(datetime.now(UTC))
     while cursor <= end:
         week_starts.append(cursor)
         cursor = cursor + timedelta(days=7)

@@ -11,7 +11,7 @@ Three regressions:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from unittest.mock import patch
 
 import pytest
@@ -43,7 +43,7 @@ def _memory(
     expires_days: int | None,
     content: str,
 ) -> MemoryRow:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expires_at = None
     if expires_days is not None:
         expires_at = now + timedelta(days=expires_days)

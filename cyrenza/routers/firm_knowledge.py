@@ -16,7 +16,7 @@ Every endpoint requires tenant ``admin`` or ``owner`` role via
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, UTC
 from typing import Any
 
 import structlog
@@ -301,7 +301,7 @@ async def approve_override(
             400,
             f"Only candidate overrides can be approved. Current status: {row.status}.",
         )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     await session.execute(
         update(TenantPromptOverrideRow)
         .where(TenantPromptOverrideRow.id == override_id)
@@ -581,7 +581,7 @@ async def create_or_update_artifact_template(
         existing.replace_sections = body.replace_sections
         existing.enabled = body.enabled
         existing.updated_by = auth.user_id
-        existing.updated_at = datetime.now(timezone.utc)
+        existing.updated_at = datetime.now(UTC)
         row = existing
     else:
         row = TenantTemplateOverrideRow(
@@ -655,7 +655,7 @@ async def approve_artifact_template(
     if not row.enabled:
         row.enabled = True
         row.updated_by = auth.user_id
-        row.updated_at = datetime.now(timezone.utc)
+        row.updated_at = datetime.now(UTC)
         await session.commit()
         await session.refresh(row)
         _invalidate_template_cache_safe(
@@ -686,7 +686,7 @@ async def archive_artifact_template(
         raise HTTPException(404, f"template {template_id} not found")
     row.enabled = False
     row.updated_by = auth.user_id
-    row.updated_at = datetime.now(timezone.utc)
+    row.updated_at = datetime.now(UTC)
     await session.commit()
     _invalidate_template_cache_safe(
         auth.tenant_id, artifact_type=row.artifact_type,

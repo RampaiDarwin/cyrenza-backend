@@ -9,7 +9,7 @@ from __future__ import annotations
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import structlog
@@ -82,7 +82,7 @@ async def build_leaderboard(
 ) -> list[AgentLeaderboardEntry]:
     """Assemble the leaderboard across every agent with rows in the
     window. Sorted by ``composite_mean`` descending."""
-    cutoff = datetime.now(timezone.utc) - timedelta(
+    cutoff = datetime.now(UTC) - timedelta(
         days=max(1, int(window_days)),
     )
 
@@ -157,7 +157,7 @@ async def recent_regressions(
     includes a ``judge_models`` list (per-judge breakdown from the
     cross-family ensemble). Default ``False`` keeps the legacy shape.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
+    cutoff = datetime.now(UTC) - timedelta(days=window_days)
     stmt = (
         select(AgentEvalRunRow)
         .where(and_(
@@ -248,7 +248,7 @@ async def compute_delegation_ab_delta(
     Agents that only have one branch in the window are excluded —
     without both sides the delta is meaningless.
     """
-    since = datetime.now(timezone.utc) - timedelta(days=since_days)
+    since = datetime.now(UTC) - timedelta(days=since_days)
     stmt = select(
         AgentEvalRunRow.agent_id,
         AgentEvalRunRow.use_delegation,

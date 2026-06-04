@@ -28,6 +28,7 @@ from dataclasses import dataclass
 import structlog
 
 from cyrenza.config import get_settings
+from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -88,7 +89,7 @@ async def _consume_corpus_budget_approval(
 
         from cyrenza.models import CorpusBudgetApprovalRow
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         # Exact-match approval (corpus_run_id supplied and row has it)
         # scans first; fall back to tenant-wide NULL approval.
         stmt = select(CorpusBudgetApprovalRow).where(

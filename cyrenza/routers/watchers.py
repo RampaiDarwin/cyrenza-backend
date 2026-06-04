@@ -16,7 +16,7 @@ Scope: users see their own watchers + firings; tenant admins see all.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, UTC
 from typing import Any
 
 import structlog
@@ -219,7 +219,7 @@ async def ack_firing(
         .values(
             ack_status="acked",
             acked_by=auth.user_id,
-            acked_at=datetime.now(_tz.utc),
+            acked_at=datetime.now(UTC),
         )
     )
     await session.commit()
