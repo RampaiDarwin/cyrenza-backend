@@ -1234,7 +1234,7 @@ async def _call_reviewer(
     tier resolved from the per-type map when the override flag is on;
     pre-R2 behaviour (``expert``) is preserved when the flag is off."""
     from cyrenza.agents.registry import get_registry
-    from cyrenza.llm.providers import BlockDelta, get_provider
+    from cyrenza.llm.providers import BlockDelta, stream_with_fallback
     from cyrenza.llm.registry import get_model, resolve_model
     from cyrenza.pipeline.prompt import build_system_prompt
 
@@ -1306,7 +1306,6 @@ async def _call_reviewer(
         )[:8_000],
     )
     model = get_model(model_id)
-    provider = get_provider(model.provider)
 
     # R1 — cache the reviewer system prompt. The specialist reviewer
     # YAMLs are 6K+ chars (above the 4K cache threshold) and run on
@@ -1320,12 +1319,17 @@ async def _call_reviewer(
             cached_prefix=system_prompt,
         )
 
+    # Provider failover (Anthropic→OpenAI→Google). The editorial reviewer
+    # must not silently degrade to review_status='not_reviewed' just because
+    # one provider is down while others are healthy; the fail-open contract
+    # only engages when EVERY provider fails (stream_with_fallback raises).
     parts: list[str] = []
-    async for event in provider.stream(
+    stream, _active_model, _active_provider = await stream_with_fallback(
         model=model, system_prompt=cacheable_system,
         messages=[{"role": "user", "content": user}],
         tools=None, temperature=temperature, max_tokens=max_tokens,
-    ):
+    )
+    async for event in stream:
         if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
             parts.append(event.text)
     return "".join(parts).strip(), model.model_id

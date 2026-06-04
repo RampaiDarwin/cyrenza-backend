@@ -231,7 +231,7 @@ async def _structured_extract(
 
     try:
         from cyrenza.llm.registry import resolve_model
-        from cyrenza.llm.providers import get_provider, BlockDelta
+        from cyrenza.llm.providers import stream_with_fallback, BlockDelta
 
         # System prompt: agent's domain expertise or generic fallback
         system_prompt = agent_prompt if agent_prompt else GENERIC_SYSTEM_PROMPT
@@ -251,20 +251,22 @@ async def _structured_extract(
         # Select model tier
         tier = _select_tier(size_bytes, has_agent_prompt=bool(agent_prompt))
         model = resolve_model(tier)
-        provider = get_provider(model.provider)
 
         max_tokens = max(2048, min(len(text) // 4, 8192))
 
-        # Stream LLM response
+        # Stream LLM response with provider failover (Anthropic→OpenAI→Google)
+        # so a single-document extraction doesn't fail just because the pinned
+        # provider is down while others are healthy.
         response_text = ""
-        async for event in provider.stream(
+        stream, _active_model, _active_provider = await stream_with_fallback(
             model=model,
             system_prompt=system_prompt,
             messages=[{"role": "user", "content": user_prompt}],
             tools=None,
             temperature=0.0,
             max_tokens=max_tokens,
-        ):
+        )
+        async for event in stream:
             if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
                 response_text += event.text
 

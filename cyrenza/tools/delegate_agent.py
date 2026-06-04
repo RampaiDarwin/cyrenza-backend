@@ -747,13 +747,12 @@ async def _run_delegated_loop(
     are swallowed — consultation delta emission is a UX nicety, not
     a correctness contract."""
     from cyrenza.llm.providers import (
-        BlockDelta, BlockStart, BlockStop, MessageEnd, get_provider,
+        BlockDelta, BlockStart, BlockStop, MessageEnd, stream_with_fallback,
     )
     from cyrenza.llm.registry import resolve_model
 
     max_rounds = int(settings.delegation_max_rounds)
     model = resolve_model("standard")
-    provider = get_provider(model.provider)
 
     response_text = ""
     input_tokens = 0
@@ -784,14 +783,17 @@ async def _run_delegated_loop(
         current_tool_input: str = ""
         pending_chunk = ""
 
-        async for event in provider.stream(
+        # Provider failover (Anthropic→OpenAI→Google) so an agent-to-agent
+        # consultation doesn't fail just because the pinned provider is down.
+        _stream, _active_model, _active_provider = await stream_with_fallback(
             model=model,
             system_prompt=system_prompt,
             messages=messages,
             tools=delegated_tools,
             temperature=_llm_temp,
             max_tokens=MAX_RESPONSE_TOKENS,
-        ):
+        )
+        async for event in _stream:
             if isinstance(event, BlockStart) and event.block_type == "tool_use":
                 current_tool_id = event.block_id
                 current_tool_name = event.tool_name

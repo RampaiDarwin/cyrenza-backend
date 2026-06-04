@@ -247,13 +247,18 @@ class TestBuildConsultationContext:
 # ---------------------------------------------------------------------------
 
 def _mock_provider(stream_events):
-    """Helper: construct a mock provider whose stream() yields given events."""
-    async def _gen(**_kwargs):
+    """Helper: construct a mock provider whose stream() yields given events.
+
+    ``stream`` accepts BOTH positional and keyword args: the real
+    failover path (``providers._validated_stream``) calls
+    ``provider.stream(model, system_prompt, messages, ...)`` positionally,
+    so a kwargs-only signature would raise and trip the fallback chain."""
+    async def _gen(*_args, **_kwargs):
         for ev in stream_events:
             yield ev
 
     provider = MagicMock()
-    provider.stream = MagicMock(side_effect=lambda **kw: _gen(**kw))
+    provider.stream = MagicMock(side_effect=lambda *a, **kw: _gen())
     return provider
 
 
