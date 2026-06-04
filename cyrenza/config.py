@@ -531,6 +531,13 @@ class Settings(BaseSettings):
     # prompt override. Smaller numbers produce noisier candidates.
     learning_edit_cluster_min: int = 5
 
+    # M3.3 — lessons are the "mature" tier of the same edit-cluster
+    # signal. A pattern must be more strongly supported to graduate from
+    # a per-agent prompt-override candidate into a firm-wide, recallable
+    # ``lesson`` memory. Defaults higher than the override threshold so a
+    # lesson reflects a settled house preference, not a one-off.
+    learning_lesson_cluster_min: int = 8
+
     # --- Memory (Phase 5) ---
     # Multiplier applied to composite score when a memory matches the
     # current agent. Cross-agent memories remain visible; only ranking is

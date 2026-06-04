@@ -42,13 +42,14 @@ def _mark_ctx_degraded(reason: str, **detail: Any) -> None:
     flags.setdefault("detail", {}).update(detail)
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.config import get_settings
 from cyrenza.models import (
     ArtifactRow,
     ConversationRow,
+    MemoryRow,
     MessageRow,
     UserRow,
     VaultFileRow,
@@ -124,6 +125,8 @@ class FragmentType(str, Enum):
     INLINE = "inline"          # Inline files (base64-encoded, not in vault)
     ARTIFACT = "artifact"      # Previously generated artifacts
     CONVERSATION = "conversation"
+    # M3.3 — distilled agent-learned lesson (the firm's work-style learnings).
+    LESSON = "lesson"
 
 
 # ---------------------------------------------------------------------------
@@ -153,6 +156,7 @@ _FRAGMENT_LAYER: dict[FragmentType, str] = {
     FragmentType.INLINE: MEMORY_LAYER_FIRM,
     FragmentType.WORKSPACE: MEMORY_LAYER_CONVERSATION,
     FragmentType.CONVERSATION: MEMORY_LAYER_CONVERSATION,
+    FragmentType.LESSON: MEMORY_LAYER_AGENT_LEARNED,
 }
 
 # firm retrieval already applies its own 1.25× boost among firm chunks, so
@@ -395,7 +399,7 @@ async def fetch_context_parallel(
                 logger.warning("context_fetch_error", source=name, error=str(e))
                 return name, []
 
-    # Launch ALL sources in parallel (7 core + 1 optional inline).
+    # Launch ALL sources in parallel (8 core + 1 optional inline).
     # On resumed sessions we eagerly broaden memory + artifact recall —
     # see :func:`_is_resumed_session` and the Item-#7 docstring above.
     memory_limit = 20 if is_resumed else 10
@@ -410,6 +414,7 @@ async def fetch_context_parallel(
         _bounded("conversation", _fetch_conversation_history(conversation_id, tenant_id, query, db, workspace_id)),
         _bounded("vault", _fetch_vault_documents(vault_file_ids, tenant_id, db, query)),
         _bounded("rag", _fetch_rag_context(query, tenant_id, workspace_id, db, agent_id=agent_id)),
+        _bounded("lessons", _fetch_agent_lessons(tenant_id, db, agent_id=agent_id)),
         _bounded("artifacts", _fetch_artifacts(
             conversation_id, tenant_id, db, limit=artifact_limit,
         )),
@@ -968,6 +973,98 @@ async def _fetch_memory(
         return []
 
 
+async def _fetch_agent_lessons(
+    tenant_id: str,
+    db: AsyncSession,
+    agent_id: str | None = None,
+    limit: int = 6,
+) -> list[ContextFragment]:
+    """Fetch distilled agent-learned lessons (M3.3).
+
+    Lessons are the firm's "how we like our work done" — distilled from
+    mature ``learning/`` edit-clusters into ``memory_type='lesson'`` rows
+    (see :func:`cyrenza.learning.lesson_distiller.distill_lessons_for_tenant`).
+    They belong to the ``agent_learned`` memory layer (M3.1) and render
+    under their own ``## FIRM LESSONS`` section so the agent reads the
+    firm's standing preferences before producing work.
+
+    Scoping mirrors the firm-RAG recall (M3.2): the running agent's
+    vertical takes precedence. A lesson is in-scope when it is either
+    unscoped (``entity_type IS NULL`` — applies firm-wide) or scoped to
+    the running agent's industry (``entity_type='industry'`` AND
+    ``entity_id`` == the agent's industry). Cross-industry lessons are
+    deliberately excluded — a litigation house-style shouldn't bleed into
+    a credit memo.
+    """
+    try:
+        agent_industry = None
+        if agent_id:
+            try:
+                from cyrenza.agents.registry import get_registry
+                loaded = get_registry().get(agent_id)
+                if loaded is not None:
+                    agent_industry = loaded.industry
+            # rationale: industry scoping is best-effort; fall back to firm-wide lessons only
+            except Exception:
+                agent_industry = None
+
+        # In-scope = firm-wide (unscoped) OR matches the agent's industry.
+        from datetime import UTC, datetime
+        now = datetime.now(UTC)
+
+        scope_clause = MemoryRow.entity_type.is_(None)
+        if agent_industry:
+            scope_clause = or_(
+                MemoryRow.entity_type.is_(None),
+                and_(
+                    MemoryRow.entity_type == "industry",
+                    MemoryRow.entity_id == agent_industry,
+                ),
+            )
+
+        stmt = (
+            select(MemoryRow)
+            .where(
+                MemoryRow.tenant_id == tenant_id,
+                MemoryRow.memory_type == "lesson",
+                scope_clause,
+                or_(
+                    MemoryRow.expires_at.is_(None),
+                    MemoryRow.expires_at > now,
+                ),
+            )
+            .order_by(MemoryRow.importance.desc(), MemoryRow.created_at.desc())
+            .limit(max(1, int(limit)))
+        )
+        result = await db.execute(stmt)
+        rows = result.scalars().all()
+
+        fragments: list[ContextFragment] = []
+        for row in rows:
+            fragments.append(ContextFragment(
+                content=row.content,
+                fragment_type=FragmentType.LESSON,
+                provenance=Provenance(
+                    source_type="lesson",
+                    source_id=row.id,
+                    source_name=(
+                        f"firm lesson ({row.entity_id})"
+                        if row.entity_type == "industry" and row.entity_id
+                        else "firm lesson"
+                    ),
+                    confidence=row.importance,
+                ),
+                relevance_score=0.7,
+                importance_score=row.importance,
+                recency_score=0.5,
+            ))
+        return fragments
+    # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
+    except Exception as e:
+        logger.debug("agent_lessons_unavailable", error=str(e))
+        return []
+
+
 async def _fetch_artifacts(
     conversation_id: str | None,
     tenant_id: str,
@@ -1459,6 +1556,7 @@ TYPE_ORDER: list[FragmentType] = [
     FragmentType.INLINE,
     FragmentType.VAULT,
     FragmentType.SOURCE,
+    FragmentType.LESSON,
     FragmentType.CONVERSATION,
     FragmentType.MEMORY,
 ]
@@ -1472,6 +1570,7 @@ TYPE_HEADERS: dict[FragmentType, str] = {
     FragmentType.INLINE: "## INLINE ATTACHMENTS",
     FragmentType.VAULT: "## ATTACHED FILES",
     FragmentType.SOURCE: "## RELEVANT KNOWLEDGE",
+    FragmentType.LESSON: "## FIRM LESSONS",
     FragmentType.CONVERSATION: "## CONVERSATION HISTORY",
     FragmentType.MEMORY: "## MEMORY",
 }

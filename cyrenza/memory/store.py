@@ -49,6 +49,11 @@ MEMORY_TYPES: tuple[str, ...] = (
     # Tranche 8 Loop C — user correction captured by the pipeline's
     # correction_detector. Treated as high-signal by recall.
     "user_correction",
+    # M3.3 — distilled agent-learned lesson (the firm's "how we like our
+    # work done", distilled from learning/ edit-clusters). Lives in the
+    # agent_learned memory layer; industry/practice-scoped via
+    # entity_type='industry'. Recalled by context._fetch_agent_lessons.
+    "lesson",
 )
 
 # Canonical scope values for :class:`MemoryRow.scope`.

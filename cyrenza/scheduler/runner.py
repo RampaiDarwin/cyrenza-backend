@@ -1415,6 +1415,7 @@ async def _run_learning_edit_refinement() -> None:
             logger.debug("scheduler_learning_no_tenants")
             return
 
+        from cyrenza.learning.lesson_distiller import distill_lessons_for_tenant
         from cyrenza.learning.refinement import refine_tenant_edits
 
         for tenant_id in tenant_ids:
@@ -1434,6 +1435,29 @@ async def _run_learning_edit_refinement() -> None:
             except Exception as e:
                 logger.warning(
                     "tranche8_refinement_failed",
+                    tenant_id=tenant_id, error=str(e)[:200],
+                )
+
+            # M3.3 — distil the SAME signal's mature clusters into
+            # firm-wide, industry-scoped recallable lessons. Separate
+            # try/except + session so a distillation failure never sinks
+            # the override refinement above (or the rest of the sweep).
+            try:
+                async with _session_factory() as session:
+                    lessons = await distill_lessons_for_tenant(
+                        tenant_id=tenant_id,
+                        db=session,
+                        window_days=30,
+                    )
+                    logger.info(
+                        "m33_lesson_distill_complete",
+                        tenant_id=tenant_id,
+                        lessons=len(lessons),
+                    )
+            # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+            except Exception as e:
+                logger.warning(
+                    "m33_lesson_distill_failed",
                     tenant_id=tenant_id, error=str(e)[:200],
                 )
         logger.info("scheduler_learning_complete", tenants=len(tenant_ids))

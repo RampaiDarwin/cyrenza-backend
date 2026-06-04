@@ -4179,6 +4179,7 @@ async def _scrub_visible_file_ids(
         rows = (await db.execute(stmt)).all()
         for r in rows:
             name_by_id[str(r[0]).lower()] = r[1]
+    # rationale: scrubber best-effort — DB errors degrade to generic [file] rather than blocking the turn
     except Exception as _scrub_err:
         logger.debug("scrub_file_ids_lookup_failed", error=str(_scrub_err)[:200])
 

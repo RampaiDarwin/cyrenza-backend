@@ -159,6 +159,9 @@ from cyrenza.learning.prompt_refiner import (  # noqa: E402, F401
 from cyrenza.learning.prompt_refiner import (
     cluster_to_candidate as _cluster_to_candidate,
 )
+from cyrenza.learning.prompt_refiner import (  # noqa: E402, F401
+    llm_refine_cluster as _llm_refine,
+)
 
 # ---------------------------------------------------------------------------
 # Refinement driver
