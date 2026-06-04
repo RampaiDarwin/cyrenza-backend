@@ -52,6 +52,15 @@ _RESOURCE_ID_PARAMS = frozenset({
 # each. New entries require an honest reason — "it's a tenant admin
 # endpoint that doesn't take workspace_id meaningfully" or similar.
 _WORKSPACE_MEMBERSHIP_EXEMPT: dict[str, str] = {
+    # --- 2026-06-04: verified exemptions (admin-gated / self-scoped) ---
+    ("admin/workflow_learning.py", "get_workflow_learning_report"):
+        "tenant-admin report; gated by require_admin_role at function entry",
+    ("admin/workflow_promotion.py", "promote_from_message"):
+        "tenant-admin promotion; gated by require_admin_role at function entry",
+    ("admin/firm_knowledge_seed.py", "create_and_stage_seed_job"):
+        "tenant-admin seed; gated by require_admin at function entry",
+    ("matters.py", "list_user_proactive_messages"):
+        "self-scoped to auth.user_id; lists caller's own messages, no workspace data exposed",
     # Admin-only endpoints — already gated by auth.role check; tenant
     # admins can hit any workspace by design.
     ("admin/debug.py", "admin_reindex"):
