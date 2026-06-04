@@ -82,6 +82,9 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "daily_brief.py": 3,
     "eval.py": 2,
     "firm_knowledge.py": 16,
+    # User-facing read surface over the moat — list live POVs (1) + detail
+    # with supporting-artifact resolution (2) + keyword precedent search (1).
+    "firm_knowledge_reads.py": 4,
     "gdpr.py": 0,
     "health.py": 1,
     # Phase H matter-shares router (new in H Week 3).
@@ -120,7 +123,10 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "webhooks.py": 1,
     "word_addin.py": 0,
     # Phase G workflow-catalog endpoints added 4 catalog-fork queries.
-    "workflows.py": 11,
+    # Session 3 (FE revision history) added 6: revision-list, single-
+    # revision fetch, restore (2 selects), author-email batch resolve,
+    # and the RLS admin-bypass SET LOCAL shared by the read endpoints.
+    "workflows.py": 17,
     "workspaces.py": 4,
 }
 

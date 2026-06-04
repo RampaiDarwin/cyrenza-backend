@@ -23,6 +23,7 @@ from cyrenza.routers import (
     workspaces, vault, artifacts, billing, api_keys,
     org, admin, schedules, webhooks, gdpr, templates,
     workflows, connectors, firm_knowledge,
+    firm_knowledge_reads,         # user-facing read surface over the moat
     eval as eval_router,          # Tranche 9 9A
     watchers as watchers_router,  # Tranche 9 9B
     batches as batches_router,    # Tier A2 — batch-run status
@@ -520,6 +521,8 @@ def create_app() -> FastAPI:
     app.include_router(benchmarks_router.router)
     # Capability 5 — daily-brief user endpoints (auth required, /v1).
     app.include_router(daily_brief_router.router, prefix="/v1")
+    # Firm-knowledge reads — user-facing view over the moat (auth, /v1).
+    app.include_router(firm_knowledge_reads.router, prefix="/v1")
     # Phase I (2026-05-16) — Cyrenza-as-MCP-server. POST /v1/mcp/messages
     # (auth required via per-tenant API key) + GET /v1/mcp/manifest
     # (unauthenticated discovery).

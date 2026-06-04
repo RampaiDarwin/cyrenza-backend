@@ -830,6 +830,219 @@ async def patch_workflow(
     }
 
 
+# ---------------------------------------------------------------------------
+# Revision history — list, view one, restore
+# ---------------------------------------------------------------------------
+#
+# A workflow's spec is versioned: every spec PATCH creates an immutable
+# WorkflowRevisionRow. These endpoints surface that history so a user can
+# see what changed, when, and by whom — and roll back a bad edit. Restore
+# is itself immutable-friendly: it creates a NEW revision whose spec equals
+# the chosen old revision, so the audit chain is never rewritten.
+
+
+async def _load_workflow_for_revision_read(
+    workflow_id: str, auth: AuthContext, session,
+) -> WorkflowRow:
+    """Shared lookup + tenant/membership guard for revision READS.
+
+    Mirrors get_workflow_detail: catalog procedures are globally readable
+    (admin-bypass for the cross-tenant row), user workflows are tenant- +
+    membership-scoped at viewer level.
+    """
+    from sqlalchemy import text
+
+    bind = await session.connection()
+    if bind.dialect.name == "postgresql":
+        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+
+    workflow = await session.get(WorkflowRow, workflow_id)
+    if workflow is None:
+        raise HTTPException(404, "Workflow not found")
+    if not workflow.is_catalog_entry and workflow.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Workflow not found")
+    if not workflow.is_catalog_entry:
+        await require_workspace_member(
+            workflow.workspace_id, auth, session, min_role="viewer",
+        )
+    return workflow
+
+
+async def _resolve_author_emails(
+    user_ids: list[str], session,
+) -> dict[str, str]:
+    """Batch-resolve user_id → email for revision authorship display."""
+    from cyrenza.models import UserRow
+
+    unique = [uid for uid in set(user_ids) if uid]
+    if not unique:
+        return {}
+    rows = (await session.execute(
+        select(UserRow.id, UserRow.email, UserRow.username)
+        .where(UserRow.id.in_(unique))
+    )).all()
+    return {r.id: (r.email or r.username or r.id) for r in rows}
+
+
+@router.get("/workflows/{workflow_id}/revisions")
+async def list_workflow_revisions(
+    workflow_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """List every revision of a workflow, newest first.
+
+    Each entry carries the change note, author email, timestamp, and a
+    flag marking the current revision. The full spec is omitted from the
+    list payload (fetch a single revision for that) to keep it light.
+    """
+    workflow = await _load_workflow_for_revision_read(
+        workflow_id, auth, session,
+    )
+
+    revisions = (await session.execute(
+        select(WorkflowRevisionRow)
+        .where(WorkflowRevisionRow.workflow_id == workflow_id)
+        .order_by(WorkflowRevisionRow.revision_number.desc())
+    )).scalars().all()
+
+    author_emails = await _resolve_author_emails(
+        [r.created_by for r in revisions], session,
+    )
+
+    return {
+        "workflow_id": workflow_id,
+        "current_revision_id": workflow.current_revision_id,
+        "revisions": [
+            {
+                "id": r.id,
+                "revision_number": r.revision_number,
+                "change_note": r.change_note,
+                "created_by": r.created_by,
+                "created_by_email": author_emails.get(r.created_by, ""),
+                "created_at": r.created_at,
+                "is_current": r.id == workflow.current_revision_id,
+            }
+            for r in revisions
+        ],
+    }
+
+
+@router.get("/workflows/{workflow_id}/revisions/{revision_number}")
+async def get_workflow_revision(
+    workflow_id: str,
+    revision_number: int,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Fetch one revision's full spec — used for viewing + diffing."""
+    workflow = await _load_workflow_for_revision_read(
+        workflow_id, auth, session,
+    )
+
+    revision = (await session.execute(
+        select(WorkflowRevisionRow).where(
+            WorkflowRevisionRow.workflow_id == workflow_id,
+            WorkflowRevisionRow.revision_number == revision_number,
+        )
+    )).scalar_one_or_none()
+    if revision is None:
+        raise HTTPException(404, f"Revision {revision_number} not found")
+
+    author_emails = await _resolve_author_emails([revision.created_by], session)
+    return {
+        "id": revision.id,
+        "workflow_id": workflow_id,
+        "revision_number": revision.revision_number,
+        "change_note": revision.change_note,
+        "created_by": revision.created_by,
+        "created_by_email": author_emails.get(revision.created_by, ""),
+        "created_at": revision.created_at,
+        "spec": revision.spec,
+        "is_current": revision.id == workflow.current_revision_id,
+    }
+
+
+@router.post("/workflows/{workflow_id}/revisions/{revision_number}/restore")
+async def restore_workflow_revision(
+    workflow_id: str,
+    revision_number: int,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Restore a past revision by creating a NEW revision with its spec.
+
+    The immutable chain is preserved — we never mutate or delete old
+    revisions. Restoring revision N produces revision (max+1) whose spec
+    equals N's, with an auto change-note. Requires editor membership.
+    Catalog procedures are read-only and reject restore.
+    """
+    workflow = await session.get(WorkflowRow, workflow_id)
+    if not workflow or workflow.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Workflow not found")
+    if workflow.is_catalog_entry:
+        raise HTTPException(
+            403, "Catalog procedures are read-only — fork to customize",
+        )
+    await require_workspace_member(
+        workflow.workspace_id, auth, session, min_role="editor",
+    )
+
+    target = (await session.execute(
+        select(WorkflowRevisionRow).where(
+            WorkflowRevisionRow.workflow_id == workflow_id,
+            WorkflowRevisionRow.revision_number == revision_number,
+        )
+    )).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(404, f"Revision {revision_number} not found")
+
+    if target.id == workflow.current_revision_id:
+        raise HTTPException(
+            409, f"Revision {revision_number} is already the current revision",
+        )
+
+    max_rev = (await session.execute(
+        select(WorkflowRevisionRow.revision_number)
+        .where(WorkflowRevisionRow.workflow_id == workflow_id)
+        .order_by(WorkflowRevisionRow.revision_number.desc())
+        .limit(1)
+    )).scalar_one()
+
+    new_revision = WorkflowRevisionRow(
+        workflow_id=workflow_id,
+        revision_number=max_rev + 1,
+        created_by=auth.user_id,
+        change_note=f"Restored from revision {revision_number}",
+        spec=dict(target.spec),
+    )
+    session.add(new_revision)
+    await session.flush()
+    workflow.current_revision_id = new_revision.id
+    await session.commit()
+
+    await log_activity(
+        auth, "workflow.revision_restored", "workflow", workflow_id,
+        {
+            "restored_from": revision_number,
+            "new_revision_number": new_revision.revision_number,
+        },
+        db=session,
+    )
+
+    return {
+        "workflow_id": workflow_id,
+        "current_revision_id": workflow.current_revision_id,
+        "current_revision": {
+            "id": new_revision.id,
+            "revision_number": new_revision.revision_number,
+            "change_note": new_revision.change_note,
+            "spec": new_revision.spec,
+            "created_at": new_revision.created_at,
+        },
+    }
+
+
 @router.delete("/workflows/{workflow_id}", status_code=204)
 async def archive_workflow(
     workflow_id: str,
