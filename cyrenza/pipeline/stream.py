@@ -548,6 +548,9 @@ async def run_pipeline(
     if stream_id is None:
         stream_id = str(uuid.uuid4())
     message_id = str(uuid.uuid4())
+    # Bound when the conversation is created/loaded below; initialise up
+    # front so early best-effort blocks can test `conv` without UnboundLocalError.
+    conv: ConversationRow | None = None
     # HTTP-level request_id from the ASGI middleware. Threaded into
     # routing audit + MESSAGE_START so the debug-trace endpoint can
     # resolve from either id. Falls back to None in tests / non-HTTP
@@ -1591,7 +1594,7 @@ async def run_pipeline(
                                round=_round)
                 # Attempt to switch to a long-context model if available
                 try:
-                    from cyrenza.llm.registry import LONG_CONTEXT_MODEL, get_model
+                    from cyrenza.llm.registry import LONG_CONTEXT_MODEL
                     if active_model_info.model_id != LONG_CONTEXT_MODEL:
                         lc_model = get_model(LONG_CONTEXT_MODEL)
                         if lc_model and _est_input < lc_model.context_window * 0.85:
@@ -4553,6 +4556,7 @@ async def _persist(
         # by the first attempt.
         await db.rollback()
         try:
+            from cyrenza.observability import metrics as _metrics
             _metrics.record_stream_persist_idempotency_conflict()
         # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception:

@@ -949,6 +949,8 @@ async def _run_routing_tuner_aggregation() -> None:
     DB connection is checked out with the right tenant_id already set
     (``cyrenza.db._register_rls_hooks`` fires at checkout).
     """
+    from sqlalchemy import select
+
     from cyrenza.db import _session_factory, set_current_tenant
     from cyrenza.learning.routing_tuner import propose_deltas_for_tenant
     from cyrenza.models import TenantRow

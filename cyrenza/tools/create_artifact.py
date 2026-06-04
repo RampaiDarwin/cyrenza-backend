@@ -2146,22 +2146,6 @@ def _create_pdf(
                 story.append(Paragraph(_escape_html(heading_text), toc_style))
             story.append(PageBreak())
 
-        # ── Executive Summary ───────────────────────────────────
-        if restructured_pdf["executive_summary"]:
-            # Phase G.2 — anchor + outline this heading; later we
-            # route plain ``Paragraph(...,H1Brand)`` heading sites the
-            # same way (executive-summary is the canonical top entry).
-            _es_key = pdf_chrome.alloc_bookmark_key("Executive Summary")
-            pdf_chrome.add_outline_entry(1, "Executive Summary", _es_key)
-            story.append(
-                Paragraph(
-                    anchor_target_xml(_es_key, "Executive Summary"),
-                    styles["H1Brand"],
-                )
-            )
-            story.append(Spacer(1, 0.1 * inch))
-            _parse_content_to_story(restructured_pdf["executive_summary"])
-            story.append(PageBreak())
     else:
         # ── Simple title (non-professional or short content) ────
         title_style = ParagraphStyle(
@@ -2380,6 +2364,24 @@ def _create_pdf(
 
     if _use_professional_pdf and restructured_pdf:
         from reportlab.platypus import PageBreak as _PB
+
+        # ── Executive Summary (rendered after cover/TOC, before body) ──
+        # Defined here (not in the cover/TOC block above) so the nested
+        # _parse_content_to_story / _emit_heading helpers are already in
+        # scope — calling them before their def was a live NameError.
+        if restructured_pdf["executive_summary"]:
+            _es_key = pdf_chrome.alloc_bookmark_key("Executive Summary")
+            pdf_chrome.add_outline_entry(1, "Executive Summary", _es_key)
+            story.append(
+                Paragraph(
+                    anchor_target_xml(_es_key, "Executive Summary"),
+                    styles["H1Brand"],
+                )
+            )
+            story.append(Spacer(1, 0.1 * inch))
+            _parse_content_to_story(restructured_pdf["executive_summary"])
+            story.append(_PB())
+
         # Main sections with page breaks before H1.
         # Phase G.2 — every heading routes through _emit_heading
         # so the bookmark/outline tree captures it.

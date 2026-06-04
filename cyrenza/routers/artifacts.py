@@ -7,6 +7,7 @@ from fastapi.responses import Response
 from sqlalchemy import select
 
 from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_utils import require_workspace_member
 
 router = APIRouter(tags=["artifacts"])
 
@@ -83,6 +84,9 @@ async def get_artifact_metadata(
         "has_preview": artifact.preview_url is not None,
         "created_at": artifact.created_at,
         "metadata": artifact.metadata_ or {},
+        "review_status": artifact.review_status,
+        "reviewed_at": artifact.reviewed_at,
+        "review_issues": artifact.review_issues or [],
     }
 
 
@@ -287,7 +291,7 @@ async def artifact_revisions_diff(
         raise HTTPException(404, "Artifact not found")
 
     # Workspace membership enforcement (derived from artifact's conversation).
-    _ws_id = await _artifact_workspace_id(session, artifact)
+    _ws_id = await _artifact_workspace_id(session, head)
     await require_workspace_member(_ws_id, auth, session, min_role="viewer")
 
     chain: list[ArtifactRow] = [head]
@@ -414,7 +418,6 @@ async def list_workspace_artifacts(
         ArtifactRow,
         ConversationRow,
     )
-    from cyrenza.app_utils import require_workspace_member
 
     # Workspace membership enforcement (read-only — VIEWER suffices to
     # list artifacts you didn't create yourself within the workspace).
