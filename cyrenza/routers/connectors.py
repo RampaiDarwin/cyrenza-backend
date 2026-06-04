@@ -210,10 +210,22 @@ async def connect_api_key(
 async def oauth_authorize(
     connector_type: str,
     workspace_id: str = Query(...),
+    response: str | None = Query(
+        None,
+        description="Set to 'json' to receive the authorize URL as JSON "
+        "instead of a 302. The web client uses this because the endpoint "
+        "sits behind bearer auth — a raw browser navigation could not carry "
+        "the token, so the SPA fetches the URL (authenticated) and opens it.",
+    ),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    """Start OAuth2 flow — redirects to provider authorization page."""
+    """Start OAuth2 flow.
+
+    Default: 302-redirects to the provider authorization page.
+    ``response=json``: returns ``{"authorize_url": ...}`` for the SPA to open
+    (popup), since the SPA can't attach its bearer token to a raw redirect.
+    """
     _require_admin_or_owner(auth)
 
     # Workspace membership enforcement — connecting via OAuth affects
@@ -255,6 +267,8 @@ async def oauth_authorize(
     }
 
     authorize_url = f"{oauth_config['authorize_url']}?{urlencode(params)}"
+    if response == "json":
+        return {"authorize_url": authorize_url}
     return RedirectResponse(url=authorize_url)
 
 

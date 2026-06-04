@@ -291,6 +291,54 @@ async def update_org_settings(
     return {"status": "updated"}
 
 
+@router.get("/org/onboarding")
+async def get_org_onboarding(
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """First-run cold-start state for the workspace 'Get started' checklist.
+
+    Gated to admin/owner — connecting sources + seeding prior work are
+    admin actions, so the checklist is the firm-setup surface they drive.
+    ``enabled_industries`` is returned so the FE can derive the
+    practice-areas step without a second call."""
+    require_org_role(auth, ["admin", "owner"])
+    from cyrenza.models import TenantRow
+    tenant = await session.get(TenantRow, auth.tenant_id)
+    if not tenant:
+        raise HTTPException(404)
+    onb = (tenant.settings or {}).get("onboarding", {})
+    return {
+        "dismissed": bool(onb.get("dismissed", False)),
+        "enabled_industries": tenant.enabled_industries or [],
+    }
+
+
+@router.patch("/org/onboarding")
+async def update_org_onboarding(
+    request: Request,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Persist the cold-start checklist state (currently just ``dismissed``)
+    into ``TenantRow.settings.onboarding`` — no migration needed."""
+    require_org_role(auth, ["admin", "owner"])
+    from cyrenza.models import TenantRow
+    body = await request.json()
+    tenant = await session.get(TenantRow, auth.tenant_id)
+    if not tenant:
+        raise HTTPException(404)
+    # New top-level dict so SQLAlchemy reliably flags the JSONB column dirty.
+    current = dict(tenant.settings or {})
+    onb = dict(current.get("onboarding", {}))
+    if "dismissed" in body:
+        onb["dismissed"] = bool(body["dismissed"])
+    current["onboarding"] = onb
+    tenant.settings = current
+    await session.commit()
+    return {"dismissed": bool(onb.get("dismissed", False))}
+
+
 @router.post("/org/industries", status_code=201)
 async def add_industry(
     request: Request,

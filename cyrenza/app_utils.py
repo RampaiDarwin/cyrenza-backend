@@ -93,7 +93,11 @@ def require_org_role(auth: AuthContext, roles: list[str]):
 
 
 def require_admin(auth: AuthContext):
-    if auth.role not in ("admin", "super_admin"):
+    # ``owner`` outranks ``admin`` (full firm-owner privileges) and must pass
+    # every admin gate — e.g. a firm owner seeding firm knowledge or managing
+    # tenants. Excluding it locked owners out of ALL require_admin endpoints
+    # (eval, firm-knowledge admin + seeding, quotas, debug, benchmarks, etc.).
+    if auth.role not in ("owner", "admin", "super_admin"):
         raise HTTPException(403, "Admin access required")
 
 
