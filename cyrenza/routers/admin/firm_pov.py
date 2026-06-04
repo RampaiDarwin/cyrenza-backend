@@ -128,7 +128,7 @@ class ApprovePayload(BaseModel):
 )
 async def approve_firm_pov(
     pov_id: str,
-    payload: ApprovePayload = ApprovePayload(),
+    payload: ApprovePayload = ApprovePayload(),  # noqa: B008 — read-only optional body (FastAPI default)
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
@@ -169,7 +169,7 @@ class RejectPayload(BaseModel):
 )
 async def reject_firm_pov(
     pov_id: str,
-    payload: RejectPayload = RejectPayload(),
+    payload: RejectPayload = RejectPayload(),  # noqa: B008 — read-only optional body (FastAPI default)
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):

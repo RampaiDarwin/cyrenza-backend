@@ -65,11 +65,11 @@ async def _search_regulatory(
     # each source asks for 6 so the merger has slack to drop empties.
     per_source = max(3, (num_results // 2) + 1)
 
-    # noqa: supervised — sec_task + fr_task are awaited via asyncio.gather below
+    # supervised — sec_task + fr_task are awaited via asyncio.gather below
     sec_task = asyncio.create_task(
         _search_sec_edgar(query, per_source)
     )
-    # noqa: supervised — fr_task is awaited via asyncio.gather below
+    # supervised — fr_task is awaited via asyncio.gather below
     fr_task = asyncio.create_task(
         _search_federal_register(query, per_source)
     )

@@ -1560,7 +1560,7 @@ Cyrenza stores refresh-token JTIs, SSE accumulator events, and rate-limit counte
 
 - 3.11+
 - Async everywhere (asyncpg, aiohttp, aioredis)
-- Ruff for lint + format (line length 100)
+- Ruff for lint + format (line-length 120; E501 not enforced)
 - Pydantic v2 for models
 - pytest + pytest-asyncio for tests
 

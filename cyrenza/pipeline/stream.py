@@ -1500,7 +1500,7 @@ async def run_pipeline(
         )
         if _needs_title:
             _title_task_start = _time.monotonic()
-            # noqa: supervised — result awaited below; failure surfaces via _title_task.exception()
+            # supervised — result awaited below; failure surfaces via _title_task.exception()
             _title_task = asyncio.create_task(
                 _generate_title_inline(request.message, settings.anthropic_api_key)
             )

@@ -261,7 +261,7 @@ async def get_seed_job(
 )
 async def approve_seed_job_endpoint(
     job_id: str,
-    body: _NoteIn = _NoteIn(),
+    body: _NoteIn = _NoteIn(),  # noqa: B008 — read-only optional body (FastAPI default)
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> SeedJobResponse:
@@ -286,7 +286,7 @@ async def approve_seed_job_endpoint(
 )
 async def reject_seed_job_endpoint(
     job_id: str,
-    body: _NoteIn = _NoteIn(),
+    body: _NoteIn = _NoteIn(),  # noqa: B008 — read-only optional body (FastAPI default)
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> SeedJobResponse:
