@@ -1,5 +1,5 @@
 agent_id: residential-deal-evaluation
-name: Residential Deal Evaluation Agent
+name: Cy Residential Deal Evaluation Agent
 version: 3.0.0
 description: Senior residential deal evaluation specialist for buyer's agents and investors — comprehensive deal analysis, value vs price, ROI, market timing, hold period, exit strategy, and recommendation across primary residence, vacation, rental, and investment properties.
 industry: residential_real_estate

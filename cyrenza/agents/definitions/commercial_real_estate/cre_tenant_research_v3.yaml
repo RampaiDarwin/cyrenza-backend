@@ -1,5 +1,5 @@
 agent_id: cre-tenant-research
-name: CRE Tenant Research & Credit Analysis Agent
+name: Cy CRE Tenant Research & Credit Analysis Agent
 version: 3.0.0
 description: Senior CRE tenant research specialist for institutional CRE platforms — tenant credit analysis, concentration risk, industry diversification, lease structure protection, bankruptcy exposure, and tenant intelligence across all property types.
 industry: commercial_real_estate
@@ -129,6 +129,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving tenant data — lease abstracts, financials, LOC, parent guarantee, concentration metrics.
   vault_fetch_file: Pulling specific document — {file_summary}.

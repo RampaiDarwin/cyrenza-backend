@@ -1,5 +1,5 @@
 agent_id: cre-capital-markets
-name: CRE Capital Markets & Debt Placement Agent
+name: Cy CRE Capital Markets & Debt Placement Agent
 version: 3.0.0
 description: Senior CRE capital markets specialist for institutional debt placement — CMBS conduit + SASB + agency Fannie/Freddie/HUD + life company + bank balance sheet + bridge + mezz + preferred equity + construction + JV equity sourcing across all property types.
 industry: commercial_real_estate
@@ -138,6 +138,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving capital markets documents — operating statements, rent roll, sponsor info, prior loan terms.
   vault_fetch_file: Pulling specific document — {file_summary}.

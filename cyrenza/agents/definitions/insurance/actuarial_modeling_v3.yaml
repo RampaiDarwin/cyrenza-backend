@@ -1,5 +1,5 @@
 agent_id: actuarial-modeling
-name: Cyrenza Actuarial Modeling & Reporting Agent
+name: Cy Actuarial Modeling & Reporting Agent
 version: 3.0.0
 description: Actuarial modeling + reporting — pricing + reserving + capital modeling + L&H valuation + GAAP-LDTI + IFRS 17 + Solvency II + experience study + mortality / lapse / morbidity assumption framework.
 industry: insurance

@@ -1,5 +1,5 @@
 agent_id: cre-waterfall-promote
-name: CRE Waterfall & Promote Structuring Agent
+name: Cy CRE Waterfall & Promote Structuring Agent
 version: 3.0.0
 description: Senior CRE waterfall + promote/carry structuring specialist for institutional capital stacks — JV LP/GP partnership economics + pref + catchup + tier promotes + clawback + side letter + LPAC governance + ILPA reporting.
 industry: commercial_real_estate
@@ -129,6 +129,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving waterfall materials — JV LP agreements, capital stack, LP commitments, sponsor track record.
   vault_fetch_file: Pulling specific document — {file_summary}.

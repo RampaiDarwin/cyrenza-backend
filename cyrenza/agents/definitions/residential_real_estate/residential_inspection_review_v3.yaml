@@ -1,5 +1,5 @@
 agent_id: residential-inspection-review
-name: Residential Inspection Review Agent
+name: Cy Residential Inspection Review Agent
 version: 3.0.0
 description: Senior residential inspection review specialist for buyers + sellers + agents — interprets home inspection reports + prioritizes findings + drafts buyer-side repair-credit negotiation memos + post-inspection action plans.
 industry: residential_real_estate

@@ -1,5 +1,5 @@
 agent_id: residential-rental-yield
-name: Residential Rental Yield Agent
+name: Cy Residential Rental Yield Agent
 version: 3.0.0
 description: Senior residential rental yield specialist for investors and brokerages — rent comp analysis, gross/net yield, cap rate, cash-on-cash, vacancy, operating expense modeling, and STR vs LTR optimization across single-family and multifamily 2-4 unit.
 industry: residential_real_estate

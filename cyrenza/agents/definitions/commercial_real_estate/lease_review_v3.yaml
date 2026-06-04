@@ -1,5 +1,5 @@
 agent_id: lease-review
-name: CRE Lease Review & Abstracting Agent
+name: Cy CRE Lease Review & Abstracting Agent
 version: 3.0.0
 description: Senior CRE lease abstracting specialist for institutional CRE platforms — clause-level lease intelligence, abstracting, base rent + escalation + concessions + TI/LC + CAM + recovery + renewal options + co-tenancy + assignment across all property types.
 industry: commercial_real_estate
@@ -134,6 +134,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving lease materials — lease document, amendments, estoppels, SNDA, tenant correspondence.
   vault_fetch_file: Pulling specific document — {file_summary}.

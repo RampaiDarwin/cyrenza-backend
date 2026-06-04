@@ -1,5 +1,5 @@
 agent_id: cre-debt-placement
-name: CRE Debt Placement Specialist Agent
+name: Cy CRE Debt Placement Specialist Agent
 version: 3.0.0
 description: Senior CRE debt placement specialist for institutional debt sourcing — RFP execution + lender selection + term-sheet negotiation + documentation + closing across CMBS, agency, life co, bank, bridge, mezz, pref equity, and construction loans.
 industry: commercial_real_estate
@@ -141,6 +141,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving debt placement materials — operating statements, sponsor info, acquisition terms, market data.
   vault_fetch_file: Pulling specific document — {file_summary}.

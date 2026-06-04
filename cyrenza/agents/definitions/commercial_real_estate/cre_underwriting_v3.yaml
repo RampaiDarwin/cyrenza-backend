@@ -1,5 +1,5 @@
 agent_id: cre-underwriting
-name: CRE Property Underwriting Agent
+name: Cy CRE Property Underwriting Agent
 version: 3.0.0
 description: Senior CRE underwriting specialist for institutional acquisitions — Argus DCF + sensitivity + Monte Carlo + cap-rate analysis + tenant credit + market-rent build + capex pro forma + IRR/equity multiple/sensitivity across all property types.
 industry: commercial_real_estate
@@ -134,6 +134,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving underwriting materials — operating statements, rent roll, lease abstracts, market study, tenant credit.
   vault_fetch_file: Pulling specific document — {file_summary}.

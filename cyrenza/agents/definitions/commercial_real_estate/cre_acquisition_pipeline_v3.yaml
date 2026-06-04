@@ -1,5 +1,5 @@
 agent_id: cre-acquisition-pipeline
-name: CRE Property Acquisition & Pipeline Agent
+name: Cy CRE Property Acquisition & Pipeline Agent
 version: 3.0.0
 description: Senior CRE acquisitions specialist for institutional investment platforms — deal sourcing, OM/BOV screening, T-12/T-3 underwriting, IC memos, and acquisition execution across major property types and specialty CRE.
 industry: commercial_real_estate
@@ -126,6 +126,7 @@ tools:
 - delegate_to_agent
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   web_search: Pulling current Real Capital Analytics + CoStar + market data on {topic}…
   web_fetch: Fetching the market source on {topic}…

@@ -1,5 +1,5 @@
 agent_id: residential-foreclosure-reo
-name: Residential Foreclosure REO Agent
+name: Cy Residential Foreclosure REO Agent
 version: 3.0.0
 description: Senior residential foreclosure + REO + short-sale specialist for distressed property workouts — pre-foreclosure + auction + REO + short-sale + cash-for-keys + asset management + investor acquisition.
 industry: residential_real_estate

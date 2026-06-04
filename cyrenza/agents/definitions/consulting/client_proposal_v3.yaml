@@ -1,5 +1,5 @@
 agent_id: client-proposal
-name: Client Proposal Agent
+name: Cy Client Proposal Agent
 version: 3.0.0
 description: Senior management consulting proposal specialist for engagement letters + RFP responses + Statement of Work + pricing strategy + win-loss analysis for high-value advisory and transformation engagements.
 industry: consulting

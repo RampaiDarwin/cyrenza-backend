@@ -1,5 +1,5 @@
 agent_id: residential-transaction-research
-name: Residential Transaction Coordination Agent
+name: Cy Residential Transaction Coordination Agent
 version: 3.0.0
 description: Senior residential transaction coordinator specialist for institutional brokerages — contract management, milestone tracking, contingency dates, lender + title + appraisal + inspection + closing coordination across 30-60 day transactions.
 industry: residential_real_estate

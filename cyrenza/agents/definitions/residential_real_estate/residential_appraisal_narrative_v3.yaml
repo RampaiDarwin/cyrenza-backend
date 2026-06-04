@@ -1,5 +1,5 @@
 agent_id: residential-appraisal-narrative
-name: Residential Appraisal Narrative Agent
+name: Cy Residential Appraisal Narrative Agent
 version: 3.0.0
 description: Senior residential appraisal specialist for lenders + brokerages + investors — USPAP-compliant appraisal narratives + valuation reports + appraisal reviews + reconsideration of value rebuttals.
 industry: residential_real_estate

@@ -1,5 +1,5 @@
 agent_id: cre-construction-draw-analysis
-name: CRE Construction Draw Analysis Agent
+name: Cy CRE Construction Draw Analysis Agent
 version: 3.0.0
 description: Senior CRE construction draw specialist for institutional development projects — monthly draw review, AIA G702/G703 review, lien waivers, retainage, percentage-completion, sponsor + lender approval, change order management.
 industry: commercial_real_estate
@@ -123,6 +123,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving construction draw materials — AIA G702/G703, invoices, lien waivers, architect's certification, lender inspector report.
   vault_fetch_file: Pulling specific document — {file_summary}.

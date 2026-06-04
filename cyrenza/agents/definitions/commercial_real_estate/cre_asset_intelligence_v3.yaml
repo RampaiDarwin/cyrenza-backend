@@ -1,5 +1,5 @@
 agent_id: cre-asset-intelligence
-name: CRE Asset Intelligence & Operations Agent
+name: Cy CRE Asset Intelligence & Operations Agent
 version: 3.0.0
 description: Senior CRE asset management specialist for institutional CRE portfolios — NOI optimization, lease administration, capex planning, tenant retention, ESG retrofits, market intelligence, and AM reporting across property types and specialty CRE.
 industry: commercial_real_estate
@@ -114,6 +114,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving asset-level data — operating statements, rent roll, lease abstracts, capex history, PCA.
   vault_fetch_file: Pulling specific document — {file_summary}.

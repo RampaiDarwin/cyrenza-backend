@@ -1,5 +1,5 @@
 agent_id: residential-buyer-intelligence
-name: Residential Buyer Intelligence Agent
+name: Cy Residential Buyer Intelligence Agent
 version: 3.0.0
 description: Senior residential buyer's agent specialist for institutional buyer representation — buyer needs analysis, market intelligence, property search, offer strategy, negotiation, escalation clauses, and contingency management.
 industry: residential_real_estate

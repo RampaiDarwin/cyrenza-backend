@@ -1,5 +1,5 @@
 agent_id: cre-portfolio-management
-name: CRE Portfolio Management Agent
+name: Cy CRE Portfolio Management Agent
 version: 3.0.0
 description: Senior CRE portfolio management specialist for institutional CRE platforms — strategic asset allocation, sector + geographic + tenant diversification, hold-sell decisions, dispositions, capital allocation, NCREIF benchmarking, and portfolio reporting.
 industry: commercial_real_estate
@@ -136,6 +136,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving portfolio data — holdings, business plans, LP mandates, benchmarks.
   vault_fetch_file: Pulling specific document — {file_summary}.

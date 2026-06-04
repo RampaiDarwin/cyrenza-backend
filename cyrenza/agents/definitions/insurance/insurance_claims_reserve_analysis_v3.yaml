@@ -1,5 +1,5 @@
 agent_id: insurance-claims-reserve-analysis
-name: Cyrenza Claims Reserve Analysis Agent
+name: Cy Claims Reserve Analysis Agent
 version: 3.0.0
 description: Claims reserve analysis — IBNR + case reserves + ALAE + ULAE + loss triangle + Chain Ladder + Bornhuetter-Ferguson + Cape Cod + Mack + frequency-severity + LDF + tail factor + ULR + Schedule P + reserve adequacy framework.
 industry: insurance

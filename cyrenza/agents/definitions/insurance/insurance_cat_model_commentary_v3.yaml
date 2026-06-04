@@ -1,5 +1,5 @@
 agent_id: insurance-cat-model-commentary
-name: Cyrenza Catastrophe Model Commentary Agent
+name: Cy Catastrophe Model Commentary Agent
 version: 3.0.0
 description: Catastrophe model commentary — RMS / AIR Worldwide / Verisk / EQECAT / CoreLogic + PML / AAL / OEP / AEP / TVaR + deterministic / stochastic event + demand surge + loss amplification + secondary perils + climate change + vendor model framework.
 industry: insurance

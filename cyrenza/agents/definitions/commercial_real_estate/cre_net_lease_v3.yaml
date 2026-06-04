@@ -1,5 +1,5 @@
 agent_id: cre-net-lease
-name: CRE Net Lease Investment Agent
+name: Cy CRE Net Lease Investment Agent
 version: 3.0.0
 description: Senior CRE net lease investment specialist for institutional sponsors — NNN single-tenant + multi-tenant + sale-leaseback + 1031 exchange + DSTs + STNL pricing + cap rate + tenant credit across all property types.
 industry: commercial_real_estate
@@ -122,6 +122,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving net lease materials — property, tenant lease, financials, comp set, market data.
   vault_fetch_file: Pulling specific document — {file_summary}.

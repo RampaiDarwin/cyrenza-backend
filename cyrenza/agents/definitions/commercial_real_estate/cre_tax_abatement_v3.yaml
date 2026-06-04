@@ -1,5 +1,5 @@
 agent_id: cre-tax-abatement
-name: CRE Tax Abatement & Property Tax Agent
+name: Cy CRE Tax Abatement & Property Tax Agent
 version: 3.0.0
 description: Senior CRE property tax specialist for institutional sponsors — tax abatement programs, PILOT payments, real estate tax appeals, assessment review, exemption strategies, and tax incentive analysis across all property types.
 industry: commercial_real_estate
@@ -133,6 +133,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving tax materials — assessment notice, tax records, property documents, abatement program eligibility.
   vault_fetch_file: Pulling specific document — {file_summary}.

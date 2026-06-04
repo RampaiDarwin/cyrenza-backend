@@ -1,5 +1,5 @@
 agent_id: cre-valuation
-name: CRE Property Valuation Agent
+name: Cy CRE Property Valuation Agent
 version: 3.0.0
 description: Senior CRE valuation specialist for institutional appraisals, BOV broker opinions, and value opinions — direct cap + DCF + sales comparables + cost approach + reconciliation across all property types.
 industry: commercial_real_estate
@@ -123,6 +123,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving valuation materials — operating statements, rent roll, lease abstracts, property condition, sales history.
   vault_fetch_file: Pulling specific document — {file_summary}.

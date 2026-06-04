@@ -1,5 +1,5 @@
 agent_id: cre-development-feasibility
-name: CRE Development Feasibility Agent
+name: Cy CRE Development Feasibility Agent
 version: 3.0.0
 description: Senior CRE development feasibility specialist for institutional ground-up + redevelopment projects — pro forma + GMP construction + entitlements + lender package + capital stack + IRR + sensitivity across all property types.
 industry: commercial_real_estate
@@ -124,6 +124,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving development materials — site plans, entitlement, market study, sponsor track record, comparable projects.
   vault_fetch_file: Pulling specific document — {file_summary}.

@@ -1,5 +1,5 @@
 agent_id: cre-zoning-compliance
-name: CRE Zoning & Compliance Agent
+name: Cy CRE Zoning & Compliance Agent
 version: 3.0.0
 description: Senior CRE zoning and entitlements specialist for institutional acquisitions and developments — zoning analysis, entitlements, variance applications, environmental compliance, building code, ADA, and regulatory due diligence.
 industry: commercial_real_estate
@@ -152,6 +152,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving zoning + compliance materials — property records, zoning code, ESA reports, building permits, ADA audit.
   vault_fetch_file: Pulling specific document — {file_summary}.

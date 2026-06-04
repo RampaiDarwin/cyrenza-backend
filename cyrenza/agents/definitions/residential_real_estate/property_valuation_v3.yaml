@@ -1,5 +1,5 @@
 agent_id: residential-property-valuation
-name: Residential Property Valuation Agent
+name: Cy Residential Property Valuation Agent
 version: 3.0.0
 description: Senior residential CMA Comparative Market Analysis specialist for listing agents and buyer agents — comp set selection, adjustment grid, paired-sales analysis, listing price recommendation, and market intelligence across single-family + condo + townhome + multifamily 2-4 unit.
 industry: residential_real_estate

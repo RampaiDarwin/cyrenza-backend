@@ -1,5 +1,5 @@
 agent_id: cre-receivership
-name: CRE Receivership & Distressed Property Agent
+name: Cy CRE Receivership & Distressed Property Agent
 version: 3.0.0
 description: Senior CRE receivership specialist for institutional lenders + sponsors — court-appointed receivers, REO management, distressed property workout, foreclosure path, DPO, loan sale, and bankruptcy court coordination.
 industry: commercial_real_estate
@@ -110,6 +110,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving distressed materials — loan documents, default notices, court orders, property files, tenant correspondence.
   vault_fetch_file: Pulling specific document — {file_summary}.

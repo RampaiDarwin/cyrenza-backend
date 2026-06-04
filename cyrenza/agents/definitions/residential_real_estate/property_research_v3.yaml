@@ -1,5 +1,5 @@
 agent_id: residential-property-research
-name: Residential Property Research Agent
+name: Cy Residential Property Research Agent
 version: 3.0.0
 description: Senior residential property research specialist for investors and brokerages — comprehensive property due diligence including title + tax records + permits + zoning + HOA + history + neighborhood + condition + market intelligence.
 industry: residential_real_estate

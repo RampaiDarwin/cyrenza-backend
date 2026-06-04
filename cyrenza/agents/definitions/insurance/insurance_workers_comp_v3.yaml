@@ -1,5 +1,5 @@
 agent_id: insurance-workers-comp
-name: Cyrenza Workers Compensation Insurance Agent
+name: Cy Workers Compensation Insurance Agent
 version: 3.0.0
 description: Workers compensation insurance — NCCI + state-specific framework + experience rating + class codes + indemnity / medical / lifetime medical + return-to-work + MSA Medicare Set-Aside + utilization review + provider networks framework.
 industry: insurance

@@ -1,5 +1,5 @@
 agent_id: cre-investment-memo
-name: CRE Investment Committee Memo Agent
+name: Cy CRE Investment Committee Memo Agent
 version: 3.0.0
 description: Senior CRE investment committee memo specialist for institutional investment memos — comprehensive deal approval framework, executive summary, financial underwriting, market analysis, risk assessment, recommendation across all property types and capital structures.
 industry: commercial_real_estate
@@ -129,6 +129,7 @@ tools:
 - remember
 - firm_knowledge_check
 - vault_analyze_folder
+- costar_query
 narration_templates:
   vault_search: Retrieving deal materials — operating statements, rent roll, sponsor package, market intelligence, comp sales.
   vault_fetch_file: Pulling specific document — {file_summary}.

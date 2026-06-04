@@ -1,5 +1,5 @@
 agent_id: claims-analytics
-name: Cyrenza Claims Analytics & Predictive Insights Agent
+name: Cy Claims Analytics & Predictive Insights Agent
 version: 3.0.0
 description: Claims analytics + predictive insights — frequency-severity + GLM + claim leakage + fraud detection + reserving analytics + sub-rogation + recovery + ML / GBM / XGBoost + Tweedie + claim triage framework.
 industry: insurance

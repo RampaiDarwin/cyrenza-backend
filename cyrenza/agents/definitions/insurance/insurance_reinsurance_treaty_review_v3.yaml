@@ -1,5 +1,5 @@
 agent_id: insurance-reinsurance-treaty-review
-name: Cyrenza Reinsurance Treaty Review Agent
+name: Cy Reinsurance Treaty Review Agent
 version: 3.0.0
 description: Reinsurance treaty review — treaty + facultative + quota share + surplus share + XOL per-risk/per-occurrence/cat/aggregate + stop- loss + Bermuda form + slip + cession + retrocession + ECO/XPL + follow the fortunes/settlements + ILS + cat bond framework.
 industry: insurance
