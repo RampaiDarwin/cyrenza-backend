@@ -26,10 +26,7 @@ Locks the contract for:
 """
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
-from sqlalchemy import select
 
 from cyrenza.matters import (
     analyse_user_cross_workspace,
@@ -37,7 +34,6 @@ from cyrenza.matters import (
     resolve_matter,
 )
 from cyrenza.matters._decision_clustering import (
-    DEFAULT_SIMILARITY_THRESHOLD,
     EmbeddingsUnavailableError,
     cluster_decisions_semantically,
 )
@@ -50,7 +46,6 @@ from cyrenza.models import (
     TenantRow,
     UserRow,
     WallRow,
-    WorkspaceMemberRow,
     WorkspaceRow,
 )
 

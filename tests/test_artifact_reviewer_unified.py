@@ -25,14 +25,11 @@ import pytest
 
 from cyrenza.tools.artifact_synthesis.engine import (
     EngineResult,
-    SynthesisEngineError,
     synthesize_and_review,
-    synthesize_artifact,
 )
 from cyrenza.tools.artifact_synthesis.prompts import (
     build_retry_messages,
     build_reviewer_retry_messages,
-    build_synthesis_messages,
 )
 from cyrenza.tools.artifact_synthesis.reviewer import (
     ReviewerVerdict,

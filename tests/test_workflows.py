@@ -11,7 +11,6 @@ a test tenant + user + workspace + JWT auth.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -361,7 +360,6 @@ class TestSaveFromConversation:
         wf_id = resp.json()["workflow_id"]
         rev_id = resp.json()["current_revision_id"]
 
-        from sqlalchemy import select
 
         from cyrenza import db as _db_module
         from cyrenza.models import WorkflowRevisionRow, WorkflowRow
@@ -789,7 +787,6 @@ class TestRunWorkflow:
         from unittest.mock import AsyncMock
 
         from cyrenza.models import ChatResponse, UsageInfo
-        from cyrenza.pipeline import stream as stream_mod
 
         async def _fake_pipeline_sync(request, auth, registry, db, redis):
             return ChatResponse(

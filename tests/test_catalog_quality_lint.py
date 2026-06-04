@@ -33,12 +33,10 @@ from __future__ import annotations
 
 from collections import Counter
 from pathlib import Path
-from collections.abc import Iterable
 
 import pytest
 
 from cyrenza.workflows.catalog_loader import (
-    CATALOG_ROOT,
     _iter_catalog_yamls,
     _load_yaml_into_spec,
 )
@@ -333,8 +331,7 @@ def test_catalog_procedures_reference_only_real_tools(catalog_files):
         "artifact_id", "chunk_id", "source_id", "url_hash",
         "fact_id", "consultation_id", "matter_id", "topic_id",
         "summarize_acquisition", "summarize_offering",
-        "summarize_quarterly", "summarize_target",
-        "compare_working", "compare_registration",
+        "summarize_quarterly", "compare_working", "compare_registration",
         "compare_separation", "compare_financials_against",
         "identify_issues", "identify_covenant",
         "narrative_explanation",
@@ -372,7 +369,7 @@ def test_catalog_procedures_reference_only_real_tools(catalog_files):
             violations.append((path, suspicious))
     assert not violations, (
         "Procedure blocks reference tool-shaped tokens that aren't in "
-        f"KNOWN_TOOL_NAMES (likely typos or missing-tool refs):\n  "
+        "KNOWN_TOOL_NAMES (likely typos or missing-tool refs):\n  "
         + "\n  ".join(
             f"{p.name} → {sorted(toks)}" for p, toks in violations
         )

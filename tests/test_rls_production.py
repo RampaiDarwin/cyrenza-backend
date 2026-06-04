@@ -12,8 +12,6 @@ Skipped in the default unit-test job. Runs in the dedicated
 from __future__ import annotations
 
 import os
-import uuid
-from datetime import datetime, timezone
 
 import pytest
 import pytest_asyncio

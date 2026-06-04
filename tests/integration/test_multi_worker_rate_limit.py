@@ -21,7 +21,6 @@ from __future__ import annotations
 import asyncio
 import multiprocessing as mp
 import os
-from typing import Any
 
 import pytest
 import pytest_asyncio

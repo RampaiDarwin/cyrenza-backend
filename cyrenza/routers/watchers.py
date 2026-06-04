@@ -16,13 +16,13 @@ Scope: users see their own watchers + firings; tenant admins see all.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, select, update
+from sqlalchemy import select, update
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.models import AgentWatcherRow, WatcherFiringRow
@@ -205,7 +205,6 @@ async def ack_firing(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from datetime import timezone as _tz
     row = await session.get(WatcherFiringRow, firing_id)
     if row is None or row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Firing not found")

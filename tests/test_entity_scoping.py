@@ -18,15 +18,11 @@ Covers:
 """
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timezone
-
 import pytest
 from sqlalchemy import select
 
 from cyrenza.memory.entities import (
     ALL_ENTITY_TYPES,
-    ENTITY_TYPES_BY_INDUSTRY,
     is_valid_entity_type,
     valid_entity_types_for_industry,
     validate_entity_pair,

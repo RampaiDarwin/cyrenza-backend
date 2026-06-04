@@ -18,7 +18,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
 
 from cyrenza.models import CatalogBlock, CatalogRequiredInput, WorkflowSpec
 from cyrenza.workflows.catalog_loader import (

@@ -43,10 +43,10 @@ Design notes:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from datetime import date, datetime
-from typing import Any
 from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Locale-aware number / date formats.

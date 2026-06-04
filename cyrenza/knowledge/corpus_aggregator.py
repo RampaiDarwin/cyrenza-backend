@@ -47,15 +47,14 @@ Design:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
-from collections.abc import Iterable
 
 import structlog
 
 from cyrenza.knowledge.policies import (
     FIRM_GENERATED_SOURCE_TYPE,
-    FirmKnowledgeClass,
     ProvenanceSource,
 )
 

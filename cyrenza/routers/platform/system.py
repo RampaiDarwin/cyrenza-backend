@@ -7,7 +7,6 @@ Wraps the existing ``/health`` endpoint logic but returns the typed
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel

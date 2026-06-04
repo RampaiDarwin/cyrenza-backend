@@ -32,7 +32,6 @@ from cyrenza.llm.providers import (
     get_provider,
 )
 from cyrenza.llm.registry import (
-    MODELS,
     get_fallback_models,
     get_model,
     resolve_model,

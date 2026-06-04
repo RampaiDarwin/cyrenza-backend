@@ -4,9 +4,7 @@ Tests for scheduler: cron parsing, next-run calculation.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
-
-import pytest
+from datetime import UTC, datetime, timedelta
 
 from cyrenza.scheduler.runner import _compute_next_run
 

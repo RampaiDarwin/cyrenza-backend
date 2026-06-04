@@ -18,7 +18,6 @@ The fix:
 from __future__ import annotations
 
 from cyrenza.tools.artifact_renderers.xlsx import (
-    XlsxRenderer,
     _strip_markers_in_cells,
 )
 

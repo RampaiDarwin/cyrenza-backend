@@ -15,17 +15,14 @@ from pathlib import Path
 
 import docx
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
+from openpyxl.styles import Alignment, Font, PatternFill
 
 from .facts import Aurora, Lakeside, date_long, usd, usd_in_millions
 from .styles import (
     add_page_numbers,
     configure_document,
     memo_heading,
-    page_break,
     paragraph,
-    signature_block,
     subtitle,
     title,
 )
@@ -409,7 +406,7 @@ def gen_underwriting_memo(output_path: Path) -> None:
 
     title(doc, "UNDERWRITING MEMORANDUM", size=14)
     subtitle(doc, f"{Lakeside.matter_name}")
-    subtitle(doc, f"Prepared by: Aurora Industrial Properties Underwriting Desk")
+    subtitle(doc, "Prepared by: Aurora Industrial Properties Underwriting Desk")
     subtitle(doc, f"Date: {date_long(date(2026, 4, 16))}")
 
     memo_heading(doc, "1. Underwriting Conclusion")
@@ -486,7 +483,7 @@ def gen_construction_loan_term_sheet(output_path: Path) -> None:
 
     title(doc, "CONSTRUCTION LOAN TERM SHEET", size=14)
     subtitle(doc, f"Aurora Industrial Properties II, LLC — {Lakeside.matter_name}")
-    subtitle(doc, f"Indicative Terms — Subject to Internal Credit Approval")
+    subtitle(doc, "Indicative Terms — Subject to Internal Credit Approval")
     subtitle(doc, f"Date: {date_long(date(2026, 4, 12))}")
 
     paragraph(doc, "PRIVILEGED & CONFIDENTIAL", indent=0, bold=True, align="center")

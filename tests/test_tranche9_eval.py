@@ -12,14 +12,13 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
-from unittest.mock import AsyncMock, patch
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 
 from cyrenza.eval.judges import (
     JUDGE_DIMENSIONS,
-    JudgeScores,
     _parse_judge_output,
     composite_score,
     score_response,
@@ -32,11 +31,8 @@ from cyrenza.eval.reports import (
 )
 from cyrenza.eval.runner import (
     DATASET_SCHEMA_VERSION,
-    DATASETS_DIR,
-    EvalDatasetPrompt,
     _compute_regression,
     load_dataset,
-    run_one_prompt,
 )
 from cyrenza.models import AgentEvalRunRow, TenantRow, UserRow
 

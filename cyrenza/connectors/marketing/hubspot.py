@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 import httpx
 import structlog

@@ -26,7 +26,6 @@ losing the DOCX is a downgrade, not a break.
 
 from __future__ import annotations
 
-import json
 import uuid as _uuid
 from typing import Any
 

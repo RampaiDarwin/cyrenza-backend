@@ -332,7 +332,7 @@ def build_system_prompt(
         if industry:
             ctx_parts.append(f"Industry: {industry}")
         if ctx_parts:
-            parts.append(f"\n## WORKSPACE CONTEXT\n" + ", ".join(ctx_parts))
+            parts.append("\n## WORKSPACE CONTEXT\n" + ", ".join(ctx_parts))
 
     # 5a. Matter state (Phase H Week 3) — the matter is the SSoT for
     # engagement identity, and its workplan is the agent's view of where

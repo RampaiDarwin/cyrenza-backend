@@ -9,8 +9,6 @@ Locks the contract for ``cyrenza.matters.resolve_matter``:
 """
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 
 from cyrenza.matters import resolve_matter

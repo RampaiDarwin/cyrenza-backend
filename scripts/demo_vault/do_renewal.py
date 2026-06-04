@@ -142,7 +142,7 @@ def gen_application(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "RENEWAL APPLICATION FOR D&O INSURANCE", size=14)
-    subtitle(doc, f"Aurora Holdings, Inc. — FY2027 Renewal")
+    subtitle(doc, "Aurora Holdings, Inc. — FY2027 Renewal")
     subtitle(doc, f"Submitted to: D&O markets via {DoRenewal.broker_firm}")
 
     memo_heading(doc, "Section 1 — Applicant Information")
@@ -183,13 +183,13 @@ def gen_application(output_path: Path) -> None:
         f"CEO: {Aurora.ceo_name}",
         f"CFO: {Aurora.cfo_name}",
         f"COO: {Aurora.coo_name}",
-        f"CHRO: Vincent O. Achebe",
+        "CHRO: Vincent O. Achebe",
         f"General Counsel & Corporate Secretary: {Aurora.gc_name}",
         f"Treasurer: {Aurora.treasurer_name}",
         f"Chief Audit Executive: {Aurora.chief_audit_executive}",
-        f"VP Strategic Development: Daniel K. Ortega",
-        f"VP Sales Operations: Various (across business units)",
-        f"All Aurora subsidiary officers (officer-directors of Aurora Holdings Africa, Aurora Industrial Properties II, etc.)",
+        "VP Strategic Development: Daniel K. Ortega",
+        "VP Sales Operations: Various (across business units)",
+        "All Aurora subsidiary officers (officer-directors of Aurora Holdings Africa, Aurora Industrial Properties II, etc.)",
     ]
     for o in officers:
         paragraph(doc, o, indent=0)
@@ -340,8 +340,8 @@ def gen_audit_committee_briefing(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "AUDIT COMMITTEE BRIEFING — D&O RENEWAL", size=14)
-    subtitle(doc, f"Aurora Holdings, Inc. — FY2027 Renewal Cycle")
-    subtitle(doc, f"Briefing date: April 22, 2026")
+    subtitle(doc, "Aurora Holdings, Inc. — FY2027 Renewal Cycle")
+    subtitle(doc, "Briefing date: April 22, 2026")
 
     paragraph(doc, "EXECUTIVE SUMMARY", indent=0, bold=True)
     paragraph(

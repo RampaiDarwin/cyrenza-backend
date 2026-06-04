@@ -11,7 +11,6 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 
 from cyrenza import models as _models  # noqa: F401
 

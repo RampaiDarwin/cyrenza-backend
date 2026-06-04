@@ -405,7 +405,7 @@ async def _resolve_agent(
     Returns (agent, routing_decision) so the pipeline can stream routing
     metadata to the frontend and persist it to the audit table.
     """
-    from cyrenza.agents.router import RouteDecision, TenantContext, route_to_agent
+    from cyrenza.agents.router import RouteDecision, route_to_agent
 
     # Build the tenant context once -- the router will use it for filtering
     # and the decision handlers below use it for defense-in-depth validation.

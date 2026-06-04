@@ -24,7 +24,6 @@ import pytest
 import yaml
 
 from tests.bar._voice_judge import (
-    VoiceScore,
     score_response_voice,
 )
 

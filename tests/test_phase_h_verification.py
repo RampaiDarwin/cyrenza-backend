@@ -22,8 +22,6 @@ together — proving the durable-moat story is operationally complete.
 """
 from __future__ import annotations
 
-import uuid
-from collections.abc import AsyncIterator
 from unittest.mock import patch
 
 import pytest
@@ -60,7 +58,6 @@ from cyrenza.knowledge.seed_orchestrator import (
     reject_seed_job,
 )
 from cyrenza.models import (
-    FirmKnowledgeSeedJobRow,
     PendingIngestionRow,
     TenantRow,
     UserRow,

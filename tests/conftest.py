@@ -10,7 +10,7 @@ import hashlib
 import json
 import os
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -262,7 +262,7 @@ def make_test_token(
     expires_minutes: int = 60,
 ) -> str:
     """Create a valid JWT for testing API endpoints."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     payload = {
         "sub": user_id,
         "user_id": user_id,

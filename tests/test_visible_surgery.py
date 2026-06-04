@@ -14,7 +14,6 @@ slop.
 from __future__ import annotations
 
 from cyrenza.pipeline._visible_surgery import (
-    SurgeryReport,
     apply_visible_surgery,
 )
 

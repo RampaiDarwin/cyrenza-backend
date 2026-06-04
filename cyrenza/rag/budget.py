@@ -26,8 +26,7 @@ API:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta, timezone, UTC
-from typing import Any
+from datetime import UTC, datetime, time, timedelta
 
 import structlog
 from sqlalchemy import select, update

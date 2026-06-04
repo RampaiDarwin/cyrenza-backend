@@ -6,7 +6,7 @@ Runs as a background loop, checking every 60 seconds for due runs.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import structlog
 
@@ -563,11 +563,10 @@ async def _run_phase_h_daily_scan() -> None:
     if not _session_factory:
         return
 
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from sqlalchemy import select
 
-    from cyrenza.matters import resolve_matter
     from cyrenza.models import MatterRow, MatterWorkplanRow
     from cyrenza.workers import TriggerKind, enqueue_trigger
 
@@ -1258,7 +1257,6 @@ async def _check_and_run() -> None:
 
 async def _execute_scheduled_run(run, session) -> None:
     """Execute a single scheduled run as a non-streaming pipeline call."""
-    from cyrenza.agents.registry import AgentRegistry
     from cyrenza.auth.middleware import AuthContext
     from cyrenza.models import ChatRequest
     from cyrenza.pipeline.stream import run_pipeline_sync

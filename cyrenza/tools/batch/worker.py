@@ -29,10 +29,10 @@ ops uniformity.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import or_, select, update
+from sqlalchemy import or_, select
 
 from cyrenza.models import BatchRunRow
 from cyrenza.tools.batch.orchestrator import (

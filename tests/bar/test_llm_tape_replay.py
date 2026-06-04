@@ -19,7 +19,6 @@ import pytest
 
 from cyrenza.pipeline._production_gate import detect as detect_production_gate
 from tests.bar._llm_tape import (
-    Tape,
     assert_tape_outcome,
     load_tape,
     play_tape,

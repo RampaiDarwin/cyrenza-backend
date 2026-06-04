@@ -34,7 +34,6 @@ Coverage targets (each maps to a failure from the 2026-05-11 session):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 import pytest
 
@@ -43,7 +42,6 @@ from cyrenza.pipeline._announce_without_tool import (
     detect_past_tense_fabrication,
 )
 from cyrenza.pipeline._chat_reviewer import (
-    _parse_verdict,
     review_chat_response,
     should_skip_review,
 )

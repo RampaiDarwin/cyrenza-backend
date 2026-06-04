@@ -118,7 +118,7 @@ class TestEmbedText:
 
     @patch("openai.OpenAI")
     def test_embed_text_uses_cache(self, mock_openai_cls):
-        from cyrenza.rag.embeddings import _get_cache, embed_text
+        from cyrenza.rag.embeddings import embed_text
 
         mock_response = MagicMock()
         mock_response.data = [MagicMock(embedding=[0.1, 0.2, 0.3])]

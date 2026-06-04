@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import io
 
-from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
+from cyrenza.tools.artifact_renderers import RENDERERS
 from tests.golden_fixtures.specs import CMA_SEA_POINT, FINANCE_MEMO
 
 

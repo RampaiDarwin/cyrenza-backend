@@ -15,8 +15,7 @@ Covers:
 
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest

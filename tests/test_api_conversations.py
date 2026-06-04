@@ -31,8 +31,6 @@ class TestListConversations:
     @pytest.mark.asyncio
     async def test_lists_conversations_for_tenant(self, test_client):
         # Seed a conversation first
-        from cyrenza.db import get_session
-        from cyrenza.models import ConversationRow
 
         # Use the app's session factory via the test_client
         resp = await test_client.get(

@@ -21,10 +21,9 @@ Phase 7 Tranche 3 additions (M7 + L1):
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import structlog
 

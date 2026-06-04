@@ -7,7 +7,6 @@ logic — just records THAT an edit happened and lightweight diff stats.
 Revision ID: 013
 Revises: 012
 """
-from typing import Union
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB

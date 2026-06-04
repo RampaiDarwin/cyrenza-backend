@@ -45,6 +45,7 @@ those rows are skipped by the agent.
 from __future__ import annotations
 
 import re
+from datetime import UTC
 from time import perf_counter
 from typing import Any
 from urllib.parse import urlparse
@@ -56,7 +57,6 @@ from cyrenza.config import get_settings
 from cyrenza.tools._web_search_cache import cache_get as _cache_get
 from cyrenza.tools._web_search_cache import cache_set as _cache_set
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
-from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -688,7 +688,7 @@ def _build_citation_marker(url: str, domain: str, date: str) -> str:
 def _today_iso() -> str:
     """UTC access-date for citation markers, ISO-8601 YYYY-MM-DD.
     Broken out so tests can monkeypatch it deterministically."""
-    from datetime import datetime, timezone
+    from datetime import datetime
     return datetime.now(UTC).strftime("%Y-%m-%d")
 
 

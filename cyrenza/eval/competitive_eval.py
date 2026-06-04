@@ -41,7 +41,6 @@ serialize via :meth:`to_dict` for offline review.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -51,8 +50,6 @@ import yaml
 
 from cyrenza.eval.head_to_head import (
     _RIVAL_NEUTRAL_SYSTEM_PROMPT,
-    HeadToHeadOutcome,
-    _invoke_rival,
 )
 from cyrenza.eval.judges import JUDGE_DIMENSIONS, score_response
 

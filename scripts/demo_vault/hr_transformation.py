@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 import docx
@@ -10,7 +9,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .facts import Aurora, HRTransform, date_long, usd
+from .facts import HRTransform
 from .styles import (
     add_page_numbers,
     configure_document,
@@ -27,9 +26,9 @@ def gen_program_charter(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "PROGRAM CHARTER — PROJECT COMPASS", size=14)
-    subtitle(doc, f"Aurora 2027 HR Transformation Program")
+    subtitle(doc, "Aurora 2027 HR Transformation Program")
     subtitle(doc, f"Sponsored by: {HRTransform.aurora_chro}, CHRO")
-    subtitle(doc, f"Approved by: Aurora Executive Committee, November 14, 2026")
+    subtitle(doc, "Approved by: Aurora Executive Committee, November 14, 2026")
 
     memo_heading(doc, "1. Program Mission")
     paragraph(
@@ -107,8 +106,8 @@ def gen_current_state_assessment(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "CURRENT STATE ASSESSMENT", size=14)
-    subtitle(doc, f"Aurora HR Function — December 2025 Baseline")
-    subtitle(doc, f"Project Compass — Phase 1 Discovery Deliverable")
+    subtitle(doc, "Aurora HR Function — December 2025 Baseline")
+    subtitle(doc, "Project Compass — Phase 1 Discovery Deliverable")
 
     memo_heading(doc, "1. Workforce Composition")
     paragraph(doc, f"1. Total headcount: {HRTransform.headcount_total:,} (US: {HRTransform.headcount_us:,}; international: {HRTransform.headcount_intl:,}).", indent=0)

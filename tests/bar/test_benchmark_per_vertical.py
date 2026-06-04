@@ -23,8 +23,6 @@ Specifically:
 """
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.eval.competitive_eval import COMPETITOR_PROFILES
 
 CYRENZA_VERTICALS: frozenset[str] = frozenset({

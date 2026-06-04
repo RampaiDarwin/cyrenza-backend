@@ -24,7 +24,6 @@ from cyrenza.tools.batch.coercion import (
     coerce_date,
     coerce_extracted_fields,
     coerce_number,
-    coerce_value,
 )
 from cyrenza.tools.batch.models import (
     EXTRACTED_META_FIELDS,

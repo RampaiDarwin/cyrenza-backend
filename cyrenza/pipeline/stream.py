@@ -17,8 +17,9 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
-from typing import Any
 from collections.abc import AsyncGenerator
+from datetime import UTC
+from typing import Any
 
 import structlog
 from redis.asyncio import Redis
@@ -38,7 +39,7 @@ from cyrenza.llm.providers import (
     MessageEnd,
     stream_with_fallback,
 )
-from cyrenza.llm.registry import ModelInfo, get_model, resolve_model
+from cyrenza.llm.registry import get_model, resolve_model
 from cyrenza.models import (
     ChatRequest,
     ChatResponse,
@@ -63,12 +64,10 @@ from cyrenza.pipeline.events import (
     message_start,
     message_stop,
     ping,
-    safety_warning,
 )
 from cyrenza.pipeline.prompt import build_few_shot_messages, build_system_prompt
 from cyrenza.pipeline.prov_streaming import StreamCitationBuffer
-from cyrenza.tools.registry import ToolRegistry, get_tool_registry
-from datetime import UTC
+from cyrenza.tools.registry import get_tool_registry
 
 logger = structlog.get_logger(__name__)
 
@@ -2856,9 +2855,6 @@ async def run_pipeline(
                             chain. Returns the raw response text."""
                             from cyrenza.llm.providers import (
                                 BlockDelta,
-                                BlockStart,
-                                BlockStop,
-                                MessageEnd,
                             )
                             from cyrenza.llm.providers import (
                                 stream_with_fallback as _swf,
@@ -3907,7 +3903,7 @@ async def _resolve_agent(
     Returns (agent, routing_decision) so the pipeline can stream routing
     metadata to the frontend and persist it to the audit table.
     """
-    from cyrenza.agents.router import RouteDecision, TenantContext
+    from cyrenza.agents.router import RouteDecision
 
     # Build the tenant context once — the router will use it for filtering
     # and the decision handlers below use it for defense-in-depth validation.
@@ -4518,7 +4514,6 @@ async def _persist(
         try:
             from datetime import datetime as _dt
             from datetime import timedelta as _td
-            from datetime import timezone as _tzq
 
             from cyrenza.matters.resolver import find_matter as _fm_q
             from cyrenza.models import AsyncWorkQueueRow as _AWQR

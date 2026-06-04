@@ -26,8 +26,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-import pytest
-
 from cyrenza.tools.artifact_synthesis.provenance import (
     CONSULT_RE,
     ORPHAN_SENTINEL,

@@ -8,8 +8,6 @@ operations and never contribute to the loop count.
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.pipeline.tool_routing import (
     LOOP_HARD_CEILING,
     LOOP_SOFT_WARN,

@@ -25,6 +25,7 @@ Design constraints:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC
 from typing import Any
 
 import structlog
@@ -36,7 +37,6 @@ from cyrenza.knowledge.policies import (
     classify_quality,
     get_tenant_settings,
 )
-from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -377,7 +377,7 @@ async def drain_firm_knowledge_ingest_queue(
     row transitions to ``retrying`` or ``failed`` with the error
     persisted; one poisoned row never stalls the queue.
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from sqlalchemy import or_, select
 

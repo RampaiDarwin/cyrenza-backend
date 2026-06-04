@@ -93,9 +93,9 @@ def gen_creative_brief(output_path: Path) -> None:
 
     memo_heading(doc, "Campaign Snapshot")
     paragraph(doc, f"Campaign Name: \"{Marketing.campaign_name}\"", indent=0)
-    paragraph(doc, f"Duration: H2 2026 (June 1 — December 31)", indent=0)
+    paragraph(doc, "Duration: H2 2026 (June 1 — December 31)", indent=0)
     paragraph(doc, f"Budget: {usd(Marketing.campaign_budget)} (creative + media + PR)", indent=0)
-    paragraph(doc, f"Creative Lead: TBD by Wieden+Kennedy", indent=0)
+    paragraph(doc, "Creative Lead: TBD by Wieden+Kennedy", indent=0)
 
     memo_heading(doc, "The Challenge")
     paragraph(doc, "Aurora's three divisions operate at high quality but lack a unifying brand presence. Customers know specific Aurora subsidiary brands (Polaris, Aurora Industrial Properties) but don't recognize Aurora Holdings as a coherent entity. We need to introduce Aurora as a meaningful brand — not just a holding company name.", align="justify")
@@ -139,7 +139,7 @@ def gen_creative_brief(output_path: Path) -> None:
 
     paragraph(doc, "/s/ Stephanie L. Aldrin", indent=0, italic=True)
     paragraph(doc, f"{Marketing.cmo}, Chief Marketing Officer", indent=0, bold=True)
-    paragraph(doc, f"Aurora Holdings, Inc.", indent=0)
+    paragraph(doc, "Aurora Holdings, Inc.", indent=0)
 
     doc.save(str(output_path))
 
@@ -158,7 +158,7 @@ def gen_campaign_performance_dashboard(output_path: Path) -> None:
     PERCENT = "0.0%"
 
     ws.merge_cells("A1:G1")
-    ws.cell(row=1, column=1, value=f"\"AURORA BUILT\" CAMPAIGN — PERFORMANCE DASHBOARD").font = Font(name="Calibri", size=14, bold=True, color="1F4E78")
+    ws.cell(row=1, column=1, value="\"AURORA BUILT\" CAMPAIGN — PERFORMANCE DASHBOARD").font = Font(name="Calibri", size=14, bold=True, color="1F4E78")
     ws.cell(row=1, column=1).alignment = Alignment(horizontal="center")
 
     ws.merge_cells("A2:G2")
@@ -228,7 +228,7 @@ def gen_pr_plan(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "PUBLIC RELATIONS STRATEGY", size=14)
-    subtitle(doc, f"Aurora 2026 Brand Refresh — PR Workstream")
+    subtitle(doc, "Aurora 2026 Brand Refresh — PR Workstream")
     subtitle(doc, f"Prepared by: {Marketing.pr_agency}")
 
     memo_heading(doc, "Strategic Objectives")

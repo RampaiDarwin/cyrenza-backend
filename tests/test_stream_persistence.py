@@ -11,9 +11,6 @@ Covers:
 """
 from __future__ import annotations
 
-import asyncio
-import time
-
 import pytest
 
 # Import models so Base.metadata is populated before db_session's

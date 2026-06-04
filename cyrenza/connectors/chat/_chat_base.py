@@ -22,8 +22,8 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
 from collections.abc import AsyncIterator, Iterable
+from dataclasses import dataclass, field
 
 from cyrenza.connectors.base import BaseConnector, ConnectorContext
 from cyrenza.knowledge.policies import FirmKnowledgeClass

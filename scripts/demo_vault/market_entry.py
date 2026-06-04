@@ -83,9 +83,9 @@ def gen_market_diagnostic(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "SOUTHEAST ASIA MARKET DIAGNOSTIC", size=14)
-    subtitle(doc, f"Industrial Coatings + Building-Products Distribution Markets")
-    subtitle(doc, f"Project Asteria — Phase 1 Deliverable")
-    subtitle(doc, f"Bridgewater Strategy Partners — May 2026")
+    subtitle(doc, "Industrial Coatings + Building-Products Distribution Markets")
+    subtitle(doc, "Project Asteria — Phase 1 Deliverable")
+    subtitle(doc, "Bridgewater Strategy Partners — May 2026")
 
     memo_heading(doc, "Executive Summary")
     paragraph(
@@ -411,7 +411,7 @@ def gen_executive_briefing(output_path: Path) -> None:
     subtitle(doc, "Briefing date: November 8, 2026")
 
     memo_heading(doc, "Decision Sought")
-    paragraph(doc, f"Approval of Project Asteria — Aurora's 5-year, $114M capital commitment to enter Southeast Asian specialty industrial markets through a portfolio of three entry approaches: Indonesia (joint venture), Vietnam (acquisition), and Philippines (distribution partnership). Expected 23.4% project IRR over the 5-year planning horizon.", align="justify")
+    paragraph(doc, "Approval of Project Asteria — Aurora's 5-year, $114M capital commitment to enter Southeast Asian specialty industrial markets through a portfolio of three entry approaches: Indonesia (joint venture), Vietnam (acquisition), and Philippines (distribution partnership). Expected 23.4% project IRR over the 5-year planning horizon.", align="justify")
 
     memo_heading(doc, "Strategic Logic")
     paragraph(doc, "1. Aurora's North American specialty industrial markets are mature; 4.2% organic growth ceiling.", indent=0)

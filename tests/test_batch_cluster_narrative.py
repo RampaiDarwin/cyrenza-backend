@@ -47,7 +47,6 @@ class TestSummariseCluster:
             "consistency_flags": [],
         }
 
-        from cyrenza.llm.providers import get_provider
         with patch(
             "cyrenza.llm.providers.get_provider",
         ) as provider_patch:

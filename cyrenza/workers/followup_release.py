@@ -29,8 +29,6 @@ specific waits stay queued until the connector starts reporting.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import structlog
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession

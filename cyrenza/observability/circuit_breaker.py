@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 from enum import IntEnum
 from typing import Any
-from collections.abc import Awaitable, Callable
 
 import structlog
 
@@ -100,7 +100,7 @@ class AsyncCircuitBreaker:
             await self._on_success()
             return result
         # rationale: breaker state machine guard; defaults to OPEN on any internal error
-        except Exception as e:
+        except Exception:
             await self._on_failure()
             raise
 

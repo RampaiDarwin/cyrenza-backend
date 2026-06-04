@@ -15,7 +15,6 @@ import pytest
 from cyrenza.pipeline._chat_reviewer import (
     ISSUE_CLASSES,
     MAX_CHAT_REVIEWER_RETRIES,
-    SEVERITY_MAJOR,
     SEVERITY_MINOR,
     ChatReviewIssue,
     ChatReviewVerdict,

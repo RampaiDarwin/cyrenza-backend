@@ -15,7 +15,7 @@ live artifacts + edits + eval runs. These tests verify:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -26,19 +26,13 @@ from cyrenza.db import Base
 from cyrenza.learning.effectiveness import (
     compute_effectiveness_for_window,
     persist_effectiveness_cells,
-    run_weekly_rollup,
 )
 from cyrenza.models import (
-    AgentEvalRunRow,
     ArtifactRow,
     ConversationRow,
-    MessageRow,
     TenantLearningEffectivenessRow,
     TenantRow,
     UserRow,
-    WorkflowOutputEditRow,
-    WorkflowRow,
-    WorkflowRunRow,
     WorkspaceRow,
 )
 

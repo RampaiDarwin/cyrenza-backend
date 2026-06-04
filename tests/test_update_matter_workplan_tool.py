@@ -12,16 +12,11 @@ Locks the contract for the agent-facing workplan-write tool:
 """
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
 from cyrenza.matters import (
-    WorkplanUpdate,
-    load_or_create_workplan,
     load_workplan,
     resolve_matter,
-    update_workplan,
 )
 from cyrenza.tools.base import ToolContext
 from cyrenza.tools.update_matter_workplan import UpdateMatterWorkplanTool

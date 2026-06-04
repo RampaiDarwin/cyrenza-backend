@@ -18,17 +18,12 @@ Locks the contract that:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
 from cyrenza.matters import resolve_matter
-from cyrenza.matters.workplan import (
-    WorkplanUpdate,
-    load_or_create_workplan,
-    update_workplan,
-)
 from cyrenza.models import (
     AgentConsultationRow,
     AsyncWorkQueueRow,
@@ -40,7 +35,6 @@ from cyrenza.models import (
     WorkspaceRow,
 )
 from cyrenza.pipeline._response_followups import parse_followup_intents
-from cyrenza.pipeline.prompt import _render_audience_block
 from cyrenza.workers.followup_release import (
     release_incomplete_followups_for_connector,
 )

@@ -36,8 +36,6 @@ Create Date: 2026-05-05
 """
 from __future__ import annotations
 
-from typing import Union
-
 from alembic import op
 
 revision: str = "069"

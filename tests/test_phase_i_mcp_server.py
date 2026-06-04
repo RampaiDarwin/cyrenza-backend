@@ -17,7 +17,6 @@ Covers:
 """
 from __future__ import annotations
 
-import asyncio
 import json
 
 import pytest
@@ -32,7 +31,6 @@ from cyrenza.mcp_server.protocol import (
     MCPError,
     MCPErrorCode,
     MCPRequest,
-    MCPResponse,
     parse_request,
     response_error,
     response_result,

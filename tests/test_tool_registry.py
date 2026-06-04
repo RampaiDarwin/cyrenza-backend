@@ -4,8 +4,6 @@ Tool registry tests — init, lookup, listing, Anthropic schema generation.
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.tools.registry import ToolRegistry, init_tool_registry
 
 # Phase D (2026-05-15) — registry shape change.

@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from cyrenza.agents.spec import AgentSpec, FewShotExample, ModelConfig
+from cyrenza.agents.spec import AgentSpec, FewShotExample
 
 
 def _minimal_spec(**overrides) -> dict:
@@ -177,4 +177,4 @@ class TestNamingConvention:
                 violations.append(f"{aid}: has version suffix")
             if "-agent" in aid and not aid.startswith("delegate"):
                 violations.append(f"{aid}: contains '-agent' infix")
-        assert not violations, f"Naming violations:\n" + "\n".join(violations)
+        assert not violations, "Naming violations:\n" + "\n".join(violations)

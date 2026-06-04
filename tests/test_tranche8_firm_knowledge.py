@@ -32,7 +32,6 @@ import pytest
 
 from cyrenza.knowledge.ingest import (
     ArtifactIngestInput,
-    ArtifactIngestResult,
     ingest_artifact,
 )
 from cyrenza.knowledge.policies import (
@@ -54,8 +53,6 @@ from cyrenza.learning.refinement import (
     confidence_from_count,
 )
 from cyrenza.learning.validators import (
-    MAX_OVERRIDE_LEN,
-    MIN_OVERRIDE_LEN,
     validate_override_candidate,
 )
 from cyrenza.memory.correction_detector import (

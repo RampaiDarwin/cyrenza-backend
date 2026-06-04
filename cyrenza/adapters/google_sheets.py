@@ -15,7 +15,6 @@ import httpx
 import structlog
 
 from cyrenza.adapters.base import BaseAdapter, PushResult
-from cyrenza.exceptions import AdapterError
 
 logger = structlog.get_logger(__name__)
 

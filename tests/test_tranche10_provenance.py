@@ -13,15 +13,9 @@ Covers:
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
-
-import pytest
-
 from cyrenza.tools.artifact_synthesis.provenance import (
-    NUMERIC_CLAIM_RE,
     PROV_RE,
     ProvenanceMap,
-    ProvenanceRecord,
     _stable_marker_id,
     _strip_markers,
     numeric_claims,

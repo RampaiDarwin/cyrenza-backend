@@ -20,7 +20,6 @@ import io
 import zipfile
 
 from cyrenza.eval.cyrenza_quality_metrics import (
-    COMPLIANCE_TRIGGERS,
     COMPOSITE_WEIGHTS,
     compute_cyrenza_quality,
     score_audit_trail,

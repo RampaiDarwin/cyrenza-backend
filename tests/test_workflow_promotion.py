@@ -15,13 +15,10 @@ Two layers:
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 import pytest
 import yaml
 
 from cyrenza.workflows.promote_to_catalog import (
-    PromotionInputs,
     draft_procedure_from_tool_calls,
     infer_deliverable_type,
     infer_required_inputs_from_attachments,

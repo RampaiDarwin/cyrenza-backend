@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
 from urllib.parse import urlsplit

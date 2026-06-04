@@ -19,7 +19,7 @@ workspaces) it needs into the same in-memory DB by reusing the
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 

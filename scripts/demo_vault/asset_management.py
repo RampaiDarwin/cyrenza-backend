@@ -10,7 +10,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .facts import AssetManagement, date_long, usd, usd_in_millions
+from .facts import AssetManagement, date_long, usd
 from .styles import (
     add_page_numbers,
     configure_document,
@@ -28,7 +28,7 @@ def gen_quarterly_asset_report(output_path: Path) -> None:
 
     title(doc, "QUARTERLY ASSET MANAGEMENT REPORT", size=14)
     subtitle(doc, f"{AssetManagement.matter_name}")
-    subtitle(doc, f"Reporting Quarter: Q3 2026")
+    subtitle(doc, "Reporting Quarter: Q3 2026")
 
     memo_heading(doc, "Executive Summary")
     paragraph(
@@ -62,9 +62,9 @@ def gen_quarterly_asset_report(output_path: Path) -> None:
         table.rows[i].cells[1].text = v
 
     memo_heading(doc, "Quarterly Performance — Q3 2026")
-    paragraph(doc, f"Revenue: $2.32M (vs. $2.18M Q3 2025; +6.4% YoY).", indent=0)
-    paragraph(doc, f"Operating expenses: $0.75M (vs. $0.71M Q3 2025; +5.6% YoY).", indent=0)
-    paragraph(doc, f"NOI: $1.57M (vs. $1.47M Q3 2025; +6.8% YoY).", indent=0)
+    paragraph(doc, "Revenue: $2.32M (vs. $2.18M Q3 2025; +6.4% YoY).", indent=0)
+    paragraph(doc, "Operating expenses: $0.75M (vs. $0.71M Q3 2025; +5.6% YoY).", indent=0)
+    paragraph(doc, "NOI: $1.57M (vs. $1.47M Q3 2025; +6.8% YoY).", indent=0)
     paragraph(doc, f"Annualized NOI: {usd(AssetManagement.annualized_noi)} (vs. $7.85M annualized Q3 2025).", indent=0)
 
     memo_heading(doc, "Leasing Activity Q3 2026")
@@ -257,7 +257,7 @@ def gen_lease_abstract(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "LEASE ABSTRACT", size=14)
-    subtitle(doc, f"NorCal Logistics Group — Building A, Lakeside Phase I")
+    subtitle(doc, "NorCal Logistics Group — Building A, Lakeside Phase I")
     subtitle(doc, "(Largest Tenant — 145,000 SF)")
 
     table = doc.add_table(rows=20, cols=2)

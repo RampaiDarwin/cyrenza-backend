@@ -11,7 +11,7 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -28,7 +28,6 @@ from cyrenza.observability.drift import (
     reviewer_drift_check,
 )
 from cyrenza.observability.rollups import (
-    ReviewerRollupRow,
     persist_reviewer_rollup,
     rollup_reviewer_outcomes,
 )

@@ -39,14 +39,13 @@ the agent's prior output may have violated the corrected pattern.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import (
-    ConversationRow,
     MatterConversationLinkRow,
     MatterRow,
     MatterWorkplanRow,

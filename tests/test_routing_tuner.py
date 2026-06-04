@@ -18,17 +18,14 @@ Coverage:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
-from unittest.mock import patch
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cyrenza.learning import routing_tuner
 from cyrenza.learning.routing_tuner import (
-    LLM_TIEBREAK_RATE_TRIGGER,
     MIN_AUDIT_VOLUME,
     aggregate_audits,
     apply_proposal,

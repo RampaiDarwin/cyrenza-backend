@@ -5,7 +5,7 @@ Marks accounts for deletion, then purges all associated data after retention per
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 import structlog
 from sqlalchemy import delete, select, update

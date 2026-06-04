@@ -106,7 +106,6 @@ class TestAuthMiddlewareIntegration:
 
     @pytest.mark.asyncio
     async def test_new_bcrypt_key_authenticates_via_middleware_path(self, db_session):
-        from datetime import datetime, timezone
 
         from cyrenza.models import ApiKeyRow, TenantRow, UserRow
 

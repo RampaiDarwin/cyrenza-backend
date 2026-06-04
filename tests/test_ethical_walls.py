@@ -21,13 +21,11 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from cyrenza.memory.recall import recall_memories
 from cyrenza.memory.store import store_memory
 from cyrenza.models import (
-    MemoryRow,
     TenantRow,
     UserRow,
     VaultFileRow,

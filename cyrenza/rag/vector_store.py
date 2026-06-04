@@ -789,7 +789,6 @@ class VectorStore:
             return set()
 
         def _sync_list() -> set[str]:
-            import weaviate.classes.query as wq
             collection = self._client.collections.get(COLLECTION_NAME)
             seen: set[str] = set()
             # Weaviate returns up to ``limit`` per call; we page until

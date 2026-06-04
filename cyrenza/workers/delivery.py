@@ -27,15 +27,13 @@ audit log directly.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone, UTC
-from typing import Any
+from datetime import UTC, datetime
 
 import structlog
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import (
-    AgentInitiativeDecisionRow,
     MatterRow,
 )
 

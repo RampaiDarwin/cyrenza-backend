@@ -38,12 +38,10 @@ against learning from a one-off week. A tenant with no signal yet
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone, UTC
-from typing import Any
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert as _pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import (

@@ -9,8 +9,6 @@ confirm it produces instances ready for ``raise``.
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.exceptions import (
     AuthFailedError,
     ContextExceededError,

@@ -17,10 +17,7 @@ from __future__ import annotations
 import io
 import re
 from pathlib import Path
-from unittest.mock import MagicMock, patch
-
-import pytest
-import pytest_asyncio
+from unittest.mock import patch
 
 from cyrenza import models as _models  # noqa: F401 — register tables
 
@@ -553,7 +550,6 @@ class TestTemplateEndpoint:
 
     def test_create_template_source_accepts_pptx(self):
         """Static: routers/templates.py's format whitelist includes pptx."""
-        from pathlib import Path
 
         src = Path("cyrenza/routers/templates.py").read_text()
         # Look for the tuple containing pptx in the format check.

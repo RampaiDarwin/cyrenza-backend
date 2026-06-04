@@ -18,8 +18,7 @@ Locks the contract for:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
-from typing import Any
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -34,7 +33,6 @@ from cyrenza.matters import (
     add_matter_owner,
     analyse_workspace,
     compute_matter_kpis,
-    list_matter_owners,
     persist_daily_snapshot,
     persist_findings_as_memories,
     remove_matter_owner,
@@ -55,12 +53,10 @@ from cyrenza.matters.workplan import (
 from cyrenza.models import (
     AgentInitiativeDecisionRow,
     AsyncWorkQueueRow,
-    MatterKpiSnapshotRow,
     MatterShareRow,
     MemoryRow,
     TenantRow,
     UserRow,
-    WorkspaceMemberRow,
     WorkspaceRow,
 )
 

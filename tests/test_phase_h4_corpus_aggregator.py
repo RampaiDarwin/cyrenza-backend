@@ -21,14 +21,11 @@ import pytest
 
 from cyrenza.knowledge.corpus_aggregator import (
     SOURCE_BADGES,
-    CorpusHit,
-    CorpusSearchResult,
     _badge_for_hit,
     firm_knowledge_corpus_search,
 )
 from cyrenza.knowledge.policies import (
     FIRM_GENERATED_SOURCE_TYPE,
-    FirmKnowledgeClass,
     ProvenanceSource,
 )
 

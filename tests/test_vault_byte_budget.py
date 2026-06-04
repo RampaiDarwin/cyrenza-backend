@@ -20,7 +20,7 @@ Coverage:
 from __future__ import annotations
 
 import io
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio

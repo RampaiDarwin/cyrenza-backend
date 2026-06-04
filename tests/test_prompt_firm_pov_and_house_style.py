@@ -14,8 +14,6 @@ Two contracts locked here:
 """
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.pipeline.prompt import build_system_prompt
 
 

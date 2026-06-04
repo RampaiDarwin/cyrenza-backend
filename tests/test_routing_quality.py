@@ -54,7 +54,6 @@ import pytest
 from tests.routing_ground_truth import (
     ALL_GROUND_TRUTH,
     GroundTruthPair,
-    industry_ground_truth,
 )
 
 # =============================================================================

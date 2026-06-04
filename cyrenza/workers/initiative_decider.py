@@ -27,7 +27,7 @@ async-work budget envelope.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 import structlog

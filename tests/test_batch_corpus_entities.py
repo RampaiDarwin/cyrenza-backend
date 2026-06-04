@@ -16,10 +16,10 @@ Covers:
 
 from __future__ import annotations
 
+from datetime import UTC
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from datetime import UTC
 
 # =============================================================================
 # top_entities_across_documents
@@ -350,7 +350,7 @@ class TestVaultCorpusClusterDetailsTool:
     async def test_cross_tenant_returns_not_found(self):
         """A batch_run_id owned by another tenant must 404-equivalent
         — don't leak existence."""
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from cyrenza.models import BatchRunRow
         from cyrenza.tools.vault_corpus_cluster_details import (
@@ -377,7 +377,7 @@ class TestVaultCorpusClusterDetailsTool:
 
     @pytest.mark.asyncio
     async def test_include_results_false_strips_heavy_payloads(self):
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from cyrenza.models import BatchRunRow
         from cyrenza.tools.vault_corpus_cluster_details import (
@@ -417,7 +417,7 @@ class TestVaultCorpusClusterDetailsTool:
 
     @pytest.mark.asyncio
     async def test_include_results_true_surfaces_per_doc_lists(self):
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from cyrenza.models import BatchRunRow
         from cyrenza.tools.vault_corpus_cluster_details import (
@@ -451,7 +451,7 @@ class TestVaultCorpusClusterDetailsTool:
 
     @pytest.mark.asyncio
     async def test_emits_drill_down_metric(self):
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from cyrenza.models import BatchRunRow
         from cyrenza.tools.vault_corpus_cluster_details import (

@@ -12,7 +12,6 @@ from functools import lru_cache
 from typing import Any, Literal
 
 from dotenv import dotenv_values
-from pydantic import Field
 from pydantic_settings import BaseSettings
 
 

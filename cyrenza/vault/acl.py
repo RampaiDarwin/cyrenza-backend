@@ -24,9 +24,9 @@ restricted rows the SQL couldn't exclude cheaply.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from collections.abc import Callable
 
 from sqlalchemy import Select, and_, or_
 

@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from collections.abc import Iterable
 
 import structlog
 
@@ -32,7 +31,6 @@ from cyrenza.tools.artifact_synthesis.spec import (
     ArtifactSpec,
     Audience,
     SynthesisResult,
-    SynthesizedSection,
 )
 from cyrenza.tools.artifact_synthesis.templates import required_headings
 

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from cyrenza.llm.registry import MODELS, CostTier
+from cyrenza.llm.registry import MODELS
 from cyrenza.llm.routing.capabilities import KNOWN_CAPABILITIES, score_capability
 
 

@@ -7,7 +7,7 @@ entry fires AT MOST ONCE (tracked via the watcher's
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog

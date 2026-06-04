@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 import structlog
 
 from cyrenza.config import get_settings
-from cyrenza.exceptions import ConnectorError
 
 logger = structlog.get_logger(__name__)
 
@@ -44,7 +43,7 @@ async def _check_and_sync() -> None:
     """Find due connector syncs and execute them."""
     from sqlalchemy import and_, select, text
 
-    from cyrenza.db import _session_factory, get_redis
+    from cyrenza.db import _session_factory
     from cyrenza.models import ConnectorConfigRow
 
     if not _session_factory:

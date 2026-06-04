@@ -16,8 +16,7 @@ Endpoints:
 
 from __future__ import annotations
 
-from datetime import datetime, UTC
-from typing import Any
+from datetime import UTC, datetime
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -216,7 +215,6 @@ async def get_smoke_status(
     require_admin(auth)
     from datetime import datetime as _dt
     from datetime import timedelta
-    from datetime import timezone as _tz
 
     from sqlalchemy import select
 

@@ -50,8 +50,8 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Any
 from collections.abc import AsyncIterator
+from typing import Any
 
 import structlog
 

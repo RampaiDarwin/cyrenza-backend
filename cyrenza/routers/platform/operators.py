@@ -10,12 +10,9 @@ should grow a dedicated ``platform_operators`` table that records role
 
 from __future__ import annotations
 
-import uuid
-from datetime import UTC, datetime
-
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import or_, select, text
+from sqlalchemy import select, text
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.models import UserRow

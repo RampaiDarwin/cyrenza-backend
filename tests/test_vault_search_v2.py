@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import uuid
-from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -274,7 +273,6 @@ async def test_match_type_labelling():
     # FE codegen. Grep-level check.
     from pathlib import Path
 
-    from cyrenza.tools.vault.hybrid_search import hybrid_search as _
     src = Path("cyrenza/tools/vault/hybrid_search.py").read_text()
     assert '"filename"' in src
     assert '"semantic"' in src

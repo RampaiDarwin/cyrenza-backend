@@ -9,8 +9,6 @@ behaviour.
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.tools._orphan_scan import scan_orphan_sentinels
 from cyrenza.tools.artifact_synthesis.provenance import ORPHAN_SENTINEL
 

@@ -16,13 +16,13 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from datetime import UTC
 from typing import Any
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import MemoryRow
-from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -539,7 +539,7 @@ async def _get_recent_memories(
     days: int = 30,
 ) -> list[str]:
     """Load recent memory content strings for deduplication."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from sqlalchemy import and_, select
 

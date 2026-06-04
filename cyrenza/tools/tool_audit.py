@@ -38,7 +38,7 @@ schema not yet migrated in tests), the caller is not affected.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog

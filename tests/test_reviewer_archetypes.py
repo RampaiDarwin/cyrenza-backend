@@ -27,7 +27,6 @@ import yaml
 
 from cyrenza.tools.artifact_synthesis.reviewer import (
     ARTIFACT_TYPE_TO_ARCHETYPE,
-    INDUSTRY_REVIEWER_AGENT_IDS,
     REVIEWER_AGENT_ID,
     _pick_reviewer_agent_id,
     _resolve_archetype,

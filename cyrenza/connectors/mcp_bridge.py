@@ -10,7 +10,7 @@ sources without writing a dedicated connector.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 import httpx
 import structlog

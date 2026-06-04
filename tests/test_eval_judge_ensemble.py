@@ -23,7 +23,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza.eval.judges import (
-    JUDGE_DIMENSIONS,
     JudgeEnsembleResult,
     JudgeScores,
     _median_composite,

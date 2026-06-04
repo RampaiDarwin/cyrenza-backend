@@ -32,7 +32,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 
 import structlog
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.db import get_session_factory, init_db

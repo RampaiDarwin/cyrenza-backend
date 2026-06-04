@@ -22,7 +22,6 @@ purely an operational convenience.
 
 from __future__ import annotations
 
-import logging
 import time
 from collections.abc import AsyncIterator
 

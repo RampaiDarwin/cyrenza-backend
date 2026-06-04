@@ -17,12 +17,11 @@ Two layers:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from cyrenza.workflows.learning_aggregator import (
-    ClusterSummary,
     WeeklyTrendCell,
     _bucket_week_start,
     _classify_trend,

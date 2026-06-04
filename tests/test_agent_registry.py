@@ -4,7 +4,6 @@ AgentRegistry tests — load YAMLs, lookup, filtering, archetype defaults.
 
 from __future__ import annotations
 
-import pytest
 import yaml
 
 from cyrenza.agents.registry import ARCHETYPE_DEFAULTS, AgentRegistry

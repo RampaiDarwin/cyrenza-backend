@@ -24,7 +24,6 @@ from dataclasses import dataclass
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
 
 # Import models at module level so they register with ``Base.metadata``
 # before the per-test fixture runs ``create_all``. Importing them
@@ -71,8 +70,6 @@ async def test_resolver_hides_confidential_from_non_owner(isolated_db):
     """Non-owner sees workspace-default; doesn't see confidential.
     Owner sees both. Admin bypasses ACL and sees both.
     """
-    from cyrenza.models import VaultFileRow, VaultFolderRow
-    from cyrenza.vault.resolver import resolve_folder_to_file_ids
 
     tenant_id = "test-tenant-456"
     workspace_id = "ws-2"
@@ -127,8 +124,6 @@ async def test_resolver_hides_confidential_from_non_owner(isolated_db):
 
 @pytest.mark.asyncio
 async def test_resolver_restricted_file_respects_allowed_users(isolated_db):
-    from cyrenza.models import VaultFileRow, VaultFolderRow
-    from cyrenza.vault.resolver import resolve_folder_to_file_ids
 
     tenant_id = "test-tenant-456"
     workspace_id = "ws-3"

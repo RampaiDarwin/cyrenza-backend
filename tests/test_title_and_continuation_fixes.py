@@ -11,8 +11,6 @@ Two adjacent fixes shipped together:
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.pipeline.stream import (
     _TITLE_SYSTEM_PROMPT,
     TITLE_MAX_LEN,

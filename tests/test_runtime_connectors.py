@@ -13,7 +13,6 @@ Covers the pieces end-to-end without hitting any real paid API:
 
 from __future__ import annotations
 
-from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -21,11 +20,7 @@ import pytest
 from cyrenza.billing.runtime_connector_spend import (
     BudgetExceededError,
     check_and_reserve,
-    current_spend,
 )
-from cyrenza.connectors.commercial_real_estate.costar import CoStarConnector
-from cyrenza.connectors.finance.capiq import CapIQConnector
-from cyrenza.connectors.legal.westlaw import WestlawConnector
 from cyrenza.connectors.runtime import (
     BaseRuntimeConnector,
     RuntimeQueryItem,
@@ -39,8 +34,6 @@ from cyrenza.tools.artifact_synthesis.provenance import (
 )
 from cyrenza.tools.base import ErrorCode, ToolContext
 from cyrenza.tools.capiq_query import CapIQQueryTool
-from cyrenza.tools.costar_query import CoStarQueryTool
-from cyrenza.tools.westlaw_query import WestlawQueryTool
 
 # ---------------------------------------------------------------------------
 # Tool-registry smoke: all three tools register and validate.

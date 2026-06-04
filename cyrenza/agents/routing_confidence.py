@@ -29,9 +29,9 @@ both are noise and the LLM won't disambiguate.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
-from collections.abc import Sequence
 
 
 class GateAction(str, Enum):

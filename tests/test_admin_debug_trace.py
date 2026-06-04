@@ -13,7 +13,7 @@ suite remains fast and doesn't need live auth — the same pattern
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio

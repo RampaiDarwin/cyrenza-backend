@@ -14,9 +14,8 @@ Covers:
 
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timedelta, timezone, UTC
-from unittest.mock import AsyncMock, patch
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -24,7 +23,6 @@ from cyrenza.models import (
     AgentWatcherRow,
     TenantRow,
     UserRow,
-    VaultFileRow,
     WatcherFiringRow,
 )
 from cyrenza.tools.base import ToolContext
@@ -44,13 +42,10 @@ from cyrenza.watchers.deadline_extraction import (
     _DATE_HINT_RE,
     _parse_classifier,
     _strip_fence,
-    extract_and_register_deadlines,
 )
 from cyrenza.watchers.engine import (
-    FiringPayload,
     _filter_matches,
     push_document_event,
-    run_tick,
 )
 from cyrenza.watchers.market_data import FEED_REGISTRY, check_market_data
 from cyrenza.watchers.topic_change import _change_ratio, _hash_snippets
@@ -274,7 +269,6 @@ async def test_market_data_no_firing_when_feed_missing(db_session):
 @pytest.mark.asyncio
 async def test_market_data_threshold_fires(db_session, monkeypatch):
     await _seed_tenant(db_session)
-    from cyrenza.watchers.market_data import FEED_REGISTRY
 
     class _Fake:
         async def fetch_metric(self, *, symbol, metric):
@@ -301,7 +295,6 @@ async def test_market_data_threshold_fires(db_session, monkeypatch):
 @pytest.mark.asyncio
 async def test_market_data_crosses_above(db_session):
     await _seed_tenant(db_session)
-    from cyrenza.watchers.market_data import FEED_REGISTRY
 
     class _Fake:
         async def fetch_metric(self, *, symbol, metric):

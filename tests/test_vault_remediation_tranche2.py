@@ -6,9 +6,7 @@ finding id so a failure points straight at the fix that regressed.
 
 from __future__ import annotations
 
-import io
-import zipfile
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest

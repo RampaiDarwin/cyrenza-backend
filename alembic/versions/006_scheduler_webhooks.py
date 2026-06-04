@@ -4,11 +4,9 @@ Revision ID: 006
 Revises: 005
 Create Date: 2026-04-04
 """
-from typing import Union
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 
 from alembic import op
 

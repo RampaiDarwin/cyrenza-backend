@@ -37,14 +37,12 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
-from typing import Any
+from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cyrenza.matters.view import load_matter_view
 from cyrenza.models import (
     AgentInitiativeDecisionRow,
     AsyncWorkQueueRow,
@@ -52,7 +50,6 @@ from cyrenza.models import (
     MatterWorkplanRow,
 )
 from cyrenza.workers.initiative_decider import (
-    InitiativeDecision,
     _SubTaskResult,
     decide_initiative,
 )

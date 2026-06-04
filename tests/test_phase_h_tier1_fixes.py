@@ -23,9 +23,7 @@ Locks the contract that:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
-from types import SimpleNamespace
-from typing import Any
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest

@@ -7,7 +7,7 @@ from pathlib import Path
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
-from ..facts import Aurora, ProjectTriton, date_long
+from ..facts import ProjectTriton, date_long
 
 _TITLE = Font(name="Calibri", size=14, bold=True, color="1F4E78")
 _HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
@@ -56,8 +56,8 @@ def generate(output_path: Path) -> None:
         ]),
         ("Buyer Closing Deliverables", [
             ("Buyer's officer certificate (reps bring-down + covenant compliance)", "Aurora GC", "Drafted", "—", "To be signed by CEO at Closing"),
-            ("Wire of Equity Value less Escrow Amount to paying agent", "Aurora Treasury", "Pending", "—", f"$417,350,000 cash"),
-            ("Wire of Escrow Amount to Citibank N.A.", "Aurora Treasury", "Pending", "—", f"$24,350,000 cash"),
+            ("Wire of Equity Value less Escrow Amount to paying agent", "Aurora Treasury", "Pending", "—", "$417,350,000 cash"),
+            ("Wire of Escrow Amount to Citibank N.A.", "Aurora Treasury", "Pending", "—", "$24,350,000 cash"),
             ("Executed Escrow Agreement", "Aurora GC + Stockholder Rep + Citibank", "Pending", "—", "Signature pages collected morning of Closing"),
             ("Resolutions of Aurora's board approving acquisition", "Aurora GC", "Adopted", "May 21, 2026", "Adopted at May 2026 board meeting"),
             ("Aurora's good standing certificate (DE)", "DE Secretary of State", "Ordered", "—", "Expected delivery May 19, 2026"),

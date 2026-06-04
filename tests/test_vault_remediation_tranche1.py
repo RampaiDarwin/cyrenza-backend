@@ -7,7 +7,7 @@ point directly at the fix they regress.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest

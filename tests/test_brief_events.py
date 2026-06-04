@@ -83,7 +83,7 @@ def _item(source_id="src-1", title="Test event", **extra):
 @pytest.fixture(autouse=True)
 def _stub_delivery():
     """Don't actually try to email/Slack from tests."""
-    from cyrenza.scheduler.brief_delivery import STATUS_SENT, DeliveryResult
+    from cyrenza.scheduler.brief_delivery import STATUS_SENT
 
     async def _fake_deliver(*args, **kwargs):
         return {"inapp": {"status": STATUS_SENT, "detail": {}}}

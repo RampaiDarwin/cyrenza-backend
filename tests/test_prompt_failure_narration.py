@@ -9,8 +9,6 @@ belongs in the prose, not in machine-readable badges).
 """
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.pipeline.prompt import (
     FAILURE_NARRATION_BLOCK,
     build_system_prompt,

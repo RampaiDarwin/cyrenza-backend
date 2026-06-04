@@ -25,7 +25,6 @@ path. These tests lock that contract:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 from cyrenza.tools.artifact_synthesis.engine import (
     _CONVICTION_FLOOR_FOR_RECOMMENDATIONS,

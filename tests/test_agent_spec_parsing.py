@@ -7,7 +7,6 @@ in the repo through AgentSpec to catch drift at merge time.
 
 from __future__ import annotations
 
-import glob
 from pathlib import Path
 
 import pytest

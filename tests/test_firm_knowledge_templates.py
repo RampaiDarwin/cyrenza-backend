@@ -14,10 +14,9 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 import pytest
-import pytest_asyncio
 from sqlalchemy import select
 
 from cyrenza import models as _models  # noqa: F401

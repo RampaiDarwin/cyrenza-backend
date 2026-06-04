@@ -5,8 +5,6 @@ Vault file storage — GCS, S3, or local filesystem.
 from __future__ import annotations
 
 import asyncio
-import logging
-import os
 import uuid
 from pathlib import Path
 from typing import Any

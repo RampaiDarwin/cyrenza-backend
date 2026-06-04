@@ -14,7 +14,6 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 
 # Importing cyrenza.models has the side-effect of registering every table on
 # Base.metadata. Without this, the db_session fixture's create_all misses
@@ -35,7 +34,6 @@ class TestBulkUploadPendingId:
         """_ingest_vault_file(pending_id=X) must find the row iff X is a
         PendingIngestionRow.id. Passing a VaultFileRow.id (the old bug) finds
         nothing and silently no-ops. This test pins the contract."""
-        from cyrenza.app import _ingest_vault_file
         from cyrenza.models import PendingIngestionRow
 
         pending = PendingIngestionRow(

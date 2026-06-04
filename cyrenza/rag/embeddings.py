@@ -5,7 +5,6 @@ Embeddings — OpenAI text-embedding-3-small.
 from __future__ import annotations
 
 import hashlib
-import logging
 from typing import Any
 
 import structlog

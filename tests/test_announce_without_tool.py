@@ -20,7 +20,6 @@ import pytest
 
 from cyrenza.pipeline._announce_without_tool import (
     ANNOUNCE_REMEDIATION_TEXT,
-    INTENT_PHRASE_RE,
     MAX_ANNOUNCE_REMEDIATION_RETRIES,
     build_remediation_messages,
     detect,

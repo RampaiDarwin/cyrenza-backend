@@ -4,11 +4,7 @@ Billing tests — usage recording, quota enforcement, per-model pricing.
 
 from __future__ import annotations
 
-import uuid
-from unittest.mock import AsyncMock, patch
-
 import pytest
-import pytest_asyncio
 
 
 class TestRecordUsage:

@@ -11,7 +11,6 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 
 from cyrenza import models as _models  # noqa: F401
 
@@ -60,10 +59,8 @@ async def _seed_user_and_memories(
 class TestSynthesizeUserProfile:
     @pytest.mark.asyncio
     async def test_creates_new_profile_when_absent(self, db_session):
-        from sqlalchemy import select
 
         from cyrenza.memory.profile import synthesize_user_profile
-        from cyrenza.models import MemoryRow
 
         await _seed_user_and_memories(db_session)
 

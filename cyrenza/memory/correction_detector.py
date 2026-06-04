@@ -27,8 +27,6 @@ from dataclasses import dataclass
 
 import structlog
 
-from cyrenza.config import get_settings
-
 logger = structlog.get_logger(__name__)
 
 

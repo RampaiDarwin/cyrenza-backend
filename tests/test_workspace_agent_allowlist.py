@@ -13,8 +13,6 @@ filters against.
 
 from __future__ import annotations
 
-import uuid
-
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -23,8 +21,6 @@ from cyrenza.auth.middleware import AuthContext
 from cyrenza.db import Base
 from cyrenza.models import (
     TenantRow,
-    WorkspaceMemberRow,
-    WorkspaceRole,
     WorkspaceRow,
 )
 from cyrenza.routers.agents import _resolve_agent_allowlist

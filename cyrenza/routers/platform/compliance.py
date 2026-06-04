@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import func, select, text
+from sqlalchemy import select, text
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.routers.platform._common import require_platform_admin

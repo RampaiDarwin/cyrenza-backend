@@ -10,8 +10,7 @@ Locks the contract for the bounded async sub-task:
 """
 from __future__ import annotations
 
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -28,7 +27,6 @@ from cyrenza.matters.event_hooks import (
 from cyrenza.models import AsyncWorkQueueRow
 from cyrenza.workers.initiative_decider import _SubTaskResult
 from cyrenza.workers.sub_task_runner import (
-    _apply_workplan_updates,
     _parse_subtask_response,
     run_sub_task,
 )

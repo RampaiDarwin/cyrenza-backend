@@ -8,7 +8,6 @@ whose network drops mid-response reconnects with
 """
 from __future__ import annotations
 
-import asyncio
 import time
 import uuid
 from collections.abc import AsyncIterator

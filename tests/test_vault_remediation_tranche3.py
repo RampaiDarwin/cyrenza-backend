@@ -9,8 +9,8 @@ doc, L4 error-message consistency).
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -415,9 +415,6 @@ class TestTranche3Wiring:
     def test_workspaces_package_exports_cascade(self):
         from cyrenza.workspaces.cascade import (
             WorkspaceNotEmpty,
-            assert_workspace_empty_of_vault,
-            cascade_delete_vault_for_workspace,
-            count_live_vault_files,
         )
         assert issubclass(WorkspaceNotEmpty, RuntimeError)
 

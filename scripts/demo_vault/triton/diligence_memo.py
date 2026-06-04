@@ -6,14 +6,13 @@ from pathlib import Path
 
 import docx
 
-from ..facts import Aurora, ProjectTriton, SterlingCrest, date_long, usd, usd_in_millions
+from ..facts import ProjectTriton, SterlingCrest, date_long
 from ..styles import (
     add_page_numbers,
     configure_document,
     memo_heading,
     page_break,
     paragraph,
-    subtitle,
     title,
 )
 
@@ -27,10 +26,10 @@ def generate(output_path: Path) -> None:
     title(doc, "MEMORANDUM", size=16)
     paragraph(doc, "PRIVILEGED & CONFIDENTIAL — ATTORNEY-CLIENT WORK PRODUCT", indent=0, bold=True, align="center")
 
-    paragraph(doc, f"\nTo:        Aurora Holdings — Project Triton Deal Team", indent=0)
+    paragraph(doc, "\nTo:        Aurora Holdings — Project Triton Deal Team", indent=0)
     paragraph(doc, f"From:    {SterlingCrest.lead_partner_name} ({SterlingCrest.legal_name})", indent=0)
     paragraph(doc, f"Date:     {date_long(ProjectTriton.target_signing_date.replace(day=10))}", indent=0)
-    paragraph(doc, f"Re:        Project Triton — Diligence Findings and Issues Memo", indent=0, bold=True)
+    paragraph(doc, "Re:        Project Triton — Diligence Findings and Issues Memo", indent=0, bold=True)
 
     paragraph(
         doc,

@@ -5,15 +5,11 @@ Create downloadable artifacts — DOCX, PDF, PPTX, XLSX, CSV, etc.
 from __future__ import annotations
 
 import io
-import json
 import uuid
-from datetime import datetime, timezone
 from typing import Any
 
 import structlog
 
-from cyrenza.config import get_settings
-from cyrenza.models import ArtifactRow
 from cyrenza.tools.artifact_synthesis.templates import all_artifact_types
 from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
 
@@ -382,7 +378,6 @@ class CreateArtifactTool(BaseTool):
         }
 
     async def _execute_impl(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
-        from cyrenza.tools.base import ErrorCode
 
         title = args["title"]
         fmt = args["format"]
@@ -1345,7 +1340,7 @@ def _create_docx(
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml.ns import qn
-    from docx.shared import Cm, Emu, Inches, Pt, RGBColor
+    from docx.shared import Cm, Pt, RGBColor
 
     # Phase G.1 (2026-05-16) — partner-quality OOXML chrome primitives.
     # ``DocxChrome`` owns the footnote-id allocator, the bookmark-id

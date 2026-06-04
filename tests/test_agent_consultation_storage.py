@@ -15,12 +15,12 @@ search quality (that's covered in test_memory.py).
 from __future__ import annotations
 
 import uuid
+from datetime import UTC
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from cyrenza import models as _models  # noqa: F401
-from datetime import UTC
 
 
 class TestAgentConsultationRow:
@@ -69,7 +69,7 @@ class TestAgentConsultationRow:
     async def test_pair_index_multiple_rows_ordered(self, db_session):
         """The pair query used by build_consultation_context gets rows
         newest-first for the (tenant, from_agent, to_agent) triple."""
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
 
         from sqlalchemy import select
 

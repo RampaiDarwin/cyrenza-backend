@@ -7,7 +7,7 @@ files in the Vault.
 from __future__ import annotations
 
 import io
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 import httpx
 import openpyxl

@@ -38,7 +38,6 @@ co-owner story shows up in three places:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from collections.abc import Iterable
 
 import structlog
 from sqlalchemy import select

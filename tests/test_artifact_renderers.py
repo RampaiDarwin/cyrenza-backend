@@ -9,8 +9,6 @@ through UTF-8.
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.tools.artifact_renderers import (
     RENDERERS,
     Renderer,

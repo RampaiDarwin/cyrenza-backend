@@ -21,8 +21,6 @@ admin-approval queue at ``/v1/admin/firm-knowledge/prompt-override-queue``.
 """
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import text

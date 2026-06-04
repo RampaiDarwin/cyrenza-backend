@@ -11,8 +11,6 @@ from __future__ import annotations
 import io
 import zipfile
 
-import pytest
-
 from cyrenza.tools.create_artifact import _create_docx, _create_pdf, _create_pptx
 
 AGENT = "Cy Test Agent"

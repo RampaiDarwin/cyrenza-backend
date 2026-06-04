@@ -6,8 +6,6 @@ every recorder helper is callable with safe defaults.
 
 from __future__ import annotations
 
-import pytest
-
 
 class TestMetricsRegistered:
     def test_artifact_synthesis_latency_seconds(self):

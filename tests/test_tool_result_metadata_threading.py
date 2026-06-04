@@ -21,8 +21,6 @@ This test suite covers:
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
-
 import pytest
 
 from cyrenza.pipeline.stream import _compact_tool_result_for_turn_log

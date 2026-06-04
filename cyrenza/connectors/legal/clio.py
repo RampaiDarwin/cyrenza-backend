@@ -5,7 +5,7 @@ via the Clio API v4. Documents are stored in original format in Vault.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 
 import httpx
 import structlog

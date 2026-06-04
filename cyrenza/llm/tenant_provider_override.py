@@ -41,7 +41,7 @@ integration lands.
 """
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 import structlog
 from pydantic import BaseModel, Field, HttpUrl, field_validator

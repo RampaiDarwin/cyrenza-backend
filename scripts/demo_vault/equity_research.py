@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 import docx
@@ -10,7 +9,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .facts import EquityResearch, date_long, usd, usd_in_millions
+from .facts import EquityResearch, date_long, usd_in_millions
 from .styles import (
     add_page_numbers,
     configure_document,
@@ -28,7 +27,7 @@ def gen_initiation_report(output_path: Path) -> None:
 
     title(doc, "INITIATION OF COVERAGE", size=14)
     subtitle(doc, f"{EquityResearch.target_company} ({EquityResearch.target_ticker})")
-    subtitle(doc, f"Specialty Industrial Coatings & Sealants")
+    subtitle(doc, "Specialty Industrial Coatings & Sealants")
     subtitle(doc, f"Aurora Capital Strategy — {date_long(EquityResearch.coverage_initiation_date)}")
 
     paragraph(doc, f"RATING: {EquityResearch.rating}", indent=0, bold=True)
@@ -112,7 +111,7 @@ def gen_peer_comp_workbook(output_path: Path) -> None:
     CURRENCY = '"$"#,##0'
 
     ws.merge_cells("A1:I1")
-    ws.cell(row=1, column=1, value=f"PEER COMPARABLES — SPECIALTY INDUSTRIAL COATINGS").font = Font(name="Calibri", size=14, bold=True, color="1F4E78")
+    ws.cell(row=1, column=1, value="PEER COMPARABLES — SPECIALTY INDUSTRIAL COATINGS").font = Font(name="Calibri", size=14, bold=True, color="1F4E78")
     ws.cell(row=1, column=1).alignment = Alignment(horizontal="center")
     ws.merge_cells("A2:I2")
     ws.cell(row=2, column=1, value=f"Last twelve months ended Q4 2025; pricing as of {date_long(EquityResearch.coverage_initiation_date)}").font = Font(name="Calibri", size=10, italic=True)
@@ -216,12 +215,12 @@ def gen_thesis_blast_email(output_path: Path) -> None:
     configure_document(doc)
 
     title(doc, "RESEARCH BLAST — INITIATION OF COVERAGE", size=12)
-    subtitle(doc, f"From: Aurora Capital Strategy")
+    subtitle(doc, "From: Aurora Capital Strategy")
     subtitle(doc, f"{date_long(EquityResearch.coverage_initiation_date)}")
 
     paragraph(doc, f"Subject: {EquityResearch.target_company} ({EquityResearch.target_ticker}): Initiate BUY, ${EquityResearch.target_price:.2f} TP — Specialty Coatings Pure-Play with Margin Runway", indent=0, bold=True)
 
-    paragraph(doc, f"\nDear Aurora institutional clients,", indent=0)
+    paragraph(doc, "\nDear Aurora institutional clients,", indent=0)
     paragraph(
         doc,
         f"We are pleased to initiate coverage of "

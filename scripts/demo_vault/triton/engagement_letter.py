@@ -7,14 +7,12 @@ from pathlib import Path
 
 import docx
 
-from ..facts import Aurora, ProjectTriton, SterlingCrest, date_long, usd
+from ..facts import Aurora, SterlingCrest, date_long, usd
 from ..styles import (
     add_page_numbers,
     configure_document,
     paragraph,
     signature_block,
-    subtitle,
-    title,
 )
 
 
@@ -32,14 +30,14 @@ def generate(output_path: Path) -> None:
     p2.add_run("Counsellors at Law\n885 Third Avenue, 28th Floor\nNew York, New York 10022\n+1 (212) 555-0149")
 
     paragraph(doc, f"\n{date_long(date(2026, 4, 15))}", indent=0)
-    paragraph(doc, f"PRIVILEGED & CONFIDENTIAL — ATTORNEY-CLIENT COMMUNICATION", indent=0, bold=True)
+    paragraph(doc, "PRIVILEGED & CONFIDENTIAL — ATTORNEY-CLIENT COMMUNICATION", indent=0, bold=True)
 
     paragraph(doc, f"{Aurora.ceo_name}", indent=0)
-    paragraph(doc, f"Chief Executive Officer", indent=0)
+    paragraph(doc, "Chief Executive Officer", indent=0)
     paragraph(doc, f"{Aurora.legal_name}", indent=0)
     paragraph(doc, f"{Aurora.hq_address}", indent=0)
 
-    paragraph(doc, f"\nRe:  Engagement Letter — Project Triton (Confidential M&A Engagement)", indent=0, bold=True)
+    paragraph(doc, "\nRe:  Engagement Letter — Project Triton (Confidential M&A Engagement)", indent=0, bold=True)
     paragraph(doc, f"\nDear {Aurora.ceo_name.split()[0]}:", indent=0)
 
     paragraph(

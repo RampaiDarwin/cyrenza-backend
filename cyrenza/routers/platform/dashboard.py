@@ -15,7 +15,6 @@ field is a coarse summary read off the same checks.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel

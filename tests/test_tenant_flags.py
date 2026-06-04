@@ -6,11 +6,7 @@ invalidation path, and the admin endpoints (list / upsert / delete).
 
 from __future__ import annotations
 
-import uuid
-from unittest.mock import patch
-
 import pytest
-import pytest_asyncio
 
 from cyrenza import models as _models  # noqa: F401
 

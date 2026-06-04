@@ -18,10 +18,8 @@ import pytest
 
 from cyrenza.exceptions import (
     AllProvidersFailedError,
-    QuotaExhaustedError,
-    RateLimitError,
 )
-from cyrenza.llm.registry import MODELS, ModelInfo
+from cyrenza.llm.registry import MODELS
 from cyrenza.llm.routing.decision import RoutingDecision
 from cyrenza.llm.routing.executor import execute
 from cyrenza.llm.routing.plan import ExecutionPlan

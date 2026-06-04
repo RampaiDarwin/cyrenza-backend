@@ -75,7 +75,7 @@ def gen_witness_interview_summary(output_path: Path) -> None:
     subtitle(doc, f"{EmploymentInvestigation.matter_name}")
     subtitle(doc, "Privileged & Confidential — Investigation Work Product")
 
-    memo_heading(doc, f"Interviews Conducted")
+    memo_heading(doc, "Interviews Conducted")
     paragraph(doc, f"Total interviews: {EmploymentInvestigation.witness_count} (3 Complainants, 1 Subject, 7 corroborating/peer witnesses). Interviews conducted by {EmploymentInvestigation.investigator_lead} and Associate Andrea L. Beck. Each witness reviewed a summary of their statements and signed an attestation of accuracy.", align="justify")
 
     memo_heading(doc, "Complainant A (\"CA\")")
@@ -135,7 +135,7 @@ def gen_findings_memo(output_path: Path) -> None:
     )
 
     memo_heading(doc, "II. Investigation Methodology")
-    paragraph(doc, f"Eleven witnesses interviewed including all three Complainants, the Subject (with counsel), and seven corroborating peers. Documentary evidence reviewed: (i) calendar invitations + locations of 1:1 meetings; (ii) email and Slack communications; (iii) performance reviews; (iv) territory assignment records (Salesforce CRM); (v) expense reports.", align="justify")
+    paragraph(doc, "Eleven witnesses interviewed including all three Complainants, the Subject (with counsel), and seven corroborating peers. Documentary evidence reviewed: (i) calendar invitations + locations of 1:1 meetings; (ii) email and Slack communications; (iii) performance reviews; (iv) territory assignment records (Salesforce CRM); (v) expense reports.", align="justify")
     paragraph(doc, "Investigation followed the standard investigative methodology used by Littler Mendelson in workplace harassment investigations: parallel-track interviewing of Complainants and Subject; review of documentary corroborating evidence; cross-referencing of witness accounts; opportunity for the Subject to respond to specific allegations; review of consistency over time.", align="justify")
 
     memo_heading(doc, "III. Findings on Specific Allegations")

@@ -3,9 +3,9 @@ Postgres + Redis connections. Async, pooled, one place.
 Includes tenant context propagation for PostgreSQL Row-Level Security.
 """
 
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from collections.abc import AsyncGenerator
 
 import redis.asyncio as aioredis
 import structlog

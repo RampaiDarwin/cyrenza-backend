@@ -29,17 +29,12 @@ import math
 import re
 import uuid
 from dataclasses import dataclass
-from typing import Any
 
 import structlog
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cyrenza.learning.edit_clustering import EditCluster, run_edit_clustering
-from cyrenza.learning.validators import (
-    confidence_from_count,
-    validate_override_candidate,
-)
+from cyrenza.learning.edit_clustering import run_edit_clustering
 from cyrenza.models import (
     TenantPromptOverrideRow,
     WorkflowRevisionRow,
@@ -159,9 +154,6 @@ from cyrenza.learning.prompt_refiner import (  # noqa: E402, F401
 )
 from cyrenza.learning.prompt_refiner import (
     cluster_to_candidate as _cluster_to_candidate,
-)
-from cyrenza.learning.prompt_refiner import (
-    llm_refine_cluster as _llm_refine,
 )
 
 # ---------------------------------------------------------------------------

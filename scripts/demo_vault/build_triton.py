@@ -13,7 +13,6 @@ can be invoked against the uploaded "04_Draft_Acquisition_Agreement.docx".
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 

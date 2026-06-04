@@ -34,8 +34,6 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import pytest
-
 _TESTS_DIR = Path(__file__).parent.parent
 
 

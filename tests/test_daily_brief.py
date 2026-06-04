@@ -10,7 +10,7 @@ supersessions) are seeded directly against the isolated SQLite DB.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest

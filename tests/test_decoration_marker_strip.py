@@ -13,8 +13,6 @@ the trust contract.
 """
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.pipeline.prov_streaming import (
     StreamCitationBuffer,
     _strip_decoration_markers,

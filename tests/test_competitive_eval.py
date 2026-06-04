@@ -15,15 +15,13 @@ benchmark. Real-LLM baselines run via
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
 from cyrenza.eval.competitive_eval import (
     BASELINES_DIR,
     COMPETITOR_PROFILES,
-    CompetitivePromptOutcome,
-    CompetitorProfile,
     load_competitive_dataset,
 )
 

@@ -244,7 +244,7 @@ def main() -> int:
             tape_path.write_text(body)
             written.append(str(tape_path.relative_to(REPO_ROOT)))
 
-    print(f"\nScaffolder summary:")
+    print("\nScaffolder summary:")
     print(f"  Wrote: {len(written)}")
     print(f"  Skipped (already have tape): {len(skipped)}")
     if written:

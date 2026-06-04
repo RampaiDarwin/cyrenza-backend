@@ -251,7 +251,6 @@ def test_locale_metric_still_ticks_on_advisory_path(monkeypatch):
     """The whole point of the advisory path is *visibility* — ops
     must see organic non-English adoption via the existing
     ``cyrenza_quality_gate_locale_unsupported_total`` counter."""
-    from cyrenza.tools.artifact_synthesis import quality_gate
     from cyrenza.tools.artifact_synthesis.quality_gate import evaluate
 
     ticks = {"count": 0}

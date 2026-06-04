@@ -17,8 +17,7 @@ Create Date: 2026-04-14
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone, UTC
-from typing import Union
+from datetime import UTC, datetime
 
 import sqlalchemy as sa
 

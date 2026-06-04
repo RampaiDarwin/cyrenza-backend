@@ -22,7 +22,6 @@ from cyrenza.tools.artifact_synthesis.quality_gate import (
     _HEDGE_VERBS,
     _NUMERIC_CLAIM,
     _NUMERIC_CLAIM_MIN,
-    _count_numeric_claims,
     _filler_hit_rate_per_1000,
     _filler_patterns_for_industry,
     _headings_match,

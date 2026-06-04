@@ -7,7 +7,6 @@ with contextual headers for improved retrieval.
 from __future__ import annotations
 
 import hashlib
-import re
 from typing import Any
 
 import structlog

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 import docx
@@ -10,7 +9,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .facts import ConsultingResearch, date_long, usd, usd_in_millions
+from .facts import ConsultingResearch, usd_in_millions
 from .styles import (
     add_page_numbers,
     configure_document,
@@ -55,7 +54,7 @@ def gen_industry_intelligence_report(output_path: Path) -> None:
     paragraph(doc, "Growth drivers: infrastructure investment (IIJA, EU Green Deal, China BRI); reshoring of manufacturing; sustainability requirements for emissions-compliant products; M&A consolidation among end customers.", indent=0)
 
     memo_heading(doc, "Competitive Landscape")
-    paragraph(doc, f"Top 10 players represent ~58% of global market; specialty + niche players represent the remaining ~42%. Industry remains fragmented at the specialty end, where Aurora's Polaris is positioned.", align="justify")
+    paragraph(doc, "Top 10 players represent ~58% of global market; specialty + niche players represent the remaining ~42%. Industry remains fragmented at the specialty end, where Aurora's Polaris is positioned.", align="justify")
     paragraph(doc, "Tier 1 (Big 5): PPG, Sherwin-Williams, AkzoNobel, Nippon Paint, BASF Coatings. Combined revenue ~$58B.", indent=0)
     paragraph(doc, "Tier 2 (Specialty leaders): RPM International, Axalta, Asian Paints, Hempel, Jotun. Combined revenue ~$28B.", indent=0)
     paragraph(doc, "Tier 3 (Specialty niches): Carpenter Industrial, Vexcon Chemicals, North American Coatings, MAPEI, plus 200+ regional/specialty players. Combined revenue ~$60B.", indent=0)
@@ -141,7 +140,7 @@ def gen_customer_survey(output_path: Path) -> None:
     BODY = Font(name="Calibri", size=10)
 
     ws.merge_cells("A1:F1")
-    ws.cell(row=1, column=1, value=f"AURORA 2026 INDUSTRIAL CUSTOMER SATISFACTION SURVEY").font = Font(name="Calibri", size=14, bold=True, color="1F4E78")
+    ws.cell(row=1, column=1, value="AURORA 2026 INDUSTRIAL CUSTOMER SATISFACTION SURVEY").font = Font(name="Calibri", size=14, bold=True, color="1F4E78")
     ws.cell(row=1, column=1).alignment = Alignment(horizontal="center")
 
     ws.merge_cells("A2:F2")

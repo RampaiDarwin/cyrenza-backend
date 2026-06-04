@@ -6,7 +6,7 @@ from pathlib import Path
 
 import docx
 
-from ..facts import Aurora, ProjectTriton, date_long, usd, usd_in_millions
+from ..facts import Aurora, ProjectTriton, date_long, usd
 from ..styles import (
     add_page_numbers,
     configure_document,
@@ -23,7 +23,7 @@ def generate(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "INDEMNIFICATION ESCROW AGREEMENT", size=15)
-    subtitle(doc, f"by and among")
+    subtitle(doc, "by and among")
     subtitle(doc, f"{Aurora.legal_name}, the Stockholder Representative,")
     subtitle(doc, "and Citibank, N.A., as Escrow Agent")
     subtitle(doc, f"Dated as of {date_long(ProjectTriton.target_closing_date)}")
@@ -79,12 +79,12 @@ def generate(output_path: Path) -> None:
 
     sections = [
         ("1. Establishment of Escrow Account",
-         f"The Escrow Agent hereby establishes an interest-bearing money "
-         f"market account in the name \"Project Triton Indemnification "
-         f"Escrow\" (the \"Escrow Account\") and acknowledges receipt of "
-         f"the Escrow Amount. The Escrow Agent shall hold the Escrow Amount "
-         f"and any earnings thereon (collectively, the \"Escrow Fund\") in "
-         f"accordance with this Agreement."),
+         "The Escrow Agent hereby establishes an interest-bearing money "
+         "market account in the name \"Project Triton Indemnification "
+         "Escrow\" (the \"Escrow Account\") and acknowledges receipt of "
+         "the Escrow Amount. The Escrow Agent shall hold the Escrow Amount "
+         "and any earnings thereon (collectively, the \"Escrow Fund\") in "
+         "accordance with this Agreement."),
         ("2. Investment of Escrow Fund",
          "Pending disbursement, the Escrow Agent shall invest the Escrow "
          "Fund in (i) U.S. Treasury bills with remaining maturity of less "
@@ -95,16 +95,16 @@ def generate(output_path: Path) -> None:
          "added to the Escrow Fund and shall be reported as taxable income "
          "to the Stockholders pro rata."),
         ("3. Claims for Indemnification",
-         f"Buyer may make a claim against the Escrow Fund (a \"Claim\") "
-         f"for any indemnifiable Loss under Article IX of the Purchase "
-         f"Agreement by delivering to the Escrow Agent and the "
-         f"Stockholder Representative a written notice of claim setting "
-         f"forth in reasonable detail (i) the basis for the Claim, (ii) "
-         f"the amount of Loss claimed, and (iii) the provision of the "
-         f"Purchase Agreement under which the Claim arises (a \"Claim "
-         f"Notice\"). The Stockholder Representative shall have thirty "
-         f"(30) days from receipt of a Claim Notice to deliver a written "
-         f"objection."),
+         "Buyer may make a claim against the Escrow Fund (a \"Claim\") "
+         "for any indemnifiable Loss under Article IX of the Purchase "
+         "Agreement by delivering to the Escrow Agent and the "
+         "Stockholder Representative a written notice of claim setting "
+         "forth in reasonable detail (i) the basis for the Claim, (ii) "
+         "the amount of Loss claimed, and (iii) the provision of the "
+         "Purchase Agreement under which the Claim arises (a \"Claim "
+         "Notice\"). The Stockholder Representative shall have thirty "
+         "(30) days from receipt of a Claim Notice to deliver a written "
+         "objection."),
         ("4. Disbursement Upon Resolved Claims",
          "Disbursements shall be made by the Escrow Agent: (i) within "
          "five (5) Business Days following receipt of joint written "

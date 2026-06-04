@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 
 def test_verify_empty_output_rejected():
     from cyrenza.tools.artifact_integrity import verify_artifact_produced

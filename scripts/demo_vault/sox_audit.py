@@ -13,16 +13,15 @@ from pathlib import Path
 
 import docx
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .facts import Auditor, Aurora, SoxAudit, date_long, usd
+from .facts import Aurora, SoxAudit, date_long
 from .styles import (
     add_page_numbers,
     configure_document,
     memo_heading,
     paragraph,
-    signature_block,
     subtitle,
     title,
 )
@@ -35,7 +34,7 @@ def gen_engagement_letter(output_path: Path) -> None:
 
     title(doc, "INTERNAL AUDIT ENGAGEMENT LETTER", size=14)
     subtitle(doc, f"{SoxAudit.matter_name}")
-    subtitle(doc, f"Engagement period: July 1 – December 31, 2026")
+    subtitle(doc, "Engagement period: July 1 – December 31, 2026")
 
     paragraph(
         doc,
@@ -117,18 +116,18 @@ def gen_process_narrative(output_path: Path) -> None:
     memo_heading(doc, "1. Process Overview")
     paragraph(
         doc,
-        f"Aurora Holdings recognizes revenue from product sales primarily "
-        f"under ASC 606 (\"Revenue from Contracts with Customers\"). "
-        f"Revenue is generated through Aurora's specialty industrial "
-        f"products business, which sells through a combination of "
-        f"direct-sales-force, third-party distributors, and OEM "
-        f"contracts. The revenue cycle begins with order capture "
-        f"(Salesforce CRM), proceeds through contract execution (legal "
-        f"review for non-standard contracts), order fulfilment (Oracle "
-        f"Fusion ERP — Order Management module), shipment (warehouse "
-        f"management system integration), invoicing (Oracle Fusion "
-        f"AR), and culminates in revenue recognition at the appropriate "
-        f"performance-obligation completion point.",
+        "Aurora Holdings recognizes revenue from product sales primarily "
+        "under ASC 606 (\"Revenue from Contracts with Customers\"). "
+        "Revenue is generated through Aurora's specialty industrial "
+        "products business, which sells through a combination of "
+        "direct-sales-force, third-party distributors, and OEM "
+        "contracts. The revenue cycle begins with order capture "
+        "(Salesforce CRM), proceeds through contract execution (legal "
+        "review for non-standard contracts), order fulfilment (Oracle "
+        "Fusion ERP — Order Management module), shipment (warehouse "
+        "management system integration), invoicing (Oracle Fusion "
+        "AR), and culminates in revenue recognition at the appropriate "
+        "performance-obligation completion point.",
         align="justify",
     )
 
@@ -251,7 +250,7 @@ def gen_internal_controls_memo(output_path: Path) -> None:
 
     title(doc, "INTERNAL CONTROLS ASSESSMENT MEMORANDUM", size=14)
     subtitle(doc, f"Revenue Recognition (ASC 606) — {SoxAudit.audit_period}")
-    subtitle(doc, f"Prepared for: Aurora Holdings Audit Committee")
+    subtitle(doc, "Prepared for: Aurora Holdings Audit Committee")
     subtitle(doc, f"Date: {date_long(date(2026, 11, 5))}")
 
     memo_heading(doc, "Executive Summary")
@@ -271,9 +270,9 @@ def gen_internal_controls_memo(output_path: Path) -> None:
 
     memo_heading(doc, "1. Process Scope")
     paragraph(doc, f"Primary process: {SoxAudit.primary_process}.", indent=0)
-    paragraph(doc, f"In-scope significant accounts: Revenue ($X.X billion FY2025), Accounts Receivable, Deferred Revenue, Sales Returns Reserve.", indent=0)
-    paragraph(doc, f"In-scope IT systems: Oracle Fusion Cloud (ERP); Salesforce CRM (incl. CPQ); Manhattan Active Warehouse Management.", indent=0)
-    paragraph(doc, f"Key controls tested: 14 (RCM-RR-001 through RCM-RR-014; see Schedule A — Risk & Control Matrix).", indent=0)
+    paragraph(doc, "In-scope significant accounts: Revenue ($X.X billion FY2025), Accounts Receivable, Deferred Revenue, Sales Returns Reserve.", indent=0)
+    paragraph(doc, "In-scope IT systems: Oracle Fusion Cloud (ERP); Salesforce CRM (incl. CPQ); Manhattan Active Warehouse Management.", indent=0)
+    paragraph(doc, "Key controls tested: 14 (RCM-RR-001 through RCM-RR-014; see Schedule A — Risk & Control Matrix).", indent=0)
 
     memo_heading(doc, "2. Walkthrough Findings")
     paragraph(doc, f"The engagement team conducted walkthroughs during {SoxAudit.walkthrough_date_range} covering each control point. The walkthroughs confirmed that the controls described in the Risk & Control Matrix exist, are properly designed, and are operating as documented. No design deficiencies were identified at the walkthrough stage.", align="justify", indent=0)

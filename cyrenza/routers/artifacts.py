@@ -1,6 +1,6 @@
 """Artifact endpoints — download, preview, delete, versions."""
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response

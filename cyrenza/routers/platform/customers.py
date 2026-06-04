@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy import func, or_, select, text
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
@@ -206,7 +206,6 @@ async def list_customers(
     if industry:
         # JSONB array contains. Postgres-specific; for SQLite fall through
         # to a server-side filter after fetching.
-        from sqlalchemy.dialects.postgresql import JSONB
         stmt = stmt.where(TenantRow.enabled_industries.op("?")(industry))
 
     total = (await session.execute(

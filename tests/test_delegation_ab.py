@@ -19,12 +19,11 @@ calls.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from cyrenza.eval.reports import (
-    DelegationABEntry,
     compute_delegation_ab_delta,
     compute_delegation_ab_delta_per_industry,
 )

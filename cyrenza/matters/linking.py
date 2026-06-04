@@ -18,7 +18,7 @@ matters. Callers must resolve the matter first via
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 import structlog
 from sqlalchemy import select, update

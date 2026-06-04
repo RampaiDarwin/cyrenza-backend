@@ -19,7 +19,7 @@ from docx.document import Document as _DocxDoc
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from docx.shared import Inches, Pt, RGBColor
+from docx.shared import Inches, Pt
 
 BODY_FONT = "Times New Roman"
 BODY_SIZE = Pt(11)

@@ -28,8 +28,7 @@ Called from:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
-from typing import Any
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import select

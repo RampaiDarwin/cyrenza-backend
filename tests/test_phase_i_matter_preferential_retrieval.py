@@ -13,8 +13,9 @@ Locks:
 """
 from __future__ import annotations
 
+from datetime import UTC
+
 import pytest
-from sqlalchemy import select
 
 from cyrenza.matters import resolve_matter
 from cyrenza.matters.retrieval_scoping import (
@@ -28,7 +29,6 @@ from cyrenza.models import (
     VaultFileRow,
     WorkspaceRow,
 )
-from datetime import UTC
 
 
 async def _seed(db_session) -> None:
@@ -117,7 +117,7 @@ async def test_resolve_matter_source_ids_skips_deleted_and_unready(
 ) -> None:
     """Soft-deleted + non-ready files are excluded — same as production
     vault ACL."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     await _seed(db_session)
     matter = await resolve_matter(

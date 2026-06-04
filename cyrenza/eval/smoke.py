@@ -27,6 +27,7 @@ import hashlib
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC
 from typing import Any
 
 import structlog
@@ -45,7 +46,6 @@ from cyrenza.models import (
     ArtifactProvenanceRow,
     ToolInvocationAuditRow,
 )
-from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -253,7 +253,7 @@ async def run_one_smoke_prompt(
     persist: bool = True,
     dataset_version: str = DATASET_SCHEMA_VERSION,
 ) -> SmokeRunResult:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     started = time.monotonic()
     window_start = datetime.now(UTC)

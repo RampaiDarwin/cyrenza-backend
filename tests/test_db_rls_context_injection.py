@@ -11,6 +11,7 @@ Confirms:
 from __future__ import annotations
 
 import uuid
+from datetime import UTC
 
 import pytest
 from fastapi import HTTPException
@@ -20,7 +21,6 @@ from cyrenza.security.tenant_id_format import (
     is_valid_tenant_id,
     validate_tenant_id,
 )
-from datetime import UTC
 
 
 class TestValidateTenantIDAccepts:
@@ -82,7 +82,7 @@ class TestMiddlewareRejectsBadTenantID:
     @pytest.mark.asyncio
     async def test_jwt_with_bad_tenant_id_returns_401(self):
         """A token whose tenant_id claim is malformed must be rejected."""
-        from datetime import datetime, timedelta, timezone
+        from datetime import datetime, timedelta
         from unittest.mock import MagicMock
 
         import jwt as pyjwt

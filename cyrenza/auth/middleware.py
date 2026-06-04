@@ -8,7 +8,7 @@ import collections
 import threading
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import jwt
 import structlog

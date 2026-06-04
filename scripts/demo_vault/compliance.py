@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 import docx
@@ -10,7 +9,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .facts import Aurora, Compliance, date_long
+from .facts import Aurora, Compliance
 from .styles import (
     add_page_numbers,
     configure_document,
@@ -33,11 +32,11 @@ def gen_compliance_program_overview(output_path: Path) -> None:
     memo_heading(doc, "1. Program Mission")
     paragraph(
         doc,
-        f"Aurora's Compliance Program serves Aurora's commitment to "
-        f"integrity, regulatory compliance, and ethical conduct across "
-        f"all business units, geographies, and stakeholder relationships. "
-        f"The Program is sponsored by the CEO and reports independently "
-        f"to the Audit Committee through the Chief Compliance Officer.",
+        "Aurora's Compliance Program serves Aurora's commitment to "
+        "integrity, regulatory compliance, and ethical conduct across "
+        "all business units, geographies, and stakeholder relationships. "
+        "The Program is sponsored by the CEO and reports independently "
+        "to the Audit Committee through the Chief Compliance Officer.",
         align="justify",
     )
 
@@ -189,8 +188,8 @@ def gen_anti_bribery_policy(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "ANTI-BRIBERY & CORRUPTION POLICY", size=14)
-    subtitle(doc, f"Aurora Holdings, Inc. — All Subsidiaries")
-    subtitle(doc, f"Effective: January 1, 2026 | Reviewed Quarterly")
+    subtitle(doc, "Aurora Holdings, Inc. — All Subsidiaries")
+    subtitle(doc, "Effective: January 1, 2026 | Reviewed Quarterly")
 
     memo_heading(doc, "1. Policy Statement")
     paragraph(

@@ -8,7 +8,6 @@ Revision ID: 007
 Revises: 006
 Create Date: 2026-04-07
 """
-from typing import Union
 from collections.abc import Sequence
 
 import sqlalchemy as sa

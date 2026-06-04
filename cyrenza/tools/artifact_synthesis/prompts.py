@@ -38,7 +38,6 @@ import structlog
 
 from cyrenza.tools.artifact_synthesis.spec import (
     ArtifactSpec,
-    ArtifactType,
     Audience,
     Domain,
 )

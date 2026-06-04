@@ -6,7 +6,7 @@ from pathlib import Path
 
 import docx
 
-from ..facts import Aurora, ProjectTriton, date_long, usd, usd_in_millions
+from ..facts import Aurora, ProjectTriton, date_long
 from ..styles import (
     add_page_numbers,
     configure_document,

@@ -480,7 +480,7 @@ class DocxChrome:
             return
 
         from docx.enum.text import WD_ALIGN_PARAGRAPH
-        from docx.shared import Pt, RGBColor
+        from docx.shared import Pt
 
         h = self.doc.add_heading(heading, level=2)
         for run in h.runs:

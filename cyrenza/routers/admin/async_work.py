@@ -18,7 +18,7 @@ this router.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -28,7 +28,6 @@ from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.models import (
     AgentInitiativeDecisionRow,
     AsyncWorkQueueRow,
-    MatterRow,
 )
 from cyrenza.routers.admin._common import require_admin_role
 
@@ -219,7 +218,7 @@ async def get_async_work_cost(
         }
     """
     require_admin_role(auth)
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from sqlalchemy import func as _func
     from sqlalchemy import select as _select

@@ -17,7 +17,6 @@ job (outside the default suite); these tests use stubbed ``_send_ping``.
 
 from __future__ import annotations
 
-import asyncio
 from unittest.mock import AsyncMock
 
 import pytest

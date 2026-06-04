@@ -15,8 +15,8 @@ application code.
 from __future__ import annotations
 
 import json
-from typing import Any
 from collections.abc import AsyncIterator, Callable, Iterable
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from cyrenza.llm.providers import (

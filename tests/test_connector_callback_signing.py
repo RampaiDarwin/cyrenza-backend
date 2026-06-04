@@ -21,8 +21,6 @@ from __future__ import annotations
 
 import urllib.parse
 
-import pytest
-
 from cyrenza.vault.signed_urls import (
     CALLBACK_SIGNATURE_MAX_AGE_SECONDS,
     ConnectorCallbackClaims,

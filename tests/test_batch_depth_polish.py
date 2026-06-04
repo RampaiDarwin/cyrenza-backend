@@ -26,7 +26,6 @@ import pytest
 
 from cyrenza.tools.batch.models import (
     DocumentCategory,
-    DocumentResult,
     DocumentRole,
     ExtractionPlan,
 )

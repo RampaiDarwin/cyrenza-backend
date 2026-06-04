@@ -8,10 +8,7 @@ Skip in CI with: pytest tests/ -v -m "not integration"
 
 from __future__ import annotations
 
-import asyncio
 import json
-import os
-import uuid
 from unittest.mock import AsyncMock
 
 import pytest

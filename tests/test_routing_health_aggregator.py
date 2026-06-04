@@ -9,9 +9,7 @@ behaviour so every subsequent phase consumes a reliable aggregator.
 
 from __future__ import annotations
 
-import json
 import time
-from typing import Any
 
 import pytest
 

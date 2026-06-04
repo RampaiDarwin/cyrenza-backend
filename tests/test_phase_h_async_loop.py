@@ -11,17 +11,15 @@ Locks the contract for the queue + worker + initiative decider:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from cyrenza.matters import resolve_matter
 from cyrenza.models import (
     AgentInitiativeDecisionRow,
-    AsyncWorkQueueRow,
 )
 from cyrenza.workers import (
-    InitiativeDecision,
     TriggerKind,
     claim_work,
     decide_initiative,

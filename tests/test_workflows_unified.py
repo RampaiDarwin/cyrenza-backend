@@ -24,7 +24,6 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 import pytest
-import yaml
 
 from cyrenza.workflows.catalog_loader import seed_catalog_workflows
 from tests.conftest import auth_headers
@@ -525,8 +524,6 @@ class TestWorkflowFork:
         # confirm the 400 path. We seed one directly.
         from cyrenza import db as _db_module
         from cyrenza.models import (
-            ConversationRow,
-            MessageRow,
             WorkflowRevisionRow,
             WorkflowRow,
         )

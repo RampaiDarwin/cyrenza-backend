@@ -15,11 +15,9 @@ from cyrenza.llm.providers import (
 )
 from cyrenza.llm.registry import (
     BACKGROUND_MODEL,
-    FALLBACK_CHAINS,
     MODELS,
     ROUTING_MODEL,
     TIER_DEFAULTS,
-    ModelInfo,
     get_fallback_models,
     get_model,
     get_pricing,
@@ -247,11 +245,8 @@ class TestGeminiRestToolCalls:
         from cyrenza.llm.providers import (
             BlockDelta,
             BlockStart,
-            BlockStop,
-            GoogleProvider,
             MessageEnd,
         )
-        from cyrenza.llm.registry import get_model
 
         sse_lines = [
             'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"web_search","args":{"query":"fed rate"}}}]}}]}',
@@ -371,11 +366,6 @@ class TestGeminiRestToolCalls:
     @pytest.mark.asyncio
     async def test_rest_text_then_functioncall_closes_text_block(self, monkeypatch):
         """Text → functionCall must close the text block before opening tool_use."""
-        from cyrenza.llm.providers import (
-            BlockDelta,
-            BlockStart,
-            BlockStop,
-        )
 
         sse_lines = [
             'data: {"candidates":[{"content":{"parts":[{"text":"Sure, let me look that up."}]}}]}',
@@ -500,9 +490,7 @@ class TestOpenAIIncrementalDeltas:
             BlockStart,
             BlockStop,
             MessageEnd,
-            OpenAIProvider,
         )
-        from cyrenza.llm.registry import get_model
 
         # Each "chunk" mimics what the OpenAI async stream yields:
         # object with ``.choices[0].delta.tool_calls`` list and

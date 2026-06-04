@@ -98,15 +98,15 @@ def generate(output_path: Path) -> None:
     _section_header(ws, 28, "3. Working Capital Target")
     ws.cell(row=29, column=1, value="Target = trailing 12-month average of monthly Working Capital balances, calculated using the same methodology specified above.").font = _BODY_FONT
     ws.merge_cells(start_row=29, start_column=1, end_row=29, end_column=6)
-    ws.cell(row=30, column=1, value=f"Working Capital Target:").font = _LABEL_FONT
+    ws.cell(row=30, column=1, value="Working Capital Target:").font = _LABEL_FONT
     ws.cell(row=30, column=2, value=ProjectTriton.working_capital_target).number_format = _CURRENCY
     ws.cell(row=30, column=2).font = _LABEL_FONT
-    ws.cell(row=31, column=1, value=f"Collar (± symmetric):").font = _LABEL_FONT
+    ws.cell(row=31, column=1, value="Collar (± symmetric):").font = _LABEL_FONT
     ws.cell(row=31, column=2, value=ProjectTriton.working_capital_collar).number_format = _CURRENCY
     ws.cell(row=31, column=2).font = _LABEL_FONT
-    ws.cell(row=32, column=1, value=f"Target — Lower Bound:").font = _BODY_FONT
+    ws.cell(row=32, column=1, value="Target — Lower Bound:").font = _BODY_FONT
     ws.cell(row=32, column=2, value=ProjectTriton.working_capital_target - ProjectTriton.working_capital_collar).number_format = _CURRENCY
-    ws.cell(row=33, column=1, value=f"Target — Upper Bound:").font = _BODY_FONT
+    ws.cell(row=33, column=1, value="Target — Upper Bound:").font = _BODY_FONT
     ws.cell(row=33, column=2, value=ProjectTriton.working_capital_target + ProjectTriton.working_capital_collar).number_format = _CURRENCY
 
     # Set column widths

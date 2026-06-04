@@ -29,7 +29,7 @@ import structlog
 from sqlalchemy import select
 
 from cyrenza.config import get_settings
-from cyrenza.models import BatchExtractionRow, BatchRunRow, VaultFileRow
+from cyrenza.models import BatchExtractionRow, VaultFileRow
 from cyrenza.observability.metrics import (
     record_batch_extract_success_ratio,
     record_batch_phase_duration,

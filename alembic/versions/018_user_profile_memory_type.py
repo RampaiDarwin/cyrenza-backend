@@ -15,8 +15,6 @@ Create Date: 2026-04-14
 """
 from __future__ import annotations
 
-from typing import Union
-
 revision: str = "018"
 down_revision: str | None = "017"
 branch_labels: str | None = None

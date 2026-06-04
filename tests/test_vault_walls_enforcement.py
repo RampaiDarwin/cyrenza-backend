@@ -135,7 +135,7 @@ def _ctx(db_session, mock_redis, *, user_id: str,
         ctx._phase_h_entity_id = entity_id
     # role attribute is on the ToolContext for ACL — non-admin so we
     # don't bypass walls.
-    setattr(ctx, "role", "member")
+    ctx.role = "member"
     return ctx
 
 

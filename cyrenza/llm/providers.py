@@ -8,14 +8,14 @@ from __future__ import annotations
 import asyncio
 import json
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
-from collections.abc import AsyncIterator
 
 import structlog
 
 from cyrenza.config import get_settings
-from cyrenza.llm.registry import ModelInfo, get_fallback_models, get_model
+from cyrenza.llm.registry import ModelInfo, get_fallback_models
 
 logger = structlog.get_logger(__name__)
 

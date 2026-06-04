@@ -20,7 +20,6 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 
 from cyrenza import models as _models  # noqa: F401 — register tables for fixtures
 
@@ -569,7 +568,6 @@ class TestEngine:
     async def test_engine_retries_then_passes(self):
         """First attempt thin; retry adds depth and passes."""
         from cyrenza.tools.artifact_synthesis import ArtifactSpec
-        from cyrenza.tools.artifact_synthesis.engine import synthesize_artifact
         from cyrenza.tools.artifact_synthesis.templates import required_headings
 
         spec = ArtifactSpec.from_tool_args({
@@ -634,7 +632,6 @@ def _make_result_from_raw(raw: str):
     going through the provider stack."""
     from cyrenza.tools.artifact_synthesis.spec import (
         SynthesisResult,
-        SynthesizedSection,
     )
     from cyrenza.tools.artifact_synthesis.synthesizer import (
         _parse_synthesis_json,

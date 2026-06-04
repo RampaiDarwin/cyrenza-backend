@@ -2,28 +2,23 @@
 
 import asyncio
 import base64
-import hashlib as _hl
-from pathlib import Path
+from datetime import UTC
 from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import and_, distinct, func, select
-from sqlalchemy import delete as sql_delete
+from sqlalchemy import and_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import (
     check_storage_quota,
     extract_folder_param,
-    looks_like_id,
     require_workspace_member,
-    resolve_folder_path,
     validate_workspace_access,  # noqa: F401 — preserved during migration; new callers use require_workspace_member
 )
 from cyrenza.config import get_settings
 from cyrenza.models import VaultFileInfo, VaultFileListResponse
-from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -43,7 +38,6 @@ async def create_vault_folder(
     Single source of truth, atomic uniqueness check (case-insensitive
     per parent), proper depth limit, no more dual-model dance.
     """
-    from cyrenza.models import WorkspaceRow
     from cyrenza.vault import folders as folder_helpers
 
     body = await request.json()
@@ -283,7 +277,7 @@ async def delete_vault_file(
     session=Depends(get_session),
 ):
     """Soft-delete a file. Moves to trash with 30-day retention."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from cyrenza.models import VaultFileRow
 
@@ -413,7 +407,6 @@ async def reindex_vault_file(
 
     Admin / owner only — same gate as other privileged vault writes.
     """
-    from datetime import datetime, timezone
 
     from cyrenza.models import PendingIngestionRow, VaultFileRow
 
@@ -753,7 +746,7 @@ async def list_vault_files(
 
     Admin / owner bypass all filters.
     """
-    from sqlalchemy import and_, or_
+    from sqlalchemy import or_
 
     from cyrenza.models import VaultFileRow
     from cyrenza.vault import folders as folder_helpers
@@ -1013,7 +1006,6 @@ async def upload_vault_file(
                 value=legacy,
             )
             # Best-effort resolution of the legacy alias to a folder_id.
-            from cyrenza.vault import folders as folder_helpers
             folder_row = await session.get(
                 __import__("cyrenza.models", fromlist=["VaultFolderRow"]).VaultFolderRow,
                 legacy,

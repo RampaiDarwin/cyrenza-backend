@@ -24,11 +24,11 @@ caller's ``try/finally`` so a crash mid-batch doesn't pin the counter
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC
 
 import structlog
 
 from cyrenza.config import get_settings
-from datetime import UTC
 
 logger = structlog.get_logger(__name__)
 
@@ -83,7 +83,7 @@ async def _consume_corpus_budget_approval(
     falls back to the default cap check.
     """
     try:
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from sqlalchemy import select
 

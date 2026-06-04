@@ -51,7 +51,6 @@ from cyrenza.app_utils import require_admin
 from cyrenza.knowledge.policies import FIRM_KNOWLEDGE_CLASSES, FirmKnowledgeClass
 from cyrenza.knowledge.seed_orchestrator import (
     SOURCE_KINDS,
-    SeedJobStatus,
     StagedFile,
     approve_seed_job,
     create_seed_job,

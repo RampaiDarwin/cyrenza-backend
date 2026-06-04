@@ -14,8 +14,6 @@ author to consciously declare the change rather than let it slip.
 
 from __future__ import annotations
 
-import pytest
-
 EXPECTED_ROUTES: set[tuple[str, str]] = {
     # tenants.py
     ("GET", "/admin/tenants"),

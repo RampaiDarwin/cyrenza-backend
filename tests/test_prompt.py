@@ -4,8 +4,6 @@ Prompt assembly tests — build_system_prompt and build_few_shot_messages.
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.pipeline.prompt import build_few_shot_messages, build_system_prompt
 
 

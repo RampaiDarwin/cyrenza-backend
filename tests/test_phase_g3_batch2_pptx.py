@@ -17,8 +17,6 @@ from __future__ import annotations
 import io
 import zipfile
 
-import pytest
-
 from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
 from cyrenza.tools.pptx_builder import PPTXBuilder
 

@@ -70,12 +70,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json as _json
-import logging
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
-from collections.abc import Sequence
 
 import numpy as np
 import structlog
@@ -87,7 +86,6 @@ from cyrenza.agents.routing_audit import (
 )
 from cyrenza.agents.routing_confidence import (
     GateAction,
-    GateDecision,
     GateThresholds,
     apply_attachment_hint_bias,
     apply_industry_bias,

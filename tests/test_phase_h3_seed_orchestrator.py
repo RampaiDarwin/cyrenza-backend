@@ -20,7 +20,6 @@ touch real storage / Weaviate.
 """
 from __future__ import annotations
 
-import io
 import uuid
 from unittest.mock import patch
 
@@ -37,7 +36,6 @@ from cyrenza.knowledge.seed_orchestrator import (
     reject_seed_job,
 )
 from cyrenza.models import (
-    FirmKnowledgeSeedJobRow,
     PendingIngestionRow,
     TenantRow,
     UserRow,

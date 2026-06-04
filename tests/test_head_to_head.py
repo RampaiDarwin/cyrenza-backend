@@ -8,7 +8,7 @@ judge → asserts the summary carries the right wins / means / deltas.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 

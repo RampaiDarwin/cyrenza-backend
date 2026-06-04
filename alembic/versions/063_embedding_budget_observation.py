@@ -19,8 +19,6 @@ Create Date: 2026-04-20
 """
 from __future__ import annotations
 
-from typing import Union
-
 import sqlalchemy as sa
 
 from alembic import op

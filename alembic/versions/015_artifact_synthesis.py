@@ -11,7 +11,6 @@ Revision ID: 015
 Revises: 014
 Create Date: 2026-04-14
 """
-from typing import Union
 
 import sqlalchemy as sa
 

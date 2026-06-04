@@ -10,7 +10,7 @@ Cross-tenant data does NOT contribute to a tenant's baseline.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio

@@ -26,11 +26,6 @@ from cyrenza.matters import (
     resolve_matter,
     update_workplan,
 )
-from cyrenza.matters.view import (
-    RecentArtifact,
-    RecentConversation,
-    RecentVaultFile,
-)
 
 
 @pytest.mark.asyncio
@@ -346,7 +341,6 @@ def test_matter_view_module_exports_load_and_render() -> None:
     + the render helper. Drift on these export names breaks the
     pipeline integration."""
     from cyrenza.matters import (
-        MatterView,
         load_matter_view,
         render_matter_state_block,
     )

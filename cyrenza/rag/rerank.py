@@ -37,7 +37,6 @@ async def rerank(
     model = model or settings.rerank_model
 
     try:
-        import asyncio
 
         import httpx
 

@@ -19,7 +19,6 @@ from unittest.mock import patch
 import pytest
 
 from cyrenza.knowledge.auto_classifier import (
-    ClassificationResult,
     classify_document,
 )
 from cyrenza.knowledge.policies import FirmKnowledgeClass

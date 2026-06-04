@@ -11,10 +11,10 @@ Confirms:
 
 from __future__ import annotations
 
+from datetime import UTC
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from datetime import UTC
 
 
 def _make_request() -> MagicMock:
@@ -36,7 +36,7 @@ def _make_auth():
 
 def _make_session_with_workflow():
     """Build an AsyncMock session that returns a workflow + revision on get."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from cyrenza.models import WorkflowRevisionRow, WorkflowRow
 

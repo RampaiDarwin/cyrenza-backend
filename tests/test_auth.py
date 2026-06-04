@@ -4,11 +4,9 @@ Auth tests — signup, login, refresh tokens, API keys, rate limiting.
 
 from __future__ import annotations
 
-import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-import pytest_asyncio
 
 
 class TestSignup:
@@ -20,7 +18,6 @@ class TestSignup:
         from sqlalchemy import select
 
         # Simulate signup
-        from cyrenza.auth.middleware import create_token
         from cyrenza.models import TenantRow, UserRow, WorkspaceRow
 
         tenant_id = str(uuid.uuid4())
@@ -151,7 +148,7 @@ class TestLogin:
 class TestRefreshTokens:
     @pytest.mark.asyncio
     async def test_create_and_validate_refresh_token(self, mock_redis):
-        from cyrenza.auth.middleware import create_refresh_token, validate_refresh_token
+        from cyrenza.auth.middleware import create_refresh_token
 
         token = await create_refresh_token(
             user_id="user-123",
@@ -281,7 +278,6 @@ class TestJWT:
 class TestDevBypass:
     @pytest.mark.asyncio
     async def test_dev_user_from_headers(self):
-        from unittest.mock import MagicMock
 
         from cyrenza.auth.middleware import _dev_user
 
@@ -295,7 +291,6 @@ class TestDevBypass:
 
     @pytest.mark.asyncio
     async def test_dev_user_defaults(self):
-        from unittest.mock import MagicMock
 
         from cyrenza.auth.middleware import _dev_user
 

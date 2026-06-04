@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+from datetime import UTC
 
 import pytest
 
@@ -24,7 +25,6 @@ from cyrenza.knowledge.ingest import (
     drain_firm_knowledge_ingest_queue,
     enqueue_firm_knowledge_ingest,
 )
-from datetime import UTC
 
 
 class TestStripCitationMarkers:
@@ -233,14 +233,13 @@ class TestDurabilitySurvivesProviderFailure:
         last_error. Subsequent drains pick the row back up."""
         import cyrenza.knowledge.ingest as ingest_mod
         from cyrenza.knowledge.ingest import (
-            ArtifactIngestResult,
             drain_firm_knowledge_ingest_queue,
         )
 
         # In-memory fake row + session.
         class _FakeRow:
             def __init__(self, **kw):
-                from datetime import datetime, timezone
+                from datetime import datetime
                 self.id = "row-1"
                 self.tenant_id = kw.get("tenant_id", "t")
                 self.artifact_id = kw.get("artifact_id", "a")
@@ -315,7 +314,7 @@ class TestDurabilitySurvivesProviderFailure:
 
         class _FakeRow:
             def __init__(self):
-                from datetime import datetime, timezone
+                from datetime import datetime
                 self.id = "row-doomed"
                 self.tenant_id = "t"
                 self.artifact_id = "a"
@@ -375,7 +374,7 @@ class TestDurabilitySurvivesProviderFailure:
 
         class _FakeRow:
             def __init__(self):
-                from datetime import datetime, timezone
+                from datetime import datetime
                 self.id = "row-recover"
                 self.tenant_id = "t"
                 self.artifact_id = "a"
@@ -454,7 +453,7 @@ class TestEnqueueIdempotency:
 
     @pytest.mark.asyncio
     async def test_duplicate_enqueue_returns_existing_id_without_second_row(self):
-        from unittest.mock import AsyncMock, MagicMock
+        from unittest.mock import MagicMock
 
         seen_ids = ["existing-row-123"]
         added_rows: list = []

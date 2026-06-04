@@ -21,6 +21,7 @@ admin endpoint with explicit audit logging — not in this router.
 """
 from __future__ import annotations
 
+from datetime import UTC
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
@@ -40,7 +41,6 @@ from cyrenza.models import (
     MatterRow,
     MatterWorkplanRow,
 )
-from datetime import UTC
 
 
 class MatterReassignRequest(BaseModel):
@@ -397,7 +397,7 @@ async def get_matter_kpis(
     The matter must be visible to the requesting user (their personal
     workspace or a shared workspace they're a member of).
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from cyrenza.matters import compute_matter_kpis
 
@@ -578,7 +578,7 @@ async def list_user_proactive_messages(
     rows the user has already dismissed via the ack endpoint are
     excluded so the inbox stays clean.
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from cyrenza.app_utils import list_user_visible_workspace_ids
     cutoff = datetime.now(UTC) - timedelta(days=days)
@@ -655,7 +655,7 @@ async def ack_proactive_message(
     timestamp preserved (we don't overwrite). Returns 404 if the row
     doesn't exist or belongs to a different tenant.
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from sqlalchemy import update as sa_update
 
@@ -679,7 +679,6 @@ async def ack_proactive_message(
     # it. Treat the column as UTC by contract.
     acked_at = row.acked_at
     if acked_at is not None and acked_at.tzinfo is None:
-        from datetime import timezone as _tz
         acked_at = acked_at.replace(tzinfo=UTC)
     return {
         "decision_id": decision_id,

@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 import docx
 
-from .facts import ResidentialBuyer, date_long, usd, usd_in_millions
+from .facts import ResidentialBuyer, usd
 from .styles import (
     add_page_numbers,
     configure_document,
     memo_heading,
     paragraph,
-    signature_block,
     subtitle,
     title,
 )
@@ -48,7 +46,7 @@ def gen_buyer_brief(output_path: Path) -> None:
 
     memo_heading(doc, "Search Criteria")
     paragraph(doc, f"Geographic focus: {ResidentialBuyer.target_locations}", indent=0)
-    paragraph(doc, f"Property type: detached single-family home", indent=0)
+    paragraph(doc, "Property type: detached single-family home", indent=0)
     paragraph(doc, f"Size: {ResidentialBuyer.target_size_sf} square feet", indent=0)
     paragraph(doc, f"Lot: {ResidentialBuyer.target_acreage} acres", indent=0)
     paragraph(doc, "Bedrooms: minimum 4 (5+ preferred)", indent=0)
@@ -119,11 +117,11 @@ def gen_property_research_memo(output_path: Path) -> None:
     paragraph(doc, "5. 8 Long Pond Road, Bedford NY — sold $4,200,000 June 2025 (5BR / 5BA / 6,800 SF / 3.5 acres / 1988 build). Direct comparable.", indent=0)
 
     memo_heading(doc, "Market Analysis")
-    paragraph(doc, f"Subject property at $4,295,000 ($628/SF for 6,840 SF) is positioned above the $580-$610/SF median for Bedford comparable properties but below the $640-$680/SF range for newer construction. The asking price reflects (a) the architectural significance of the original Schmidt design; (b) the 2018 renovation; and (c) the privacy + lot size.", align="justify")
+    paragraph(doc, "Subject property at $4,295,000 ($628/SF for 6,840 SF) is positioned above the $580-$610/SF median for Bedford comparable properties but below the $640-$680/SF range for newer construction. The asking price reflects (a) the architectural significance of the original Schmidt design; (b) the 2018 renovation; and (c) the privacy + lot size.", align="justify")
     paragraph(doc, "Days on market (47) is at the higher end of Bedford luxury market median (38 days for properties in this price range; 47-day exposure suggests motivated seller).", align="justify")
 
     memo_heading(doc, "Recommended Negotiation Strategy")
-    paragraph(doc, f"Recommended opening offer: $4,050,000 (94.3% of asking).", indent=0, bold=True)
+    paragraph(doc, "Recommended opening offer: $4,050,000 (94.3% of asking).", indent=0, bold=True)
     paragraph(doc, "Rationale: positions Aurora's Buyer at fair-value relative to comparable sales, with room for negotiated adjustment to ~$4,150,000 final ($60K improvements credit). Initial offer messaging emphasizes Aurora's cash-buyer position, no financing contingency, and ability to close in 21 days post-acceptance.", align="justify")
     paragraph(doc, "Walk-away price: $4,250,000 (98.9% of asking; equivalent to 94 of comparable per-SF).", indent=0)
     paragraph(doc, "Alternative paths: stretch authority $4,295,000 (asking) only if (a) inspection identifies no material concerns; (b) seller accepts 14-day close; (c) seller agrees to pay all NY State transfer taxes (typically split 50/50).", indent=0)

@@ -26,8 +26,8 @@ Design constraints
 from __future__ import annotations
 
 import re
-from typing import Any
 from collections.abc import Iterable
+from typing import Any
 
 # Read-only tools available during the PLANNING phase. Write / delegation
 # tools are clamped out of the toolkit at the executor before the LLM

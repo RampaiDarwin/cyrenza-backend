@@ -8,7 +8,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -30,7 +30,6 @@ async def generate_user_export(
     Returns the ZIP bytes.
     """
     from cyrenza.models import (
-        ActivityLogRow,
         ArtifactRow,
         ConversationRow,
         MemoryRow,

@@ -28,8 +28,6 @@ Create Date: 2026-04-18
 """
 from __future__ import annotations
 
-from typing import Union
-
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 

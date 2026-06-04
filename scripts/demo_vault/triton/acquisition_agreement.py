@@ -42,7 +42,7 @@ def generate(output_path: Path) -> None:
     title(doc, "THE STOCKHOLDERS OF POLARIS MATERIALS, INC.", size=12)
     subtitle(doc, "and")
     title(doc, "OWEN J. BRADLEY,", size=12)
-    subtitle(doc, f"as Stockholder Representative")
+    subtitle(doc, "as Stockholder Representative")
     subtitle(doc, "")
     subtitle(doc, f"Dated as of {date_long(ProjectTriton.target_signing_date)}")
     subtitle(doc, "")
@@ -291,14 +291,14 @@ def generate(output_path: Path) -> None:
 
     section(
         doc, "2.02", "Purchase Price",
-        f"The aggregate purchase price for the Shares (the \"Purchase "
-        f"Price\") shall equal the Equity Value, subject to adjustment as "
-        f"provided in Section 2.05. At Closing, Buyer shall pay (i) to the "
-        f"Stockholders, an amount equal to the Equity Value minus the "
-        f"Escrow Amount, allocated among the Stockholders pro rata in "
-        f"accordance with Schedule A, by wire transfer of immediately "
-        f"available funds; and (ii) to the Escrow Agent, the Escrow Amount, "
-        f"to be held in escrow pursuant to the Escrow Agreement.",
+        "The aggregate purchase price for the Shares (the \"Purchase "
+        "Price\") shall equal the Equity Value, subject to adjustment as "
+        "provided in Section 2.05. At Closing, Buyer shall pay (i) to the "
+        "Stockholders, an amount equal to the Equity Value minus the "
+        "Escrow Amount, allocated among the Stockholders pro rata in "
+        "accordance with Schedule A, by wire transfer of immediately "
+        "available funds; and (ii) to the Escrow Agent, the Escrow Amount, "
+        "to be held in escrow pursuant to the Escrow Agreement.",
     )
 
     section(
@@ -334,28 +334,28 @@ def generate(output_path: Path) -> None:
 
     section(
         doc, "2.05", "Working Capital Adjustment",
-        f"(a) Pre-Closing Statement. Not later than five (5) Business Days "
-        f"prior to the Closing, the Company shall deliver to Buyer a "
-        f"statement setting forth the Company's good-faith estimate of "
-        f"Closing Working Capital, prepared in accordance with the Working "
-        f"Capital Methodology (the \"Estimated Closing Statement\"). (b) "
-        f"Post-Closing Reconciliation. Within ninety (90) days following "
-        f"the Closing, Buyer shall prepare and deliver to the Stockholder "
-        f"Representative a statement setting forth Buyer's calculation of "
-        f"Closing Working Capital (the \"Buyer's Closing Statement\"). The "
-        f"Stockholder Representative shall have thirty (30) days following "
-        f"receipt to deliver a written objection setting forth its disputed "
-        f"items in reasonable detail. Disputed items not resolved through "
-        f"good-faith discussion within fifteen (15) Business Days shall be "
-        f"submitted to a mutually-agreed independent accounting firm "
-        f"(initially proposed: Deloitte & Touche LLP), whose determination "
-        f"shall be final and binding. (c) Adjustment Payment. If the final "
-        f"Closing Working Capital exceeds the upper bound of the Working "
-        f"Capital Collar, Buyer shall pay the excess to the Stockholders "
-        f"within five (5) Business Days. If the final Closing Working "
-        f"Capital is below the lower bound of the Working Capital Collar, "
-        f"the shortfall shall be paid to Buyer from the Escrow Amount "
-        f"within five (5) Business Days.",
+        "(a) Pre-Closing Statement. Not later than five (5) Business Days "
+        "prior to the Closing, the Company shall deliver to Buyer a "
+        "statement setting forth the Company's good-faith estimate of "
+        "Closing Working Capital, prepared in accordance with the Working "
+        "Capital Methodology (the \"Estimated Closing Statement\"). (b) "
+        "Post-Closing Reconciliation. Within ninety (90) days following "
+        "the Closing, Buyer shall prepare and deliver to the Stockholder "
+        "Representative a statement setting forth Buyer's calculation of "
+        "Closing Working Capital (the \"Buyer's Closing Statement\"). The "
+        "Stockholder Representative shall have thirty (30) days following "
+        "receipt to deliver a written objection setting forth its disputed "
+        "items in reasonable detail. Disputed items not resolved through "
+        "good-faith discussion within fifteen (15) Business Days shall be "
+        "submitted to a mutually-agreed independent accounting firm "
+        "(initially proposed: Deloitte & Touche LLP), whose determination "
+        "shall be final and binding. (c) Adjustment Payment. If the final "
+        "Closing Working Capital exceeds the upper bound of the Working "
+        "Capital Collar, Buyer shall pay the excess to the Stockholders "
+        "within five (5) Business Days. If the final Closing Working "
+        "Capital is below the lower bound of the Working Capital Collar, "
+        "the shortfall shall be paid to Buyer from the Escrow Amount "
+        "within five (5) Business Days.",
     )
 
     page_break(doc)
@@ -815,28 +815,28 @@ def generate(output_path: Path) -> None:
     article_heading(doc, "VIII", "Termination")
 
     section(doc, "8.01", "Termination Events",
-            f"This Agreement may be terminated and the transactions "
-            f"contemplated hereby abandoned at any time prior to the "
-            f"Closing: (a) by mutual written consent of Buyer and the "
-            f"Company; (b) by either Buyer or the Company if any "
-            f"Governmental Authority has issued a final, non-appealable "
-            f"Order prohibiting the transactions; (c) by either Buyer or "
-            f"the Company if the Closing has not occurred on or before "
-            f"the date that is one hundred fifty (150) days after the "
-            f"date hereof (the \"Outside Date\"), provided that the right "
-            f"to terminate under this Section 8.01(c) shall not be "
-            f"available to any Party whose breach has been the primary "
-            f"cause of the failure of the Closing to occur; (d) by Buyer "
-            f"if the Company or any Stockholder has materially breached "
-            f"this Agreement and such breach has not been cured within "
-            f"thirty (30) days of written notice; (e) by the Company if "
-            f"Buyer has materially breached this Agreement and such "
-            f"breach has not been cured within thirty (30) days of "
-            f"written notice; and (f) by the Company if, prior to "
-            f"obtaining the Required Stockholder Approval, the Company's "
-            f"board of directors authorizes the Company to enter into a "
-            f"definitive agreement with respect to a Superior Proposal in "
-            f"accordance with Section 6.04(d).")
+            "This Agreement may be terminated and the transactions "
+            "contemplated hereby abandoned at any time prior to the "
+            "Closing: (a) by mutual written consent of Buyer and the "
+            "Company; (b) by either Buyer or the Company if any "
+            "Governmental Authority has issued a final, non-appealable "
+            "Order prohibiting the transactions; (c) by either Buyer or "
+            "the Company if the Closing has not occurred on or before "
+            "the date that is one hundred fifty (150) days after the "
+            "date hereof (the \"Outside Date\"), provided that the right "
+            "to terminate under this Section 8.01(c) shall not be "
+            "available to any Party whose breach has been the primary "
+            "cause of the failure of the Closing to occur; (d) by Buyer "
+            "if the Company or any Stockholder has materially breached "
+            "this Agreement and such breach has not been cured within "
+            "thirty (30) days of written notice; (e) by the Company if "
+            "Buyer has materially breached this Agreement and such "
+            "breach has not been cured within thirty (30) days of "
+            "written notice; and (f) by the Company if, prior to "
+            "obtaining the Required Stockholder Approval, the Company's "
+            "board of directors authorizes the Company to enter into a "
+            "definitive agreement with respect to a Superior Proposal in "
+            "accordance with Section 6.04(d).")
 
     section(doc, "8.02", "Termination Fee",
             f"(a) Termination Fee. If this Agreement is terminated by the "

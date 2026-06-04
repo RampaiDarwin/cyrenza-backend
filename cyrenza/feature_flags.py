@@ -19,7 +19,6 @@ Import surface intentionally minimal — just ``is_flag_enabled()`` and
 from __future__ import annotations
 
 import time
-from typing import Any
 
 import structlog
 from sqlalchemy import select

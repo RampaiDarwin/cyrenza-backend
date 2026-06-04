@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import docx
@@ -218,7 +218,7 @@ def gen_treasury_status_memo(output_path: Path) -> None:
     memo_heading(doc, "3. Debt Profile")
     paragraph(doc, f"Senior Notes: {usd(Treasury.senior_notes_outstanding)} outstanding, {Treasury.senior_notes_coupon}% coupon. Maturity: November 2031. Next interest payment: {date_long(Treasury.next_debt_payment_date)} ({usd(Treasury.next_debt_payment_amount)} semi-annual interest).", indent=0)
     paragraph(doc, f"Senior Secured Revolver: {usd(Treasury.revolver_facility_size)} facility; {usd(Treasury.revolver_outstanding)} outstanding (24% utilization). SOFR + 175 bps; current all-in 6.85%.", indent=0)
-    paragraph(doc, f"Aurora Industrial Properties II Construction Loan (Lakeside Phase II): $82.95M facility; $14.2M drawn (17% as of forecast date). SOFR + 175 bps.", indent=0)
+    paragraph(doc, "Aurora Industrial Properties II Construction Loan (Lakeside Phase II): $82.95M facility; $14.2M drawn (17% as of forecast date). SOFR + 175 bps.", indent=0)
 
     memo_heading(doc, "4. 13-Week Cash Forecast Highlights")
     paragraph(doc, "Forecasted ending cash position at week 13: approximately $282M (decline of ~$5M from week 1). Drivers:", align="justify")

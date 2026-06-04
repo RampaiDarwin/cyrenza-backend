@@ -6,12 +6,10 @@ These test the actual user flow.
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-import pytest_asyncio
 
-from cyrenza.auth.middleware import AuthContext
 from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
 from cyrenza.llm.registry import get_model
 from cyrenza.models import ChatRequest

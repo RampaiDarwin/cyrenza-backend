@@ -8,16 +8,12 @@ connectors — they see Vault files and RAG results.
 
 from __future__ import annotations
 
-import asyncio
-import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 import structlog
-
-from cyrenza.exceptions import ConnectorError
 
 logger = structlog.get_logger(__name__)
 

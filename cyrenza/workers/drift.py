@@ -25,14 +25,14 @@ inspect and that the alerting layer reads.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cyrenza.models import AgentInitiativeDecisionRow, MatterRow
+from cyrenza.models import AgentInitiativeDecisionRow
 
 logger = structlog.get_logger(__name__)
 

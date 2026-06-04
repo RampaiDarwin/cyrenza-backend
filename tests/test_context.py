@@ -5,14 +5,9 @@ deterministic ordering, structured formatting.
 
 from __future__ import annotations
 
-import uuid
-from unittest.mock import AsyncMock, patch
-
 import pytest
-import pytest_asyncio
 
 from cyrenza.pipeline.context import (
-    CompiledContext,
     ContextFragment,
     FragmentType,
     PIIType,
@@ -22,7 +17,6 @@ from cyrenza.pipeline.context import (
     _estimate_tokens,
     _keyword_relevance,
     _process_inline_files,
-    compile_context,
     compute_request_hash,
     format_context_structured,
     order_fragments_deterministic,

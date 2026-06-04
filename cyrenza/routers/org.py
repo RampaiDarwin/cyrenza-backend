@@ -1,12 +1,12 @@
 """Organization management — invitations, users, billing, settings, industries, activity."""
 
 import secrets
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, func, select
 
-from cyrenza.app_deps import AuthContext, get_current_user, get_session, settings
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import log_activity, require_org_role
 
 router = APIRouter(tags=["org"])

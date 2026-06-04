@@ -8,14 +8,13 @@ Locks:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from cyrenza.matters import resolve_matter
 from cyrenza.models import (
     AgentInitiativeDecisionRow,
-    MatterRow,
 )
 from cyrenza.workers.delivery import deliver_proactive_message
 

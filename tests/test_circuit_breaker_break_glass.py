@@ -16,7 +16,6 @@ from cyrenza.observability.circuit_breaker import (
     AsyncCircuitBreaker,
     CircuitOpenError,
     CircuitState,
-    _breakers,
     list_breakers,
     reset_all_breakers,
 )
@@ -97,7 +96,6 @@ class TestListBreakers:
 class TestAdminEndpoints:
     @pytest.mark.asyncio
     async def test_list_endpoint_returns_breaker_snapshots(self):
-        from unittest.mock import MagicMock
 
         from cyrenza.auth.middleware import AuthContext
         from cyrenza.observability.circuit_breaker import get_breaker

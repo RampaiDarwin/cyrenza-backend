@@ -21,7 +21,7 @@ Locks the contract that:
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -38,9 +38,7 @@ from cyrenza.matters.workplan import (
     load_or_create_workplan,
     update_workplan,
 )
-from cyrenza.memory.store import store_memory
 from cyrenza.models import (
-    AgentConsultationRow,
     AsyncWorkQueueRow,
     ConversationRow,
     MatterConversationLinkRow,

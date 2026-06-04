@@ -9,11 +9,10 @@ tests to the full app lifespan.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone, UTC
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, patch
 
 import pytest
-import pytest_asyncio
 
 from cyrenza import models as _models  # noqa: F401 — ensure tables register
 
@@ -187,7 +186,6 @@ class TestStatusTransitions:
 
 class TestVaultFileInfoResponse:
     def test_response_model_includes_status_fields(self):
-        from datetime import datetime, timezone
 
         from cyrenza.models import VaultFileInfo
 

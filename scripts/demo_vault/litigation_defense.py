@@ -13,13 +13,12 @@ from pathlib import Path
 
 import docx
 
-from .facts import Aurora, CabreraLitigation, ProjectTriton, date_long, usd
+from .facts import CabreraLitigation, ProjectTriton, date_long
 from .styles import (
     add_page_numbers,
     configure_document,
     memo_heading,
     paragraph,
-    signature_block,
     subtitle,
     title,
 )
@@ -112,11 +111,11 @@ def gen_answer(output_path: Path) -> None:
 
     paragraph(
         doc,
-        f"NOW COMES Defendant Polaris Materials, Inc. (\"Polaris\" or "
-        f"\"Defendant\"), through its undersigned counsel, and files this "
-        f"Original Answer and Affirmative Defenses to Plaintiffs' "
-        f"Original Petition in this matter and in support thereof would "
-        f"respectfully show this Honorable Court the following:",
+        "NOW COMES Defendant Polaris Materials, Inc. (\"Polaris\" or "
+        "\"Defendant\"), through its undersigned counsel, and files this "
+        "Original Answer and Affirmative Defenses to Plaintiffs' "
+        "Original Petition in this matter and in support thereof would "
+        "respectfully show this Honorable Court the following:",
         align="justify",
     )
 
@@ -393,16 +392,16 @@ def gen_defense_strategy_memo(output_path: Path) -> None:
     memo_heading(doc, "I. Executive Summary")
     paragraph(
         doc,
-        f"This memo recommends a two-track strategy for the Cabrera "
-        f"FLSA action: (1) move for partial summary judgment on the "
-        f"shift-end pass-down theory, which represents approximately "
-        f"50% of the alleged exposure and is the strongest legal "
-        f"defense available; (2) concurrently engage in mediation under "
-        f"the $750,000 settlement authority approved by Aurora's "
-        f"Litigation Reserve Committee. Combined, these tracks should "
-        f"resolve the matter for between $475,000 and $750,000 within "
-        f"6-9 months from this memo, well below the high end of "
-        f"plaintiffs' alleged $1.4M-$2.2M exposure.",
+        "This memo recommends a two-track strategy for the Cabrera "
+        "FLSA action: (1) move for partial summary judgment on the "
+        "shift-end pass-down theory, which represents approximately "
+        "50% of the alleged exposure and is the strongest legal "
+        "defense available; (2) concurrently engage in mediation under "
+        "the $750,000 settlement authority approved by Aurora's "
+        "Litigation Reserve Committee. Combined, these tracks should "
+        "resolve the matter for between $475,000 and $750,000 within "
+        "6-9 months from this memo, well below the high end of "
+        "plaintiffs' alleged $1.4M-$2.2M exposure.",
         align="justify",
     )
 
@@ -416,9 +415,9 @@ def gen_defense_strategy_memo(output_path: Path) -> None:
     paragraph(doc, "Defense weaknesses: Tier 1 meeting is required and tracked via sign-in; this is the closest factual question and could go either way at trial.", align="justify")
 
     memo_heading(doc, "IV. Damages Modeling")
-    paragraph(doc, f"Best case (de minimis prevails on all activities): exposure approximately $0-$200K (statutory fee shifting only).", indent=0)
-    paragraph(doc, f"Middle case (Tier 1 finding for plaintiffs; donning + pass-down de minimis): exposure approximately $580K-$725K + plaintiff fees ~$280K = $860K-$1.0M total.", indent=0)
-    paragraph(doc, f"Worst case (all activities found compensable; willful violation): exposure approximately $2.0M + plaintiff fees ~$450K = $2.45M total.", indent=0)
+    paragraph(doc, "Best case (de minimis prevails on all activities): exposure approximately $0-$200K (statutory fee shifting only).", indent=0)
+    paragraph(doc, "Middle case (Tier 1 finding for plaintiffs; donning + pass-down de minimis): exposure approximately $580K-$725K + plaintiff fees ~$280K = $860K-$1.0M total.", indent=0)
+    paragraph(doc, "Worst case (all activities found compensable; willful violation): exposure approximately $2.0M + plaintiff fees ~$450K = $2.45M total.", indent=0)
     paragraph(doc, f"Settlement authority: ${CabreraLitigation.settlement_authority_approved:,} approved.", indent=0)
 
     memo_heading(doc, "V. Recommended Strategy")

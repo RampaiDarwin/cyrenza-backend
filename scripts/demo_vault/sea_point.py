@@ -9,20 +9,18 @@ head, Nomvula T. Mahlangu.
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 import docx
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from .facts import Aurora, SeaPoint, date_long_sa, zar, zar_in_millions
+from .facts import SeaPoint, date_long_sa, zar, zar_in_millions
 from .styles import (
     add_page_numbers,
     configure_document,
     memo_heading,
-    page_break,
     paragraph,
     signature_block,
     subtitle,
@@ -37,7 +35,7 @@ def gen_property_brief(output_path: Path) -> None:
 
     title(doc, "PROPERTY ACQUISITION BRIEF", size=15)
     subtitle(doc, f"Sea Point Apartment Acquisition — {SeaPoint.matter_name}")
-    subtitle(doc, f"Prepared for: Aurora Holdings Africa (Pty) Ltd Board")
+    subtitle(doc, "Prepared for: Aurora Holdings Africa (Pty) Ltd Board")
     subtitle(doc, f"Date: {date_long_sa(SeaPoint.offer_date)}")
 
     paragraph(doc, "PRIVATE & CONFIDENTIAL", indent=0, bold=True, align="center")
@@ -771,7 +769,7 @@ def gen_conveyancing_instruction(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "INSTRUCTION TO CONVEYANCING ATTORNEYS", size=14)
-    subtitle(doc, f"Aurora Holdings Africa (Pty) Ltd — Sea Point Apartment Acquisition")
+    subtitle(doc, "Aurora Holdings Africa (Pty) Ltd — Sea Point Apartment Acquisition")
     subtitle(doc, f"Date: {date_long_sa(SeaPoint.acceptance_date)}")
 
     paragraph(
@@ -801,7 +799,7 @@ def gen_conveyancing_instruction(output_path: Path) -> None:
     rows = [
         ("Purchaser", SeaPoint.aurora_sa_legal_name),
         ("Seller", f"{SeaPoint.seller_name} (executor: {SeaPoint.seller_executor})"),
-        ("Property", f"Section 802 The Crescent, SS 245/2010"),
+        ("Property", "Section 802 The Crescent, SS 245/2010"),
         ("Purchase price", zar(SeaPoint.final_price_zar)),
         ("Target transfer", date_long_sa(SeaPoint.target_transfer_date)),
         ("Seller's attorneys", SeaPoint.seller_attorney),
@@ -944,7 +942,7 @@ def gen_transfer_memo(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "TRANSFER MEMO — POST-CLOSING CONFIRMATION", size=13)
-    subtitle(doc, f"Section 802 The Crescent — Aurora Holdings Africa (Pty) Ltd")
+    subtitle(doc, "Section 802 The Crescent — Aurora Holdings Africa (Pty) Ltd")
     subtitle(doc, f"Anticipated transfer: {date_long_sa(SeaPoint.target_transfer_date)}")
 
     paragraph(

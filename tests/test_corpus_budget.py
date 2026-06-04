@@ -19,14 +19,13 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from cyrenza.tools.batch.admission import (
     REASON_SPEND,
-    AdmissionResult,
     _consume_corpus_budget_approval,
     check_batch_admission,
 )

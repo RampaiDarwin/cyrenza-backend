@@ -14,14 +14,11 @@ Covers:
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.tools.artifact_synthesis.provenance import (
     ORPHAN_SENTINEL,
     SOURCE_TYPE_VAULT,
     SOURCE_TYPE_WEB,
     WEB_RE,
-    WebProvenanceRecord,
     compute_url_hash,
     parse_provenance,
     provenance_coverage,

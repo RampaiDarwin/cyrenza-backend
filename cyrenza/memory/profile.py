@@ -20,7 +20,7 @@ import asyncio
 from typing import Any
 
 import structlog
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import MemoryRow, UserRow, WorkspaceRow

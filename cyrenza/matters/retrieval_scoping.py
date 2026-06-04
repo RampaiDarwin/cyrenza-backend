@@ -30,8 +30,8 @@ behaviour; matter-anchored callers opt in via the helpers here.
 """
 from __future__ import annotations
 
-from typing import Any, TypeVar
 from collections.abc import Awaitable, Callable
+from typing import Any, TypeVar
 
 import structlog
 from sqlalchemy import select

@@ -18,18 +18,17 @@ can switch between live + persisted readings transparently.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone, UTC
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import and_, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import (
     AgentConsultationRow,
     AgentInitiativeDecisionRow,
-    ConversationRow,
     MatterConversationLinkRow,
     MatterKpiSnapshotRow,
     MatterRow,

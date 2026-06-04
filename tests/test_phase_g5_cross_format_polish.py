@@ -28,7 +28,6 @@ from xml.etree import ElementTree as ET
 
 import openpyxl
 import pytest
-from docx import Document
 from pptx import Presentation
 
 from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec

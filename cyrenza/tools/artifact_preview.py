@@ -25,7 +25,7 @@ async def generate_preview(
     Called as an async background task after artifact creation.
     """
     try:
-        from cyrenza.vault.storage import read_file_bytes, store_artifact
+        from cyrenza.vault.storage import read_file_bytes
 
         content = await read_file_bytes(storage_path)
         if not content:

@@ -36,9 +36,9 @@ from __future__ import annotations
 
 import asyncio
 import time as _time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any
-from collections.abc import AsyncIterator
 
 import structlog
 

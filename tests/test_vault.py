@@ -4,13 +4,11 @@ Vault tests — upload, search, fetch.
 
 from __future__ import annotations
 
-import os
 import tempfile
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
-import pytest_asyncio
 
 from cyrenza.models import VaultFileRow
 

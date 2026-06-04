@@ -18,7 +18,7 @@ detail endpoint and confirm via ``PATCH /v1/matters/{id}``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import func, select

@@ -208,7 +208,6 @@ class PPTXBuilder:
         master_bytes: bytes | None = None,
         tenant_id: str = "",
     ):
-        from pptx import Presentation
         from pptx.dml.color import RGBColor
         from pptx.util import Inches, Pt
 

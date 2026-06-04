@@ -33,7 +33,7 @@ constant regardless of tenant count.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone, UTC
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import delete, select

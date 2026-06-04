@@ -45,12 +45,12 @@ surface that calls these functions.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
-from datetime import datetime, timezone, UTC
 from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.knowledge.policies import FIRM_KNOWLEDGE_CLASSES, FirmKnowledgeClass

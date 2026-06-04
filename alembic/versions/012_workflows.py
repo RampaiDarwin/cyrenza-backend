@@ -20,7 +20,6 @@ Revision ID: 012
 Revises: 011
 Create Date: 2026-04-10
 """
-from typing import Union
 from collections.abc import Sequence
 
 import sqlalchemy as sa

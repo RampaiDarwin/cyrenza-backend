@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from cyrenza.finance.fx_rates import (
-    FX_BASE_CURRENCY,
     FxRateResult,
     FxRateUnavailable,
     get_fx_rate,
