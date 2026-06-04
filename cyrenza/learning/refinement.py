@@ -35,6 +35,10 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.learning.edit_clustering import run_edit_clustering
+from cyrenza.learning.validators import (  # noqa: F401 — re-exported for callers/tests
+    confidence_from_count,
+    validate_override_candidate,
+)
 from cyrenza.models import (
     TenantPromptOverrideRow,
     WorkflowRevisionRow,
