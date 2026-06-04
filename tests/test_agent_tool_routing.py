@@ -99,53 +99,80 @@ def test_industry_addon_present_for_known_industries():
 
 
 def test_regen_script_is_idempotent():
-    """Running the regen script twice produces no new diff.
+    """The committed agent guidance must equal what regen_tool_guidance.py
+    would produce — i.e. ``--check`` passes — verified WITHOUT writing.
 
-    Other tests in the suite (``test_phase2_tool_usage_cleanup``) may
-    invoke ``scripts/refresh_agents.py --rewrite-tool-usage`` which
-    could mutate YAMLs via a YAML-dump round-trip. This test verifies
-    idempotence by first normalising to the canonical shape, snapshotting,
-    running ``--check``, and then verifying no byte-level drift
-    post-check."""
-    # Normalise first so we don't depend on whatever test-order state
-    # left on disk.
-    normalise = subprocess.run(
-        [".venv/bin/python", "tools/regen_tool_guidance.py"],
-        cwd=str(REPO_ROOT), capture_output=True, text=True,
-    )
-    assert normalise.returncode == 0, normalise.stderr
-
-    snapshot = {f: f.read_text() for f in _yaml_files()}
+    This test used to run the script in write mode first to "normalise",
+    which silently rewrote every agent YAML on disk (and, when the template
+    drifted to a stale tool vocabulary, corrupted them). ``--check`` proves
+    the same idempotency non-destructively, so a CI run can never mutate the
+    working tree.
+    """
     result = subprocess.run(
         [".venv/bin/python", "tools/regen_tool_guidance.py", "--check"],
         cwd=str(REPO_ROOT), capture_output=True, text=True,
     )
     assert result.returncode == 0, (
-        f"--check failed after normalise:\n"
+        "regen_tool_guidance.py --check reports drift — committed agent "
+        "guidance no longer matches the canonical template. Run "
+        "`python tools/regen_tool_guidance.py`, review the diff, and commit.\n"
         f"stdout={result.stdout}\nstderr={result.stderr}"
     )
-    for f, content in snapshot.items():
-        assert f.read_text() == content
 
 
-def test_all_80_agents_load_via_registry():
-    """Phase D didn't break any agent's YAML structure.
+def test_full_roster_loads_via_registry():
+    """The registry loads the full documented roster with no YAML errors.
 
-    The total is 80 user-facing + generic ``system-reviewer`` + one
-    specialist reviewer per vertical in ``INDUSTRY_REVIEWER_AGENT_IDS``.
+    Roster (2026-06): 160 user-facing industry agents + 35 ``_system``
+    reviewers (1 generic + 8 vertical + 26 archetype) = 195 loaded.
     Production callers filter via ``get_for_tenant`` which excludes
-    ``_system`` agents.
+    ``_system`` agents, leaving the 160 user-facing.
     """
     from cyrenza.agents.registry import AgentRegistry
-    from cyrenza.tools.artifact_synthesis.reviewer import (
-        INDUSTRY_REVIEWER_AGENT_IDS,
-    )
     r = AgentRegistry(definitions_path="cyrenza/agents/definitions")
     r.load()
-    expected_system = 1 + len(INDUSTRY_REVIEWER_AGENT_IDS)
-    assert r.count == 80 + expected_system
     user_facing = r.get_for_tenant(enabled_industries=[])
-    assert len(user_facing) == 80
+    assert len(user_facing) == 160, f"expected 160 user-facing, got {len(user_facing)}"
+    assert r.count == 195, f"expected 195 loaded (160 + 35 system), got {r.count}"
+
+
+def _tool_ids(agent) -> set[str]:
+    out: set[str] = set()
+    for t in agent.tools:
+        if isinstance(t, dict):
+            name = t.get("name") or t.get("tool_id") or t.get("id")
+            if name:
+                out.add(name)
+        elif isinstance(t, str):
+            out.add(t)
+    return out
+
+
+def test_domain_native_tools_wired_by_industry():
+    """The domain-native moat tools must be wired to every agent in their
+    vertical. The ~2026-04-28 roster refresh silently dropped them to ZERO
+    live agents (CapIQ/Westlaw/CoStar invokable by nobody) — a count test
+    can't catch that because the agent count never changed. This does.
+    """
+    from cyrenza.agents.registry import AgentRegistry
+    r = AgentRegistry(definitions_path="cyrenza/agents/definitions")
+    r.load()
+    required: dict[str, str] = {
+        "finance": "capiq_query",
+        "legal": "westlaw_query",
+        "commercial_real_estate": "costar_query",
+    }
+    missing: list[str] = []
+    for industry, tool in required.items():
+        agents = r.get_by_industry(industry)
+        assert agents, f"no agents loaded for industry {industry!r}"
+        for agent in agents:
+            if tool not in _tool_ids(agent):
+                missing.append(f"{agent.agent_id} ({industry}) missing {tool}")
+    assert not missing, (
+        "Domain-native moat tools not wired (the 2026-04 regression class):\n  "
+        + "\n  ".join(missing)
+    )
 
 
 def test_hr_talent_management_routing_mentions_cv_shortlist():

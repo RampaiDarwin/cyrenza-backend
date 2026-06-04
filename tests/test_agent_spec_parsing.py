@@ -23,9 +23,11 @@ def _all_agent_yamls() -> list[Path]:
     as the customer-facing fleet — no narration_templates, no
     persona, etc. Skip them in fleet-iteration tests.
     """
+    _skip = {"_system", "_archive_history", "_archetype_references",
+             "_defaults", "_archived"}
     return sorted(
         p for p in DEFINITIONS_ROOT.rglob("*.yaml")
-        if "_system" not in p.parts
+        if not (_skip & set(p.parts))
     )
 
 
@@ -156,7 +158,7 @@ class TestFewShotMinimum:
 class TestRepoYamlValidation:
     def test_all_eighty_yamls_pass_validation(self):
         files = _all_agent_yamls()
-        assert len(files) == 80, f"expected 80 agent YAMLs, found {len(files)}"
+        assert len(files) == 160, f"expected 160 user-facing agent YAMLs, found {len(files)}"
 
         from cyrenza.agents.spec import AgentSpec
 

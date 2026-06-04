@@ -42,12 +42,15 @@ def _load_agents() -> list[tuple[Path, dict[str, Any]]]:
     Tranche 10: skip ``_system/*`` (internal agents like
     ``system-reviewer``).
     """
+    _skip = {"_system", "_archive_history", "_archetype_references",
+             "_defaults", "_archived"}
     out: list[tuple[Path, dict[str, Any]]] = []
     for p in sorted(_AGENT_ROOT.rglob("*.yaml")):
-        if "_system" in p.parts:
+        if _skip & set(p.parts):
             continue
         spec = yaml.safe_load(p.read_text()) or {}
-        if isinstance(spec, dict) and "agent_id" in spec:
+        if (isinstance(spec, dict) and "agent_id" in spec
+                and spec.get("status", "active") == "active"):
             out.append((p, spec))
     return out
 
@@ -99,13 +102,15 @@ def _humanise(artifact_type: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Fleet size guard — the 80-agent count is load-bearing for Stage 6 asserts.
+# Fleet size guard — catches an unintended drop/add to the user-facing roster.
 # ---------------------------------------------------------------------------
 
 
-def test_fleet_is_80_agents():
+def test_user_facing_fleet_size():
+    # 160 user-facing industry agents (_load_agents excludes the 35 _system
+    # reviewers + archived/reference/defaults YAMLs).
     agents = _load_agents()
-    assert len(agents) == 80, f"expected 80 agents, got {len(agents)}"
+    assert len(agents) == 160, f"expected 160 user-facing agents, got {len(agents)}"
 
 
 # ---------------------------------------------------------------------------
