@@ -347,6 +347,9 @@ class TestProvenance:
         assert f.provenance.confidence == 0.85
 
     def test_composite_score_calculation(self):
+        # M3.1 — composite_score scales the base formula
+        # (relevance·0.4 + importance·0.35 + recency·0.25) by the fragment's
+        # memory-layer weight. SOURCE is the firm layer (weight 1.10).
         f = ContextFragment(
             content="Test",
             fragment_type=FragmentType.SOURCE,
@@ -355,7 +358,8 @@ class TestProvenance:
             importance_score=1.0,
             recency_score=1.0,
         )
-        assert f.composite_score == 1.0  # 0.4 + 0.35 + 0.25
+        assert f.layer == "firm"
+        assert f.composite_score == pytest.approx(1.10)  # base 1.0 × firm 1.10
 
         f2 = ContextFragment(
             content="Test2",
@@ -366,6 +370,20 @@ class TestProvenance:
             recency_score=0.0,
         )
         assert f2.composite_score == 0.0
+
+        # Individual-layer fragments (USER_PROFILE / MEMORY) carry the
+        # individual weight (1.15) — the unified context keeps the user's own
+        # profile/memory sticky over raw conversation under tight budgets.
+        f3 = ContextFragment(
+            content="Profile",
+            fragment_type=FragmentType.USER_PROFILE,
+            provenance=Provenance(source_type="user_profile", source_id="u1"),
+            relevance_score=1.0,
+            importance_score=1.0,
+            recency_score=1.0,
+        )
+        assert f3.layer == "individual"
+        assert f3.composite_score == pytest.approx(1.15)
 
 
 # =============================================================================

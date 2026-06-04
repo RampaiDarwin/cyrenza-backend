@@ -126,6 +126,46 @@ class FragmentType(str, Enum):
     CONVERSATION = "conversation"
 
 
+# ---------------------------------------------------------------------------
+# M3.1 — memory-spine layers.
+#
+# Every context fragment belongs to one of the firm's memory layers. The
+# composite score applies a per-layer weight so the unified context
+# deliberately *blends* the layers — firm work product and the user's own
+# profile/memory stay sticky under tight token budgets — rather than letting
+# raw relevance/recency decide the mix incidentally. Precise weight tuning
+# belongs to an eval pass (M3.1b); these are mild, defensible defaults. The
+# ``agent_learned`` layer is reserved for M3.3 (lessons-as-recallable-memory)
+# and has no fragment source yet.
+# ---------------------------------------------------------------------------
+MEMORY_LAYER_FIRM = "firm"
+MEMORY_LAYER_INDIVIDUAL = "individual"
+MEMORY_LAYER_AGENT_LEARNED = "agent_learned"
+MEMORY_LAYER_CONVERSATION = "conversation"
+
+_FRAGMENT_LAYER: dict[FragmentType, str] = {
+    FragmentType.USER_PROFILE: MEMORY_LAYER_INDIVIDUAL,
+    FragmentType.MEMORY: MEMORY_LAYER_INDIVIDUAL,
+    FragmentType.IDENTITY: MEMORY_LAYER_INDIVIDUAL,
+    FragmentType.SOURCE: MEMORY_LAYER_FIRM,
+    FragmentType.VAULT: MEMORY_LAYER_FIRM,
+    FragmentType.ARTIFACT: MEMORY_LAYER_FIRM,
+    FragmentType.INLINE: MEMORY_LAYER_FIRM,
+    FragmentType.WORKSPACE: MEMORY_LAYER_CONVERSATION,
+    FragmentType.CONVERSATION: MEMORY_LAYER_CONVERSATION,
+}
+
+# firm retrieval already applies its own 1.25× boost among firm chunks, so
+# the firm weight here is modest; it governs firm-vs-individual-vs-conversation
+# competition in the unified budget packing, not intra-firm ranking.
+_LAYER_WEIGHT: dict[str, float] = {
+    MEMORY_LAYER_FIRM: 1.10,
+    MEMORY_LAYER_INDIVIDUAL: 1.15,
+    MEMORY_LAYER_AGENT_LEARNED: 1.15,
+    MEMORY_LAYER_CONVERSATION: 0.95,
+}
+
+
 class PIIType(str, Enum):
     EMAIL = "email"
     PHONE = "phone"
@@ -166,13 +206,22 @@ class ContextFragment:
             self.content_hash = hashlib.sha256(self.content.encode()).hexdigest()[:16]
 
     @property
+    def layer(self) -> str:
+        """Which firm memory layer this fragment belongs to (M3.1)."""
+        return _FRAGMENT_LAYER.get(self.fragment_type, MEMORY_LAYER_CONVERSATION)
+
+    @property
     def composite_score(self) -> float:
-        """Weighted score: relevance * 0.4 + importance * 0.35 + recency * 0.25"""
-        return (
+        """Weighted score: (relevance·0.4 + importance·0.35 + recency·0.25),
+        scaled by the fragment's memory-layer weight (M3.1) so the unified
+        context deliberately blends the firm / individual / agent-learned
+        layers in budget packing rather than blending them incidentally."""
+        base = (
             self.relevance_score * 0.4
             + self.importance_score * 0.35
             + self.recency_score * 0.25
         )
+        return base * _LAYER_WEIGHT.get(self.layer, 1.0)
 
 
 @dataclass
