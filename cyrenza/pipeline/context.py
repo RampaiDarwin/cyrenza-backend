@@ -409,7 +409,7 @@ async def fetch_context_parallel(
         )),
         _bounded("conversation", _fetch_conversation_history(conversation_id, tenant_id, query, db, workspace_id)),
         _bounded("vault", _fetch_vault_documents(vault_file_ids, tenant_id, db, query)),
-        _bounded("rag", _fetch_rag_context(query, tenant_id, workspace_id, db)),
+        _bounded("rag", _fetch_rag_context(query, tenant_id, workspace_id, db, agent_id=agent_id)),
         _bounded("artifacts", _fetch_artifacts(
             conversation_id, tenant_id, db, limit=artifact_limit,
         )),
@@ -854,25 +854,46 @@ async def _fetch_rag_context(
     tenant_id: str,
     workspace_id: str,
     db: AsyncSession,
+    agent_id: str | None = None,
 ) -> list[ContextFragment]:
-    """Fetch relevant RAG chunks with workspace-industry boosting and optional HyDE."""
+    """Fetch relevant RAG chunks with industry-aware domain boosting + optional HyDE.
+
+    M3.2 — the domain boost prefers the RUNNING agent's industry over the
+    workspace's. A firm spans 8 verticals, so a legal specialist working in a
+    finance-default workspace should recall legal-boosted firm memory, not
+    finance. Falls back to the workspace industry when no agent is supplied or
+    it can't be resolved."""
     if not query:
         return []
 
     try:
         from cyrenza.rag.query import semantic_search
 
-        # Get workspace industry for domain-aware scoring
+        # Domain for industry-aware scoring: the running agent's vertical takes
+        # precedence over the workspace default (M3.2).
         workspace_industry = None
         ws = await db.get(WorkspaceRow, workspace_id)
         if ws:
             workspace_industry = ws.industry
 
+        agent_industry = None
+        if agent_id:
+            try:
+                from cyrenza.agents.registry import get_registry
+                loaded = get_registry().get(agent_id)
+                if loaded is not None:
+                    agent_industry = loaded.industry
+            # rationale: industry boost is best-effort; fall back to workspace industry
+            except Exception:
+                agent_industry = None
+
+        effective_industry = agent_industry or workspace_industry
+
         results = await semantic_search(
             query=query,
             tenant_id=tenant_id,
             top_k=15,
-            domain=workspace_industry,
+            domain=effective_industry,
             min_score=0.25,
             use_parent_expansion=True,
         )
@@ -881,9 +902,9 @@ async def _fetch_rag_context(
         for r in results:
             score = r.get("score", 0.5)
 
-            # Industry boost: if chunk's domain matches workspace industry, boost relevance
+            # Industry boost: chunk domain matches the effective (agent-first) industry.
             chunk_domain = r.get("domain", "")
-            if workspace_industry and chunk_domain == workspace_industry:
+            if effective_industry and chunk_domain == effective_industry:
                 score = min(1.0, score * 1.15)
 
             fragments.append(ContextFragment(
