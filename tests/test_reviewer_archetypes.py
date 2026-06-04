@@ -33,7 +33,6 @@ from cyrenza.tools.artifact_synthesis.reviewer import (
     _resolve_archetype,
 )
 
-
 _SYSTEM_DIR = (
     Path(__file__).resolve().parent.parent
     / "cyrenza" / "agents" / "definitions" / "_system"
@@ -336,8 +335,9 @@ class TestArchetypeRegistryIntegration:
     works end-to-end with the 8 shipped YAMLs."""
 
     def _real_registry(self):
-        from cyrenza.agents.registry import AgentRegistry
         from pathlib import Path
+
+        from cyrenza.agents.registry import AgentRegistry
 
         repo_root = Path(__file__).resolve().parent.parent
         definitions_dir = repo_root / "cyrenza" / "agents" / "definitions"

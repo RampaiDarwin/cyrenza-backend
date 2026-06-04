@@ -1,13 +1,13 @@
 """Organization management — invitations, users, billing, settings, industries, activity."""
 
 import secrets
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import select, func, delete
+from sqlalchemy import delete, func, select
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext, settings
-from cyrenza.app_utils import require_org_role, log_activity
+from cyrenza.app_deps import AuthContext, get_current_user, get_session, settings
+from cyrenza.app_utils import log_activity, require_org_role
 
 router = APIRouter(tags=["org"])
 
@@ -199,7 +199,7 @@ async def org_billing_dashboard(
     session=Depends(get_session),
 ):
     require_org_role(auth, ["admin", "owner"])
-    from cyrenza.models import TenantRow, TenantQuotaRow, UsageEventRow
+    from cyrenza.models import TenantQuotaRow, TenantRow, UsageEventRow
 
     tenant = await session.get(TenantRow, auth.tenant_id)
     if not tenant:

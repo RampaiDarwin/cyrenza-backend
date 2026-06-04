@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import select
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
 
 router = APIRouter(tags=["artifacts"])
@@ -223,6 +223,7 @@ async def list_artifact_versions(
 ):
     """List all versions of an artifact."""
     from sqlalchemy import or_
+
     from cyrenza.models import ArtifactRow
 
     artifact = await session.get(ArtifactRow, artifact_id)

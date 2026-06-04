@@ -26,12 +26,6 @@ import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-# Module-level imports so create_all sees them before fixture runs.
-from cyrenza.models import (  # noqa: F401
-    RoutingDecisionRow,
-    RoutingThresholdProposalRow,
-    TenantRoutingThresholdRow,
-)
 from cyrenza.learning import routing_tuner
 from cyrenza.learning.routing_tuner import (
     LLM_TIEBREAK_RATE_TRIGGER,
@@ -41,6 +35,13 @@ from cyrenza.learning.routing_tuner import (
     get_tenant_threshold_overrides,
     propose_deltas_for_tenant,
     reject_proposal,
+)
+
+# Module-level imports so create_all sees them before fixture runs.
+from cyrenza.models import (  # noqa: F401
+    RoutingDecisionRow,
+    RoutingThresholdProposalRow,
+    TenantRoutingThresholdRow,
 )
 
 

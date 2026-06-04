@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import pytest
-from unittest.mock import patch, AsyncMock
-from fastapi import HTTPException
+from unittest.mock import AsyncMock, patch
 
+import pytest
+from fastapi import HTTPException
 
 # =============================================================================
 # SSRF Prevention (validators.py)
@@ -69,6 +69,7 @@ class TestWebhookURLValidation:
 
     def test_rejects_unresolvable_hostname(self):
         import socket
+
         from cyrenza.security.validators import validate_webhook_url
         with patch("socket.gethostbyname", side_effect=socket.gaierror("not found")):
             with pytest.raises(HTTPException) as exc_info:
@@ -206,8 +207,8 @@ class TestDataPurge:
 
     @pytest.mark.asyncio
     async def test_schedule_sets_deletion_pending(self, db_session):
-        from cyrenza.security.data_purge import schedule_data_purge
         from cyrenza.models import UserRow
+        from cyrenza.security.data_purge import schedule_data_purge
 
         # Create a user
         user = UserRow(
@@ -243,14 +244,14 @@ class TestDataPurge:
 class TestPIIDefaults:
 
     def test_default_redaction_includes_critical_types(self):
-        from cyrenza.pipeline.context import RedactionPolicy, PIIType
+        from cyrenza.pipeline.context import PIIType, RedactionPolicy
         policy = RedactionPolicy()
         assert PIIType.SSN in policy.redact_types
         assert PIIType.CREDIT_CARD in policy.redact_types
         assert PIIType.API_KEY in policy.redact_types
 
     def test_email_not_in_default(self):
-        from cyrenza.pipeline.context import RedactionPolicy, PIIType
+        from cyrenza.pipeline.context import PIIType, RedactionPolicy
         policy = RedactionPolicy()
         # Email and phone are opt-in (many workflows need them)
         assert PIIType.EMAIL not in policy.redact_types
@@ -264,7 +265,7 @@ class TestPIIDefaults:
 class TestRLS:
 
     def test_tenant_context_var(self):
-        from cyrenza.db import set_current_tenant, get_current_tenant, clear_current_tenant
+        from cyrenza.db import clear_current_tenant, get_current_tenant, set_current_tenant
         # Initially None
         clear_current_tenant()
         assert get_current_tenant() is None
@@ -278,7 +279,7 @@ class TestRLS:
         assert get_current_tenant() is None
 
     def test_set_overrides_previous(self):
-        from cyrenza.db import set_current_tenant, get_current_tenant, clear_current_tenant
+        from cyrenza.db import clear_current_tenant, get_current_tenant, set_current_tenant
         set_current_tenant("tenant-1")
         set_current_tenant("tenant-2")
         assert get_current_tenant() == "tenant-2"
@@ -307,8 +308,9 @@ class TestRLS:
     @pytest.mark.asyncio
     async def test_apply_rls_noop_on_sqlite(self):
         """RLS application is a no-op on SQLite (test environment)."""
-        from cyrenza.security.rls import apply_rls_policies
         from sqlalchemy.ext.asyncio import create_async_engine
+
+        from cyrenza.security.rls import apply_rls_policies
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         count = await apply_rls_policies(engine)
         assert count == 0
@@ -316,8 +318,9 @@ class TestRLS:
 
     def test_register_rls_hooks_noop_on_sqlite(self):
         """Hook registration is a no-op for SQLite."""
-        from cyrenza.db import _register_rls_hooks
         from sqlalchemy.ext.asyncio import create_async_engine
+
+        from cyrenza.db import _register_rls_hooks
         engine = create_async_engine("sqlite+aiosqlite:///:memory:")
         # Should not raise
         _register_rls_hooks(engine)

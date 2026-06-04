@@ -16,7 +16,6 @@ import yaml
 
 from cyrenza.pipeline.prompt import VOICE_BLOCK, build_system_prompt
 
-
 # =============================================================================
 # Block constant invariants
 # =============================================================================

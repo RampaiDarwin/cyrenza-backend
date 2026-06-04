@@ -37,7 +37,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.learning.edit_clustering import EditCluster, run_edit_clustering
 from cyrenza.learning.validators import (
-    confidence_from_count, validate_override_candidate,
+    confidence_from_count,
+    validate_override_candidate,
 )
 from cyrenza.models import (
     TenantPromptOverrideRow,
@@ -155,10 +156,13 @@ def _sub_cluster_by_similarity(
 # pure refactor; new code should import from prompt_refiner directly.
 from cyrenza.learning.prompt_refiner import (  # noqa: E402, F401
     REFINER_SYSTEM_PROMPT as _REFINER_SYSTEM,
+)
+from cyrenza.learning.prompt_refiner import (
     cluster_to_candidate as _cluster_to_candidate,
+)
+from cyrenza.learning.prompt_refiner import (
     llm_refine_cluster as _llm_refine,
 )
-
 
 # ---------------------------------------------------------------------------
 # Refinement driver

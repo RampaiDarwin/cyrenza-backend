@@ -160,7 +160,8 @@ async def mark_decision_overridden(
     Used for ground-truth feedback in the quality regression suite.
     """
     try:
-        from sqlalchemy import select, and_
+        from sqlalchemy import and_, select
+
         from cyrenza.db import get_session
         from cyrenza.models import RoutingDecisionRow
 

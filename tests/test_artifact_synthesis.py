@@ -24,7 +24,6 @@ import pytest_asyncio
 
 from cyrenza import models as _models  # noqa: F401 — register tables for fixtures
 
-
 # ---------------------------------------------------------------------------
 # spec.py
 # ---------------------------------------------------------------------------

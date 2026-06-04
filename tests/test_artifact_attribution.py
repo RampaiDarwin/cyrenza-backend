@@ -15,7 +15,6 @@ import pytest
 
 from cyrenza.tools.create_artifact import _create_docx, _create_pdf, _create_pptx
 
-
 AGENT = "Cy Test Agent"
 FIRM = "Acme Realty"
 BRANDING = {"company_name": FIRM, "primary_color": "#1a1a2e"}

@@ -37,7 +37,6 @@ from cyrenza.tools.delegate_agent import (
     is_delegation_enabled,
 )
 
-
 # ---------------------------------------------------------------------------
 # Context-variable kill-switch.
 # ---------------------------------------------------------------------------

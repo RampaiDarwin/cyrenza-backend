@@ -23,7 +23,8 @@ from cyrenza.tools.artifact_synthesis.quality_gate import (
 )
 from cyrenza.tools.artifact_synthesis.reviewer import ReviewerVerdict
 from cyrenza.tools.artifact_synthesis.spec import (
-    SynthesisResult, SynthesizedSection,
+    SynthesisResult,
+    SynthesizedSection,
 )
 
 

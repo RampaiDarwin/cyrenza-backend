@@ -180,8 +180,9 @@ async def test_list_workspace_artifacts_returns_only_workspace_scope(test_client
 async def test_list_workspace_artifacts_tenant_isolation(test_client):
     """A workspace owned by tenant A is not visible to tenant B —
     404 (Workspace not found) hides cross-tenant existence."""
-    from cyrenza.models import TenantRow, UserRow
     import bcrypt
+
+    from cyrenza.models import TenantRow, UserRow
 
     other_tenant = f"other-tenant-{uuid.uuid4().hex[:8]}"
     other_user = f"other-user-{uuid.uuid4().hex[:8]}"
@@ -231,8 +232,9 @@ async def test_list_workspace_artifacts_tenant_isolation(test_client):
 async def test_list_workspace_artifacts_membership_required(test_client):
     """Same tenant, but the caller is not a member of the workspace
     and is not the owner — must be rejected with 403."""
-    from cyrenza.models import UserRow
     import bcrypt
+
+    from cyrenza.models import UserRow
 
     # New user inside the same tenant, with no workspace membership.
     outsider_id = f"outsider-{uuid.uuid4().hex[:8]}"

@@ -151,7 +151,8 @@ class VaultAnalyzeCorpusTool(BaseTool):
 
         from cyrenza.models import CorpusRunRow
         from cyrenza.pipeline.sse_accumulator import (
-            finalise_meta, initialise_meta,
+            finalise_meta,
+            initialise_meta,
         )
 
         corpus_run = CorpusRunRow(
@@ -274,7 +275,8 @@ class VaultAnalyzeCorpusTool(BaseTool):
             # XREAD-blocking rather than waiting for TTL.
             try:
                 from cyrenza.pipeline.sse_accumulator import (
-                    finalise_meta, xadd_external_event,
+                    finalise_meta,
+                    xadd_external_event,
                 )
                 await xadd_external_event(
                     ctx.redis, stream_id=corpus_stream_id,

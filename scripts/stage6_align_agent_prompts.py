@@ -28,7 +28,6 @@ from refresh_agents import (  # noqa: E402
     _reorder_keys_for_readability,
 )
 
-
 _STAGE6_MARKER = "Phase-7 primary deliverable"
 _GENERIC_FALLBACKS = frozenset({
     "report", "memo", "analysis", "brief", "plan", "proposal",

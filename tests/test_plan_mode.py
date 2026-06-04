@@ -20,7 +20,7 @@ import pytest
 import yaml
 
 from cyrenza.agents.spec import AgentSpec
-from cyrenza.models import WorkflowSpec, CatalogBlock, ChatRequest
+from cyrenza.models import CatalogBlock, ChatRequest, WorkflowSpec
 from cyrenza.pipeline.plan_mode import (
     HEAVY_DELIVERABLES,
     PLAN_MODE_READ_TOOLS,
@@ -31,7 +31,6 @@ from cyrenza.pipeline.plan_mode import (
     resolve_plan_mode,
 )
 from cyrenza.pipeline.prompt import build_system_prompt
-
 
 REPO = Path(__file__).resolve().parent.parent
 

@@ -26,16 +26,15 @@ import io
 import zipfile
 from xml.etree import ElementTree as ET
 
+import openpyxl
 import pytest
 from docx import Document
 from pptx import Presentation
-import openpyxl
 
 from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
 from cyrenza.tools.artifact_synthesis.locale_dictionaries import (
     appendix_labels,
 )
-
 
 # Common bellwether body — every test uses this so a locale-label
 # regression in one format vs. another is immediately visible.

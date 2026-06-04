@@ -11,7 +11,6 @@ import pytest
 
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
-
 # =============================================================================
 # Minimal test subclass
 # =============================================================================

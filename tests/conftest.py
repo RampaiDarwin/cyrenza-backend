@@ -14,11 +14,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import jwt as pyjwt
 import numpy as np
 import pytest
 import pytest_asyncio
-
-import jwt as pyjwt
 
 # Set test environment before importing app
 os.environ["ENVIRONMENT"] = "test"
@@ -36,7 +35,8 @@ TEST_JWT_SECRET = os.environ["JWT_SECRET"]
 @pytest_asyncio.fixture
 async def db_session():
     """In-memory async SQLite session for testing."""
-    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
     from cyrenza.db import Base
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -160,6 +160,7 @@ def real_agent_registry():
     Read-only from the perspective of the tests.
     """
     from pathlib import Path
+
     from cyrenza.agents.registry import AgentRegistry
 
     # Walk up from tests/ to find cyrenza/agents/definitions
@@ -192,6 +193,7 @@ def real_agent_registry_with_embeddings(real_agent_registry):
     correct behavior in CI without OpenAI access.
     """
     import os
+
     from cyrenza.agents.router import compute_agent_embeddings
     from cyrenza.agents.routing_pre_and_post import is_embeddings_ready
     from cyrenza.rag.embeddings import embed_batch
@@ -260,7 +262,7 @@ def make_test_token(
     expires_minutes: int = 60,
 ) -> str:
     """Create a valid JWT for testing API endpoints."""
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timedelta, timezone
     payload = {
         "sub": user_id,
         "user_id": user_id,
@@ -292,10 +294,11 @@ def auth_headers(
 @pytest_asyncio.fixture
 async def test_client(agent_registry):
     """AsyncClient wrapping the FastAPI app for endpoint testing."""
-    from httpx import AsyncClient, ASGITransport
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
     from cyrenza.app import create_app
     from cyrenza.db import Base
-    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
     # Create test app with in-memory DB
     app = create_app()
@@ -308,8 +311,9 @@ async def test_client(agent_registry):
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     # Seed test tenant + user
-    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
     import bcrypt
+
+    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
 
     async with session_factory() as session:
         tenant = TenantRow(
@@ -371,7 +375,8 @@ async def test_client(agent_registry):
     mock_redis.ping = AsyncMock(return_value=True)
 
     # Override FastAPI dependencies
-    from cyrenza.db import get_session as _orig_get_session, get_redis as _orig_get_redis
+    from cyrenza.db import get_redis as _orig_get_redis
+    from cyrenza.db import get_session as _orig_get_session
     app.dependency_overrides[_orig_get_session] = _test_get_session
     app.dependency_overrides[_orig_get_redis] = lambda: mock_redis
 
@@ -822,7 +827,7 @@ def make_mock_provider_events(text: str, tool_calls: list[dict] | None = None):
     """Create normalized provider StreamEvent sequence for testing.
     Use this when testing modules that consume provider events directly
     (batch extractor, memory extraction, etc.)."""
-    from cyrenza.llm.providers import BlockStart, BlockDelta, BlockStop, MessageEnd
+    from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
 
     events: list[Any] = []
     # Text block

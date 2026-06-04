@@ -11,10 +11,10 @@ import pytest
 
 from cyrenza.tools.batch.admission import AdmissionResult
 from cyrenza.tools.batch.models import (
-    DocumentRole,
-    ExtractionPlan,
     DocumentCategory,
     DocumentResult,
+    DocumentRole,
+    ExtractionPlan,
     StatisticalSummary,
 )
 
@@ -480,9 +480,10 @@ class TestBatchEndToEnd:
     async def test_full_pipeline_file_ids_to_xlsx(self):
         """Full batch pipeline: file_ids → plan → extract → XLSX → cross-intel."""
         from unittest.mock import AsyncMock, MagicMock, patch
+
+        from cyrenza.tools.base import ToolContext
         from cyrenza.tools.batch.batch_process import BatchProcessTool
         from cyrenza.tools.batch.models import CrossDocumentIntelligence
-        from cyrenza.tools.base import ToolContext
 
         tool = BatchProcessTool()
 
@@ -760,9 +761,9 @@ class TestPersistence:
         """Integrity gate must reject a sub-500-byte xlsx stub."""
         from unittest.mock import AsyncMock, MagicMock, patch
 
+        from cyrenza.tools.base import ToolContext
         from cyrenza.tools.batch.batch_process import BatchProcessTool
         from cyrenza.tools.batch.models import CrossDocumentIntelligence
-        from cyrenza.tools.base import ToolContext
 
         file_ids = [f"f{i}" for i in range(6)]
         mock_file_rows = {}
@@ -826,9 +827,9 @@ class TestPersistence:
         """When persist_artifact blows up, return success + persistence_error."""
         from unittest.mock import AsyncMock, MagicMock, patch
 
+        from cyrenza.tools.base import ToolContext
         from cyrenza.tools.batch.batch_process import BatchProcessTool
         from cyrenza.tools.batch.models import CrossDocumentIntelligence
-        from cyrenza.tools.base import ToolContext
 
         file_ids = [f"f{i}" for i in range(6)]
         mock_file_rows = {}
@@ -898,9 +899,9 @@ class TestPersistence:
         """Metadata tag must identify the artifact as batch_process output."""
         from unittest.mock import AsyncMock, MagicMock, patch
 
+        from cyrenza.tools.base import ToolContext
         from cyrenza.tools.batch.batch_process import BatchProcessTool
         from cyrenza.tools.batch.models import CrossDocumentIntelligence
-        from cyrenza.tools.base import ToolContext
 
         file_ids = [f"f{i}" for i in range(6)]
         mock_file_rows = {}

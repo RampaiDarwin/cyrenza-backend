@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-
 DEFINITIONS_ROOT = Path("cyrenza/agents/definitions")
 
 

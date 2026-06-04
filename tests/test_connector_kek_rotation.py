@@ -28,8 +28,6 @@ from cryptography.fernet import Fernet
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-# Module-level model imports so create_all sees them before fixture runs.
-from cyrenza.models import ConnectorConfigRow, TenantRow, UserRow, WorkspaceRow  # noqa: F401
 from cyrenza.connectors.crypto_envelope import (
     KEKRegistry,
     backfill_legacy_rows,
@@ -37,6 +35,9 @@ from cyrenza.connectors.crypto_envelope import (
     rotate_kek_version,
 )
 from cyrenza.exceptions import ConnectorError
+
+# Module-level model imports so create_all sees them before fixture runs.
+from cyrenza.models import ConnectorConfigRow, TenantRow, UserRow, WorkspaceRow  # noqa: F401
 
 
 def _kek() -> str:

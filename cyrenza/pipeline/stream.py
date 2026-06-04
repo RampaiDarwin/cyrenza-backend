@@ -16,11 +16,10 @@ from __future__ import annotations
 
 import asyncio
 import re
-
-import structlog
 import uuid
 from typing import Any, AsyncGenerator
 
+import structlog
 from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,13 +31,13 @@ from cyrenza.billing.usage import record_usage
 from cyrenza.config import get_settings
 from cyrenza.exceptions import AllProvidersFailedError, ProviderError
 from cyrenza.llm.providers import (
-    BlockStart,
     BlockDelta,
+    BlockStart,
     BlockStop,
     MessageEnd,
     stream_with_fallback,
 )
-from cyrenza.llm.registry import resolve_model, get_model, ModelInfo
+from cyrenza.llm.registry import ModelInfo, get_model, resolve_model
 from cyrenza.models import (
     ChatRequest,
     ChatResponse,
@@ -47,10 +46,10 @@ from cyrenza.models import (
     UsageInfo,
 )
 from cyrenza.pipeline.context import (
+    _estimate_tokens,
     compile_context,
     detect_continuation_intent,
     load_conversation_history,
-    _estimate_tokens,
 )
 from cyrenza.pipeline.events import (
     ContentBlockType,
@@ -412,7 +411,8 @@ async def _schedule_shadow_test_candidates(
 
     from cyrenza.db import _session_factory
     from cyrenza.learning.shadow_tester import (
-        get_active_tests, schedule_candidate_run,
+        get_active_tests,
+        schedule_candidate_run,
     )
 
     if _session_factory is None:
@@ -447,6 +447,8 @@ async def _schedule_shadow_test_candidates(
         ) -> tuple[str, list[str], int]:
             from cyrenza.llm.providers import (
                 BlockDelta as _BD,
+            )
+            from cyrenza.llm.providers import (
                 stream_with_fallback as _swf,
             )
             text_parts: list[str] = []
@@ -542,7 +544,9 @@ async def run_pipeline(
     (legacy call paths + tests).
     """
     import time as _time
+
     import structlog as _structlog
+
     from cyrenza.observability import metrics as _metrics
     settings = get_settings()
     if stream_id is None:
@@ -680,9 +684,13 @@ async def run_pipeline(
         # workflow deliverable type, and the intent classifier signal,
         # so it can be resolved here.
         from cyrenza.pipeline.plan_mode import (
-            resolve_plan_mode as _resolve_plan_mode,
-            derive_plan_phase as _derive_plan_phase,
             clamp_tools_for_phase as _clamp_tools_for_phase,
+        )
+        from cyrenza.pipeline.plan_mode import (
+            derive_plan_phase as _derive_plan_phase,
+        )
+        from cyrenza.pipeline.plan_mode import (
+            resolve_plan_mode as _resolve_plan_mode,
         )
         _wf_deliverable_type: str | None = None
         _wf_plan_policy: str | None = None
@@ -791,8 +799,9 @@ async def run_pipeline(
             # message via the DB quickly. If it's absent (new
             # conversation) we skip the detector for this turn.
             try:
-                from cyrenza.models import MessageRow as _MsgRow
                 from sqlalchemy import select as _sel
+
+                from cyrenza.models import MessageRow as _MsgRow
                 if request.conversation_id:
                     _last_stmt = (
                         _sel(_MsgRow.content)
@@ -1074,6 +1083,8 @@ async def run_pipeline(
         if compiled.degraded_reason:
             from cyrenza.pipeline.events import (
                 safety_warning as _safety_warning,
+            )
+            from cyrenza.pipeline.events import (
                 token_budget_warning as _token_budget_warning,
             )
             _degraded_detail = compiled.degraded_detail or {}
@@ -1132,11 +1143,15 @@ async def run_pipeline(
         # vault_fetch_folder intelligently.
         _vault_overview: list[dict[str, Any]] = []
         try:
+            from sqlalchemy import func as _vfunc
+            from sqlalchemy import select as _vsel
+
             from cyrenza.models import (
-                VaultFolderRow as _VF,
                 VaultFileRow as _VFile,
             )
-            from sqlalchemy import select as _vsel, func as _vfunc
+            from cyrenza.models import (
+                VaultFolderRow as _VF,
+            )
             _folders_stmt = (
                 _vsel(_VF)
                 .where(
@@ -1987,6 +2002,8 @@ async def run_pipeline(
                                     try:
                                         from cyrenza.pipeline.stream_persistence import (
                                             start_snapshot as _ss_start,
+                                        )
+                                        from cyrenza.pipeline.stream_persistence import (
                                             update_snapshot as _ss_update,
                                         )
                                         if not _snapshot_started:
@@ -2396,7 +2413,11 @@ async def run_pipeline(
                 # ("I searched…") doesn't trigger.
                 from cyrenza.pipeline._announce_without_tool import (
                     MAX_ANNOUNCE_REMEDIATION_RETRIES,
+                )
+                from cyrenza.pipeline._announce_without_tool import (
                     build_remediation_messages as _build_announce_retry,
+                )
+                from cyrenza.pipeline._announce_without_tool import (
                     detect as _detect_announce,
                 )
                 _announce_check = _detect_announce(
@@ -2439,7 +2460,11 @@ async def run_pipeline(
                 # tool call entirely.
                 from cyrenza.pipeline._production_gate import (
                     MAX_PRODUCTION_GATE_RETRIES,
+                )
+                from cyrenza.pipeline._production_gate import (
                     build_remediation_messages as _build_prod_retry,
+                )
+                from cyrenza.pipeline._production_gate import (
                     detect as _detect_prod_gate,
                 )
                 _prod_check = _detect_prod_gate(
@@ -2486,7 +2511,11 @@ async def run_pipeline(
                 # prevents false positives on legitimate recap prose.
                 from cyrenza.pipeline._announce_without_tool import (
                     MAX_PAST_TENSE_REMEDIATION_RETRIES,
+                )
+                from cyrenza.pipeline._announce_without_tool import (
                     build_past_tense_remediation_messages as _build_past_retry,
+                )
+                from cyrenza.pipeline._announce_without_tool import (
                     detect_past_tense_fabrication as _detect_past_tense,
                 )
                 _past_check = _detect_past_tense(
@@ -2533,6 +2562,8 @@ async def run_pipeline(
             # block produced.
             from cyrenza.pipeline._tool_execution import (
                 ToolExecutionOutcome as _ToolExecutionOutcome,
+            )
+            from cyrenza.pipeline._tool_execution import (
                 execute_round_tool_calls as _execute_round_tool_calls,
             )
             _tool_outcome: _ToolExecutionOutcome | None = None
@@ -2607,6 +2638,8 @@ async def run_pipeline(
             # token + block_index state.
             from cyrenza.pipeline._finalization import (
                 ForcedCompletionOutcome as _FCO,
+            )
+            from cyrenza.pipeline._finalization import (
                 run_forced_completion_round as _run_fc,
             )
             # Stash MAX_TOOL_ROUNDS on the agent object so the helper's
@@ -2654,6 +2687,8 @@ async def run_pipeline(
         # citation dict + tick cyrenza_stream_citation_orphan_total.
         from cyrenza.pipeline._finalization import (
             CitationFlushOutcome as _CFO,
+        )
+        from cyrenza.pipeline._finalization import (
             flush_citation_buffer_with_orphan_detection as _flush_cit,
         )
         _cit_outcome: _CFO | None = None
@@ -2780,6 +2815,8 @@ async def run_pipeline(
                     from cyrenza.observability import task_manager as _tm
                     from cyrenza.pipeline._chat_reviewer import (
                         review_chat_response as _review_chat,
+                    )
+                    from cyrenza.pipeline._chat_reviewer import (
                         should_skip_review as _should_skip_review,
                     )
                     _artifact_shipped = any(
@@ -2816,8 +2853,13 @@ async def run_pipeline(
                             """Run the judge through the provider fallback
                             chain. Returns the raw response text."""
                             from cyrenza.llm.providers import (
+                                BlockDelta,
+                                BlockStart,
+                                BlockStop,
+                                MessageEnd,
+                            )
+                            from cyrenza.llm.providers import (
                                 stream_with_fallback as _swf,
-                                BlockDelta, BlockStart, BlockStop, MessageEnd,
                             )
                             from cyrenza.llm.registry import get_model
                             _model_info = get_model(model)
@@ -2914,9 +2956,10 @@ async def run_pipeline(
                             # Uses a fresh session — the request session
                             # has already committed + may be closing.
                             try:
+                                from sqlalchemy import select as _sel
+
                                 from cyrenza.db import get_session_factory
                                 from cyrenza.models import MessageRow
-                                from sqlalchemy import select as _sel
                                 _factory = get_session_factory()
                                 async with _factory() as _bg_session:
                                     _row = (await _bg_session.execute(
@@ -3642,8 +3685,9 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
     returned title has been sanitised by :func:`clean_conversation_title`
     so callers can persist it directly.
     """
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model as _get_model, get_fallback_models
     from cyrenza.llm.providers import get_provider
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_fallback_models
+    from cyrenza.llm.registry import get_model as _get_model
 
     msgs = [{"role": "user", "content": user_message[:500]}]
 
@@ -3729,6 +3773,7 @@ async def _fetch_attachment_industry_hint(
 
     try:
         from sqlalchemy import select
+
         from cyrenza.agents.routing_pre_and_post import (
             infer_industry_from_filenames,
         )
@@ -4126,8 +4171,9 @@ async def _scrub_visible_file_ids(
     name_by_id: dict[str, str] = {}
     # rationale: scrubber best-effort — DB errors degrade to generic [file] rather than blocking the turn
     try:
-        from cyrenza.models import VaultFileRow as _VFile
         from sqlalchemy import select as _vsel
+
+        from cyrenza.models import VaultFileRow as _VFile
         stmt = _vsel(_VFile.id, _VFile.filename).where(
             _VFile.id.in_(list(found)),
             _VFile.tenant_id == tenant_id,
@@ -4281,9 +4327,9 @@ async def _persist(
     #      [AUDIENCE_VARIANT:...]) — legacy fallback for agents that
     #      haven't picked up the tools yet. The parser also strips
     #      stray markers from prose so the user-visible text is clean.
-    from cyrenza.pipeline._response_followups import parse_followup_intents
-    from cyrenza.tools.dynamic_response import get_captured_followups
     from types import SimpleNamespace as _SN
+
+    from cyrenza.pipeline._response_followups import parse_followup_intents
 
     # 2026-05-11 — visible-text surgery. Strip the four known
     # discipline-failure patterns BEFORE any other parsing runs, so
@@ -4294,6 +4340,7 @@ async def _persist(
     # continuity-opener phrases ("Picking up from where we left
     # off…"). Empty-text and clean-text are no-ops.
     from cyrenza.pipeline._visible_surgery import apply_visible_surgery
+    from cyrenza.tools.dynamic_response import get_captured_followups
     _surgery_text, _surgery_report = apply_visible_surgery(assistant_text or "")
     if _surgery_report.any_surgery_applied:
         logger.info(
@@ -4327,7 +4374,11 @@ async def _persist(
             # Tool path is canonical — replace marker output entirely.
             from cyrenza.pipeline._response_followups import (
                 FollowupIntents as _FI,
+            )
+            from cyrenza.pipeline._response_followups import (
                 IncompleteIntent as _II,
+            )
+            from cyrenza.pipeline._response_followups import (
                 PlanStage as _PS,
             )
             _followup_intents = _FI(
@@ -4463,9 +4514,12 @@ async def _persist(
         and _ent_id_persist
     ):
         try:
+            from datetime import datetime as _dt
+            from datetime import timedelta as _td
+            from datetime import timezone as _tzq
+
             from cyrenza.matters.resolver import find_matter as _fm_q
             from cyrenza.models import AsyncWorkQueueRow as _AWQR
-            from datetime import datetime as _dt, timedelta as _td, timezone as _tzq
             # Tier-1 fix: read-only matter lookup at the queue write
             # site too. The matter must already exist (the chat
             # pipeline's earlier resolve_matter is the canonical create

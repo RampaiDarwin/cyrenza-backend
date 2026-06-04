@@ -26,7 +26,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-
 # Minimum artifact size (bytes) before we consider the rendered
 # output "real." XLSX / DOCX empty wrappers are ~2 KB on their own
 # (zip container + relationships) but we pick 500 as a floor that

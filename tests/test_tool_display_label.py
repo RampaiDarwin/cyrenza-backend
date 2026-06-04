@@ -17,7 +17,6 @@ from cyrenza.pipeline.events import (
 )
 from cyrenza.pipeline.tool_display import make_tool_display_label
 
-
 # =============================================================================
 # Per-tool happy-path label assertions (one per registered tool)
 # =============================================================================

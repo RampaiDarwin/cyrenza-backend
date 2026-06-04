@@ -43,8 +43,8 @@ from typing import Any
 
 import structlog
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.dialects.postgresql import insert as _pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import (
     AgentInitiativeDecisionRow,

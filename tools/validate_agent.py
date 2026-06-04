@@ -14,8 +14,8 @@ from pathlib import Path
 
 import yaml
 
-from tests.test_agent_yaml_quality import _validate_yaml_file
 from tests.test_agent_vocabulary_discipline import _validate_vocab_for_agent
+from tests.test_agent_yaml_quality import _validate_yaml_file
 from tests.test_few_shot_diversity import _validate_few_shot_diversity
 
 

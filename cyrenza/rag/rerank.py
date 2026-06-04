@@ -5,8 +5,9 @@ Graceful fallback: if no API key or Cohere unavailable, returns original orderin
 
 from __future__ import annotations
 
-import structlog
 from typing import Any
+
+import structlog
 
 from cyrenza.config import get_settings
 
@@ -36,8 +37,9 @@ async def rerank(
     model = model or settings.rerank_model
 
     try:
-        import httpx
         import asyncio
+
+        import httpx
 
         # Extract content strings for reranking
         doc_texts = [d.get("content", "") for d in documents]

@@ -25,7 +25,6 @@ from pydantic import ValidationError
 
 from cyrenza.config import Settings, should_start_background_loops
 
-
 # ---------------------------------------------------------------------------
 # Pure helper.
 # ---------------------------------------------------------------------------

@@ -26,7 +26,6 @@ from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.models import VaultFileRow
 from cyrenza.security.citation_handle import verify_citation_handle
 
-
 router = APIRouter(tags=["citations"])
 
 

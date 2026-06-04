@@ -105,6 +105,7 @@ class TestChartGeneration:
         pHYs ppmx so we can read it back without parsing IHDR by hand).
         """
         from io import BytesIO
+
         from PIL import Image
 
         result = self._generate("bar")

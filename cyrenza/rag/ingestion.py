@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import re
+from typing import Any
 
 import structlog
-from typing import Any
 
 from cyrenza.config import get_settings
 from cyrenza.rag.embeddings import async_embed_batch
@@ -96,8 +96,10 @@ async def ingest_document(
     #     as not-firm-work so the safety property holds even when
     #     the classifier has not yet run.
     from cyrenza.knowledge.policies import (
-        FIRM_KNOWLEDGE_CLASSES, PROVENANCE_SOURCES,
-        FirmKnowledgeClass, ProvenanceSource,
+        FIRM_KNOWLEDGE_CLASSES,
+        PROVENANCE_SOURCES,
+        FirmKnowledgeClass,
+        ProvenanceSource,
     )
     _resolved_prov = (
         provenance_source if provenance_source in PROVENANCE_SOURCES

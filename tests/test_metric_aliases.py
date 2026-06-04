@@ -12,8 +12,8 @@ import pytest
 class TestMetricsRegistered:
     def test_artifact_synthesis_latency_seconds(self):
         from cyrenza.observability.metrics import (
-            ARTIFACT_SYNTHESIS_LATENCY,
             _METRICS_AVAILABLE,
+            ARTIFACT_SYNTHESIS_LATENCY,
         )
         assert _METRICS_AVAILABLE
         # Histogram ._name drops the unit suffix

@@ -9,15 +9,16 @@ from typing import Any
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import select, func, distinct, and_, delete as sql_delete
+from sqlalchemy import and_, distinct, func, select
+from sqlalchemy import delete as sql_delete
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import (
     check_storage_quota,
     extract_folder_param,
     looks_like_id,
-    resolve_folder_path,
     require_workspace_member,
+    resolve_folder_path,
     validate_workspace_access,  # noqa: F401 — preserved during migration; new callers use require_workspace_member
 )
 from cyrenza.config import get_settings
@@ -214,7 +215,8 @@ async def update_vault_folder(
         else:
             folder.path = new_name
         # Cascade rename to descendants by replacing the path prefix.
-        from sqlalchemy import select as _select, and_ as _and
+        from sqlalchemy import and_ as _and
+        from sqlalchemy import select as _select
         old_prefix = (
             f"{folder.path[:-len(new_name)]}{old_name}/" if folder.path.endswith(new_name) else f"{old_name}/"
         )
@@ -248,8 +250,8 @@ async def delete_vault_folder(
     session=Depends(get_session),
 ):
     """Soft-delete a folder. Cascades to subfolders + files."""
-    from cyrenza.vault import folders as folder_helpers
     from cyrenza.models import VaultFolderRow
+    from cyrenza.vault import folders as folder_helpers
 
     folder = await session.get(VaultFolderRow, folder_id)
     if folder is None or folder.tenant_id != auth.tenant_id:
@@ -281,6 +283,7 @@ async def delete_vault_file(
 ):
     """Soft-delete a file. Moves to trash with 30-day retention."""
     from datetime import datetime, timezone
+
     from cyrenza.models import VaultFileRow
 
     file_row = await session.get(VaultFileRow, file_id)
@@ -341,6 +344,7 @@ async def list_trash(
 ):
     """List soft-deleted files (trash)."""
     from sqlalchemy import select
+
     from cyrenza.models import VaultFileRow
 
     # Workspace membership enforcement (read-only).
@@ -409,7 +413,8 @@ async def reindex_vault_file(
     Admin / owner only — same gate as other privileged vault writes.
     """
     from datetime import datetime, timezone
-    from cyrenza.models import VaultFileRow, PendingIngestionRow
+
+    from cyrenza.models import PendingIngestionRow, VaultFileRow
 
     if auth.role not in ("admin", "owner"):
         raise HTTPException(
@@ -495,7 +500,8 @@ async def list_file_versions(
     session=Depends(get_session),
 ):
     """List all versions of a file."""
-    from sqlalchemy import select, or_
+    from sqlalchemy import or_, select
+
     from cyrenza.models import VaultFileRow
 
     # Get the requested file
@@ -747,6 +753,7 @@ async def list_vault_files(
     Admin / owner bypass all filters.
     """
     from sqlalchemy import and_, or_
+
     from cyrenza.models import VaultFileRow
     from cyrenza.vault import folders as folder_helpers
 
@@ -964,11 +971,10 @@ async def upload_vault_file(
 
     Unknown ``folder_id`` → 404. Missing → workspace root (explicit).
     """
-    from cyrenza.vault.storage import store_file
-    from cyrenza.vault import byte_budget as bb
-
     # Phase 7 B4: reject uploads while a GDPR purge is in flight.
     from cyrenza.security.purge_lock import is_purge_in_progress
+    from cyrenza.vault import byte_budget as bb
+    from cyrenza.vault.storage import store_file
     if await is_purge_in_progress(session, auth.user_id):
         raise HTTPException(
             status_code=423,
@@ -1183,10 +1189,9 @@ async def bulk_upload_vault_files(
     anything. Per-file failures refund the file's portion via the
     ledger.
     """
-    from cyrenza.vault.storage import store_file
-    from cyrenza.vault import byte_budget as bb
-
     from cyrenza.security.purge_lock import is_purge_in_progress
+    from cyrenza.vault import byte_budget as bb
+    from cyrenza.vault.storage import store_file
     if await is_purge_in_progress(session, auth.user_id):
         raise HTTPException(
             status_code=423,
@@ -1492,7 +1497,8 @@ async def download_vault_file(
     # token triggers a 401.
     if signed:
         from cyrenza.vault.signed_urls import (
-            SignedUrlError, verify_signed_url_token,
+            SignedUrlError,
+            verify_signed_url_token,
         )
         try:
             verify_signed_url_token(
@@ -1541,7 +1547,7 @@ async def download_vault_file(
     # Phase 7 B1+M4: sanitise filename for Content-Disposition + add
     # defence-in-depth CSP / nosniff / frame-options headers so an
     # inline-served file can't execute scripts or be framed off-origin.
-    from cyrenza.vault.safename import sanitize_filename, UnsafeFilenameError
+    from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
     try:
         safe_name = sanitize_filename(file_row.filename)
     except UnsafeFilenameError:
@@ -1566,8 +1572,9 @@ async def download_vault_file(
     # revert to buffered reads without a deploy.
     settings = get_settings()
     if getattr(settings, "vault_streaming_downloads_enabled", True):
-        from cyrenza.vault.storage import file_chunk_iterator
         from fastapi.responses import StreamingResponse
+
+        from cyrenza.vault.storage import file_chunk_iterator
 
         iterator = file_chunk_iterator(
             file_row.storage_path,

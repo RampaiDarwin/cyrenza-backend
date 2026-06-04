@@ -43,6 +43,7 @@ async def _seed_memory(
 class TestAgentScopeSignature:
     def test_recall_accepts_agent_scope_param(self):
         import inspect
+
         from cyrenza.memory.recall import recall_memories
 
         sig = inspect.signature(recall_memories)
@@ -120,9 +121,9 @@ class TestCompositeScore:
     async def test_boost_folds_into_importance(self, db_session):
         """`format_memories_for_context` should multiply importance by the boost."""
         from cyrenza.memory.recall import (
-            recall_memories,
-            format_memories_for_context,
             _AGENT_BOOST_ATTR,
+            format_memories_for_context,
+            recall_memories,
         )
 
         fin = await _seed_memory(
@@ -183,6 +184,7 @@ class TestFetchMemoryThreading:
 
     def test_compile_context_accepts_agent_id(self):
         import inspect
+
         from cyrenza.pipeline.context import compile_context
 
         sig = inspect.signature(compile_context)

@@ -13,7 +13,6 @@ regression can land.
 
 from __future__ import annotations
 
-
 # Routes that legitimately don't require authentication.
 PUBLIC_ROUTES: set[str] = {
     "/health",

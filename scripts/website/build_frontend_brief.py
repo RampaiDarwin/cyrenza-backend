@@ -3,19 +3,27 @@ Cyrenza.com Frontend Implementation Brief — page-by-page directives
 for the frontend team. Pairs with the strategy PDF.
 """
 from datetime import date
+
+from reportlab.lib.colors import HexColor, white
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
-from reportlab.lib.colors import HexColor, white
-from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_JUSTIFY
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
-    BaseDocTemplate, PageTemplate, Frame, NextPageTemplate,
-    Paragraph, Spacer, PageBreak, Table, TableStyle, KeepTogether,
+    BaseDocTemplate,
+    Frame,
     HRFlowable,
+    KeepTogether,
+    NextPageTemplate,
+    PageBreak,
+    PageTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
 )
-
 
 # --- Typography ---------------------------------------------------------
 BODY_FONT = "Helvetica"

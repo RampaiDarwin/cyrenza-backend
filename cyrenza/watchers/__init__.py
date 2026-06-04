@@ -29,11 +29,11 @@ Public surface:
 from __future__ import annotations
 
 from cyrenza.watchers.config import (  # noqa: F401
+    WATCHER_TYPES,
     DeadlineConfig,
     DocumentEventConfig,
     MarketDataConfig,
     TopicChangeConfig,
-    WATCHER_TYPES,
     WatcherConfig,
     parse_config,
 )

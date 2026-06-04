@@ -12,7 +12,6 @@ from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_admin
 from cyrenza.routers.admin._common import require_admin_role
 
-
 router = APIRouter()
 
 
@@ -22,7 +21,7 @@ async def admin_list_tenants(
     session=Depends(get_session),
 ):
     require_admin(auth)
-    from cyrenza.models import TenantRow, UserRow, UsageEventRow
+    from cyrenza.models import TenantRow, UsageEventRow, UserRow
 
     stmt = select(TenantRow).order_by(TenantRow.created_at.desc()).limit(100)
     result = await session.execute(stmt)

@@ -48,7 +48,6 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import nsmap, qn
 from docx.shared import Pt, RGBColor
 
-
 # IDs 0 + 1 are reserved by python-docx for separator / continuation
 # separator footnotes. User-visible footnotes start at 2 so Word
 # numbers them 1, 2, 3, ... in the rendered output. (Word renumbers
@@ -578,7 +577,8 @@ def _ensure_footnotes_part(doc: Any) -> Any:
     until something writes one, so we build it from scratch using
     the Word "blank footnotes" template (separator + continuation).
     """
-    from docx.opc.constants import CONTENT_TYPE, RELATIONSHIP_TYPE as RT
+    from docx.opc.constants import CONTENT_TYPE
+    from docx.opc.constants import RELATIONSHIP_TYPE as RT
     from docx.opc.packuri import PackURI
     from docx.opc.part import XmlPart
 

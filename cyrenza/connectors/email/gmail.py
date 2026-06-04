@@ -25,10 +25,13 @@ from typing import Any, AsyncIterator
 import httpx
 
 from cyrenza.connectors.base import (
-    ConnectionStatus, ConnectorContext, ConnectorResource,
+    ConnectionStatus,
+    ConnectorContext,
+    ConnectorResource,
 )
 from cyrenza.connectors.email._email_base import (
-    EmailConnectorBase, NormalisedMessage,
+    EmailConnectorBase,
+    NormalisedMessage,
 )
 
 logger = logging.getLogger(__name__)

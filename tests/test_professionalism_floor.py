@@ -12,7 +12,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-
 DEFINITIONS_ROOT = Path("cyrenza/agents/definitions")
 YAMLS = sorted(
     p for p in DEFINITIONS_ROOT.rglob("*.yaml")

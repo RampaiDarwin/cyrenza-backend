@@ -9,7 +9,9 @@ import pytest
 
 from cyrenza.models import VaultFileRow, VaultFolderRow
 from cyrenza.tools.vault.hybrid_search import (
-    FILENAME_WEIGHT, SEMANTIC_WEIGHT, hybrid_search,
+    FILENAME_WEIGHT,
+    SEMANTIC_WEIGHT,
+    hybrid_search,
 )
 
 TENANT = "t-v2"
@@ -268,10 +270,11 @@ async def test_results_sorted_by_combined_score(db_session, monkeypatch):
 @pytest.mark.asyncio
 async def test_match_type_labelling():
     """match_type values are stable enum: filename | semantic | hybrid."""
-    from cyrenza.tools.vault.hybrid_search import hybrid_search as _
     # The module must name the three match types explicitly for the
     # FE codegen. Grep-level check.
     from pathlib import Path
+
+    from cyrenza.tools.vault.hybrid_search import hybrid_search as _
     src = Path("cyrenza/tools/vault/hybrid_search.py").read_text()
     assert '"filename"' in src
     assert '"semantic"' in src

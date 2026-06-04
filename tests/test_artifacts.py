@@ -87,7 +87,9 @@ class TestXlsxGeneration:
     async def test_create_xlsx_reads_back(self):
         """Verify XLSX can be read back and data is correct."""
         import io
+
         import openpyxl
+
         from cyrenza.tools.create_artifact import _create_xlsx
 
         content = _create_xlsx(
@@ -387,10 +389,14 @@ class TestArtifactValidation:
         substantive bodies, and renders a real DOCX.
         """
         import uuid
-        from cyrenza.tools.create_artifact import CreateArtifactTool
+
         from cyrenza.models import (
-            ConversationRow, MessageRow, TenantRow, UserRow,
+            ConversationRow,
+            MessageRow,
+            TenantRow,
+            UserRow,
         )
+        from cyrenza.tools.create_artifact import CreateArtifactTool
 
         # Seed a conversation with prior substantive assistant turns
         tenant_id = "test-tenant"

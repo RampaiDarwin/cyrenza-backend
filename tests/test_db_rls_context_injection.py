@@ -81,9 +81,10 @@ class TestMiddlewareRejectsBadTenantID:
     @pytest.mark.asyncio
     async def test_jwt_with_bad_tenant_id_returns_401(self):
         """A token whose tenant_id claim is malformed must be rejected."""
-        import jwt as pyjwt
         from datetime import datetime, timedelta, timezone
         from unittest.mock import MagicMock
+
+        import jwt as pyjwt
         from fastapi.security import HTTPAuthorizationCredentials
 
         from cyrenza.auth.middleware import get_current_user

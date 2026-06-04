@@ -31,15 +31,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from cyrenza.matters.resolver import find_matter, resolve_matter
-from cyrenza.matters.workplan import (
-    derive_decision_id,
-    load_or_create_workplan,
-    update_workplan,
-    WorkplanUpdate,
-)
 from cyrenza.matters.view import (
     MatterView,
     render_matter_state_block,
+)
+from cyrenza.matters.workplan import (
+    WorkplanUpdate,
+    derive_decision_id,
+    load_or_create_workplan,
+    update_workplan,
 )
 from cyrenza.models import (
     AsyncWorkQueueRow,
@@ -392,7 +392,7 @@ async def test_claim_skips_retry_backoff_via_claim_after_at(
 ) -> None:
     """A retry-deferred item stays invisible to claim_work until its
     claim_after_at passes — same gate as a deferred follow-on."""
-    from cyrenza.workers.matter_async_loop import claim_work, _record_failure
+    from cyrenza.workers.matter_async_loop import _record_failure, claim_work
 
     await _seed(db_session)
     matter = await resolve_matter(

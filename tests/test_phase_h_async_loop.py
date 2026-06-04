@@ -31,7 +31,6 @@ from cyrenza.workers import (
 )
 from cyrenza.workers.initiative_decider import _SubTaskResult
 
-
 # =============================================================================
 # enqueue_trigger
 # =============================================================================

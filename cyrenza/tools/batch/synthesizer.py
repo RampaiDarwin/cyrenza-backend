@@ -50,7 +50,7 @@ async def generate_xlsx(
 
     try:
         import openpyxl
-        from openpyxl.styles import Font, PatternFill, Alignment
+        from openpyxl.styles import Alignment, Font, PatternFill
 
         wb = openpyxl.Workbook()
         ws = wb.active

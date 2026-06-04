@@ -106,7 +106,9 @@ class VaultSearchTool(BaseTool):
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, record_invocation,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            record_invocation,
         )
 
         query = (args.get("query") or "").strip()
@@ -153,6 +155,8 @@ class VaultSearchTool(BaseTool):
             elapsed_ms = (perf_counter() - start) * 1000
             from cyrenza.tools.tool_audit import (
                 OUTCOME_OK as _OK,
+            )
+            from cyrenza.tools.tool_audit import (
                 record_invocation as _record,
             )
             await _record(
@@ -179,8 +183,6 @@ class VaultSearchTool(BaseTool):
             )
 
         try:
-            from cyrenza.tools.vault.hybrid_search import hybrid_search
-
             # Phase H/I follow-on — matter-preferential retrieval.
             # When the chat is matter-anchored and no folder scope is
             # given, a two-pass search runs: matter-scoped first, then
@@ -191,6 +193,7 @@ class VaultSearchTool(BaseTool):
                 matter_preferential_retrieve,
                 resolve_matter_source_ids,
             )
+            from cyrenza.tools.vault.hybrid_search import hybrid_search
             ent_type, ent_id = matter_context_from_tool_context(ctx)
             scope_stats: dict[str, int] | None = None
 

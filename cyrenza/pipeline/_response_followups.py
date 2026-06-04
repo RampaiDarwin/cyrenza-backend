@@ -27,7 +27,6 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-
 # The regex anchors so a literal description containing the keyword
 # inside fenced code can't false-positive.
 _PLAN_BLOCK_RE = re.compile(

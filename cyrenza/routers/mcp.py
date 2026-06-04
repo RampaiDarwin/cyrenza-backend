@@ -24,8 +24,13 @@ from fastapi.responses import StreamingResponse
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.mcp_server.protocol import (
-    PROTOCOL_VERSION, SERVER_NAME, SERVER_VERSION,
-    MCPError, MCPErrorCode, parse_request, response_error,
+    PROTOCOL_VERSION,
+    SERVER_NAME,
+    SERVER_VERSION,
+    MCPError,
+    MCPErrorCode,
+    parse_request,
+    response_error,
 )
 from cyrenza.mcp_server.server import (
     dispatch_request,

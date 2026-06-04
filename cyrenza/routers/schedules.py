@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_org_role, require_workspace_member
 
 router = APIRouter(tags=["schedules"])
@@ -51,6 +51,7 @@ async def list_schedules(
     session=Depends(get_session),
 ):
     from sqlalchemy import select
+
     from cyrenza.models import ScheduledRunRow
 
     # Workspace membership enforcement (read-only). Only checked when

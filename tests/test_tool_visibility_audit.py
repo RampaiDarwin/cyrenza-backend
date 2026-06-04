@@ -19,7 +19,6 @@ import pytest
 
 from cyrenza.tools.registry import get_tool_registry
 
-
 # Tools whose chips SHOULD surface — external evidence + the user's
 # own documents + long-running operations + deliverables.
 EXPECTED_VISIBLE: frozenset[str] = frozenset({

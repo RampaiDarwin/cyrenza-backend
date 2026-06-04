@@ -22,7 +22,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-
 # =============================================================================
 # error_event deprecation doc is present
 # =============================================================================
@@ -115,9 +114,9 @@ async def test_chat_completions_rejects_11th_concurrent_stream(monkeypatch) -> N
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from cyrenza.app_deps import get_current_user, get_session
     from cyrenza.routers import chat as chat_mod
     from cyrenza.routers.chat import router as chat_router
-    from cyrenza.app_deps import get_current_user, get_session
 
     app = FastAPI()
     app.include_router(chat_router, prefix="/v1")

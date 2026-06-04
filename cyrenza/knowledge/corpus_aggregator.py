@@ -53,7 +53,9 @@ from typing import Any, Iterable
 import structlog
 
 from cyrenza.knowledge.policies import (
-    FIRM_GENERATED_SOURCE_TYPE, FirmKnowledgeClass, ProvenanceSource,
+    FIRM_GENERATED_SOURCE_TYPE,
+    FirmKnowledgeClass,
+    ProvenanceSource,
 )
 
 logger = structlog.get_logger(__name__)

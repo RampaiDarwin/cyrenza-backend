@@ -11,7 +11,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-
 _DIR = (
     Path(__file__).resolve().parent.parent
     / "cyrenza" / "agents" / "definitions" / "consulting"

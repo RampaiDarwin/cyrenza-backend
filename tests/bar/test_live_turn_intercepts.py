@@ -53,7 +53,6 @@ from cyrenza.pipeline._visible_surgery import (
     apply_visible_surgery,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helper: fake agent used in production-gate tests
 # ---------------------------------------------------------------------------

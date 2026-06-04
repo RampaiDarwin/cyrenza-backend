@@ -14,7 +14,7 @@ from typing import Any, AsyncIterator
 import structlog
 
 from cyrenza.config import get_settings
-from cyrenza.llm.registry import ModelInfo, get_model, get_fallback_models
+from cyrenza.llm.registry import ModelInfo, get_fallback_models, get_model
 
 logger = structlog.get_logger(__name__)
 
@@ -880,8 +880,8 @@ async def stream_with_fallback(
     ``"auto"``, ``"any"``, or ``{"type": "tool", "name": "..."}``.
     Non-Anthropic providers map these to their native shape.
     """
-    from cyrenza.observability.circuit_breaker import get_breaker, CircuitOpenError
-    from cyrenza.observability.metrics import record_provider_fallback, record_provider_error
+    from cyrenza.observability.circuit_breaker import CircuitOpenError, get_breaker
+    from cyrenza.observability.metrics import record_provider_error, record_provider_fallback
     from cyrenza.observability.tracing import start_span as _start_span
 
     provider = get_provider(model.provider)

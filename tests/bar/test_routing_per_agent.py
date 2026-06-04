@@ -31,7 +31,6 @@ import yaml
 
 from tests.routing_ground_truth import ALL_GROUND_TRUTH
 
-
 _DEFINITIONS_PATH = (
     Path(__file__).parent.parent.parent / "cyrenza" / "agents" / "definitions"
 )

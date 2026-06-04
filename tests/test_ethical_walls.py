@@ -27,14 +27,18 @@ from sqlalchemy import select
 from cyrenza.memory.recall import recall_memories
 from cyrenza.memory.store import store_memory
 from cyrenza.models import (
-    MemoryRow, TenantRow, UserRow, VaultFileRow, WallRow, WorkspaceRow,
+    MemoryRow,
+    TenantRow,
+    UserRow,
+    VaultFileRow,
+    WallRow,
+    WorkspaceRow,
 )
 from cyrenza.security.walls import (
     excluded_entity_ids_for_user,
     user_is_walled_from,
 )
 from cyrenza.vault.acl import apply_vault_acl_with_walls
-
 
 TENANT = "t-walls"
 OTHER_TENANT = "t-walls-other"

@@ -19,7 +19,6 @@ from cyrenza.tools.artifact_renderers._pdf_chrome import (
     internal_link_xml,
 )
 
-
 # ---------------------------------------------------------------------------
 # Outline + bookmark allocation.
 # ---------------------------------------------------------------------------
@@ -101,6 +100,7 @@ def test_page_callback_runs_without_error_against_real_canvas():
     raising. We don't try to scrape the painted text — that path
     has integration coverage in the e2e PDF test."""
     import io
+
     from reportlab.pdfgen.canvas import Canvas
 
     chrome = PdfChrome(
@@ -124,6 +124,7 @@ def test_page_callback_respects_show_flags():
     the callback still runs cleanly (used for cover pages where
     chrome should be suppressed)."""
     import io
+
     from reportlab.pdfgen.canvas import Canvas
 
     chrome = PdfChrome(title="x", company_name="y")

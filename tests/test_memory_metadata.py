@@ -34,8 +34,8 @@ class TestDecayHalfLives:
 class TestConsolidationMetrics:
     def test_success_counter_registered(self):
         from cyrenza.observability.metrics import (
-            MEMORY_CONSOLIDATIONS_TOTAL,
             _METRICS_AVAILABLE,
+            MEMORY_CONSOLIDATIONS_TOTAL,
         )
         assert _METRICS_AVAILABLE
         # Prometheus Counter strips the `_total` suffix from ._name — the
@@ -44,8 +44,8 @@ class TestConsolidationMetrics:
 
     def test_failure_counter_registered(self):
         from cyrenza.observability.metrics import (
-            MEMORY_CONSOLIDATION_FAILURES_TOTAL,
             _METRICS_AVAILABLE,
+            MEMORY_CONSOLIDATION_FAILURES_TOTAL,
         )
         assert _METRICS_AVAILABLE
         assert MEMORY_CONSOLIDATION_FAILURES_TOTAL._name == (

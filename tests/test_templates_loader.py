@@ -13,15 +13,14 @@ import pytest
 
 from cyrenza.tools.artifact_synthesis.spec import ArtifactType
 from cyrenza.tools.artifact_synthesis.templates import (
-    SectionSpec,
     TEMPLATES,
+    SectionSpec,
     all_artifact_types,
     required_headings,
     resolve_template,
     template_min_words,
     type_guidance,
 )
-
 
 _SPECS_DIR = (
     Path(__file__).parent.parent

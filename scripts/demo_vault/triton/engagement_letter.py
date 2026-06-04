@@ -9,8 +9,12 @@ import docx
 
 from ..facts import Aurora, ProjectTriton, SterlingCrest, date_long, usd
 from ..styles import (
-    add_page_numbers, configure_document, paragraph, signature_block,
-    subtitle, title,
+    add_page_numbers,
+    configure_document,
+    paragraph,
+    signature_block,
+    subtitle,
+    title,
 )
 
 

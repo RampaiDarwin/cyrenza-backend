@@ -22,8 +22,9 @@ orchestrator with the already-written
 
 from __future__ import annotations
 
-import structlog
 from typing import Any
+
+import structlog
 
 from cyrenza.models import BatchRunRow
 from cyrenza.tools.base import BaseTool, ToolContext, ToolResult

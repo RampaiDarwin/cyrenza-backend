@@ -36,7 +36,6 @@ from pathlib import Path
 
 import pytest
 
-
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _CYRENZA_ROOT = _REPO_ROOT / "cyrenza"
 _DOCS_ROOT = _REPO_ROOT / "docs"

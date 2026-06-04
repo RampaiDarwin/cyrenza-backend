@@ -8,7 +8,6 @@ from sqlalchemy import select
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.routers.admin._common import require_admin_role
 
-
 router = APIRouter()
 
 
@@ -67,8 +66,8 @@ async def upsert_tenant_flag(
     request sees the new value within ~1s.
     """
     require_admin_role(auth)
-    from cyrenza.models import TenantFeatureFlagRow
     from cyrenza.feature_flags import invalidate_flag_cache
+    from cyrenza.models import TenantFeatureFlagRow
 
     body = await request.json()
     enabled = bool(body.get("enabled", True))
@@ -126,8 +125,8 @@ async def delete_tenant_flag(
     Admin / owner only.
     """
     require_admin_role(auth)
-    from cyrenza.models import TenantFeatureFlagRow
     from cyrenza.feature_flags import invalidate_flag_cache
+    from cyrenza.models import TenantFeatureFlagRow
 
     stmt = (
         select(TenantFeatureFlagRow)

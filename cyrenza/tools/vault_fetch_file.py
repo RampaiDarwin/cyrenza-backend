@@ -96,7 +96,9 @@ class VaultFetchFileTool(BaseTool):
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, record_invocation,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            record_invocation,
         )
         from cyrenza.vault.queries import is_row_user_visible
 
@@ -252,8 +254,9 @@ class VaultFetchFileTool(BaseTool):
     ) -> ToolResult:
         """Assemble all indexed chunks for a single file (legacy path)."""
         try:
-            from cyrenza.rag.vector_store import get_vector_store
             import weaviate.classes.query as wq
+
+            from cyrenza.rag.vector_store import get_vector_store
 
             store = await get_vector_store()
             collection = store._client.collections.get("CyrenzaDocuments")

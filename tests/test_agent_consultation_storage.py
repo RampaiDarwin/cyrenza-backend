@@ -68,7 +68,7 @@ class TestAgentConsultationRow:
     async def test_pair_index_multiple_rows_ordered(self, db_session):
         """The pair query used by build_consultation_context gets rows
         newest-first for the (tenant, from_agent, to_agent) triple."""
-        from datetime import datetime, timezone, timedelta
+        from datetime import datetime, timedelta, timezone
 
         from sqlalchemy import select
 

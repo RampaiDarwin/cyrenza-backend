@@ -4,12 +4,12 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
 from cyrenza.models import (
     ConversationDetail,
-    ConversationSummary,
     ConversationStatus,
+    ConversationSummary,
     MessageOut,
     MessageRole,
 )
@@ -29,6 +29,7 @@ async def list_conversations(
     session=Depends(get_session),
 ):
     from sqlalchemy import select
+
     from cyrenza.models import ConversationRow
 
     # Workspace membership enforcement (read-only).
@@ -70,7 +71,8 @@ async def get_conversation(
     session=Depends(get_session),
 ):
     from sqlalchemy import select
-    from cyrenza.models import ConversationRow, MessageRow, ArtifactRow, ArtifactOut
+
+    from cyrenza.models import ArtifactOut, ArtifactRow, ConversationRow, MessageRow
 
     conv = await session.get(ConversationRow, conversation_id)
     if not conv or conv.tenant_id != auth.tenant_id:
@@ -330,6 +332,7 @@ async def get_tool_calls(
     /tool-results/{id} endpoint for full content).
     """
     from sqlalchemy import select
+
     from cyrenza.models import ConversationRow, MessageRow
 
     conv = await session.get(ConversationRow, conversation_id)
@@ -390,6 +393,7 @@ async def get_citations(
     list for conversations created before provenance persistence was added.
     """
     from sqlalchemy import select
+
     from cyrenza.models import ConversationRow, MessageRow
 
     conv = await session.get(ConversationRow, conversation_id)
@@ -500,13 +504,14 @@ async def re_evaluate_message(
     ``trigger_kind="re_evaluate"`` so the work happens off the request
     thread; the endpoint returns immediately with the queued job id.
     """
+    from sqlalchemy import select
+
     from cyrenza.models import (
         AsyncWorkQueueRow,
         ConversationRow,
         MatterConversationLinkRow,
         MessageRow,
     )
-    from sqlalchemy import select
 
     conv = await session.get(ConversationRow, conversation_id)
     if not conv or conv.tenant_id != auth.tenant_id:

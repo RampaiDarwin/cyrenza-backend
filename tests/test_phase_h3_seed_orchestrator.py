@@ -37,10 +37,13 @@ from cyrenza.knowledge.seed_orchestrator import (
     reject_seed_job,
 )
 from cyrenza.models import (
-    FirmKnowledgeSeedJobRow, PendingIngestionRow, TenantRow, UserRow,
-    VaultFileRow, WorkspaceRow,
+    FirmKnowledgeSeedJobRow,
+    PendingIngestionRow,
+    TenantRow,
+    UserRow,
+    VaultFileRow,
+    WorkspaceRow,
 )
-
 
 TENANT = "t-h3-seed"
 USER = "u-h3-admin"

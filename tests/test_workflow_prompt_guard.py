@@ -36,6 +36,7 @@ def _make_auth():
 def _make_session_with_workflow():
     """Build an AsyncMock session that returns a workflow + revision on get."""
     from datetime import datetime, timezone
+
     from cyrenza.models import WorkflowRevisionRow, WorkflowRow
 
     workflow_id = "wf-1"
@@ -99,7 +100,8 @@ class TestWorkflowOverrideAudit:
     ])
     async def test_override_with_injection_writes_audit_log(self, payload):
         from cyrenza.routers.workflows import (
-            WorkflowRunRequest, run_workflow,
+            WorkflowRunRequest,
+            run_workflow,
         )
         session, workflow_id = _make_session_with_workflow()
         body = WorkflowRunRequest(message_override=payload)
@@ -130,7 +132,8 @@ class TestWorkflowOverrideAudit:
     @pytest.mark.asyncio
     async def test_benign_override_does_not_audit_injection(self):
         from cyrenza.routers.workflows import (
-            WorkflowRunRequest, run_workflow,
+            WorkflowRunRequest,
+            run_workflow,
         )
         session, workflow_id = _make_session_with_workflow()
         body = WorkflowRunRequest(message_override="Summarise pages 3-7 only.")
@@ -157,7 +160,8 @@ class TestWorkflowOverrideAudit:
         """spec.intent is author-controlled — even an injection-shaped intent
         must not produce a workflow_run injection audit."""
         from cyrenza.routers.workflows import (
-            WorkflowRunRequest, run_workflow,
+            WorkflowRunRequest,
+            run_workflow,
         )
         session, workflow_id = _make_session_with_workflow()
         body = WorkflowRunRequest(message_override=None)

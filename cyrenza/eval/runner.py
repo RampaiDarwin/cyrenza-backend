@@ -338,6 +338,8 @@ async def run_one_prompt(
         # True) so production and non-A/B eval paths don't change.
         from cyrenza.tools.delegate_agent import (
             delegation_disabled as _delegation_disabled,
+        )
+        from cyrenza.tools.delegate_agent import (
             delegation_enabled as _delegation_enabled,
         )
         if use_delegation is False:

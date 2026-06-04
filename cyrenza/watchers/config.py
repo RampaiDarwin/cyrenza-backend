@@ -15,7 +15,6 @@ from typing import Any, Literal, Union
 
 from pydantic import BaseModel, Field, model_validator
 
-
 WATCHER_TYPES = (
     "topic_change",
     "document_event",

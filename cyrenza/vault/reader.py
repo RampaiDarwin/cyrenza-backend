@@ -535,8 +535,8 @@ async def _extract_image_text(data: bytes) -> str:
 async def _vision_llm_extract(image_bytes: bytes) -> str:
     """Extract text from an image using a vision LLM (Claude Haiku 4.5)."""
     try:
+        from cyrenza.llm.providers import BlockDelta, get_provider
         from cyrenza.llm.registry import resolve_model
-        from cyrenza.llm.providers import get_provider, BlockDelta
 
         model = resolve_model("standard")  # Haiku 4.5 — cheap, vision-capable
         provider = get_provider(model.provider)

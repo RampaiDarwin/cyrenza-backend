@@ -4,9 +4,9 @@ Tool registry — register, lookup, execute.
 
 from __future__ import annotations
 
-import structlog
 from typing import Any
 
+import structlog
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -220,57 +220,21 @@ def init_tool_registry() -> ToolRegistry:
     """Initialize and register all built-in tools."""
     global _registry
 
-    from cyrenza.tools.web_search import WebSearchTool
-    from cyrenza.tools.web_fetch import WebFetchTool
-    from cyrenza.tools.calculator import CalculatorTool
-    # Tranche 7: the old 4-mode vault_fetch is split into 3 focused tools.
-    from cyrenza.tools.vault_fetch_file import VaultFetchFileTool
-    from cyrenza.tools.vault_fetch_chunks import VaultFetchChunksTool
-    from cyrenza.tools.vault_fetch_folder import VaultFetchFolderTool
-    from cyrenza.tools.vault_search import VaultSearchTool
-    from cyrenza.tools.create_artifact import CreateArtifactTool
-    from cyrenza.tools.document_extract import DocumentExtractTool
     from cyrenza.tools.batch import BatchProcessTool
-    from cyrenza.tools.delegate_agent import DelegateAgentTool
-    # Tranche 6 Phase C: folder-wide analysis shortcut.
-    from cyrenza.tools.vault_analyze_folder import VaultAnalyzeFolderTool
-    # Tier B1: corpus-scale analysis (100–10K docs via map-reduce).
-    from cyrenza.tools.vault_analyze_corpus import VaultAnalyzeCorpusTool
-    # Tranche 8 Loop C: agent-facing memory-save tool.
-    from cyrenza.tools.remember import RememberTool
-    # Tranche 9 9B: agent-facing watcher-setup tool.
-    from cyrenza.tools.create_watcher import CreateWatcherTool
-    # Tier C1: entity-graph search (legal discovery).
-    from cyrenza.tools.vault_entity_search import VaultEntitySearchTool
-    # Tier E3: drill into one cluster inside a corpus run.
-    from cyrenza.tools.vault_corpus_cluster_details import (
-        VaultCorpusClusterDetailsTool,
-    )
+    from cyrenza.tools.calculator import CalculatorTool
+
     # Capability 4 — domain-native runtime-connector tools.
     # BYO-credential; falls back to free public sources when the
     # tenant has no subscription. Each tool's to_anthropic_tool()
     # schema passes the registry's structural validator at register().
     from cyrenza.tools.capiq_query import CapIQQueryTool
-    from cyrenza.tools.westlaw_query import WestlawQueryTool
     from cyrenza.tools.costar_query import CoStarQueryTool
-    # Verification-Before-Denial (2026-04). Dedicated tool for
-    # checking prior firm-generated work. The tool's existence
-    # signals to the model that the check is non-optional before
-    # categorical claims about firm history.
-    from cyrenza.tools.firm_knowledge_check import FirmKnowledgeCheckTool
-    # Phase H.4 (2026-05-16) — cross-source unified retrieval.
-    # Ranks across every chunk source the tenant has (vault uploads,
-    # Cyrenza artifacts, connector syncs, MCP cache, entity-graph
-    # mentions) with source-type badges on every hit. Where
-    # firm_knowledge_check is narrow (firm work only, Verification-
-    # Before-Denial) and vault_search is broad (every vault chunk,
-    # unboosted), this is the middle ground.
-    from cyrenza.tools.firm_knowledge_corpus_search import (
-        FirmKnowledgeCorpusSearchTool,
-    )
-    # Phase H Week 3 — write to the current matter's workplan
-    # (decisions, open items, blockers, deadlines, summary, next move).
-    from cyrenza.tools.update_matter_workplan import UpdateMatterWorkplanTool
+    from cyrenza.tools.create_artifact import CreateArtifactTool
+
+    # Tranche 9 9B: agent-facing watcher-setup tool.
+    from cyrenza.tools.create_watcher import CreateWatcherTool
+    from cyrenza.tools.delegate_agent import DelegateAgentTool
+
     # Phase D (2026-05-15) — dialogue-control tools. Each emits a
     # structured ``choice`` SSE event via the dialogue-bridge hook in
     # ``_tool_execution`` so back-and-forth between agent and user is
@@ -282,6 +246,54 @@ def init_tool_registry() -> ToolRegistry:
         ProposeNextStepTool,
         RequestVaultUploadTool,
     )
+    from cyrenza.tools.document_extract import DocumentExtractTool
+
+    # Verification-Before-Denial (2026-04). Dedicated tool for
+    # checking prior firm-generated work. The tool's existence
+    # signals to the model that the check is non-optional before
+    # categorical claims about firm history.
+    from cyrenza.tools.firm_knowledge_check import FirmKnowledgeCheckTool
+
+    # Phase H.4 (2026-05-16) — cross-source unified retrieval.
+    # Ranks across every chunk source the tenant has (vault uploads,
+    # Cyrenza artifacts, connector syncs, MCP cache, entity-graph
+    # mentions) with source-type badges on every hit. Where
+    # firm_knowledge_check is narrow (firm work only, Verification-
+    # Before-Denial) and vault_search is broad (every vault chunk,
+    # unboosted), this is the middle ground.
+    from cyrenza.tools.firm_knowledge_corpus_search import (
+        FirmKnowledgeCorpusSearchTool,
+    )
+
+    # Tranche 8 Loop C: agent-facing memory-save tool.
+    from cyrenza.tools.remember import RememberTool
+
+    # Phase H Week 3 — write to the current matter's workplan
+    # (decisions, open items, blockers, deadlines, summary, next move).
+    from cyrenza.tools.update_matter_workplan import UpdateMatterWorkplanTool
+
+    # Tier B1: corpus-scale analysis (100–10K docs via map-reduce).
+    from cyrenza.tools.vault_analyze_corpus import VaultAnalyzeCorpusTool
+
+    # Tranche 6 Phase C: folder-wide analysis shortcut.
+    from cyrenza.tools.vault_analyze_folder import VaultAnalyzeFolderTool
+
+    # Tier E3: drill into one cluster inside a corpus run.
+    from cyrenza.tools.vault_corpus_cluster_details import (
+        VaultCorpusClusterDetailsTool,
+    )
+
+    # Tier C1: entity-graph search (legal discovery).
+    from cyrenza.tools.vault_entity_search import VaultEntitySearchTool
+    from cyrenza.tools.vault_fetch_chunks import VaultFetchChunksTool
+
+    # Tranche 7: the old 4-mode vault_fetch is split into 3 focused tools.
+    from cyrenza.tools.vault_fetch_file import VaultFetchFileTool
+    from cyrenza.tools.vault_fetch_folder import VaultFetchFolderTool
+    from cyrenza.tools.vault_search import VaultSearchTool
+    from cyrenza.tools.web_fetch import WebFetchTool
+    from cyrenza.tools.web_search import WebSearchTool
+    from cyrenza.tools.westlaw_query import WestlawQueryTool
     # Phase D (2026-05-15) — ``DeclareMultiStagePlanTool`` +
     # ``DeclareIncompleteTool`` were schema-validated control-flow
     # directives registered as tools. The audit flagged that putting

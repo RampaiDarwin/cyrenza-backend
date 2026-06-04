@@ -6,16 +6,16 @@ These test the actual user flow.
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
 
 from cyrenza.auth.middleware import AuthContext
+from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
+from cyrenza.llm.registry import get_model
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline.stream import run_pipeline
-from cyrenza.llm.providers import BlockStart, BlockDelta, BlockStop, MessageEnd
-from cyrenza.llm.registry import get_model
 
 
 def _parse_sse_events(sse_strings: list[str | bytes]) -> list[dict]:
@@ -199,8 +199,11 @@ async def test_auto_routing(agent_registry, auth_context):
     regression suite (tests/test_routing_quality.py).
     """
     from unittest.mock import patch
+
     from cyrenza.agents.router import (
-        route_to_agent, TenantContext, CandidateAgent,
+        CandidateAgent,
+        TenantContext,
+        route_to_agent,
     )
 
     tenant_ctx = TenantContext(

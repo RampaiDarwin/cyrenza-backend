@@ -165,7 +165,7 @@ async def test_workflows_installed_for_legal_tenant(db_session, tenant_fixture):
 @pytest.mark.asyncio
 async def test_bootstrap_is_idempotent(db_session, tenant_fixture):
     """Re-running bootstrap skips existing rows instead of duplicating."""
-    from sqlalchemy import select, func
+    from sqlalchemy import func, select
 
     # First run — installs.
     r1 = await install_defaults_for_tenant(

@@ -21,7 +21,6 @@ from cyrenza.security.jurisdiction_retention import (
     supported_jurisdictions,
 )
 
-
 # ---------------------------------------------------------------------------
 # Profile registry
 # ---------------------------------------------------------------------------

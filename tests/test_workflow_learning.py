@@ -30,7 +30,6 @@ from cyrenza.workflows.learning_aggregator import (
 )
 from tests.conftest import auth_headers
 
-
 # ---------------------------------------------------------------------------
 # Pure aggregator helper tests
 # ---------------------------------------------------------------------------

@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from cyrenza.tools.artifact_synthesis.reviewer import _parse_reviewer_output
 
-
 REVIEWER_MODEL = "claude-opus-4-6"
 
 

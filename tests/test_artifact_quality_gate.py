@@ -39,7 +39,6 @@ from cyrenza.tools.artifact_synthesis.spec import (
     SynthesizedSection,
 )
 
-
 # ---------------------------------------------------------------------
 # Heading match
 # ---------------------------------------------------------------------

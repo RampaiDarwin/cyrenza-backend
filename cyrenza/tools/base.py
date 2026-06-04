@@ -8,8 +8,8 @@ Includes: input validation, error classification, structured logging.
 from __future__ import annotations
 
 import asyncio
-import time
 import json
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
@@ -308,7 +308,7 @@ class BaseTool(ABC):
             elapsed = (time.monotonic() - start) * 1000
             # Map exception types to error codes
             error_code = ErrorCode.INTERNAL
-            from cyrenza.exceptions import ToolError, ProviderError, CyrenzaError
+            from cyrenza.exceptions import CyrenzaError, ProviderError, ToolError
             if isinstance(e, ToolError):
                 error_code = ErrorCode.INTERNAL
             elif isinstance(e, ProviderError):

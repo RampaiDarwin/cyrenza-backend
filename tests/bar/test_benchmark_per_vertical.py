@@ -27,7 +27,6 @@ import pytest
 
 from cyrenza.eval.competitive_eval import COMPETITOR_PROFILES
 
-
 CYRENZA_VERTICALS: frozenset[str] = frozenset({
     "legal",
     "finance",

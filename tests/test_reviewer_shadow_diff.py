@@ -24,13 +24,12 @@ import pytest
 
 from cyrenza.tools.artifact_synthesis import reviewer as rev
 from cyrenza.tools.artifact_synthesis.reviewer import (
-    ReviewIssue,
     ReviewerVerdict,
+    ReviewIssue,
     _classify_shadow_diff,
     _resolve_primary_tier,
     review_artifact,
 )
-
 
 # ---------------------------------------------------------------------------
 # Tier resolution (kill-switch semantics)

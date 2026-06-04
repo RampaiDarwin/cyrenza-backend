@@ -27,7 +27,6 @@ from cyrenza.llm.routing.executor import execute
 from cyrenza.llm.routing.plan import ExecutionPlan
 from cyrenza.observability.circuit_breaker import reset_all_breakers
 
-
 # ---------------------------------------------------------------------------
 # Fixtures + helpers
 # ---------------------------------------------------------------------------
@@ -390,8 +389,9 @@ class TestShimDelegation:
         keeps the Phase 1 shim byte-compatible with legacy behaviour.
         If a fallback succeeds, the active model must be one of the
         registry's fallback entries."""
-        from cyrenza.llm.registry import FALLBACK_CHAINS, MODELS as M
         from cyrenza.llm.providers import stream_with_fallback
+        from cyrenza.llm.registry import FALLBACK_CHAINS
+        from cyrenza.llm.registry import MODELS as M
 
         expected_chain = FALLBACK_CHAINS["anthropic"]
         first_fallback_id = expected_chain[0]

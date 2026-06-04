@@ -22,7 +22,6 @@ from cyrenza.matters import (
 )
 from cyrenza.models import AgentInitiativeDecisionRow
 
-
 # =============================================================================
 # Inbox endpoint — message text + acked filtering
 # =============================================================================

@@ -12,25 +12,24 @@ import pytest
 import pytest_asyncio
 
 from cyrenza.pipeline.context import (
-    ContextFragment,
     CompiledContext,
+    ContextFragment,
     FragmentType,
     PIIType,
     Provenance,
     RedactionPolicy,
+    _detect_document_type,
     _estimate_tokens,
     _keyword_relevance,
     _process_inline_files,
-    _detect_document_type,
     compile_context,
+    compute_request_hash,
     format_context_structured,
     order_fragments_deterministic,
     pack_fragments_to_budget,
-    redact_pii,
     redact_fragments,
-    compute_request_hash,
+    redact_pii,
 )
-
 
 # =============================================================================
 # Token Estimation
@@ -515,6 +514,7 @@ class TestInlineFileProcessing:
     async def test_oversized_file_produces_warning(self):
         """File exceeding 10MB limit produces a warning fragment."""
         import base64
+
         # Create a fake "large" file by patching the constant
         from cyrenza.pipeline import context as ctx_module
         original = ctx_module._MAX_INLINE_FILE_BYTES

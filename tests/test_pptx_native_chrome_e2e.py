@@ -23,7 +23,6 @@ from pptx import Presentation
 
 from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
 
-
 # OOXML namespace for raw element assertions.
 _NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 

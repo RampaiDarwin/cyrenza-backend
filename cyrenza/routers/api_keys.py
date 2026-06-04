@@ -15,6 +15,7 @@ async def create_api_key(
     session=Depends(get_session),
 ):
     import secrets
+
     from cyrenza.models import ApiKeyRow
 
     body = await request.json()

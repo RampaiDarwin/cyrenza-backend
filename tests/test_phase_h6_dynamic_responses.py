@@ -57,7 +57,6 @@ from cyrenza.workers.followup_release import (
     release_incomplete_followups_for_connector,
 )
 
-
 # =============================================================================
 # Marker parser — [PLAN:...] + [INCOMPLETE:...]
 # =============================================================================

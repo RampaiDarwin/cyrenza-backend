@@ -26,7 +26,11 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cyrenza.db import Base
 from cyrenza.models import (
-    TenantRow, UserRow, VaultFileRow, VaultFolderRow, WorkspaceRow,
+    TenantRow,
+    UserRow,
+    VaultFileRow,
+    VaultFolderRow,
+    WorkspaceRow,
 )
 from cyrenza.pipeline.tool_display_enrichment import enrich_display_label
 

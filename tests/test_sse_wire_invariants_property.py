@@ -39,7 +39,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from hypothesis import HealthCheck, given, settings, strategies as st
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from cyrenza.pipeline._tool_execution import (
     ToolExecutionOutcome,
@@ -48,7 +49,6 @@ from cyrenza.pipeline._tool_execution import (
 from cyrenza.pipeline.events import StopReason
 from cyrenza.pipeline.tool_circuit import ToolCircuitTracker
 from cyrenza.tools.base import ToolResult
-
 
 # =============================================================================
 # Fuzz strategies — generate random tool-execution scenarios

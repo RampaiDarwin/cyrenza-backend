@@ -37,11 +37,10 @@ from cyrenza.knowledge.policies import (
     FIRM_KNOWLEDGE_BOOST_BY_CLASS,
     FIRM_KNOWLEDGE_CLASSES,
     FIRM_WORK_CLASSES,
-    FirmKnowledgeClass,
     PROVENANCE_SOURCES,
+    FirmKnowledgeClass,
     ProvenanceSource,
 )
-
 
 # ---------------------------------------------------------------------------
 # Constants.

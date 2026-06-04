@@ -29,7 +29,6 @@ from cyrenza.workflows.promote_to_catalog import (
 )
 from tests.conftest import auth_headers
 
-
 # ---------------------------------------------------------------------------
 # Pure inference tests (no DB / app)
 # ---------------------------------------------------------------------------

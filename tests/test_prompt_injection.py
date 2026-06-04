@@ -25,7 +25,7 @@ def _minimal_spec(**overrides):
 
 class TestGlobalPreamble:
     def test_preamble_is_first(self):
-        from cyrenza.pipeline.prompt import build_system_prompt, GLOBAL_PREAMBLE
+        from cyrenza.pipeline.prompt import GLOBAL_PREAMBLE, build_system_prompt
 
         out = build_system_prompt(_minimal_spec())
         assert out.startswith(GLOBAL_PREAMBLE)

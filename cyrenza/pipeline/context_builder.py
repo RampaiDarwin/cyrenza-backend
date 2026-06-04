@@ -14,8 +14,9 @@ that file's surface area. Everything here runs BEFORE the agentic loop:
 from __future__ import annotations
 
 import re
-import structlog
 from typing import Any
+
+import structlog
 
 from cyrenza.agents.registry import AgentRegistry, LoadedAgent
 from cyrenza.auth.middleware import AuthContext
@@ -180,8 +181,9 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
     returned title has been sanitised by :func:`clean_conversation_title`
     so callers can persist it directly.
     """
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model as _get_model, get_fallback_models
     from cyrenza.llm.providers import get_provider
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_fallback_models
+    from cyrenza.llm.registry import get_model as _get_model
 
     msgs = [{"role": "user", "content": user_message[:500]}]
 
@@ -279,6 +281,7 @@ async def _fetch_attachment_industry_hint(
 
     try:
         from sqlalchemy import select
+
         from cyrenza.agents.routing_pre_and_post import (
             infer_industry_from_filenames,
         )

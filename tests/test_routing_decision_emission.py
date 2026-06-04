@@ -23,7 +23,6 @@ from cyrenza.llm.routing.executor import execute
 from cyrenza.llm.routing.plan import ExecutionPlan
 from cyrenza.observability.circuit_breaker import reset_all_breakers
 
-
 # ---------------------------------------------------------------------------
 # Fixtures — shared fast-retry + breaker reset across every case.
 # ---------------------------------------------------------------------------

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 
 from cyrenza.agents.registry import AgentRegistry
 from cyrenza.config import get_settings
-from cyrenza.db import get_session, get_redis
+from cyrenza.db import get_redis, get_session
 
 router = APIRouter(tags=["health"])
 settings = get_settings()

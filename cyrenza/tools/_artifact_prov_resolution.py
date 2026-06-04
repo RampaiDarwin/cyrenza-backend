@@ -48,11 +48,11 @@ async def validate_and_issue(
         return ProvValidationOutcome(report=None)
 
     try:
+        from cyrenza.rag.vector_store import get_vector_store
         from cyrenza.tools.artifact_synthesis.provenance import (
             parse_provenance,
             validate_prov_markers,
         )
-        from cyrenza.rag.vector_store import get_vector_store
 
         pmap = parse_provenance(content)
         if not pmap.records:

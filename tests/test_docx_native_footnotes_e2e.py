@@ -21,7 +21,6 @@ from xml.etree import ElementTree as ET
 
 from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
 
-
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 

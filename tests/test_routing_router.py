@@ -20,7 +20,6 @@ import pytest
 from cyrenza.llm.routing.router import Candidate, select
 from cyrenza.llm.routing.task_spec import TaskSpec
 
-
 # ---------------------------------------------------------------------------
 # Cheap-routing scenarios (empty capabilities → cost/latency tiebreak)
 # ---------------------------------------------------------------------------

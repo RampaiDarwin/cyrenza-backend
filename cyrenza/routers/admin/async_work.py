@@ -32,7 +32,6 @@ from cyrenza.models import (
 )
 from cyrenza.routers.admin._common import require_admin_role
 
-
 router = APIRouter(tags=["admin", "async-work"])
 
 
@@ -221,7 +220,10 @@ async def get_async_work_cost(
     """
     require_admin_role(auth)
     from datetime import datetime, timedelta, timezone
-    from sqlalchemy import func as _func, select as _select
+
+    from sqlalchemy import func as _func
+    from sqlalchemy import select as _select
+
     from cyrenza.models import AgentInitiativeDecisionRow, UsageEventRow
 
     cutoff = datetime.now(timezone.utc) - timedelta(hours=window_hours)

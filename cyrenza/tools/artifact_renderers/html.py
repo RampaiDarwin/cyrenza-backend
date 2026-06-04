@@ -53,7 +53,6 @@ from cyrenza.tools.artifact_synthesis.provenance import (
     replace_markers,
 )
 
-
 # Minimal document chrome — kept inline so the artifact is a single
 # self-contained file. The classes are namespaced (``cyrenza-...``)
 # so embedding into a larger HTML page doesn't conflict.

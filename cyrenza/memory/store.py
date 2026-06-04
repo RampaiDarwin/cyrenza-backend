@@ -135,8 +135,8 @@ async def _summarize_assistant_for_extraction(assistant_text: str) -> str:
     Uses BACKGROUND_MODEL (Haiku) with a tight prompt. The caller wraps
     this in try/except — a failure here is non-fatal.
     """
+    from cyrenza.llm.providers import BlockDelta, get_provider
     from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
-    from cyrenza.llm.providers import get_provider, BlockDelta
 
     model = get_model(BACKGROUND_MODEL)
     provider = get_provider(model.provider)
@@ -378,8 +378,8 @@ async def consolidate_entity_memories(
     memory_text = "\n".join(f"- [{m.memory_type}] {m.content}" for m in memories[:30])
 
     try:
+        from cyrenza.llm.providers import BlockDelta, get_provider
         from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
-        from cyrenza.llm.providers import get_provider, BlockDelta
 
         model = get_model(BACKGROUND_MODEL)
         provider = get_provider(model.provider)
@@ -454,8 +454,8 @@ def _chunk_conversation(text: str, chunk_size: int = 4000, overlap: int = 500) -
 async def _extract_from_chunk(chunk: str) -> list[dict]:
     """Extract structured facts from a single conversation chunk."""
     try:
+        from cyrenza.llm.providers import BlockDelta, get_provider
         from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
-        from cyrenza.llm.providers import get_provider, BlockDelta
 
         model = get_model(BACKGROUND_MODEL)
         provider = get_provider(model.provider)
@@ -538,8 +538,9 @@ async def _get_recent_memories(
     days: int = 30,
 ) -> list[str]:
     """Load recent memory content strings for deduplication."""
-    from datetime import datetime, timezone, timedelta
-    from sqlalchemy import select, and_
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import and_, select
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
     stmt = (

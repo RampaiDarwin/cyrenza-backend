@@ -214,9 +214,12 @@ async def get_smoke_status(
     """Latest smoke-assertion pass rates across every agent with rows
     in the window."""
     require_admin(auth)
-    from datetime import datetime as _dt, timedelta, timezone as _tz
+    from datetime import datetime as _dt
+    from datetime import timedelta
+    from datetime import timezone as _tz
 
     from sqlalchemy import select
+
     from cyrenza.models import AgentSmokeRunRow
 
     cutoff = _dt.now(_tz.utc) - timedelta(days=window_days)
@@ -294,6 +297,7 @@ async def get_artifact_smoke_status(
     require_admin(auth)
 
     from sqlalchemy import select
+
     from cyrenza.models import ArtifactSmokeRunRow
 
     stmt = select(ArtifactSmokeRunRow).order_by(

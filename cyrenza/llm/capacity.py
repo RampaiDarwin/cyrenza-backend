@@ -26,7 +26,6 @@ import anyio
 
 from cyrenza.config import get_settings
 
-
 Provider = Literal["anthropic", "openai", "google"]
 Tier = Literal["basic", "standard", "advanced", "expert", "frontier"]
 

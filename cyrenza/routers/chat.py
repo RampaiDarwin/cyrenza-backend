@@ -372,8 +372,8 @@ async def _resume_generator(
     if terminal_seen or status in ("completed", "interrupted", "broken"):
         try:
             from cyrenza.observability.metrics import (
-                record_sse_resume_request,
                 record_sse_resume_events_delivered,
+                record_sse_resume_request,
             )
             record_sse_resume_request(outcome="replayed")
             record_sse_resume_events_delivered(events_sent)
@@ -445,8 +445,8 @@ async def _resume_generator(
 
     try:
         from cyrenza.observability.metrics import (
-            record_sse_resume_request,
             record_sse_resume_events_delivered,
+            record_sse_resume_request,
         )
         record_sse_resume_request(
             outcome="attached" if attached else "replayed",

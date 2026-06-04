@@ -363,7 +363,9 @@ async def synthesize_artifact(spec: ArtifactSpec) -> SynthesisResult:
     # escalate_tier returns the same tier but the tighter retry
     # prompt still carries the model forward.
     from cyrenza.llm.registry import (
-        TIER_DEFAULTS, escalate_tier, model_to_tier,
+        TIER_DEFAULTS,
+        escalate_tier,
+        model_to_tier,
     )
     current_tier = model_to_tier(result.model_used) or "expert"
     escalated_tier = escalate_tier(current_tier)
@@ -605,7 +607,8 @@ def _maybe_promote_on_low_conviction(
         return None
 
     from cyrenza.tools.artifact_synthesis.reviewer import (
-        ReviewIssue, ReviewerVerdict,
+        ReviewerVerdict,
+        ReviewIssue,
     )
     try:
         from cyrenza.observability.metrics import (
@@ -676,7 +679,8 @@ async def synthesize_and_review(
     reviewer primitive.
     """
     from cyrenza.tools.artifact_synthesis.reviewer import (
-        build_retry_addendum, review_artifact,
+        build_retry_addendum,
+        review_artifact,
     )
     # Step 1 — synthesis with its own retry loop.
     synthesis_result = await synthesize_artifact(spec)
@@ -766,7 +770,9 @@ async def synthesize_and_review(
     # Tier escalation for the reviewer-triggered retry — uniform with
     # the quality-gate retry path inside synthesize_artifact.
     from cyrenza.llm.registry import (
-        TIER_DEFAULTS, escalate_tier, model_to_tier,
+        TIER_DEFAULTS,
+        escalate_tier,
+        model_to_tier,
     )
     current_tier = model_to_tier(synthesis_result.model_used) or "expert"
     escalated_tier = escalate_tier(current_tier)

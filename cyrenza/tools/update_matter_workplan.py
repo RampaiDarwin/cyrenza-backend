@@ -38,8 +38,7 @@ from cyrenza.matters import (
     load_workplan,  # imported here so the retry-on-conflict test can patch it
     update_workplan,
 )
-from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
-from cyrenza.tools.base import ErrorCode
+from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 logger = structlog.get_logger(__name__)
 
@@ -276,10 +275,12 @@ class UpdateMatterWorkplanTool(BaseTool):
                 if blocker_ids_resolved and ctx.user_id:
                     try:
                         from sqlalchemy import select
+
                         from cyrenza.models import MatterRow
                         from cyrenza.scheduler.brief_composer import BriefItem
                         from cyrenza.scheduler.brief_events import (
-                            TRIGGER_MATTER_UNBLOCKED, emit_brief_event,
+                            TRIGGER_MATTER_UNBLOCKED,
+                            emit_brief_event,
                         )
                         matter_row = (
                             await ctx.db.execute(

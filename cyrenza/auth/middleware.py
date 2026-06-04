@@ -6,13 +6,12 @@ from __future__ import annotations
 
 import collections
 import threading
-
-import structlog
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 
 import jwt
+import structlog
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.asyncio import Redis
@@ -226,8 +225,9 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
     verified against each matching row using the per-row ``key_hash_algo``
     column — bcrypt for keys minted since PR-I7, SHA256 for legacy rows.
     """
-    from cyrenza.db import _session_factory
     from sqlalchemy import select, text
+
+    from cyrenza.db import _session_factory
     from cyrenza.models import ApiKeyRow
     from cyrenza.security.api_key_crypto import verify_api_key
 
@@ -395,9 +395,10 @@ async def _resolve_upload_rpm(tenant_id: str) -> tuple[int, int]:
     user_cap = settings.upload_rate_limit_rpm
     tenant_cap = settings.upload_tenant_rate_limit_rpm
     try:
+        from sqlalchemy import select
+
         from cyrenza.db import get_session_factory
         from cyrenza.models import TenantQuotaRow
-        from sqlalchemy import select
 
         factory = get_session_factory()
         async with factory() as session:

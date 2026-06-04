@@ -33,7 +33,6 @@ from cyrenza.pipeline.sse_accumulator import (
     stream_key,
 )
 
-
 # ---------------------------------------------------------------------------
 # In-memory Redis Streams fake
 # ---------------------------------------------------------------------------
@@ -609,10 +608,12 @@ class TestResumeGenerator:
 class TestResumeEndpointAuth:
     @pytest.mark.asyncio
     async def test_returns_404_for_unknown_stream(self, mock_redis):
-        from cyrenza.routers.chat import chat_completions_resume
-        from cyrenza.app_deps import AuthContext
-        from fastapi import HTTPException
         from unittest.mock import MagicMock
+
+        from fastapi import HTTPException
+
+        from cyrenza.app_deps import AuthContext
+        from cyrenza.routers.chat import chat_completions_resume
 
         # mock_redis from conftest is an AsyncMock; override hgetall
         # to return empty (stream doesn't exist).
@@ -632,10 +633,12 @@ class TestResumeEndpointAuth:
 
     @pytest.mark.asyncio
     async def test_returns_404_on_wrong_tenant(self, mock_redis):
-        from cyrenza.routers.chat import chat_completions_resume
-        from cyrenza.app_deps import AuthContext
-        from fastapi import HTTPException
         from unittest.mock import MagicMock
+
+        from fastapi import HTTPException
+
+        from cyrenza.app_deps import AuthContext
+        from cyrenza.routers.chat import chat_completions_resume
 
         mock_redis.hgetall = _async_return({
             "status": "completed",

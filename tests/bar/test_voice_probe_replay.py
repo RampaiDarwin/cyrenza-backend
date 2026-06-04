@@ -28,7 +28,6 @@ from tests.bar._voice_judge import (
     score_response_voice,
 )
 
-
 PROBES_DIR = Path(__file__).parent / "voice_probes"
 
 

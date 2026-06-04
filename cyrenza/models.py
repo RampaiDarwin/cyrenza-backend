@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     Date,
@@ -20,7 +21,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -33,7 +33,6 @@ JSONB = JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from cyrenza.db import Base
-
 
 # =============================================================================
 # Enums

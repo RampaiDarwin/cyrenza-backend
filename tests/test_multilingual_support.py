@@ -31,7 +31,6 @@ from __future__ import annotations
 
 from cyrenza.pipeline.prompt import GLOBAL_PREAMBLE
 
-
 # ---------------------------------------------------------------------------
 # Section A — language meta-instruction in GLOBAL_PREAMBLE
 # ---------------------------------------------------------------------------

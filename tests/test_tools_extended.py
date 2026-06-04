@@ -6,10 +6,11 @@ execute() logic, not just parameter schemas.
 
 from __future__ import annotations
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from cyrenza.tools.base import ToolContext, ToolResult, ErrorCode
+import pytest
+
+from cyrenza.tools.base import ErrorCode, ToolContext, ToolResult
 
 
 def _make_ctx(**overrides) -> ToolContext:
@@ -280,8 +281,8 @@ class TestDelegateAgentTool:
         assert "depth limit" in result.error_message.lower()
 
     async def test_delegate_happy_path(self, agent_registry):
+        from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
         from cyrenza.tools.delegate_agent import DelegateAgentTool
-        from cyrenza.llm.providers import BlockStart, BlockDelta, BlockStop, MessageEnd
 
         tool = DelegateAgentTool()
         ctx = _make_ctx(agent_registry=agent_registry, delegation_depth=0)

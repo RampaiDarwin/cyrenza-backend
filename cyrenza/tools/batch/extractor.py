@@ -272,9 +272,9 @@ async def extract_all_documents(
                     )
 
                 # Select model tier
-                from cyrenza.llm.registry import resolve_model
-                from cyrenza.llm.providers import get_provider, BlockDelta
                 from cyrenza.llm.capacity import get_capacity_limiter
+                from cyrenza.llm.providers import BlockDelta, get_provider
+                from cyrenza.llm.registry import resolve_model
 
                 tier = tier_override or _model_tier_for_size(
                     row.size_bytes or 0, has_agent_prompt=bool(agent_prompt),

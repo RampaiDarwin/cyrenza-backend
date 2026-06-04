@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Depends, Query
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
 from cyrenza.models import UsageSummaryResponse
 

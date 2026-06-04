@@ -19,8 +19,14 @@ from openpyxl.utils import get_column_letter
 
 from .facts import Aurora, SeaPoint, date_long_sa, zar, zar_in_millions
 from .styles import (
-    add_page_numbers, configure_document, memo_heading, page_break,
-    paragraph, signature_block, subtitle, title,
+    add_page_numbers,
+    configure_document,
+    memo_heading,
+    page_break,
+    paragraph,
+    signature_block,
+    subtitle,
+    title,
 )
 
 

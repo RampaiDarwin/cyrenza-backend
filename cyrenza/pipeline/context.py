@@ -47,12 +47,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.config import get_settings
 from cyrenza.models import (
+    ArtifactRow,
     ConversationRow,
     MessageRow,
-    VaultFileRow,
-    ArtifactRow,
-    WorkspaceRow,
     UserRow,
+    VaultFileRow,
+    WorkspaceRow,
 )
 
 logger = structlog.get_logger(__name__)
@@ -73,6 +73,7 @@ async def _try_read_ctx_cache(request_hash: str) -> "CompiledContext | None":
     """
     try:
         import pickle
+
         from cyrenza.db import get_redis
         redis = get_redis()
         raw = await redis.get(_CTX_CACHE_KEY_PREFIX + request_hash)
@@ -92,6 +93,7 @@ async def _try_write_ctx_cache(request_hash: str, compiled: "CompiledContext") -
     """
     try:
         import pickle
+
         from cyrenza.db import get_redis
         redis = get_redis()
         payload = pickle.dumps(compiled)
@@ -878,7 +880,7 @@ async def _fetch_memory(
     so the agent has fuller recall of prior commitments + decisions.
     """
     try:
-        from cyrenza.memory.recall import recall_memories, format_memories_for_context
+        from cyrenza.memory.recall import format_memories_for_context, recall_memories
 
         memories = await recall_memories(
             tenant_id=tenant_id,
@@ -1003,6 +1005,7 @@ async def _process_inline_files(
     Enforces per-file (10MB) and total (50MB) size limits.
     """
     import base64
+
     from cyrenza.vault.reader import _extract_content_from_bytes
 
     if not inline_files:

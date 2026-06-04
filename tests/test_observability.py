@@ -7,35 +7,6 @@ import time
 
 import pytest
 
-from cyrenza.observability.metrics import (
-    _METRICS_AVAILABLE,
-    record_request,
-    record_pipeline_duration,
-    record_tool_call,
-    record_tokens,
-    record_provider_fallback,
-    record_provider_error,
-    stream_started,
-    stream_ended,
-    # Remediation Phase 0 recorders
-    record_artifact_prov_marker_orphan,
-    record_artifact_reviewer_fallback_prompt_used,
-    record_artifact_reviewer_verdict_contradiction,
-    record_artifact_provenance_gate_exception,
-    record_artifact_reviewer_failure_class,
-    record_web_search_provider_error,
-    record_web_search_rate_limit_block,
-    record_artifact_firm_knowledge_ingest_outcome,
-    record_artifact_citation_shadow_diff,
-    # T11.P0 — Research Agent observability floor
-    record_web_search_cache,
-    record_web_search_dedup_collapsed,
-    record_web_search_provider_call,
-    record_web_fetch_outcome,
-    record_web_search_trust_tier,
-    record_web_search_citation_survival,
-    record_artifact_fact_marker_resolved,
-)
 from cyrenza.observability.circuit_breaker import (
     AsyncCircuitBreaker,
     CircuitOpenError,
@@ -43,7 +14,35 @@ from cyrenza.observability.circuit_breaker import (
     get_breaker,
     reset_all_breakers,
 )
-
+from cyrenza.observability.metrics import (
+    _METRICS_AVAILABLE,
+    record_artifact_citation_shadow_diff,
+    record_artifact_fact_marker_resolved,
+    record_artifact_firm_knowledge_ingest_outcome,
+    # Remediation Phase 0 recorders
+    record_artifact_prov_marker_orphan,
+    record_artifact_provenance_gate_exception,
+    record_artifact_reviewer_failure_class,
+    record_artifact_reviewer_fallback_prompt_used,
+    record_artifact_reviewer_verdict_contradiction,
+    record_pipeline_duration,
+    record_provider_error,
+    record_provider_fallback,
+    record_request,
+    record_tokens,
+    record_tool_call,
+    record_web_fetch_outcome,
+    # T11.P0 — Research Agent observability floor
+    record_web_search_cache,
+    record_web_search_citation_survival,
+    record_web_search_dedup_collapsed,
+    record_web_search_provider_call,
+    record_web_search_provider_error,
+    record_web_search_rate_limit_block,
+    record_web_search_trust_tier,
+    stream_ended,
+    stream_started,
+)
 
 # =============================================================================
 # Metrics

@@ -27,7 +27,6 @@ import pytest
 
 from cyrenza.agents.router import CandidateAgent, TenantContext, route_to_agent
 
-
 pytestmark = pytest.mark.asyncio
 
 

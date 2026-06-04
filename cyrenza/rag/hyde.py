@@ -6,8 +6,9 @@ Improves retrieval for complex questions by bridging the query-document vocabula
 
 from __future__ import annotations
 
-import structlog
 from typing import Any
+
+import structlog
 
 from cyrenza.config import get_settings
 

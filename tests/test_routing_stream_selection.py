@@ -37,7 +37,6 @@ import pytest
 
 from cyrenza.llm.routing.selection import pick_model_for_turn
 
-
 # ---------------------------------------------------------------------------
 # Explicit request.model short-circuits the router entirely
 # ---------------------------------------------------------------------------

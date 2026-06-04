@@ -21,7 +21,6 @@ import pytest_asyncio
 # tables like pending_ingestions that are only referenced at runtime.
 from cyrenza import models as _models  # noqa: F401
 
-
 # ---------------------------------------------------------------------------
 # Test 0.1 — Bulk upload passes PendingIngestionRow.id, not VaultFileRow.id
 # ---------------------------------------------------------------------------
@@ -36,8 +35,8 @@ class TestBulkUploadPendingId:
         """_ingest_vault_file(pending_id=X) must find the row iff X is a
         PendingIngestionRow.id. Passing a VaultFileRow.id (the old bug) finds
         nothing and silently no-ops. This test pins the contract."""
-        from cyrenza.models import PendingIngestionRow
         from cyrenza.app import _ingest_vault_file
+        from cyrenza.models import PendingIngestionRow
 
         pending = PendingIngestionRow(
             file_id="vault-file-uuid-AAAA",
@@ -241,7 +240,7 @@ class TestToolExecutingEvent:
         assert EventType.TOOL_EXECUTING.value == "tool_executing"
 
     def test_event_helper_shape(self):
-        from cyrenza.pipeline.events import tool_executing_event, EventType
+        from cyrenza.pipeline.events import EventType, tool_executing_event
 
         evt = tool_executing_event(
             stream_id="stream-1",

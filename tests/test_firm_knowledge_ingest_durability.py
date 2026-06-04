@@ -135,6 +135,7 @@ class TestQueueApiSurface:
         prose doesn't false-positive."""
         import inspect
         import re
+
         from cyrenza.tools import create_artifact as mod
         source = inspect.getsource(mod)
         # Drop line-comments (the only comment shape in this file).
@@ -172,6 +173,7 @@ class TestSchedulerIntegration:
         """The scheduler loop must call the drainer. Regression guard
         — deletion breaks the durability contract."""
         import inspect
+
         from cyrenza.scheduler import runner
         src = inspect.getsource(runner.scheduler_loop)
         assert "_run_firm_knowledge_ingest_drainer" in src
@@ -230,7 +232,8 @@ class TestDurabilitySurvivesProviderFailure:
         last_error. Subsequent drains pick the row back up."""
         import cyrenza.knowledge.ingest as ingest_mod
         from cyrenza.knowledge.ingest import (
-            ArtifactIngestResult, drain_firm_knowledge_ingest_queue,
+            ArtifactIngestResult,
+            drain_firm_knowledge_ingest_queue,
         )
 
         # In-memory fake row + session.
@@ -364,7 +367,8 @@ class TestDurabilitySurvivesProviderFailure:
         restart window."""
         import cyrenza.knowledge.ingest as ingest_mod
         from cyrenza.knowledge.ingest import (
-            ArtifactIngestResult, drain_firm_knowledge_ingest_queue,
+            ArtifactIngestResult,
+            drain_firm_knowledge_ingest_queue,
         )
         from cyrenza.knowledge.policies import FirmKnowledgeQuality
 

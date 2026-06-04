@@ -24,7 +24,6 @@ from cyrenza.knowledge.auto_classifier import (
 )
 from cyrenza.knowledge.policies import FirmKnowledgeClass
 
-
 # ---------------------------------------------------------------------------
 # Empty + short-circuit paths.
 # ---------------------------------------------------------------------------

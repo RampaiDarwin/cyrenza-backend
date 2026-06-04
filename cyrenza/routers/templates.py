@@ -10,7 +10,7 @@ users in the tenant so the chat UI can show "branded by template X" hints.
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 
 router = APIRouter(tags=["templates"])
 

@@ -98,6 +98,7 @@ class TestAdminEndpoints:
     @pytest.mark.asyncio
     async def test_list_endpoint_returns_breaker_snapshots(self):
         from unittest.mock import MagicMock
+
         from cyrenza.auth.middleware import AuthContext
         from cyrenza.observability.circuit_breaker import get_breaker
         from cyrenza.routers.admin.debug import admin_list_circuit_breakers
@@ -154,6 +155,7 @@ class TestAdminEndpoints:
     @pytest.mark.asyncio
     async def test_unknown_name_returns_404(self):
         from fastapi import HTTPException
+
         from cyrenza.auth.middleware import AuthContext
         from cyrenza.routers.admin.debug import admin_force_circuit_breaker
 
@@ -170,6 +172,7 @@ class TestAdminEndpoints:
     @pytest.mark.asyncio
     async def test_unknown_action_returns_422(self):
         from fastapi import HTTPException
+
         from cyrenza.auth.middleware import AuthContext
         from cyrenza.observability.circuit_breaker import get_breaker
         from cyrenza.routers.admin.debug import admin_force_circuit_breaker
@@ -188,6 +191,7 @@ class TestAdminEndpoints:
     @pytest.mark.asyncio
     async def test_non_admin_forbidden(self):
         from fastapi import HTTPException
+
         from cyrenza.auth.middleware import AuthContext
         from cyrenza.observability.circuit_breaker import get_breaker
         from cyrenza.routers.admin.debug import (

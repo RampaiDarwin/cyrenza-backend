@@ -40,7 +40,6 @@ from cyrenza.workflows.promote_to_catalog import (
     build_candidate_yaml,
 )
 
-
 router = APIRouter(tags=["admin", "workflow_promotion"])
 
 

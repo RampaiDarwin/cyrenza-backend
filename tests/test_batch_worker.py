@@ -22,7 +22,6 @@ import pytest
 
 from cyrenza.tools.batch.admission import AdmissionResult
 
-
 # =============================================================================
 # Helpers
 # =============================================================================
@@ -443,6 +442,7 @@ class TestBatchStatusEndpoint:
     @pytest.mark.asyncio
     async def test_404_for_cross_tenant_access(self):
         from unittest.mock import MagicMock
+
         from fastapi import HTTPException
 
         from cyrenza.models import BatchRunRow
@@ -470,6 +470,7 @@ class TestBatchStatusEndpoint:
     @pytest.mark.asyncio
     async def test_404_for_missing_row(self):
         from unittest.mock import MagicMock
+
         from fastapi import HTTPException
 
         from cyrenza.routers.batches import get_batch_run_status

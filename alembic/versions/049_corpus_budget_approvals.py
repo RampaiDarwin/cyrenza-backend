@@ -27,9 +27,9 @@ from __future__ import annotations
 
 from typing import Union
 
-from alembic import op
 import sqlalchemy as sa
 
+from alembic import op
 
 revision: str = "049"
 # E5 shipped first operationally but E1's 048_corpus_runs now sits

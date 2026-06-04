@@ -30,7 +30,6 @@ from cyrenza.pipeline.events import (
 )
 from cyrenza.tools.base import ToolContext
 
-
 # ---------------------------------------------------------------------------
 # Event factory shape
 # ---------------------------------------------------------------------------
@@ -219,8 +218,14 @@ def _drain_one(pev: dict, stream_id="s1", tc_id="tu1", tc_name="name"):
     exercises the same factory selection + argument mapping."""
     from cyrenza.pipeline.events import (
         consultation_delta_event as _cd,
+    )
+    from cyrenza.pipeline.events import (
         consultation_start_event as _cs,
+    )
+    from cyrenza.pipeline.events import (
         consultation_stop_event as _cstop,
+    )
+    from cyrenza.pipeline.events import (
         tool_progress_event as _tp,
     )
     kind = pev.get("_kind", "progress")

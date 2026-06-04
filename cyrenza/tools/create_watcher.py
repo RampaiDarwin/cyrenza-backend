@@ -26,7 +26,6 @@ from typing import Any
 
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
-
 _VALID_TYPES = ("topic_change", "deadline", "market_data")
 _VALID_LEVELS = ("low", "normal", "high")
 
@@ -110,7 +109,9 @@ class CreateWatcherTool(BaseTool):
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from cyrenza.models import AgentWatcherRow
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, record_invocation,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            record_invocation,
         )
         from cyrenza.watchers.config import parse_config
 

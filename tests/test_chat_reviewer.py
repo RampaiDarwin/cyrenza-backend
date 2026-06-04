@@ -13,12 +13,12 @@ from __future__ import annotations
 import pytest
 
 from cyrenza.pipeline._chat_reviewer import (
-    ChatReviewIssue,
-    ChatReviewVerdict,
     ISSUE_CLASSES,
     MAX_CHAT_REVIEWER_RETRIES,
     SEVERITY_MAJOR,
     SEVERITY_MINOR,
+    ChatReviewIssue,
+    ChatReviewVerdict,
     _build_judge_user_prompt,
     _extract_json_payload,
     _parse_verdict,
@@ -26,7 +26,6 @@ from cyrenza.pipeline._chat_reviewer import (
     review_chat_response,
     should_skip_review,
 )
-
 
 # ---------------------------------------------------------------------------
 # should_skip_review — pre-flight gate

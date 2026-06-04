@@ -20,7 +20,7 @@ async def _seed_user_and_memories(
     db_session, *, user_id="u1", tenant_id="t1",
     pref_count=5, dec_count=6, importance=0.7,
 ):
-    from cyrenza.models import UserRow, MemoryRow
+    from cyrenza.models import MemoryRow, UserRow
 
     user = UserRow(
         id=user_id,
@@ -60,9 +60,10 @@ async def _seed_user_and_memories(
 class TestSynthesizeUserProfile:
     @pytest.mark.asyncio
     async def test_creates_new_profile_when_absent(self, db_session):
+        from sqlalchemy import select
+
         from cyrenza.memory.profile import synthesize_user_profile
         from cyrenza.models import MemoryRow
-        from sqlalchemy import select
 
         await _seed_user_and_memories(db_session)
 
@@ -215,8 +216,8 @@ class TestProfileFragmentRouting:
 class TestGlobalProfileSync:
     @pytest.mark.asyncio
     async def test_feature_flag_disabled_returns_early(self, db_session):
-        from cyrenza.memory.profile import run_global_profile_sync
         from cyrenza.config import Settings
+        from cyrenza.memory.profile import run_global_profile_sync
 
         class _Off(Settings):
             user_profile_sync_enabled: bool = False

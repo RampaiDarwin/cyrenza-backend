@@ -20,7 +20,6 @@ from pathlib import Path
 
 import pytest
 
-
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SOURCE_ROOT = _REPO_ROOT / "cyrenza"
 

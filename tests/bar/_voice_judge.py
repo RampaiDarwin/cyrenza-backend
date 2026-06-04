@@ -32,7 +32,6 @@ import re
 from dataclasses import dataclass, field
 from typing import Pattern
 
-
 # ---------------------------------------------------------------------------
 # Forbidden-pattern library — derived from the VOICE block in
 # cyrenza/pipeline/prompt.py. Each pattern has a category so the

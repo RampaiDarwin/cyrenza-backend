@@ -25,7 +25,6 @@ from cyrenza.tools._backends.regulatory_uk_regulators import (
     _classify_uk_regulator,
 )
 
-
 # ---------------------------------------------------------------------------
 # Registration contract
 # ---------------------------------------------------------------------------

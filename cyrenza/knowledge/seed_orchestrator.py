@@ -387,7 +387,6 @@ async def _trigger_ingestion(
     # even if the per-file ingest crashes.
     try:
         from cyrenza.observability.task_manager import spawn as _spawn_task
-
         from cyrenza.vault.ingestion_task import ingest_vault_file
 
         _spawn_task(

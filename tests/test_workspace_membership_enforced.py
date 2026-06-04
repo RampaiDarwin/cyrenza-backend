@@ -26,7 +26,6 @@ from pathlib import Path
 
 import pytest
 
-
 _ROUTERS_DIR = Path(__file__).resolve().parent.parent / "cyrenza" / "routers"
 
 

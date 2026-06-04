@@ -9,7 +9,10 @@ import docx
 
 from ..facts import Aurora, ProjectTriton, date_long, usd, usd_in_millions
 from ..styles import (
-    add_page_numbers, configure_document, paragraph, signature_block,
+    add_page_numbers,
+    configure_document,
+    paragraph,
+    signature_block,
 )
 
 

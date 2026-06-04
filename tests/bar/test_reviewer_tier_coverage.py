@@ -36,7 +36,6 @@ from cyrenza.tools.artifact_synthesis.reviewer import (
     INDUSTRY_REVIEWER_AGENT_IDS,
 )
 
-
 _DEFS = (
     Path(__file__).parent.parent.parent
     / "cyrenza" / "agents" / "definitions"

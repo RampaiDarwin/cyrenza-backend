@@ -8,7 +8,6 @@ from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_admin
 from cyrenza.routers.admin._common import require_admin_role
 
-
 router = APIRouter()
 
 

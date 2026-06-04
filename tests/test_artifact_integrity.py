@@ -117,7 +117,8 @@ def test_prompt_narration_contract_is_no_prose():
 def test_integrity_thresholds_stable():
     """Pin the thresholds so changing them is an explicit decision."""
     from cyrenza.tools.artifact_integrity import (
-        MIN_ARTIFACT_BYTES, MIN_SYNTHESIS_WORDS,
+        MIN_ARTIFACT_BYTES,
+        MIN_SYNTHESIS_WORDS,
     )
     assert MIN_ARTIFACT_BYTES == 500
     assert MIN_SYNTHESIS_WORDS == 100
@@ -168,8 +169,8 @@ def test_narration_templates_server_rendered_heading():
 
 def test_audit_summary_shape():
     """_audit_summary builds the replay blob used by tool_audit."""
-    from cyrenza.tools.create_artifact import CreateArtifactTool
     from cyrenza.tools.base import ToolResult
+    from cyrenza.tools.create_artifact import CreateArtifactTool
 
     result = ToolResult.success({
         "artifact_id": "a-1", "title": "T", "format": "docx",
@@ -189,8 +190,8 @@ def test_audit_summary_shape():
 
 
 def test_audit_summary_on_error():
-    from cyrenza.tools.create_artifact import CreateArtifactTool
     from cyrenza.tools.base import ToolResult
+    from cyrenza.tools.create_artifact import CreateArtifactTool
 
     err = ToolResult.error("synthesis blew up", code="synthesis_failed")
     summary = CreateArtifactTool._audit_summary(

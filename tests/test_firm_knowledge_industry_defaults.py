@@ -30,7 +30,6 @@ from cyrenza.knowledge.policies import (
 )
 from cyrenza.models import TenantQuotaRow, TenantRow
 
-
 # ---------------------------------------------------------------------------
 # Pure helper — no DB touch.
 # ---------------------------------------------------------------------------

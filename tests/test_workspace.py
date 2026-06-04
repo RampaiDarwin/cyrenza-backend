@@ -13,8 +13,8 @@ from sqlalchemy import select
 from cyrenza.models import (
     TenantRow,
     UserRow,
-    WorkspaceRow,
     WorkspaceMemberRow,
+    WorkspaceRow,
 )
 
 

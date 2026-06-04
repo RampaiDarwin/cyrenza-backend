@@ -29,7 +29,6 @@ from typing import Any
 import pytest
 import yaml
 
-
 _AGENT_ROOT = Path("cyrenza/agents/definitions")
 # 6 templates that are intentionally generic fallbacks — agents mapped to
 # these get the weaker check (mention anywhere is enough).

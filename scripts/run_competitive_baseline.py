@@ -36,8 +36,8 @@ async def main() -> int:
     args = parser.parse_args()
 
     # Initialise registry
-    from cyrenza.agents.registry import AgentRegistry
     import cyrenza.agents.registry as reg_module
+    from cyrenza.agents.registry import AgentRegistry
     reg = AgentRegistry("cyrenza/agents/definitions")
     reg.load()
     reg_module._registry = reg

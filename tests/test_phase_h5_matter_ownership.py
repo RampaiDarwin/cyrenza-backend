@@ -38,7 +38,6 @@ from cyrenza.models import (
 from cyrenza.workers.initiative_decider import _build_decider_system_prompt
 from cyrenza.workers.sub_task_runner import _build_subtask_system_prompt
 
-
 # =============================================================================
 # Sub-task runner — agent-aware system prompt
 # =============================================================================
@@ -470,10 +469,9 @@ async def test_resolve_agent_pins_to_matter_assigned_agent(
     """A chat scoped to a matter with assigned_agent_id routes to that
     agent — regardless of message text — so every turn on the matter
     has the same identity."""
-    from cyrenza.pipeline.stream import _resolve_agent
-
     # Seed tenant so _build_tenant_context can resolve enabled industries.
     from cyrenza.models import TenantRow
+    from cyrenza.pipeline.stream import _resolve_agent
     db_session.add(TenantRow(
         id="t1", name="Test", slug="test",
         plan="enterprise",
@@ -509,9 +507,8 @@ async def test_resolve_agent_explicit_agent_id_overrides_matter_pin(
 ) -> None:
     """Explicit ``request.agent_id`` always wins — that's the per-turn
     escape hatch for "actually, give me the corporate view on this clause"."""
-    from cyrenza.pipeline.stream import _resolve_agent
-
     from cyrenza.models import TenantRow
+    from cyrenza.pipeline.stream import _resolve_agent
     db_session.add(TenantRow(
         id="t1", name="Test", slug="test",
         plan="enterprise",
@@ -548,8 +545,8 @@ async def test_resolve_agent_override_routing_skips_matter_pin(
     """``override_routing=True`` skips the matter pin and falls through
     to the standard router. This is how a user pulls in a different
     specialist for one turn without reassigning the matter."""
-    from cyrenza.pipeline.stream import _resolve_agent
     from cyrenza.models import TenantRow
+    from cyrenza.pipeline.stream import _resolve_agent
 
     db_session.add(TenantRow(
         id="t1", name="Test", slug="test",
@@ -584,8 +581,8 @@ async def test_resolve_agent_falls_through_when_assigned_agent_disabled(
     """A matter assigned to an agent that's been disabled tenant-wide
     falls back to the standard router rather than 500-ing or returning
     a disabled agent. Defense-in-depth."""
-    from cyrenza.pipeline.stream import _resolve_agent
     from cyrenza.models import TenantRow
+    from cyrenza.pipeline.stream import _resolve_agent
 
     db_session.add(TenantRow(
         id="t1", name="Test", slug="test",

@@ -26,11 +26,10 @@ appears in legitimate content.
 from __future__ import annotations
 
 from cyrenza.pipeline._visible_surgery import (
-    LiveTextGuard,
     _TOOL_STATUS_NARRATION_RE,
+    LiveTextGuard,
     apply_visible_surgery,
 )
-
 
 # ---------------------------------------------------------------------------
 # Regex coverage — pin every variation we want to strip

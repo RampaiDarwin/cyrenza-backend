@@ -5,7 +5,7 @@ Auth tests — signup, login, refresh tokens, API keys, rate limiting.
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
@@ -14,13 +14,14 @@ import pytest_asyncio
 class TestSignup:
     @pytest.mark.asyncio
     async def test_signup_creates_user_and_tenant(self, db_session, mock_redis):
-        from cyrenza.models import UserRow, TenantRow, WorkspaceRow
+        import uuid
+
+        import bcrypt
         from sqlalchemy import select
 
         # Simulate signup
         from cyrenza.auth.middleware import create_token
-        import bcrypt
-        import uuid
+        from cyrenza.models import TenantRow, UserRow, WorkspaceRow
 
         tenant_id = str(uuid.uuid4())
         user_id = str(uuid.uuid4())
@@ -60,9 +61,11 @@ class TestSignup:
 
     @pytest.mark.asyncio
     async def test_signup_password_is_bcrypt(self, db_session):
-        import bcrypt
         import uuid
-        from cyrenza.models import UserRow, TenantRow
+
+        import bcrypt
+
+        from cyrenza.models import TenantRow, UserRow
 
         tenant_id = str(uuid.uuid4())
         db_session.add(TenantRow(id=tenant_id, name="T", slug=f"t-{tenant_id[:8]}"))
@@ -88,10 +91,12 @@ class TestSignup:
 class TestLogin:
     @pytest.mark.asyncio
     async def test_login_correct_password(self, db_session):
-        import bcrypt
         import uuid
-        from cyrenza.models import UserRow, TenantRow
+
+        import bcrypt
+
         from cyrenza.auth.middleware import create_token
+        from cyrenza.models import TenantRow, UserRow
 
         tenant_id = str(uuid.uuid4())
         db_session.add(TenantRow(id=tenant_id, name="T", slug=f"t-{tenant_id[:8]}"))
@@ -120,9 +125,11 @@ class TestLogin:
 
     @pytest.mark.asyncio
     async def test_login_wrong_password(self, db_session):
-        import bcrypt
         import uuid
-        from cyrenza.models import UserRow, TenantRow
+
+        import bcrypt
+
+        from cyrenza.models import TenantRow, UserRow
 
         tenant_id = str(uuid.uuid4())
         db_session.add(TenantRow(id=tenant_id, name="T", slug=f"t-{tenant_id[:8]}"))
@@ -181,8 +188,9 @@ class TestRefreshTokens:
 
     @pytest.mark.asyncio
     async def test_refresh_token_revoked_returns_401(self, mock_redis):
-        from cyrenza.auth.middleware import create_refresh_token, validate_refresh_token
         from fastapi import HTTPException
+
+        from cyrenza.auth.middleware import create_refresh_token, validate_refresh_token
 
         mock_redis.exists = AsyncMock(return_value=False)  # Token not in Redis = revoked
 
@@ -200,8 +208,8 @@ class TestRefreshTokens:
 class TestAPIKeys:
     @pytest.mark.asyncio
     async def test_api_key_format(self):
-        import secrets
         import hashlib
+        import secrets
 
         raw_key = f"cyrenza_sk_{secrets.token_urlsafe(32)}"
         assert raw_key.startswith("cyrenza_sk_")
@@ -212,8 +220,8 @@ class TestAPIKeys:
 
     @pytest.mark.asyncio
     async def test_api_key_hash_lookup(self):
-        import secrets
         import hashlib
+        import secrets
 
         raw_key = f"cyrenza_sk_{secrets.token_urlsafe(32)}"
         key_hash = hashlib.sha256(raw_key.encode()).hexdigest()
@@ -229,8 +237,9 @@ class TestAPIKeys:
 
 class TestJWT:
     def test_create_token_includes_claims(self):
-        from cyrenza.auth.middleware import create_token
         import jwt
+
+        from cyrenza.auth.middleware import create_token
 
         token = create_token(
             user_id="user-abc",
@@ -272,8 +281,9 @@ class TestJWT:
 class TestDevBypass:
     @pytest.mark.asyncio
     async def test_dev_user_from_headers(self):
-        from cyrenza.auth.middleware import _dev_user
         from unittest.mock import MagicMock
+
+        from cyrenza.auth.middleware import _dev_user
 
         request = MagicMock()
         request.headers = {"X-Tenant-ID": "custom-tenant", "X-User-ID": "custom-user"}
@@ -285,8 +295,9 @@ class TestDevBypass:
 
     @pytest.mark.asyncio
     async def test_dev_user_defaults(self):
-        from cyrenza.auth.middleware import _dev_user
         from unittest.mock import MagicMock
+
+        from cyrenza.auth.middleware import _dev_user
 
         request = MagicMock()
         request.headers = {}

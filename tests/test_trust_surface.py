@@ -10,7 +10,6 @@ import pytest
 
 from tests.conftest import auth_headers
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -18,8 +17,8 @@ from tests.conftest import auth_headers
 
 async def _seed_conversation(test_client, *, conversation_id="conv-trust-001"):
     """Seed a basic conversation for trust surface tests."""
-    from cyrenza.models import ConversationRow, MessageRow
     from cyrenza import db as _db_module
+    from cyrenza.models import ConversationRow, MessageRow
 
     async for session in _db_module.get_session():
         conv = ConversationRow(
@@ -134,8 +133,8 @@ class TestToolCalls:
 
     async def test_empty_when_no_tool_calls(self, test_client):
         """Conversation with no tool calls returns empty list."""
-        from cyrenza.models import ConversationRow, MessageRow
         from cyrenza import db as _db_module
+        from cyrenza.models import ConversationRow, MessageRow
 
         async for session in _db_module.get_session():
             session.add(ConversationRow(
@@ -200,8 +199,8 @@ class TestCitations:
 
     async def test_empty_for_legacy_messages(self, test_client):
         """Messages without metadata_.citations return empty list."""
-        from cyrenza.models import ConversationRow, MessageRow
         from cyrenza import db as _db_module
+        from cyrenza.models import ConversationRow, MessageRow
 
         async for session in _db_module.get_session():
             session.add(ConversationRow(

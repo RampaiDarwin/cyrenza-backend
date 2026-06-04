@@ -30,7 +30,6 @@ import io
 import json
 from typing import Any
 
-
 # ---------------------------------------------------------------------------
 # Synthesis routing helper
 # ---------------------------------------------------------------------------
@@ -166,7 +165,11 @@ def _create_xlsx(
     """
     import openpyxl
     from openpyxl.styles import (
-        Font, PatternFill, Alignment, Border, Side,
+        Alignment,
+        Border,
+        Font,
+        PatternFill,
+        Side,
     )
     from openpyxl.utils import get_column_letter
 

@@ -17,7 +17,6 @@ import pytest
 
 from cyrenza import models as _models  # noqa: F401 — ensure mapper config
 
-
 # ---------------------------------------------------------------------------
 # Resolver: base / override / merge policy
 # ---------------------------------------------------------------------------
@@ -27,7 +26,8 @@ class TestResolver:
     @pytest.mark.asyncio
     async def test_no_tenant_returns_base(self, db_session):
         from cyrenza.tools.artifact_synthesis.template_resolver import (
-            invalidate_template_cache, resolve_template_for,
+            invalidate_template_cache,
+            resolve_template_for,
         )
         from cyrenza.tools.artifact_synthesis.templates import TEMPLATES
 
@@ -40,7 +40,8 @@ class TestResolver:
     @pytest.mark.asyncio
     async def test_no_row_returns_base(self, db_session):
         from cyrenza.tools.artifact_synthesis.template_resolver import (
-            invalidate_template_cache, resolve_template_for,
+            invalidate_template_cache,
+            resolve_template_for,
         )
         from cyrenza.tools.artifact_synthesis.templates import TEMPLATES
 
@@ -54,7 +55,8 @@ class TestResolver:
     async def test_replace_policy_overwrites_base(self, db_session):
         from cyrenza.models import TenantTemplateOverrideRow
         from cyrenza.tools.artifact_synthesis.template_resolver import (
-            invalidate_template_cache, resolve_template_for,
+            invalidate_template_cache,
+            resolve_template_for,
         )
 
         invalidate_template_cache()
@@ -82,7 +84,8 @@ class TestResolver:
     async def test_patch_policy_updates_matching_and_appends_new(self, db_session):
         from cyrenza.models import TenantTemplateOverrideRow
         from cyrenza.tools.artifact_synthesis.template_resolver import (
-            invalidate_template_cache, resolve_template_for,
+            invalidate_template_cache,
+            resolve_template_for,
         )
         from cyrenza.tools.artifact_synthesis.templates import TEMPLATES
 
@@ -125,7 +128,8 @@ class TestResolver:
     async def test_disabled_override_falls_back_to_base(self, db_session):
         from cyrenza.models import TenantTemplateOverrideRow
         from cyrenza.tools.artifact_synthesis.template_resolver import (
-            invalidate_template_cache, resolve_template_for,
+            invalidate_template_cache,
+            resolve_template_for,
         )
         from cyrenza.tools.artifact_synthesis.templates import TEMPLATES
 
@@ -157,7 +161,8 @@ class TestCache:
     async def test_cache_invalidation_on_write(self, db_session):
         from cyrenza.models import TenantTemplateOverrideRow
         from cyrenza.tools.artifact_synthesis.template_resolver import (
-            invalidate_template_cache, resolve_template_for,
+            invalidate_template_cache,
+            resolve_template_for,
         )
         from cyrenza.tools.artifact_synthesis.templates import TEMPLATES
 
@@ -204,7 +209,8 @@ class TestHouseStyle:
     @pytest.mark.asyncio
     async def test_get_house_style_none_when_unset(self, db_session):
         from cyrenza.tools.artifact_synthesis.template_resolver import (
-            get_house_style, invalidate_house_style_cache,
+            get_house_style,
+            invalidate_house_style_cache,
         )
 
         invalidate_house_style_cache()
@@ -216,7 +222,8 @@ class TestHouseStyle:
     async def test_get_house_style_returns_row(self, db_session):
         from cyrenza.models import FirmHouseStyleRow
         from cyrenza.tools.artifact_synthesis.template_resolver import (
-            get_house_style, invalidate_house_style_cache,
+            get_house_style,
+            invalidate_house_style_cache,
         )
 
         invalidate_house_style_cache()
@@ -241,10 +248,12 @@ class TestHouseStyle:
     @pytest.mark.asyncio
     async def test_type_guidance_includes_override_and_boilerplate(self, db_session):
         from cyrenza.models import (
-            FirmHouseStyleRow, TenantTemplateOverrideRow,
+            FirmHouseStyleRow,
+            TenantTemplateOverrideRow,
         )
         from cyrenza.tools.artifact_synthesis.template_resolver import (
-            invalidate_house_style_cache, invalidate_template_cache,
+            invalidate_house_style_cache,
+            invalidate_template_cache,
             resolve_type_guidance_for,
         )
 
@@ -278,7 +287,8 @@ class TestHouseStyle:
             _apply_house_style_labels,
         )
         from cyrenza.tools.artifact_synthesis.spec import (
-            SynthesisResult, SynthesizedSection,
+            SynthesisResult,
+            SynthesizedSection,
         )
 
         result = SynthesisResult(
@@ -304,7 +314,8 @@ class TestHouseStyle:
             _apply_house_style_labels,
         )
         from cyrenza.tools.artifact_synthesis.spec import (
-            SynthesisResult, SynthesizedSection,
+            SynthesisResult,
+            SynthesizedSection,
         )
 
         result = SynthesisResult(
@@ -332,6 +343,7 @@ class TestAdminEndpoints:
     @pytest.mark.asyncio
     async def test_non_admin_forbidden_list(self, db_session):
         from fastapi import HTTPException
+
         from cyrenza.app_deps import AuthContext
         from cyrenza.routers.admin import list_template_overrides
 
@@ -400,10 +412,11 @@ class TestAdminEndpoints:
 
     @pytest.mark.asyncio
     async def test_delete_removes_override(self, db_session):
+        from sqlalchemy import select
+
         from cyrenza.app_deps import AuthContext
         from cyrenza.models import TenantTemplateOverrideRow
         from cyrenza.routers.admin import delete_template_override
-        from sqlalchemy import select
 
         db_session.add(TenantTemplateOverrideRow(
             tenant_id="tenant-clear",
@@ -429,6 +442,7 @@ class TestAdminEndpoints:
     @pytest.mark.asyncio
     async def test_delete_404_when_missing(self, db_session):
         from fastapi import HTTPException
+
         from cyrenza.app_deps import AuthContext
         from cyrenza.routers.admin import delete_template_override
 
@@ -483,7 +497,8 @@ class TestAdminEndpoints:
     async def test_house_style_put_creates_row(self, db_session):
         from cyrenza.app_deps import AuthContext
         from cyrenza.routers.admin import (
-            get_tenant_house_style, put_tenant_house_style,
+            get_tenant_house_style,
+            put_tenant_house_style,
         )
 
         req = MagicMock()
@@ -517,6 +532,7 @@ class TestAdminEndpoints:
     @pytest.mark.asyncio
     async def test_house_style_non_admin_forbidden(self, db_session):
         from fastapi import HTTPException
+
         from cyrenza.app_deps import AuthContext
         from cyrenza.routers.admin import get_tenant_house_style
 
@@ -528,6 +544,7 @@ class TestAdminEndpoints:
     @pytest.mark.asyncio
     async def test_upsert_rejects_non_list_override_sections(self, db_session):
         from fastapi import HTTPException
+
         from cyrenza.app_deps import AuthContext
         from cyrenza.routers.admin import upsert_template_override
 
@@ -560,7 +577,8 @@ class TestCallSiteWiring:
 
     def test_spec_has_stage4_fields(self):
         from cyrenza.tools.artifact_synthesis.spec import (
-            ArtifactSpec, Findings,
+            ArtifactSpec,
+            Findings,
         )
         s = ArtifactSpec(
             title="t", format="docx", artifact_type="memo",
@@ -578,7 +596,8 @@ class TestCallSiteWiring:
             build_synthesis_messages,
         )
         from cyrenza.tools.artifact_synthesis.spec import (
-            ArtifactSpec, Findings,
+            ArtifactSpec,
+            Findings,
         )
         from cyrenza.tools.artifact_synthesis.templates import SectionSpec
 
@@ -603,7 +622,8 @@ class TestCallSiteWiring:
             build_synthesis_messages,
         )
         from cyrenza.tools.artifact_synthesis.spec import (
-            ArtifactSpec, Findings,
+            ArtifactSpec,
+            Findings,
         )
 
         spec = ArtifactSpec(

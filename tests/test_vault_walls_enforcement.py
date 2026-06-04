@@ -30,12 +30,15 @@ from unittest.mock import patch
 import pytest
 
 from cyrenza.models import (
-    TenantRow, UserRow, VaultFileRow, WallRow, WorkspaceRow,
+    TenantRow,
+    UserRow,
+    VaultFileRow,
+    WallRow,
+    WorkspaceRow,
 )
 from cyrenza.tools.base import ToolContext
 from cyrenza.tools.vault_fetch_chunks import VaultFetchChunksTool
 from cyrenza.tools.vault_search import VaultSearchTool
-
 
 # ---------------------------------------------------------------------------
 # Shared seed.

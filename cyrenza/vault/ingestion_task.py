@@ -86,11 +86,11 @@ async def ingest_vault_file(pending_id: str) -> None:
 async def _ingest_vault_file_inner(pending_id: str) -> None:
     """Core ingestion body. See module docstring for the state machine
     and the wrapping exception handler in :func:`ingest_vault_file`."""
-    from cyrenza.vault.reader import read_file_content, VaultReadError
+    from cyrenza.db import _session_factory
+    from cyrenza.models import PendingIngestionRow, VaultFileRow
     from cyrenza.rag.ingestion import ingest_document
     from cyrenza.rag.vector_store import VectorStoreUnavailable
-    from cyrenza.db import _session_factory
-    from cyrenza.models import VaultFileRow, PendingIngestionRow
+    from cyrenza.vault.reader import VaultReadError, read_file_content
 
     if not _session_factory:
         return
@@ -401,6 +401,7 @@ async def retry_pending_ingestions() -> None:
     are never re-fired from here — they require manual admin action.
     """
     from sqlalchemy import select
+
     from cyrenza.db import _session_factory
     from cyrenza.models import PendingIngestionRow
 
@@ -477,11 +478,11 @@ async def store_and_ingest(
 
     Returns the file_id.
     """
-    from cyrenza.models import VaultFileRow, PendingIngestionRow
-    from cyrenza.vault.safename import sanitize_filename, UnsafeFilenameError
-    from cyrenza.vault.storage import upload_bytes, _detect_content_type
-    from cyrenza.security.file_validation import validate_file_content
     from cyrenza.config import get_settings
+    from cyrenza.models import PendingIngestionRow, VaultFileRow
+    from cyrenza.security.file_validation import validate_file_content
+    from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
+    from cyrenza.vault.storage import _detect_content_type, upload_bytes
 
     # B1: sanitise filename before interpolation into the storage path.
     try:
@@ -519,6 +520,7 @@ async def store_and_ingest(
     if folder:
         try:
             from sqlalchemy import select as _select
+
             from cyrenza.models import FolderClassificationRow
             _fc_stmt = _select(FolderClassificationRow).where(
                 FolderClassificationRow.tenant_id == tenant_id,

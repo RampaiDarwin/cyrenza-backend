@@ -10,9 +10,10 @@ higher priority than env_file.
 import os
 from functools import lru_cache
 from typing import Any, Literal
+
 from dotenv import dotenv_values
-from pydantic_settings import BaseSettings
 from pydantic import Field
+from pydantic_settings import BaseSettings
 
 
 def _patch_empty_env_vars() -> None:

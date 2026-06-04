@@ -28,7 +28,6 @@ from cyrenza.llm.registry import resolve_model
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline.stream import run_pipeline
 
-
 # ---------------------------------------------------------------------------
 # Mock provider helpers — mirror the real provider event contract.
 # ---------------------------------------------------------------------------

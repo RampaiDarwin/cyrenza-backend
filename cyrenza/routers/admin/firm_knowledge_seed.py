@@ -35,7 +35,13 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import (
-    APIRouter, Depends, File, Form, HTTPException, Query, UploadFile,
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
 )
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -53,7 +59,6 @@ from cyrenza.knowledge.seed_orchestrator import (
     reject_seed_job,
 )
 from cyrenza.models import FirmKnowledgeSeedJobRow
-
 
 router = APIRouter(tags=["admin", "firm_knowledge"])
 

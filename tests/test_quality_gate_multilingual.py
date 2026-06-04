@@ -40,7 +40,6 @@ from cyrenza.tools.artifact_synthesis.quality_gate import (
     _hedge_verb_uncited_density,
 )
 
-
 # ---------------------------------------------------------------------------
 # Locale detection — sanity check the inputs land in the right bucket
 # ---------------------------------------------------------------------------

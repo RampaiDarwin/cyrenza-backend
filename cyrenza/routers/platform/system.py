@@ -33,7 +33,9 @@ class SystemHealthResponse(BaseModel):
 
 async def _check_postgres() -> ServiceCheck:
     from time import perf_counter
+
     from sqlalchemy import text
+
     from cyrenza.db import get_session
     try:
         t0 = perf_counter()
@@ -49,6 +51,7 @@ async def _check_postgres() -> ServiceCheck:
 
 async def _check_redis() -> ServiceCheck:
     from time import perf_counter
+
     from cyrenza.db import get_redis
     try:
         redis = get_redis()

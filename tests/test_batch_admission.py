@@ -19,15 +19,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from cyrenza.tools.batch.admission import (
-    AdmissionResult,
     REASON_CONCURRENCY,
     REASON_INVALID,
     REASON_QUOTA,
     REASON_SPEND,
+    AdmissionResult,
     check_batch_admission,
     release_batch_slot,
 )
-
 
 # =============================================================================
 # Helpers

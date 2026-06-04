@@ -6,13 +6,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-
-import structlog
 import os
 import uuid
 from pathlib import Path
 from typing import Any
 
+import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.config import get_settings
@@ -74,11 +73,13 @@ async def store_file(
     content-hash deduplication (identical bytes share a storage_path).
     """
     import hashlib
+
     from fastapi import HTTPException
-    from sqlalchemy import select, and_
+    from sqlalchemy import and_, select
+
     from cyrenza.security.file_validation import validate_file_content
-    from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
     from cyrenza.vault.folders import get_folder_or_none
+    from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
 
     settings = get_settings()
 
@@ -289,6 +290,7 @@ async def store_artifact(
 ) -> tuple[str, str]:
     """Store an artifact and return (storage_path, download_url)."""
     from fastapi import HTTPException
+
     from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
 
     # Phase 7 B1: sanitise before interpolating into storage path.
@@ -472,8 +474,8 @@ async def _read_local(path: str, settings: Any) -> bytes:
 
 async def _delete_gcs(path: str, settings: Any) -> bool:
     def _sync() -> bool:
-        from google.cloud import storage as gcs
         from google.api_core.exceptions import NotFound
+        from google.cloud import storage as gcs
         client = gcs.Client()
         bucket = client.bucket(settings.gcs_bucket)
         blob = bucket.blob(path)
@@ -625,6 +627,7 @@ async def _gcs_signed_url(path: str, settings: Any) -> str:
 
     def _sync():
         from datetime import timedelta
+
         from google.cloud import storage as gcs
         client = gcs.Client()
         bucket = client.bucket(settings.gcs_bucket)

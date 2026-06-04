@@ -6,7 +6,6 @@ import pytest
 
 from tests.quality_beats.conftest import assert_beat_quality
 
-
 MARKETING_VOCAB = [
     "CAC", "LTV", "funnel", "attribution", "channel mix",
     "positioning", "brand equity", "conversion",

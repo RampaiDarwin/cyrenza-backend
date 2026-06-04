@@ -29,7 +29,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza.connectors.base import (
-    BaseConnector, ConnectorContext, SyncOptions,
+    BaseConnector,
+    ConnectorContext,
+    SyncOptions,
 )
 from cyrenza.connectors.email._email_base import (
     EmailConnectorBase,
@@ -38,13 +40,15 @@ from cyrenza.connectors.email._email_base import (
     extract_firm_domains,
 )
 from cyrenza.connectors.email.gmail import (
-    GmailConnector, _extract_gmail_body_text, _normalise_gmail_message,
+    GmailConnector,
+    _extract_gmail_body_text,
+    _normalise_gmail_message,
 )
 from cyrenza.connectors.email.outlook import (
-    OutlookConnector, _normalise_graph_message,
+    OutlookConnector,
+    _normalise_graph_message,
 )
 from cyrenza.knowledge.policies import FirmKnowledgeClass
-
 
 # ---------------------------------------------------------------------------
 # Direction classification.

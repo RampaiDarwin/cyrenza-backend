@@ -14,13 +14,12 @@ from __future__ import annotations
 import pytest
 
 from cyrenza.pipeline.stream import (
-    TITLE_MAX_LEN,
-    _join_continuation,
-    _generate_title_fallback,
     _TITLE_SYSTEM_PROMPT,
+    TITLE_MAX_LEN,
+    _generate_title_fallback,
+    _join_continuation,
     clean_conversation_title,
 )
-
 
 # ---------------------------------------------------------------
 # Title cleaner

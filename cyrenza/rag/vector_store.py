@@ -6,8 +6,9 @@ Multi-tenant via namespace isolation. Supports parent-child chunks.
 from __future__ import annotations
 
 import asyncio
-import structlog
 from typing import Any
+
+import structlog
 
 from cyrenza.config import get_settings
 
@@ -269,6 +270,7 @@ class VectorStore:
         # ``tenant_id:source_id:chunk_id`` — the tenant prefix keeps
         # cross-tenant UUIDs disjoint even if chunk_id collides.
         import uuid as _uuid
+
         from cyrenza.config import get_settings as _gs
         deterministic = getattr(
             _gs(), "vault_deterministic_chunk_uuids_enabled", True,

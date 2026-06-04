@@ -7,8 +7,8 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from typing import AsyncGenerator
 
-import structlog
 import redis.asyncio as aioredis
+import structlog
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,

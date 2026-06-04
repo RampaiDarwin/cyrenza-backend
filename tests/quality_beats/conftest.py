@@ -68,7 +68,11 @@ def run_beat():
 
     async def _run(prompt: str, *, model_tier: str = "advanced") -> BeatResult:
         from cyrenza.llm.providers import (
-            BlockDelta, BlockStart, BlockStop, MessageEnd, get_provider,
+            BlockDelta,
+            BlockStart,
+            BlockStop,
+            MessageEnd,
+            get_provider,
         )
         from cyrenza.llm.registry import resolve_model
 

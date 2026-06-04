@@ -25,6 +25,7 @@ from cyrenza.models import (
     ArtifactRow,
     TenantTemplateOverrideRow,
 )
+from cyrenza.routers.artifacts import artifact_revisions_diff
 from cyrenza.routers.firm_knowledge import (
     ArtifactTemplateIn,
     approve_artifact_template,
@@ -32,8 +33,6 @@ from cyrenza.routers.firm_knowledge import (
     create_or_update_artifact_template,
     list_artifact_templates,
 )
-from cyrenza.routers.artifacts import artifact_revisions_diff
-
 
 pytestmark = pytest.mark.asyncio
 

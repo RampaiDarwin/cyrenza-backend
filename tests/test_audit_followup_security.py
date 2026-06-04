@@ -83,8 +83,8 @@ class TestMetricsTenantLabelDiscipline:
     def test_record_memory_consolidation_buckets_overflow_to_other(self):
         from cyrenza.observability.cardinality import OTHER_LABEL, tenant_label
         from cyrenza.observability.metrics import (
-            MEMORY_CONSOLIDATIONS_TOTAL,
             _METRICS_AVAILABLE,
+            MEMORY_CONSOLIDATIONS_TOTAL,
             record_memory_consolidation,
         )
         if not _METRICS_AVAILABLE:
@@ -112,8 +112,8 @@ class TestMetricsTenantLabelDiscipline:
     def test_record_memory_consolidation_failure_buckets_overflow_to_other(self):
         from cyrenza.observability.cardinality import OTHER_LABEL, tenant_label
         from cyrenza.observability.metrics import (
-            MEMORY_CONSOLIDATION_FAILURES_TOTAL,
             _METRICS_AVAILABLE,
+            MEMORY_CONSOLIDATION_FAILURES_TOTAL,
             record_memory_consolidation_failure,
         )
         if not _METRICS_AVAILABLE:
@@ -137,8 +137,8 @@ class TestMetricsTenantLabelDiscipline:
     def test_record_learning_edits_clustered_buckets_overflow_to_other(self):
         from cyrenza.observability.cardinality import OTHER_LABEL, tenant_label
         from cyrenza.observability.metrics import (
-            LEARNING_EDITS_CLUSTERED_TOTAL,
             _METRICS_AVAILABLE,
+            LEARNING_EDITS_CLUSTERED_TOTAL,
             record_learning_edits_clustered,
         )
         if not _METRICS_AVAILABLE:

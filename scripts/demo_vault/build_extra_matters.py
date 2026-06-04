@@ -14,11 +14,18 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.demo_vault import (
-    litigation_defense, employment_investigation, specialty_insurance,
-    treasury, equity_research, asset_management, marketing,
-    compliance, consulting_research, rre_buyer, upload,
+    asset_management,
+    compliance,
+    consulting_research,
+    employment_investigation,
+    equity_research,
+    litigation_defense,
+    marketing,
+    rre_buyer,
+    specialty_insurance,
+    treasury,
+    upload,
 )
-
 
 # (module, output sub-folder name == vault folder name)
 MATTERS = [

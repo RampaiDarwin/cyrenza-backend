@@ -54,7 +54,6 @@ from cyrenza.models import (
     WorkspaceRow,
 )
 
-
 # =============================================================================
 # Mock embedder — deterministic, gradient-based for predictable clustering.
 # =============================================================================

@@ -14,7 +14,6 @@ from cyrenza.tools.artifact_synthesis.catalog import (
     load_catalog,
 )
 
-
 # Target counts per industry from the Phase 7 plan. Any change to these
 # numbers also requires a plan update — the plan and catalog travel
 # together.

@@ -28,7 +28,6 @@ from cyrenza.tools.artifact_synthesis.provenance import (
     replace_markers,
 )
 
-
 # ---------------------------------------------------------------------
 # Grammar + parser
 # ---------------------------------------------------------------------

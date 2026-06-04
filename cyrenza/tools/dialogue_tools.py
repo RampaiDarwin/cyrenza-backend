@@ -46,7 +46,6 @@ from typing import Any
 
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
-
 # ---------------------------------------------------------------------------
 # Shared dialogue-directive payload shape
 # ---------------------------------------------------------------------------

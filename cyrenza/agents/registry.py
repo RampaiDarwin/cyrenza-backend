@@ -5,13 +5,12 @@ Load agent YAML definitions at startup. Lookup by ID, industry, archetype.
 from __future__ import annotations
 
 import logging
-
-import structlog
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import structlog
 import yaml
 
 logger = structlog.get_logger(__name__)

@@ -32,7 +32,6 @@ from pathlib import Path
 
 import yaml
 
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFINITIONS_DIR = REPO_ROOT / "cyrenza" / "agents" / "definitions"
 TAPES_DIR = REPO_ROOT / "tests" / "bar" / "tapes"

@@ -9,8 +9,12 @@ import docx
 
 from .facts import Aurora, EmploymentInvestigation, date_long
 from .styles import (
-    add_page_numbers, configure_document, memo_heading, paragraph,
-    subtitle, title,
+    add_page_numbers,
+    configure_document,
+    memo_heading,
+    paragraph,
+    subtitle,
+    title,
 )
 
 

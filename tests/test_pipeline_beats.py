@@ -24,15 +24,13 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from cyrenza.llm.registry import resolve_model
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline.stream import run_pipeline
-from cyrenza.llm.registry import resolve_model
-
 from tests._pipeline_test_helpers import (
     _make_provider_events,
     _parse_sse_events,
 )
-
 
 # ---------------------------------------------------------------------------
 # The bellwether — referenced by name in CLAUDE.md.

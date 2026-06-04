@@ -19,7 +19,6 @@ from cyrenza.models import (
 )
 from cyrenza.workers.delivery import deliver_proactive_message
 
-
 # =============================================================================
 # deliver_proactive_message
 # =============================================================================

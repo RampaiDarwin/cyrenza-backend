@@ -16,10 +16,15 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-from .facts import Aurora, Auditor, SoxAudit, date_long, usd
+from .facts import Auditor, Aurora, SoxAudit, date_long, usd
 from .styles import (
-    add_page_numbers, configure_document, memo_heading, paragraph,
-    signature_block, subtitle, title,
+    add_page_numbers,
+    configure_document,
+    memo_heading,
+    paragraph,
+    signature_block,
+    subtitle,
+    title,
 )
 
 

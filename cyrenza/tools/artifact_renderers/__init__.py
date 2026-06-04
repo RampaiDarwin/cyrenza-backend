@@ -96,13 +96,29 @@ def register(renderer: Renderer) -> Renderer:
 # this module for the protocol types.
 from . import (  # noqa: F401,E402 — import order matters for registration
     csv as _csv,
+)
+from . import (
     docx as _docx,
+)
+from . import (
     html as _html,
+)
+from . import (
     json as _json,
+)
+from . import (
     markdown as _markdown,
+)
+from . import (
     pdf as _pdf,
+)
+from . import (
     pptx as _pptx,
+)
+from . import (
     txt as _txt,
+)
+from . import (
     xlsx as _xlsx,
 )
 

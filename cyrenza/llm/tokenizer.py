@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import functools
 
-
 # Stable, widely-available BPE vocab used by gpt-4 family and
 # informally close (within 5%) to Anthropic's tokeniser. If/when
 # tiktoken ships a dedicated Claude encoding we will swap here; the

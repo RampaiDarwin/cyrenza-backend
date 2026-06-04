@@ -18,18 +18,27 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza.eval.judges import (
-    JUDGE_DIMENSIONS, JudgeScores, _parse_judge_output, composite_score,
+    JUDGE_DIMENSIONS,
+    JudgeScores,
+    _parse_judge_output,
+    composite_score,
     score_response,
 )
 from cyrenza.eval.reports import (
-    _industry_of, _trend, build_leaderboard, recent_regressions,
+    _industry_of,
+    _trend,
+    build_leaderboard,
+    recent_regressions,
 )
 from cyrenza.eval.runner import (
-    DATASET_SCHEMA_VERSION, DATASETS_DIR, EvalDatasetPrompt,
-    _compute_regression, load_dataset, run_one_prompt,
+    DATASET_SCHEMA_VERSION,
+    DATASETS_DIR,
+    EvalDatasetPrompt,
+    _compute_regression,
+    load_dataset,
+    run_one_prompt,
 )
 from cyrenza.models import AgentEvalRunRow, TenantRow, UserRow
-
 
 TENANT = "t-eval"
 USER = "u-eval"

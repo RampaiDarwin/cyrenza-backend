@@ -750,7 +750,8 @@ def evaluate(
         try:
             from cyrenza.config import get_settings
             from cyrenza.tools.artifact_synthesis.provenance import (
-                NUMERIC_CLAIM_RE, provenance_coverage,
+                NUMERIC_CLAIM_RE,
+                provenance_coverage,
             )
         except ImportError as exc:
             _record_gate_exception("import")

@@ -11,8 +11,12 @@ from __future__ import annotations
 import pytest
 
 from cyrenza.pipeline.tool_routing import (
-    LOOP_HARD_CEILING, LOOP_SOFT_WARN, LOOP_TARGET_TOOL, RoutingDecision,
-    build_routing_nudge_system_message, detect_loop_pattern,
+    LOOP_HARD_CEILING,
+    LOOP_SOFT_WARN,
+    LOOP_TARGET_TOOL,
+    RoutingDecision,
+    build_routing_nudge_system_message,
+    detect_loop_pattern,
     should_refuse_loop,
 )
 

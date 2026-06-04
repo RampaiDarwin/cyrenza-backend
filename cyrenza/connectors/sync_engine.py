@@ -42,7 +42,8 @@ async def sync_engine_loop(interval: int = 300) -> None:
 
 async def _check_and_sync() -> None:
     """Find due connector syncs and execute them."""
-    from sqlalchemy import select, and_, text
+    from sqlalchemy import and_, select, text
+
     from cyrenza.db import _session_factory, get_redis
     from cyrenza.models import ConnectorConfigRow
 
@@ -101,10 +102,10 @@ async def _check_and_sync() -> None:
 
 async def _execute_connector_sync(connector_id: str) -> None:
     """Execute a single connector sync. Runs as a background task."""
+    from cyrenza.connectors.crypto import decrypt_credentials
+    from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.db import _session_factory, get_redis, set_current_tenant
     from cyrenza.models import ConnectorConfigRow, ConnectorSyncLogRow
-    from cyrenza.connectors.registry import get_connector_registry
-    from cyrenza.connectors.crypto import decrypt_credentials
 
     settings = get_settings()
     started_at = datetime.now(timezone.utc)

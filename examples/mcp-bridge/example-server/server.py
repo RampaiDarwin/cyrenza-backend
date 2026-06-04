@@ -30,7 +30,6 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel
 
-
 # ---------------------------------------------------------------------------
 # Auth — hard-coded shared secret. Replace with a real auth layer in prod.
 # ---------------------------------------------------------------------------

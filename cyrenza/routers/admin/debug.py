@@ -24,7 +24,6 @@ from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_admin
 from cyrenza.routers.admin._common import require_admin_role
 
-
 router = APIRouter()
 
 
@@ -454,6 +453,7 @@ async def _resolve_message_ids_from_conversation(
     seconds) and every assistant message falls inside the window.
     """
     from datetime import timedelta as _timedelta
+
     from cyrenza.models import MessageRow
 
     lookback_start = anchor_at - _timedelta(seconds=10)
@@ -661,6 +661,7 @@ async def admin_metrics_failure_rates(
     """Per-(tenant, agent, tool) failure rate. Answers B1."""
     require_admin(auth)
     from dataclasses import asdict
+
     from cyrenza.observability.rollups import compute_failure_rates
 
     response = await compute_failure_rates(
@@ -690,6 +691,7 @@ async def admin_metrics_cost(
     """
     require_admin(auth)
     from dataclasses import asdict
+
     from cyrenza.observability.rollups import compute_cost_rollup
 
     rollups = await compute_cost_rollup(
@@ -708,6 +710,7 @@ async def admin_metrics_watchers(
     tuning candidates. Answers B4."""
     require_admin(auth)
     from dataclasses import asdict
+
     from cyrenza.observability.rollups import compute_watcher_audit
 
     rows = await compute_watcher_audit(session, tenant_id=tenant_id)
@@ -724,6 +727,7 @@ async def admin_metrics_overview(
     **which tenants are happy, what they cost, what regressed.**"""
     require_admin(auth)
     from dataclasses import asdict
+
     from cyrenza.observability.rollups import compute_tenant_overview
 
     rows = await compute_tenant_overview(session, tenant_id=tenant_id)
@@ -984,9 +988,11 @@ async def admin_chat_reviewer_flagged_messages(
     created_at, review_status, issues}], total}``.
     """
     require_admin(auth)
-    from cyrenza.models import MessageRow
-    from sqlalchemy import and_
     from datetime import timedelta
+
+    from sqlalchemy import and_
+
+    from cyrenza.models import MessageRow
 
     cutoff = datetime.utcnow() - timedelta(hours=since_hours)
 
@@ -1058,9 +1064,11 @@ async def admin_quality_overview(
     to read, cheap to extend.
     """
     require_admin(auth)
-    from cyrenza.models import MessageRow, ArtifactRow
-    from sqlalchemy import and_
     from datetime import timedelta
+
+    from sqlalchemy import and_
+
+    from cyrenza.models import ArtifactRow, MessageRow
 
     cutoff = datetime.utcnow() - timedelta(hours=since_hours)
 
@@ -1187,9 +1195,11 @@ async def admin_chat_reviewer_stats(
     too many keys for SQL to be cleaner than Python.
     """
     require_admin(auth)
-    from cyrenza.models import MessageRow
-    from sqlalchemy import and_
     from datetime import timedelta
+
+    from sqlalchemy import and_
+
+    from cyrenza.models import MessageRow
 
     cutoff = datetime.utcnow() - timedelta(hours=since_hours)
 

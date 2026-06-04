@@ -19,9 +19,9 @@ import structlog
 
 from cyrenza.observability import metrics as metrics_mod
 from cyrenza.observability.metrics import (
-    REQUEST_COST_USD,
-    REQUEST_COST_ACCUMULATOR_SIZE,
     _METRICS_AVAILABLE,
+    REQUEST_COST_ACCUMULATOR_SIZE,
+    REQUEST_COST_USD,
     accumulate_request_cost,
     flush_request_cost,
 )

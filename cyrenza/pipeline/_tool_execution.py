@@ -294,7 +294,8 @@ async def execute_round_tool_calls(
             # Audit the refusal for observability.
             try:
                 from cyrenza.tools.tool_audit import (
-                    OUTCOME_REDIRECTED, record_invocation,
+                    OUTCOME_REDIRECTED,
+                    record_invocation,
                 )
                 await record_invocation(
                     ctx=type("_Ctx", (), {
@@ -838,8 +839,8 @@ async def execute_round_tool_calls(
         # the same payload so the FE's post-completion render path
         # can show the affordance on conversation reload.
         try:
-            from cyrenza.tools.dialogue_tools import DIRECTIVE_KEY
             from cyrenza.pipeline.events import choice_event
+            from cyrenza.tools.dialogue_tools import DIRECTIVE_KEY
             _directive = (
                 (getattr(result, "data", None) or {}).get(DIRECTIVE_KEY)
                 if not result.is_error else None

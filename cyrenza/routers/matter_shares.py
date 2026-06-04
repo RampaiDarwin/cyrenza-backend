@@ -35,7 +35,6 @@ from cyrenza.models import (
     MatterShareRow,
 )
 
-
 # Authenticated router — mounted at /v1.
 authenticated_router = APIRouter(tags=["matter-shares"])
 

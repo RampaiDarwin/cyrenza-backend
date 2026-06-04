@@ -114,8 +114,8 @@ class TestRunTenantConsolidation:
 class TestGlobalConsolidation:
     @pytest.mark.asyncio
     async def test_feature_flag_disabled_returns_early(self, db_session):
-        from cyrenza.memory.consolidation import run_global_consolidation
         from cyrenza.config import Settings
+        from cyrenza.memory.consolidation import run_global_consolidation
 
         class _Off(Settings):
             memory_consolidation_enabled: bool = False

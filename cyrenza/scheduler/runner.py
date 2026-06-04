@@ -501,6 +501,7 @@ async def _run_vault_reconciler() -> None:
             tenant_ids: list[str] = []
             try:
                 from sqlalchemy import select
+
                 from cyrenza.models import TenantRow
                 result = await session.execute(select(TenantRow.id))
                 tenant_ids = [r[0] for r in result.all()]
@@ -819,11 +820,11 @@ async def _run_reviewer_rollup() -> None:
         return
     try:
         async with _session_factory() as session:
+            from cyrenza.observability.drift import reviewer_drift_check
             from cyrenza.observability.rollups import (
                 persist_reviewer_rollup,
                 rollup_reviewer_outcomes,
             )
-            from cyrenza.observability.drift import reviewer_drift_check
 
             window_end = datetime.now(timezone.utc)
             window_start = window_end - timedelta(days=7)
@@ -880,7 +881,9 @@ async def _run_daily_purges() -> None:
         # 1. Purge soft-deleted vault files older than 30 days
         try:
             from datetime import timedelta
+
             from sqlalchemy import delete as sql_delete
+
             from cyrenza.models import VaultFileRow
 
             cutoff = datetime.now(timezone.utc) - timedelta(days=30)
@@ -1090,7 +1093,9 @@ async def _purge_activity_logs(session) -> None:
     ops who want to keep everything; not recommended in production).
     """
     from datetime import timedelta
-    from sqlalchemy import delete as sql_delete, text
+
+    from sqlalchemy import delete as sql_delete
+    from sqlalchemy import text
 
     from cyrenza.config import get_settings
     from cyrenza.models import ActivityLogRow
@@ -1170,6 +1175,7 @@ async def _purge_expired_memories(session) -> None:
     does, so neither sweep archives — it deletes outright.
     """
     from datetime import timedelta
+
     from sqlalchemy import delete as sql_delete
 
     from cyrenza.config import get_settings
@@ -1210,9 +1216,10 @@ async def _purge_expired_memories(session) -> None:
 
 async def _check_and_run() -> None:
     """Query for due scheduled runs and execute them."""
+    from sqlalchemy import and_, select
+
     from cyrenza.db import _session_factory
     from cyrenza.models import ScheduledRunRow
-    from sqlalchemy import select, and_
 
     if not _session_factory:
         return
@@ -1251,10 +1258,10 @@ async def _check_and_run() -> None:
 
 async def _execute_scheduled_run(run, session) -> None:
     """Execute a single scheduled run as a non-streaming pipeline call."""
-    from cyrenza.pipeline.stream import run_pipeline_sync
-    from cyrenza.models import ChatRequest
-    from cyrenza.auth.middleware import AuthContext
     from cyrenza.agents.registry import AgentRegistry
+    from cyrenza.auth.middleware import AuthContext
+    from cyrenza.models import ChatRequest
+    from cyrenza.pipeline.stream import run_pipeline_sync
 
     logger.info("scheduled_run_executing", run_id=run.id, agent_id=run.agent_id)
 
@@ -1392,10 +1399,11 @@ async def _run_learning_edit_refinement() -> None:
         return
 
     try:
-        from sqlalchemy import select as _select
-        from cyrenza.models import WorkflowOutputEditRow
-
         from datetime import timedelta
+
+        from sqlalchemy import select as _select
+
+        from cyrenza.models import WorkflowOutputEditRow
         cutoff = datetime.now(timezone.utc) - timedelta(days=1)
         async with _session_factory() as session:
             tenant_stmt = (

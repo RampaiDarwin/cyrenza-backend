@@ -30,7 +30,6 @@ from cyrenza.billing.preflight import (
 from cyrenza.billing.usage import DailySpendStatus
 from cyrenza.tools.base import ErrorCode
 
-
 # ---------------------------------------------------------------------------
 # Preflight module tests
 # ---------------------------------------------------------------------------

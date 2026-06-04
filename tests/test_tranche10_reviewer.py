@@ -17,11 +17,15 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza.tools.artifact_synthesis.reviewer import (
-    REVIEWER_AGENT_ID, RETRY_TRIGGER_SEVERITY, ReviewIssue, ReviewerVerdict,
-    SEVERITY_ORDER, _parse_reviewer_output, build_retry_addendum,
+    RETRY_TRIGGER_SEVERITY,
+    REVIEWER_AGENT_ID,
+    SEVERITY_ORDER,
+    ReviewerVerdict,
+    ReviewIssue,
+    _parse_reviewer_output,
+    build_retry_addendum,
     review_artifact,
 )
-
 
 # ---------------------------------------------------------------
 # Vocab + agent loading

@@ -12,7 +12,6 @@ from cyrenza.security.region_routing import (
     _region_short,
 )
 
-
 # ---------------------------------------------------------------------------
 # _region_short — region name → friendly subdomain
 # ---------------------------------------------------------------------------

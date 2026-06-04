@@ -23,7 +23,6 @@ import cyrenza.models  # noqa: F401
 from cyrenza.pipeline import stream_persistence as sp
 from tests.conftest import auth_headers
 
-
 # ---------------------------------------------------------------------------
 # Helper-module unit tests (use the test_client's in-memory SQLite session)
 # ---------------------------------------------------------------------------

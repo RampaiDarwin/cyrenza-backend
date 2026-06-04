@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
-
 # Fields the extractor produces as meta / wrappers rather than as primary
 # data columns. Shared across synthesizer (XLSX) and cross_intel so
 # spreadsheets and analytics agree on what counts as a real field.

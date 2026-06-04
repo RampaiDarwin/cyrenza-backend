@@ -13,9 +13,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from cyrenza.webhooks.dispatch import (
-    _deliver_webhook,
     MAX_RETRIES,
     RETRY_DELAYS,
+    _deliver_webhook,
 )
 
 

@@ -30,7 +30,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-
 REPO = Path(__file__).parent.parent
 DEFINITIONS = REPO / "cyrenza" / "agents" / "definitions"
 

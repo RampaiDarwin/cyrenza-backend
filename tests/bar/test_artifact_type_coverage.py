@@ -41,7 +41,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-
 _ROOT = Path(__file__).parent.parent.parent
 _DEFS = _ROOT / "cyrenza" / "agents" / "definitions"
 _TEMPLATES = _ROOT / "cyrenza" / "tools" / "artifact_synthesis" / "template_specs"

@@ -105,8 +105,8 @@ def _record_failure(name: str) -> None:
     """Tick the Prometheus counter if available; no-op otherwise."""
     try:
         from cyrenza.observability.metrics import (
-            BACKGROUND_TASK_FAILED_TOTAL,
             _METRICS_AVAILABLE,
+            BACKGROUND_TASK_FAILED_TOTAL,
         )
         if _METRICS_AVAILABLE:
             BACKGROUND_TASK_FAILED_TOTAL.labels(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+
 from tests.conftest import auth_headers
 
 
@@ -30,8 +31,8 @@ class TestListConversations:
     @pytest.mark.asyncio
     async def test_lists_conversations_for_tenant(self, test_client):
         # Seed a conversation first
-        from cyrenza.models import ConversationRow
         from cyrenza.db import get_session
+        from cyrenza.models import ConversationRow
 
         # Use the app's session factory via the test_client
         resp = await test_client.get(
@@ -103,7 +104,8 @@ class TestConversationDetailMatterFields:
     ) -> None:
         from cyrenza.matters import resolve_matter
         from cyrenza.models import (
-            ConversationRow, MatterConversationLinkRow,
+            ConversationRow,
+            MatterConversationLinkRow,
         )
 
         factory = test_client._transport.app.state.session_factory_test

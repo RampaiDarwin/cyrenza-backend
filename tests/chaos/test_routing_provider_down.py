@@ -24,9 +24,7 @@ from cyrenza.llm.routing.plan import ExecutionPlan
 from cyrenza.llm.routing.router import select
 from cyrenza.llm.routing.task_spec import TaskSpec
 from cyrenza.observability.circuit_breaker import reset_all_breakers
-
 from tests.test_routing_health_aggregator import FakeRedis
-
 
 # ---------------------------------------------------------------------------
 # Fixtures — reuse the shim's stub seam, pin a fake Redis in

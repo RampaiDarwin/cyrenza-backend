@@ -248,7 +248,8 @@ class WebSearchTool(BaseTool):
         # T11.P3 — enum populated from the BACKEND_REGISTRY so adding
         # a new backend is registration-only, no schema edit.
         from cyrenza.tools._backends import (
-            BACKEND_REGISTRY, register_default_backends,
+            BACKEND_REGISTRY,
+            register_default_backends,
         )
         register_default_backends()
         backend_intents = list(BACKEND_REGISTRY.intents())
@@ -287,7 +288,9 @@ class WebSearchTool(BaseTool):
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, OUTCOME_SOFT_FAIL,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            OUTCOME_SOFT_FAIL,
             record_invocation,
         )
 
@@ -844,6 +847,7 @@ async def _search_parallel(
     """
     try:
         import asyncio
+
         from parallel import Parallel
     except ImportError:
         return ToolResult.error(

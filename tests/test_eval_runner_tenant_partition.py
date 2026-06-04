@@ -17,6 +17,7 @@ import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cyrenza.eval.runner import _compute_regression
+
 # Module-level import keeps Base.metadata.create_all aware of the model.
 from cyrenza.models import AgentEvalRunRow  # noqa: F401
 

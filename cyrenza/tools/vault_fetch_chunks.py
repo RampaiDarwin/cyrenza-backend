@@ -72,7 +72,9 @@ class VaultFetchChunksTool(BaseTool):
             matter_context_from_tool_context,
         )
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, OUTCOME_SOFT_FAIL,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            OUTCOME_SOFT_FAIL,
             record_invocation,
         )
         from cyrenza.tools.vault.chunk_select import top_chunks_for_query

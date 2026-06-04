@@ -32,7 +32,6 @@ from cyrenza.tools._artifact_prov_resolution import (
     validate_and_issue,
 )
 
-
 pytestmark = pytest.mark.asyncio
 
 

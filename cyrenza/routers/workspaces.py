@@ -6,7 +6,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
 
 router = APIRouter(tags=["workspaces"])
@@ -49,7 +49,7 @@ async def create_workspace(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import WorkspaceRow, WorkspaceMemberRow
+    from cyrenza.models import WorkspaceMemberRow, WorkspaceRow
 
     body = await request.json()
     name = body.get("name")
@@ -163,7 +163,7 @@ async def list_workspace_members(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import WorkspaceRow, WorkspaceMemberRow, UserRow
+    from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
 
     # Membership enforcement — VIEWER+ can see who else is in the workspace.
     await require_workspace_member(workspace_id, auth, session, min_role="viewer")
@@ -197,7 +197,7 @@ async def add_workspace_member(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import WorkspaceRow, WorkspaceMemberRow, UserRow
+    from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
 
     # Membership enforcement — adding a member requires ADMIN role on
     # the workspace (or tenant admin via bypass).

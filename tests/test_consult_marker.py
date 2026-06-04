@@ -30,15 +30,14 @@ import pytest
 
 from cyrenza.tools.artifact_synthesis.provenance import (
     CONSULT_RE,
-    ConsultationProvenanceRecord,
     ORPHAN_SENTINEL,
     SOURCE_TYPE_CONSULTATION,
+    ConsultationProvenanceRecord,
     _stable_consult_marker_id,
     parse_provenance,
     provenance_coverage,
     replace_markers,
 )
-
 
 CID_A = "a1b2c3d4e5f6"
 CID_B = "0f1e2d3c4b5a"

@@ -26,9 +26,8 @@ import logging
 import time
 from typing import AsyncIterator
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-
 import structlog
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import SSEResponse

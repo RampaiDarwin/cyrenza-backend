@@ -6,11 +6,11 @@ from __future__ import annotations
 
 import io
 import json
+import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 import structlog
-import uuid
-from typing import Any
 
 from cyrenza.config import get_settings
 from cyrenza.models import ArtifactRow
@@ -325,8 +325,11 @@ class CreateArtifactTool(BaseTool):
         function.
         """
         from time import perf_counter
+
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, OUTCOME_SOFT_FAIL,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            OUTCOME_SOFT_FAIL,
             record_invocation,
         )
 
@@ -834,7 +837,8 @@ class CreateArtifactTool(BaseTool):
             # registry. Each format's implementation lives in
             # cyrenza/tools/artifact_renderers/<format>.py.
             from cyrenza.tools.artifact_renderers import (
-                RENDERERS, RenderSpec,
+                RENDERERS,
+                RenderSpec,
             )
             renderer = RENDERERS.get(fmt)
             if renderer is None:
@@ -869,7 +873,8 @@ class CreateArtifactTool(BaseTool):
             # would be a useless file — better a clear error than a
             # silent zero-content download.
             from cyrenza.tools.artifact_integrity import (
-                count_words, verify_artifact_produced,
+                count_words,
+                verify_artifact_produced,
             )
             synthesis_words = (
                 synthesis_result.total_words()
@@ -1033,7 +1038,8 @@ class CreateArtifactTool(BaseTool):
                             BriefItem,
                         )
                         from cyrenza.scheduler.brief_events import (
-                            TRIGGER_REVIEWER_BLOCKING, emit_brief_event,
+                            TRIGGER_REVIEWER_BLOCKING,
+                            emit_brief_event,
                         )
                         _blocking_count = sum(
                             1 for i in review_issues_payload
@@ -1092,7 +1098,8 @@ class CreateArtifactTool(BaseTool):
             # queue-write failure; the enqueue helper swallows + logs.
             try:
                 from cyrenza.knowledge.ingest import (
-                    ArtifactIngestInput, enqueue_firm_knowledge_ingest,
+                    ArtifactIngestInput,
+                    enqueue_firm_knowledge_ingest,
                 )
                 _synthesized_text = (
                     synthesis_result.to_markdown()
@@ -1233,6 +1240,7 @@ async def _reconstitute_content_from_history(
 
     try:
         from sqlalchemy import select
+
         from cyrenza.models import MessageRow
     # rationale: import guard for unit-test contexts where models is monkeypatched
     except Exception:
@@ -1333,10 +1341,11 @@ def _create_docx(
     """
     import io
     import re
+
     from docx import Document
-    from docx.shared import Inches, Pt, RGBColor, Cm, Emu
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.oxml.ns import qn
+    from docx.shared import Cm, Emu, Inches, Pt, RGBColor
 
     # Phase G.1 (2026-05-16) — partner-quality OOXML chrome primitives.
     # ``DocxChrome`` owns the footnote-id allocator, the bookmark-id
@@ -1419,8 +1428,9 @@ def _create_docx(
     restructured = _restructure_content(content) if _use_professional else None
 
     if _use_professional and restructured:
-        from docx.oxml import OxmlElement
         from datetime import datetime as _dt
+
+        from docx.oxml import OxmlElement
 
         # ── Cover Page ──────────────────────────────────────────
         for _ in range(8):
@@ -1967,14 +1977,20 @@ def _create_pdf(
     - Chart embedding with captions
     - Professional format: cover page, TOC, executive summary, appendices
     """
-    from reportlab.lib.pagesizes import letter
-    from reportlab.lib.units import inch
-    from reportlab.lib.colors import HexColor, white, lightgrey, Color
-    from reportlab.platypus import (
-        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Preformatted,
-    )
-    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
     import re as _re
+
+    from reportlab.lib.colors import Color, HexColor, lightgrey, white
+    from reportlab.lib.pagesizes import letter
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+    from reportlab.lib.units import inch
+    from reportlab.platypus import (
+        Paragraph,
+        Preformatted,
+        SimpleDocTemplate,
+        Spacer,
+        Table,
+        TableStyle,
+    )
 
     # Phase G.2 chrome — owns the bookmark allocator, outline tree,
     # and page-callback that paints headers + footers.
@@ -2096,10 +2112,11 @@ def _create_pdf(
     restructured_pdf = _restructure_content(content) if _use_professional_pdf else None
 
     if _use_professional_pdf and restructured_pdf:
+        import re as _re_toc
+        from datetime import datetime as _dt_pdf
+
         from reportlab.platypus import PageBreak
         from reportlab.platypus.flowables import HRFlowable as _HRF
-        from datetime import datetime as _dt_pdf
-        import re as _re_toc
 
         # ── Cover Page ──────────────────────────────────────────
         story.append(Spacer(1, 2.5 * inch))
@@ -2544,11 +2561,11 @@ def _create_pptx(
 
     Returns: raw .pptx bytes.
     """
-    from cyrenza.tools.pptx_builder import PPTXBuilder
     from cyrenza.tools.artifact_synthesis.provenance import (
         parse_provenance,
         replace_markers,
     )
+    from cyrenza.tools.pptx_builder import PPTXBuilder
 
     brand = dict(branding or {})
     # Ensure the footer carries a company name even when only header_text was

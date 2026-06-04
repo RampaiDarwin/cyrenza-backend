@@ -14,7 +14,6 @@ from typing import Any
 
 import requests
 
-
 BASE_URL = "http://localhost:8000"
 DEV_EMAIL = "dev@cyrenza.com"
 DEV_PASSWORD = "CyrenzaDev2026!"

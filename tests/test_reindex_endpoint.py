@@ -35,9 +35,9 @@ class TestReindexEndpointBehavior:
 
     @pytest.mark.asyncio
     async def test_reindex_resets_status_and_schedules(self, db_session):
-        from cyrenza.models import VaultFileRow, PendingIngestionRow
-        from cyrenza.routers.vault import reindex_vault_file
         from cyrenza.app_deps import AuthContext
+        from cyrenza.models import PendingIngestionRow, VaultFileRow
+        from cyrenza.routers.vault import reindex_vault_file
 
         # Seed a failed file.
         file_id = str(uuid.uuid4())
@@ -99,10 +99,11 @@ class TestReindexEndpointBehavior:
 
     @pytest.mark.asyncio
     async def test_reindex_404_for_other_tenant(self, db_session):
+        from fastapi import HTTPException
+
+        from cyrenza.app_deps import AuthContext
         from cyrenza.models import VaultFileRow
         from cyrenza.routers.vault import reindex_vault_file
-        from cyrenza.app_deps import AuthContext
-        from fastapi import HTTPException
 
         file_id = str(uuid.uuid4())
         file_row = VaultFileRow(
@@ -132,10 +133,11 @@ class TestReindexEndpointBehavior:
 
     @pytest.mark.asyncio
     async def test_reindex_forbidden_for_member_role(self, db_session):
+        from fastapi import HTTPException
+
+        from cyrenza.app_deps import AuthContext
         from cyrenza.models import VaultFileRow
         from cyrenza.routers.vault import reindex_vault_file
-        from cyrenza.app_deps import AuthContext
-        from fastapi import HTTPException
 
         file_id = str(uuid.uuid4())
         file_row = VaultFileRow(

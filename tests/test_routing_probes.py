@@ -28,9 +28,7 @@ from cyrenza.observability.circuit_breaker import (
     CircuitOpenError,
     reset_all_breakers,
 )
-
 from tests.test_routing_health_aggregator import FakeRedis
-
 
 # ---------------------------------------------------------------------------
 # Fixtures — shared fake-Redis + stub _send_ping; each test owns its outcome.

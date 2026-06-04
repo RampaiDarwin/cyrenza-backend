@@ -14,18 +14,18 @@ itself is accurate (that lives in
 """
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
 from pathlib import Path
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from cyrenza.pipeline.stream import run_pipeline
 from cyrenza.models import ChatRequest
+from cyrenza.pipeline.stream import run_pipeline
 
 
 def _make_stream_with_no_tools(text: str):
     """Mock provider that returns plain text only — no tool calls."""
-    from cyrenza.llm.providers import BlockStart, BlockDelta, BlockStop, MessageEnd
+    from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
     from cyrenza.llm.registry import get_model
 
     model = get_model("claude-sonnet-4-6")

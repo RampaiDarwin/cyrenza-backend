@@ -23,10 +23,13 @@ from typing import Any, AsyncIterator
 import httpx
 
 from cyrenza.connectors.base import (
-    ConnectionStatus, ConnectorContext, ConnectorResource,
+    ConnectionStatus,
+    ConnectorContext,
+    ConnectorResource,
 )
 from cyrenza.connectors.chat._chat_base import (
-    ChatConnectorBase, NormalisedChatMessage,
+    ChatConnectorBase,
+    NormalisedChatMessage,
 )
 
 logger = logging.getLogger(__name__)

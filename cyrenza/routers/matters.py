@@ -397,6 +397,7 @@ async def get_matter_kpis(
     workspace or a shared workspace they're a member of).
     """
     from datetime import datetime, timedelta, timezone
+
     from cyrenza.matters import compute_matter_kpis
 
     matter = await _load_matter_or_404(matter_id, auth, session)
@@ -577,6 +578,7 @@ async def list_user_proactive_messages(
     excluded so the inbox stays clean.
     """
     from datetime import datetime, timedelta, timezone
+
     from cyrenza.app_utils import list_user_visible_workspace_ids
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
@@ -653,6 +655,7 @@ async def ack_proactive_message(
     doesn't exist or belongs to a different tenant.
     """
     from datetime import datetime, timezone
+
     from sqlalchemy import update as sa_update
 
     row = await session.get(AgentInitiativeDecisionRow, decision_id)

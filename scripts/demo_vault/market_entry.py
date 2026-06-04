@@ -12,8 +12,12 @@ from openpyxl.utils import get_column_letter
 
 from .facts import Aurora, MarketEntry, date_long, usd, usd_in_millions
 from .styles import (
-    add_page_numbers, configure_document, memo_heading, paragraph,
-    subtitle, title,
+    add_page_numbers,
+    configure_document,
+    memo_heading,
+    paragraph,
+    subtitle,
+    title,
 )
 
 

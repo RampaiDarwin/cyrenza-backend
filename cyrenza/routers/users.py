@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete, select
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import log_activity
 
 router = APIRouter(tags=["users"])
@@ -61,6 +61,7 @@ async def change_password(
     session=Depends(get_session),
 ):
     import bcrypt
+
     from cyrenza.models import UserRow
     body = await request.json()
     current_password = body.get("current_password", "")
@@ -90,6 +91,7 @@ async def delete_own_account(
     session=Depends(get_session),
 ):
     import bcrypt
+
     from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
     body = await request.json()
     password = body.get("password", "")

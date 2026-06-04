@@ -7,25 +7,33 @@ cyrenza/tools/artifact_synthesis/catalog/*.yaml so the catalog stays
 in lockstep with what is actually shipped.
 """
 from __future__ import annotations
+
 import os
 import re
-import yaml
 from datetime import date
 from pathlib import Path
 
+import yaml
+from reportlab.lib.colors import HexColor, white
+from reportlab.lib.enums import TA_JUSTIFY, TA_LEFT
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
-from reportlab.lib.colors import HexColor, white
-from reportlab.lib.enums import TA_LEFT, TA_JUSTIFY
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (
-    BaseDocTemplate, PageTemplate, Frame, NextPageTemplate,
-    Paragraph, Spacer, PageBreak, Table, TableStyle, KeepTogether,
+    BaseDocTemplate,
+    Frame,
     HRFlowable,
+    KeepTogether,
+    NextPageTemplate,
+    PageBreak,
+    PageTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
 )
-
 
 # --- Repo paths --------------------------------------------------------
 REPO = Path("/Users/tumelorampai/Cyrenza-Backend-v4")

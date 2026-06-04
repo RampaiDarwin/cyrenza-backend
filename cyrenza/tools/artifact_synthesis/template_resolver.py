@@ -33,8 +33,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.tools.artifact_synthesis.templates import (
-    SectionSpec,
     TEMPLATES,
+    SectionSpec,
 )
 
 logger = structlog.get_logger(__name__)

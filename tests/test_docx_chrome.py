@@ -23,7 +23,6 @@ from docx import Document
 
 from cyrenza.tools.artifact_renderers._docx_chrome import DocxChrome
 
-
 # OOXML namespace for the assertions below — copied here so the tests
 # don't depend on docx internals.
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"

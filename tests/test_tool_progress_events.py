@@ -20,10 +20,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from cyrenza.pipeline.events import EventType, tool_progress_event
 from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
 from cyrenza.tools.registry import ToolRegistry
-from cyrenza.pipeline.events import EventType, tool_progress_event
-
 
 # =============================================================================
 # Helpers
@@ -209,8 +208,12 @@ async def test_batch_process_emits_phase_progress_in_order() -> None:
     → cross_intel → done)."""
     from cyrenza.tools.batch.batch_process import BatchProcessTool
     from cyrenza.tools.batch.models import (
-        CrossDocumentIntelligence, DocumentCategory, DocumentResult,
-        DocumentRole, ExtractionPlan, StatisticalSummary,
+        CrossDocumentIntelligence,
+        DocumentCategory,
+        DocumentResult,
+        DocumentRole,
+        ExtractionPlan,
+        StatisticalSummary,
     )
 
     tool = BatchProcessTool()

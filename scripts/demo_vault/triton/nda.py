@@ -8,7 +8,10 @@ import docx
 
 from ..facts import Aurora, ProjectTriton, date_long
 from ..styles import (
-    add_page_numbers, configure_document, paragraph, signature_block,
+    add_page_numbers,
+    configure_document,
+    paragraph,
+    signature_block,
     title,
 )
 

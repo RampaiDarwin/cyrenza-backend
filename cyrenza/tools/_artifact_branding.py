@@ -52,6 +52,7 @@ async def load_branding_and_template(
     # --- ArtifactTemplateRow lookup -------------------------------------
     try:
         from sqlalchemy import select
+
         from cyrenza.models import ArtifactTemplateRow
 
         # 1. Workflow-bound template with cross-tenant defense.

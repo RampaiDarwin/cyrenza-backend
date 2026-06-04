@@ -18,7 +18,6 @@ from cyrenza.config import get_settings
 from cyrenza.eval.runner import load_dataset
 from cyrenza.eval.smoke import EXPECTED_SMOKE_COUNT, SMOKE_TAG
 
-
 REQUIRED_PROMPT_DEPTH = 50
 
 

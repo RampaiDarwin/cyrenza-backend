@@ -12,8 +12,12 @@ from openpyxl.utils import get_column_letter
 
 from .facts import Aurora, Compliance, date_long
 from .styles import (
-    add_page_numbers, configure_document, memo_heading, paragraph,
-    subtitle, title,
+    add_page_numbers,
+    configure_document,
+    memo_heading,
+    paragraph,
+    subtitle,
+    title,
 )
 
 

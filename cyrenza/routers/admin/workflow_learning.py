@@ -35,7 +35,6 @@ from cyrenza.workflows.learning_aggregator import (
     compute_workflow_learning_report,
 )
 
-
 router = APIRouter(tags=["admin", "workflow_learning"])
 
 

@@ -27,7 +27,6 @@ from cyrenza.llm.tokenizer import (
     token_count,
 )
 
-
 # -------------------------------------------------------------------
 # Invariants the caller relies on unconditionally
 # -------------------------------------------------------------------

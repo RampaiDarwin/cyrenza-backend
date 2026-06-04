@@ -28,7 +28,6 @@ import pytest
 from cyrenza.agents.registry import AgentRegistry
 from cyrenza.tools.registry import get_tool_registry
 
-
 # Tools that aren't user-callable but are valid agent declarations
 # (control flow, dynamic-response signals, etc.). Agents listing
 # these in their tools array are fine.

@@ -30,9 +30,14 @@ async def generate_user_export(
     Returns the ZIP bytes.
     """
     from cyrenza.models import (
-        UserRow, ConversationRow, MessageRow, VaultFileRow,
+        ActivityLogRow,
+        ArtifactRow,
+        ConversationRow,
+        MemoryRow,
+        MessageRow,
+        UserRow,
+        VaultFileRow,
         VaultFolderRow,
-        MemoryRow, ArtifactRow, ActivityLogRow,
     )
 
     export_data: dict[str, Any] = {

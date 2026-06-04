@@ -47,7 +47,6 @@ from cyrenza.tools.artifact_synthesis.provenance import (
     SOURCE_TYPE_WESTLAW,
 )
 
-
 TENANT_ID = "t-six"
 USER_ID = "u-six"
 WORKSPACE_ID = "w-six"

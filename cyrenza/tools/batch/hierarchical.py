@@ -621,7 +621,9 @@ async def _pyramid_reduce(
     # accounting already happens on CorpusRunRow.
     from cyrenza.models import BatchRunRow
     from cyrenza.tools.batch.orchestrator import (
-        IntegrityGateFailure, OrchestratorContext, run_batch_pipeline,
+        IntegrityGateFailure,
+        OrchestratorContext,
+        run_batch_pipeline,
     )
     pyramid_meta_run = BatchRunRow(
         id=str(uuid.uuid4()),

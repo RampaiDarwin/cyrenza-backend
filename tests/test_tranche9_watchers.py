@@ -21,26 +21,39 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza.models import (
-    AgentWatcherRow, TenantRow, UserRow, VaultFileRow, WatcherFiringRow,
+    AgentWatcherRow,
+    TenantRow,
+    UserRow,
+    VaultFileRow,
+    WatcherFiringRow,
 )
 from cyrenza.tools.base import ToolContext
 from cyrenza.tools.create_watcher import CreateWatcherTool
 from cyrenza.watchers.config import (
-    DeadlineConfig, DocumentEventConfig, MarketDataConfig,
-    TopicChangeConfig, parse_config,
+    DeadlineConfig,
+    DocumentEventConfig,
+    MarketDataConfig,
+    TopicChangeConfig,
+    parse_config,
 )
 from cyrenza.watchers.deadline import (
-    _parse_last_fired_days, check_deadline,
+    _parse_last_fired_days,
+    check_deadline,
 )
 from cyrenza.watchers.deadline_extraction import (
-    _DATE_HINT_RE, _parse_classifier, _strip_fence, extract_and_register_deadlines,
+    _DATE_HINT_RE,
+    _parse_classifier,
+    _strip_fence,
+    extract_and_register_deadlines,
 )
 from cyrenza.watchers.engine import (
-    FiringPayload, _filter_matches, push_document_event, run_tick,
+    FiringPayload,
+    _filter_matches,
+    push_document_event,
+    run_tick,
 )
 from cyrenza.watchers.market_data import FEED_REGISTRY, check_market_data
 from cyrenza.watchers.topic_change import _change_ratio, _hash_snippets
-
 
 TENANT = "t-w9"
 USER = "u-w9"

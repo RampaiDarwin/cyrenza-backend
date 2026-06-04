@@ -42,7 +42,8 @@ from pathlib import Path
 import pytest
 
 from cyrenza.tools.artifact_renderers import (
-    RENDERERS, supported_formats,
+    RENDERERS,
+    supported_formats,
 )
 from tests.golden_fixtures._normalise import normalise
 from tests.golden_fixtures.specs import ALL_FIXTURES

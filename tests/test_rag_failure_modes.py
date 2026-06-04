@@ -44,8 +44,9 @@ class TestCircuitBreakerPrimitive:
     def test_reset_window_allows_probe(self):
         """After `reset_seconds` elapse, the breaker half-opens so a single
         probe call can succeed and close it."""
-        from cyrenza.rag.vector_store import _CircuitBreaker
         import time
+
+        from cyrenza.rag.vector_store import _CircuitBreaker
 
         b = _CircuitBreaker(threshold=2, reset_seconds=0.05)
         b.record_failure()

@@ -29,7 +29,6 @@ from __future__ import annotations
 
 from cyrenza.tools.artifact_renderers import RenderSpec
 
-
 # --- fixture 1 — canonical CMA with mixed citations ---------------
 
 _CMA_CONTENT = """# Sea Point 3-bed CMA

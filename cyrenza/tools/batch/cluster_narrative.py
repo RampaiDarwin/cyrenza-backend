@@ -140,9 +140,9 @@ async def summarise_cluster(
     )
 
     try:
+        from cyrenza.llm.capacity import get_capacity_limiter
         from cyrenza.llm.providers import BlockDelta, get_provider
         from cyrenza.llm.registry import resolve_model
-        from cyrenza.llm.capacity import get_capacity_limiter
 
         model = resolve_model(_NARRATIVE_TIER)
         provider = get_provider(model.provider)

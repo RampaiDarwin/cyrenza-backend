@@ -18,7 +18,6 @@ import json
 from cyrenza.pipeline.events import message_start
 from cyrenza.pipeline.prompt import build_system_prompt
 
-
 # =============================================================================
 # message_start carries agent_name
 # =============================================================================

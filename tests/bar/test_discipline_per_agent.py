@@ -34,7 +34,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-
 _DEFINITIONS_PATH = (
     Path(__file__).parent.parent.parent / "cyrenza" / "agents" / "definitions"
 )

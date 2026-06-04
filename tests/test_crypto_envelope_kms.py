@@ -39,7 +39,6 @@ from cyrenza.connectors.crypto_envelope_kms import (
 )
 from cyrenza.exceptions import ConnectorError
 
-
 _KMS_RESOURCE = (
     "projects/test-project/locations/global/keyRings/cyrenza/cryptoKeys/active"
 )
@@ -350,8 +349,8 @@ class TestRegistryLoadFromSettings:
     def test_load_kek_registry_includes_kms_when_resource_and_version_set(
         self, monkeypatch,
     ):
-        from cyrenza.connectors.crypto_envelope import load_kek_registry
         from cyrenza.config import get_settings
+        from cyrenza.connectors.crypto_envelope import load_kek_registry
 
         # Patch the settings instance the loader reads.
         settings = get_settings()
@@ -370,8 +369,8 @@ class TestRegistryLoadFromSettings:
     ):
         """Local-dev default — empty resource means no KMS entry,
         behaviour byte-identical to pre-Plan-3 single-KEK mode."""
-        from cyrenza.connectors.crypto_envelope import load_kek_registry
         from cyrenza.config import get_settings
+        from cyrenza.connectors.crypto_envelope import load_kek_registry
 
         settings = get_settings()
         monkeypatch.setattr(settings, "connector_kek_kms_resource", "")

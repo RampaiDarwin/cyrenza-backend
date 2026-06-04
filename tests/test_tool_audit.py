@@ -9,8 +9,8 @@ import pytest
 
 @pytest.mark.asyncio
 async def test_record_invocation_writes_row(db_session):
-    from cyrenza.tools.tool_audit import record_invocation, OUTCOME_OK
     from cyrenza.models import ToolInvocationAuditRow
+    from cyrenza.tools.tool_audit import OUTCOME_OK, record_invocation
 
     class Ctx:
         tenant_id = "t-1"
@@ -37,8 +37,8 @@ async def test_record_invocation_writes_row(db_session):
 
 @pytest.mark.asyncio
 async def test_record_invocation_truncates_long_strings(db_session):
-    from cyrenza.tools.tool_audit import record_invocation, OUTCOME_OK
     from cyrenza.models import ToolInvocationAuditRow
+    from cyrenza.tools.tool_audit import OUTCOME_OK, record_invocation
 
     class Ctx:
         tenant_id = "t-1"
@@ -96,8 +96,8 @@ async def test_sanitise_summary_trims_lists_and_nested_dicts():
 
 @pytest.mark.asyncio
 async def test_sweep_drops_old_rows(db_session):
-    from cyrenza.tools.tool_audit import sweep_old_audit_rows
     from cyrenza.models import ToolInvocationAuditRow
+    from cyrenza.tools.tool_audit import sweep_old_audit_rows
 
     old = ToolInvocationAuditRow(
         id="old-1", tenant_id="t-1", user_id="u-1",
@@ -126,8 +126,8 @@ async def test_sweep_drops_old_rows(db_session):
 @pytest.mark.asyncio
 async def test_record_invocation_resilient_to_missing_ctx_fields(db_session):
     """Context dict missing conversation_id / agent_id still works."""
-    from cyrenza.tools.tool_audit import record_invocation, OUTCOME_OK
     from cyrenza.models import ToolInvocationAuditRow
+    from cyrenza.tools.tool_audit import OUTCOME_OK, record_invocation
 
     await record_invocation(
         ctx={"tenant_id": "t-1", "user_id": "u-1"},
@@ -149,7 +149,10 @@ async def test_outcome_labels_match_canonical():
     """The canonical outcome labels are stable — tests + dashboards
     rely on them."""
     from cyrenza.tools.tool_audit import (
-        OUTCOME_HARD_FAIL, OUTCOME_OK, OUTCOME_REDIRECTED, OUTCOME_SOFT_FAIL,
+        OUTCOME_HARD_FAIL,
+        OUTCOME_OK,
+        OUTCOME_REDIRECTED,
+        OUTCOME_SOFT_FAIL,
     )
     assert OUTCOME_OK == "ok"
     assert OUTCOME_SOFT_FAIL == "soft_fail"

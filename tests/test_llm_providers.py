@@ -8,24 +8,23 @@ import json
 
 import pytest
 
-from cyrenza.llm.registry import (
-    MODELS,
-    TIER_DEFAULTS,
-    FALLBACK_CHAINS,
-    ROUTING_MODEL,
-    BACKGROUND_MODEL,
-    ModelInfo,
-    resolve_model,
-    get_model,
-    get_fallback_models,
-    get_pricing,
-)
 from cyrenza.llm.providers import (
-    _anthropic_to_openai_messages,
     _anthropic_to_gemini_contents,
+    _anthropic_to_openai_messages,
     _gemini_contents_to_rest,
 )
-
+from cyrenza.llm.registry import (
+    BACKGROUND_MODEL,
+    FALLBACK_CHAINS,
+    MODELS,
+    ROUTING_MODEL,
+    TIER_DEFAULTS,
+    ModelInfo,
+    get_fallback_models,
+    get_model,
+    get_pricing,
+    resolve_model,
+)
 
 # =============================================================================
 # Model Registry
@@ -244,11 +243,12 @@ class TestGeminiRestToolCalls:
     async def test_rest_functioncall_emits_blockstart_delta_stop(self, monkeypatch):
         """A single ``functionCall`` SSE frame → BlockStart/Delta/Stop/MessageEnd."""
         import json
+
         from cyrenza.llm.providers import (
-            GoogleProvider,
-            BlockStart,
             BlockDelta,
+            BlockStart,
             BlockStop,
+            GoogleProvider,
             MessageEnd,
         )
         from cyrenza.llm.registry import get_model
@@ -372,8 +372,8 @@ class TestGeminiRestToolCalls:
     async def test_rest_text_then_functioncall_closes_text_block(self, monkeypatch):
         """Text → functionCall must close the text block before opening tool_use."""
         from cyrenza.llm.providers import (
-            BlockStart,
             BlockDelta,
+            BlockStart,
             BlockStop,
         )
 
@@ -496,11 +496,11 @@ class TestOpenAIIncrementalDeltas:
     async def test_three_argument_chunks_emit_three_deltas(self, monkeypatch):
         """Arguments split across 3 chunks → 3 distinct BlockDelta frames."""
         from cyrenza.llm.providers import (
-            OpenAIProvider,
-            BlockStart,
             BlockDelta,
+            BlockStart,
             BlockStop,
             MessageEnd,
+            OpenAIProvider,
         )
         from cyrenza.llm.registry import get_model
 
@@ -537,7 +537,7 @@ class TestOpenAIIncrementalDeltas:
     @pytest.mark.asyncio
     async def test_arguments_arriving_before_name_are_flushed_after_open(self, monkeypatch):
         """If arguments precede name (legal per OpenAI docs), they flush after BlockStart."""
-        from cyrenza.llm.providers import BlockStart, BlockDelta
+        from cyrenza.llm.providers import BlockDelta, BlockStart
 
         chunks = [
             # Args arrive first, before name — buffered.

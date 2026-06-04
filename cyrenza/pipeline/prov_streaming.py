@@ -43,7 +43,6 @@ from cyrenza.tools.artifact_synthesis.provenance import (
     WebProvenanceRecord,
 )
 
-
 # Citation kinds exposed on InlineCitation and in the FE payload.
 # Aligned with the source_type column the registry uses, but the
 # ``"prov"`` spelling matches the historical InlineCitation contract

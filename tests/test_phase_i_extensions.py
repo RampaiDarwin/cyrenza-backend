@@ -24,6 +24,11 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
+from cyrenza.learning.surfacing_thresholds import (
+    DEFAULT_SURFACE_RATE_CEILING,
+    get_tenant_thresholds,
+    recompute_tenant_thresholds,
+)
 from cyrenza.matters import (
     active_owner_agents_for_matter,
     add_matter_owner,
@@ -36,21 +41,16 @@ from cyrenza.matters import (
     resolve_matter,
 )
 from cyrenza.matters.sharing import (
+    _hash_token,
     create_share,
     render_external_matter_view,
     resolve_share_by_token,
     revoke_share,
-    _hash_token,
 )
 from cyrenza.matters.workplan import (
     WorkplanUpdate,
     load_or_create_workplan,
     update_workplan,
-)
-from cyrenza.learning.surfacing_thresholds import (
-    DEFAULT_SURFACE_RATE_CEILING,
-    get_tenant_thresholds,
-    recompute_tenant_thresholds,
 )
 from cyrenza.models import (
     AgentInitiativeDecisionRow,

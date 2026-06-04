@@ -26,16 +26,16 @@ from typing import Any
 import structlog
 
 from cyrenza.config import get_settings
+from cyrenza.llm.providers import (
+    BlockDelta,
+    MessageEnd,
+    get_provider,
+)
 from cyrenza.llm.registry import (
     MODELS,
     get_fallback_models,
     get_model,
     resolve_model,
-)
-from cyrenza.llm.providers import (
-    BlockDelta,
-    MessageEnd,
-    get_provider,
 )
 from cyrenza.tools.artifact_synthesis.spec import (
     ArtifactSpec,

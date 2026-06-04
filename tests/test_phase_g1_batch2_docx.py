@@ -27,7 +27,6 @@ from docx import Document
 from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
 from cyrenza.tools.artifact_renderers._docx_chrome import DocxChrome
 
-
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 

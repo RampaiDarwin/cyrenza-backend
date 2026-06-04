@@ -184,13 +184,16 @@ async def render_corpus_artifact(
     — caller (the hierarchical orchestrator) logs + carries on.
     """
     from cyrenza.knowledge.ingest import (
-        ArtifactIngestInput, enqueue_firm_knowledge_ingest,
+        ArtifactIngestInput,
+        enqueue_firm_knowledge_ingest,
     )
     from cyrenza.tools._artifact_persistence import persist_artifact
     from cyrenza.tools.artifact_integrity import verify_artifact_produced
     from cyrenza.tools.artifact_synthesis.engine import synthesize_artifact
     from cyrenza.tools.artifact_synthesis.spec import (
-        ArtifactSpec, Audience, Findings,
+        ArtifactSpec,
+        Audience,
+        Findings,
     )
     from cyrenza.vault.storage import store_artifact
 

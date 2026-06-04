@@ -30,7 +30,6 @@ from cyrenza.vault.signed_urls import (
     verify_connector_callback_signature,
 )
 
-
 _TENANT = "t-callback"
 _CONNECTOR = "c-imanage"
 _EVENT = "document.created"

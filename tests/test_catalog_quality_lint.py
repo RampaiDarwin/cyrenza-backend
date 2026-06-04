@@ -38,9 +38,10 @@ from typing import Iterable
 import pytest
 
 from cyrenza.workflows.catalog_loader import (
-    CATALOG_ROOT, _iter_catalog_yamls, _load_yaml_into_spec,
+    CATALOG_ROOT,
+    _iter_catalog_yamls,
+    _load_yaml_into_spec,
 )
-
 
 # Lint thresholds — calibrated against the G3 starter library so the
 # bar reflects what "partner-grade" looks like in practice. Raise these

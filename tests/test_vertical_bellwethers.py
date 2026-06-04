@@ -27,7 +27,6 @@ import pytest
 
 from tests._pipeline_test_helpers import run_artifact_bellwether
 
-
 # ---------------------------------------------------------------------------
 # Legal — Due Diligence Memo
 # ---------------------------------------------------------------------------

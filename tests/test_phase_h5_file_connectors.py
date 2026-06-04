@@ -21,12 +21,13 @@ import pytest
 
 from cyrenza.connectors.base import ConnectorContext, SyncOptions
 from cyrenza.connectors.drive._file_base import (
-    FileConnectorBase, NormalisedFile, classify_file_ownership,
+    FileConnectorBase,
+    NormalisedFile,
+    classify_file_ownership,
 )
 from cyrenza.connectors.drive.google_drive import GoogleDriveConnector
 from cyrenza.connectors.drive.onedrive import OneDriveConnector
 from cyrenza.knowledge.policies import FirmKnowledgeClass
-
 
 # ---------------------------------------------------------------------------
 # Ownership classification.

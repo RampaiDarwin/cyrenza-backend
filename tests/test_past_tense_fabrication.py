@@ -22,7 +22,6 @@ from cyrenza.pipeline._announce_without_tool import (
     detect_past_tense_fabrication,
 )
 
-
 # ---------------------------------------------------------------------------
 # Regex coverage
 # ---------------------------------------------------------------------------

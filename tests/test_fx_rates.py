@@ -21,7 +21,6 @@ from cyrenza.finance.fx_rates import (
     get_fx_rate_with_metadata,
 )
 
-
 # Sample EUR-base rate payload — shape matches Frankfurter's actual response
 _SAMPLE_PAYLOAD = {
     "amount": 1.0,

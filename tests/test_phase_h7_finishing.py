@@ -25,9 +25,9 @@ from sqlalchemy import select
 
 from cyrenza.matters import resolve_matter
 from cyrenza.matters.workplan import (
+    WorkplanUpdate,
     load_or_create_workplan,
     update_workplan,
-    WorkplanUpdate,
 )
 from cyrenza.models import (
     AgentConsultationRow,
@@ -44,7 +44,6 @@ from cyrenza.pipeline.prompt import _render_audience_block
 from cyrenza.workers.followup_release import (
     release_incomplete_followups_for_connector,
 )
-
 
 # =============================================================================
 # Audience variants tests REMOVED 2026-05-11. The audience-variants

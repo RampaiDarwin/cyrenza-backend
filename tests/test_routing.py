@@ -18,9 +18,9 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza.agents.router import (
+    CandidateAgent,
     RouteDecision,
     TenantContext,
-    CandidateAgent,
     route_to_agent,
 )
 

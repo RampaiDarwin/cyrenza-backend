@@ -15,8 +15,13 @@ import docx
 
 from .facts import Aurora, CabreraLitigation, ProjectTriton, date_long, usd
 from .styles import (
-    add_page_numbers, configure_document, memo_heading, paragraph,
-    signature_block, subtitle, title,
+    add_page_numbers,
+    configure_document,
+    memo_heading,
+    paragraph,
+    signature_block,
+    subtitle,
+    title,
 )
 
 

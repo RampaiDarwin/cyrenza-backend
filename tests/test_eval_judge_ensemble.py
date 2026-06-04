@@ -31,7 +31,6 @@ from cyrenza.eval.judges import (
     score_response,
 )
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -296,8 +295,9 @@ class TestEnsembleConfigPinning:
         reduction. If all three judges came from the same provider,
         the ensemble would only catch single-MODEL bias, not
         single-PROVIDER bias. Pin the default to span 3 families."""
-        from cyrenza.config import get_settings
         import json
+
+        from cyrenza.config import get_settings
 
         settings = get_settings()
         raw = settings.eval_judge_models

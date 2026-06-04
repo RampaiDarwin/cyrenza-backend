@@ -122,8 +122,8 @@ async def _poll_rag(
 
 async def _poll_web(query: str, max_chars: int) -> list[str]:
     try:
-        from cyrenza.tools.web_search import _search_parallel
         from cyrenza.config import get_settings
+        from cyrenza.tools.web_search import _search_parallel
         s = get_settings()
         if not s.parallel_api_key:
             return []

@@ -20,11 +20,11 @@ import inspect
 import pytest
 
 from cyrenza.tools.web_fetch import (
+    WebFetchTool,
     _build_fetch_marker,
     _cache_key,
     _extract_title_and_text,
     _validate_url,
-    WebFetchTool,
 )
 
 

@@ -127,8 +127,8 @@ async def test_upload_bucket_does_not_compete_with_default(real_redis_client):
 async def test_redis_outage_falls_back_to_inmem(real_redis_client):
     """When Redis raises, the middleware must still admit traffic via
     the in-memory fallback (up to the same configured cap)."""
-    from cyrenza.auth.middleware import _check_tenant_rate_limit
     import cyrenza.db as _db
+    from cyrenza.auth.middleware import _check_tenant_rate_limit
 
     # Simulate Redis outage by pointing _redis at a closed client.
     closed = aioredis.from_url("redis://127.0.0.1:1/0")

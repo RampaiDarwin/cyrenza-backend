@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-import pytest
 from unittest.mock import patch
 
+import pytest
+
 from cyrenza.rag.ingestion import (
-    chunk_text,
-    chunk_hierarchical,
-    ingest_document,
+    APPROX_CHARS_PER_TOKEN,
+    CHUNK_SIZE_TOKENS,
+    _build_context_header,
     _extract_document_context,
     _get_section_path,
-    _build_context_header,
     _split_into_blocks,
-    CHUNK_SIZE_TOKENS,
-    APPROX_CHARS_PER_TOKEN,
+    chunk_hierarchical,
+    chunk_text,
+    ingest_document,
 )
-
 
 # =============================================================================
 # Flat chunking

@@ -50,9 +50,9 @@ import structlog
 import yaml
 
 from cyrenza.eval.head_to_head import (
+    _RIVAL_NEUTRAL_SYSTEM_PROMPT,
     HeadToHeadOutcome,
     _invoke_rival,
-    _RIVAL_NEUTRAL_SYSTEM_PROMPT,
 )
 from cyrenza.eval.judges import JUDGE_DIMENSIONS, score_response
 
@@ -447,7 +447,7 @@ def _format_prompt_with_sources(
 
 async def _invoke_cyrenza(prompt: str, agent) -> tuple[str, str]:
     """Fire prompt through Cyrenza agent — returns (response, model_id)."""
-    from cyrenza.eval.runner import _invoke_agent, EvalDatasetPrompt
+    from cyrenza.eval.runner import EvalDatasetPrompt, _invoke_agent
     eval_prompt = EvalDatasetPrompt(prompt=prompt)
     return await _invoke_agent(agent, eval_prompt)
 

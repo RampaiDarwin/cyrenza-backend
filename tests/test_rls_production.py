@@ -142,7 +142,10 @@ async def test_select_returns_only_active_tenant_rows(real_db):
     """The classic 'forgot the WHERE clause' attack — verify RLS catches it."""
     from cyrenza.db import set_current_tenant
     from cyrenza.models import (
-        ConversationRow, MessageRow, MemoryRow, VaultFileRow,
+        ConversationRow,
+        MemoryRow,
+        MessageRow,
+        VaultFileRow,
     )
 
     _engine, session_factory = real_db

@@ -12,7 +12,10 @@ from __future__ import annotations
 import pytest
 
 from cyrenza.tools.artifact_renderers import (
-    RENDERERS, Renderer, RenderSpec, supported_formats,
+    RENDERERS,
+    Renderer,
+    RenderSpec,
+    supported_formats,
 )
 
 

@@ -110,7 +110,9 @@ class FirmKnowledgeCheckTool(BaseTool):
         self, args: dict[str, Any], ctx: ToolContext,
     ) -> ToolResult:
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, record_invocation,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            record_invocation,
         )
 
         topic = (args.get("topic") or "").strip()

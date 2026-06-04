@@ -77,8 +77,8 @@ class TestRecordHelpersApplyCap:
 
     def test_request_helper_labels_unknown_tenants_as_other(self):
         from cyrenza.observability.metrics import (
-            REQUESTS_BY_TENANT_TOTAL,
             _METRICS_AVAILABLE,
+            REQUESTS_BY_TENANT_TOTAL,
             record_request_by_tenant,
         )
         if not _METRICS_AVAILABLE:
@@ -109,8 +109,8 @@ class TestRecordHelpersApplyCap:
 
     def test_tool_duration_helper_records_with_capped_label(self):
         from cyrenza.observability.metrics import (
-            TOOL_DURATION_BY_TENANT,
             _METRICS_AVAILABLE,
+            TOOL_DURATION_BY_TENANT,
             record_tool_duration_by_tenant,
         )
         if not _METRICS_AVAILABLE:
@@ -141,8 +141,8 @@ class TestRecordHelpersApplyCap:
 
     def test_llm_tokens_helper_splits_input_output(self):
         from cyrenza.observability.metrics import (
-            LLM_TOKENS_BY_TENANT_TOTAL,
             _METRICS_AVAILABLE,
+            LLM_TOKENS_BY_TENANT_TOTAL,
             record_llm_tokens_by_tenant,
         )
         if not _METRICS_AVAILABLE:

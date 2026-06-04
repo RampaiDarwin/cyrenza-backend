@@ -113,7 +113,7 @@ def register_default_backends() -> None:
     module imports them and registers the composite backend.
     """
     from cyrenza.tools._backends import (  # noqa: F401
-        general,     # intent=general — Parallel AI + Serper fallback
+        general,  # intent=general — Parallel AI + Serper fallback
         regulatory,  # intent=regulatory — SEC EDGAR + Federal Register
     )
 

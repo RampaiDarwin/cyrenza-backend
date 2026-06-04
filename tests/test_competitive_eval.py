@@ -27,7 +27,6 @@ from cyrenza.eval.competitive_eval import (
     load_competitive_dataset,
 )
 
-
 # ---------------------------------------------------------------------------
 # Static contracts
 # ---------------------------------------------------------------------------
@@ -206,6 +205,7 @@ async def test_run_competitive_baseline_aggregates_correctly():
 def test_unknown_competitor_id_raises_clearly():
     """Validation should reject competitor_ids not in the profile registry."""
     import asyncio
+
     from cyrenza.eval.competitive_eval import run_competitive_baseline
 
     async def call():
@@ -222,6 +222,7 @@ def test_unknown_competitor_id_raises_clearly():
 def test_competitor_vertical_mismatch_raises_clearly():
     """A competitor that doesn't serve a vertical should fail validation."""
     import asyncio
+
     from cyrenza.eval.competitive_eval import run_competitive_baseline
 
     async def call():

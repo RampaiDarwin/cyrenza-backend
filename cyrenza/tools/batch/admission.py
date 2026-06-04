@@ -83,6 +83,7 @@ async def _consume_corpus_budget_approval(
     """
     try:
         from datetime import datetime, timezone
+
         from sqlalchemy import select
 
         from cyrenza.models import CorpusBudgetApprovalRow

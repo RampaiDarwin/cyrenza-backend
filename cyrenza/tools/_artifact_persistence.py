@@ -56,7 +56,7 @@ async def persist_artifact(
     lose the artifact itself — the main ArtifactRow has already
     been flushed before we enter the provenance loop.
     """
-    from cyrenza.models import ArtifactRow, ArtifactProvenanceRow
+    from cyrenza.models import ArtifactProvenanceRow, ArtifactRow
     from cyrenza.tools.artifact_synthesis.provenance import (
         SOURCE_TYPE_CAPIQ,
         SOURCE_TYPE_CONSULTATION,
@@ -493,8 +493,9 @@ async def _build_firm_join_map(
     if not firm_records:
         return out
     try:
-        from cyrenza.models import ArtifactRow
         from sqlalchemy import select
+
+        from cyrenza.models import ArtifactRow
 
         ids = [r.artifact_id for r in firm_records]
         stmt = select(ArtifactRow).where(

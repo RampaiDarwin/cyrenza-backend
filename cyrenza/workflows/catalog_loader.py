@@ -56,12 +56,11 @@ from cyrenza.models import (
     CatalogBlock,
     TenantRow,
     UserRow,
-    WorkflowRow,
     WorkflowRevisionRow,
+    WorkflowRow,
     WorkflowSpec,
     WorkspaceRow,
 )
-
 
 logger = structlog.get_logger(__name__)
 

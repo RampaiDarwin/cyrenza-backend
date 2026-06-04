@@ -24,7 +24,6 @@ from cyrenza.llm.tenant_provider_override import (
 )
 from cyrenza.models import TenantRow
 
-
 # ---------------------------------------------------------------------------
 # Pydantic contract.
 # ---------------------------------------------------------------------------

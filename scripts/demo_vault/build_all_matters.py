@@ -15,10 +15,15 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.demo_vault import (
-    triton, sea_point, lakeside, sox_audit,
-    do_renewal, market_entry, hr_transformation, upload,
+    do_renewal,
+    hr_transformation,
+    lakeside,
+    market_entry,
+    sea_point,
+    sox_audit,
+    triton,
+    upload,
 )
-
 
 # ((matter generator package, output sub-folder name, vault folder name))
 MATTERS = [

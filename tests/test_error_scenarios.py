@@ -6,12 +6,12 @@ ErrorCode and that _validate_inputs catches malformed arguments.
 
 from __future__ import annotations
 
-import pytest
-from unittest.mock import AsyncMock
 from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
 
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
-
 
 # ---------------------------------------------------------------------------
 # Stub tool that raises a configurable exception

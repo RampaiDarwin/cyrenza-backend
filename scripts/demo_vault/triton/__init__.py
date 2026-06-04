@@ -9,20 +9,19 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import (
-    engagement_letter,
-    nda,
-    loi,
     acquisition_agreement,
-    disclosure_schedules,
-    working_capital,
-    target_financials,
-    management_presentation,
-    escrow_agreement,
-    voting_agreement,
-    diligence_memo,
     closing_checklist,
+    diligence_memo,
+    disclosure_schedules,
+    engagement_letter,
+    escrow_agreement,
+    loi,
+    management_presentation,
+    nda,
+    target_financials,
+    voting_agreement,
+    working_capital,
 )
-
 
 # Order matters only for generation telemetry; nothing depends on it
 DOCUMENTS = [

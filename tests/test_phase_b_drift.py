@@ -22,7 +22,6 @@ import pytest
 # fixture actually creates them (see test_phase_b_dashboards.py for
 # the same rationale).
 import cyrenza.models  # noqa: F401
-
 from cyrenza.observability.drift import (
     ALERT_DEDUP_WINDOW_DAYS,
     ARTIFACT_SUCCESS_CRITICAL_PP,

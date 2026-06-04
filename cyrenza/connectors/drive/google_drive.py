@@ -22,10 +22,13 @@ from typing import Any, AsyncIterator
 import httpx
 
 from cyrenza.connectors.base import (
-    ConnectionStatus, ConnectorContext, ConnectorResource,
+    ConnectionStatus,
+    ConnectorContext,
+    ConnectorResource,
 )
 from cyrenza.connectors.drive._file_base import (
-    FileConnectorBase, NormalisedFile,
+    FileConnectorBase,
+    NormalisedFile,
 )
 
 logger = logging.getLogger(__name__)

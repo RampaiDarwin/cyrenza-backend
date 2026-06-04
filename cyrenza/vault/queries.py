@@ -15,7 +15,6 @@ from sqlalchemy import Select
 
 from cyrenza.models import VaultFileRow
 
-
 # The set of `status` values that are safe to expose to end users.
 # Admin / reconciler paths see everything; they should not use this
 # helper.

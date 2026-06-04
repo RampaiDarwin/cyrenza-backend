@@ -17,7 +17,6 @@ from __future__ import annotations
 
 from typing import Union
 
-
 revision: str = "018"
 down_revision: Union[str, None] = "017"
 branch_labels: Union[str, None] = None

@@ -23,9 +23,9 @@ import pytest
 
 from cyrenza.tools._backends import (
     BACKEND_REGISTRY,
+    INDUSTRY_DEFAULT_BACKEND,
     Backend,
     BackendRegistry,
-    INDUSTRY_DEFAULT_BACKEND,
     register_default_backends,
     resolve_default_backend,
 )

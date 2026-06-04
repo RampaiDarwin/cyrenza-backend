@@ -19,16 +19,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from cyrenza.knowledge.document_graph import (
-    ExtractedEntity,
     _ENTITY_HINT_RE,
+    ExtractedEntity,
     _normalise,
     _parse_classifier,
+    entities_in_document,
     extract_and_store_entities,
     find_documents_mentioning,
-    entities_in_document,
     related_documents,
 )
-
 
 # =============================================================================
 # Pure helpers

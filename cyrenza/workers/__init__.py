@@ -39,7 +39,6 @@ from cyrenza.workers.triggers import (
     enqueue_trigger,
 )
 
-
 __all__ = [
     "enqueue_trigger",
     "TriggerKind",

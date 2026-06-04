@@ -20,7 +20,6 @@ from cyrenza.pipeline.prov_streaming import (
     _strip_decoration_markers,
 )
 
-
 # =============================================================================
 # Direct strip function — covers the regex + whitespace cleanup
 # =============================================================================

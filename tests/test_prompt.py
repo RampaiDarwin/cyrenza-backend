@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from cyrenza.pipeline.prompt import build_system_prompt, build_few_shot_messages
+from cyrenza.pipeline.prompt import build_few_shot_messages, build_system_prompt
 
 
 def _make_agent_spec(**overrides) -> dict:

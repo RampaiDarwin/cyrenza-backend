@@ -27,7 +27,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-
 _TEMPLATES = (
     Path(__file__).parent.parent.parent
     / "cyrenza" / "tools" / "artifact_synthesis" / "template_specs"

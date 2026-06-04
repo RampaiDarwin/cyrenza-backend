@@ -20,7 +20,7 @@ import asyncio
 from typing import Any
 
 import structlog
-from sqlalchemy import select, and_, or_
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import MemoryRow, UserRow, WorkspaceRow
@@ -51,9 +51,9 @@ async def synthesize_user_profile(
     Returns the profile memory_id on success, or None if synthesis was
     skipped (not enough source memories, LLM unavailable, etc).
     """
-    from cyrenza.memory.store import store_memory
+    from cyrenza.llm.providers import BlockDelta, get_provider
     from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
-    from cyrenza.llm.providers import get_provider, BlockDelta
+    from cyrenza.memory.store import store_memory
 
     # --- 1. Pull qualifying source memories ----------------------------
     stmt = (

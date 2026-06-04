@@ -31,30 +31,42 @@ from sqlalchemy import select
 
 from cyrenza.connectors.base import ConnectorContext, SyncOptions
 from cyrenza.connectors.chat._chat_base import (
-    ChatConnectorBase, NormalisedChatMessage,
+    ChatConnectorBase,
+    NormalisedChatMessage,
 )
 from cyrenza.connectors.drive._file_base import (
-    FileConnectorBase, NormalisedFile,
+    FileConnectorBase,
+    NormalisedFile,
 )
 from cyrenza.connectors.email._email_base import (
-    EmailConnectorBase, NormalisedMessage,
+    EmailConnectorBase,
+    NormalisedMessage,
 )
 from cyrenza.knowledge.corpus_aggregator import (
     firm_knowledge_corpus_search,
 )
 from cyrenza.knowledge.policies import (
-    FIRM_GENERATED_SOURCE_TYPE, FIRM_WORK_CLASSES, FirmKnowledgeClass,
+    FIRM_GENERATED_SOURCE_TYPE,
+    FIRM_WORK_CLASSES,
+    FirmKnowledgeClass,
     ProvenanceSource,
 )
 from cyrenza.knowledge.seed_orchestrator import (
-    SeedJobStatus, StagedFile, approve_seed_job, create_seed_job,
-    process_seed_job, reject_seed_job,
+    SeedJobStatus,
+    StagedFile,
+    approve_seed_job,
+    create_seed_job,
+    process_seed_job,
+    reject_seed_job,
 )
 from cyrenza.models import (
-    FirmKnowledgeSeedJobRow, PendingIngestionRow, TenantRow, UserRow,
-    VaultFileRow, WorkspaceRow,
+    FirmKnowledgeSeedJobRow,
+    PendingIngestionRow,
+    TenantRow,
+    UserRow,
+    VaultFileRow,
+    WorkspaceRow,
 )
-
 
 TENANT = "t-h-verify"
 ADMIN = "u-h-verify-admin"

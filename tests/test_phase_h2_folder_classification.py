@@ -18,10 +18,12 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza.models import (
-    FolderClassificationRow, TenantRow, UserRow, VaultFolderRow,
+    FolderClassificationRow,
+    TenantRow,
+    UserRow,
+    VaultFolderRow,
     WorkspaceRow,
 )
-
 
 TENANT = "t-h2-folder"
 USER = "u-h2-folder"

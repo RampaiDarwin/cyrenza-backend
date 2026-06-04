@@ -494,7 +494,9 @@ async def _filter_semantic_by_acl_and_walls(
         return []
 
     from cyrenza.vault.acl import (
-        _AclCaller, apply_vault_acl, apply_vault_acl_with_walls,
+        _AclCaller,
+        apply_vault_acl,
+        apply_vault_acl_with_walls,
     )
     if auth is None:
         caller = _AclCaller(

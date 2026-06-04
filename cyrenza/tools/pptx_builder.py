@@ -209,8 +209,8 @@ class PPTXBuilder:
         tenant_id: str = "",
     ):
         from pptx import Presentation
-        from pptx.util import Inches, Pt
         from pptx.dml.color import RGBColor
+        from pptx.util import Inches, Pt
 
         self._Inches = Inches
         self._Pt = Pt

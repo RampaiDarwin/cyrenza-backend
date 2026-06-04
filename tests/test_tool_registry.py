@@ -8,7 +8,6 @@ import pytest
 
 from cyrenza.tools.registry import ToolRegistry, init_tool_registry
 
-
 # Phase D (2026-05-15) — registry shape change.
 #
 # Removed: ``declare_multi_stage_plan`` and ``declare_incomplete``

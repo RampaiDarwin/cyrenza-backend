@@ -26,7 +26,6 @@ from cyrenza.exceptions import (
 )
 from cyrenza.llm.routing import health_aggregator as ha
 
-
 # ---------------------------------------------------------------------------
 # Fake Redis — just enough to drive the aggregator
 # ---------------------------------------------------------------------------

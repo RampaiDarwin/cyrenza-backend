@@ -25,12 +25,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from cyrenza.tools.batch.admission import (
-    AdmissionResult,
     REASON_SPEND,
+    AdmissionResult,
     _consume_corpus_budget_approval,
     check_batch_admission,
 )
-
 
 # =============================================================================
 # ORM model
@@ -75,6 +74,7 @@ class TestCreateCorpusBudgetApproval:
     @pytest.mark.asyncio
     async def test_rejects_non_admin(self):
         from fastapi import HTTPException
+
         from cyrenza.routers.admin.corpus_budgets import (
             create_corpus_budget_approval,
         )
@@ -89,6 +89,7 @@ class TestCreateCorpusBudgetApproval:
     @pytest.mark.asyncio
     async def test_rejects_cross_tenant(self):
         from fastapi import HTTPException
+
         from cyrenza.routers.admin.corpus_budgets import (
             create_corpus_budget_approval,
         )
@@ -103,6 +104,7 @@ class TestCreateCorpusBudgetApproval:
     @pytest.mark.asyncio
     async def test_rejects_missing_budget(self):
         from fastapi import HTTPException
+
         from cyrenza.routers.admin.corpus_budgets import (
             create_corpus_budget_approval,
         )
@@ -116,6 +118,7 @@ class TestCreateCorpusBudgetApproval:
     @pytest.mark.asyncio
     async def test_rejects_non_numeric_budget(self):
         from fastapi import HTTPException
+
         from cyrenza.routers.admin.corpus_budgets import (
             create_corpus_budget_approval,
         )
@@ -129,6 +132,7 @@ class TestCreateCorpusBudgetApproval:
     @pytest.mark.asyncio
     async def test_rejects_budget_above_cap(self):
         from fastapi import HTTPException
+
         from cyrenza.routers.admin.corpus_budgets import (
             create_corpus_budget_approval,
         )
@@ -142,6 +146,7 @@ class TestCreateCorpusBudgetApproval:
     @pytest.mark.asyncio
     async def test_rejects_zero_or_negative_budget(self):
         from fastapi import HTTPException
+
         from cyrenza.routers.admin.corpus_budgets import (
             create_corpus_budget_approval,
         )
@@ -243,6 +248,7 @@ class TestRevokeCorpusBudgetApproval:
     @pytest.mark.asyncio
     async def test_404_on_missing_row(self):
         from fastapi import HTTPException
+
         from cyrenza.routers.admin.corpus_budgets import (
             revoke_corpus_budget_approval,
         )

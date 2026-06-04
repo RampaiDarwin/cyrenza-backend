@@ -43,7 +43,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-
 # Use the same color palette as the rest of the PDF builder so the
 # chrome reads as part of the document, not bolted on.
 _DEFAULT_FOOTER_GRAY = "#999999"

@@ -96,11 +96,17 @@ async def execute_data_purge(
     records per table.
     """
     from cyrenza.models import (
-        ConversationRow, MessageRow, ArtifactRow, VaultFileRow,
-        MemoryRow, ApiKeyRow, UsageEventRow,
+        ApiKeyRow,
+        ArtifactRow,
+        ConversationRow,
+        MemoryRow,
+        MessageRow,
+        UsageEventRow,
+        VaultFileRow,
     )
     from cyrenza.security.purge_lock import (
-        acquire_purge_lock, release_purge_lock,
+        acquire_purge_lock,
+        release_purge_lock,
     )
 
     # Phase 7 B4: serialise per-user purges.
@@ -325,8 +331,9 @@ async def check_and_run_pending_purges(db: AsyncSession) -> int:
     Called by the scheduler. Finds accounts past retention period and purges them.
     Returns number of accounts purged.
     """
-    from cyrenza.models import UserRow
     from datetime import timedelta
+
+    from cyrenza.models import UserRow
 
     cutoff = datetime.now(timezone.utc) - timedelta(days=DELETION_RETENTION_DAYS)
 

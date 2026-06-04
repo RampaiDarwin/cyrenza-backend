@@ -30,7 +30,6 @@ from cyrenza.eval.cyrenza_quality_metrics import (
     score_reviewer_caught,
 )
 
-
 # ---------------------------------------------------------------------------
 # 1. PROV-marker validity
 # ---------------------------------------------------------------------------

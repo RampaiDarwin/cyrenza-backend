@@ -47,7 +47,6 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Iterable
 
-
 # ---------------------------------------------------------------------------
 # Locale-aware number / date formats.
 # ---------------------------------------------------------------------------

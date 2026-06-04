@@ -31,37 +31,55 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza.knowledge.ingest import (
-    ArtifactIngestInput, ArtifactIngestResult, ingest_artifact,
+    ArtifactIngestInput,
+    ArtifactIngestResult,
+    ingest_artifact,
 )
 from cyrenza.knowledge.policies import (
-    FirmKnowledgeQuality, classify_quality, get_tenant_settings,
+    FirmKnowledgeQuality,
+    classify_quality,
+    get_tenant_settings,
 )
 from cyrenza.knowledge.retrieval import (
-    FIRM_GENERATED_BOOST, _discoverable_for, firm_knowledge_search,
+    FIRM_GENERATED_BOOST,
+    _discoverable_for,
+    firm_knowledge_search,
 )
 from cyrenza.learning.overrides import load_live_overrides_for_agent
 from cyrenza.learning.refinement import (
-    _cosine, _sub_cluster_by_similarity, _tfidf_vec, _tokenize,
+    _cosine,
+    _sub_cluster_by_similarity,
+    _tfidf_vec,
+    _tokenize,
     confidence_from_count,
 )
 from cyrenza.learning.validators import (
-    MAX_OVERRIDE_LEN, MIN_OVERRIDE_LEN, validate_override_candidate,
+    MAX_OVERRIDE_LEN,
+    MIN_OVERRIDE_LEN,
+    validate_override_candidate,
 )
 from cyrenza.memory.correction_detector import (
-    CorrectionDetection, _has_correction_markers, _parse_classifier_output,
+    CorrectionDetection,
+    _has_correction_markers,
+    _parse_classifier_output,
     detect_correction,
 )
 from cyrenza.memory.recall import recall_for_system_prompt
 from cyrenza.memory.store import MEMORY_SCOPES, MEMORY_TRIGGERS, store_correction
 from cyrenza.models import (
-    MemoryRow, TenantPromptOverrideRow, TenantQuotaRow, TenantRow, UserRow,
+    MemoryRow,
+    TenantPromptOverrideRow,
+    TenantQuotaRow,
+    TenantRow,
+    UserRow,
 )
 from cyrenza.pipeline.prompt import (
-    _matches_agent, _render_prompt_overrides_block, build_system_prompt,
+    _matches_agent,
+    _render_prompt_overrides_block,
+    build_system_prompt,
 )
-from cyrenza.tools.remember import RememberTool
 from cyrenza.tools.base import ToolContext
-
+from cyrenza.tools.remember import RememberTool
 
 # ---------------------------------------------------------------
 # Shared fixtures

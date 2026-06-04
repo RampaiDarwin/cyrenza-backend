@@ -36,7 +36,6 @@ from cyrenza.memory.store import store_memory
 from cyrenza.models import MemoryRow, TenantRow, UserRow, VaultFileRow
 from cyrenza.vault.acl import apply_vault_acl
 
-
 TENANT = "t-entity-scoping"
 USER = "u-entity-scoping"
 WORKSPACE = "ws-entity-scoping"

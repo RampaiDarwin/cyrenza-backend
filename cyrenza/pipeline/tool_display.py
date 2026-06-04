@@ -28,7 +28,6 @@ from __future__ import annotations
 
 from typing import Any
 
-
 _MAX_SUBJECT_LEN = 80
 
 

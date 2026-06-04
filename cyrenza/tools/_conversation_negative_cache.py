@@ -35,7 +35,6 @@ import hashlib
 import json
 from typing import Any
 
-
 CACHE_PREFIX = "tool_neg_cache:v1"
 EMPTY_RESULT_TTL_SECONDS = 3600  # 1 hour
 CACHE_MARKER = b"empty"

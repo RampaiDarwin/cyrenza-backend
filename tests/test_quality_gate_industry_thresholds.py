@@ -42,7 +42,6 @@ from cyrenza.tools.artifact_synthesis.spec import (
     SynthesizedSection,
 )
 
-
 # ---------------------------------------------------------------------------
 # Threshold lookup (pure).
 # ---------------------------------------------------------------------------

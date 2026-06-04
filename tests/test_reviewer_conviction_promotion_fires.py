@@ -32,8 +32,8 @@ from cyrenza.tools.artifact_synthesis.engine import (
     _maybe_promote_on_low_conviction,
 )
 from cyrenza.tools.artifact_synthesis.reviewer import (
-    ReviewIssue,
     ReviewerVerdict,
+    ReviewIssue,
 )
 
 

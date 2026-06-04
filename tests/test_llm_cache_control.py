@@ -30,7 +30,6 @@ from cyrenza.llm.cache_control import (
     coerce_system_prompt_to_text,
 )
 
-
 # =============================================================================
 # build_cacheable_system_prompt
 # =============================================================================
@@ -216,7 +215,9 @@ class TestExtractorUsesCachedPrompt:
         stream call."""
         from cyrenza.tools.batch.extractor import extract_all_documents
         from cyrenza.tools.batch.models import (
-            DocumentCategory, DocumentRole, ExtractionPlan,
+            DocumentCategory,
+            DocumentRole,
+            ExtractionPlan,
         )
 
         plan = ExtractionPlan(

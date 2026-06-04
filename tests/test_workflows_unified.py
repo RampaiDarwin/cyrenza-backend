@@ -279,8 +279,8 @@ class TestCatalogRun:
         """GET /v1/workflows/runs/{run_id} returns the run's current
         status without requiring the FE to carry workflow_id around.
         """
-        from cyrenza.models import WorkflowRunRow
         from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRunRow
 
         await _seed_catalog_into_test_db(test_client)
         # Seed a synthetic run row directly so the test doesn't depend
@@ -319,8 +319,8 @@ class TestCatalogRun:
         assert r.status_code == 404
 
     async def test_get_run_status_tenant_isolation(self, test_client):
-        from cyrenza.models import WorkflowRunRow
         from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRunRow
 
         await _seed_catalog_into_test_db(test_client)
         async for session in _db_module.get_session():
@@ -344,8 +344,8 @@ class TestCatalogRun:
         assert r.status_code == 404
 
     async def test_cancel_run_flips_status(self, test_client):
-        from cyrenza.models import WorkflowRunRow
         from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRunRow
 
         await _seed_catalog_into_test_db(test_client)
         async for session in _db_module.get_session():
@@ -373,8 +373,8 @@ class TestCatalogRun:
         assert body["completed_at"] is not None
 
     async def test_cancel_terminal_run_returns_409(self, test_client):
-        from cyrenza.models import WorkflowRunRow
         from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRunRow
 
         await _seed_catalog_into_test_db(test_client)
         async for session in _db_module.get_session():
@@ -525,7 +525,10 @@ class TestWorkflowFork:
         # confirm the 400 path. We seed one directly.
         from cyrenza import db as _db_module
         from cyrenza.models import (
-            ConversationRow, MessageRow, WorkflowRow, WorkflowRevisionRow,
+            ConversationRow,
+            MessageRow,
+            WorkflowRevisionRow,
+            WorkflowRow,
         )
 
         async for session in _db_module.get_session():

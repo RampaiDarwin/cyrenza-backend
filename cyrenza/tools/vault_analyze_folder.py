@@ -92,7 +92,9 @@ class VaultAnalyzeFolderTool(BaseTool):
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, OUTCOME_REDIRECTED,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            OUTCOME_REDIRECTED,
             record_invocation,
         )
 

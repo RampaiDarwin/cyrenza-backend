@@ -16,7 +16,8 @@ from sqlalchemy import select
 
 from cyrenza.models import TenantRow, UserRow
 from cyrenza.security.data_purge import (
-    DELETION_RETENTION_DAYS, check_and_run_pending_purges,
+    DELETION_RETENTION_DAYS,
+    check_and_run_pending_purges,
 )
 
 

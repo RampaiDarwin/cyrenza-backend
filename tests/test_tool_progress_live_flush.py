@@ -28,8 +28,8 @@ from cyrenza.pipeline._tool_execution import (
     execute_round_tool_calls,
 )
 from cyrenza.pipeline.events import StopReason
-from cyrenza.tools.base import ToolResult
 from cyrenza.pipeline.tool_circuit import ToolCircuitTracker
+from cyrenza.tools.base import ToolResult
 
 
 @dataclass

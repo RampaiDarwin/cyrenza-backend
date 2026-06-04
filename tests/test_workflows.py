@@ -18,7 +18,6 @@ import pytest
 
 from tests.conftest import auth_headers
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -38,14 +37,14 @@ async def _seed_conversation_with_messages(
 ):
     """Seed a conversation directly into the test DB so save-from-conversation
     has something to read. Mirrors what the chat pipeline would persist."""
-    from cyrenza.models import (
-        ConversationRow,
-        MessageRow,
-    )
     # Reach into the test_client's app state to get the session factory.
     # The test_client fixture overrides get_session via dependency_overrides
     # AND patches the module-level db.get_session, so we use the latter.
     from cyrenza import db as _db_module
+    from cyrenza.models import (
+        ConversationRow,
+        MessageRow,
+    )
 
     async for session in _db_module.get_session():
         conv = ConversationRow(
@@ -250,8 +249,8 @@ class TestSaveFromConversation:
 
     async def test_save_rejects_conversation_with_only_user_message(self, test_client):
         """A conversation with no assistant turn can't become a workflow."""
-        from cyrenza.models import ConversationRow, MessageRow
         from cyrenza import db as _db_module
+        from cyrenza.models import ConversationRow, MessageRow
 
         async for session in _db_module.get_session():
             conv = ConversationRow(
@@ -285,8 +284,8 @@ class TestSaveFromConversation:
     async def test_save_target_message_id_picks_specific_turn(self, test_client):
         """If message_id is provided, save uses that specific assistant message."""
         # Seed a conversation with two assistant turns
-        from cyrenza.models import ConversationRow, MessageRow
         from cyrenza import db as _db_module
+        from cyrenza.models import ConversationRow, MessageRow
 
         async for session in _db_module.get_session():
             conv = ConversationRow(
@@ -362,9 +361,10 @@ class TestSaveFromConversation:
         wf_id = resp.json()["workflow_id"]
         rev_id = resp.json()["current_revision_id"]
 
-        from cyrenza.models import WorkflowRow, WorkflowRevisionRow
-        from cyrenza import db as _db_module
         from sqlalchemy import select
+
+        from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRevisionRow, WorkflowRow
 
         async for session in _db_module.get_session():
             wf = await session.get(WorkflowRow, wf_id)
@@ -648,8 +648,8 @@ class TestPatchWorkflow:
             test_client, conversation_id="conv-bad-tpl", name="Bad Template",
         )
         # Seed a template belonging to a DIFFERENT tenant
-        from cyrenza.models import ArtifactTemplateRow
         from cyrenza import db as _db_module
+        from cyrenza.models import ArtifactTemplateRow
 
         async for session in _db_module.get_session():
             session.add(ArtifactTemplateRow(
@@ -707,8 +707,8 @@ class TestArchiveWorkflow:
         assert resp.status_code == 204
 
         # Verify in DB
-        from cyrenza.models import WorkflowRow
         from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRow
         async for session in _db_module.get_session():
             row = await session.get(WorkflowRow, wf)
             assert row.status == "archived"
@@ -755,8 +755,8 @@ class TestRunWorkflow:
             test_client, conversation_id="conv-no-agent", name="No Agent",
         )
         # Mutate the spec to point at a non-existent agent
-        from cyrenza.models import WorkflowRevisionRow, WorkflowRow
         from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRevisionRow, WorkflowRow
         async for session in _db_module.get_session():
             wf_row = await session.get(WorkflowRow, wf)
             rev = await session.get(
@@ -786,9 +786,10 @@ class TestRunWorkflow:
         )
 
         # Mock the pipeline so we don't hit a real LLM
+        from unittest.mock import AsyncMock
+
         from cyrenza.models import ChatResponse, UsageInfo
         from cyrenza.pipeline import stream as stream_mod
-        from unittest.mock import AsyncMock
 
         async def _fake_pipeline_sync(request, auth, registry, db, redis):
             return ChatResponse(
@@ -824,8 +825,8 @@ class TestRunWorkflow:
         assert body["cost_usd"] == 0.0
 
         # Verify the WorkflowRunRow was persisted
-        from cyrenza.models import WorkflowRunRow, WorkflowRow
         from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRow, WorkflowRunRow
         async for session in _db_module.get_session():
             run = await session.get(WorkflowRunRow, body["run_id"])
             assert run is not None
@@ -921,11 +922,15 @@ class TestOutputEditCapture:
         wf = await _save_simple_workflow(
             test_client, conversation_id="conv-edit-src", name="Edit Test",
         )
-        from cyrenza.models import (
-            ChatResponse, UsageInfo, ConversationRow, MessageRow,
-        )
-        from cyrenza import db as _db_module
         from unittest.mock import AsyncMock
+
+        from cyrenza import db as _db_module
+        from cyrenza.models import (
+            ChatResponse,
+            ConversationRow,
+            MessageRow,
+            UsageInfo,
+        )
 
         # Seed the conversation + message that the mock pipeline "creates"
         async for session in _db_module.get_session():
@@ -1000,8 +1005,8 @@ class TestOutputEditCapture:
             headers=auth_headers(),
         )
 
-        from cyrenza.models import MessageRow
         from cyrenza import db as _db_module
+        from cyrenza.models import MessageRow
         async for session in _db_module.get_session():
             msg = await session.get(MessageRow, msg_id)
             assert msg.content == "The updated content"
@@ -1022,8 +1027,8 @@ class TestOutputEditCapture:
         wf, run_id, _ = await self._create_run_with_output(test_client)
 
         # Seed a message in a DIFFERENT conversation
-        from cyrenza.models import MessageRow
         from cyrenza import db as _db_module
+        from cyrenza.models import MessageRow
         async for session in _db_module.get_session():
             session.add(MessageRow(
                 id="msg-other-conv",

@@ -9,8 +9,13 @@ import docx
 
 from .facts import ResidentialBuyer, date_long, usd, usd_in_millions
 from .styles import (
-    add_page_numbers, configure_document, memo_heading, paragraph,
-    signature_block, subtitle, title,
+    add_page_numbers,
+    configure_document,
+    memo_heading,
+    paragraph,
+    signature_block,
+    subtitle,
+    title,
 )
 
 

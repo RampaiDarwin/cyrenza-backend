@@ -25,7 +25,6 @@ from cyrenza.pipeline.prompt import (
     build_system_prompt,
 )
 
-
 # ---------------------------------------------------------------------------
 # build_system_prompt — house_rules injection
 # ---------------------------------------------------------------------------

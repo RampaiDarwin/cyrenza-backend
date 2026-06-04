@@ -25,7 +25,6 @@ from cyrenza.llm.tenant_provider_override import (
     resolve_credential,
 )
 
-
 # ---------------------------------------------------------------------------
 # resolve_credential — scheme dispatch.
 # ---------------------------------------------------------------------------

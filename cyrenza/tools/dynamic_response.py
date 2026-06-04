@@ -44,7 +44,6 @@ from typing import Any
 
 from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
 
-
 # Where the tools stash their accepted inputs on the tool context so
 # the finalization layer can read them. The pipeline initialises these
 # lists at the start of the turn (via the existing

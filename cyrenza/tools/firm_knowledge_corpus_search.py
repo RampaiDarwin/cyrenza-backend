@@ -124,7 +124,9 @@ class FirmKnowledgeCorpusSearchTool(BaseTool):
         )
         from cyrenza.rag.embeddings import embed_text
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, record_invocation,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            record_invocation,
         )
 
         query = (args.get("query") or "").strip()

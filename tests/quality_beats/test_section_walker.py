@@ -14,9 +14,9 @@ from __future__ import annotations
 import pytest
 
 from tests.quality_beats.conftest import (
+    BeatResult,
     _walk_sections,
     assert_beat_quality,
-    BeatResult,
 )
 
 

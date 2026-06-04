@@ -23,7 +23,6 @@ from cyrenza.exceptions import (
     TransientProviderError,
 )
 
-
 # The full set of typed provider-surface errors introduced in Phase 0.
 # Adding a new class to the hierarchy must also add it here; the tests
 # below exercise the full list.

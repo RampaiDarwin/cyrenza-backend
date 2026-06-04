@@ -6,7 +6,6 @@ import pytest
 
 from tests.quality_beats.conftest import assert_beat_quality
 
-
 FINANCE_VOCAB = [
     "DCF", "WACC", "terminal value", "sensitivity", "EBITDA",
     "working capital", "free cash flow", "comparable",

@@ -10,7 +10,6 @@ from openpyxl.utils import get_column_letter
 
 from ..facts import Auditor, ProjectTriton
 
-
 _TITLE = Font(name="Calibri", size=14, bold=True, color="1F4E78")
 _HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
 _HDR_FILL = PatternFill("solid", fgColor="1F4E78")

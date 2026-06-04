@@ -9,7 +9,6 @@ from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from ..facts import Aurora, ProjectTriton, date_long
 
-
 _TITLE = Font(name="Calibri", size=14, bold=True, color="1F4E78")
 _HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
 _HDR_FILL = PatternFill("solid", fgColor="1F4E78")

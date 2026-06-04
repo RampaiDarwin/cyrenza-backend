@@ -273,6 +273,7 @@ async def get_tenant_settings(
     )
     try:
         from sqlalchemy import select
+
         from cyrenza.models import TenantQuotaRow, TenantRow
         stmt = select(TenantQuotaRow).where(
             TenantQuotaRow.tenant_id == tenant_id,

@@ -22,14 +22,16 @@ import pytest
 
 from cyrenza.connectors.base import ConnectorContext, SyncOptions
 from cyrenza.connectors.chat._chat_base import (
-    ChatConnectorBase, NormalisedChatMessage, classify_chat_message,
+    ChatConnectorBase,
+    NormalisedChatMessage,
+    classify_chat_message,
 )
 from cyrenza.connectors.chat.slack import SlackConnector
 from cyrenza.connectors.chat.teams import (
-    TeamsConnector, _normalise_teams_message,
+    TeamsConnector,
+    _normalise_teams_message,
 )
 from cyrenza.knowledge.policies import FirmKnowledgeClass
-
 
 # ---------------------------------------------------------------------------
 # Author-direction classification.

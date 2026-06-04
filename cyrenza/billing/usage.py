@@ -5,17 +5,16 @@ Record token usage. Simple, direct, one function.
 from __future__ import annotations
 
 import hashlib
-
-import structlog
 import uuid
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select, func
+import structlog
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.config import get_settings
-from cyrenza.models import UsageEventRow, UsageSummaryResponse, TenantQuotaRow
+from cyrenza.models import TenantQuotaRow, UsageEventRow, UsageSummaryResponse
 
 logger = structlog.get_logger(__name__)
 

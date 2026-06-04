@@ -15,8 +15,15 @@ import docx
 
 from ..facts import Aurora, ProjectTriton, date_long, usd, usd_in_millions
 from ..styles import (
-    add_page_numbers, article_heading, configure_document, page_break,
-    paragraph, section, signature_block, subtitle, title,
+    add_page_numbers,
+    article_heading,
+    configure_document,
+    page_break,
+    paragraph,
+    section,
+    signature_block,
+    subtitle,
+    title,
 )
 
 
