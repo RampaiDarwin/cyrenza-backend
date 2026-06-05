@@ -819,6 +819,123 @@ class VectorStore:
             logger.warning(f"list_source_ids failed: {e}")
             return set()
 
+    async def firm_knowledge_corpus_audit(
+        self,
+        tenant_id: str,
+        *,
+        firm_knowledge_class: str | None = None,
+        provenance_source: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """Admin transparency over the firm-knowledge corpus (M4 Phase 1).
+
+        Returns server-side aggregate counts grouped by
+        ``firm_knowledge_class`` and ``provenance_source`` (cheap +
+        accurate — the headline "what's indexed" numbers), plus a
+        document-level sample page (deduped by ``source_id``) honouring
+        the optional class / provenance filter. Read-only; never mutates
+        the index.
+        """
+        _require_tenant_id(tenant_id, "firm_knowledge_corpus_audit")
+        _empty = {
+            "counts_by_class": {}, "counts_by_provenance": {},
+            "total": 0, "items": [], "truncated": False,
+        }
+        if self._client is None:
+            await self.connect()
+            if self._client is None:
+                return dict(_empty)
+
+        def _sync() -> dict[str, Any]:
+            import weaviate.classes.aggregate as wa
+            import weaviate.classes.query as wq
+
+            collection = self._client.collections.get(COLLECTION_NAME)
+            base = wq.Filter.by_property("tenant_id").equal(tenant_id)
+
+            def _grouped(prop: str) -> dict[str, int]:
+                try:
+                    res = collection.aggregate.over_all(
+                        filters=base,
+                        group_by=wa.GroupByAggregate(prop=prop),
+                        total_count=True,
+                    )
+                    out: dict[str, int] = {}
+                    for g in res.groups:
+                        key = g.grouped_by.value if g.grouped_by else ""
+                        out[str(key) if key else "(unset)"] = int(
+                            g.total_count or 0
+                        )
+                    return out
+                # rationale: aggregate best-effort; an empty group map degrades the audit, not the request
+                except Exception as e:
+                    logger.warning(f"corpus_audit aggregate {prop} failed: {e}")
+                    return {}
+
+            counts_by_class = _grouped("firm_knowledge_class")
+            counts_by_provenance = _grouped("provenance_source")
+            total = sum(counts_by_class.values()) if counts_by_class else 0
+
+            # Document-level browse page. Apply optional filters, then
+            # dedup chunks → one row per source_id (over-fetch so the
+            # deduped page can still fill ``limit``).
+            filt = base
+            if firm_knowledge_class:
+                filt = filt & wq.Filter.by_property(
+                    "firm_knowledge_class"
+                ).equal(firm_knowledge_class)
+            if provenance_source:
+                filt = filt & wq.Filter.by_property(
+                    "provenance_source"
+                ).equal(provenance_source)
+
+            page = max(1, int(limit))
+            fetch_limit = page * 4
+            resp = collection.query.fetch_objects(
+                filters=filt,
+                limit=fetch_limit,
+                return_properties=[
+                    "source_id", "source_name", "firm_knowledge_class",
+                    "provenance_source", "domain", "content",
+                    "firm_knowledge_artifact_id",
+                ],
+            )
+            seen: dict[str, dict] = {}
+            for obj in resp.objects:
+                p = obj.properties or {}
+                sid = str(p.get("source_id") or "")
+                if not sid:
+                    continue
+                if sid in seen:
+                    seen[sid]["chunk_count"] += 1
+                    continue
+                content = p.get("content") or ""
+                seen[sid] = {
+                    "source_id": sid,
+                    "source_name": p.get("source_name") or "",
+                    "firm_knowledge_class": p.get("firm_knowledge_class") or "",
+                    "provenance_source": p.get("provenance_source") or "",
+                    "domain": p.get("domain") or "",
+                    "artifact_id": p.get("firm_knowledge_artifact_id") or "",
+                    "preview": content[:200],
+                    "chunk_count": 1,
+                }
+            items = list(seen.values())[:page]
+            return {
+                "counts_by_class": counts_by_class,
+                "counts_by_provenance": counts_by_provenance,
+                "total": total,
+                "items": items,
+                "truncated": len(resp.objects) >= fetch_limit,
+            }
+
+        try:
+            return await asyncio.to_thread(_sync)
+        # rationale: vector store best-effort; an empty audit is acceptable when Weaviate is degraded
+        except Exception as e:
+            logger.warning(f"firm_knowledge_corpus_audit failed: {e}")
+            return dict(_empty)
+
     # -----------------------------------------------------------------
     # Memory-specific operations (CyrenzaMemories collection)
     # -----------------------------------------------------------------
