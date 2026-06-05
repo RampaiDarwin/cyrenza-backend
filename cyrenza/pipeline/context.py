@@ -1542,6 +1542,75 @@ def collect_provenance(fragments: list[ContextFragment]) -> list[Provenance]:
     return [f.provenance for f in fragments]
 
 
+# Stable order the four memory-spine layers render in (firm → individual →
+# agent-learned → conversation). M3.4 transparency view groups recalled
+# fragments under these.
+MEMORY_LAYER_ORDER: tuple[str, ...] = (
+    MEMORY_LAYER_FIRM,
+    MEMORY_LAYER_INDIVIDUAL,
+    MEMORY_LAYER_AGENT_LEARNED,
+    MEMORY_LAYER_CONVERSATION,
+)
+
+
+def build_context_manifest(compiled: "CompiledContext") -> dict[str, Any]:
+    """M3.4 — derive a compact, persistable *spine manifest* from a
+    compiled context: exactly what the memory spine recalled for this
+    turn, grouped by the four memory layers (M3.1).
+
+    This is the honest record of what actually entered the prompt budget
+    (``compiled.fragments`` is the ordered + budgeted set), NOT a
+    reconstruction. It is written to ``MessageRow.metadata`` at persist
+    time and read back by the transparency view — no recompute, so the
+    user always sees what the agent truly drew on for that answer.
+
+    Shape::
+
+        {
+          "items": [
+            {"layer", "fragment_type", "source_type",
+             "source_name", "score", "tokens"},
+            ...
+          ],
+          "by_layer": {"firm": n, "individual": n,
+                       "agent_learned": n, "conversation": n},
+          "total_tokens": int,
+          "token_budget": int,
+          "degraded_reason": str | None,
+        }
+
+    Deliberately carries NO raw file/chunk ids: the manifest is a
+    "what I drew on" lens (layer + human-readable name + score), not a
+    click-through surface — inline citations already provide opaque-handle
+    file access. Keeping ids out means the manifest can ride
+    ``MessageRow.metadata`` to the client without leaking file_ids,
+    honouring the same discipline the typed citation wire shape enforces.
+    """
+    items: list[dict[str, Any]] = []
+    by_layer: dict[str, int] = {layer: 0 for layer in MEMORY_LAYER_ORDER}
+
+    for f in compiled.fragments:
+        layer = f.layer
+        by_layer[layer] = by_layer.get(layer, 0) + 1
+        prov = f.provenance
+        items.append({
+            "layer": layer,
+            "fragment_type": f.fragment_type.value,
+            "source_type": prov.source_type if prov else "",
+            "source_name": (prov.source_name if prov else "") or "",
+            "score": round(f.composite_score, 4),
+            "tokens": int(f.token_estimate or 0),
+        })
+
+    return {
+        "items": items,
+        "by_layer": by_layer,
+        "total_tokens": int(compiled.total_tokens or 0),
+        "token_budget": int(compiled.token_budget or 0),
+        "degraded_reason": compiled.degraded_reason,
+    }
+
+
 # =============================================================================
 # 5. Deterministic Ordering + Structured Formatting
 # =============================================================================

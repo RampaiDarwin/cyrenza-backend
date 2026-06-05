@@ -2736,6 +2736,24 @@ async def run_pipeline(
             )
             _prov = None
 
+        # M3.4 — the memory-spine manifest: what the firm/individual/
+        # agent-learned/conversation layers actually recalled for this
+        # turn. Persisted to MessageRow.metadata so the transparency view
+        # reads the true record rather than recomputing it.
+        _ctx_manifest: dict | None = None
+        try:
+            if compiled and compiled.fragments:
+                from cyrenza.pipeline.context import build_context_manifest
+                _ctx_manifest = build_context_manifest(compiled)
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+        except Exception as _manifest_err:
+            logger.warning(
+                "context_manifest_build_failed",
+                error=str(_manifest_err),
+                conversation_id=conv.id if conv else None,
+            )
+            _ctx_manifest = None
+
         _persist_start = _time.monotonic()
         try:
             await _persist(
@@ -2757,6 +2775,7 @@ async def run_pipeline(
                 thinking_content=accumulated_thinking or None,
                 thinking_tokens=total_thinking_tokens,
                 provenance_records=_prov,
+                context_manifest=_ctx_manifest,
                 inline_citations=_inline_citations or None,
                 thinking_blocks=thinking_blocks if thinking_blocks else None,
                 stop_reason="max_tokens" if _continuations_exhausted else "end_turn",
@@ -3032,6 +3051,9 @@ async def run_pipeline(
                 getattr(active_model_info, "provider", None)
                 if active_model_info else None
             ),
+            # M3.4 — ride the spine manifest on the final frame so the
+            # "Memory used" card renders on the live turn, not just on reload.
+            context_manifest=locals().get("_ctx_manifest"),
         ).to_sse()
 
         # If the parallel title task hasn't completed yet, await it briefly.
@@ -3409,6 +3431,7 @@ async def run_pipeline(
                     thinking_content=locals().get("accumulated_thinking") or None,
                     thinking_tokens=locals().get("total_thinking_tokens", 0),
                     provenance_records=locals().get("_prov"),
+                    context_manifest=locals().get("_ctx_manifest"),
                     inline_citations=_t_citations or None,
                     stop_reason="timeout",
                     redactions=(
@@ -3466,6 +3489,7 @@ async def run_pipeline(
                     thinking_content=locals().get("accumulated_thinking") or None,
                     thinking_tokens=locals().get("total_thinking_tokens", 0),
                     provenance_records=locals().get("_prov"),
+                    context_manifest=locals().get("_ctx_manifest"),
                     inline_citations=_e_citations or None,
                     stop_reason="error",
                     redactions=(
@@ -4208,6 +4232,7 @@ async def _persist(
     thinking_content: str | None = None,
     thinking_tokens: int = 0,
     provenance_records: list[dict] | None = None,
+    context_manifest: dict | None = None,
     inline_citations: list[dict] | None = None,
     thinking_blocks: list[str] | None = None,
     stop_reason: str = "end_turn",
@@ -4298,6 +4323,12 @@ async def _persist(
     }
     if provenance_records:
         asst_metadata["citations"] = provenance_records
+    # M3.4 — the memory-spine manifest (what each layer recalled for this
+    # turn). Distinct from ``citations``: citations is the provenance of
+    # what was cited; the manifest is the layered "what I drew on" view
+    # the transparency surface reads back.
+    if context_manifest:
+        asst_metadata["context_manifest"] = context_manifest
     # Phase 1 — inline PROV/WEB/FACT markers the assistant emitted in its
     # visible text. Stored alongside raw markers in ``content`` so the
     # client can re-render clickable superscripts on conversation reload.

@@ -4707,6 +4707,13 @@ class MessageOut(BaseModel):
     # without re-streaming. Empty list when the assistant message
     # carried no resolved markers (user / system / legacy rows).
     citations: list[dict[str, Any]] = Field(default_factory=list)
+    # M3.4 — memory-spine transparency manifest: what the firm /
+    # individual / agent-learned / conversation layers actually recalled
+    # for this turn (see cyrenza.pipeline.context.build_context_manifest).
+    # None for user / system / pre-M3.4 rows. Surfaced as a typed field
+    # so the FE reads an explicit contract rather than digging into
+    # ``metadata``; carries no file_ids.
+    context_manifest: dict[str, Any] | None = None
     # Custom message metadata. Frontend echoes specific keys verbatim:
     # orchestration_state, provider_switch, approval_history, citations,
     # safety_warnings, token_breakdown, stop_reason, partial, recoverable,

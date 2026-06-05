@@ -338,6 +338,7 @@ def message_delta(
     awaiting_checkpoint_confirmation: bool = False,
     model_used: str | None = None,
     provider_used: str | None = None,
+    context_manifest: dict[str, Any] | None = None,
 ) -> StreamEvent:
     """Final message metadata frame.
 
@@ -369,6 +370,11 @@ def message_delta(
     }
     if citations:
         payload["citations"] = citations
+    # M3.4 — the memory-spine manifest rides the final frame so the FE can
+    # render the "Memory used" card immediately on the live turn rather than
+    # only after a conversation reload.
+    if context_manifest:
+        payload["context_manifest"] = context_manifest
     if awaiting_checkpoint_confirmation:
         payload["awaiting_checkpoint_confirmation"] = True
     if model_used:

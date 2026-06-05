@@ -146,6 +146,9 @@ async def get_conversation(
                 _to_wire_citation(c, tenant_id=m.tenant_id)
                 for c in (m.citations or [])
             ],
+            # M3.4 — memory-spine manifest (carries no file_ids; safe to
+            # surface verbatim). Pulled from metadata where _persist wrote it.
+            context_manifest=(m.metadata_ or {}).get("context_manifest"),
             metadata=m.metadata_ or {},
             created_at=m.created_at,
         )
