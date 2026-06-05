@@ -415,10 +415,13 @@ def build_system_prompt(
             "\n"
             "Do NOT copy prior work verbatim. Treat it as one input among "
             "many; facts, figures, and jurisdictions must still be verified "
-            "against the current matter. The reviewer fires "
-            "denial_without_verification when an answer makes a categorical "
-            "denial of prior firm work without a firm_knowledge_check call "
-            "in the turn — see the Verification-Before-Denial pattern."
+            "against the current matter. Verification-Before-Denial is "
+            "enforced: a categorical denial of prior firm work (\"we have "
+            "not previously advised on X\", \"the firm has no prior matters "
+            "involving Y\") made WITHOUT a firm_knowledge_check this turn is "
+            "bounced back to you for one correction round before it can "
+            "reach the user — so run the check first, then state what it "
+            "found."
         )
 
     # 5d. Tranche 8 — proactive memory context (Loop C recall).

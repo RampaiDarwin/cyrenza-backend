@@ -1483,6 +1483,11 @@ async def run_pipeline(
         # without-tool gate but past-tense; gated whole-turn (not per
         # round) so legitimate recap prose doesn't false-positive.
         _past_tense_remediation_retries_used = 0
+        # #28 (2026-06-05) — Verification-Before-Denial retries used this
+        # turn. Catches a categorical denial of prior firm work made
+        # without a firm_knowledge_check this turn. See
+        # cyrenza/pipeline/_denial_verification_gate.py.
+        _denial_verification_retries_used = 0
         import json as _json
 
         # Fire title generation in parallel for new conversations.
@@ -2543,6 +2548,57 @@ async def run_pipeline(
                     except Exception:
                         pass
                     messages.extend(_build_past_retry(
+                        round_thinking=round_thinking,
+                        round_thinking_signature=round_thinking_signature,
+                        round_text=round_text,
+                    ))
+                    continue
+
+                # #28 (2026-06-05) — Verification-Before-Denial gate.
+                # Fires when the visible text makes a categorical denial
+                # of prior firm work ("we have not previously advised on
+                # X", "the firm has no prior matters involving Y") AND no
+                # firm-knowledge verification tool fired this turn. One
+                # retry forces the model to run firm_knowledge_check (and
+                # ground/correct) or soften the categorical denial. The
+                # post-finalize chat reviewer remains the nuanced backstop.
+                from cyrenza.pipeline._denial_verification_gate import (
+                    MAX_DENIAL_VERIFICATION_RETRIES,
+                    VERIFICATION_TOOL_NAMES,
+                )
+                from cyrenza.pipeline._denial_verification_gate import (
+                    build_remediation_messages as _build_denial_retry,
+                )
+                from cyrenza.pipeline._denial_verification_gate import (
+                    detect as _detect_denial,
+                )
+                _denial_check = _detect_denial(
+                    assistant_text=accumulated_text,
+                    turn_called_verification_tool=any(
+                        name in _turn_tool_results
+                        for name in VERIFICATION_TOOL_NAMES
+                    ),
+                )
+                if (
+                    _denial_check.triggered
+                    and _denial_verification_retries_used
+                    < MAX_DENIAL_VERIFICATION_RETRIES
+                ):
+                    _denial_verification_retries_used += 1
+                    logger.warning(
+                        "denial_without_verification_retry",
+                        agent_id=agent.agent_id,
+                        matched_phrase=_denial_check.matched_phrase,
+                        retry_num=_denial_verification_retries_used,
+                    )
+                    try:
+                        _metrics.record_denial_verification_retry(
+                            agent_id=agent.agent_id,
+                        )
+                    # rationale: optional metric — never crash the stream
+                    except Exception:
+                        pass
+                    messages.extend(_build_denial_retry(
                         round_thinking=round_thinking,
                         round_thinking_signature=round_thinking_signature,
                         round_text=round_text,

@@ -654,6 +654,15 @@ try:
         ["agent_id"],
         registry=_REGISTRY,
     )
+    DENIAL_VERIFICATION_RETRIES_TOTAL = Counter(
+        "cyrenza_denial_verification_retries_total",
+        "Number of times the stream layer re-invoked the LLM because "
+        "the visible text made a categorical denial of prior firm work "
+        "without a firm_knowledge_check / firm_knowledge_corpus_search "
+        "call this turn (Verification-Before-Denial gate, #28 2026-06-05)",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
     # Gate 9 — chat-path reviewer (2026-05-11). The reviewer fires on
     # every eligible turn (post-loop, after streaming). We track each
     # issue class separately so dashboards can pivot by failure mode.
@@ -2463,6 +2472,17 @@ def record_past_tense_fabrication_retry(*, agent_id: str) -> None:
     (detect_past_tense_fabrication)."""
     if _METRICS_AVAILABLE:
         PAST_TENSE_FABRICATION_RETRIES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_denial_verification_retry(*, agent_id: str) -> None:
+    """Verification-Before-Denial gate fires a retry when the visible
+    text makes a categorical denial of prior firm work without a
+    firm-knowledge verification tool call this turn. See
+    ``cyrenza/pipeline/_denial_verification_gate.py`` (#28)."""
+    if _METRICS_AVAILABLE:
+        DENIAL_VERIFICATION_RETRIES_TOTAL.labels(
             agent_id=(agent_id or "unknown")[:100],
         ).inc()
 
