@@ -34,6 +34,7 @@ from cyrenza.llm.providers import (
 from cyrenza.llm.registry import (
     get_fallback_models,
     get_model,
+    live_equivalent_model,
     resolve_model,
 )
 from cyrenza.tools.artifact_synthesis.spec import (
@@ -86,7 +87,19 @@ async def synthesize(
     )
     primary = get_model(primary_id)
     fallbacks = get_fallback_models(primary.provider)
-    models_to_try = [primary] + fallbacks
+    # Apply the call-time redirect the same way the chat pipeline does inside
+    # stream_with_fallback: dead-provider ids -> live equivalent, or (when a
+    # local_model is configured) ALL ids -> the local Ollama / OpenAI-compatible
+    # model. Without this, synthesis asks the endpoint for a dead/unknown id
+    # (e.g. gpt-5.4) and 404s. Dedupe by model_id so a collapsed local override
+    # doesn't retry the same model three times.
+    _seen: set[str] = set()
+    models_to_try = []
+    for _m in [primary] + fallbacks:
+        _live = live_equivalent_model(_m)
+        if _live.model_id not in _seen:
+            _seen.add(_live.model_id)
+            models_to_try.append(_live)
 
     out_cap = max_output_tokens or settings.artifact_synthesis_max_tokens
     # Ensure we never ask for more than the model supports.
