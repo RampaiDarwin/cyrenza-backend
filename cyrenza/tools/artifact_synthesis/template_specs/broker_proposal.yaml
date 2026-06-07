@@ -5,6 +5,33 @@ guidance: >-
   approached and why (or why not). Premium Summary is a standardised
   comparison table. Broker Services specifies service-level commitments,
   not aspirations.
+vertical: insurance
+sub_domain: Brokerage / Placement
+region: global
+aliases:
+  - "broker proposal"
+  - "insurance broker proposal"
+  - "brokerage proposal"
+  - "new business proposal"
+  - "insurance program proposal"
+document_dna: >-
+  Voice and conventions of an insurance broker new-business proposal:
+  (1) The Market Survey NAMES the carriers approached and why — including why a
+  carrier declined or was not approached.
+  (2) The Premium Summary is a standardised comparison table across the quoted
+  options.
+  (3) Broker Services specify SERVICE-LEVEL commitments (response times, claims
+  advocacy, stewardship cadence), not aspirations.
+  (4) The recommended program is justified against the client's risk profile.
+  (5) References are named and relevant; producer register, credible not
+  promotional.
+required_inputs:
+  - The client risk profile
+  - Carriers approached and results
+  - The recommended program
+  - Premium options
+  - The broker team and service commitments
+  - References
 sections:
   - heading: Cover Letter
     min_words: 220

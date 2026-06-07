@@ -4,6 +4,33 @@ guidance: >-
   5-year hold plan for an existing asset. Must reconcile to prior
   year's plan — variances named and explained. Refinance / Return of
   Capital Strategy includes specific windows and rate sensitivities.
+vertical: commercial_real_estate
+sub_domain: Asset Management
+region: global
+aliases:
+  - "asset business plan"
+  - "business plan (asset)"
+  - "asset hold plan"
+  - "asset strategic plan"
+  - "5-year asset plan"
+document_dna: >-
+  Voice and conventions of a CRE asset business plan (5-year hold):
+  (1) For an EXISTING asset; reconciles to the PRIOR year's plan — variances
+  named and explained, not silently reset.
+  (2) Leasing, capex, and expense-management strategy are specific, with
+  numbers and timing.
+  (3) The refinance / return-of-capital strategy states specific windows and
+  rate sensitivities.
+  (4) States a disposition strategy with timing logic.
+  (5) Closes with returns and sensitivities; asset-manager / fund register,
+  every figure sourced.
+required_inputs:
+  - The asset's current state
+  - The prior-year plan (for variance)
+  - Market outlook
+  - Leasing pipeline
+  - Capex plan
+  - Debt and refinance windows + return targets
 sections:
   - heading: Executive Summary
     min_words: 280

@@ -4,6 +4,33 @@ guidance: >-
   Credit analysis of a commercial tenant. Lease-covenant strength
   matters as much as financial health. Stress Scenarios model tenant
   default and its cashflow impact on the asset.
+vertical: commercial_real_estate
+sub_domain: Leasing / Credit
+region: global
+aliases:
+  - "tenant credit review"
+  - "tenant credit analysis"
+  - "tenant covenant review"
+  - "tenant financial review"
+  - "lease credit analysis"
+document_dna: >-
+  Voice and conventions of a commercial-tenant credit review:
+  (1) Lease-covenant strength matters as much as financial health — both are
+  assessed.
+  (2) Financial analysis covers liquidity, leverage, and profitability with
+  the numbers.
+  (3) Guarantor analysis is included where there is a guaranty.
+  (4) Stress scenarios model tenant DEFAULT and its cash-flow impact ON THE
+  ASSET (downtime, re-leasing cost, mark-to-market).
+  (5) Industry / market context informs the rating; landlord lens; rating and
+  recommendation explicit.
+required_inputs:
+  - The tenant and financials
+  - The lease terms and covenants
+  - Guarantor information
+  - The industry context
+  - The asset's exposure to the tenant
+  - Stress assumptions
 sections:
   - heading: Tenant Summary and Rating
     min_words: 220

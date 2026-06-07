@@ -5,6 +5,32 @@ guidance: >-
   (Bind / Decline / Refer). Pricing methodology named (loss-cost+ /
   experience / exposure). Authority section specifies who can bind at
   what limit.
+vertical: insurance
+sub_domain: Underwriting
+region: global
+aliases:
+  - "underwriting memo"
+  - "underwriting decision memo"
+  - "uw memo"
+  - "account underwriting memo"
+  - "risk underwriting memo"
+document_dna: >-
+  Voice and conventions of an internal underwriting decision memo:
+  (1) The recommendation is EXPLICIT — Bind / Decline / Refer.
+  (2) The pricing methodology is NAMED — loss-cost-plus / experience /
+  exposure — and applied, not asserted.
+  (3) Loss history and exposure are analysed with the data behind them.
+  (4) Terms and conditions are stated; the Authority section specifies WHO can
+  bind at WHAT limit.
+  (5) Reinsurance considerations are addressed; underwriter register, decisive
+  and auditable.
+required_inputs:
+  - The account and submission
+  - Loss history
+  - Exposure data
+  - Pricing inputs
+  - The program / terms sought
+  - Authority limits and reinsurance structure
 sections:
   - heading: Account Summary and Recommendation
     min_words: 240

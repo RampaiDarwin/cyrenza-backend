@@ -6,6 +6,33 @@ guidance: >-
   for-employees / customers / shareholders. Distinct from
   change_management_plan — this is the NARRATIVE content that
   gets delivered in all-hands, videos, emails, and town halls.
+vertical: business
+sub_domain: Change Management
+region: global
+aliases:
+  - "change story narrative"
+  - "change narrative"
+  - "transformation story"
+  - "change story"
+  - "change communication narrative"
+document_dna: >-
+  Voice and conventions of a change-story narrative (the NARRATIVE content for
+  all-hands / video / email, not the plan):
+  (1) Leads with why-NOW — the burning platform or the opportunity — before
+  what-changes.
+  (2) Answers what-changes, what-STAYS, and the WIIFM for each audience
+  (employees / customers / shareholders) distinctly.
+  (3) Is honest about what will be hard; does not spin away the cost of change.
+  (4) Leadership commitment is specific and accountable, not a platitude.
+  (5) Ends with a clear call to action; human, motivating register — not
+  corporate boilerplate.
+required_inputs:
+  - The transformation and its drivers
+  - What changes vs what stays
+  - The audiences to address
+  - The WIIFM per audience
+  - Leadership commitments
+  - The timeline / milestones
 sections:
   - heading: Context + Why Now
     min_words: 350

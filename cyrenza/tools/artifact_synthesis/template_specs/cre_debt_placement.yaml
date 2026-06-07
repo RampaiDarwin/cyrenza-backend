@@ -11,6 +11,34 @@ guidance: >-
   rate + spread + prepayment + recourse terms are stated. For
   construction loans, draw schedules + budget contingencies
   addressed explicitly.
+vertical: commercial_real_estate
+sub_domain: Debt / Capital Markets
+region: global
+aliases:
+  - "cre debt placement"
+  - "debt placement analysis"
+  - "debt placement memo"
+  - "financing memo"
+  - "loan placement memo"
+document_dna: >-
+  Voice and conventions of a CRE debt-placement memo:
+  (1) Sizes and shops a financing (acquisition / refi / construction / bridge /
+  mezz / pref) — every sizing calculation ties to the property cash flow and
+  capital-stack model (LTV, LTC, DSCR, debt yield).
+  (2) The lender comparison is term-BY-term — rate, term, amortisation,
+  recourse, prepay, reserves — not a vague "best terms".
+  (3) Intercreditor / subordination is addressed explicitly where there is a
+  mezz / pref layer.
+  (4) Includes a rate and NOI sensitivity / stress.
+  (5) Recommends a specific lender and structure with the reason; debt-broker
+  register, every figure sourced.
+required_inputs:
+  - The property and deal (cash flow, capital stack)
+  - The financing purpose and amount sought
+  - Lender term sheets
+  - Sponsor profile
+  - Market debt terms
+  - Stress assumptions
 sections:
   - heading: Executive Summary
     min_words: 200

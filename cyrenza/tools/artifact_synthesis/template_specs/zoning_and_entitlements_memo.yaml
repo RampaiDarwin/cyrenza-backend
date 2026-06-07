@@ -5,6 +5,33 @@ guidance: >-
   section and year. Process section names each step, approval body,
   timeline, and risk. Community and Political Context treated seriously
   — hostile neighborhoods kill projects.
+vertical: commercial_real_estate
+sub_domain: Development / Entitlements
+region: US
+aliases:
+  - "zoning and entitlements memo"
+  - "zoning memo"
+  - "entitlements memo"
+  - "land use memo"
+  - "zoning analysis"
+document_dna: >-
+  Voice and conventions of a zoning and entitlements memo:
+  (1) Factual precision over persuasion; zoning cited with the specific code
+  SECTION and year.
+  (2) States permitted vs conditional uses and the density / dimensional
+  standards (FAR, height, setbacks, parking).
+  (3) Maps the entitlement PATH — each step, the approval body, the timeline,
+  and the risk at each.
+  (4) Treats community and political context seriously — hostile neighbourhoods
+  kill projects.
+  (5) Honest risk assessment; land-use-counsel register, no optimism bias.
+required_inputs:
+  - The site and jurisdiction
+  - Current zoning and overlays
+  - The proposed use / program
+  - The applicable code
+  - The approval bodies
+  - Community / political context
 sections:
   - heading: Executive Summary
     min_words: 260

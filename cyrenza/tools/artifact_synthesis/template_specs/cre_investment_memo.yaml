@@ -5,6 +5,33 @@ guidance: >-
   condition, and hold strategy make this distinct from corporate
   investment_memo. Returns must be presented unlevered AND levered;
   sensitivity on rent, cap-rate, and exit.
+vertical: commercial_real_estate
+sub_domain: Acquisitions / Investment
+region: global
+aliases:
+  - "cre investment memo"
+  - "real estate investment memo"
+  - "property investment memo"
+  - "acquisition memo (cre)"
+  - "ic memo (real estate)"
+document_dna: >-
+  Voice and conventions of a CRE investment-committee memo for a specific
+  asset:
+  (1) Tenancy, physical condition, and hold strategy make it distinct from a
+  corporate investment memo — all three are covered substantively.
+  (2) Returns are presented UNLEVERED AND LEVERED.
+  (3) Sensitivity is run on rent, cap-rate, and exit assumptions.
+  (4) Grounds the thesis in the market / submarket, the rent roll, and the
+  physical / environmental condition.
+  (5) Risks and mitigants are paired; the recommendation and transaction
+  structure are explicit; IC register, every figure sourced.
+required_inputs:
+  - The asset
+  - Market / submarket data
+  - The rent roll / tenancy
+  - Physical / environmental reports
+  - The business plan
+  - The financial model (levered + unlevered) and deal structure
 sections:
   - heading: Executive Summary and Recommendation
     min_words: 280

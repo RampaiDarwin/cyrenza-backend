@@ -4,6 +4,32 @@ guidance: >-
   Tenant-by-tenant lease economics analysis. Most sections are
   table-built in the findings bucket. Rent-vs-Market Analysis must name
   specific under-/over-market tenants and delta amounts.
+vertical: commercial_real_estate
+sub_domain: Asset Management / Leasing
+region: global
+aliases:
+  - "rent roll analysis"
+  - "rent roll review"
+  - "lease economics analysis"
+  - "tenancy analysis"
+  - "rent roll memo"
+document_dna: >-
+  Voice and conventions of a rent-roll analysis:
+  (1) Tenant-by-tenant lease economics — most sections are table-built from the
+  rent roll.
+  (2) Computes occupancy, WALT, and a rollover schedule by year.
+  (3) The Rent-vs-Market analysis NAMES the specific under- and over-market
+  tenants with the delta amounts.
+  (4) Quantifies tenant concentration risk and flags near-term rollover
+  exposure.
+  (5) Every figure ties back to the rent roll; asset-manager register,
+  evidence-anchored.
+required_inputs:
+  - The rent roll (tenant, area, rent, term, options)
+  - Market rent benchmarks
+  - Lease abstracts
+  - Recent leasing activity
+  - The asset context
 sections:
   - heading: Executive Summary
     min_words: 260

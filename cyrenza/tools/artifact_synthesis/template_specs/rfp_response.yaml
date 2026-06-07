@@ -5,6 +5,33 @@ guidance: >-
   use the findings `extras.questions` bucket. Pricing must be specific
   (not "competitive"). References section includes at least 3
   named client references relevant to the scope.
+vertical: consulting
+sub_domain: Business Development
+region: global
+aliases:
+  - "rfp response"
+  - "request for proposal response"
+  - "rfp reply"
+  - "tender response"
+  - "proposal response"
+document_dna: >-
+  Voice and conventions of an RFP response:
+  (1) EVERY RFP question is answered — none skipped — drawing on the supplied
+  questions bucket.
+  (2) Pricing is SPECIFIC, never "competitive" or "to be determined".
+  (3) The proposed solution maps directly to the buyer's stated requirements,
+  point for point.
+  (4) Includes at least three NAMED, relevant client references and an
+  implementation plan with a timeline.
+  (5) States assumptions and exceptions honestly; addresses compliance / risk;
+  persuasive but precise.
+required_inputs:
+  - The RFP and its questions
+  - The scope / requirements
+  - The pricing model
+  - The solution / approach
+  - References
+  - The team and any assumptions / exceptions
 sections:
   - heading: Cover Letter
     min_words: 240

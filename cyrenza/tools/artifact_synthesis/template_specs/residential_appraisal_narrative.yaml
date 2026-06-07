@@ -12,6 +12,34 @@ guidance: >-
   by full address, sold date, sold price, distance from subject,
   condition-adjusted value. No pretending an appraisal is wrong
   when it's defensible — honest assessment is the value.
+vertical: residential_real_estate
+sub_domain: Valuation / Appraisal
+region: global
+aliases:
+  - "residential appraisal narrative"
+  - "appraisal rebuttal"
+  - "reconsideration of value"
+  - "rov request"
+  - "appraisal challenge memo"
+document_dna: >-
+  Voice and conventions of a residential appraisal narrative / rebuttal
+  (usually triggered by a low appraisal threatening financing):
+  (1) Either substantively CHALLENGES the appraisal (reconsideration of value)
+  with factual errors, better comparable sales, or methodological issues — OR
+  honestly advises accepting it when it is defensible.
+  (2) Better comparable sales are real and properly adjusted, not cherry-picked.
+  (3) Methodological issues are specific (wrong GLA, ignored upgrades, stale
+  comps), not vague complaint.
+  (4) Lays out the client's response options clearly.
+  (5) Honest assessment IS the value — does not manufacture a weak ROV case;
+  agent register.
+required_inputs:
+  - The appraisal report
+  - The subject and contract price
+  - Better comparable sales (for an ROV case)
+  - The comps the appraiser used
+  - The financing situation
+  - The client's options
 sections:
   - heading: Executive Summary
     min_words: 150

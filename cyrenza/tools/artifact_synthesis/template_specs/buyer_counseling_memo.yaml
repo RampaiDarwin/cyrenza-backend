@@ -7,6 +7,32 @@ guidance: >-
   ``buyer_presentation`` which is presented to buyer; this is
   the agent's internal strategy document that guides tour
   selection + offer strategy.
+vertical: residential_real_estate
+sub_domain: Buyer Representation
+region: global
+aliases:
+  - "buyer counseling memo"
+  - "buyer counselling memo"
+  - "buyer strategy memo"
+  - "buyer intake memo"
+  - "buyer needs analysis"
+document_dna: >-
+  Voice and conventions of a buyer-agent's internal counseling memo (NOT
+  presented to the buyer):
+  (1) Captures the buyer's priorities and separates MUST-HAVES from
+  nice-to-haves and flex points.
+  (2) States budget and financing / pre-approval status realistically.
+  (3) Defines the search area and the timeline / urgency.
+  (4) Sets buyer education and expectations (market reality, competition).
+  (5) Drives a concrete tour selection and offer strategy; agent's internal
+  strategy register, candid.
+required_inputs:
+  - The buyer profile
+  - Their priorities and must-haves
+  - Budget and pre-approval
+  - Preferred neighborhoods / search area
+  - Timeline
+  - The intended search / tour strategy
 sections:
   - heading: Client Profile
     min_words: 250
