@@ -167,3 +167,85 @@ def test_generic_fallback_metric_helper_importable():
 
     # Must not raise whether or not prometheus_client is installed.
     record_artifact_generic_fallback("form_10k")
+
+
+# ---------------------------------------------------------------------------
+# DNA coverage + integrity gates (DE Phase 3).
+#
+# These lock in the document-DNA programme: every artifact_type the 160
+# specialist agents actually emit must carry a document_dna blueprint, no two
+# specs may claim the same alias (silent mis-resolution), and any spec with a
+# blueprint must carry a real required_inputs list. A new agent that adds a
+# `produces:` entry without a matching blueprint, or a copy-paste alias clash,
+# fails CI here instead of silently shipping a generic deliverable.
+# ---------------------------------------------------------------------------
+
+import glob as _glob
+import os as _os
+
+import yaml as _yaml
+
+import cyrenza as _cyrenza
+
+_ROOT = _os.path.dirname(_cyrenza.__file__)
+_SPEC_DIR = _os.path.join(_ROOT, "tools", "artifact_synthesis", "template_specs")
+_AGENT_DIR = _os.path.join(_ROOT, "agents", "definitions")
+
+
+def _load_spec(spec_id):
+    path = _os.path.join(_SPEC_DIR, f"{spec_id}.yaml")
+    if not _os.path.exists(path):
+        return None
+    with open(path) as fh:
+        return _yaml.safe_load(fh) or {}
+
+
+def _produced_artifact_types():
+    """Every artifact_type listed in a live (non-archived) agent's produces."""
+    produced = set()
+    for path in _glob.glob(_os.path.join(_AGENT_DIR, "**", "*.yaml"), recursive=True):
+        if any(skip in path for skip in ("_archived", "_archetype_references", "_defaults")):
+            continue
+        try:
+            spec = _yaml.safe_load(open(path))
+        except Exception:  # rationale: a malformed agent YAML is covered by its own loader test, not this gate
+            continue
+        if isinstance(spec, dict):
+            produced.update(spec.get("produces") or [])
+    return produced
+
+
+def test_every_produced_artifact_type_has_dna():
+    """100% of produced types carry document_dna — no silent generic fallback."""
+    missing = sorted(
+        t for t in _produced_artifact_types()
+        if not (_load_spec(t) or {}).get("document_dna")
+    )
+    assert not missing, f"produced artifact_types missing document_dna: {missing}"
+
+
+def test_no_alias_collisions_across_specs():
+    """No normalised alias (id / name / aliases) may map to more than one spec."""
+    owners: dict[str, set[str]] = {}
+    for path in _glob.glob(_os.path.join(_SPEC_DIR, "*.yaml")):
+        spec = _yaml.safe_load(open(path)) or {}
+        tid = spec.get("id")
+        if not tid:
+            continue
+        candidates = [tid, spec.get("name", "")] + list(spec.get("aliases") or [])
+        for alias in candidates:
+            if alias and isinstance(alias, str):
+                owners.setdefault(T._normalize(alias), set()).add(tid)
+    collisions = {a: sorted(ts) for a, ts in owners.items() if len(ts) > 1}
+    assert not collisions, f"alias collisions (one alias -> many specs): {collisions}"
+
+
+def test_dna_specs_carry_required_inputs():
+    """A blueprint without required_inputs can't enforce 'flag [MISSING INPUT]'."""
+    weak = []
+    for path in _glob.glob(_os.path.join(_SPEC_DIR, "*.yaml")):
+        spec = _yaml.safe_load(open(path)) or {}
+        if spec.get("document_dna"):
+            if len(spec.get("required_inputs") or []) < 3:
+                weak.append(spec.get("id"))
+    assert not weak, f"DNA specs with fewer than 3 required_inputs: {sorted(weak)}"

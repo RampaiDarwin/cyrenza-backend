@@ -12,7 +12,7 @@ aliases:
   - "change plan"
   - "change request"
   - "itil change plan"
-  - "change management plan"
+  - "change ticket"
   - "rfc document"
 document_dna: >-
   Voice and conventions of an ITIL-aligned change plan: (1) The rollback plan
