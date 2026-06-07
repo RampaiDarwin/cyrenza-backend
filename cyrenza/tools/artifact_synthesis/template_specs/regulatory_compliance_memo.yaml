@@ -5,6 +5,33 @@ guidance: >-
   `compliance_memo`. Citation discipline is strict — every rule
   reference names the agency, rule number, and year. Enforcement Risk
   Assessment must be quantified where possible.
+vertical: legal
+sub_domain: Regulatory / Compliance
+region: global
+aliases:
+  - "regulatory compliance memo"
+  - "compliance memorandum"
+  - "regulatory memo"
+  - "compliance analysis memo"
+  - "regulatory advisory memo"
+document_dna: >-
+  Voice and conventions of a legal-framed regulatory compliance memo:
+  (1) Every rule reference names the AGENCY, the rule / section number, and the
+  year — no vague "applicable regulations".
+  (2) Applies the rule to the client's SPECIFIC facts and conduct, not an
+  abstract restatement of the law.
+  (3) Gap analysis identifies concrete gaps between current practice and the
+  obligation, each tied to a named requirement.
+  (4) Enforcement risk is QUANTIFIED where possible — penalty exposure,
+  likelihood, recent comparable enforcement actions.
+  (5) Remediation is specific with owners and dates; distinguishes mandatory
+  obligations from advisory guidance; third-person counsel register.
+required_inputs:
+  - The regulation(s) at issue (agency, rule number, jurisdiction)
+  - The client's facts, conduct, or practices being assessed
+  - Jurisdiction(s) and applicable agency
+  - Relevant agency guidance / enforcement history
+  - The business decision or trigger driving the memo
 sections:
   - heading: Executive Summary
     min_words: 280

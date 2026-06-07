@@ -7,6 +7,34 @@ guidance: >-
   via Gordon growth + exit-multiple cross-check. Sensitivity on
   WACC + terminal growth + exit multiple. Output is a DCF-implied
   valuation range as input to football-field analysis.
+vertical: finance
+sub_domain: Valuation
+region: global
+aliases:
+  - "dcf valuation memo"
+  - "dcf memo"
+  - "discounted cash flow analysis"
+  - "dcf analysis"
+  - "intrinsic valuation memo"
+document_dna: >-
+  Voice and conventions of a DCF valuation memo:
+  (1) WACC is BUILT bottom-up (risk-free + levered beta + equity risk premium +
+  cost of debt + capital weights), never assumed as a round number.
+  (2) The FCF projection states EXPLICIT revenue, margin, capex, and tax
+  assumptions, each reconciled to management guidance / street estimates.
+  (3) Terminal value is computed via Gordon growth AND cross-checked against an
+  exit multiple; the two are reconciled.
+  (4) Output is a valuation RANGE driven by a WACC x terminal-growth
+  sensitivity grid, not a single point estimate.
+  (5) Every assumption carries a source marker; the DCF range is reconciled to
+  comparable-company and precedent-transaction values; analytical register.
+required_inputs:
+  - Target historical financials and projections
+  - Capital structure inputs for the WACC build
+  - Management guidance / street estimates
+  - Comparable-company and precedent multiples for cross-check
+  - Valuation date and currency
+  - Projection horizon and terminal-value method
 sections:
   - heading: Methodology Overview
     min_words: 250

@@ -4,6 +4,34 @@ guidance: >-
   This is a credit committee analysis. Include explicit multi-year financials,
   covenant calculations (DSCR, FCCR, Debt/EBITDA), and stress scenarios with
   named assumptions. Recommendation links to covenant triggers.
+vertical: finance
+sub_domain: Credit / Lending
+region: global
+aliases:
+  - "credit analysis"
+  - "credit committee memo"
+  - "credit risk analysis"
+  - "obligor credit analysis"
+  - "credit assessment"
+document_dna: >-
+  Voice and conventions of a credit-committee analysis:
+  (1) Opens with an unambiguous rating / recommendation and direction, then
+  supports it; the recommendation LINKS to covenant triggers.
+  (2) Financials are EXPLICIT and multi-year with trajectory, not a single
+  snapshot.
+  (3) Covenant math is SHOWN — DSCR, FCCR, Debt/EBITDA — with the cushion to
+  each trigger.
+  (4) Stress scenarios carry NAMED assumptions (revenue decline, margin
+  compression, rate shock) and show covenant headroom under stress.
+  (5) Distinguishes business risk from financial risk; every figure carries a
+  source marker; third-person credit register, no marketing language.
+required_inputs:
+  - Obligor financials (historical + projected)
+  - Facility terms and covenant package
+  - Ownership / sponsor and management
+  - Collateral / security
+  - Industry and competitive context
+  - The credit ask (amount, tenor, purpose)
 sections:
   - heading: Credit Opinion
     min_words: 200

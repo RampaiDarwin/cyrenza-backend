@@ -6,6 +6,35 @@ guidance: >-
   forms), company-certification filing, or examination-response
   filing. Each state has specific filing requirements; memo
   anchors the submission + internal approval chain.
+vertical: insurance
+sub_domain: Regulatory Filing
+region: US
+aliases:
+  - "regulatory filing memo"
+  - "insurance filing memo"
+  - "rate filing memo"
+  - "form filing memo"
+  - "serff filing memo"
+document_dna: >-
+  Voice and conventions of an insurance regulatory filing memo:
+  (1) Identifies the filing TYPE (rate / form / rule / company) and the state
+  framework that governs it — prior-approval / file-and-use / use-and-file /
+  no-file — per state.
+  (2) Cites the controlling state statute and regulation by number; notes
+  SERFF vs paper submission and filing-fee requirements.
+  (3) Rate changes are JUSTIFIED actuarially (loss experience, trend, expense
+  load); form changes flag every substantive deviation from the prior form.
+  (4) Documents the internal approval chain (rate / product committee, officer
+  sign-off) and anticipates the regulator's likely objection.
+  (5) State-specific compliance items are enumerated; compliance-officer
+  register, precise and audit-ready.
+required_inputs:
+  - Filing type (rate / form / rule / company-level)
+  - Filing state(s) and product line
+  - The filed content (rates, forms, rules)
+  - Actuarial support / rate justification
+  - Internal approval references and sign-offs
+  - Requested effective date
 sections:
   - heading: Filing Overview
     min_words: 250

@@ -6,6 +6,34 @@ guidance: >-
   competitive landscape, recent transactions, and demand forecast.
   Used for acquisition, disposition, development, or asset-
   management planning decisions.
+vertical: commercial_real_estate
+sub_domain: Market / Submarket Study
+region: global
+aliases:
+  - "market study memo"
+  - "market study"
+  - "submarket study"
+  - "cre market study"
+  - "market analysis memo"
+document_dna: >-
+  Voice and conventions of a CRE submarket study memo:
+  (1) Defines the submarket PRECISELY (metro / submarket / sub-submarket) and
+  the property type in scope — not "the local market".
+  (2) Supply (pipeline by delivery date) AND demand (net absorption) are both
+  QUANTIFIED, not asserted.
+  (3) Rent and vacancy trends are anchored to named comparables and recent
+  transactions with cap rates / PSF.
+  (4) Ties every finding to the SPECIFIC decision — acquire / develop /
+  dispose / lease — rather than describing the market in the abstract.
+  (5) Forward outlook states named assumptions and the risks to them;
+  institutional investment-committee register.
+required_inputs:
+  - Subject property / site and property type
+  - Submarket boundary definition
+  - The decision being supported (acquisition / development / disposition / leasing)
+  - Supply pipeline data (deliveries, under construction, planned)
+  - Comparable transactions and rent / vacancy comps
+  - Demand drivers (employment, population, absorption history)
 sections:
   - heading: Study Scope + Purpose
     min_words: 250
