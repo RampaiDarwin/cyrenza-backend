@@ -6,6 +6,30 @@ guidance: >-
   renewables + transmission + offshore wind + LNG + control of well +
   business interruption + pollution liability. Audience is energy
   operator + lender + investor + risk-management team.
+vertical: insurance
+sub_domain: Energy / Power
+region: global
+aliases:
+  - "energy insurance memo"
+  - "power insurance memo"
+  - "energy & power insurance memo"
+  - "oil and gas insurance memo"
+  - "energy insurance"
+document_dna: >-
+  Voice and conventions of an energy + power insurance memo: (1) Profiles the
+  asset (upstream oil & gas, downstream refining, power generation,
+  renewables, offshore wind, LNG). (2) Covers property damage and business
+  interruption. (3) Addresses control-of-well / OEE (upstream) and pollution
+  liability. (4) Handles renewables specialty, construction / delay-in-
+  startup, and offshore marine liability. (5) States capacity and the carrier
+  panel; energy-broker register.
+required_inputs:
+  - The asset profile (upstream / downstream / power / renewables)
+  - Property / BI exposure
+  - Control-of-well / pollution
+  - The program structure
+  - Loss history
+  - The carrier panel
 sections:
   - heading: Executive Summary
     min_words: 250

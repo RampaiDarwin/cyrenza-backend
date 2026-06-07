@@ -7,6 +7,29 @@ guidance: >-
   underlying exhibit (financial statements, operational KPIs,
   resolution drafts). Board time is scarce — lead with the materials
   that require a vote; supporting data goes in the appendix.
+vertical: business
+sub_domain: Governance
+region: global
+aliases:
+  - "board pack"
+  - "board meeting pack"
+  - "board book"
+  - "board deck"
+  - "board meeting materials"
+document_dna: >-
+  Voice and conventions of a board meeting pack: (1) The consolidated pack
+  distributed to directors 4-7 business days before the meeting. (2) Every
+  numeric claim TIES to the underlying source. (3) Carries the agenda, CEO
+  letter, financial review, and operational KPIs. (4) Resolutions for approval
+  are stated in board-ready form. (5) Committee reports, risks, and governance
+  items are included; board register.
+required_inputs:
+  - The meeting agenda
+  - The CEO letter
+  - Financials + KPIs
+  - Resolutions for approval
+  - Committee reports
+  - Risk / governance items
 sections:
   - heading: Meeting Cover and Agenda
     min_words: 150

@@ -7,6 +7,28 @@ guidance: >-
   Act 10b-5 + DGCL 102(b)(7) + Caremark + entity coverage + side B +
   side C + Side A. Audience is GC + risk-management + board +
   CFO.
+vertical: insurance
+sub_domain: Management Liability
+region: US
+aliases:
+  - "directors officers memo"
+  - "d&o memo"
+  - "d&o insurance memo"
+  - "directors and officers memo"
+  - "management liability memo"
+document_dna: >-
+  Voice and conventions of a D&O insurance memo: (1) Covers public + private
+  D&O, EPL, and fiduciary liability, including IPO / SPAC / bankruptcy-side
+  D&O. (2) Structures Side A / B / C and a Side A excess tower. (3) Addresses
+  securities-claims coverage (10b-5). (4) Configures the excess tower. (5)
+  Sets a carrier-negotiation strategy; management-liability register.
+required_inputs:
+  - The company risk profile (public / private)
+  - The Side A / B / C structure
+  - Securities-claims exposure
+  - EPL / fiduciary needs
+  - The excess tower
+  - The carrier panel
 sections:
   - heading: Executive Summary
     min_words: 250

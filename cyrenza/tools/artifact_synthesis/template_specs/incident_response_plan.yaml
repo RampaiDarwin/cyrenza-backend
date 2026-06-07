@@ -5,6 +5,29 @@ guidance: >-
   Review. Communications section must differentiate internal, customer,
   regulator, and law-enforcement channels. Evidence Preservation is
   mandatory — chain of custody specifics.
+vertical: business
+sub_domain: Security
+region: global
+aliases:
+  - "incident response plan"
+  - "ir plan"
+  - "security incident response plan"
+  - "cyber incident response plan"
+  - "breach response plan"
+document_dna: >-
+  Voice and conventions of an incident response plan (NIST SP 800-61 aligned):
+  (1) Follows Detect, Contain, Eradicate, Recover, Review. (2) The
+  Communications section DIFFERENTIATES internal, customer, regulator, and
+  law-enforcement channels. (3) Evidence Preservation is explicit. (4) Roles
+  and responsibilities are named. (5) Plan testing and maintenance close it;
+  security-ops register.
+required_inputs:
+  - The incident classification framework
+  - Roles / responsibilities
+  - Detection / containment procedures
+  - Communications channels
+  - Evidence-preservation requirements
+  - The testing cadence
 sections:
   - heading: Executive Summary
     min_words: 220

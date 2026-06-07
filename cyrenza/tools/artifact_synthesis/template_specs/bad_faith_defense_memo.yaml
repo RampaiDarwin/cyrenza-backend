@@ -7,6 +7,30 @@ guidance: >-
   assigning claims or insurer sued by judgment creditor) differ
   in standards + damages. Memo anchors defense strategy, reserve
   recommendation, and settlement posture.
+vertical: insurance
+sub_domain: Coverage Litigation
+region: US
+aliases:
+  - "bad faith defense memo"
+  - "bad faith memo"
+  - "bad-faith defense memo"
+  - "insurer bad faith memo"
+  - "bad faith exposure memo"
+document_dna: >-
+  Voice and conventions of a bad-faith defense memo (internal insurer): (1)
+  States the jurisdiction and the bad-faith STANDARD (first-party vs third-
+  party). (2) Lays out the underlying-claim timeline. (3) Assesses allegations
+  against the evidence. (4) Quantifies damages exposure, including extra-
+  contractual / punitive. (5) States available defenses, the settlement vs
+  trial decision, and the reserve / reinsurance posture; defense-counsel
+  register.
+required_inputs:
+  - The allegation and claim
+  - The jurisdiction + bad-faith standard
+  - The underlying-claim timeline
+  - The evidence
+  - Damages exposure
+  - Available defenses
 sections:
   - heading: Matter + Allegation Summary
     min_words: 300

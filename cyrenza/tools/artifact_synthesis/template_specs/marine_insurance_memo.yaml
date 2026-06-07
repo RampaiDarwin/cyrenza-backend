@@ -7,6 +7,29 @@ guidance: >-
   Bermuda / London / Asian markets + IMO compliance + ESG
   decarbonization. Audience is shipowner + cargo owner + charterer +
   marine industry counterparties.
+vertical: insurance
+sub_domain: Marine
+region: global
+aliases:
+  - "marine insurance memo"
+  - "marine memo"
+  - "hull and machinery memo"
+  - "cargo insurance memo"
+  - "marine insurance"
+document_dna: >-
+  Voice and conventions of a marine insurance memo: (1) Profiles the asset /
+  fleet. (2) Covers hull & machinery, marine cargo, and protection & indemnity
+  (P&I). (3) Addresses war risks and offshore marine / yacht where relevant.
+  (4) Handles general average and freight liability. (5) Addresses IMO
+  compliance / decarbonisation and states capacity and the carrier panel;
+  marine-broker register.
+required_inputs:
+  - The asset / fleet profile
+  - H&M / cargo / P&I exposure
+  - War-risk / offshore needs
+  - Loss history
+  - IMO compliance
+  - The carrier panel
 sections:
   - heading: Executive Summary
     min_words: 250

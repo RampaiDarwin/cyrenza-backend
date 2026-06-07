@@ -5,6 +5,29 @@ guidance: >-
   and severity trends must be quantified with explicit comparison
   basis. Large-Loss Review names each large loss ≥ threshold with
   cause analysis.
+vertical: insurance
+sub_domain: Underwriting
+region: global
+aliases:
+  - "loss run analysis"
+  - "loss runs analysis"
+  - "claims history analysis"
+  - "loss experience analysis"
+  - "loss run review"
+document_dna: >-
+  Voice and conventions of a loss-run analysis: (1) Multi-year — a 5-year
+  lookback is standard. (2) Frequency and severity trends are QUANTIFIED with
+  an explicit comparison basis. (3) The Large-Loss Review NAMES each large
+  loss at or above the threshold with its cause. (4) Loss development is
+  applied. (5) Benchmarking and pricing implications close it; underwriting
+  register.
+required_inputs:
+  - The loss runs (5yr)
+  - The exposure basis
+  - Large-loss detail
+  - Loss-development triangles
+  - Benchmark data
+  - The pricing question
 sections:
   - heading: Period and Scope
     min_words: 200

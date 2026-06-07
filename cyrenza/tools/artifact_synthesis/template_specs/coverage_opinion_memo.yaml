@@ -7,6 +7,30 @@ guidance: >-
   used in coverage litigation or reserve decisions. Every coverage
   conclusion cites the policy provision. Reservation-of-rights
   framing throughout; the opinion is not a waiver.
+vertical: insurance
+sub_domain: Coverage
+region: global
+aliases:
+  - "coverage opinion memo"
+  - "coverage opinion"
+  - "coverage memo"
+  - "policy coverage opinion"
+  - "coverage determination memo"
+document_dna: >-
+  Voice and conventions of a coverage opinion memo: (1) A detailed opinion on
+  a SPECIFIC claim against a SPECIFIC policy — the written legal opinion often
+  used in coverage litigation, distinct from a general advisory. (2)
+  Identifies the policy provisions and the factual record relied upon. (3)
+  Runs covered-perils and exclusions analysis. (4) Addresses endorsements,
+  sublimits, aggregate, and retention. (5) States a coverage conclusion and
+  reservation of rights / defence obligation; coverage-counsel register.
+required_inputs:
+  - The claim and facts
+  - The policy and provisions
+  - The factual record
+  - Covered-perils / exclusions
+  - Endorsements
+  - The coverage question
 sections:
   - heading: Matter + Claim Overview
     min_words: 250

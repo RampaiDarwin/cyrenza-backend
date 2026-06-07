@@ -11,6 +11,29 @@ guidance: >-
   task templates (witness_examination_outline, etc.) — this
   is the integrated trial-strategy memo for senior counsel
   driving the case to verdict.
+vertical: legal
+sub_domain: Litigation
+region: US
+aliases:
+  - "trial prep memo"
+  - "trial preparation memo"
+  - "trial readiness memo"
+  - "trial plan memo"
+  - "trial strategy memo"
+document_dna: >-
+  Voice and conventions of a trial-preparation memo: (1) Built around the
+  Theory of the Case. (2) Covers jury research and voir-dire strategy, opening
+  and closing outlines. (3) Sets witness order and examination strategy and
+  exhibit sequencing / demonstratives. (4) Includes motion-in-limine and jury-
+  instruction strategy. (5) Addresses post-trial motion strategy and trial
+  logistics; trial-team register.
+required_inputs:
+  - The case and trial schedule
+  - The theory of the case
+  - The witnesses
+  - The exhibits
+  - Jury / voir-dire considerations
+  - The motions in limine
 sections:
   - heading: Trial Context + Schedule
     min_words: 250

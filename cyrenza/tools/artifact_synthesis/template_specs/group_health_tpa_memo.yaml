@@ -6,6 +6,29 @@ guidance: >-
   forecasting + plan design + provider network + utilization
   management + actuarial consulting. Audience is HR / benefits
   team + CFO + plan sponsor + brokers.
+vertical: insurance
+sub_domain: Employee Benefits
+region: US
+aliases:
+  - "group health tpa memo"
+  - "self-funded health memo"
+  - "stop-loss memo"
+  - "group health memo"
+  - "employee benefits memo"
+document_dna: >-
+  Voice and conventions of a group-health / TPA memo: (1) Runs a self-funded
+  (ERISA) vs fully-insured analysis. (2) Underwrites stop-loss (specific and
+  aggregate). (3) Optimises plan design and forecasts medical trend. (4)
+  Addresses provider network and utilisation management, including specialty
+  drug / GLP-1 coverage. (5) Covers ERISA / ACA compliance and ASO / TPA
+  selection; benefits-consultant register.
+required_inputs:
+  - The plan and population
+  - Self-funded vs fully-insured
+  - Claims / trend data
+  - The stop-loss structure
+  - Plan design
+  - The provider network
 sections:
   - heading: Executive Summary
     min_words: 250

@@ -7,6 +7,29 @@ guidance: >-
   PFAS + cleanup contractor + manufacturer pollution + property
   transfer environmental. Audience is property owner + buyer +
   cleanup contractor + lender + GC.
+vertical: insurance
+sub_domain: Environmental
+region: US
+aliases:
+  - "environmental insurance memo"
+  - "pollution insurance memo"
+  - "environmental liability insurance memo"
+  - "pollution liability memo"
+  - "environmental insurance"
+document_dna: >-
+  Voice and conventions of an environmental insurance memo: (1) Covers
+  pollution liability (EIL) and contractor's pollution liability (CPL). (2)
+  Addresses remediation cost cap / stop loss and Brownfield redevelopment. (3)
+  Handles storage tank (UST + AST) exposure. (4) Covers asbestos, lead, and
+  PFAS. (5) Addresses property-transfer environmental coverage and states an
+  implementation plan; environmental-broker register.
+required_inputs:
+  - The site / operations profile
+  - The pollution exposure (EIL / CPL)
+  - Remediation / cost-cap needs
+  - Brownfield / transfer context
+  - PFAS / asbestos / lead
+  - The carrier
 sections:
   - heading: Executive Summary
     min_words: 250

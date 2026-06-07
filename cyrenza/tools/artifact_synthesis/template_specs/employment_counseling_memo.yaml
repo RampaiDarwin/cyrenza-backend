@@ -7,6 +7,30 @@ guidance: >-
   WARN notification, accommodations + leave (ADA + FMLA),
   termination decision review, and policy-implementation
   counseling. Multi-state-aware.
+vertical: legal
+sub_domain: Employment
+region: US
+aliases:
+  - "employment counseling memo"
+  - "employment counselling memo"
+  - "hr legal memo"
+  - "employment advice memo"
+  - "workplace counseling memo"
+document_dna: >-
+  Voice and conventions of an employment-counseling memo (distinct from
+  employment_agreement_review): (1) Covers HR investigation guidance, RIF /
+  layoff counselling, wage-hour, WARN notification, and accommodations / leave
+  (ADA / FMLA). (2) States the legal framework with the governing statutes.
+  (3) Gives a candid risk assessment. (4) Recommends specific action and
+  compliance specifics. (5) Addresses settlement / severance and documentation
+  / records retention; employment-counsel register.
+required_inputs:
+  - The issue and facts
+  - The legal framework (Title VII / ADA / FMLA / FLSA / WARN)
+  - The risk
+  - The recommended action
+  - Settlement / severance posture
+  - Documentation needs
 sections:
   - heading: Engagement + Issue
     min_words: 250

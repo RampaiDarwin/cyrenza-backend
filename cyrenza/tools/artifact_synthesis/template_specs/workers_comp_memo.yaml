@@ -6,6 +6,29 @@ guidance: >-
   cost containment + return-to-work programs + NCCI rate tables +
   state-specific compliance + retro programs. Audience is HR /
   risk-management + claims team + carrier underwriter.
+vertical: insurance
+sub_domain: Workers Compensation
+region: US
+aliases:
+  - "workers comp memo"
+  - "workers compensation memo"
+  - "wc memo"
+  - "workers comp underwriting memo"
+  - "comp memo"
+document_dna: >-
+  Voice and conventions of a workers-compensation memo: (1) Underwrites the WC
+  profile against NCCI rate tables and state-specific rules. (2) The
+  experience-modification analysis is central — the mod drives pricing. (3)
+  Analyses loss experience and drivers. (4) Covers claims management, medical
+  cost containment, and return-to-work programs. (5) Addresses retro /
+  dividend programs and state compliance; WC register.
+required_inputs:
+  - The WC profile + class codes
+  - The experience mod
+  - Loss experience
+  - The state(s) + NCCI
+  - Return-to-work / claims management
+  - The program structure
 sections:
   - heading: Executive Summary
     min_words: 250

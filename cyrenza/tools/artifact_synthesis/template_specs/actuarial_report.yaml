@@ -5,6 +5,29 @@ guidance: >-
   every material assumption stated with basis. Sensitivity and
   Uncertainty section is quantitative. Actuary's credentials listed in
   the Signature section (designation, year).
+vertical: insurance
+sub_domain: Actuarial
+region: global
+aliases:
+  - "actuarial report"
+  - "actuarial opinion"
+  - "reserve report"
+  - "rate indication report"
+  - "actuarial analysis report"
+document_dna: >-
+  Voice and conventions of an actuarial report: (1) Meets ASOP requirements.
+  (2) The Assumptions section is NOT a summary — every material assumption is
+  stated WITH its basis. (3) The Sensitivity and Uncertainty section is
+  quantitative. (4) Results reconcile to the prior analysis. (5) Reliance /
+  limitations and the actuary's credentials and signature close it; actuarial
+  register.
+required_inputs:
+  - The data reviewed
+  - The assumptions + bases
+  - The methodology
+  - The results (reserve / rate)
+  - Sensitivity
+  - The prior analysis (reconciliation)
 sections:
   - heading: Executive Summary and Opinion
     min_words: 280

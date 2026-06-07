@@ -5,6 +5,29 @@ guidance: >-
   tables. Regulatory and Litigation History section is material —
   incomplete disclosure is a bind condition. Prior Insurance details
   prior carriers, limits, and loss ratios.
+vertical: insurance
+sub_domain: Underwriting Submission
+region: US
+aliases:
+  - "d&o application package"
+  - "d and o application package"
+  - "d&o application"
+  - "directors officers application"
+  - "d&o submission package"
+document_dna: >-
+  Voice and conventions of a D&O application package: (1) Structured fact
+  disclosure for underwriting — most content is tabular. (2) The Regulatory
+  and Litigation History is MATERIAL — incomplete disclosure is a bind
+  condition. (3) Prior insurance and claims are detailed. (4) The board /
+  officer list and financials summary are included. (5) Requested limits and
+  structure close it; submission register.
+required_inputs:
+  - The company overview
+  - Ownership / governance
+  - The board / officer list
+  - Financials
+  - M&A / capital-markets activity
+  - Regulatory / litigation history + prior insurance
 sections:
   - heading: Company Overview
     min_words: 280

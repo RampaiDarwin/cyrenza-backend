@@ -7,6 +7,30 @@ guidance: >-
   limitation concerns, and positional conflicts. Recommends
   decline / waive / proceed with protections. Every conflict lists
   the client, the matter, and the rule implicated.
+vertical: legal
+sub_domain: Risk / Ethics
+region: US
+aliases:
+  - "conflict check memo"
+  - "conflicts memo"
+  - "conflict of interest memo"
+  - "new matter conflict memo"
+  - "conflicts check memo"
+document_dna: >-
+  Voice and conventions of a conflict-check memo (ABA Model Rules 1.7-1.10):
+  (1) Documents a new-matter conflict check across concurrent, former-client,
+  and imputation analysis. (2) Surfaces direct conflicts, issue conflicts, and
+  material-limitation concerns. (3) Applies Rule 1.7 (current-client), 1.9
+  (former-client), and 1.10 (imputation). (4) Runs a waiver / informed-consent
+  analysis. (5) States a clear recommendation (clear / decline / screen);
+  ethics register.
+required_inputs:
+  - The matter and prospective client
+  - Adverse parties + related entities
+  - Current-client relationships
+  - Former-client matters
+  - The imputation analysis
+  - Waiver feasibility
 sections:
   - heading: Matter + Prospective Client
     min_words: 200

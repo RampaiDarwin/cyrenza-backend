@@ -6,6 +6,29 @@ guidance: >-
   large fleet management + per-vehicle vs per-driver basis +
   trucking specialty. Audience is fleet manager + CFO + risk-
   management team.
+vertical: insurance
+sub_domain: Commercial Auto
+region: US
+aliases:
+  - "commercial fleet memo"
+  - "commercial auto memo"
+  - "fleet insurance memo"
+  - "trucking insurance memo"
+  - "fleet underwriting memo"
+document_dna: >-
+  Voice and conventions of a commercial fleet / auto memo: (1) Underwrites the
+  fleet with telematics and driver scoring. (2) Reviews the driver roster, DOT
+  compliance, and MVRs. (3) Analyses loss experience and loss-control / safety
+  programs. (4) Decides per-vehicle vs per-driver basis and addresses
+  specialty trucking coverage. (5) States coverage recommendations and claims
+  management; fleet-underwriting register.
+required_inputs:
+  - The fleet profile
+  - The driver roster + DOT / MVR
+  - Loss experience
+  - Telematics data
+  - Safety programs
+  - The coverage sought
 sections:
   - heading: Executive Summary
     min_words: 250

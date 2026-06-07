@@ -7,6 +7,29 @@ guidance: >-
   Management Agency program + dairy revenue protection + pasture
   rangeland forage PRF. Audience is farm owner + agricultural
   cooperative + USDA RMA Approved Insurance Provider.
+vertical: insurance
+sub_domain: Agriculture
+region: US
+aliases:
+  - "agriculture insurance memo"
+  - "crop insurance memo"
+  - "ag insurance memo"
+  - "farm insurance memo"
+  - "agricultural insurance memo"
+document_dna: >-
+  Voice and conventions of an agriculture / crop insurance memo: (1) Covers
+  multi-peril crop insurance (MPCI), crop-hail, livestock, and agribusiness
+  commercial. (2) Ensures USDA RMA program compliance. (3) Addresses Pasture
+  Rangeland Forage (PRF) and weather derivatives / climate parametric. (4)
+  Assesses climate risk. (5) States an implementation plan and annual review;
+  ag-specialist register.
+required_inputs:
+  - The operation profile (crops / livestock)
+  - The RMA program
+  - Loss history
+  - Climate / weather exposure
+  - The agribusiness coverage
+  - The carrier
 sections:
   - heading: Executive Summary
     min_words: 250

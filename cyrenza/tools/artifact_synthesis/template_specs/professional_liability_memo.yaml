@@ -7,6 +7,30 @@ guidance: >-
   prior-acts + retroactive date + extended reporting period + tail
   coverage + state-licensed-carrier requirements. Audience is
   practitioner + firm + risk-management.
+vertical: insurance
+sub_domain: Professional Liability
+region: US
+aliases:
+  - "professional liability memo"
+  - "e&o memo"
+  - "errors and omissions memo"
+  - "professional liability e&o memo"
+  - "malpractice insurance memo"
+document_dna: >-
+  Voice and conventions of a professional liability (E&O) memo: (1) Classifies
+  the practice (lawyers, accountants, architects, engineers, medical,
+  consultants, tech E&O). (2) Works within the claims-made framework,
+  including PRIOR-ACTS and the retroactive date. (3) Addresses tail coverage /
+  extended reporting period. (4) Covers professional-category specifics and
+  defense / settlement strategy. (5) Handles surplus-lines and the coverage
+  tower; E&O register.
+required_inputs:
+  - The practice profile + risk class
+  - The claims-made structure
+  - Prior-acts / retro date
+  - Tail / ERP needs
+  - The coverage tower
+  - The carrier
 sections:
   - heading: Executive Summary
     min_words: 250

@@ -6,6 +6,29 @@ guidance: >-
   notification + business email compromise + dependent business
   interruption + state privacy compliance + cyber risk modeling.
   Audience is CISO + risk management + GC + CFO.
+vertical: insurance
+sub_domain: Cyber
+region: global
+aliases:
+  - "cyber insurance memo"
+  - "cyber memo"
+  - "cyber liability memo"
+  - "cyber insurance underwriting memo"
+  - "cyber risk insurance memo"
+document_dna: >-
+  Voice and conventions of a cyber insurance memo: (1) The security-posture
+  assessment drives the terms. (2) Covers ransomware response and breach
+  incident management. (3) Addresses privacy regulatory notification. (4)
+  Handles social engineering / BEC and dependent business interruption. (5)
+  Applies cyber risk modelling and states an implementation plan; cyber-broker
+  register.
+required_inputs:
+  - The risk profile + security posture
+  - Ransomware / breach exposure
+  - BI / dependent-BI
+  - Regulatory notification needs
+  - The coverage sought
+  - The carrier
 sections:
   - heading: Executive Summary
     min_words: 250

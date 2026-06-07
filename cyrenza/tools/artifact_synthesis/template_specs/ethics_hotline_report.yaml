@@ -6,6 +6,29 @@ guidance: >-
   resolution status + escalation patterns. Delivered to audit +
   compliance committee, CEO, or board. Required by many SOX /
   compliance programs.
+vertical: business
+sub_domain: Compliance
+region: global
+aliases:
+  - "ethics hotline report"
+  - "hotline report"
+  - "whistleblower report"
+  - "ethics and compliance report"
+  - "compliance hotline report"
+document_dna: >-
+  Voice and conventions of an ethics-hotline activity report: (1) Periodic
+  report of volumes, themes, resolution status, and escalation patterns to the
+  audit / compliance committee. (2) Volume and trend analysis is quantified.
+  (3) Retaliation allegations and their handling are reported with care. (4)
+  Trend / hot-spot identification surfaces emerging risk. (5) Program-
+  effectiveness indicators close it; compliance register.
+required_inputs:
+  - The reporting period
+  - Report volumes / categories
+  - Investigation outcomes
+  - Retaliation allegations
+  - Trend data
+  - The audience (audit committee)
 sections:
   - heading: Reporting Period + Program Overview
     min_words: 300

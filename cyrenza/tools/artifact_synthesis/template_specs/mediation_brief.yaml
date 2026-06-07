@@ -7,6 +7,29 @@ guidance: >-
   + what terms are acceptable. Strength of claims + weaknesses
   honestly assessed (mediator credibility matters more than
   advocacy posture).
+vertical: legal
+sub_domain: ADR
+region: global
+aliases:
+  - "mediation brief"
+  - "mediation statement"
+  - "mediation position paper"
+  - "pre-mediation brief"
+  - "mediation memo"
+document_dna: >-
+  Voice and conventions of a mediation brief: (1) Read by the MEDIATOR and
+  typically shared with the opposing party — persuasive but NON-ADVERSARIAL.
+  (2) Explains the case and why settlement is appropriate now. (3) Gives a
+  candid strength / weakness assessment, not pure advocacy. (4) Quantifies
+  damages. (5) States the settlement position and acceptable terms; ADR
+  register.
+required_inputs:
+  - The case and facts
+  - The legal theories
+  - The strength / weakness
+  - Damages
+  - The settlement position / acceptable terms
+  - The mediation context
 sections:
   - heading: Mediator + Mediation Context
     min_words: 200
