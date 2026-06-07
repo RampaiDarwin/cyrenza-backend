@@ -33,7 +33,6 @@ import os
 import re
 
 from cyrenza.tools.artifact_synthesis import prompts
-from cyrenza.tools.artifact_synthesis.engine import synthesize_artifact
 from cyrenza.tools.artifact_synthesis.spec import ArtifactSpec
 
 SMOKE_TYPE = os.environ.get("SMOKE_TYPE", "credit_memo")
@@ -97,21 +96,46 @@ def _tells(md: str) -> dict[str, bool]:
 
 
 async def _run(label: str, *, dna_on: bool) -> str:
+    # Use the raw synthesize() call (one LLM round-trip) rather than the full
+    # synthesize_artifact wrapper (shadow sampling + quality-gate retries) —
+    # faster on a local model and a cleaner isolation of the DNA variable, since
+    # the DNA lives in build_synthesis_messages either way.
+    import time
+
+    from cyrenza.tools.artifact_synthesis.synthesizer import synthesize
+
+    print(f"\n{'=' * 70}\n{label}\n{'=' * 70}")
+    print(
+        f"  calling {os.environ.get('LOCAL_MODEL', '?')} "
+        "(local model — typically 1-3 min on a 7B)...",
+        flush=True,
+    )
+
+    spec = _make_spec()
     original = prompts._doc_meta
     if not dna_on:
         # Strip the DNA blueprint + required-inputs injection — exactly the
         # pre-DE-Phase-1 prompt for this type.
         prompts._doc_meta = lambda *a, **k: None  # type: ignore[assignment]
+    t0 = time.monotonic()
     try:
-        result = await synthesize_artifact(_make_spec())
+        system_prompt, messages = prompts.build_synthesis_messages(spec)
+        result = await synthesize(
+            spec, system_prompt, messages, max_output_tokens=1500
+        )
         md = result.to_markdown()
+    except Exception as exc:  # noqa: BLE001 — dev smoke; surface the cause plainly
+        print(f"  FAILED after {time.monotonic() - t0:.0f}s: "
+              f"{type(exc).__name__}: {exc}")
+        print("  (small local models often emit malformed JSON — just rerun, "
+              "or pull a bigger one: ollama pull qwen2.5:14b)")
+        return ""
     finally:
         prompts._doc_meta = original  # type: ignore[assignment]
 
-    print(f"\n{'=' * 70}\n{label}\n{'=' * 70}")
+    print(f"  done in {time.monotonic() - t0:.0f}s")
     print(f"  model_used : {result.model_used}")
     print(f"  words      : {len(md.split())}")
-    print(f"  quality_gate_failed: {getattr(result, 'quality_gate_failed', False)}")
     print("  section headings produced:")
     for h in _headings(md):
         print(f"    - {h}")
