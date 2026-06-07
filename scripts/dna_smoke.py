@@ -1,0 +1,144 @@
+"""DNA A/B smoke — proves the document-DNA work changes real output.
+
+WHY THIS, NOT THE SEA POINT CMA: the CMA bellwether runs the whole agentic
+pipeline (routing + vault RAG + multi-step tool-calls + synthesis + render).
+On a local model with embeddings still offline and tool-calling flaky, a CMA
+failure tells you nothing about the DNA. This isolates ONE variable: it runs
+the SAME spec through the real synthesize_artifact twice —
+
+    A) DNA stripped  (pre-DE-Phase-1 behaviour: the generic skeleton)
+    B) DNA on        (current: blueprint + required-inputs injected)
+
+— same artifact_type, same findings, same required sections. The only
+difference is the document_dna block in the synthesis prompt. synthesize_artifact
+is LLM-only (no DB, no vault, no embeddings, no tools), so this needs ONLY a
+running model endpoint.
+
+RUN IT (with Ollama up):
+    export OPENAI_BASE_URL=http://localhost:11434/v1
+    export LOCAL_MODEL=qwen2.5
+    .venv/bin/python scripts/dna_smoke.py            # defaults to credit_memo
+    SMOKE_TYPE=form_10k .venv/bin/python scripts/dna_smoke.py
+
+It prints, for each run: the model used, word count, the section headings the
+model actually produced, and a few DNA-specific tells (e.g. for credit_memo,
+whether covenant math like DSCR / Debt-EBITDA shows up). The DNA-on run should
+be visibly more structured and convention-correct than the stripped run.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+
+from cyrenza.tools.artifact_synthesis import prompts
+from cyrenza.tools.artifact_synthesis.engine import synthesize_artifact
+from cyrenza.tools.artifact_synthesis.spec import ArtifactSpec
+
+SMOKE_TYPE = os.environ.get("SMOKE_TYPE", "credit_memo")
+
+# Realistic findings for a credit_memo (works for most finance types too).
+# Override nothing — the point is to hold inputs constant across A/B.
+FINDINGS = {
+    "key_metrics": [
+        {"name": "Revenue (LTM)", "value": "$120.0M", "source": "audited FY24"},
+        {"name": "EBITDA (LTM)", "value": "$28.0M", "benchmark": "23.3% margin", "source": "audited FY24"},
+        {"name": "Total leverage", "value": "4.2x Debt/EBITDA", "source": "pro forma close"},
+        {"name": "DSCR", "value": "1.35x", "benchmark": "covenant 1.20x", "source": "base case"},
+        {"name": "FCCR", "value": "1.20x", "benchmark": "covenant 1.10x", "source": "base case"},
+    ],
+    "recommendations": [
+        {"action": "Approve $75M unitranche", "rationale": "Coverage clears covenants with cushion in base + downside",
+         "owner": "Credit Committee", "timing": "this cycle"},
+    ],
+    "risks": [
+        {"risk": "Customer concentration — top 3 = 41% of revenue", "probability": "med",
+         "impact": "Revenue shock if one churns", "mitigation": "Quarterly concentration covenant"},
+        {"risk": "2027 refinance wall", "probability": "med", "impact": "Liquidity", "mitigation": "Cash sweep"},
+    ],
+    "assumptions": [
+        {"assumption": "Revenue flat in downside", "impact_if_wrong": "DSCR compresses toward covenant"},
+    ],
+}
+
+
+def _make_spec() -> ArtifactSpec:
+    return ArtifactSpec.from_tool_args(
+        {
+            "title": "Project Atlas — Senior Credit Facility",
+            "artifact_type": SMOKE_TYPE,
+            "audience": "investment_committee",
+            "domain": "finance",
+            "findings": FINDINGS,
+            "narrative": (
+                "Recommending approval of a $75M unitranche facility for Project Atlas. "
+                "Base and downside both clear the maintenance covenants."
+            ),
+        },
+        agent_name="smoke",
+    )
+
+
+def _headings(md: str) -> list[str]:
+    return [m.strip() for m in re.findall(r"^#{1,3}\s+(.+)$", md, flags=re.MULTILINE)]
+
+
+def _tells(md: str) -> dict[str, bool]:
+    low = md.lower()
+    return {
+        "covenant math (DSCR/FCCR/Debt-EBITDA)": any(
+            t in low for t in ("dscr", "fccr", "debt/ebitda", "debt / ebitda", "leverage")
+        ),
+        "explicit recommendation": any(t in low for t in ("recommend", "approve", "decline")),
+        "downside / stress": any(t in low for t in ("downside", "stress", "base case")),
+        "covenant cushion / headroom": any(t in low for t in ("cushion", "headroom")),
+    }
+
+
+async def _run(label: str, *, dna_on: bool) -> str:
+    original = prompts._doc_meta
+    if not dna_on:
+        # Strip the DNA blueprint + required-inputs injection — exactly the
+        # pre-DE-Phase-1 prompt for this type.
+        prompts._doc_meta = lambda *a, **k: None  # type: ignore[assignment]
+    try:
+        result = await synthesize_artifact(_make_spec())
+        md = result.to_markdown()
+    finally:
+        prompts._doc_meta = original  # type: ignore[assignment]
+
+    print(f"\n{'=' * 70}\n{label}\n{'=' * 70}")
+    print(f"  model_used : {result.model_used}")
+    print(f"  words      : {len(md.split())}")
+    print(f"  quality_gate_failed: {getattr(result, 'quality_gate_failed', False)}")
+    print("  section headings produced:")
+    for h in _headings(md):
+        print(f"    - {h}")
+    print("  DNA tells:")
+    for tell, present in _tells(md).items():
+        print(f"    [{'x' if present else ' '}] {tell}")
+    return md
+
+
+async def main() -> None:
+    print(f"DNA A/B smoke — artifact_type = {SMOKE_TYPE!r}")
+    print(f"  OPENAI_BASE_URL = {os.environ.get('OPENAI_BASE_URL', '(unset)')}")
+    print(f"  LOCAL_MODEL     = {os.environ.get('LOCAL_MODEL', '(unset)')}")
+    if not os.environ.get("LOCAL_MODEL"):
+        print("\n  WARNING: LOCAL_MODEL is unset — calls will try the cloud "
+              "redirect (gpt-5.4) and fail if no key. Set LOCAL_MODEL=qwen2.5.")
+    try:
+        await _run("A) DNA STRIPPED (generic skeleton)", dna_on=False)
+        await _run("B) DNA ON (blueprint injected)", dna_on=True)
+    except Exception as exc:  # noqa: BLE001 — smoke is a dev tool; surface the cause plainly
+        print(f"\nSMOKE FAILED: {type(exc).__name__}: {exc}")
+        print("Is Ollama running (curl http://localhost:11434/api/tags) and the "
+              "model pulled (ollama list)?")
+        raise SystemExit(1)
+    print("\nCompare A vs B: B should show the blueprint's sections + the DNA "
+          "tells (covenant math, explicit recommendation, downside) that A misses.")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
