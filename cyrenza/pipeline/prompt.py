@@ -429,12 +429,16 @@ def build_system_prompt(
     # are pre-loaded into the system prompt so the agent doesn't have
     # to chase them via tools. See cyrenza/memory/recall.py.
     #
-    # 2026-05 Tier 1 / workstream 2: when memories cohere around a
-    # specific entity (matter / deal / property), the agent's first
-    # move is a "## Where we left this" narration of last-touch and
-    # key decisions, then proceeds with the answer. This makes
-    # continuity *visible* — the difference between an LLM with memory
-    # and a teammate who remembers what was decided last week.
+    # Product Rethink (2026-06-07): memory is DEMONSTRATED, not displayed.
+    # The agent weaves recalled memory into its answer the way a colleague
+    # who remembers just *knows* — it does NOT open with a stock "## Where
+    # we left this" / "picking up from last time" narration (that's the
+    # prose equivalent of the per-message memory panel we removed from the
+    # FE). The instruction below enforces weave-don't-announce, and
+    # cyrenza/pipeline/_visible_surgery.py strips any stock continuity opener
+    # that leaks through. The manifest of what was recalled is still
+    # persisted for a deliberate, on-demand transparency surface (M4/M5
+    # governance) — never auto-surfaced beside the chat.
     if memory_context and memory_context.strip():
         parts.append(
             "\n## RELEVANT MEMORIES (auto-recalled)\n"
