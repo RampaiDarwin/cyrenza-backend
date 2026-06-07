@@ -9,6 +9,29 @@ guidance: >-
   is the specialised walkthrough + PBC documentation a
   controllership / SOX team prepares for external auditor
   reliance.
+vertical: finance
+sub_domain: Audit
+region: global
+aliases:
+  - "audit walkthrough memo"
+  - "pbc support memo"
+  - "walkthrough memo"
+  - "audit support memo"
+  - "pbc preparation memo"
+document_dna: >-
+  Voice and conventions of an audit walkthrough + PBC support memo: (1)
+  Documents process walkthroughs cycle by cycle for the external-audit cycle.
+  (2) Tracks the PBC (prepared-by-client) list with preparation status. (3)
+  Packages controls evidence and states ITGC / SOC reliance. (4) Reports
+  prior-year remediation status and open items. (5) Distinct from audit_memo —
+  this is external-audit support; precise, evidence-linked register.
+required_inputs:
+  - The audit cycle and in-scope cycles
+  - Process walkthrough notes
+  - The PBC list
+  - Controls evidence
+  - Prior-year findings
+  - Recent process changes
 sections:
   - heading: Audit Cycle Context
     min_words: 200

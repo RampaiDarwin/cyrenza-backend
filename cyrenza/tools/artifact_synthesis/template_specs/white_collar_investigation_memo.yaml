@@ -8,6 +8,31 @@ guidance: >-
   + cooperation credit, monitorship + plea / NPA / DPA
   considerations, individual-vs-entity-liability, witness
   preparation + privilege protocols.
+vertical: legal
+sub_domain: White Collar
+region: US
+aliases:
+  - "white collar investigation memo"
+  - "white-collar defense memo"
+  - "government investigation memo"
+  - "fcpa investigation memo"
+  - "enforcement defense memo"
+document_dna: >-
+  Voice and conventions of a white-collar internal / government-investigation
+  defense memo: (1) Analyses the substantive statute (FCPA / AML / sanctions /
+  securities / healthcare / tax fraud). (2) Runs a voluntary-disclosure
+  analysis against the DOJ Corporate Enforcement Policy and cooperation
+  credit. (3) Lays out the internal-investigation workplan and witness
+  strategy. (4) Maps settlement pathways and individual liability / carve-
+  outs. (5) Addresses compliance-program remediation; defense-counsel
+  register.
+required_inputs:
+  - The investigation context and statutes at issue
+  - The conduct under review
+  - Voluntary-disclosure posture
+  - The cooperation strategy
+  - Settlement options
+  - Remediation status
 sections:
   - heading: Investigation Context
     min_words: 300

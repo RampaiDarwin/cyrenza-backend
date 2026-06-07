@@ -6,6 +6,30 @@ guidance: >-
   arbitrage framework + call-spread overlay + dilution analysis.
   Audience is issuer treasury / CFO + institutional convertible
   buy-side.
+vertical: finance
+sub_domain: Capital Markets
+region: global
+aliases:
+  - "convertible securities memo"
+  - "convertible bond memo"
+  - "equity-linked memo"
+  - "pipe memo"
+  - "convertible structuring memo"
+document_dna: >-
+  Voice and conventions of a convertible / equity-linked securities memo: (1)
+  Covers new-issue pricing and structuring for convertibles / PIPE /
+  structured equity. (2) States theoretical pricing and implied vol, with
+  bond-floor and stock-floor analysis. (3) Quantifies DILUTION and EPS impact.
+  (4) Addresses the call-spread overlay where applicable and the tax /
+  accounting treatment (ASC 470-20). (5) Audience is issuer treasury / CFO
+  plus the convertible buy-side; structuring register.
+required_inputs:
+  - The issuer and use of proceeds
+  - The proposed structure
+  - Pricing / vol inputs
+  - Investor demand
+  - The dilution / EPS model
+  - Tax / accounting treatment
 sections:
   - heading: Executive Summary
     min_words: 250

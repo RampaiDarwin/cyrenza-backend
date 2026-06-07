@@ -7,6 +7,29 @@ guidance: >-
   services agreement TSA + pre-close planning + 100-day plan +
   value-creation framework. Audience is investment committee +
   deal team + LP investors.
+vertical: finance
+sub_domain: Private Equity
+region: global
+aliases:
+  - "pe deal execution memo"
+  - "private equity deal memo"
+  - "lbo execution memo"
+  - "deal execution memo"
+  - "pe ic execution memo"
+document_dna: >-
+  Voice and conventions of a PE deal-execution memo: (1) Carries the full LBO
+  model and financial projections with return-scenario analysis. (2) States
+  sources & uses, capital structure, debt syndication, and the equity check /
+  rollover. (3) Covers tax structuring and management equity. (4) Includes a
+  100-day plan, value-creation framework, and pre-close / TSA planning. (5)
+  Audience is the investment committee; IC register, recommendation explicit.
+required_inputs:
+  - The target and financials
+  - The LBO model
+  - Sources & uses and capital structure
+  - Debt terms
+  - Equity check / rollover
+  - The operating / 100-day plan
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 300

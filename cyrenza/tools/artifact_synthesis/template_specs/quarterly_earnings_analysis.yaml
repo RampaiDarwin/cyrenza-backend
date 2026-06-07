@@ -4,6 +4,29 @@ guidance: >-
   Period-over-period performance. QoQ AND YoY comparisons required.
   Variance explanations are specific (not "due to timing"). Guidance
   section comments on management's forward view, not the analyst's.
+vertical: finance
+sub_domain: Equity Research / FP&A
+region: global
+aliases:
+  - "quarterly earnings analysis"
+  - "earnings analysis"
+  - "quarterly results analysis"
+  - "earnings review memo"
+  - "quarterly performance analysis"
+document_dna: >-
+  Voice and conventions of a quarterly earnings analysis: (1) Period-over-
+  period — BOTH QoQ and YoY comparisons are required. (2) Variance
+  explanations are SPECIFIC, never 'due to timing'. (3) The Guidance section
+  comments on MANAGEMENT's forward view, not the analyst's own forecast. (4)
+  Revenue is broken out by segment and geography. (5) Every figure ties to the
+  reported financials; analyst register.
+required_inputs:
+  - The quarter's financials
+  - Prior quarter and prior year
+  - Segment / geography data
+  - Management guidance
+  - Consensus estimates
+  - Key drivers and variances
 sections:
   - heading: Executive Summary
     min_words: 320

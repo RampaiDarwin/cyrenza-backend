@@ -7,6 +7,30 @@ guidance: >-
   from the ``confidential_information_memorandum`` which is the
   company-facing document. Shipped to seller + bank IC to align
   on process strategy.
+vertical: finance
+sub_domain: M&A Advisory
+region: global
+aliases:
+  - "ib selling memorandum"
+  - "selling memorandum"
+  - "banker selling memo"
+  - "deal marketing memo"
+  - "sell-side selling memo"
+document_dna: >-
+  Voice and conventions of an IB selling memorandum (the bankers' internal
+  pitch / marketing doc accompanying the CIM): (1) Describes the buyer
+  universe, positioning, and process design. (2) Sets out the valuation
+  analysis and expected outcomes. (3) Distinct from the confidential
+  information memorandum, which is company-facing. (4) Risks and mitigants are
+  paired with a recommendation. (5) Shipped to sell-side bankers; banker
+  register.
+required_inputs:
+  - The company and seller context
+  - Market positioning
+  - The buyer universe
+  - Valuation
+  - Process design
+  - Risks and mitigants
 sections:
   - heading: Executive Summary
     min_words: 250

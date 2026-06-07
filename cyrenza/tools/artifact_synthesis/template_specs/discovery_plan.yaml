@@ -4,6 +4,29 @@ guidance: >-
   Operational plan for document/data discovery. Lists-heavy — sources,
   custodians, search terms. Privilege Review Protocol is a named
   workflow, not aspirational. Timeline integrates with case schedule.
+vertical: legal
+sub_domain: Litigation
+region: global
+aliases:
+  - "discovery plan"
+  - "ediscovery plan"
+  - "document discovery plan"
+  - "discovery protocol"
+  - "discovery workplan"
+document_dna: >-
+  Voice and conventions of a discovery plan: (1) Operational and lists-heavy —
+  sources, custodians, and search terms are enumerated. (2) The Privilege
+  Review Protocol is a NAMED workflow, not an aspiration. (3) The production
+  format is specified (TIFF / native, Bates numbering). (4) The timeline
+  integrates with the case schedule. (5) A cost estimate is included;
+  litigation-support register.
+required_inputs:
+  - The case and claims
+  - The discovery scope
+  - Data sources and custodians
+  - Search terms and filters
+  - The privilege protocol
+  - Production format and schedule
 sections:
   - heading: Case Overview
     min_words: 220

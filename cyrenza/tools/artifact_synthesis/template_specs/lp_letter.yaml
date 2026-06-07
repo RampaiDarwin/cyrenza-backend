@@ -5,6 +5,29 @@ guidance: >-
   other finance docs. Notable Portfolio Developments names portfolio
   companies. Performance Summary cross-checks to PCAP statement
   numbers.
+vertical: finance
+sub_domain: Private Equity / LP Communications
+region: global
+aliases:
+  - "lp letter"
+  - "gp letter"
+  - "limited partner letter"
+  - "fund lp letter"
+  - "gp quarterly letter"
+document_dna: >-
+  Voice and conventions of a GP-to-LP letter: (1) First-person plural voice,
+  less formal than other finance documents. (2) Notable Portfolio Developments
+  NAMES the portfolio companies. (3) The Performance Summary cross-checks to
+  the PCAP statement numbers. (4) New investments and exits are covered with
+  the thesis. (5) Fundraising and capital activity stated; GP register, candid
+  but measured.
+required_inputs:
+  - GP commentary points
+  - Portfolio-company developments
+  - Performance figures (cross-check to PCAP)
+  - New investments and exits
+  - Fundraising status
+  - The period
 sections:
   - heading: GP Commentary
     min_words: 320

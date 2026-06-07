@@ -7,6 +7,30 @@ guidance: >-
   forward-looking-statement discipline, audit-committee
   coordination, materiality assessment, and disclosure-
   committee compliance.
+vertical: finance
+sub_domain: Securities / Reporting
+region: US
+aliases:
+  - "periodic securities report memo"
+  - "10-k drafting memo"
+  - "10-q memo"
+  - "8-k memo"
+  - "periodic filing memo"
+document_dna: >-
+  Voice and conventions of a periodic SEC filing (10-K / 10-Q / 8-K) drafting
+  + review memo: (1) States the filing type and period; distinct from
+  s1_section (registration). (2) Covers MD&A narrative and risk-factor framing
+  with forward-looking-statement discipline. (3) Coordinates the disclosure
+  committee and runs a materiality assessment. (4) Addresses item-specific
+  disclosures and 8-K material events. (5) Compliance and sign-off are
+  recorded; securities-counsel register.
+required_inputs:
+  - The filing type and period
+  - The financials and notes
+  - Risk-factor updates
+  - Material events
+  - Disclosure-committee inputs
+  - The prior filing
 sections:
   - heading: Filing Type + Period
     min_words: 200

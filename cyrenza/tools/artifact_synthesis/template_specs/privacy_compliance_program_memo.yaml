@@ -7,6 +7,31 @@ guidance: >-
   (VA / CO / CT / UT / TX / etc.), AI Act compliance,
   international data transfers, and data-subject-rights
   fulfillment.
+vertical: legal
+sub_domain: Privacy
+region: global
+aliases:
+  - "privacy compliance program memo"
+  - "privacy program memo"
+  - "gdpr program memo"
+  - "data privacy program memo"
+  - "privacy compliance memo"
+document_dna: >-
+  Voice and conventions of a privacy compliance program memo (program design,
+  distinct from a one-off audit): (1) Defines program scope and governance and
+  maps the applicable frameworks. (2) Establishes a DPIA / PIA framework and
+  data-subject-rights handling. (3) Covers GDPR governance, CCPA / CPRA, and
+  state-omnibus laws (VA / CO / CT / UT / TX), plus emerging AI Act
+  obligations. (4) Addresses cross-border transfers (SCCs / adequacy) and
+  vendor / processor management. (5) Closes with a breach-response framework
+  and an implementation roadmap; privacy-counsel register.
+required_inputs:
+  - The org's data processing and footprint
+  - Applicable frameworks / jurisdictions
+  - The DPIA scope
+  - Vendor / processor inventory
+  - Cross-border data flows
+  - Program maturity
 sections:
   - heading: Program Scope + Governance
     min_words: 250

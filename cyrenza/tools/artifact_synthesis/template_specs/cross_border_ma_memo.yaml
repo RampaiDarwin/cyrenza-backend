@@ -7,6 +7,31 @@ guidance: >-
   done elsewhere; this is foreign + multi-jurisdictional),
   export controls (ITAR + EAR), tax structuring, and cross-
   border-deal mechanics.
+vertical: legal
+sub_domain: M&A / Regulatory
+region: global
+aliases:
+  - "cross-border m&a memo"
+  - "cross border ma memo"
+  - "foreign investment memo"
+  - "cfius memo"
+  - "international m&a memo"
+document_dna: >-
+  Voice and conventions of a cross-border M&A + foreign-investment memo: (1)
+  Runs CFIUS review for US-inbound deals and foreign-investment screening
+  elsewhere (UK NSI, EU FDI, China / India / Australia equivalents). (2)
+  Addresses antitrust / competition filings across the relevant jurisdictions.
+  (3) Covers export controls (ITAR / EAR) and sanctions exposure. (4) Sets out
+  cross-border tax structuring and deal mechanics. (5) States closing
+  conditions, timeline, and a risk-weighted recommendation; cross-border-
+  counsel register.
+required_inputs:
+  - The transaction, parties, and nationalities
+  - The sectors / assets
+  - The jurisdictions involved
+  - CFIUS / FDI triggers
+  - Export-control / sanctions exposure
+  - The tax structure
 sections:
   - heading: Transaction Overview + Parties
     min_words: 300

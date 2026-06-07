@@ -5,6 +5,29 @@ guidance: >-
   Material Weakness / Significant Deficiency / Observation — the label
   drives downstream reporting. Recommendations link to specific
   control remediations.
+vertical: finance
+sub_domain: Audit
+region: global
+aliases:
+  - "audit memo"
+  - "internal audit memo"
+  - "audit findings memo"
+  - "audit area memo"
+  - "controls audit memo"
+document_dna: >-
+  Voice and conventions of a PCAOB-style audit memo on a specific area: (1)
+  Findings are classified Material Weakness / Significant Deficiency /
+  Observation — the LABEL drives downstream reporting. (2) Procedures
+  performed are documented. (3) Each finding has a root-cause analysis. (4)
+  Recommendations link to specific control remediations. (5) Management
+  response is captured; auditor register, precise and defensible.
+required_inputs:
+  - The audit area and scope
+  - Procedures performed
+  - The findings
+  - Severity criteria
+  - Root causes
+  - Management's response
 sections:
   - heading: Audit Area and Scope
     min_words: 260

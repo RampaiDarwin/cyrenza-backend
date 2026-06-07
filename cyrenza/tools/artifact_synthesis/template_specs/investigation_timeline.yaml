@@ -9,6 +9,29 @@ guidance: >-
   communications are quoted only under a clear privilege legend;
   summarise rather than quote when privilege is borderline. Final
   section offers working hypotheses, not legal conclusions.
+vertical: legal
+sub_domain: Investigations
+region: global
+aliases:
+  - "investigation timeline"
+  - "internal investigation timeline"
+  - "factual timeline"
+  - "chronology memo"
+  - "investigation chronology"
+document_dna: >-
+  Voice and conventions of an internal-investigation factual timeline: (1)
+  FACTUAL, not advocative — who did what, when. (2) Each event is tied to
+  SOURCE EVIDENCE (deposition, email, document) with a cite. (3) Key actors
+  and an evidence index are maintained. (4) Gaps and open questions are stated
+  honestly; working hypotheses are kept SEPARATE from established facts. (5) A
+  privilege legend is included; neutral investigator register.
+required_inputs:
+  - The investigation scope and trigger
+  - The source-evidence corpus
+  - Key actors
+  - The timeline events
+  - Known gaps
+  - Privilege constraints
 sections:
   - heading: Executive Summary
     min_words: 200

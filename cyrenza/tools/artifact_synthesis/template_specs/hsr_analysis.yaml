@@ -8,6 +8,30 @@ guidance: >-
   are the HSR item responses that require diligence now? Every
   threshold figure and exemption citation must be current — the HSR
   thresholds are re-indexed annually by the FTC in late January.
+vertical: legal
+sub_domain: Antitrust
+region: US
+aliases:
+  - "hsr analysis"
+  - "hart-scott-rodino analysis"
+  - "hsr filing analysis"
+  - "premerger notification analysis"
+  - "hsr reportability memo"
+document_dna: >-
+  Voice and conventions of a pre-filing Hart-Scott-Rodino analysis: (1)
+  Answers three questions IN ORDER — is the deal reportable under the size-of-
+  transaction and size-of-person tests; does any exemption apply; and if
+  reportable, what are the filing requirements and timeline. (2) Applies the
+  CURRENT-year adjusted thresholds precisely. (3) Runs an item-by-item
+  diligence checklist. (4) States the timeline and coordination. (5) Factual
+  antitrust-counsel register, no hedging on the thresholds.
+required_inputs:
+  - The transaction structure and value
+  - The parties' sizes (assets / sales)
+  - The acquiring / acquired persons
+  - Potential exemptions
+  - The current HSR thresholds
+  - The timeline
 sections:
   - heading: Executive Summary
     min_words: 150

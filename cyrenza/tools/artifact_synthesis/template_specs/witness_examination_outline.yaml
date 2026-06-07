@@ -7,6 +7,30 @@ guidance: >-
   questions, narrative) vs cross (hostile witness, leading
   questions, impeachment preparation). Exhibits + impeachment
   documents sequenced with examination topics.
+vertical: legal
+sub_domain: Litigation
+region: global
+aliases:
+  - "witness examination outline"
+  - "direct examination outline"
+  - "cross examination outline"
+  - "trial examination outline"
+  - "examination outline"
+document_dna: >-
+  Voice and conventions of a witness-examination outline (direct or cross):
+  (1) States the examination type and adapts to it — direct (friendly witness,
+  open questions, narrative) vs cross (hostile witness, leading questions,
+  impeachment). (2) States the examination objective. (3) Sequences exhibits
+  deliberately. (4) Anticipates opponent objections. (5) Distinct from a
+  deposition outline — this covers TACTICAL examination choices; trial-
+  advocacy register.
+required_inputs:
+  - The witness and examination type (direct / cross)
+  - The objective
+  - The witness's expected testimony
+  - Exhibits
+  - Impeachment material
+  - Anticipated objections
 sections:
   - heading: Witness + Examination Type
     min_words: 200

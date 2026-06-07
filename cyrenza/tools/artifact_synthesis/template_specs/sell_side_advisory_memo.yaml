@@ -6,6 +6,30 @@ guidance: >-
   exclusivity + closing conditions + post-closing transition +
   earn-out structuring. Audience is target board / shareholders /
   management.
+vertical: finance
+sub_domain: M&A Advisory
+region: global
+aliases:
+  - "sell-side advisory memo"
+  - "sell side m&a memo"
+  - "sell-side process memo"
+  - "divestiture advisory memo"
+  - "sale process memo"
+document_dna: >-
+  Voice and conventions of a sell-side M&A advisory memo: (1) Designs the
+  process — auction structure, CIM, management presentation, data room. (2)
+  Analyses the buyer universe and a bid-evaluation framework. (3) Covers LOI /
+  exclusivity and definitive-agreement negotiation. (4) Addresses earn-out /
+  deferred consideration and post-closing transition where applicable. (5)
+  Audience is the target board / shareholders; banker register, recommendation
+  explicit.
+required_inputs:
+  - The target and financials
+  - The process design
+  - The buyer universe
+  - Valuation
+  - Bid / LOI status
+  - Deal structure (earn-out etc.)
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 300

@@ -5,6 +5,29 @@ guidance: >-
   lenders and indicative terms. Sensitivity on rate, LTV, and DSCR is
   mandatory. Execution Timeline includes quote, LOI, underwriting,
   closing.
+vertical: finance
+sub_domain: Capital Markets
+region: global
+aliases:
+  - "capital markets memo"
+  - "financing strategy memo"
+  - "debt strategy memo"
+  - "equity strategy memo"
+  - "capital raise memo"
+document_dna: >-
+  Voice and conventions of a capital-markets (debt or equity) strategy memo:
+  (1) The Lender / Investor Universe NAMES specific counterparties and
+  indicative terms. (2) Sensitivity on rate, LTV, and DSCR is MANDATORY. (3)
+  The execution timeline runs quote, LOI, underwriting, closing. (4) Use of
+  proceeds and the sponsor / asset overview are stated. (5) The recommendation
+  is explicit; every figure sourced; capital-markets register.
+required_inputs:
+  - The capital need and use of proceeds
+  - The sponsor and asset
+  - Lender / market terms
+  - Sizing inputs (rate / LTV / DSCR)
+  - The execution timeline
+  - Risk factors
 sections:
   - heading: Executive Summary and Recommendation
     min_words: 280
