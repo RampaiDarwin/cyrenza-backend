@@ -7,6 +7,30 @@ guidance: >-
   rating + price target + DCF + comps + precedents + sector
   framework + earnings model + catalyst calendar + risk discussion.
   MIFID II + house compliance disclosures.
+vertical: finance
+sub_domain: Equity Research
+region: global
+aliases:
+  - "equity research"
+  - "equity research report"
+  - "sell-side research"
+  - "research initiation"
+  - "analyst report"
+document_dna: >-
+  Voice and conventions of a sell-side equity research report: (1) Leads with
+  the investment thesis, the RATING, and the PRICE TARGET. (2) Valuation is
+  triangulated across DCF, comparables, and precedents. (3) An earnings model
+  and forecast support the target. (4) A catalyst calendar and key risks are
+  stated. (5) Required compliance and disclosure (analyst certification,
+  disclaimers) appear; institutional buy-side audience; sell-side register,
+  every estimate sourced.
+required_inputs:
+  - The company and financials
+  - The thesis, rating, and price target
+  - Valuation inputs (DCF / comps / precedents)
+  - The earnings model
+  - Catalysts
+  - Required compliance disclosures
 sections:
   - heading: Investment Summary + Rating
     min_words: 300

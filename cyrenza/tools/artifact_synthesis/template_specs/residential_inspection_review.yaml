@@ -8,6 +8,30 @@ guidance: >-
   the negotiation posture: repair request, credit, re-inspection,
   walk. Dollar estimates for material items. Every finding cites
   the page + section in the inspector's report.
+vertical: residential_real_estate
+sub_domain: Transaction / Inspection
+region: global
+aliases:
+  - "residential inspection review"
+  - "home inspection review"
+  - "inspection report review"
+  - "inspection summary memo"
+  - "inspection negotiation memo"
+document_dna: >-
+  Voice and conventions of a home-inspection review: (1) Distils the
+  inspector's findings into three categories — material, cosmetic, and DEAL-
+  KILLING — rather than reciting the report. (2) Recommends a negotiation
+  posture: repair request, credit, re-inspection, or walk. (3) Attaches dollar
+  estimates to material items so the negotiation is concrete. (4) Separates
+  quasi-legal / permit / documentation issues from physical defects. (5)
+  Honest about normal wear vs a real defect — does not inflate; agent
+  register.
+required_inputs:
+  - The inspection report
+  - The property and contract
+  - Which side the agent represents
+  - Local repair-cost benchmarks
+  - The deal timeline / contingency window
 sections:
   - heading: Executive Summary
     min_words: 150

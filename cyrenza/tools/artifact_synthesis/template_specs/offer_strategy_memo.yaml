@@ -6,6 +6,31 @@ guidance: >-
   offer terms, contingencies, escalation clause considerations,
   and closing-timeline positioning. Critical in multi-offer
   environments where non-price terms drive wins.
+vertical: residential_real_estate
+sub_domain: Buyer Representation
+region: global
+aliases:
+  - "offer strategy memo"
+  - "offer strategy"
+  - "offer recommendation memo"
+  - "bid strategy memo"
+  - "offer terms memo"
+document_dna: >-
+  Voice and conventions of a buyer-agent offer strategy memo for a specific
+  property: (1) Grounds the offer price in comparable sales, not a round
+  number. (2) In multi-offer environments, NON-PRICE terms (contingency
+  waivers, close timeline, leaseback, earnest money) are treated as the levers
+  that win. (3) Escalation-clause analysis states the cap and the increment
+  logic explicitly. (4) Includes a fallback / alternate-property plan so the
+  buyer is not cornered. (5) Decisive final recommendation; agent strategy
+  register, candid about competition.
+required_inputs:
+  - The property and the buyer
+  - Comparable sales / market context
+  - The competitive situation (multi-offer?)
+  - The buyer's maximum and priorities
+  - Financing / pre-approval
+  - The seller's likely motivations
 sections:
   - heading: Property + Buyer Context
     min_words: 250

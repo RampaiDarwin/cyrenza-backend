@@ -7,6 +7,31 @@ guidance: >-
   Output drives invest / hold / divest / spin decisions at the
   portfolio level. Distinct from SOTP valuation — this is
   strategic-role assessment, not valuation-per-se.
+vertical: consulting
+sub_domain: Corporate Strategy
+region: global
+aliases:
+  - "portfolio review memo"
+  - "business portfolio review"
+  - "portfolio assessment memo"
+  - "bu portfolio review"
+  - "portfolio strategy memo"
+document_dna: >-
+  Voice and conventions of a multi-business-unit portfolio review memo: (1)
+  Each BU is assessed on strategic fit, market attractiveness, ability-to-win,
+  financial contribution, and growth potential. (2) The assessment drives
+  invest / hold / divest / spin decisions per BU. (3) Portfolio synergy across
+  BUs is analysed, not assumed. (4) A recommended portfolio configuration is
+  stated with financial and shareholder impact. (5) Distinct from a sum-of-
+  the-parts valuation — this is strategic, not just arithmetic; board
+  register.
+required_inputs:
+  - The BU list and financials
+  - Strategic-fit data
+  - Market-attractiveness data
+  - Competitive position per BU
+  - The synergy map
+  - The portfolio strategy
 sections:
   - heading: Portfolio Overview
     min_words: 300

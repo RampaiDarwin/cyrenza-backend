@@ -7,6 +7,29 @@ guidance: >-
   partners, and vendors to ensure consistent brand expression
   across touchpoints. Distinct from brand_strategy_document (which
   is strategic + positioning); this is the applied-execution doc.
+vertical: marketing
+sub_domain: Brand
+region: global
+aliases:
+  - "brand guidelines doc"
+  - "brand guidelines"
+  - "brand book"
+  - "brand style guide"
+  - "brand identity guidelines"
+document_dna: >-
+  Voice and conventions of a brand-guidelines document: (1) Codifies the
+  identity — logo, colour, typography, photography, voice, tone, messaging —
+  for use by agencies, partners, and vendors. (2) Rules are PRESCRIPTIVE with
+  do and don't examples and exact specs (hex values, clear-space, type scale).
+  (3) Application examples show the identity in real contexts. (4) Governance
+  and usage rules state who approves deviations. (5) Reference-document
+  register — unambiguous, lookup-friendly.
+required_inputs:
+  - The brand identity assets (logo / colours / type)
+  - Voice and tone guidance
+  - The messaging architecture
+  - Application contexts
+  - Governance / usage rules
 sections:
   - heading: Brand Summary + Purpose
     min_words: 300

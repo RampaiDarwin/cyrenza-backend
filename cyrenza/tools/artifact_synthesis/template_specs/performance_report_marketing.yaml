@@ -6,6 +6,30 @@ guidance: >-
   trends, spend efficiency (CAC, CAC-payback, ROAS), and
   recommendations. Period-over-period comparison. Distinct from
   generic performance_report.
+vertical: marketing
+sub_domain: Analytics
+region: global
+aliases:
+  - "marketing performance report"
+  - "campaign performance report"
+  - "marketing analytics report"
+  - "marketing results report"
+  - "funnel performance report"
+document_dna: >-
+  Voice and conventions of a marketing performance report: (1) Reports
+  campaign and full-funnel performance with channel and campaign attribution.
+  (2) Funnel metrics and conversion trends are shown period-over-period. (3)
+  Spend efficiency is quantified — CAC, CAC-payback, ROAS. (4) The attribution
+  methodology is stated, not implied. (5) Optimisations and learnings lead to
+  specific recommendations for the next period; analyst register, every number
+  sourced.
+required_inputs:
+  - The reporting scope and period
+  - Channel / campaign data
+  - Funnel metrics
+  - Spend data
+  - The attribution methodology
+  - Prior-period baseline
 sections:
   - heading: Reporting Scope + Period
     min_words: 250

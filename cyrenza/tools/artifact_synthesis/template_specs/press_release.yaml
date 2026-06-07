@@ -7,6 +7,30 @@ guidance: >-
   from broader PR plan — this is the distributable document.
   Distributed via newswire (PR Newswire, Business Wire, GlobeNewswire)
   + direct-to-journalist.
+vertical: marketing
+sub_domain: Public Relations
+region: global
+aliases:
+  - "press release"
+  - "news release"
+  - "media release"
+  - "pr announcement"
+  - "press statement"
+document_dna: >-
+  Voice and conventions of a formal AP-style press release: (1) Inverted
+  pyramid — headline and subhead, then a dateline and a lead paragraph that
+  states the news in the first sentence. (2) Supporting details follow in
+  descending importance. (3) Carries a substantive executive quote, not
+  filler. (4) Includes the About-the-company boilerplate and, for public
+  companies, a forward-looking-statements disclaimer. (5) Distributable as-is
+  via newswire; media contact included; no marketing hyperbole.
+required_inputs:
+  - The announcement
+  - The key facts (who / what / when / where / why)
+  - The executive quote source
+  - The company boilerplate
+  - Public-company status
+  - Media contact
 sections:
   - heading: Headline + Subhead
     min_words: 150

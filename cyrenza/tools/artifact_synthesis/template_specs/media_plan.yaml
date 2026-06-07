@@ -5,6 +5,30 @@ guidance: >-
   amounts per channel, not percentages alone). Measurement section names
   attribution approach — MMM, MTA, or holdout. Optimisation section is
   proactive, not reactive.
+vertical: marketing
+sub_domain: Media
+region: global
+aliases:
+  - "media plan"
+  - "media planning document"
+  - "channel plan"
+  - "paid media plan"
+  - "media buying plan"
+document_dna: >-
+  Voice and conventions of a media plan: (1) Heavy on tables; the channel
+  allocation is SPECIFIC in dollar amounts per channel, not percentages alone.
+  (2) Flighting and cadence are laid out over the calendar. (3) Reach and
+  frequency are projected, not assumed. (4) KPIs are stated by channel. (5)
+  The measurement section NAMES the attribution approach (MMM, MTA, or
+  holdout) and optimisation is proactive, not reactive; media-planner
+  register.
+required_inputs:
+  - The budget
+  - The target audience
+  - The channels
+  - Flighting constraints
+  - KPI targets
+  - The attribution / measurement approach
 sections:
   - heading: Plan Summary
     min_words: 200

@@ -10,6 +10,29 @@ guidance: >-
   hypothesis updates traced to specific expert input. Never
   over-generalise — a single expert is one data point, not
   a market pattern.
+vertical: consulting
+sub_domain: Primary Research
+region: global
+aliases:
+  - "expert network synthesis"
+  - "expert call synthesis"
+  - "expert interview synthesis"
+  - "expert network memo"
+  - "primary research synthesis"
+document_dna: >-
+  Voice and conventions of an expert-network synthesis (GLG / AlphaSights /
+  Third Bridge / Guidepoint): (1) EVERY claim cites the specific expert by
+  redacted identifier, role, and tenure. (2) Contradictions and divergence
+  across experts are surfaced, not smoothed into false consensus. (3) Key
+  numerical claims are flagged with the confidence the source supports. (4)
+  Findings update the working-hypothesis tree explicitly. (5) Methodology and
+  compliance notes (MNPI screening) are stated; analytical register.
+required_inputs:
+  - The interview transcripts / notes
+  - The expert-pool composition
+  - The hypothesis tree
+  - The key questions
+  - Compliance constraints (MNPI screening)
 sections:
   - heading: Executive Summary
     min_words: 250

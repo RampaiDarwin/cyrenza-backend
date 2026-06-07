@@ -10,6 +10,28 @@ guidance: >-
   recommendation) structure. Action-oriented title phrasing in
   full sentences. Every number + every claim carries an
   in-slide source cite.
+vertical: consulting
+sub_domain: Slide
+region: global
+aliases:
+  - "mbb slide"
+  - "consulting slide"
+  - "mckinsey slide"
+  - "action title slide"
+  - "pyramid principle slide"
+document_dna: >-
+  Voice and conventions of a single MBB-style consulting slide: (1) Pyramid
+  Principle — the TITLE states the governing thought (the so-what, not the
+  topic). (2) Supporting sub-messages roll up to the title and are MECE. (3)
+  One chart or visual carries the data that supports the message. (4) A source
+  footer attributes the data. (5) Action-title discipline throughout — no
+  decorative or topic-only titles.
+required_inputs:
+  - The message (the so-what)
+  - The supporting data
+  - The audience
+  - The data source
+  - The surrounding deck context
 sections:
   - heading: Slide Title (TSR)
     min_words: 50

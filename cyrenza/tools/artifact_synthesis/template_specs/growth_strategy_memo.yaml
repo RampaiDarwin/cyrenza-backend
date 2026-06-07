@@ -5,6 +5,30 @@ guidance: >-
   (organic + inorganic), investment requirements, expected
   returns, and execution timeline. Strategic deliverable for
   board / CEO on where to invest for growth.
+vertical: consulting
+sub_domain: Corporate Strategy
+region: global
+aliases:
+  - "growth strategy memo"
+  - "growth strategy"
+  - "growth plan memo"
+  - "growth vector memo"
+  - "expansion strategy memo"
+document_dna: >-
+  Voice and conventions of a growth-strategy memo: (1) Identifies PRIORITISED
+  growth vectors across organic and inorganic, not a wish list. (2) Each
+  vector is assessed on size of prize, feasibility, time-to-impact, and
+  capability fit. (3) The recommended growth portfolio carries investment
+  requirements and expected returns. (4) M&A considerations and capability /
+  organisational requirements are addressed. (5) Risks and mitigations are
+  paired; board / CEO register, decision-oriented.
+required_inputs:
+  - Current state and the growth imperative
+  - The growth-vector universe
+  - Market / opportunity data
+  - Capability assessment
+  - Investment capacity
+  - The board's risk appetite
 sections:
   - heading: Current-State + Growth Imperative
     min_words: 350

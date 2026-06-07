@@ -6,6 +6,30 @@ guidance: >-
   basis + hedge accounting + treasury policy + dollar-roll +
   convexity hedging + ALM asset-liability management. Audience is
   treasurer + CFO + risk-management committee.
+vertical: finance
+sub_domain: Treasury / Risk
+region: global
+aliases:
+  - "fx rates advisory memo"
+  - "fx hedging memo"
+  - "interest rate hedging memo"
+  - "fx risk memo"
+  - "hedging advisory memo"
+document_dna: >-
+  Voice and conventions of an FX and interest-rate risk advisory memo: (1)
+  Quantifies the exposure FIRST, then recommends a hedging strategy (forwards
+  / swaps / options / cross-currency basis). (2) Product selection is
+  justified, not defaulted. (3) The hedge-ACCOUNTING framework (ASC 815 / IFRS
+  9 designation) is addressed. (4) Pricing and curve analysis support the
+  structure; counterparty and ISDA documentation are covered. (5) Stress
+  testing and a treasury-policy framework anchor it; treasurer / CFO register.
+required_inputs:
+  - The FX / rate exposure
+  - The risk tolerance / treasury policy
+  - Hedge-product options
+  - Pricing / curve data
+  - Hedge-accounting requirements
+  - Counterparty / ISDA status
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 250

@@ -10,6 +10,31 @@ guidance: >-
   operating model, structural design, role + level + span
   framework, transition plan, change management, and
   measurement.
+vertical: consulting
+sub_domain: Organisation
+region: global
+aliases:
+  - "org redesign memo"
+  - "organisational redesign memo"
+  - "organizational redesign memo"
+  - "reorg memo"
+  - "operating model redesign memo"
+document_dna: >-
+  Voice and conventions of a consulting org-redesign engagement memo (post-M&A
+  / leadership-change / pivot): (1) Opens with the engagement mandate and the
+  trigger. (2) Runs a current-state diagnostic before proposing a target
+  operating model. (3) Specifies the role / level / span framework and the
+  decision-rights / governance model. (4) Carries a transition plan with
+  change-management, communications, and candid talent / workforce
+  implications (including reductions). (5) States measurement and success
+  criteria; engagement register, distinct from generic org planning.
+required_inputs:
+  - The engagement mandate and trigger
+  - Current-state org data
+  - Strategic imperatives
+  - Target operating-model intent
+  - Talent / workforce data
+  - Change-readiness assessment
 sections:
   - heading: Engagement Context + Mandate
     min_words: 250

@@ -5,6 +5,30 @@ guidance: >-
   names actual counterparties — no "diversified counterparty exposure"
   without names. Covenant Compliance shows current vs threshold with
   headroom.
+vertical: finance
+sub_domain: Treasury
+region: global
+aliases:
+  - "treasury review"
+  - "treasury report"
+  - "liquidity review"
+  - "capital structure review"
+  - "treasury position review"
+document_dna: >-
+  Voice and conventions of a treasury review: (1) Reviews the liquidity
+  position and capital structure with the numbers. (2) The Counterparty Risk
+  section NAMES actual counterparties — never diversified-exposure language
+  without names. (3) Covenant Compliance shows current vs threshold WITH the
+  headroom. (4) The debt schedule, maturities, and FX / interest-rate
+  exposures are laid out. (5) A cash-flow forecast supports the
+  recommendations; treasurer register, precise.
+required_inputs:
+  - The liquidity position
+  - The debt schedule and covenants
+  - The counterparty list
+  - FX / rate exposures
+  - The cash-flow forecast
+  - Capital-structure targets
 sections:
   - heading: Executive Summary
     min_words: 260

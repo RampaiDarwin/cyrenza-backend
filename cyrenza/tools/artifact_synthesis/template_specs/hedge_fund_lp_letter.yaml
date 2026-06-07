@@ -6,6 +6,30 @@ guidance: >-
   diligence + AGM materials + attribution analysis + capacity +
   liquidity-event communications. Audience is institutional LP +
   family office + endowment / foundation investors.
+vertical: finance
+sub_domain: Hedge Funds / LP Communications
+region: global
+aliases:
+  - "hedge fund lp letter"
+  - "lp letter"
+  - "investor letter"
+  - "hedge fund investor letter"
+  - "quarterly lp letter"
+document_dna: >-
+  Voice and conventions of a hedge-fund LP letter (monthly / quarterly / DDQ /
+  AGM): (1) Reports performance gross and net, with attribution by strategy
+  and position. (2) Top contributors and detractors are NAMED. (3) Risk
+  metrics and exposure (gross / net, factor) are shown. (4) Market and macro
+  commentary connects to positioning, not generic outlook. (5) AUM and
+  investor activity, fees and expenses, and DDQ / ODD operational detail (when
+  applicable) are covered; institutional register, no marketing language.
+required_inputs:
+  - Performance data (gross / net)
+  - Attribution by position / strategy
+  - Risk and exposure metrics
+  - AUM and investor flows
+  - The period
+  - The letter type (monthly / quarterly / DDQ / AGM)
 sections:
   - heading: Executive Summary + Performance
     min_words: 300
