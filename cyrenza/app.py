@@ -27,7 +27,6 @@ from cyrenza.routers import (
     eval as eval_router,          # Tranche 9 9A
     watchers as watchers_router,  # Tranche 9 9B
     batches as batches_router,    # Tier A2 — batch-run status
-    benchmarks as benchmarks_router,  # Capability 2 — public benchmarks
     daily_brief as daily_brief_router,  # Capability 5 — proactive daily brief
     matters as matters_router,    # Phase H Week 3 — matter dashboard endpoints
     matter_shares as matter_shares_router,  # Phase I (B) — external shares
@@ -517,8 +516,6 @@ def create_app() -> FastAPI:
     # Tranche 9 9B — Watchers CRUD + firings feed.
     app.include_router(watchers_router.router, prefix="/v1")
     app.include_router(batches_router.router, prefix="/v1")
-    # Capability 2 — public benchmark reports (NO /v1 prefix, NO auth).
-    app.include_router(benchmarks_router.router)
     # Capability 5 — daily-brief user endpoints (auth required, /v1).
     app.include_router(daily_brief_router.router, prefix="/v1")
     # Firm-knowledge reads — user-facing view over the moat (auth, /v1).

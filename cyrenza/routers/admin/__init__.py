@@ -24,13 +24,6 @@ from fastapi import APIRouter
 # Phase H Week 5 — admin endpoints for the matter async-work queue.
 from cyrenza.routers.admin.async_work import router as _async_work_router
 
-# Capability 2 — benchmark triage endpoints.
-from cyrenza.routers.admin.benchmarks import (
-    get_benchmark_run,
-    list_benchmark_runs,
-)
-from cyrenza.routers.admin.benchmarks import router as _benchmarks_admin_router
-
 # PR-F2 — connector KEK rotation workflow.
 from cyrenza.routers.admin.connectors import (
     backfill_envelope,
@@ -194,7 +187,6 @@ router.include_router(_shadow_tests_router)
 router.include_router(_routing_tuner_router)
 router.include_router(_connectors_admin_router)
 router.include_router(_learning_router)
-router.include_router(_benchmarks_admin_router)
 router.include_router(_firm_pov_router)
 router.include_router(_embedding_budget_router)
 router.include_router(_walls_router)
