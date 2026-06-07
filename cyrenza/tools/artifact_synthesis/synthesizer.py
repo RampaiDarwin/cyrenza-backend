@@ -252,6 +252,16 @@ def _parse_synthesis_json(raw: str) -> dict[str, Any]:
     else:
         candidate = _extract_first_json_object(raw)
         if candidate is None:
+            # Truncated (hit max_tokens) or an unclosed code fence — try to
+            # salvage the section objects that completed before the cutoff,
+            # rather than discarding the whole synthesis.
+            salvaged = _salvage_truncated_sections(raw)
+            if salvaged is not None:
+                logger.warning(
+                    "artifact_synthesis_salvaged_truncated_output",
+                    n_sections=len(salvaged["sections"]),
+                )
+                return salvaged
             raise SynthesizerError("No JSON object found in synthesis output")
 
     # Strip trailing commas that models sometimes emit.
@@ -303,6 +313,84 @@ def _extract_first_json_object(raw: str) -> str | None:
             if depth == 0:
                 return raw[start : i + 1]
     return None
+
+
+def _salvage_truncated_sections(raw: str) -> dict[str, Any] | None:
+    """Best-effort recovery when the model's JSON is truncated (it hit
+    max_tokens) or wrapped in an UNCLOSED code fence. Strips a leading fence,
+    recovers the title and every COMPLETE section object before the truncation
+    point, and returns a minimal ``{title, sections}`` dict. Returns None if
+    nothing usable is found.
+
+    This applies the never-fail-artifact principle to truncation: ship the
+    sections that completed rather than discarding the whole synthesis. Helps
+    any model that truncates or forgets the closing fence — not just local
+    ones.
+    """
+    # Strip a leading code-fence opener (```json / ```), closed or not.
+    text = re.sub(r"^\s*```(?:json)?\s*\n?", "", raw)
+
+    tm = re.search(r'"title"\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+    try:
+        title = json.loads(f'"{tm.group(1)}"') if tm else ""
+    # rationale: title is best-effort during salvage; fall back to empty on any decode quirk
+    except Exception:
+        title = ""
+
+    sm = re.search(r'"sections"\s*:\s*\[', text)
+    if not sm:
+        return None
+
+    i = sm.end()
+    n = len(text)
+    sections: list[dict[str, Any]] = []
+    while i < n:
+        while i < n and text[i] in " \t\r\n,":
+            i += 1
+        if i >= n or text[i] != "{":
+            break  # end of array (']') or truncation between objects
+        # Balanced-scan a single object, string/escape aware.
+        depth = 0
+        in_string = False
+        escape = False
+        start = i
+        closed = False
+        j = i
+        while j < n:
+            ch = text[j]
+            if in_string:
+                if escape:
+                    escape = False
+                elif ch == "\\":
+                    escape = True
+                elif ch == '"':
+                    in_string = False
+            elif ch == '"':
+                in_string = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    closed = True
+                    j += 1
+                    break
+            j += 1
+        if not closed:
+            break  # truncated mid-object — stop here
+        obj_text = re.sub(r",(\s*[}\]])", r"\1", text[start:j])
+        try:
+            obj = json.loads(obj_text)
+        # rationale: a malformed mid-stream object ends salvage; keep what we have
+        except Exception:
+            break
+        if isinstance(obj, dict) and obj.get("heading") and obj.get("body"):
+            sections.append(obj)
+        i = j
+
+    if not sections:
+        return None
+    return {"title": title, "sections": sections}
 
 
 def _to_sections(parsed: dict[str, Any]) -> list[SynthesizedSection]:

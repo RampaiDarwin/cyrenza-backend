@@ -120,8 +120,10 @@ async def _run(label: str, *, dna_on: bool) -> str:
     t0 = time.monotonic()
     try:
         system_prompt, messages = prompts.build_synthesis_messages(spec)
+        # Enough headroom for both arms to complete a fair comparison; the
+        # parser salvages anyway if a slow model still truncates.
         result = await synthesize(
-            spec, system_prompt, messages, max_output_tokens=1500
+            spec, system_prompt, messages, max_output_tokens=3000
         )
         md = result.to_markdown()
     except Exception as exc:  # noqa: BLE001 — dev smoke; surface the cause plainly
