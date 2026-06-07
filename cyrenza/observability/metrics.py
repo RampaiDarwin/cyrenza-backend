@@ -136,6 +136,22 @@ try:
         registry=_REGISTRY,
     )
 
+    # Product Rethink (reviewer demotion) — SHADOW rehearsal. The editorial
+    # reviewer still runs on every artifact; this records what the
+    # exception-trigger gate WOULD have decided alongside the reviewer's actual
+    # verdict. The cell to watch is would_skip=true & reviewer_flagged=true:
+    # artifacts the gate would have skipped but the reviewer actually caught —
+    # the false-skip rate that decides whether the demotion is safe. Bounded
+    # cardinality: 2 x 2 x 3 series.
+    REVIEWER_GATING_SHADOW_TOTAL = Counter(
+        "cyrenza_reviewer_gating_shadow_total",
+        "Shadow rehearsal of the reviewer demotion: would the exception-trigger "
+        "gate have skipped this reviewer call, and did the reviewer actually "
+        "flag a blocking/major issue",
+        ["would_skip", "reviewer_flagged", "reason"],
+        registry=_REGISTRY,
+    )
+
     LEARNING_EDITS_CLUSTERED_TOTAL = Counter(
         "learning_edits_clustered_total",
         "Workflow edits that fell into a cluster large enough to trigger refinement",
@@ -1731,6 +1747,28 @@ def record_tool_circuit_open(*, tool_name: str) -> None:
     """Phase 5 — per-turn per-tool rolling failure window saturated."""
     if _METRICS_AVAILABLE:
         TOOL_CIRCUIT_OPEN_TOTAL.labels(tool_name=tool_name[:64]).inc()
+
+
+def record_reviewer_gating_shadow(
+    *, would_skip: bool, reviewer_flagged: bool, reason: str
+) -> None:
+    """Shadow signal for the reviewer demotion (Product Rethink). The reviewer
+    still runs on every artifact; this records what the exception-trigger gate
+    would have decided next to the reviewer's actual verdict. Watch the
+    would_skip=true + reviewer_flagged=true cell — the false-skip rate that
+    decides whether demoting the always-on reviewer is safe."""
+    if _METRICS_AVAILABLE:
+        REVIEWER_GATING_SHADOW_TOTAL.labels(
+            would_skip=str(bool(would_skip)).lower(),
+            reviewer_flagged=str(bool(reviewer_flagged)).lower(),
+            reason=reason,
+        ).inc()
+    logger.info(
+        "reviewer_gating_shadow",
+        would_skip=bool(would_skip),
+        reviewer_flagged=bool(reviewer_flagged),
+        reason=reason,
+    )
 
 
 def record_artifact_generic_fallback(requested_type: str) -> None:

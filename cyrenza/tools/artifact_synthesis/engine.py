@@ -717,6 +717,25 @@ async def synthesize_and_review(
     content = synthesis_result.to_markdown()
     sources_summary = _sources_summary(synthesis_result)
 
+    # Shadow rehearsal — reviewer demotion (Product Rethink: construction over
+    # correction). Compute what the exception-trigger gate WOULD decide; the
+    # reviewer still runs on every artifact below. Fail-open — this never
+    # affects delivery. The metric is emitted after the verdict so we can watch
+    # the false-skip rate (would_skip & reviewer_flagged) that would justify
+    # flipping the always-on default.
+    try:
+        from cyrenza.tools.artifact_synthesis.reviewer_gating import (
+            reviewer_decision as _reviewer_decision,
+        )
+
+        _gate_decision = _reviewer_decision(
+            spec.artifact_type or "report",
+            gate_failed=bool(getattr(synthesis_result, "quality_gate_failed", False)),
+        )
+    # rationale: shadow rehearsal is best-effort instrumentation; never affects synthesis delivery
+    except Exception:
+        _gate_decision = None
+
     # Step 1b — pull prior firm-generated artifacts on the same matter /
     # client / topic so the reviewer can perform the SELF-CONTRADICTION
     # check (issue code ``prior_firm_work_contradiction``). Fail-open:
@@ -746,6 +765,24 @@ async def synthesize_and_review(
         review_status = "passed"
     else:
         review_status = "failed"
+
+    # Shadow emit — reviewer demotion rehearsal (see Step 1b). Records what the
+    # gate would have decided next to the reviewer's actual verdict. The
+    # would_skip=true & reviewer_flagged=true cell is the false-skip rate.
+    if _gate_decision is not None:
+        try:
+            from cyrenza.observability.metrics import (
+                record_reviewer_gating_shadow,
+            )
+
+            record_reviewer_gating_shadow(
+                would_skip=not _gate_decision.invoke,
+                reviewer_flagged=bool(getattr(verdict, "has_blocking_or_major", False)),
+                reason=_gate_decision.reason,
+            )
+        # rationale: shadow metric emit is best-effort; never affects synthesis delivery
+        except Exception:
+            pass
 
     # Capability 2 — conviction ceiling. When the artifact has a
     # recommendation/decision section AND the reviewer scored its
