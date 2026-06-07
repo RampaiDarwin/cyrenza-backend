@@ -249,3 +249,47 @@ def test_dna_specs_carry_required_inputs():
             if len(spec.get("required_inputs") or []) < 3:
                 weak.append(spec.get("id"))
     assert not weak, f"DNA specs with fewer than 3 required_inputs: {sorted(weak)}"
+
+
+# ---------------------------------------------------------------------------
+# Local / OpenAI-compatible inference routing (Ollama path).
+#
+# With no paid provider, setting local_model routes EVERY call to the local
+# model via the OpenAI provider (which targets openai_base_url). These tests
+# lock both branches so the dead-provider redirect and the local override
+# can't silently swap.
+# ---------------------------------------------------------------------------
+
+def test_local_model_routes_everything_to_openai_provider(monkeypatch):
+    from types import SimpleNamespace
+
+    from cyrenza.llm import registry
+
+    monkeypatch.setattr(
+        "cyrenza.config.get_settings",
+        lambda: SimpleNamespace(
+            local_model="qwen2.5",
+            openai_base_url="http://localhost:11434/v1",
+        ),
+    )
+    for mid in ("claude-opus-4-6", "gpt-5.4", "gemini-2.5-flash"):
+        m = registry.live_equivalent_model(registry.get_model(mid))
+        assert m.model_id == "qwen2.5", mid
+        assert m.provider == "openai", mid
+        assert m.input_price_per_m == 0.0
+        assert m.output_price_per_m == 0.0
+
+
+def test_no_local_model_preserves_dead_provider_redirect(monkeypatch):
+    from types import SimpleNamespace
+
+    from cyrenza.llm import registry
+
+    monkeypatch.setattr(
+        "cyrenza.config.get_settings",
+        lambda: SimpleNamespace(local_model="", openai_base_url=""),
+    )
+    m = registry.live_equivalent_model(registry.get_model("claude-opus-4-6"))
+    # Falls through to the dead-provider redirect (gpt-5.4) — unchanged.
+    assert m.provider == "openai"
+    assert m.model_id == "gpt-5.4"

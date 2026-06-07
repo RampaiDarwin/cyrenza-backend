@@ -127,6 +127,17 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     google_api_key: str = ""
 
+    # Local / OpenAI-compatible inference (Ollama, Groq, OpenRouter, ...).
+    # When openai_base_url is set, the OpenAI provider targets it instead of
+    # api.openai.com — letting Cyrenza run with no paid provider. local_model,
+    # when set, is the model id EVERY tier resolves to at call time (the Ollama
+    # model you pulled, e.g. "qwen2.5"), routed through the OpenAI provider so
+    # the base_url applies. Leave both empty for normal cloud-provider routing.
+    #   export OPENAI_BASE_URL=http://localhost:11434/v1
+    #   export LOCAL_MODEL=qwen2.5
+    openai_base_url: str = ""
+    local_model: str = ""
+
     # --- Embeddings ---
     embedding_model: str = "text-embedding-3-small"
     embedding_dimensions: int = 1536

@@ -280,7 +280,13 @@ class OpenAIProvider(LLMProvider):
         if self._client is None:
             import openai
             settings = get_settings()
-            self._client = openai.AsyncOpenAI(api_key=settings.openai_api_key)
+            # When openai_base_url is set (Ollama / Groq / OpenRouter / any
+            # OpenAI-compatible endpoint), target it instead of api.openai.com.
+            # Local endpoints ignore the key but the SDK requires a non-empty
+            # one, so fall back to a placeholder.
+            base_url = (settings.openai_base_url or "").strip() or None
+            api_key = settings.openai_api_key or ("local" if base_url else "")
+            self._client = openai.AsyncOpenAI(api_key=api_key, base_url=base_url)
         return self._client
 
     @property

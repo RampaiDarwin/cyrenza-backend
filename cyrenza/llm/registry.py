@@ -304,14 +304,38 @@ def get_model(model_id: str) -> ModelInfo:
 
 
 def live_equivalent_model(model: ModelInfo) -> ModelInfo:
-    """Map a billing-dead provider's model to its live OpenAI equivalent.
+    """Map a requested model to the one a live provider will actually serve.
 
     Applied at CALL time (stream_with_fallback) so an actual LLM call never
     tries a dead provider as primary — while get_model stays a pure lookup
-    that preserves real identities for pricing / tokenizer / eval. Returns
-    the model unchanged when it has no redirect entry. Empty
-    ``_DEAD_PROVIDER_REDIRECT`` when Anthropic/Google credits return.
+    that preserves real identities for pricing / tokenizer / eval.
+
+    Order:
+      1. If ``local_model`` is configured (Ollama / local OpenAI-compatible
+         endpoint), EVERY call routes to it via the OpenAI provider — this is
+         what lets Cyrenza run with no paid provider. Prices are 0 (local).
+      2. Else apply ``_DEAD_PROVIDER_REDIRECT`` (empty when credits return).
+      3. Else return the model unchanged.
     """
+    try:
+        from cyrenza.config import get_settings
+
+        local = (get_settings().local_model or "").strip()
+    # rationale: settings access is best-effort; fall through to the redirect map on any error
+    except Exception:
+        local = ""
+    if local:
+        return ModelInfo(
+            model_id=local,
+            provider="openai",  # routed through OpenAIProvider -> openai_base_url
+            display_name=f"Local ({local})",
+            context_window=32_768,
+            max_output_tokens=4_096,
+            input_price_per_m=0.0,
+            output_price_per_m=0.0,
+            supports_tools=True,
+            supports_streaming=True,
+        )
     target = _DEAD_PROVIDER_REDIRECT.get(model.model_id)
     return MODELS.get(target, model) if target else model
 
