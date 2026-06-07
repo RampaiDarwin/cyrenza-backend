@@ -6,6 +6,29 @@ guidance: >-
   approach. Uses mix of firmographic / behavioural / needs-based
   segmentation. Output drives sales + marketing + product
   prioritisation.
+vertical: consulting
+sub_domain: Segmentation
+region: global
+aliases:
+  - "customer segmentation study"
+  - "segmentation study (customer)"
+  - "customer segments study"
+  - "customer segmentation analysis"
+  - "market segmentation study"
+document_dna: >-
+  Voice and conventions of a customer-segmentation study: (1) Identifies
+  differentiated customer groups with distinct needs, economics, and best-
+  service approach. (2) Uses a named mix of firmographic / behavioural /
+  needs-based segmentation. (3) Quantifies segment economics. (4) Prioritises
+  segments. (5) Draws go-to-market implications and an implementation roadmap;
+  analytical register.
+required_inputs:
+  - The segmentation objective
+  - The data sources
+  - The methodology
+  - The segments
+  - Segment economics
+  - Targeting priorities
 sections:
   - heading: Study Scope + Objectives
     min_words: 250

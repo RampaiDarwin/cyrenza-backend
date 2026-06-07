@@ -7,6 +7,28 @@ guidance: >-
   funding event. Includes specific call amount + use of proceeds
   + timing + context, and must comply with LP-agreement
   requirements.
+vertical: finance
+sub_domain: Funds / LP Communications
+region: global
+aliases:
+  - "capital call memo"
+  - "lp capital call memo"
+  - "capital call notice"
+  - "drawdown notice memo"
+  - "capital call notification"
+document_dna: >-
+  Voice and conventions of an LP capital-call memo: (1) Transactional document
+  tied to a SPECIFIC funding event — distinct from a quarterly LP letter. (2)
+  States the use of proceeds and the specific investment detail. (3) Gives the
+  financial terms and compliance. (4) Specifies payment mechanics and the
+  deadline. (5) States the LP action required clearly; transactional register.
+required_inputs:
+  - The call amount and identification
+  - Use of proceeds
+  - The investment / fund context
+  - The specific investment
+  - Payment mechanics / deadline
+  - LP action required
 sections:
   - heading: Call Identification
     min_words: 200

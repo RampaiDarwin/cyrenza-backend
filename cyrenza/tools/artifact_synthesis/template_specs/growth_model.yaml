@@ -5,6 +5,29 @@ guidance: >-
   Growth Equation section must show the explicit formula driving the
   model (e.g. Revenue = New Customers × AOV × Frequency × Retention).
   Scenarios use three cases, not vague ranges.
+vertical: marketing
+sub_domain: Growth
+region: global
+aliases:
+  - "growth model"
+  - "growth model memo"
+  - "growth math model"
+  - "revenue growth model"
+  - "growth equation model"
+document_dna: >-
+  Voice and conventions of a growth model: (1) Levered growth math — unit
+  economics (LTV, CAC, payback) is required. (2) The Growth Equation section
+  shows the EXPLICIT formula (e.g. Revenue = New Customers x AOV x Frequency x
+  Retention). (3) Funnel and conversion analysis support it. (4) Growth levers
+  are RANKED. (5) Scenarios (base / bear / bull) and sensitivity close it;
+  quantitative register.
+required_inputs:
+  - The growth equation
+  - Funnel / conversion data
+  - Unit economics (LTV / CAC)
+  - Channel contribution
+  - The growth levers
+  - Scenario assumptions
 sections:
   - heading: Executive Summary
     min_words: 280

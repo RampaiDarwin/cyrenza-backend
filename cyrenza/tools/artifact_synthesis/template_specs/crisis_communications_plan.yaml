@@ -7,6 +7,29 @@ guidance: >-
   regulatory action). Defines team, audiences, messages,
   channels, decision-triggers, and escalation before a crisis
   occurs. Then used during a crisis as the operating reference.
+vertical: marketing
+sub_domain: PR / Crisis
+region: global
+aliases:
+  - "crisis communications plan"
+  - "crisis comms plan"
+  - "crisis communication plan"
+  - "crisis playbook"
+  - "crisis response plan"
+document_dna: >-
+  Voice and conventions of a crisis communications plan (a planning playbook):
+  (1) Names the crisis response team and roles. (2) Defines SEVERITY
+  classification and triggers. (3) Maps audiences and a core message
+  framework. (4) Sets channel / distribution and monitoring strategy with
+  legal / regulatory coordination. (5) Includes a recovery / learning step and
+  a quick-reference contact directory; calm, prepared register.
+required_inputs:
+  - The crisis scenarios
+  - The response team
+  - Severity tiers / triggers
+  - Audiences
+  - The message framework
+  - Legal / regulatory contacts
 sections:
   - heading: Purpose + Scope
     min_words: 300

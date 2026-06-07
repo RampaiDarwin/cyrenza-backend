@@ -4,6 +4,29 @@ guidance: >-
   1-page creative-team input. Intentionally concise — avoid elaborating
   beyond the template. Single-Minded Proposition is ONE thought, not a
   paragraph. Mandatories are constraints, not preferences.
+vertical: marketing
+sub_domain: Creative
+region: global
+aliases:
+  - "creative brief"
+  - "creative team brief"
+  - "agency creative brief"
+  - "design brief"
+  - "advertising brief"
+document_dna: >-
+  Voice and conventions of a creative brief: (1) A ONE-PAGE creative-team
+  input — intentionally concise; do not elaborate beyond the template. (2) The
+  Single-Minded Proposition is ONE thought, not a paragraph. (3) The audience
+  insight is a real insight, not a demographic fact. (4) Mandatories are
+  CONSTRAINTS, not preferences. (5) Tone, formats, and timeline are stated
+  tersely; brief register.
+required_inputs:
+  - The project and objective
+  - The audience and insight
+  - The single-minded proposition
+  - The mandatories
+  - Deliverables / formats
+  - The timeline
 sections:
   - heading: Project Summary
     min_words: 180

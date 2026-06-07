@@ -4,6 +4,28 @@ guidance: >-
   The journey matrix (stages × elements) is mandatory. Moments of Truth
   are specific touchpoints, not stages. Prioritised Interventions must
   rank by impact × feasibility with explicit rationale.
+vertical: marketing
+sub_domain: Customer Experience
+region: global
+aliases:
+  - "customer journey map"
+  - "journey map"
+  - "cx journey map"
+  - "customer experience map"
+  - "user journey map"
+document_dna: >-
+  Voice and conventions of a customer journey map: (1) The journey MATRIX
+  (stages x elements) is mandatory. (2) Moments of Truth are SPECIFIC
+  touchpoints, not stages. (3) The emotional arc is mapped alongside actions
+  and needs. (4) Pain points are tied to stages. (5) Prioritised Interventions
+  rank by impact x feasibility with explicit rationale; CX register.
+required_inputs:
+  - The persona and journey scope
+  - The stages
+  - Actions / needs / feelings per stage
+  - Channels / touchpoints
+  - Pain points
+  - Intervention candidates
 sections:
   - heading: Journey Scope and Persona
     min_words: 240

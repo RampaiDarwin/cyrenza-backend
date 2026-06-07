@@ -5,6 +5,28 @@ guidance: >-
   The cascade must be visible (ideally a table); no pillar should
   contradict the master narrative. Do Not Say list is mandatory and
   specific (not "anything off-brand").
+vertical: marketing
+sub_domain: Brand
+region: global
+aliases:
+  - "messaging architecture"
+  - "message architecture"
+  - "messaging framework"
+  - "messaging hierarchy"
+  - "message cascade"
+document_dna: >-
+  Voice and conventions of a messaging architecture: (1) A cascade — master
+  narrative to pillars to audience variants — and the cascade is VISIBLE
+  (ideally a table). (2) No pillar contradicts the master narrative. (3) Each
+  pillar carries proof points. (4) Tone and voice are specified by audience.
+  (5) A Do Not Say list is mandatory and specific; brand register.
+required_inputs:
+  - The master narrative
+  - The pillars
+  - Audience segments
+  - Proof points
+  - Tone / voice guidance
+  - The do-not-say constraints
 sections:
   - heading: Master Narrative
     min_words: 260

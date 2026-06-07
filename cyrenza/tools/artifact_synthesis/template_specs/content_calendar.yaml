@@ -6,6 +6,29 @@ guidance: >-
   podcast, webinar, email, paid). Covers content pillars, topic-
   distribution, editorial cadence, production pipeline, and
   publishing schedule. Monthly or quarterly deliverable.
+vertical: marketing
+sub_domain: Content
+region: global
+aliases:
+  - "content calendar"
+  - "editorial calendar"
+  - "publishing calendar"
+  - "content schedule"
+  - "marketing content calendar"
+document_dna: >-
+  Voice and conventions of a content calendar: (1) An editorial and publishing
+  SCHEDULE across channels (blog, social, video, podcast, email, paid). (2)
+  Content pillars and topic distribution are explicit. (3) The production
+  pipeline and process are defined. (4) SEO / keyword strategy is mapped to
+  the schedule. (5) Repurposing and series strategy close it; schedule-driven
+  register.
+required_inputs:
+  - The period / scope
+  - Content pillars
+  - The channels
+  - The editorial schedule
+  - The production process
+  - SEO keywords
 sections:
   - heading: Calendar Scope + Period
     min_words: 250

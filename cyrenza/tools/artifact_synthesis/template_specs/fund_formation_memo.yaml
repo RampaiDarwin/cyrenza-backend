@@ -6,6 +6,30 @@ guidance: >-
   terms + governance + LPAC + ILPA principles + AIFMD UCITS
   jurisdictional considerations + capital commitment + close
   mechanics. Audience is GP team + counsel + LP investors.
+vertical: finance
+sub_domain: Funds / Formation
+region: global
+aliases:
+  - "fund formation memo"
+  - "lpa memo"
+  - "ppm memo"
+  - "fund structuring memo"
+  - "fund formation document"
+document_dna: >-
+  Voice and conventions of a fund-formation memo (LPA + PPM + side letters):
+  (1) States the fund structure and jurisdictional framework. (2) Lays out key
+  economic terms (management fee, carry, hurdle) and the distribution
+  WATERFALL. (3) Covers governance, the LPAC, and ILPA principles alignment.
+  (4) Addresses the side-letter framework and AIFMD / UCITS considerations.
+  (5) Close mechanics and capital-call / distribution mechanics close it;
+  fund-formation register.
+required_inputs:
+  - The fund structure and jurisdiction
+  - Key economic terms (fee / carry / hurdle)
+  - The distribution waterfall
+  - Governance / LPAC
+  - The side-letter framework
+  - Tax / reporting
 sections:
   - heading: Executive Summary + Fund Overview
     min_words: 250

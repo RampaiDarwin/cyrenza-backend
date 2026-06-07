@@ -6,6 +6,28 @@ guidance: >-
   and optimization recommendations. Based on GA4 + complementary
   tools (Heap, Amplitude, Hotjar). Distinct from full marketing
   performance report — focused specifically on web behaviour.
+vertical: marketing
+sub_domain: Analytics
+region: global
+aliases:
+  - "web analytics report"
+  - "website analytics report"
+  - "ga4 report"
+  - "site analytics report"
+  - "digital analytics report"
+document_dna: >-
+  Voice and conventions of a web-analytics report: (1) Covers traffic,
+  acquisition channels, behaviour / engagement, and the conversion funnel. (2)
+  Based on GA4 plus complementary tools. (3) Period-over-period comparison
+  throughout. (4) SEO and mobile / performance are covered. (5) Closes with
+  optimisation recommendations; analyst register, every number sourced.
+required_inputs:
+  - The period / scope
+  - Traffic data (GA4)
+  - Acquisition-channel data
+  - Behaviour / engagement
+  - Conversion-funnel data
+  - SEO performance
 sections:
   - heading: Report Scope + Period
     min_words: 250

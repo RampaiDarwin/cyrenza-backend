@@ -7,6 +7,30 @@ guidance: >-
   § 409A valuations must meet presumption-of-reasonableness safe
   harbour. Independence + methodology + marketability discount
   critical.
+vertical: finance
+sub_domain: Valuation
+region: US
+aliases:
+  - "esop valuation memo"
+  - "409a valuation memo"
+  - "esop valuation"
+  - "409a valuation"
+  - "common stock valuation memo"
+document_dna: >-
+  Voice and conventions of an ESOP / 409A valuation memo: (1) Independent-
+  valuator voice — ESOP valuations face ERISA fiduciary scrutiny; 409A
+  valuations must meet the IRS safe-harbour. (2) Applies the income and market
+  approaches. (3) States discounts and adjustments (DLOM, minority) with
+  rationale. (4) The final value conclusion reconciles the approaches. (5)
+  Assumptions, limiting conditions, and appraiser independence close it;
+  defensible independent register.
+required_inputs:
+  - The engagement scope (ESOP / 409A)
+  - The company financials
+  - Industry / economic conditions
+  - The valuation approaches
+  - Discounts
+  - The as-of date
 sections:
   - heading: Engagement + Scope
     min_words: 250

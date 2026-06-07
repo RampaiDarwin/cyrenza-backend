@@ -7,6 +7,29 @@ guidance: >-
   Surfaces material gaps that must close before S-1 filing. Paired
   with a recommended 12-18 month readiness roadmap if material
   work remains.
+vertical: finance
+sub_domain: Capital Markets
+region: US
+aliases:
+  - "ipo readiness memo"
+  - "ipo readiness assessment"
+  - "ipo preparation memo"
+  - "going-public readiness memo"
+  - "ipo readiness review"
+document_dna: >-
+  Voice and conventions of an IPO readiness memo: (1) Assesses financial-
+  reporting quality and audit readiness. (2) Evaluates SOX / ICFR posture and
+  governance / board composition. (3) Tests disclosure readiness and the
+  investor narrative. (4) Lays out the process timeline. (5) Surfaces MATERIAL
+  GAPS with a remediation roadmap and a clear recommendation; advisory
+  register.
+required_inputs:
+  - The company
+  - Financial-reporting / audit status
+  - SOX / ICFR posture
+  - Governance / board
+  - The investor narrative
+  - The IPO timeline
 sections:
   - heading: Executive Summary
     min_words: 300

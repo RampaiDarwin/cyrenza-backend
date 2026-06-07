@@ -6,6 +6,28 @@ guidance: >-
   strategy, press-release + supporting assets, executive-profile
   opportunities, event + conference strategy, analyst relations,
   and measurement.
+vertical: marketing
+sub_domain: Public Relations
+region: global
+aliases:
+  - "pr plan"
+  - "public relations plan"
+  - "earned media plan"
+  - "media relations plan"
+  - "pr strategy plan"
+document_dna: >-
+  Voice and conventions of a PR plan (earned-media strategy): (1) Includes a
+  target MEDIA LIST — named outlets and journalists, not 'the press'. (2) Sets
+  pitch strategy and storylines. (3) Covers executive-profile / thought-
+  leadership and event / conference strategy. (4) Includes analyst relations
+  for B2B. (5) Measurement and KPIs close it; PR register.
+required_inputs:
+  - The PR objective
+  - Audiences and key messages
+  - The target media list
+  - Pitch storylines
+  - Executive-profile opportunities
+  - The timeline
 sections:
   - heading: PR Objectives + Strategic Context
     min_words: 350
