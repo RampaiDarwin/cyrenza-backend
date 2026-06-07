@@ -6,6 +6,29 @@ guidance: >-
   class detail needed for in-court (Ch 11) or out-of-court
   restructurings. Covers debt stack, classes + recoveries,
   proposed new capital structure, exit financing, and feasibility.
+vertical: legal
+sub_domain: Bankruptcy
+region: US
+aliases:
+  - "restructuring plan memo"
+  - "plan of reorganization memo"
+  - "chapter 11 plan memo"
+  - "debt workout plan memo"
+  - "reorganization plan memo"
+document_dna: >-
+  Voice and conventions of a restructuring / plan-of-reorganisation memo: (1)
+  Captures the specific capital-structure and CREDITOR-CLASS detail for in-
+  court (Chapter 11) or out-of-court restructuring. (2) Provides a class and
+  recovery analysis. (3) Tests Section 1129 feasibility — best-interests,
+  cramdown, feasibility. (4) Addresses tax considerations. (5) States an
+  execution timeline and risks; bankruptcy-counsel register.
+required_inputs:
+  - The capital structure
+  - The liquidity diagnostic
+  - Restructuring alternatives
+  - The proposed plan structure
+  - Class / recovery analysis
+  - Section 1129 considerations
 sections:
   - heading: Executive Summary
     min_words: 300

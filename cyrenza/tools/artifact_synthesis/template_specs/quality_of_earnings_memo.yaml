@@ -7,6 +7,29 @@ guidance: >-
   aggressive accounting, working-capital distortions, revenue-
   recognition issues, customer + segment concentration, and EBITDA
   adjustments. Bridges to a reliable run-rate adjusted EBITDA.
+vertical: finance
+sub_domain: Diligence
+region: global
+aliases:
+  - "quality of earnings memo"
+  - "qoe memo"
+  - "quality of earnings report"
+  - "qoe report"
+  - "earnings quality memo"
+document_dna: >-
+  Voice and conventions of a quality-of-earnings memo: (1) Tests the quality
+  of historical reported financials — identifies non-recurring items and
+  aggressive accounting. (2) Normalises EBITDA and builds a BRIDGE to Adjusted
+  EBITDA. (3) Analyses working capital and cash flow / capex. (4) Surfaces
+  balance-sheet items of interest. (5) States risk observations candidly;
+  diligence register.
+required_inputs:
+  - The historical financials
+  - The GL / trial-balance detail
+  - Revenue / cost analysis
+  - Working capital
+  - Non-recurring items
+  - The QoE questions
 sections:
   - heading: Executive Summary
     min_words: 300

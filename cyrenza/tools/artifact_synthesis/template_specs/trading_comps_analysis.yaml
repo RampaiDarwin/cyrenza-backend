@@ -7,6 +7,29 @@ guidance: >-
   Revenue for high-growth, P/E for mature-stable). Time-series
   stability assessed. Output is a football-field component + a
   defensible multiple range.
+vertical: finance
+sub_domain: Valuation
+region: global
+aliases:
+  - "trading comps analysis"
+  - "trading comparables analysis"
+  - "comparable companies analysis"
+  - "public comps memo"
+  - "trading comps memo"
+document_dna: >-
+  Voice and conventions of a trading-comparables analysis: (1) The peer-
+  selection criteria (industry, size, growth, margin, capital structure) are
+  explicit and defensible. (2) Multiple selection is justified (EV / NTM
+  EBITDA primary, EV / NTM Revenue for high-growth). (3) Each peer is
+  profiled. (4) Multiples are applied to the target. (5) Cross-checks and
+  limitations close it; output feeds the football field; valuation register.
+required_inputs:
+  - The peer universe and screen
+  - Peer multiples
+  - The target metrics
+  - The chosen multiple
+  - The application
+  - Cross-checks
 sections:
   - heading: Methodology Overview
     min_words: 250

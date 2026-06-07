@@ -8,6 +8,29 @@ guidance: >-
   to the sum of parts. Discrepancies between the legal cap table and any
   shadow tracking (Carta / Shareworks / spreadsheet) get flagged in the
   Reconciliation section as a blocking issue.
+vertical: legal
+sub_domain: Corporate
+region: global
+aliases:
+  - "cap table memo"
+  - "capitalization table memo"
+  - "cap table maintenance memo"
+  - "capitalisation table memo"
+  - "cap table review memo"
+document_dna: >-
+  Voice and conventions of a cap-table memo (company counsel / corporate
+  secretary): (1) Every share count, option grant, and convertible instrument
+  TIES to the underlying record (board consents, grant agreements, SAFE / note
+  docs). (2) A fully-diluted RECONCILIATION proves the totals. (3) Recent
+  changes are itemised. (4) Open issues and corrections are flagged. (5)
+  Precise, audit-grade corporate register.
+required_inputs:
+  - The cap table
+  - The underlying records (consents / grants / convertibles)
+  - Recent changes
+  - The option pool
+  - Convertibles / SAFEs
+  - Open issues
 sections:
   - heading: Executive Summary
     min_words: 150

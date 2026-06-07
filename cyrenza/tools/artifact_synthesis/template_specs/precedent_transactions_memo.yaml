@@ -7,6 +7,29 @@ guidance: >-
   where public. Control-premium + synergy disclosure analysed
   separately from headline multiple. Output is a precedent-
   transactions-implied valuation range.
+vertical: finance
+sub_domain: Valuation
+region: global
+aliases:
+  - "precedent transactions memo"
+  - "precedent transactions analysis"
+  - "transaction comps memo"
+  - "precedent deals memo"
+  - "m&a comps memo"
+document_dna: >-
+  Voice and conventions of a precedent-transactions memo: (1) The transaction
+  SCREEN focuses on comparability — industry, size, structure, timing, buyer
+  type. (2) Multiples are computed at announcement and close where public. (3)
+  Control premium and synergy analysis are addressed. (4) The multiples are
+  applied to the target with cross-checks. (5) Limitations are stated; output
+  feeds the football field; valuation register.
+required_inputs:
+  - The transaction universe and screen criteria
+  - Deal multiples
+  - Control premiums
+  - The target metrics
+  - The application
+  - Cross-checks
 sections:
   - heading: Methodology Overview
     min_words: 250

@@ -6,6 +6,29 @@ guidance: >-
   motion practice, MDL coordination, settlement-class
   considerations, opt-out / opt-in mechanics, fee-petition
   preparation, and CAFA jurisdiction.
+vertical: legal
+sub_domain: Litigation
+region: US
+aliases:
+  - "class certification memo"
+  - "class cert memo"
+  - "rule 23 memo"
+  - "mass tort memo"
+  - "class action certification memo"
+document_dna: >-
+  Voice and conventions of a class-certification / mass-tort memo: (1)
+  Analyses the Rule 23(a) prerequisites — numerosity, commonality, typicality,
+  adequacy. (2) Analyses Rule 23(b)(3) predominance and superiority. (3) Sets
+  a class definition and certification strategy. (4) Addresses Daubert / Rule
+  702 expert strategy and MDL / multi-forum coordination. (5) Covers CAFA
+  jurisdiction and settlement-class considerations; litigation register.
+required_inputs:
+  - The case posture and class type
+  - The proposed class definition
+  - The Rule 23 analysis
+  - Expert strategy
+  - MDL / forum context
+  - Settlement-class considerations
 sections:
   - heading: Case Posture + Class Type
     min_words: 250

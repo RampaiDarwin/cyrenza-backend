@@ -7,6 +7,29 @@ guidance: >-
   aggregated. Typically paired with a trading-multiple cross-check
   to test the hypothesis that the conglomerate trades at a
   discount to SOTP.
+vertical: finance
+sub_domain: Valuation
+region: global
+aliases:
+  - "sotp valuation memo"
+  - "sum-of-the-parts valuation"
+  - "sum of the parts memo"
+  - "sotp memo"
+  - "break-up valuation memo"
+document_dna: >-
+  Voice and conventions of a sum-of-the-parts valuation memo: (1) For a multi-
+  segment business where segment economics differ materially. (2) Each segment
+  is valued INDEPENDENTLY with a segment-appropriate method and multiple, then
+  aggregated. (3) Corporate overhead and stranded costs are deducted. (4) Tax
+  considerations and a conglomerate discount are applied. (5) Strategic
+  options follow from the gap to market value; valuation register.
+required_inputs:
+  - The segments
+  - Segment financials
+  - Segment-appropriate multiples / methods
+  - Corporate overhead
+  - Tax
+  - The conglomerate-discount basis
 sections:
   - heading: Executive Summary
     min_words: 250

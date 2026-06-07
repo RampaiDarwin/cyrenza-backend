@@ -7,6 +7,30 @@ guidance: >-
   / customer relationships, and TSA (transition services
   agreement) terms. Used by acquirer (in carve-out acquisition)
   or divesting parent (in spin-off).
+vertical: consulting
+sub_domain: M&A Separation
+region: global
+aliases:
+  - "carve-out operating plan"
+  - "carve out operating plan"
+  - "separation operating plan"
+  - "standalone operating plan"
+  - "carve-out plan"
+document_dna: >-
+  Voice and conventions of a carve-out operating plan: (1) Explains how the
+  newly-independent entity will operate post-separation. (2) Defines the
+  stand-alone operating model and the TSA scope — what the parent provides and
+  for how long. (3) Sizes the stand-up budget and investment, separating one-
+  time from run-rate costs. (4) Addresses systems / IT separation and customer
+  / supplier relationships. (5) States the separation timeline and
+  dependencies; separation register.
+required_inputs:
+  - The carve-out perimeter
+  - The stand-alone operating model
+  - The TSA scope
+  - The stand-up budget
+  - Systems / IT dependencies
+  - The timeline
 sections:
   - heading: Carve-Out Context
     min_words: 300

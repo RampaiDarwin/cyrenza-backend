@@ -7,6 +7,29 @@ guidance: >-
   estimate used to set initial premium. Common for WC, GL, auto,
   and some specialty lines. Results in additional premium due,
   return premium, or no-adjustment.
+vertical: insurance
+sub_domain: Premium Audit
+region: global
+aliases:
+  - "premium audit memo"
+  - "premium audit"
+  - "exposure audit memo"
+  - "policy audit memo"
+  - "premium reconciliation memo"
+document_dna: >-
+  Voice and conventions of a premium-audit memo: (1) Reconciles the EXPOSURE
+  BASIS actually realised (payroll for WC, gross receipts for GL, miles for
+  auto) vs the estimate used to set premium. (2) Verifies class codes. (3)
+  Computes additional or return premium. (4) Documents insured cooperation and
+  any dispute. (5) States collection / refund mechanics and a recommendation;
+  auditor register.
+required_inputs:
+  - The policy and exposure basis
+  - The original estimate
+  - The audited exposure
+  - Class codes
+  - The premium-rating basis
+  - Insured records
 sections:
   - heading: Audit Identification
     min_words: 200

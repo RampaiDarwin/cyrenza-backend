@@ -7,6 +7,29 @@ guidance: >-
   size, geography, headline financials) + the opportunity without
   revealing the company's identity. Recipients who express interest
   execute an NDA before receiving the full CIM.
+vertical: finance
+sub_domain: M&A
+region: global
+aliases:
+  - "teaser document"
+  - "deal teaser"
+  - "investment teaser"
+  - "blind teaser"
+  - "m&a teaser"
+document_dna: >-
+  Voice and conventions of a teaser document: (1) A 1-2 page ANONYMISED
+  profile for the first round. (2) Identifies the company only at an
+  anonymised level (industry, size, geography) — protects identity. (3) Leads
+  with headline financials and investment highlights. (4) States the process
+  and contact. (5) Tight and intriguing without revealing identity; teaser
+  register.
+required_inputs:
+  - The anonymised company profile
+  - Headline financials
+  - Investment highlights
+  - The process
+  - The contact
+  - Confidentiality constraints
 sections:
   - heading: Opportunity Headline
     min_words: 200

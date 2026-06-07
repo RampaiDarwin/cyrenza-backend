@@ -7,6 +7,30 @@ guidance: >-
   Act, Clean Water Act, RCRA, CERCLA, TSCA), permit applications
   + renewals, climate disclosures (SEC + EU + state), and
   enforcement defense.
+vertical: legal
+sub_domain: Energy / Environmental
+region: US
+aliases:
+  - "energy environmental memo"
+  - "environmental compliance memo"
+  - "energy regulatory memo"
+  - "environmental law memo"
+  - "ferc compliance memo"
+document_dna: >-
+  Voice and conventions of an energy + environmental compliance memo: (1)
+  Covers FERC and state PUC regulation and EPA / state environmental
+  compliance (Clean Air Act, Clean Water Act, RCRA). (2) Addresses climate /
+  ESG disclosures. (3) Analyses CERCLA / Brownfields / environmental
+  liability. (4) States permit and compliance status and enforcement /
+  litigation exposure. (5) Closes with a risk and compliance roadmap; counsel
+  register.
+required_inputs:
+  - The client and operations
+  - The regulatory framework (FERC / EPA / state)
+  - Permit / compliance status
+  - Enforcement exposure
+  - CERCLA / liability
+  - The question
 sections:
   - heading: Engagement Context
     min_words: 250

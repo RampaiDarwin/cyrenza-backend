@@ -6,6 +6,30 @@ guidance: >-
   credit + cross-asset. Tier-1 standards — credit fundamentals +
   structural protection + relative value + ratings posture +
   recovery analysis + new-issue pricing.
+vertical: finance
+sub_domain: Fixed Income
+region: global
+aliases:
+  - "fixed income research report"
+  - "credit research report"
+  - "bond research report"
+  - "structured products research"
+  - "fixed income research"
+document_dna: >-
+  Voice and conventions of a fixed-income / structured-products research
+  report: (1) Institutional buy-side audience; covers credit fundamentals and
+  structural protections. (2) New-issue pricing is framed as RELATIVE VALUE vs
+  comparable issues. (3) Yield-curve and duration analysis support the call.
+  (4) Recovery / distressed analysis and ratings posture are included. (5)
+  Compliance and disclosure appear; sell-side credit register, every figure
+  sourced.
+required_inputs:
+  - The issuer and credit profile
+  - The capital structure and covenants
+  - New-issue / secondary pricing
+  - Relative-value comps
+  - Ratings
+  - The recommendation
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 300

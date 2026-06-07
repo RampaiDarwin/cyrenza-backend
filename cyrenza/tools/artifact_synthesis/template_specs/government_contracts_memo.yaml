@@ -7,6 +7,29 @@ guidance: >-
   (CAS), CMMC + cyber compliance, Service Contract Act (SCA),
   Davis-Bacon, small business + 8(a) + HUBZone + WOSB / SDVOSB
   certification, and Buy American Act compliance.
+vertical: legal
+sub_domain: Government Contracts
+region: US
+aliases:
+  - "government contracts memo"
+  - "govcon compliance memo"
+  - "far compliance memo"
+  - "federal contracts memo"
+  - "government contracts compliance memo"
+document_dna: >-
+  Voice and conventions of a government-contracts compliance memo: (1) Reviews
+  the applicable FAR / DFARS clauses. (2) Addresses Cost Accounting Standards
+  and GSA Schedule compliance. (3) Covers cybersecurity / CMMC and labor
+  standards. (4) Addresses Buy American / trade agreements and small-business
+  / set-aside compliance. (5) Covers bid-protest / disputes and a compliance-
+  monitoring plan; GovCon-counsel register.
+required_inputs:
+  - The contract and clauses
+  - FAR / DFARS applicability
+  - CAS coverage
+  - Cyber / CMMC level
+  - Labor / Buy-American
+  - Small-business status
 sections:
   - heading: Contract Context
     min_words: 250

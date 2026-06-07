@@ -6,6 +6,29 @@ guidance: >-
   DIP financing advisory + 363 sale process + plan-of-reorganization
   feasibility + recovery analysis + creditor coordination.
   Audience is debtor / creditor / equity stakeholders.
+vertical: finance
+sub_domain: Restructuring
+region: global
+aliases:
+  - "restructuring advisory memo"
+  - "restructuring memo"
+  - "debt restructuring memo"
+  - "turnaround advisory memo"
+  - "restructuring advisory"
+document_dna: >-
+  Voice and conventions of a restructuring advisory memo: (1) Weighs out-of-
+  court alternatives against an in-court Chapter 11 path. (2) Provides a
+  recovery analysis and WATERFALL by creditor class. (3) Addresses DIP
+  financing and a 363 sale where applicable. (4) Tests plan-of-reorganisation
+  feasibility and exit financing. (5) Sets a stakeholder communication
+  strategy and critical-path timeline; restructuring-banker register.
+required_inputs:
+  - The capital structure and financial profile
+  - The liquidity situation
+  - Out-of-court vs in-court options
+  - Recovery / waterfall by class
+  - DIP / exit financing
+  - The creditor map
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 300

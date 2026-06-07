@@ -6,6 +6,29 @@ guidance: >-
   asset-group, tests trigger events, performs the quantitative /
   qualitative assessment, and concludes on impairment charge +
   supporting disclosure. Paired with auditor workpaper.
+vertical: finance
+sub_domain: Accounting
+region: US
+aliases:
+  - "impairment testing memo"
+  - "goodwill impairment memo"
+  - "impairment memo"
+  - "asc 350 memo"
+  - "impairment analysis memo"
+document_dna: >-
+  Voice and conventions of an impairment-testing memo: (1) Identifies the
+  reporting unit or asset group and tests trigger events. (2) Applies ASC 350
+  (goodwill), ASC 360 (long-lived assets), and ASC 326 (CECL) as relevant. (3)
+  States KEY ASSUMPTIONS (discount rate, cash flows) with sensitivity. (4)
+  Reaches an impairment conclusion and computes the charge. (5) States
+  disclosure requirements and the audit-review status; auditor-grade register.
+required_inputs:
+  - The reporting unit / asset group
+  - Trigger events
+  - Carrying vs fair value
+  - Key assumptions (discount rate, cash flows)
+  - The testing standard
+  - Sensitivity
 sections:
   - heading: Scope + Trigger Analysis
     min_words: 300

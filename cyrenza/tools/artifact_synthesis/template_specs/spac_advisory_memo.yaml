@@ -5,6 +5,29 @@ guidance: >-
   earn-out + warrants + S-4 / proxy + sponsor economics + de-SPAC
   process + post-merger integration. Audience is SPAC sponsor +
   target executive team + board.
+vertical: finance
+sub_domain: Capital Markets
+region: US
+aliases:
+  - "spac advisory memo"
+  - "spac memo"
+  - "de-spac memo"
+  - "spac structuring memo"
+  - "spac advisory"
+document_dna: >-
+  Voice and conventions of a SPAC advisory memo: (1) Covers SPAC formation,
+  de-SPAC, PIPE, sponsor warrants, redemption, and earn-out. (2) Sponsor
+  economics (promote, founder shares) are stated explicitly. (3) The de-SPAC
+  process and BCA structure are laid out. (4) A redemption analysis models the
+  cash that survives. (5) Frames the going-public alternative and tax /
+  accounting; SPAC register.
+required_inputs:
+  - The SPAC / target
+  - Sponsor economics
+  - The de-SPAC / BCA structure
+  - PIPE financing
+  - Redemption scenarios
+  - Tax / accounting
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 250

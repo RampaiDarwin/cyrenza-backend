@@ -5,6 +5,29 @@ guidance: >-
   Opportunities must be ranked by addressable × % savings × effort.
   Implementation Approach names specific owner and timing per
   opportunity.
+vertical: consulting
+sub_domain: Operations / Cost
+region: global
+aliases:
+  - "cost breakdown analysis"
+  - "cost analysis"
+  - "cost structure analysis"
+  - "cost reduction analysis"
+  - "cost teardown"
+document_dna: >-
+  Voice and conventions of a cost-breakdown analysis: (1) Builds a cost tree
+  with driver analysis and benchmark comparison. (2) Savings Opportunities are
+  RANKED by addressable spend x percent-savings x effort. (3) The cost
+  baseline is segmented. (4) The Implementation Approach names a specific
+  owner and timing per opportunity. (5) Risks and dependencies close it; cost-
+  consultant register, quantified.
+required_inputs:
+  - The cost baseline (segmented)
+  - Cost drivers
+  - Benchmark data
+  - Savings opportunities
+  - Owners / timing
+  - The scope
 sections:
   - heading: Executive Summary and Savings Potential
     min_words: 280

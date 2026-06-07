@@ -8,6 +8,29 @@ guidance: >-
   requirement. Material gaps tiered — blocking (enforcement-
   exposed) / major (noticeable but patchable) / minor (drafting
   hygiene).
+vertical: legal
+sub_domain: Privacy
+region: global
+aliases:
+  - "privacy policy audit"
+  - "privacy audit"
+  - "privacy compliance audit"
+  - "privacy policy review"
+  - "privacy notice audit"
+document_dna: >-
+  Voice and conventions of a privacy-policy audit: (1) Audits the policy
+  against GDPR, CCPA / CPRA, state-omnibus laws, COPPA, and sector rules
+  (HIPAA, FERPA, GLBA, FCRA). (2) Every finding CITES the rule. (3) Tests
+  disclosures / transparency and consumer-rights mechanisms. (4) Checks data
+  minimisation, purpose limitation, and sharing / sale provisions. (5)
+  Material findings carry remediation; audit register.
+required_inputs:
+  - The privacy policy
+  - The applicable frameworks
+  - The company's actual practices
+  - Disclosure requirements
+  - Rights mechanisms
+  - The gaps
 sections:
   - heading: Audit Summary
     min_words: 200

@@ -7,6 +7,30 @@ guidance: >-
   deliverable — extract value to existing owners, fund growth, or
   add a new equity partner. Analyses capital structure before /
   after, returns to each class, tax efficiency, and flexibility.
+vertical: finance
+sub_domain: Capital Structure
+region: global
+aliases:
+  - "recapitalization memo"
+  - "recapitalisation memo"
+  - "dividend recap memo"
+  - "recap memo"
+  - "recapitalization analysis"
+document_dna: >-
+  Voice and conventions of a recapitalisation memo: (1) Covers dividend,
+  growth, or change-of-control recaps — distinct from restructuring, which
+  assumes stress; this is a PERFORMING-company deliverable. (2) Lays out recap
+  alternatives and the proposed capital structure. (3) States use of proceeds
+  and the return to existing holders. (4) Addresses tax structuring. (5) Reads
+  the lender / investor market and states an execution timeline; structuring
+  register.
+required_inputs:
+  - The business and cash-flow profile
+  - The recap objective
+  - Recap alternatives
+  - The proposed structure
+  - Use of proceeds
+  - The market / lender read
 sections:
   - heading: Executive Summary
     min_words: 300

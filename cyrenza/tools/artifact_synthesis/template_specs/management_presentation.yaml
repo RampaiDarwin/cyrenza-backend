@@ -7,6 +7,29 @@ guidance: >-
   growth thesis + credibility + deal execution quality, moving
   from IOI to binding LOI at competitive valuation. Distinct from
   pitch_book — this is company-led, not banker-led.
+vertical: finance
+sub_domain: M&A
+region: global
+aliases:
+  - "management presentation"
+  - "mgmt presentation"
+  - "management presentation deck"
+  - "mp deck"
+  - "sell-side management presentation"
+document_dna: >-
+  Voice and conventions of a sell-side management presentation (IOI-to-LOI,
+  second-round buyers): (1) Presented by the target's management team and
+  bankers. (2) The objective is to convince buyers of the growth thesis AND
+  the credibility of management. (3) Covers company, market, product, go-to-
+  market, and financials. (4) Growth levers and strategic priorities are
+  specific. (5) Anticipates Q&A; persuasive but credible register.
+required_inputs:
+  - The company story
+  - The growth thesis
+  - Financials + projections
+  - The management team
+  - The buyer group
+  - Likely Q&A
 sections:
   - heading: Executive Team + Opening
     min_words: 250

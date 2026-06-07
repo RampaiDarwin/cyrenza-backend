@@ -9,6 +9,29 @@ guidance: >-
   eligibility is in play; document KSR motivation-to-combine when
   obviousness is argued; check prosecution history for surrender
   (Festo) when the memo opines on claim scope.
+vertical: legal
+sub_domain: IP / Prosecution
+region: US
+aliases:
+  - "patent memo"
+  - "patent prosecution memo"
+  - "patent office action memo"
+  - "patentability memo"
+  - "prosecution support memo"
+document_dna: >-
+  Voice and conventions of a patent prosecution memo: (1) Prosecution-support
+  for an application through the USPTO — typically an office-action response
+  or filing prep. (2) Surveys the prior-art landscape. (3) Analyses
+  eligibility (Section 101), novelty (102), and non-obviousness (103). (4)
+  Tests written description and enablement (Section 112) and claim
+  construction. (5) Proposes amendments and flags risks; IP-counsel register.
+required_inputs:
+  - The application / technology
+  - The prior art
+  - The office action (if any)
+  - The claims
+  - The eligibility / novelty questions
+  - Proposed amendments
 sections:
   - heading: Executive Summary
     min_words: 200

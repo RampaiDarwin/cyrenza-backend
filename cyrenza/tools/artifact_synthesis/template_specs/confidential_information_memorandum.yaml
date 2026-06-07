@@ -5,6 +5,30 @@ guidance: >-
   template. Historical Financial Performance must include 3-5 year
   audited financials. Projections clearly labelled as management case
   vs base case. Transaction Overview names process type and timeline.
+vertical: finance
+sub_domain: M&A
+region: global
+aliases:
+  - "confidential information memorandum"
+  - "cim"
+  - "information memorandum"
+  - "offering memorandum (m&a)"
+  - "sell-side cim"
+document_dna: >-
+  Voice and conventions of a confidential information memorandum (CIM) — the
+  longest finance template: (1) Comprehensive sell-side marketing document.
+  (2) Historical Financial Performance includes 3-5 years of AUDITED
+  financials. (3) Projections are clearly labelled management case vs base
+  case. (4) Investment highlights lead, but the picture is balanced and
+  defensible. (5) Covers company, market, customers, operations, management,
+  and the transaction; CIM register.
+required_inputs:
+  - The company (full profile)
+  - 3-5 years of audited financials
+  - The projections (management + base case)
+  - The market
+  - The management team
+  - The transaction
 sections:
   - heading: Executive Summary
     min_words: 420
