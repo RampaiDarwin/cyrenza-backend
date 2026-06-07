@@ -578,61 +578,6 @@ class Settings(BaseSettings):
     llm_retry_max_attempts: int = 3    # Exponential backoff retries before fallback
     llm_retry_base_delay: float = 1.0  # Base delay in seconds (1s, 2s, 4s)
 
-    # --- LLM Routing v2 (Phase 1) ---
-    # When True (default), stream_with_fallback delegates to the new
-    # cyrenza.llm.routing.executor — emits typed error_class, single
-    # RoutingDecision per turn, centralised span + metric surface.
-    # When False, the legacy in-line retry+fallback path runs. This is
-    # a migration kill-switch; removed in Phase 8.
-    routing_v2_executor_enabled: bool = True
-
-    # --- LLM Routing v2 (Phase 2b) ---
-    # When True (default), the chat-turn call site in pipeline/stream.py
-    # builds a TaskSpec from the agent's capability_tier and delegates
-    # to cyrenza.llm.routing.router.select. The legacy resolve_model
-    # path still runs in parallel and any divergence is logged as
-    # router_parity_check for the 72h rehearsal window defined in the
-    # LLM Routing Architecture Overhaul. When False, the legacy
-    # resolve_model pick wins and the router's pick is shadow-logged
-    # only. Migration kill-switch; removed in Phase 8.
-    routing_v2_router_enabled: bool = True
-
-    # --- LLM Routing v2 (Phase 3) ---
-    # When True (default), a Redis-backed health aggregator records
-    # per-(provider, model_id) state transitions driven by the Phase 1
-    # error classifier — QuotaExhaustedError → BILLING_BLOCKED (1h),
-    # RateLimitError → RATE_LIMITED (retry_after), three consecutive
-    # TransientProviderError → DEGRADED (60s). The router consults
-    # the aggregator before scoring so billing-blocked / rate-limited
-    # models drop out of the candidate list rather than being picked
-    # and then failing. Fails open on Redis outage — a Redis hiccup
-    # must never 500 a chat turn. When False, the aggregator is a
-    # no-op and every provider is treated as HEALTHY (Phase 2
-    # behaviour). Migration kill-switch; removed in Phase 8.
-    routing_v2_redis_health_enabled: bool = True
-
-    # Health transition thresholds. Kept as knobs so a noisy provider
-    # can be tuned without a code change — the DEGRADED threshold
-    # especially matters when a single 5xx spike shouldn't evict a
-    # healthy primary from the candidate list for a full minute.
-    health_degraded_threshold: int = 3
-    health_degraded_ttl_seconds: int = 60
-    health_billing_blocked_ttl_seconds: int = 3600
-    health_dead_ttl_seconds: int = 300
-
-    # --- LLM Routing v2 (Phase 4) ---
-    # Scheduler-driven synthetic probe cadence. Each tick runs one
-    # 1-token "ping" per registered (provider, model_id) pair and
-    # records the outcome into the Redis aggregator. Default 300
-    # (5 minutes) gives fast recovery detection when a BILLING_BLOCKED
-    # TTL expires — without waiting for real user traffic to pay the
-    # first classifier tax. Integer, not bool, so the dormant-flag
-    # gate is not applicable. Set to 0 to disable probing entirely
-    # (the aggregator still learns from real traffic). Operators can
-    # push to 86400 (once/day) as a cheap rollback if probe cost is
-    # ever a concern.
-    probe_interval_seconds: int = 300
-
     # --- Observability ---
     otel_enabled: bool = False
     otel_endpoint: str = ""

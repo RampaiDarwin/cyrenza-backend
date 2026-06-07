@@ -84,11 +84,6 @@ async def scheduler_loop(interval: int = 60) -> None:
     # Offset so the DB write bursts don't collide.
     last_nightly_agent_smoke = datetime.now(UTC)
     last_nightly_artifact_smoke = datetime.now(UTC)
-    # Phase 4 (routing v2) — synthetic LLM provider probes. Each tick
-    # sends a 1-token "ping" per registered (provider, model_id) and
-    # records the outcome into the Redis health aggregator. Default
-    # cadence 300s; 0 disables probing.
-    last_llm_probe = datetime.now(UTC)
 
     while True:
         try:
@@ -368,20 +363,6 @@ async def scheduler_loop(interval: int = 60) -> None:
             ):
                 await _run_nightly_artifact_smoke()
                 last_nightly_artifact_smoke = now
-
-            # Phase 4 (routing v2) — synthetic LLM probes. A zero or
-            # negative interval disables probes entirely; the aggregator
-            # still learns from real traffic. Default 300s.
-            from cyrenza.config import get_settings as _gs_probe
-            _probe_interval = int(
-                getattr(_gs_probe(), "probe_interval_seconds", 300) or 0
-            )
-            if (
-                _probe_interval > 0
-                and (now - last_llm_probe).total_seconds() >= _probe_interval
-            ):
-                await _run_llm_probe_tick()
-                last_llm_probe = now
 
         except asyncio.CancelledError:
             logger.info("scheduler_stopped")
@@ -1645,38 +1626,6 @@ async def _run_nightly_artifact_smoke() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Phase 4 (routing v2) — synthetic LLM probe tick
-# ---------------------------------------------------------------------------
-
-
-async def _run_llm_probe_tick() -> None:
-    """Fan out :func:`cyrenza.llm.routing.probes.probe_all_models`.
-
-    Each probe sends a 1-token ``"ping"`` to one ``(provider, model)``
-    pair and records the result into the Redis health aggregator. The
-    probe function itself never raises — it returns a RoutingDecision
-    even on provider failure — so this tick's only failure mode is a
-    bug inside the fan-out helper, which we still catch + log to keep
-    the scheduler loop alive.
-    """
-    try:
-        from cyrenza.llm.routing.probes import probe_all_models
-        decisions = await probe_all_models()
-        hits = sum(1 for d in decisions if d.outcome == "primary_hit")
-        failures = sum(1 for d in decisions if d.outcome == "all_failed")
-        rejected = sum(1 for d in decisions if d.outcome == "rejected")
-        logger.info(
-            "llm_probe_tick_complete",
-            total=len(decisions),
-            healthy=hits,
-            failed=failures,
-            rejected=rejected,
-        )
-    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
-    except Exception as e:
-        logger.warning("llm_probe_tick_failed", error=str(e)[:300])
-
-
 # ---------------------------------------------------------------------------
 # 2026-05-11 — Edit-clustering nightly tick
 # ---------------------------------------------------------------------------
