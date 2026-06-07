@@ -155,15 +155,38 @@ async def main() -> None:
         print("\n  WARNING: LOCAL_MODEL is unset — calls will try the cloud "
               "redirect (gpt-5.4) and fail if no key. Set LOCAL_MODEL=qwen2.5.")
     try:
-        await _run("A) DNA STRIPPED (generic skeleton)", dna_on=False)
-        await _run("B) DNA ON (blueprint injected)", dna_on=True)
+        md_a = await _run("A) DNA STRIPPED (generic skeleton)", dna_on=False)
+        md_b = await _run("B) DNA ON (blueprint injected)", dna_on=True)
     except Exception as exc:  # noqa: BLE001 — smoke is a dev tool; surface the cause plainly
         print(f"\nSMOKE FAILED: {type(exc).__name__}: {exc}")
         print("Is Ollama running (curl http://localhost:11434/api/tags) and the "
               "model pulled (ollama list)?")
         raise SystemExit(1)
-    print("\nCompare A vs B: B should show the blueprint's sections + the DNA "
-          "tells (covenant math, explicit recommendation, downside) that A misses.")
+
+    # Write both full docs so the difference can be READ. Section HEADINGS are
+    # template-driven (identical A/B by design); the DNA acts inside the section
+    # BODIES, which keyword tells can't measure — only a read (or a judge model)
+    # reveals it.
+    out_a = f"/tmp/dna_smoke_{SMOKE_TYPE}_A_stripped.md"
+    out_b = f"/tmp/dna_smoke_{SMOKE_TYPE}_B_dna.md"
+    if md_a:
+        with open(out_a, "w") as fh:
+            fh.write(md_a)
+    if md_b:
+        with open(out_b, "w") as fh:
+            fh.write(md_b)
+    print("\nFull docs written — open them side by side and READ the prose:")
+    print(f"  A (DNA off): {out_a}")
+    print(f"  B (DNA on):  {out_b}")
+    print(
+        "\nHonest note: identical section HEADINGS are EXPECTED — they come from "
+        "the template, not the DNA. The DNA acts inside the section bodies "
+        "(covenant cushion shown as math; stress moving growth AND margin). On "
+        "a doc the model already knows (credit_memo) it writes a decent one "
+        "either way. The DNA earns its keep most on SPECIALIST docs the model "
+        "has no prior for — for a sharper test try:\n"
+        "  SMOKE_TYPE=ils_cat_bond_memo bash scripts/run_dna_smoke.sh"
+    )
 
 
 if __name__ == "__main__":
