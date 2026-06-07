@@ -5,6 +5,33 @@ guidance: >-
   Distinct from `case_memo` (which applies law to specific facts) and
   `case_law_research_brief` (which is persuasive). Circuit/jurisdictional
   split addressed where relevant.
+vertical: legal
+sub_domain: Research
+region: global
+aliases:
+  - "legal research memo"
+  - "research memo"
+  - "legal memorandum"
+  - "objective legal memo"
+  - "law research memo"
+document_dna: >-
+  Voice and conventions of an objective legal research memo:
+  (1) Objective, not persuasive, and not tied to one fact pattern; structured
+  Question Presented → Brief Answer → Discussion.
+  (2) States the rule with controlling authority, then the circuit /
+  jurisdictional SPLIT wherever one exists.
+  (3) Binding authority is distinguished from persuasive; citations follow
+  Bluebook with pincites.
+  (4) Flags unsettled or evolving areas honestly rather than overstating
+  certainty.
+  (5) Neutral counsel register; conclusions follow the authority, not the
+  desired outcome.
+required_inputs:
+  - The legal question to research
+  - The jurisdiction(s)
+  - Relevant statutes / cases (if known)
+  - The practice area
+  - The purpose / audience for the research
 sections:
   - heading: Question Presented
     min_words: 180

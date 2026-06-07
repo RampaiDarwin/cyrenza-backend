@@ -11,6 +11,34 @@ guidance: >-
   growth and margin — a stress that only drops revenue is not a
   real stress. Silent refinance window within the investment
   horizon is a blocking issue.
+vertical: finance
+sub_domain: Leveraged Finance / Private Equity
+region: global
+aliases:
+  - "lbo analysis"
+  - "lbo model narrative"
+  - "leveraged buyout analysis"
+  - "lbo memo"
+  - "buyout returns analysis"
+document_dna: >-
+  Voice and conventions of an LBO investment / credit-committee narrative:
+  (1) Every headline metric ties to a SPECIFIC model output, stated for both
+  base case and stress case.
+  (2) Returns are stated as BOTH sponsor IRR and equity multiple (MOIC);
+  leverage is stated gross, net, and by-tranche.
+  (3) Covenant headroom is measured against the COVENANT's own EBITDA
+  definition, not the analyst's adjusted view.
+  (4) The stress case adjusts BOTH growth and margin — a revenue-only haircut
+  is not a real stress; any silent refinance window inside the hold is flagged.
+  (5) Sources and uses balance; every figure carries a source marker;
+  third-person investment-committee register.
+required_inputs:
+  - Target financials and projections
+  - Purchase price / entry multiple and sources & uses
+  - Debt structure by tranche (amount, pricing, terms, covenants)
+  - Exit assumptions (year, multiple)
+  - Sponsor equity contribution
+  - Management / sponsor value-creation plan
 sections:
   - heading: Executive Summary
     min_words: 200

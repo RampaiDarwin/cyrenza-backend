@@ -7,6 +7,34 @@ guidance: >-
   not yet have an established claim. Distinct from
   ``coverage_opinion_memo`` — this is a proactive review of the
   wording itself vs application to a specific loss.
+vertical: insurance
+sub_domain: Coverage / Wording
+region: global
+aliases:
+  - "policy wording analysis"
+  - "policy form analysis"
+  - "wording review"
+  - "form review memo"
+  - "manuscript wording analysis"
+document_dna: >-
+  Voice and conventions of a policy-wording analysis:
+  (1) Analyses the WORDING itself — not application to a specific loss — reading
+  insuring agreement, exclusions, conditions, and definitions as one
+  integrated whole.
+  (2) Identifies coverage grants, gaps, and ambiguities clause-by-clause, with
+  the EXACT wording quoted for each.
+  (3) Compares to the standard / ISO form or the prior wording and flags every
+  material deviation.
+  (4) Notes how a court or regulator would likely construe each ambiguous term
+  (contra proferentem, reasonable expectations).
+  (5) Recommends specific wording fixes; coverage-counsel register, precise and
+  citation-disciplined.
+required_inputs:
+  - The policy form / manuscript wording under review
+  - The standard form or prior version to compare against
+  - The coverage question or concern
+  - Line of business and jurisdiction
+  - Relevant case law / regulatory position (if any)
 sections:
   - heading: Wording Identification
     min_words: 200

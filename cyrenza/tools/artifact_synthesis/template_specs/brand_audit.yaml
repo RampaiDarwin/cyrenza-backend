@@ -10,6 +10,33 @@ guidance: >-
   violates. Severity triage — blocking (off-brand, pull now) /
   major (out of standards, revise on next cycle) / minor
   (inconsistent, flag for style-guide review).
+vertical: marketing
+sub_domain: Brand / Content
+region: global
+aliases:
+  - "brand audit"
+  - "brand content audit"
+  - "content audit"
+  - "brand compliance audit"
+  - "brand consistency review"
+document_dna: >-
+  Voice and conventions of a brand content audit:
+  (1) Inverse-of-generate — SCANS existing content against the firm's brand
+  standards rather than producing new copy.
+  (2) Every violation cites the SPECIFIC content piece, its location, and the
+  exact brand-standard rule it breaks.
+  (3) Violations are severity-triaged — blocking (off-brand, pull now) / major
+  (out of standards, revise next cycle) / minor (inconsistent).
+  (4) Distinguishes on-brand from off-brand against NAMED standards, not taste;
+  gives a specific fix per violation and quantifies the violation rate.
+  (5) Never invents brand rules not in the provided standards; brand-manager
+  register, actionable and evidence-anchored.
+required_inputs:
+  - The content corpus being audited
+  - The firm's brand standards / style guide
+  - The channels in scope
+  - Severity thresholds (if any)
+  - Voice and visual guidelines
 sections:
   - heading: Executive Summary
     min_words: 200

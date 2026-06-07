@@ -5,6 +5,34 @@ guidance: >-
   per-property adjustments, an explicit $/sqm or $/sqft calculation for
   the subject, recommended listing price AND acceptance range, and pricing
   strategy (including reduction schedule if applicable).
+vertical: residential_real_estate
+sub_domain: Valuation / Pricing
+region: global
+aliases:
+  - "cma"
+  - "comparative market analysis"
+  - "comparative market analysis report"
+  - "pricing analysis"
+  - "listing price analysis"
+document_dna: >-
+  Voice and conventions of a comparative market analysis (CMA):
+  (1) Every comparable carries per-line ADJUSTMENTS (size, condition,
+  location, view, finishes, age, levies) with a stated dollar or percent for
+  each — no unadjusted "similar properties".
+  (2) The subject gets an EXPLICIT price-per-sqm (or per-sqft) derived from the
+  adjusted comps, shown as a calculation.
+  (3) Output is a recommended LISTING price AND an acceptance RANGE, not a
+  single number.
+  (4) Pricing strategy states the launch price and a STAGED reduction schedule
+  if it does not sell in the expected window.
+  (5) Excluded comps are justified; every figure is grounded in the comp data
+  provided and never invented; agent / appraiser register.
+required_inputs:
+  - Subject property details (size, beds / baths, features, age, levies)
+  - Comparable sales data
+  - Valuation date
+  - The mandate / purpose (list, purchase, refinance)
+  - Local market conditions (days-on-market, absorption, demand)
 sections:
   - heading: Property Summary
     min_words: 180

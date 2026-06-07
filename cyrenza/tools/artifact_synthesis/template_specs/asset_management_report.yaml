@@ -7,6 +7,34 @@ guidance: >-
   debt + refinancing, market conditions, and forward outlook.
   Distinct from the acquisition-era investment memo — this
   reports on ongoing ownership performance.
+vertical: commercial_real_estate
+sub_domain: Asset Management
+region: global
+aliases:
+  - "asset management report"
+  - "asset management review"
+  - "quarterly asset report"
+  - "portfolio asset report"
+  - "asset performance report"
+document_dna: >-
+  Voice and conventions of a CRE asset-management report:
+  (1) Reports ongoing-ownership performance vs BUDGET — variance is explained,
+  not just stated.
+  (2) Leasing and occupancy are shown with the rollover schedule; an NOI bridge
+  explains the period-over-period change.
+  (3) Capex is actual vs plan; debt maturity and refinance posture are stated
+  against current market rates.
+  (4) Closes with a hold / sell / refinance recommendation tied to the fund's
+  business plan, not a generic outlook.
+  (5) Distinct from the acquisition memo — this is operating reality;
+  asset-manager register, every figure sourced.
+required_inputs:
+  - The asset and reporting period
+  - Budget vs actual operating data (revenue, opex, NOI)
+  - Rent roll / leasing activity and rollover
+  - Capex plan and actuals
+  - Debt terms and maturity
+  - The fund's business plan / hold thesis
 sections:
   - heading: Asset + Reporting Period
     min_words: 250
