@@ -323,7 +323,7 @@ async def review_chat_response(
     assistant_text: str,
     tools_called: list[str],
     agent_id: str,
-    judge_model: str = "claude-haiku-4-5",
+    judge_model: str = "gpt-5.4-mini",
     stream_fn: Any = None,  # callable: (messages, system_prompt, model) -> str
 ) -> ChatReviewVerdict:
     """Run the chat-path reviewer on a finalized turn.

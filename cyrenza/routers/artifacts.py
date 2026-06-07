@@ -1,6 +1,7 @@
 """Artifact endpoints — download, preview, delete, versions."""
 
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -23,6 +24,23 @@ _MIME_TYPES = {
     "html": "text/html",
     "txt": "text/plain",
 }
+
+
+def _content_disposition(disposition: str, filename: str) -> str:
+    """Build a header-safe ``Content-Disposition`` value.
+
+    HTTP headers are latin-1, but artifact titles routinely carry non-ASCII
+    characters (em dashes, smart quotes, currency symbols, CJK). Emit an
+    ASCII-sanitised ``filename`` for legacy clients plus an RFC 5987
+    ``filename*`` carrying the full UTF-8 name. Without this, a perfectly
+    good artifact titled e.g. "Credit Memo — $45M" 500s on download because
+    the raw title cannot be latin-1 encoded into the header.
+    """
+    ascii_name = filename.encode("ascii", "ignore").decode("ascii").strip() or "artifact"
+    return (
+        f"{disposition}; filename=\"{ascii_name}\"; "
+        f"filename*=UTF-8''{quote(filename)}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -117,7 +135,7 @@ async def download_artifact(
     return Response(
         content=content,
         media_type=content_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": _content_disposition("attachment", filename)},
     )
 
 
@@ -159,7 +177,7 @@ async def view_artifact(
         content=content,
         media_type=content_type,
         headers={
-            "Content-Disposition": f'inline; filename="{filename}"',
+            "Content-Disposition": _content_disposition("inline", filename),
             "X-Frame-Options": "SAMEORIGIN",
             "Cache-Control": "private, max-age=300",
         },
@@ -183,9 +201,38 @@ async def get_artifact_preview(
     _ws_id = await _artifact_workspace_id(session, artifact)
     await require_workspace_member(_ws_id, auth, session, min_role="viewer")
 
+    # The stored preview_url is a vault-download URL that only serves
+    # registered VaultFileRow files — NOT preview artifacts — so an <img>
+    # (or even an authed fetch) 404s on it. Inline the preview instead so
+    # the card can render it directly, with no second cross-origin/authed
+    # request:
+    #   * preview.png (docx/xlsx/pptx/pdf page image) → base64 data URL
+    #   * preview.txt (text-format snippet)           → the snippet text
+    # The FE card treats a data:image URL as a thumbnail and any other
+    # non-URL string as snippet text.
+    preview_url = artifact.preview_url
+    if preview_url:
+        try:
+            from cyrenza.vault.storage import read_file_bytes
+            base = f"artifacts/{artifact.tenant_id}/{artifact_id}"
+            if "preview.png" in preview_url:
+                raw = await read_file_bytes(f"{base}/preview.png")
+                if raw:
+                    import base64
+                    preview_url = (
+                        "data:image/png;base64," + base64.b64encode(raw).decode()
+                    )
+            elif "preview.txt" in preview_url:
+                raw = await read_file_bytes(f"{base}/preview.txt")
+                if raw:
+                    preview_url = raw.decode("utf-8", errors="replace").strip()[:400]
+        # rationale: preview inline best-effort; fall back to the stored URL
+        except Exception:
+            pass
+
     return {
         "artifact_id": artifact_id,
-        "preview_url": artifact.preview_url,
+        "preview_url": preview_url,
         "format": artifact.format,
         "title": artifact.title,
         "has_preview": artifact.preview_url is not None,

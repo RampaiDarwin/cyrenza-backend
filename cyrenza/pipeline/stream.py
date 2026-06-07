@@ -1488,6 +1488,13 @@ async def run_pipeline(
         # without a firm_knowledge_check this turn. See
         # cyrenza/pipeline/_denial_verification_gate.py.
         _denial_verification_retries_used = 0
+        # #45 (2026-06-05) — production-gate hard-force. When the gate fires
+        # it sets this one-shot flag; the NEXT round pins
+        # tool_choice=create_artifact (the prose nudge alone gets ignored —
+        # proven live: the model just narrates more). The seatbelt, not the
+        # motor — the real fix is prompt craft + the right model so the
+        # model produces the deliverable unforced.
+        _force_create_artifact_next_round = False
         import json as _json
 
         # Fire title generation in parallel for new conversations.
@@ -1656,6 +1663,34 @@ async def run_pipeline(
                 # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                 except Exception:
                     pass
+
+            # #45 — production-gate hard-force. The gate fired last round and
+            # the model ignored the prose nudge (proven live: it narrated
+            # more instead of producing). Compel create_artifact THIS round.
+            # Thinking must be off — providers reject forced tool_choice while
+            # extended thinking is enabled. One-shot: consumed here.
+            if _force_create_artifact_next_round:
+                _force_create_artifact_next_round = False
+                _has_create_artifact = any(
+                    (t.get("name") == "create_artifact") for t in (tool_defs or [])
+                )
+                if _has_create_artifact:
+                    _round_thinking_budget = None
+                    _round_thinking_effort = None
+                    _round_tool_choice = {"type": "tool", "name": "create_artifact"}
+                    try:
+                        from cyrenza.observability.metrics import (
+                            record_tool_choice_forced,
+                        )
+                        record_tool_choice_forced(reason="production_gate")
+                    # rationale: agentic loop — optional metric must not crash the stream
+                    except Exception:
+                        pass
+                    logger.info(
+                        "production_gate_force_create_artifact",
+                        agent_id=agent.agent_id,
+                        round=_round,
+                    )
 
             # Stream with automatic retry + provider fallback
             event_iter, active_model_info, active_provider = await stream_with_fallback(
@@ -2487,6 +2522,10 @@ async def run_pipeline(
                     < MAX_PRODUCTION_GATE_RETRIES
                 ):
                     _production_gate_retries_used += 1
+                    # #45 — the prose nudge alone gets ignored; pin
+                    # tool_choice=create_artifact on the retry round so the
+                    # deliverable actually ships.
+                    _force_create_artifact_next_round = True
                     logger.warning(
                         "production_gate_retry",
                         agent_id=agent.agent_id,
@@ -2920,7 +2959,7 @@ async def run_pipeline(
                         # the same fallback chain as everything else.
                         _judge_model = str(getattr(
                             settings, "chat_reviewer_model",
-                            "claude-haiku-4-5",
+                            "gpt-5.4-mini",
                         ))
 
                         async def _judge_stream_fn(

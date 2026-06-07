@@ -328,6 +328,12 @@ class SynthesisResult:
     quality_score: float                # 0.0 - 1.0
     quality_notes: list[str] = field(default_factory=list)
     retried: bool = False
+    # True when synthesis exhausted its quality-gate retries but the engine
+    # shipped the best-scoring draft anyway (never-fail-artifact, 2026-06-06):
+    # a deliverable with quality caveats beats no deliverable. Downstream
+    # surfaces this as a quality banner; the integrity gate still rejects
+    # genuinely empty/tiny output.
+    quality_gate_failed: bool = False
 
     def total_words(self) -> int:
         return sum(s.word_count() for s in self.sections)

@@ -39,6 +39,55 @@ class _FakeAgent:
 
 
 # ---------------------------------------------------------------------------
+# REGRESSION (2026-06-05): the gate reads ``agent.produces`` but the real
+# runtime object is a ``LoadedAgent`` — which promoted ``industry`` but NOT
+# ``produces``, so ``getattr(agent, "produces", None)`` was always None and
+# the gate NEVER fired for any real agent (fleet-wide "no deliverable").
+# The unit tests above all used the ``_FakeAgent`` stub (which HAS
+# ``produces``), so they passed while production was broken. This test
+# pins the integration against the REAL loader so the bug can't return.
+# ---------------------------------------------------------------------------
+
+
+def test_real_loaded_agent_exposes_produces_and_gate_fires():
+    from cyrenza.agents.registry import _load_agent_file
+
+    agent = _load_agent_file(
+        "cyrenza/agents/definitions/finance/finance_credit_memo_v3.yaml"
+    )
+    assert agent is not None
+    # The bug: this was [] / missing. The fix promotes it from the spec.
+    assert agent.produces, "LoadedAgent.produces must reflect the YAML"
+    assert "credit_memo" in agent.produces
+
+    # The exact live scenario: deliverable expected, model narrated, no
+    # create_artifact this turn → the gate MUST force a retry.
+    result = detect(
+        agent=agent,
+        intent_artifact_expected=True,
+        turn_tool_results=[],
+        round_had_tool_calls=False,
+    )
+    assert result.triggered is True
+    assert result.primary_produces == "credit_memo"
+
+
+def test_real_loaded_agent_gate_silent_when_artifact_shipped():
+    from cyrenza.agents.registry import _load_agent_file
+
+    agent = _load_agent_file(
+        "cyrenza/agents/definitions/finance/finance_credit_memo_v3.yaml"
+    )
+    result = detect(
+        agent=agent,
+        intent_artifact_expected=True,
+        turn_tool_results=[{"tool_name": "create_artifact", "success": True}],
+        round_had_tool_calls=False,
+    )
+    assert result.triggered is False
+
+
+# ---------------------------------------------------------------------------
 # detect() truth table
 # ---------------------------------------------------------------------------
 

@@ -1,0 +1,79 @@
+id: form_8k
+name: Current Report (Form 8-K)
+vertical: finance
+sub_domain: Financial Reporting / SEC Disclosure
+region: US
+aliases:
+  - "8-K"
+  - "8K"
+  - "Form 8-K"
+  - "Form 8K"
+  - "SEC Form 8-K"
+  - "8-K filing"
+  - "current report"
+  - "current report on Form 8-K"
+guidance: >-
+  A U.S. SEC current report on Form 8-K under the Securities Exchange Act of
+  1934 — the event-driven disclosure of a material corporate event, filed
+  promptly (generally within four business days). An 8-K contains ONLY the
+  numbered Item(s) the triggering event maps to, plus the cover and
+  signature. Identify the correct Item number(s), be factual and concise,
+  and tie any figures to the underlying record; flag absent inputs as
+  [MISSING INPUT: ...] rather than inventing event details.
+document_dna: >-
+  Conventions of a real Form 8-K:
+  (1) Event-driven — include only the Item(s) the event triggers (e.g.,
+  1.01 material agreement, 2.02 results of operations, 5.02 director/officer
+  changes, 7.01 Reg FD, 8.01 other events); the cover states the date of the
+  earliest event reported and the registrant's exchange/ticker.
+  (2) Concise and factual — what happened, when, the material terms or
+  effect; no marketing language and no speculation.
+  (3) Results-of-operations (2.02) and Reg FD (7.01) disclosures are
+  "furnished," not "filed," and carry a forward-looking-statements
+  cautionary note; non-GAAP measures are reconciled.
+  (4) Third-person about the registrant; signature block by a duly
+  authorized officer; exhibits (incl. any press release) indexed under 9.01.
+required_inputs:
+  - Registrant identity (legal name, ticker, exchange) and the date of the earliest event reported
+  - The triggering event and its Item number(s)
+  - Material terms, figures, or effect of the event (e.g., agreement terms, results, officer change)
+  - Any press release or exhibit to be furnished/filed
+sections:
+  - heading: "Registrant Information"
+    min_words: 80
+    required: true
+    guidance: Cover information — exact legal name of the registrant, state of incorporation, commission file number, ticker and exchange, and the date of the earliest event reported. List the Item number(s) being reported.
+    inputs: [Registrant identity (legal name, ticker, exchange) and the date of the earliest event reported, The triggering event and its Item number(s)]
+  - heading: "Item 8.01. Other Events"
+    min_words: 200
+    required: true
+    guidance: A factual description of the material event and its effect on the registrant — the catch-all narrative when no more-specific Item applies. State what happened, when, the material terms or figures, and why it is material.
+    inputs: [Material terms, figures, or effect of the event (e.g., agreement terms, results, officer change)]
+  - heading: "Item 1.01. Entry into a Material Definitive Agreement"
+    min_words: 200
+    required: false
+    guidance: For a material agreement — counterparties, date, nature and material terms (amount, tenor, covenants, conditions), and the relationship to the registrant.
+    inputs: [Material terms, figures, or effect of the event (e.g., agreement terms, results, officer change)]
+  - heading: "Item 2.02. Results of Operations and Financial Condition"
+    min_words: 200
+    required: false
+    guidance: For an earnings release — the period, key results, and reference to the furnished press release; carry a forward-looking-statements note and reconcile any non-GAAP measures.
+    inputs: [Material terms, figures, or effect of the event (e.g., agreement terms, results, officer change)]
+  - heading: "Item 5.02. Departure of Directors or Certain Officers; Election of Directors; Appointment of Certain Officers; Compensatory Arrangements of Certain Officers"
+    min_words: 180
+    required: false
+    guidance: For a leadership change — the person, role, effective date, the nature of the departure/appointment, and any material compensatory arrangement.
+    inputs: [Material terms, figures, or effect of the event (e.g., agreement terms, results, officer change)]
+  - heading: "Item 7.01. Regulation FD Disclosure"
+    min_words: 120
+    required: false
+    guidance: For a Reg FD disclosure — the information being furnished and the manner; carry a forward-looking-statements note. Furnished, not filed.
+  - heading: "Item 9.01. Financial Statements and Exhibits"
+    min_words: 80
+    required: true
+    guidance: The exhibit index — any financial statements of acquired businesses, pro formas, and exhibits (including any press release furnished under 2.02/7.01).
+    inputs: [Any press release or exhibit to be furnished/filed]
+  - heading: "Signature"
+    min_words: 40
+    required: true
+    guidance: The signature block — the registrant's name, the date, and the name/title of the duly authorized officer signing.

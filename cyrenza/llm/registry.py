@@ -217,29 +217,44 @@ MODELS: dict[str, ModelInfo] = {
 # Capability tiers — agents reference these, not model IDs
 # =============================================================================
 
+# 2026-06-06 — OpenAI-primary. Anthropic (no credits) AND Google
+# (429 quota-exhausted) are both unavailable, so every Claude/Gemini
+# primary was burning a failed request before falling over to OpenAI —
+# the source of the 8-15s first-token latency, the dead Opus synthesis,
+# and most of the "everything falls apart" instability. OpenAI is the
+# only live provider, so the tiers, fallbacks, and special-model slots
+# all point at it. FULLY REVERSIBLE: restore the Claude/Gemini IDs below
+# when credits are topped up.
 TIER_DEFAULTS: dict[str, str] = {
     "basic":    "gpt-5.4-nano",
-    "standard": "claude-haiku-4-5-20251001",
-    "advanced": "claude-sonnet-4-6",
-    "expert":   "claude-opus-4-6",
-    "frontier": "claude-opus-4-6",
+    "standard": "gpt-5.4-mini",
+    "advanced": "gpt-5.4",
+    "expert":   "gpt-5.4",
+    "frontier": "gpt-5.4",
 }
 
-# Fallback chain: if primary fails, try these in order
+# Fallback chain: if primary fails, try these in order. Cross-provider
+# fallback is pointless while Anthropic + Google are down, so fall back
+# WITHIN OpenAI. The anthropic/google keys still map to OpenAI so any
+# legacy path that resolves a Claude/Gemini model still lands on a live
+# provider instead of erroring.
 FALLBACK_CHAINS: dict[str, list[str]] = {
-    "anthropic": ["gpt-5.4", "gemini-2.5-pro"],
-    "openai":    ["claude-sonnet-4-6", "gemini-2.5-pro"],
-    "google":    ["claude-sonnet-4-6", "gpt-5.4"],
+    "openai":    ["gpt-5.4-mini", "gpt-4o"],
+    "anthropic": ["gpt-5.4", "gpt-5.4-mini"],
+    "google":    ["gpt-5.4", "gpt-5.4-mini"],
 }
 
-# Routing model — fast + cheap classification
-ROUTING_MODEL = "gemini-2.5-flash"
+# Routing model — fast + cheap classification (LLM-tier fallback; routing
+# is primarily embedding-based). Gemini is quota-dead → OpenAI nano.
+ROUTING_MODEL = "gpt-5.4-nano"
 
-# Background tasks — cheap, fast
-BACKGROUND_MODEL = "claude-haiku-4-5-20251001"
+# Background tasks — cheap, fast (intent classifier, correction detector,
+# digests). Claude Haiku is credit-dead → OpenAI mini.
+BACKGROUND_MODEL = "gpt-5.4-mini"
 
-# Long-context model — for 50+ page documents
-LONG_CONTEXT_MODEL = "gemini-2.5-pro"
+# Long-context model — for 50+ page documents. Gemini-pro is quota-dead;
+# gpt-5.4 carries a 1M-token window, so it covers this slot too.
+LONG_CONTEXT_MODEL = "gpt-5.4"
 LONG_CONTEXT_THRESHOLD_TOKENS = 100_000
 
 
@@ -249,8 +264,35 @@ def resolve_model(capability_tier: str) -> ModelInfo:
     return get_model(model_id)
 
 
+# 2026-06-07 — Anthropic + Google are billing-dead (no credits / quota
+# exhausted) and won't return soon. Many specs hardcode concrete model ids
+# rather than capability tiers — notably ALL 35 reviewer YAMLs pin
+# ``claude-opus-4-6`` — so every such call tried a dead provider as
+# "primary", burned a failed request + retry-backoff, and occasionally
+# exhausted the whole chain into a degraded "all providers unavailable".
+# Until credits return, transparently route dead-provider model ids to
+# their live OpenAI equivalent. Empty this map when Anthropic/Google
+# billing is restored (one edit, fully reversible).
+_DEAD_PROVIDER_REDIRECT: dict[str, str] = {
+    "claude-opus-4-6": "gpt-5.4",
+    "claude-opus-4-20250514": "gpt-5.4",
+    "claude-sonnet-4-6": "gpt-5.4",
+    "claude-sonnet-4-20250514": "gpt-5.4",
+    "claude-haiku-4-5-20251001": "gpt-5.4-mini",
+    "gemini-2.5-pro": "gpt-5.4",
+    "gemini-2.5-flash": "gpt-5.4-mini",
+    "gemini-2.5-flash-lite": "gpt-5.4-nano",
+}
+
+
 def get_model(model_id: str) -> ModelInfo:
-    """Get model info by ID. Falls back to default if unknown."""
+    """Get model info by ID. Falls back to default if unknown.
+
+    Pure lookup — does NOT redirect dead providers, so pricing, tokenizer,
+    eval baselines, and display labels keep the real model's identity. The
+    billing-dead → live redirect happens at CALL time via
+    :func:`live_equivalent_model` (applied inside stream_with_fallback).
+    """
     if model_id in MODELS:
         return MODELS[model_id]
     # Check if it's an alias (model_id might be the full versioned ID)
@@ -259,6 +301,19 @@ def get_model(model_id: str) -> ModelInfo:
             return info
     # Unknown model — return Sonnet as safe default
     return MODELS["claude-sonnet-4-6"]
+
+
+def live_equivalent_model(model: ModelInfo) -> ModelInfo:
+    """Map a billing-dead provider's model to its live OpenAI equivalent.
+
+    Applied at CALL time (stream_with_fallback) so an actual LLM call never
+    tries a dead provider as primary — while get_model stays a pure lookup
+    that preserves real identities for pricing / tokenizer / eval. Returns
+    the model unchanged when it has no redirect entry. Empty
+    ``_DEAD_PROVIDER_REDIRECT`` when Anthropic/Google credits return.
+    """
+    target = _DEAD_PROVIDER_REDIRECT.get(model.model_id)
+    return MODELS.get(target, model) if target else model
 
 
 def get_fallback_models(provider: str) -> list[ModelInfo]:

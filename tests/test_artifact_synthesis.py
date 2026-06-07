@@ -192,15 +192,25 @@ class TestTemplates:
             assert req  # not empty
 
     def test_template_min_words_is_substantial(self):
-        """Every template floors at a serious word count — no trivial artifacts."""
+        """Templates floor at a serious word count — no trivial artifacts.
+
+        Exception: genuinely short-form NAMED documents (e.g. an
+        event-driven SEC Form 8-K current report, which is often half a
+        page) are legitimately brief — forcing them to a 1000-word floor
+        would pad them, which is anti-professional. Those are allowlisted
+        with a lower floor that still catches truly trivial templates.
+        """
         from cyrenza.tools.artifact_synthesis.templates import (
             TEMPLATES,
             template_min_words,
         )
 
+        # Short-form named documents — legitimately brief by their nature.
+        SHORT_FORM = {"form_8k"}
         for artifact_type in TEMPLATES.keys():
             m = template_min_words(artifact_type)
-            assert m >= 1000, (
+            floor = 300 if artifact_type in SHORT_FORM else 1000
+            assert m >= floor, (
                 f"{artifact_type} sums to only {m} min words — too thin"
             )
 
@@ -598,12 +608,12 @@ class TestEngine:
         assert mock_synth.await_count == 2
 
     @pytest.mark.asyncio
-    async def test_engine_raises_on_double_failure(self):
+    async def test_engine_ships_best_draft_on_double_quality_failure(self):
+        # NEVER-FAIL-ARTIFACT (2026-06-06): a quality-gate miss on BOTH
+        # attempts must NOT raise / produce no deliverable. The engine ships
+        # the best-scoring draft with quality_gate_failed=True + caveats.
         from cyrenza.tools.artifact_synthesis import ArtifactSpec
-        from cyrenza.tools.artifact_synthesis.engine import (
-            SynthesisEngineError,
-            synthesize_artifact,
-        )
+        from cyrenza.tools.artifact_synthesis.engine import synthesize_artifact
         from cyrenza.tools.artifact_synthesis.templates import required_headings
 
         spec = ArtifactSpec.from_tool_args({
@@ -623,8 +633,12 @@ class TestEngine:
             "cyrenza.tools.artifact_synthesis.engine.synthesize",
             mock_synth,
         ):
-            with pytest.raises(SynthesisEngineError):
-                await synthesize_artifact(spec)
+            result = await synthesize_artifact(spec)
+
+        assert result is not None, "engine must ship a draft, not nothing"
+        assert result.quality_gate_failed is True
+        assert result.quality_notes, "shipped draft must carry quality caveats"
+        assert mock_synth.await_count == 2  # initial + escalated retry
 
 
 def _make_result_from_raw(raw: str):

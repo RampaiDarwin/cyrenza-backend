@@ -346,7 +346,16 @@ class OpenAIProvider(LLMProvider):
             kwargs["temperature"] = temperature
 
         if uses_max_completion_tokens:
-            kwargs["max_completion_tokens"] = max_tokens
+            # Reasoning families (o-series + GPT-5) spend tokens on hidden
+            # reasoning before any visible output, so a tiny budget gets
+            # consumed entirely by reasoning and the call errors with
+            # "Could not finish the message because max_tokens ... was
+            # reached". The 1-token health probe hit exactly this and
+            # mis-marked the only live provider unhealthy. Floor the
+            # completion budget so reasoning always has room to finish,
+            # capped at the model's hard ceiling.
+            _ceiling = model.max_output_tokens or 8192
+            kwargs["max_completion_tokens"] = max(max_tokens, min(2048, _ceiling))
         else:
             kwargs["max_tokens"] = max_tokens
 
@@ -884,6 +893,15 @@ async def stream_with_fallback(
     from cyrenza.observability.circuit_breaker import CircuitOpenError, get_breaker
     from cyrenza.observability.metrics import record_provider_error, record_provider_fallback
     from cyrenza.observability.tracing import start_span as _start_span
+
+    # Phase 0.5 R2 — while Anthropic/Google are billing-dead, route a
+    # dead-provider model to its live OpenAI equivalent at call time so no
+    # request tries a dead provider as primary (many specs, incl. all 35
+    # reviewer YAMLs, hardcode claude ids). get_model stays a pure lookup,
+    # so pricing/tokenizer/eval keep the real model identity.
+    from cyrenza.llm.registry import live_equivalent_model
+
+    model = live_equivalent_model(model)
 
     provider = get_provider(model.provider)
     breaker = get_breaker(f"llm:{model.provider}")

@@ -1,0 +1,127 @@
+id: form_s1
+name: Registration Statement (Form S-1)
+vertical: finance
+sub_domain: Equity Capital Markets / SEC Registration
+region: US
+aliases:
+  - "S-1"
+  - "Form S-1"
+  - "S-1 registration statement"
+  - "registration statement"
+  - "IPO prospectus"
+  - "IPO registration statement"
+  - "S-1 prospectus"
+guidance: >-
+  A U.S. SEC registration statement on Form S-1 under the Securities Act of
+  1933 — the IPO (or first-time) registration and prospectus. This is the
+  prospectus itself: plain-English where the rules require it, with the
+  offering terms, dilution, and use of proceeds front and center, and every
+  figure traced to the audited financials. Flag absent inputs as
+  [MISSING INPUT: ...] rather than inventing offering terms or financials.
+document_dna: >-
+  Conventions of a real Form S-1 prospectus:
+  (1) Securities Act registration — written to register securities for sale,
+  not just inform; the cover discloses the offering (shares offered, price
+  range, ticker/exchange applied for, underwriters).
+  (2) Plain-English Prospectus Summary up front (Rule 421(d)); risk factors
+  immediately after, specific and consequential.
+  (3) Dilution and Capitalization are quantified tables; Use of Proceeds is
+  specific by purpose and amount.
+  (4) Forward-looking statements carry a cautionary statement; emerging
+  growth company / smaller reporting company status disclosed if applicable.
+  (5) Third-person about the issuer; no marketing superlatives; GAAP +
+  Reg S-X for all financial presentation, Reg S-K for narrative items.
+  (6) Management, Principal Stockholders, and Related-Party Transactions
+  disclosed; lock-up and shares-eligible-for-future-sale addressed.
+required_inputs:
+  - Offering terms (shares offered, price range, over-allotment, ticker/exchange, underwriters)
+  - Audited financial statements and notes (and interim if applicable)
+  - Capitalization table (pre- and post-offering) and dilution math
+  - Use of proceeds by purpose and amount
+  - Business description (model, market, competition, growth strategy)
+  - Risk factor inventory
+  - Management and executive-officer roster, ownership, and related-party transactions
+  - Independent auditor name and PCAOB ID
+sections:
+  - heading: "Prospectus Summary"
+    min_words: 350
+    required: true
+    guidance: Plain-English overview — the company, the opportunity, the offering (shares, expected price range, ticker/exchange), summary financial data, and the principal risks. Written so a non-expert investor can grasp the deal.
+    inputs: [Offering terms (shares offered, price range, over-allotment, ticker/exchange, underwriters), Business description (model, market, competition, growth strategy)]
+  - heading: "Risk Factors"
+    min_words: 500
+    required: true
+    guidance: The specific, consequential risks of the business and the offering, most material first; each names the exposure and its effect. No generic boilerplate.
+    inputs: [Risk factor inventory]
+  - heading: "Use of Proceeds"
+    min_words: 150
+    required: true
+    guidance: How the net proceeds will be used, by purpose and approximate amount, with priorities and any portion to selling stockholders.
+    inputs: [Use of proceeds by purpose and amount]
+  - heading: "Dividend Policy"
+    min_words: 80
+    required: true
+    guidance: Whether the company intends to pay dividends, any restrictions (e.g., credit agreements), and history.
+  - heading: "Capitalization"
+    min_words: 150
+    required: true
+    guidance: Cash and capitalization as of the latest balance sheet date, actual and as-adjusted for the offering (debt, equity, total capitalization) — as a table.
+    inputs: [Capitalization table (pre- and post-offering) and dilution math]
+  - heading: "Dilution"
+    min_words: 150
+    required: true
+    guidance: Net tangible book value per share before/after the offering and the dilution to new investors — as a table.
+    inputs: [Capitalization table (pre- and post-offering) and dilution math]
+  - heading: "Management's Discussion and Analysis of Financial Condition and Results of Operations"
+    min_words: 600
+    required: true
+    guidance: Results of operations (revenue, margins, drivers by period with the dollar/percentage change and reasons), liquidity and capital resources, and critical accounting estimates. Open with a forward-looking-statements cautionary note; reconcile any non-GAAP measure.
+    inputs: [Audited financial statements and notes (and interim if applicable)]
+  - heading: "Business"
+    min_words: 450
+    required: true
+    guidance: The business — model, products/services, markets and customers, competition, growth strategy, intellectual property, employees/human capital, and regulation.
+    inputs: [Business description (model, market, competition, growth strategy)]
+  - heading: "Management"
+    min_words: 250
+    required: true
+    guidance: Executive officers and directors (names, ages, experience), board composition and committees, and corporate-governance highlights.
+    inputs: [Management and executive-officer roster, ownership, and related-party transactions]
+  - heading: "Executive Compensation"
+    min_words: 200
+    required: true
+    guidance: Summary compensation and the key compensation arrangements and equity plans.
+    inputs: [Management and executive-officer roster, ownership, and related-party transactions]
+  - heading: "Principal and Selling Stockholders"
+    min_words: 150
+    required: true
+    guidance: Beneficial ownership before and after the offering for 5%+ holders, directors, and officers, and any selling stockholders.
+    inputs: [Management and executive-officer roster, ownership, and related-party transactions]
+  - heading: "Certain Relationships and Related Party Transactions"
+    min_words: 150
+    required: true
+    guidance: Material related-party transactions and the policies governing them.
+    inputs: [Management and executive-officer roster, ownership, and related-party transactions]
+  - heading: "Description of Capital Stock"
+    min_words: 200
+    required: true
+    guidance: The rights of common and preferred stock, anti-takeover provisions, registration rights, and authorized/outstanding shares.
+  - heading: "Shares Eligible for Future Sale"
+    min_words: 120
+    required: true
+    guidance: Lock-up agreements, Rule 144 eligibility, and the overhang of shares that may be sold after the offering.
+    inputs: [Offering terms (shares offered, price range, over-allotment, ticker/exchange, underwriters)]
+  - heading: "Underwriting"
+    min_words: 150
+    required: true
+    guidance: The underwriting arrangement — underwriters, firm-commitment vs best-efforts, discounts and commissions, over-allotment option, and stabilization.
+    inputs: [Offering terms (shares offered, price range, over-allotment, ticker/exchange, underwriters)]
+  - heading: "Financial Statements and Supplementary Data"
+    min_words: 300
+    required: true
+    guidance: The audited (and interim) financial statements and notes, or a faithful index plus the primary statements, with the independent auditor's report referenced (PCAOB ID). Every figure traces to the inputs.
+    inputs: [Audited financial statements and notes (and interim if applicable), Independent auditor name and PCAOB ID]
+  - heading: "Legal Matters and Experts"
+    min_words: 80
+    required: false
+    guidance: Counsel passing on the validity of the securities and the experts (auditors) named, with consents referenced.

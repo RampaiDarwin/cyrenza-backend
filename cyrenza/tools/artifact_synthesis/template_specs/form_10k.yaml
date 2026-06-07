@@ -1,0 +1,172 @@
+id: form_10k
+name: Annual Report (Form 10-K)
+vertical: finance
+sub_domain: Financial Reporting / SEC Disclosure
+region: US
+aliases:
+  - "10-K"
+  - "10K"
+  - "Form 10-K"
+  - "Form 10K"
+  - "SEC Form 10-K"
+  - "10-K filing"
+  - "10-K annual report"
+  - "Form 10-K annual report"
+  - "annual report on Form 10-K"
+  - "annual report"
+guidance: >-
+  A U.S. SEC Annual Report on Form 10-K — the registrant's comprehensive
+  annual disclosure under the Securities Exchange Act of 1934, organized in
+  four Parts and numbered Items per Regulation S-K and Regulation S-X. This
+  is the FILING itself, not a memo about preparing one: use the exact Item
+  numbering and titles, write in the third person about the registrant, and
+  ground every figure in the audited financial statements. Where a required
+  input is absent, write the Item with a clear, bracketed gap note rather
+  than inventing facts — a 10-K with fabricated numbers is worse than one
+  that flags what it still needs.
+document_dna: >-
+  Voice and conventions of a real Form 10-K:
+  (1) Exact structure — four Parts (I-IV) and the canonical Item numbers
+  and titles below; never rename, merge, or reorder Items. Items that do not
+  apply still appear with "Not applicable" or "None".
+  (2) Register — formal, third-person, about "the Company"/"the Registrant";
+  no marketing adjectives, no first person, no hedging where facts are known.
+  (3) Forward-looking statements — Item 7 (and Item 1A as relevant) must
+  carry a Private Securities Litigation Reform Act safe-harbor cautionary
+  statement; label projections as forward-looking.
+  (4) Materiality — disclose at the reasonable-investor materiality
+  threshold; quantify with explicit currency, units, and period convention
+  (FY2025, "year ended December 31, 2025").
+  (5) Cross-reference, don't restate — Items 8/10/11/12/13/14 routinely
+  incorporate by reference (to the audited financials, the proxy statement,
+  or exhibits); reflect that practice.
+  (6) Risk factors (Item 1A) are specific and consequential — each risk
+  names the exposure and its potential effect on business, results, or
+  financial condition; no generic boilerplate.
+  (7) GAAP + Reg S-X for all financial presentation; non-GAAP measures (if
+  used in Item 7) are reconciled to the nearest GAAP measure.
+required_inputs:
+  - Registrant identity (legal name, CIK, ticker, exchange, state of incorporation)
+  - Fiscal year end and filer status (large accelerated / accelerated / non-accelerated / smaller reporting company)
+  - Audited financial statements (balance sheet, statements of operations, cash flows, stockholders' equity) and notes
+  - Business description (segments, products/services, markets, competition, human capital, regulation)
+  - Risk factor inventory (operational, financial, market, legal/regulatory, cybersecurity)
+  - MD&A data (revenue and margin trends by segment, liquidity, capital resources, critical accounting estimates)
+  - Properties schedule and material legal proceedings
+  - Board, executive officer roster and bios, and corporate-governance details
+  - Executive compensation tables and beneficial-ownership table
+  - Independent auditor name, PCAOB ID, and fees by category
+  - Material contracts and the exhibit index
+sections:
+  # ---- Part I ----
+  - heading: "Item 1. Business"
+    min_words: 400
+    required: true
+    guidance: The Company's business — history, reportable segments, principal products/services, markets and customers, competition, suppliers, seasonality, intellectual property, human capital (headcount, key HR measures), and the material government regulation it operates under.
+    inputs: [Business description (segments, products/services, markets, competition, human capital, regulation)]
+  - heading: "Item 1A. Risk Factors"
+    min_words: 500
+    required: true
+    guidance: The most significant factors that make an investment speculative or risky, grouped (e.g., business/operational, financial, market/macro, legal/regulatory, cybersecurity/technology). Each risk states the specific exposure and its potential effect on the Company; no generic filler. Lead with the most material.
+    inputs: [Risk factor inventory (operational, financial, market, legal/regulatory, cybersecurity)]
+  - heading: "Item 1B. Unresolved Staff Comments"
+    min_words: 40
+    required: false
+    guidance: Any SEC staff comments on periodic reports unresolved for 180+ days, or "None."
+  - heading: "Item 1C. Cybersecurity"
+    min_words: 250
+    required: true
+    guidance: Processes for assessing, identifying, and managing material cybersecurity risks; board oversight and management's role; and any material cybersecurity incidents (Reg S-K Item 106, effective FY2023+).
+    inputs: [Risk factor inventory (operational, financial, market, legal/regulatory, cybersecurity)]
+  - heading: "Item 2. Properties"
+    min_words: 150
+    required: true
+    guidance: Principal physical properties — location, function (HQ, manufacturing, distribution, retail), owned vs leased, size, and segment use.
+    inputs: [Properties schedule and material legal proceedings]
+  - heading: "Item 3. Legal Proceedings"
+    min_words: 150
+    required: true
+    guidance: Material pending legal proceedings other than ordinary routine litigation incidental to the business — nature, relief sought, and status. "None" if not applicable.
+    inputs: [Properties schedule and material legal proceedings]
+  - heading: "Item 4. Mine Safety Disclosures"
+    min_words: 40
+    required: false
+    guidance: Mine safety information under the Dodd-Frank Act, or "Not applicable."
+  # ---- Part II ----
+  - heading: "Item 5. Market for Registrant's Common Equity, Related Stockholder Matters and Issuer Purchases of Equity Securities"
+    min_words: 250
+    required: true
+    guidance: The exchange and ticker, approximate holders of record, dividend history and policy, issuer share repurchases during the quarter, and (if relevant) a stock-performance comparison and use of proceeds from registered securities.
+    inputs: [Registrant identity (legal name, CIK, ticker, exchange, state of incorporation)]
+  - heading: "Item 6. [Reserved]"
+    min_words: 30
+    required: false
+    guidance: Reserved by the SEC (formerly Selected Financial Data). State "[Reserved]."
+  - heading: "Item 7. Management's Discussion and Analysis of Financial Condition and Results of Operations"
+    min_words: 700
+    required: true
+    guidance: MD&A — an executive overview, then results of operations (revenue, margins, and expense drivers by segment, year-over-year with the dollar and percentage change and the reasons), liquidity and capital resources (cash flows, debt, covenants, commitments), and critical accounting estimates. Open with a PSLRA forward-looking-statements safe-harbor cautionary note. Reconcile any non-GAAP measure to GAAP.
+    inputs: [MD&A data (revenue and margin trends by segment, liquidity, capital resources, critical accounting estimates), Audited financial statements (balance sheet, statements of operations, cash flows, stockholders' equity) and notes]
+  - heading: "Item 7A. Quantitative and Qualitative Disclosures About Market Risk"
+    min_words: 250
+    required: true
+    guidance: Market-risk exposures — interest-rate, foreign-currency, commodity, and equity-price risk — quantified (e.g., sensitivity analysis or VaR) with how the Company manages each.
+    inputs: [MD&A data (revenue and margin trends by segment, liquidity, capital resources, critical accounting estimates)]
+  - heading: "Item 8. Financial Statements and Supplementary Data"
+    min_words: 400
+    required: true
+    guidance: The audited financial statements and notes (or, for this deliverable, a faithful summary index plus the primary statements — balance sheet, statements of operations, cash flows, and stockholders' equity — with the report of the independent registered public accounting firm referenced, including PCAOB ID). Every figure traces to the inputs; flag any statement not provided.
+    inputs: [Audited financial statements (balance sheet, statements of operations, cash flows, stockholders' equity) and notes, Independent auditor name, PCAOB ID, and fees by category]
+  - heading: "Item 9. Changes in and Disagreements With Accountants on Accounting and Financial Disclosure"
+    min_words: 50
+    required: false
+    guidance: Any change of accountants or reportable disagreements, or "None."
+  - heading: "Item 9A. Controls and Procedures"
+    min_words: 250
+    required: true
+    guidance: Conclusions on disclosure controls and procedures; management's annual report on internal control over financial reporting (ICFR) and the framework used (e.g., COSO 2013); the auditor's attestation (if applicable); and any material changes in ICFR during the quarter.
+    inputs: [Board, executive officer roster and bios, and corporate-governance details]
+  - heading: "Item 9B. Other Information"
+    min_words: 40
+    required: false
+    guidance: Information required to be reported on Form 8-K during Q4 but not reported, and Rule 10b5-1 trading-arrangement disclosures, or "None."
+  - heading: "Item 9C. Disclosure Regarding Foreign Jurisdictions that Prevent Inspections"
+    min_words: 40
+    required: false
+    guidance: HFCAA disclosure where applicable, or "Not applicable."
+  # ---- Part III ----
+  - heading: "Item 10. Directors, Executive Officers and Corporate Governance"
+    min_words: 300
+    required: true
+    guidance: Directors and executive officers (names, ages, positions, business experience), board committee structure, code of ethics, and insider-trading policy. May incorporate by reference from the definitive proxy statement.
+    inputs: [Board, executive officer roster and bios, and corporate-governance details]
+  - heading: "Item 11. Executive Compensation"
+    min_words: 300
+    required: true
+    guidance: Compensation Discussion & Analysis and the compensation tables (summary compensation, grants, outstanding equity), pay-versus-performance, and director compensation. May incorporate by reference from the proxy.
+    inputs: [Executive compensation tables and beneficial-ownership table]
+  - heading: "Item 12. Security Ownership of Certain Beneficial Owners and Management and Related Stockholder Matters"
+    min_words: 200
+    required: true
+    guidance: Beneficial ownership of 5%+ holders, directors, and officers, plus equity-compensation-plan information.
+    inputs: [Executive compensation tables and beneficial-ownership table]
+  - heading: "Item 13. Certain Relationships and Related Transactions, and Director Independence"
+    min_words: 200
+    required: true
+    guidance: Related-party transactions and the policies governing them, and each director's independence determination.
+    inputs: [Board, executive officer roster and bios, and corporate-governance details]
+  - heading: "Item 14. Principal Accountant Fees and Services"
+    min_words: 150
+    required: true
+    guidance: Fees billed by the independent auditor by category (audit, audit-related, tax, all other) for the last two fiscal years, and the audit committee's pre-approval policy.
+    inputs: [Independent auditor name, PCAOB ID, and fees by category]
+  # ---- Part IV ----
+  - heading: "Item 15. Exhibit and Financial Statement Schedules"
+    min_words: 150
+    required: true
+    guidance: The list of financial statements, schedules, and exhibits filed with the report — an exhibit index keyed to Reg S-K Item 601 (material contracts, governing documents, certifications, etc.).
+    inputs: [Material contracts and the exhibit index]
+  - heading: "Item 16. Form 10-K Summary"
+    min_words: 40
+    required: false
+    guidance: Optional summary of the Form 10-K, or omit.

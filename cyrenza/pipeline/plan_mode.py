@@ -418,8 +418,16 @@ def resolve_plan_mode(
     # the long, multi-paragraph briefs that genuinely warrant a plan.
     if message_length_chars >= 400:
         return True
-    if routing_confidence_below_high:
-        return True
+    # 2026-06-07 (product audit) — routing confidence is NO LONGER a
+    # planning trigger. Low routing confidence is the ROUTER's problem to
+    # solve (pick the right specialist); it is not a reason to make the user
+    # approve a plan. Firing PLANNING on a clear, short request just because
+    # the embedding score was middling was pure friction — a brilliant
+    # colleague handed a Form 10-K just does the work. The 10-K in the
+    # baseline diagnosis auto-planned for exactly this reason (it routed at
+    # 0.438 "low"). ``routing_confidence_below_high`` is kept in the
+    # signature for caller compatibility but is intentionally unused.
+    _ = routing_confidence_below_high
     return False
 
 

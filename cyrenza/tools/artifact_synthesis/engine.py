@@ -254,10 +254,13 @@ def _apply_house_style_labels(
 async def synthesize_artifact(spec: ArtifactSpec) -> SynthesisResult:
     """Produce a synthesized, quality-gated SynthesisResult from a spec.
 
-    Raises SynthesisEngineError on unrecoverable failure (both the initial
-    call and the retry failed). The caller (create_artifact.execute) must
-    decide whether to fall back to the legacy renderer path or surface an
-    error to the user.
+    Never-fail-artifact (2026-06-06): a quality-gate miss does NOT raise.
+    After the escalated retry, the best-scoring draft is returned with
+    ``quality_gate_failed=True`` and its caveats in ``quality_notes`` — a
+    deliverable with quality flags beats no deliverable. SynthesisEngineError
+    is still raised for HARD failures (model produced nothing, setup error),
+    where there is no draft to ship; the integrity gate downstream rejects
+    genuinely empty/tiny output.
     """
     # --- First attempt ------------------------------------------------------
     system_prompt, messages = build_synthesis_messages(spec)
@@ -424,19 +427,45 @@ async def synthesize_artifact(spec: ArtifactSpec) -> SynthesisResult:
         _apply_house_style_labels(retry_result, spec.house_style)
         return retry_result
 
-    # --- Both attempts failed ----------------------------------------------
-    logger.error(
-        "artifact_synthesis_quality_failed",
+    # --- Both attempts failed the quality gate -----------------------------
+    # NEVER-FAIL-ARTIFACT (2026-06-06). The old behaviour raised here, so a
+    # quality-gate miss produced NO deliverable at all — the founder's
+    # "sometimes there isn't even a deliverable". That is the worst outcome.
+    # A common, structurally-unavoidable miss: a credit memo built from the
+    # USER'S figures ($5M, 1.35x DSCR) has no citable source, so provenance
+    # coverage is 0% and the gate rejects a perfectly usable memo twice.
+    # Ship the better-scoring draft with its quality caveats recorded; the
+    # integrity gate still rejects genuinely empty/tiny output downstream,
+    # and the reviewer + the quality banner surface the issues to the user.
+    best = result if report.score >= retry_report.score else retry_result
+    best_report = report if report.score >= retry_report.score else retry_report
+    best.quality_score = best_report.score
+    best.quality_notes = best_report.error_messages()
+    best.quality_gate_failed = True
+    logger.warning(
+        "artifact_synthesis_quality_failed_shipped_anyway",
         artifact_type=spec.artifact_type,
         first_score=round(report.score, 3),
         retry_score=round(retry_report.score, 3),
-        first_errors=report.error_messages(),
-        retry_errors=retry_report.error_messages(),
+        shipped_score=round(best_report.score, 3),
+        shipped_model=best.model_used,
+        reasons=best_report.error_messages(),
     )
-    raise SynthesisEngineError(
-        f"Synthesis failed quality gate twice. First: {report.error_messages()}; "
-        f"Retry: {retry_report.error_messages()}"
-    )
+    try:
+        from cyrenza.observability.metrics import record_artifact_synthesis_result
+        record_artifact_synthesis_result(
+            artifact_type=spec.artifact_type,
+            audience=spec.audience,
+            latency_seconds=(result.latency_ms + retry_result.latency_ms) / 1000.0,
+            quality_score=best_report.score,
+            word_count=best.total_words(),
+            retried=True,
+        )
+    # rationale: synthesis metric best-effort; never block shipping the artifact
+    except Exception:
+        pass
+    _apply_house_style_labels(best, spec.house_style)
+    return best
 
 
 # ---------------------------------------------------------------------------
@@ -510,7 +539,7 @@ async def _prior_firm_artifacts_summary(
     if not tenant_id:
         return ""
     try:
-        from cyrenza.db import async_db_session
+        from cyrenza.db import get_session_factory
         from cyrenza.knowledge.retrieval import firm_knowledge_search
         from cyrenza.rag.embeddings import embed_text
 
@@ -526,9 +555,10 @@ async def _prior_firm_artifacts_summary(
         )
         if not topic.strip():
             return ""
-        query_vector = await embed_text(topic)
+        query_vector = embed_text(topic)  # embed_text is synchronous
 
-        async with async_db_session() as db:
+        _session_factory = get_session_factory()
+        async with _session_factory() as db:
             hits = await firm_knowledge_search(
                 query_vector=query_vector,
                 query_text=topic,

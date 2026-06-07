@@ -77,6 +77,24 @@ class LoadedAgent:
             return "auto"
         return raw
 
+    @property
+    def produces(self) -> list[str]:
+        """The artifact_type values this agent ships (from the YAML).
+
+        CRITICAL (2026-06-05): the production gate
+        (:mod:`cyrenza.pipeline._production_gate`) reads ``agent.produces``
+        to decide whether to force a deliverable when the model narrates
+        instead of calling ``create_artifact``. ``produces`` lives in the
+        spec dict but was never promoted to a ``LoadedAgent`` attribute,
+        so ``getattr(agent, "produces", None)`` always returned None and
+        the gate NEVER fired for any agent — the fleet-wide "sometimes
+        there isn't even a deliverable" failure. This property closes it.
+        """
+        raw = self.spec.get("produces") or []
+        if not isinstance(raw, list):
+            return []
+        return [str(x) for x in raw if x]
+
 
 class AgentRegistry:
     """Thread-safe agent registry. Loaded once at startup."""

@@ -198,10 +198,14 @@ class TestResolvePlanMode:
             is False
         )
 
-    def test_auto_low_routing_confidence_is_a_complexity_signal(self):
-        """Phase C — routing confidence below the high tier counts as
-        a misframing-risk signal (ambiguous specialist routing
-        suggests the request itself is ambiguous)."""
+    def test_auto_low_routing_confidence_is_NOT_a_planning_trigger(self):
+        """Product audit (2026-06-07) — low routing confidence ALONE no
+        longer triggers planning. Low confidence is the router's problem
+        to solve (pick the right specialist), not a reason to make the user
+        approve a plan. With an artifact signal but NO complexity signal
+        (no files, short message), a low-confidence route goes straight to
+        execution — a brilliant colleague handed a clear request just does
+        the work."""
         assert (
             resolve_plan_mode(
                 request_skip_planning=False,
@@ -212,7 +216,7 @@ class TestResolvePlanMode:
                 workflow_deliverable_type=None,
                 routing_confidence_below_high=True,
             )
-            is True
+            is False
         )
 
 

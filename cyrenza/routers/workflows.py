@@ -1949,6 +1949,14 @@ async def get_workflow_run_status(
     if run is None or run.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Run not found")
 
+    # Workspace membership — a run is scoped to its workflow's workspace;
+    # tenant isolation alone would let a non-member read cross-workspace runs.
+    workflow = await session.get(WorkflowRow, run.workflow_id)
+    if workflow is not None and not workflow.is_catalog_entry:
+        await require_workspace_member(
+            workflow.workspace_id, auth, session, min_role="viewer",
+        )
+
     return {
         "run_id": run.id,
         "workflow_id": run.workflow_id,
@@ -1990,6 +1998,14 @@ async def cancel_workflow_run(
     run = await session.get(WorkflowRunRow, run_id)
     if run is None or run.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Run not found")
+
+    # Workspace membership — cancelling is a mutation; require editor on the
+    # run's workflow workspace (tenant isolation alone is insufficient).
+    workflow = await session.get(WorkflowRow, run.workflow_id)
+    if workflow is not None and not workflow.is_catalog_entry:
+        await require_workspace_member(
+            workflow.workspace_id, auth, session, min_role="editor",
+        )
     if run.status in ("completed", "failed", "cancelled"):
         raise HTTPException(
             status_code=409,

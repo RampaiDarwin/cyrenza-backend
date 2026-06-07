@@ -59,25 +59,24 @@ class TestTierResolution:
         assert model.provider == "openai"
         assert "nano" in model.model_id.lower() or "mini" in model.model_id.lower()
 
+    # 2026-06-06 — OpenAI-primary. Anthropic + Google are both out of
+    # credits/quota, so every tier resolves to OpenAI (the only live
+    # provider). Restore the Claude assertions when credits return.
     def test_standard_tier(self):
         model = resolve_model("standard")
-        assert model.provider == "anthropic"
-        assert "haiku" in model.model_id.lower()
+        assert model.provider == "openai"
 
     def test_advanced_tier(self):
         model = resolve_model("advanced")
-        assert model.provider == "anthropic"
-        assert "sonnet" in model.model_id.lower()
+        assert model.provider == "openai"
 
     def test_expert_tier(self):
         model = resolve_model("expert")
-        # Expert maps to same as advanced (Sonnet) — can be upgraded later
-        assert model.provider == "anthropic"
+        assert model.provider == "openai"
 
     def test_frontier_tier(self):
         model = resolve_model("frontier")
-        assert model.provider == "anthropic"
-        assert "opus" in model.model_id.lower()
+        assert model.provider == "openai"
 
     def test_unknown_tier_defaults_to_advanced(self):
         model = resolve_model("nonexistent_tier")
@@ -154,10 +153,12 @@ class TestFallbackChains:
         assert "openai" in providers or "google" in providers
 
     def test_openai_fallback_chain(self):
+        # 2026-06-06 — Anthropic + Google are down, so the OpenAI chain
+        # falls back WITHIN OpenAI rather than cross-provider.
         fallbacks = get_fallback_models("openai")
-        assert len(fallbacks) >= 2
+        assert len(fallbacks) >= 1
         providers = {m.provider for m in fallbacks}
-        assert "anthropic" in providers
+        assert providers == {"openai"}
 
     def test_google_fallback_chain(self):
         fallbacks = get_fallback_models("google")
@@ -174,8 +175,10 @@ class TestFallbackChains:
 
 class TestSpecialModels:
     def test_routing_model_is_fast_and_cheap(self):
+        # 2026-06-06 — Gemini is quota-dead; routing LLM-tier fallback
+        # repointed to OpenAI nano (routing is primarily embedding-based).
         model = get_model(ROUTING_MODEL)
-        assert model.provider == "google"
+        assert model.provider == "openai"
         assert model.input_price_per_m <= 0.5  # Very cheap
 
     def test_background_model_is_cheap(self):

@@ -61,6 +61,10 @@ _WORKSPACE_MEMBERSHIP_EXEMPT: dict[str, str] = {
         "tenant-admin seed; gated by require_admin at function entry",
     ("matters.py", "list_user_proactive_messages"):
         "self-scoped to auth.user_id; lists caller's own messages, no workspace data exposed",
+    ("workflows.py", "list_workflow_revisions"):
+        "membership enforced via _load_workflow_for_revision_read helper (viewer)",
+    ("workflows.py", "get_workflow_revision"):
+        "membership enforced via _load_workflow_for_revision_read helper (viewer)",
     # Admin-only endpoints — already gated by auth.role check; tenant
     # admins can hit any workspace by design.
     ("admin/debug.py", "admin_reindex"):

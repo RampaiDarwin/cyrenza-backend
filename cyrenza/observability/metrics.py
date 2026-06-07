@@ -122,6 +122,20 @@ try:
         registry=_REGISTRY,
     )
 
+    # DE Phase 1 — loud generic fallback. Ticks when a requested
+    # artifact_type resolves to NO named template and synthesis degrades to
+    # the generic 'report' skeleton. A non-zero rate means users are asking
+    # for documents the platform does not yet know as named types (the
+    # silent root cause of "generic deliverables"). No requested_type label
+    # — it's unbounded; the type goes to the structured log instead.
+    ARTIFACT_GENERIC_FALLBACK_TOTAL = Counter(
+        "cyrenza_artifact_generic_fallback_total",
+        "create_artifact requests that degraded to the generic 'report' "
+        "skeleton because the requested artifact_type matched no named "
+        "template",
+        registry=_REGISTRY,
+    )
+
     LEARNING_EDITS_CLUSTERED_TOTAL = Counter(
         "learning_edits_clustered_total",
         "Workflow edits that fell into a cluster large enough to trigger refinement",
@@ -1717,6 +1731,15 @@ def record_tool_circuit_open(*, tool_name: str) -> None:
     """Phase 5 — per-turn per-tool rolling failure window saturated."""
     if _METRICS_AVAILABLE:
         TOOL_CIRCUIT_OPEN_TOTAL.labels(tool_name=tool_name[:64]).inc()
+
+
+def record_artifact_generic_fallback(requested_type: str) -> None:
+    """DE Phase 1 — a create_artifact request resolved to no named template
+    and fell back to the generic 'report' skeleton. The requested type goes
+    to the log (not a metric label) to keep cardinality bounded."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_GENERIC_FALLBACK_TOTAL.inc()
+    logger.info("artifact_generic_fallback", requested_type=requested_type)
 
 
 def record_tool_round_parallelism_ratio(ratio: float) -> None:

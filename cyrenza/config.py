@@ -247,10 +247,10 @@ class Settings(BaseSettings):
     # envelope. The reviewer adds one Haiku call per turn (~50-200ms,
     # ~$0.0001) so 100K turns/month is ~$10.
     chat_reviewer_sample_rate: float = 1.0
-    # Model to use for the chat-reviewer judge. Pinned to haiku-tier
-    # for cost; raising to sonnet would 5x the cost without
-    # materially improving the issue-detection precision.
-    chat_reviewer_model: str = "claude-haiku-4-5"
+    # Model to use for the chat-reviewer judge. 2026-06-06 — repointed
+    # from claude-haiku-4-5 (no Anthropic credits) to gpt-5.4-mini, the
+    # live cheap-tier equivalent. Restore Haiku when credits return.
+    chat_reviewer_model: str = "gpt-5.4-mini"
     # Max seconds the stream waits between message_delta and
     # message_stop for the reviewer verdict so the FE can render the
     # badge in-flight (rather than on next conversation reload). If
@@ -403,9 +403,13 @@ class Settings(BaseSettings):
     # legacy "reformat narrative" path (useful for emergency rollback without
     # a code deploy).
     artifact_synthesis_enabled: bool = True
-    # Model used for the synthesis pass. Expert tier by default — artifacts
-    # are high-stakes. Override with any model_id in llm.registry.MODELS.
-    artifact_synthesis_model: str = "claude-opus-4-6"
+    # Model used for the synthesis pass. 2026-06-06 — repointed from
+    # claude-opus-4-6 to gpt-5.4: Anthropic has no credits, so the Opus
+    # default made EVERY create_artifact synthesis fail its primary call
+    # (then the quality gate killed the deliverable). gpt-5.4 is the only
+    # live flagship. Restore Opus when credits return. Override with any
+    # model_id in llm.registry.MODELS.
+    artifact_synthesis_model: str = "gpt-5.4"
     # Max output tokens for the synthesis call. Capped by the model's own
     # max_output_tokens at dispatch time.
     artifact_synthesis_max_tokens: int = 16000

@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from cyrenza.tools.artifact_synthesis.templates import (
     TEMPLATES,
     SectionSpec,
+    resolve_template,
 )
 
 logger = structlog.get_logger(__name__)
@@ -118,7 +119,11 @@ def invalidate_house_style_cache(*, tenant_id: str | None = None) -> int:
 
 
 def _base_template(artifact_type: str) -> tuple[SectionSpec, ...]:
-    return TEMPLATES.get(artifact_type.lower(), TEMPLATES["report"])
+    # DE Phase 1 — delegate to the alias-aware, loud-fallback resolver
+    # rather than an exact-string dict lookup. This makes the tenant
+    # override path resolve "Form 10-K" / "credit memo" the same way the
+    # base path does, and ticks the generic-fallback metric on a miss.
+    return resolve_template(artifact_type)
 
 
 def _parse_override_section(src: dict[str, Any]) -> SectionSpec:

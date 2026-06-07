@@ -42,6 +42,7 @@ from cyrenza.tools.artifact_synthesis.spec import (
     Domain,
 )
 from cyrenza.tools.artifact_synthesis.templates import (
+    doc_meta as _doc_meta,
     resolve_template,
     type_guidance,
 )
@@ -378,6 +379,31 @@ def build_synthesis_messages(spec: ArtifactSpec) -> tuple[str, list[dict[str, An
         else type_guidance(spec.artifact_type)
     )
 
+    # DE Phase 1 — inject the named-document blueprint (document DNA +
+    # required inputs) so synthesis produces THIS document's conventions
+    # rather than generic prose, and flags missing inputs instead of
+    # fabricating them. Empty for the 295 pre-upgrade specs (no blueprint).
+    _meta = _doc_meta(spec.artifact_type)
+    _dna = (_meta.document_dna if _meta else "") or ""
+    _req_inputs = list(_meta.required_inputs) if _meta else []
+    dna_block = (
+        "DOCUMENT DNA (the conventions that make this a real "
+        f"{spec.artifact_type.replace('_', ' ')} — follow them precisely)\n"
+        f"{_dna}\n\n"
+        if _dna
+        else ""
+    )
+    if _req_inputs:
+        _items = "\n".join(f"  - {x}" for x in _req_inputs)
+        inputs_block = (
+            "REQUIRED INPUTS (this document type depends on these; for any "
+            "absent from the findings, say so explicitly in-line as "
+            "[MISSING INPUT: <what>] — never invent it)\n"
+            f"{_items}\n\n"
+        )
+    else:
+        inputs_block = ""
+
     findings_json = json.dumps(spec.findings.to_prompt_json(), indent=2, default=str)
 
     # PR2.B3 — narrative is user-controlled (it's the agent's chat
@@ -399,7 +425,7 @@ DOMAIN GUIDANCE
 {domain_note}
 
 {f'TYPE GUIDANCE{chr(10)}{type_note}{chr(10)}' if type_note else ''}
-REQUIRED SECTIONS (use these exact headings, in this order)
+{dna_block}{inputs_block}REQUIRED SECTIONS (use these exact headings, in this order)
 {section_block}
 
 AGENT NARRATIVE (tone/voice context — do NOT copy, do NOT use as body)
