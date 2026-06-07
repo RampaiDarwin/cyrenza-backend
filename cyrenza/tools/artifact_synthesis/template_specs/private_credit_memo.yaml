@@ -6,6 +6,37 @@ guidance: >-
   situations + structuring + underwriting + portfolio management +
   workouts + fund LP communications. Audience is investment
   committee + portfolio team + LP investors.
+vertical: finance
+sub_domain: Private Credit / Direct Lending
+region: global
+aliases:
+  - "private credit memo"
+  - "direct lending memo"
+  - "unitranche memo"
+  - "private credit IC memo"
+  - "direct lending IC memo"
+document_dna: >-
+  Voice and conventions of a private-credit / direct-lending memo:
+  (1) Recommends an unambiguous action and the STRUCTURE — unitranche /
+  senior secured / second-lien / mezzanine / ABL / venture debt — with the
+  rationale.
+  (2) Underwrites a base + downside with covenant headroom under stress and
+  a recovery / LGD analysis.
+  (3) States economics precisely — spread, OID, floor, call protection,
+  leverage 'x' through each tranche, and the documentation terms (financial
+  covenants, baskets, MFN).
+  (4) Covers sponsor + management, and for fund / LP communications the
+  portfolio context and return (yield, IRR).
+  (5) Every figure carries a source marker; third-person credit register, no
+  marketing language.
+required_inputs:
+  - Borrower financials (historical + projections)
+  - Facility structure + terms (tranche, amount, pricing, OID, tenor, call protection)
+  - Sources & uses of funds
+  - Sponsor / ownership and management
+  - Collateral / security and covenant package
+  - Recovery / downside analysis
+  - Comparable spreads / market pricing
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 300

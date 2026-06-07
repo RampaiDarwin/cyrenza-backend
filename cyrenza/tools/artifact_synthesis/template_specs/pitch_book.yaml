@@ -6,6 +6,34 @@ guidance: >-
   valuation lives in `valuation` template. Process section must name
   specific process type (sell-side / buy-side / capital raise /
   restructuring).
+vertical: finance
+sub_domain: Investment Banking / Coverage
+region: global
+aliases:
+  - "pitch book"
+  - "pitchbook"
+  - "IB pitch"
+  - "banker pitch"
+  - "credentials deck"
+document_dna: >-
+  Voice and conventions of an investment-banking pitch book:
+  (1) Persuasive IB register, built as slides — headlines are takeaways, not
+  labels; every chart/number carries a source.
+  (2) Front-loads the bank's relevant credentials + senior coverage (why us).
+  (3) Frames ONE specific process type — sell-side M&A / buy-side / capital
+  raise / IPO / restructuring — and tailors the narrative to it.
+  (4) Valuation is PRELIMINARY (a football-field range), not a full model —
+  the full build lives in the valuation deliverable.
+  (5) Includes market / sector context, the strategic rationale, potential
+  counterparties / buyers, and a concrete proposed process + timeline.
+required_inputs:
+  - Client + situation overview
+  - Process type + objective (sell-side / buy-side / capital raise / IPO / restructuring)
+  - The bank's relevant credentials / track record
+  - Preliminary valuation inputs (comparable companies, precedent transactions)
+  - Market / sector context
+  - Potential counterparties / buyers
+  - Proposed process and timeline
 sections:
   - heading: Situation Overview
     min_words: 340
