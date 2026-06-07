@@ -5,6 +5,29 @@ guidance: >-
   "we recommend", move it to the `gap_analysis` or `target_state_design`
   template. Root Causes section uses 5-whys or similar structure, not
   just symptom restating.
+vertical: consulting
+sub_domain: Operations
+region: global
+aliases:
+  - "current state assessment"
+  - "as-is assessment"
+  - "current state analysis"
+  - "as is assessment"
+  - "baseline assessment"
+document_dna: >-
+  Voice and conventions of a current-state (AS-IS) assessment: (1) DIAGNOSTIC
+  ONLY — no recommendations (if 'we recommend' appears, it belongs in
+  gap_analysis or target_state_design). (2) Documents AS-IS process flows. (3)
+  Root Causes use 5-whys or a similar structure, not symptom restating. (4)
+  Current metrics, people / skills, and the technology landscape are assessed.
+  (5) Closes with implications, not actions; diagnostic register.
+required_inputs:
+  - The assessment scope
+  - The AS-IS processes
+  - Pain points
+  - Current metrics
+  - People / skills
+  - The technology landscape
 sections:
   - heading: Executive Summary
     min_words: 260

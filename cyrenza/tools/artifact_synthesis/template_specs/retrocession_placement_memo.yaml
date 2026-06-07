@@ -7,6 +7,30 @@ guidance: >-
   protection. Distinct from primary reinsurance placement — retro
   market is more specialised, shorter-tail, and often alternative-
   capital-dependent (ILS / cat bonds / sidecars).
+vertical: insurance
+sub_domain: Retrocession
+region: global
+aliases:
+  - "retrocession placement memo"
+  - "retro placement memo"
+  - "retrocession memo"
+  - "retro memo"
+  - "retrocession structure memo"
+document_dna: >-
+  Voice and conventions of a retrocession (reinsurance of reinsurance)
+  placement memo: (1) Frames why the reinsurer is ceding — capital relief,
+  capacity, or peak-peril protection. (2) Distinct from primary reinsurance
+  placement — the retro market is more specialised. (3) Loss history and
+  modelling support the structure. (4) Candidate retrocessionaires and
+  collateral / counterparty risk are assessed. (5) An economic analysis and
+  structure recommendation close it; specialist register.
+required_inputs:
+  - The ceding entity and book
+  - The retro structure sought
+  - Loss history / modelling
+  - Retro-market conditions
+  - Candidate retrocessionaires
+  - Collateral / counterparty considerations
 sections:
   - heading: Ceding Entity + Book Context
     min_words: 300

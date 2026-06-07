@@ -5,6 +5,29 @@ guidance: >-
   be executable within the maintenance window. Testing and Validation
   section must cover both pre-change (in non-prod) and post-change
   acceptance criteria.
+vertical: business
+sub_domain: IT / Change Management
+region: global
+aliases:
+  - "change plan"
+  - "change request"
+  - "itil change plan"
+  - "change management plan"
+  - "rfc document"
+document_dna: >-
+  Voice and conventions of an ITIL-aligned change plan: (1) The rollback plan
+  is EXECUTABLE within the maintenance window — not decorative. (2) Testing
+  and Validation covers BOTH pre-change (in non-prod) and post-change
+  acceptance criteria. (3) Impact analysis and risk assessment are explicit.
+  (4) A communications plan and approval / schedule are included. (5) A post-
+  implementation review closes the loop; change-management register.
+required_inputs:
+  - The change and justification
+  - The impact analysis
+  - The risk assessment
+  - The rollback plan
+  - The test plan (pre + post)
+  - The schedule / approvals
 sections:
   - heading: Change Summary
     min_words: 140

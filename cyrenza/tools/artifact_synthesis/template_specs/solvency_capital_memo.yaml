@@ -6,6 +6,29 @@ guidance: >-
   A.M. Best's BCAR, S&P capital-adequacy, and rating-agency
   capital-model results. Quarterly or annual deliverable to
   board, ERM committee, regulator, or rating agency.
+vertical: insurance
+sub_domain: Capital / Solvency
+region: global
+aliases:
+  - "solvency capital memo"
+  - "capital adequacy memo"
+  - "rbc memo"
+  - "solvency ii memo"
+  - "capital position memo"
+document_dna: >-
+  Voice and conventions of a solvency / capital-adequacy memo: (1) Covers US
+  statutory RBC and, where applicable, Solvency II SCR (EU / UK). (2) Reports
+  rating-agency capital models (A.M. Best BCAR, S&P). (3) Includes stress and
+  scenario testing. (4) States capital actions and dividend / distribution
+  capacity. (5) Quarterly or annual deliverable to board / ERM; regulator-
+  grade register.
+required_inputs:
+  - The entity and reporting scope
+  - The capital position
+  - Applicable frameworks (RBC / SII / BCAR)
+  - Stress scenarios
+  - Capital-action options
+  - Dividend constraints
 sections:
   - heading: Entity + Reporting Scope
     min_words: 250

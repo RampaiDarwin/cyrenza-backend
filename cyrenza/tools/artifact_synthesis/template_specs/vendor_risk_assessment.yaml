@@ -5,6 +5,30 @@ guidance: >-
   rating must aggregate per a named methodology (weighted or
   highest-dimension). Required Controls section must map each control
   to the specific risk it mitigates — no generic controls.
+vertical: business
+sub_domain: Vendor Risk
+region: global
+aliases:
+  - "vendor risk assessment"
+  - "third party risk assessment"
+  - "supplier risk assessment"
+  - "vendor due diligence assessment"
+  - "tprm assessment"
+document_dna: >-
+  Voice and conventions of a vendor risk assessment: (1) A risk rating per
+  dimension (High / Medium / Low) is MANDATORY. (2) The overall rating
+  aggregates per a NAMED methodology (weighted or highest-dimension). (3) The
+  Required Controls section MAPS each control to the specific risk it
+  mitigates — no generic controls. (4) Data, security, operational, financial,
+  regulatory, and concentration risk are each assessed. (5) An ongoing
+  monitoring plan closes it; risk register.
+required_inputs:
+  - The vendor and service
+  - The data / access involved
+  - Security posture
+  - Financial health
+  - Regulatory exposure
+  - Concentration / substitution risk
 sections:
   - heading: Vendor Summary
     min_words: 200

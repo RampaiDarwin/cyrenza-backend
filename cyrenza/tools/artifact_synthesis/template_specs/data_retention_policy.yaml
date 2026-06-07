@@ -7,6 +7,30 @@ guidance: >-
   with multiple regulatory frameworks (SOX, HIPAA, GDPR, state-
   privacy-laws, industry-specific). Distinct from generic policy
   draft — data-focused.
+vertical: business
+sub_domain: Records / Compliance
+region: global
+aliases:
+  - "data retention policy"
+  - "retention and disposal policy"
+  - "records retention policy"
+  - "data disposal policy"
+  - "information retention policy"
+document_dna: >-
+  Voice and conventions of a data-retention and disposal policy: (1) The
+  retention SCHEDULE is the core — retention periods per data category,
+  tabular. (2) Secure-disposal methodologies are specified per category. (3)
+  The legal-hold process suspends disposal and is defined explicitly. (4)
+  Legal / regulatory basis (SOX, HIPAA, GDPR, state privacy) is mapped to each
+  category. (5) Accountability and compliance / audit close it; records-
+  management register.
+required_inputs:
+  - The data categories and classification
+  - Legal / regulatory retention requirements
+  - Disposal methods
+  - The legal-hold process
+  - Systems / automation
+  - Accountability owners
 sections:
   - heading: Policy Purpose + Scope
     min_words: 300

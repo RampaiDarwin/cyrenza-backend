@@ -5,6 +5,29 @@ guidance: >-
   conclusion with supporting policy-language analysis. Reserve Analysis
   differentiates indemnity from expense. Recovery considers salvage,
   subrogation, and contribution.
+vertical: insurance
+sub_domain: Claims
+region: global
+aliases:
+  - "claims report"
+  - "claim report"
+  - "claim status report"
+  - "claim file report"
+  - "claims summary report"
+document_dna: >-
+  Voice and conventions of a claims report on a specific claim: (1) The
+  Coverage Determination is a FORMAL conclusion supported by policy-language
+  analysis. (2) The Reserve Analysis differentiates INDEMNITY from EXPENSE.
+  (3) Recovery considers salvage, subrogation, and contribution. (4)
+  Investigation findings are documented. (5) The settlement vs litigation
+  posture is stated; claims-examiner register.
+required_inputs:
+  - The claim and incident
+  - The policy
+  - The coverage question
+  - The reserve basis
+  - Investigation findings
+  - Subrogation / recovery potential
 sections:
   - heading: Claim Summary
     min_words: 200

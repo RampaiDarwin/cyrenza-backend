@@ -10,6 +10,30 @@ guidance: >-
   LDF (loss development factor) choices stated. IBNR methodology
   stated. Reserve adequacy indicators (schedule P / schedule F /
   triangle movement) presented.
+vertical: insurance
+sub_domain: Actuarial / Reserving
+region: global
+aliases:
+  - "claims reserve analysis"
+  - "reserve analysis"
+  - "loss reserve analysis"
+  - "ibnr analysis"
+  - "reserve adequacy analysis"
+document_dna: >-
+  Voice and conventions of a book-level claims reserve analysis: (1)
+  Aggregate-level (distinct from the single-claim claims_report) — used in
+  close, rate reviews, and solvency reporting. (2) Loss development is shown
+  via triangles. (3) The IBNR methodology is NAMED, not assumed. (4) Reserve-
+  adequacy indicators and sensitivity are stated. (5) Reinsurance
+  considerations are addressed; actuarial-adjacent register, every figure
+  sourced.
+required_inputs:
+  - The book composition
+  - Loss development data (triangles)
+  - The IBNR method
+  - Reserve-adequacy benchmarks
+  - Reinsurance structure
+  - The reporting period
 sections:
   - heading: Executive Summary
     min_words: 200

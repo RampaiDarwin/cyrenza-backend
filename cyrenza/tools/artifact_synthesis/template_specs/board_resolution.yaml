@@ -6,6 +6,30 @@ guidance: >-
   approval of major contracts, adoption of plans (equity + bonus),
   declaration of dividends, approval of financial statements,
   specific transactions requiring board authorisation.
+vertical: legal
+sub_domain: Corporate Governance
+region: global
+aliases:
+  - "board resolution"
+  - "board resolutions"
+  - "corporate resolution"
+  - "directors resolution"
+  - "resolution of the board"
+document_dna: >-
+  Voice and conventions of a board resolution: (1) A formal instrument
+  authorising a SPECIFIC corporate action — not analysis. (2) Operative
+  clauses are in resolution voice: 'RESOLVED, that ...'. (3) Recitals
+  ('WHEREAS ...') supply the background and basis. (4) Meeting context and
+  quorum are stated; officer authorisation is explicit. (5) Effective date,
+  conditions, and a signature / attestation block close it; precise legal-
+  instrument register.
+required_inputs:
+  - The corporate action to authorise
+  - The entity
+  - The meeting / quorum context
+  - Recitals / background
+  - Officer authority
+  - Effective date and conditions
 sections:
   - heading: Header + Corporate Identification
     min_words: 200

@@ -7,6 +7,30 @@ guidance: >-
   ``coverage_opinion_memo`` (legal opinion). The primary documented
   record that feeds the claim file + supports future reserve
   decisions + payment approvals.
+vertical: insurance
+sub_domain: Claims
+region: global
+aliases:
+  - "claims adjustment narrative"
+  - "adjuster narrative"
+  - "claim narrative"
+  - "adjustment narrative"
+  - "claim handling narrative"
+document_dna: >-
+  Voice and conventions of an adjuster's claims-adjustment narrative: (1)
+  Narrates claim facts, investigation, coverage determination, evaluation, and
+  reserves. (2) Shorter and more action-oriented than a book-level
+  claims_report or a legal coverage opinion. (3) The coverage determination is
+  tied to specific policy language. (4) The reserve recommendation
+  differentiates indemnity from expense. (5) Closes with next-step action
+  items; adjuster register.
+required_inputs:
+  - The claim and loss facts
+  - The investigation performed
+  - The policy / coverage
+  - Liability and causation
+  - Damages
+  - The reserve basis
 sections:
   - heading: Claim Identification
     min_words: 200

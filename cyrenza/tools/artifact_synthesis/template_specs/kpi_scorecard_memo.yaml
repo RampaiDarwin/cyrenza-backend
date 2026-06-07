@@ -7,6 +7,30 @@ guidance: >-
   data-source / technical-implementation. Distinct from
   dashboards — this is the definition-document that governs what
   metrics exist + why.
+vertical: business
+sub_domain: Performance Management
+region: global
+aliases:
+  - "kpi scorecard memo"
+  - "scorecard memo"
+  - "kpi definition memo"
+  - "metrics scorecard memo"
+  - "performance scorecard memo"
+document_dna: >-
+  Voice and conventions of a KPI scorecard memo: (1) Defines the metric SET a
+  business will manage to — the definition, distinct from a dashboard. (2)
+  Establishes a North-Star and top-line metrics, then financial, customer,
+  operational, and people metrics. (3) Balances leading and lagging indicators
+  explicitly. (4) States target level, measurement approach, and data source
+  per metric. (5) Cadence and accountability close it; performance-management
+  register.
+required_inputs:
+  - The scorecard purpose and audience
+  - The candidate metrics
+  - Target levels
+  - Data sources
+  - The reporting cadence
+  - Metric owners
 sections:
   - heading: Scorecard Purpose + Audience
     min_words: 300

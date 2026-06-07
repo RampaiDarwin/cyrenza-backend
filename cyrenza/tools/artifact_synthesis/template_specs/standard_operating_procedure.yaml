@@ -5,6 +5,29 @@ guidance: >-
   imperative verbs in each step ("Click", "Enter", "Review", "Approve").
   No narrative analysis, no rationale. If you catch yourself writing
   "this allows the team to..." rewrite the step imperatively.
+vertical: business
+sub_domain: Operations
+region: global
+aliases:
+  - "standard operating procedure"
+  - "sop"
+  - "operating procedure"
+  - "work instruction"
+  - "procedure document"
+document_dna: >-
+  Voice and conventions of a standard operating procedure (SOP): (1) Action-
+  level execution guide written for the DOER. (2) Each step uses an IMPERATIVE
+  verb ('Click', 'Enter', 'Review', 'Approve'). (3) No narrative analysis or
+  rationale — if a step reads 'this allows the team to ...', rewrite it
+  imperatively. (4) Steps are numbered; quality checks are explicit. (5)
+  Records / retention and a revision history close it; procedural register.
+required_inputs:
+  - The procedure and its purpose
+  - The roles
+  - The systems / materials required
+  - The step sequence
+  - Quality checks
+  - Retention requirements
 sections:
   - heading: Purpose
     min_words: 120

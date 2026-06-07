@@ -9,6 +9,30 @@ guidance: >-
   effectiveness. Every control cites the control owner +
   frequency + evidence of execution + compensating control if
   relevant. PCAOB + COSO framework references.
+vertical: business
+sub_domain: SOX / Controls
+region: US
+aliases:
+  - "sox narrative"
+  - "icfr narrative"
+  - "sox process narrative"
+  - "sox 404 narrative"
+  - "controls narrative"
+document_dna: >-
+  Voice and conventions of a SOX 404 ICFR process narrative: (1) Documents a
+  specific financial-process cycle (order-to-cash / procure-to-pay / record-
+  to-report / close / payroll) so external and internal audit can TEST
+  controls. (2) States the financial-statement risks. (3) Identifies KEY
+  CONTROLS (preventive / detective; who, what, when) and segregation of
+  duties. (4) Covers IT general controls and the testing approach. (5) Control
+  gaps / deficiencies and recent changes are flagged; SOX register, precise.
+required_inputs:
+  - The process cycle
+  - The financial-statement risks
+  - The key controls
+  - The segregation-of-duties matrix
+  - The ITGCs
+  - Recent process changes
 sections:
   - heading: Executive Summary
     min_words: 200

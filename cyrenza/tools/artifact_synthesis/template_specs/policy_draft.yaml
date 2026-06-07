@@ -9,6 +9,29 @@ guidance: >-
   executives or board committee. Every requirement cites the
   owning function and enforcement mechanic. Exception / waiver
   process documented. Review cadence named.
+vertical: business
+sub_domain: Policy
+region: global
+aliases:
+  - "policy draft"
+  - "business policy draft"
+  - "operations policy draft"
+  - "internal policy draft"
+  - "company policy draft"
+document_dna: >-
+  Voice and conventions of an internal business-operations policy draft: (1)
+  Policy voice ('must' / 'shall') — actionable, not aspirational. (2) Scope
+  and applicability are explicit. (3) Policy requirements are concrete and
+  testable. (4) An exception / waiver process and enforcement / consequences
+  are defined. (5) Training, communication, and a review / revision cycle
+  close it; governance register.
+required_inputs:
+  - The policy topic
+  - The scope / population
+  - The requirements
+  - The exception process
+  - Enforcement authority
+  - The review cycle
 sections:
   - heading: Policy Statement
     min_words: 200

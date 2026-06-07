@@ -7,6 +7,30 @@ guidance: >-
   document inviting proposals. Covers requirements, evaluation
   criteria, timeline, submission instructions, contractual
   framework.
+vertical: business
+sub_domain: Procurement
+region: global
+aliases:
+  - "rfp document"
+  - "request for proposal"
+  - "rfp (buyer)"
+  - "rfp issuance"
+  - "request for proposal document"
+document_dna: >-
+  Voice and conventions of a buyer-issued RFP document (distinct from an
+  rfp_response): (1) The buyer's document inviting proposals — states the
+  scope of work and the functional / technical requirements. (2) Evaluation
+  criteria and SCORING are explicit so bids are comparable. (3) Pricing /
+  commercial terms and required vendor qualifications are specified. (4) The
+  response format, submission process, and timeline are unambiguous. (5) Legal
+  terms are stated; procurement register.
+required_inputs:
+  - The scope of work
+  - Functional / technical requirements
+  - Evaluation / scoring criteria
+  - The commercial terms
+  - Vendor qualifications
+  - The timeline / process
 sections:
   - heading: RFP Overview + Instructions
     min_words: 300

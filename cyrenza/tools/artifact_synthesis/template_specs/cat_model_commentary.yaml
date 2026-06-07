@@ -9,6 +9,29 @@ guidance: >-
   platforms (RMS, AIR, KCC, JBA, CoreLogic) with model-version
   recorded. Post-event calibration notes + known model
   limitations addressed.
+vertical: insurance
+sub_domain: Catastrophe Modeling
+region: global
+aliases:
+  - "cat model commentary"
+  - "catastrophe model commentary"
+  - "cat modeling memo"
+  - "pml commentary"
+  - "cat model output memo"
+document_dna: >-
+  Voice and conventions of catastrophe-model commentary: (1) Translates cat-
+  model PML output — AAL, OEP, AEP, ERN, TVaR — into underwriting and capital-
+  allocation recommendations. (2) Every PML figure cites the model, version,
+  and as-of date. (3) Non-modelled perils and model limitations are stated
+  explicitly. (4) Sensitivity analysis accompanies the headline numbers. (5)
+  Underwriting and capital implications are drawn; cat-modeller register.
+required_inputs:
+  - The cat-model output (AAL / OEP / AEP / TVaR)
+  - The model and version
+  - The portfolio exposure profile
+  - Non-modelled perils
+  - Sensitivity assumptions
+  - The underwriting question
 sections:
   - heading: Executive Summary
     min_words: 200

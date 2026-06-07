@@ -5,6 +5,29 @@ guidance: >-
   board-level compliance. Proposed Resolution Language must be drafted
   in board-resolution voice ("RESOLVED, that..."). Fiduciary Duty
   Analysis cites specific duty standards.
+vertical: legal
+sub_domain: Corporate Governance
+region: global
+aliases:
+  - "governance memo"
+  - "corporate governance memo"
+  - "board memo"
+  - "fiduciary duty memo"
+  - "board governance memo"
+document_dna: >-
+  Voice and conventions of a board-addressed governance memo: (1) Frames the
+  matter before the board. (2) The Fiduciary Duty Analysis cites the specific
+  standards (duty of care, duty of loyalty, business-judgment rule). (3)
+  Proposed Resolution Language is drafted in board-resolution voice
+  ('RESOLVED, that ...'). (4) Risk assessment is candid. (5) A recommended
+  action is stated; counsel-to-the-board register.
+required_inputs:
+  - The matter before the board
+  - The background
+  - The fiduciary / legal standards
+  - The risk
+  - The recommended action
+  - The entity / jurisdiction
 sections:
   - heading: Matter Before the Board
     min_words: 260
