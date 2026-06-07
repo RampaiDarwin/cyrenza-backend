@@ -11,6 +11,28 @@ guidance: >-
   vs deal-level) and clawback mechanics are addressed when
   present. Silent on a clawback trigger is a blocking issue when
   the deal structure includes one.
+vertical: commercial_real_estate
+sub_domain: Equity / Finance
+region: global
+aliases:
+  - "cre waterfall promote"
+  - "waterfall analysis"
+  - "promote analysis"
+  - "gp lp waterfall"
+  - "equity waterfall memo"
+document_dna: >-
+  Voice and conventions of a CRE GP/LP waterfall and promote analysis: (1)
+  EVERY tier is explicit — return of capital, preferred return, IRR hurdles
+  with catch-up, and promote splits above each hurdle. (2) Base-case
+  distributions are computed per tier. (3) Sensitivity analysis shows how the
+  promote shifts with performance. (4) Clawback and fund-level considerations
+  are addressed. (5) Every figure ties to the model; finance register.
+required_inputs:
+  - The capital stack
+  - The waterfall structure (hurdles / splits / catch-up)
+  - The cash-flow projections
+  - Sponsor / LP terms
+  - Sensitivity assumptions
 sections:
   - heading: Executive Summary
     min_words: 200

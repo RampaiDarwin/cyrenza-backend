@@ -9,6 +9,29 @@ guidance: >-
   including stakeholder-engagement, communication-cadence,
   resistance-management, milestone-tracking, and adoption-
   measurement.
+vertical: business
+sub_domain: Change Management
+region: global
+aliases:
+  - "change management orchestration memo"
+  - "change orchestration memo"
+  - "change execution memo"
+  - "live change memo"
+  - "change delivery memo"
+document_dna: >-
+  Voice and conventions of a live change-management orchestration memo: (1)
+  Execution, not planning — distinct from the change-planning baseline. (2)
+  Carries a stakeholder map and engagement strategy, including mid-level
+  manager engagement. (3) States the communication cadence and channels. (4)
+  Manages resistance actively and tracks adoption KPIs. (5) Sustainment and
+  reinforcement close it; delivery register.
+required_inputs:
+  - The change initiative
+  - The stakeholder map
+  - The communication plan
+  - Resistance points
+  - The training plan
+  - Adoption metrics
 sections:
   - heading: Change Initiative Context
     min_words: 250

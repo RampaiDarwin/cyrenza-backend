@@ -4,6 +4,29 @@ guidance: >-
   Post-campaign or period report. Numbers lead every section. Every
   variance vs plan must have a named driver (creative, media, external).
   Recommendations name what to start / stop / continue next period.
+vertical: marketing
+sub_domain: Analytics
+region: global
+aliases:
+  - "performance report"
+  - "campaign performance report (generic)"
+  - "period performance report"
+  - "results report"
+  - "post-campaign report"
+document_dna: >-
+  Voice and conventions of a marketing performance report: (1) Numbers LEAD
+  every section. (2) Every variance vs plan carries a NAMED driver — creative,
+  media, or external. (3) Channel-by-channel and creative performance are
+  broken out. (4) Optimisations made during the period are stated. (5)
+  Recommendations name what to start, stop, and continue next period; analyst
+  register.
+required_inputs:
+  - The period and scope
+  - Performance vs plan
+  - Channel data
+  - Creative / audience data
+  - The optimisations made
+  - Next-period levers
 sections:
   - heading: Executive Summary
     min_words: 280

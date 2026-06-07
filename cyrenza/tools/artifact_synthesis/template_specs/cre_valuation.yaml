@@ -4,6 +4,29 @@ guidance: >-
   Appraisal-style. Three approaches reconciled. USPAP certification
   language is boilerplate. Income Approach is normally primary — must
   include full DCF schedule when value-add is involved.
+vertical: commercial_real_estate
+sub_domain: Valuation / Appraisal
+region: global
+aliases:
+  - "cre valuation"
+  - "commercial appraisal"
+  - "property valuation"
+  - "real estate appraisal"
+  - "commercial real estate valuation"
+document_dna: >-
+  Voice and conventions of a CRE valuation (appraisal-style): (1) Three
+  approaches are reconciled — income, sales-comparison, and cost. (2) USPAP
+  certification language is included as boilerplate. (3) The Income Approach
+  is normally PRIMARY and includes a full DCF schedule when value-add is
+  involved. (4) Assumptions and limiting conditions are stated. (5) The
+  reconciliation explains the weight on each approach; appraiser register.
+required_inputs:
+  - The property
+  - Market data
+  - Income / rent roll (for DCF / direct-cap)
+  - Sale comparables
+  - Cost data
+  - The valuation date and purpose
 sections:
   - heading: Summary of Value
     min_words: 260

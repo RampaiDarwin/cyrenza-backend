@@ -7,6 +7,29 @@ guidance: >-
   mitigation strategies. Critical input to development underwriting
   — entitlement timeline uncertainty often dominates development
   return volatility.
+vertical: commercial_real_estate
+sub_domain: Development
+region: US
+aliases:
+  - "entitlement risk memo"
+  - "entitlement risk analysis"
+  - "land use risk memo"
+  - "approval risk memo"
+  - "entitlement risk assessment"
+document_dna: >-
+  Voice and conventions of an entitlement risk memo: (1) States current
+  entitlements and the required approvals. (2) Treats the political and
+  community landscape seriously, including any required community benefit. (3)
+  Quantifies timeline and schedule risk. (4) Produces an explicit RISK RATING
+  with mitigation strategies. (5) States go / no-go triggers — it is a
+  critical input to development underwriting; risk register.
+required_inputs:
+  - The project and site
+  - Current entitlement status
+  - Required approvals
+  - Political / community context
+  - The timeline
+  - The development thesis it feeds
 sections:
   - heading: Project + Site Overview
     min_words: 250

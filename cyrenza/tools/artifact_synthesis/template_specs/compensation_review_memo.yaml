@@ -5,6 +5,29 @@ guidance: >-
   review. Covers market positioning, internal equity, performance-
   linkage, budget, and specific employee recommendations. Distinct
   from hr_policy — this is the review + decision doc.
+vertical: business
+sub_domain: HR / Compensation
+region: global
+aliases:
+  - "compensation review memo"
+  - "comp review memo"
+  - "pay review memo"
+  - "salary review memo"
+  - "compensation recommendation memo"
+document_dna: >-
+  Voice and conventions of a compensation review memo: (1) Covers market
+  positioning and internal equity together. (2) Links pay to performance
+  explicitly. (3) States the budget and allocation. (4) Makes specific
+  individual adjustment recommendations and an equity-refresh strategy. (5)
+  Distinct from hr_policy — this is the review and decision doc; compensation
+  register.
+required_inputs:
+  - The review scope
+  - Market benchmarks
+  - Internal-equity data
+  - Performance-compensation linkage
+  - The budget
+  - Individual recommendations
 sections:
   - heading: Review Scope + Context
     min_words: 300

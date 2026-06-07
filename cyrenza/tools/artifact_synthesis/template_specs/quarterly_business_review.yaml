@@ -6,6 +6,28 @@ guidance: >-
   leader. Covers performance vs plan, key wins + losses, forward
   outlook, risks + mitigations, + resource requests. Distinct from
   operational_review — more forward-looking + strategic.
+vertical: business
+sub_domain: Performance Management
+region: global
+aliases:
+  - "quarterly business review"
+  - "qbr"
+  - "quarterly review"
+  - "business review deck"
+  - "quarterly performance review"
+document_dna: >-
+  Voice and conventions of a quarterly business review (QBR): (1) Delivered to
+  CEO / C-suite / board by a BU leader. (2) Reports financial and operational
+  performance vs plan. (3) States key wins AND losses honestly — not a victory
+  lap. (4) Gives a forward outlook and plan refresh with risks and
+  mitigations. (5) Resource requests / asks are explicit; executive register.
+required_inputs:
+  - The BU and quarter
+  - Financial and operational performance
+  - Strategic-initiative status
+  - Key wins and losses
+  - Market / competitive update
+  - The asks
 sections:
   - heading: BU + Quarter Overview
     min_words: 300

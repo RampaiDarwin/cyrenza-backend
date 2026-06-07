@@ -6,6 +6,30 @@ guidance: >-
   coordination + REO disposition + CMBS workout + bridge loan
   workout. Audience is lender + special servicer + investor +
   borrower + receiver.
+vertical: commercial_real_estate
+sub_domain: Distressed / Workout
+region: global
+aliases:
+  - "cre workout memo"
+  - "workout memo"
+  - "receivership memo"
+  - "loan workout memo"
+  - "cmbs workout memo"
+document_dna: >-
+  Voice and conventions of a CRE workout / receivership memo: (1) Lays out
+  workout ALTERNATIVES — modification, DPO, deed-in-lieu, foreclosure,
+  receivership, REO disposition. (2) Provides a recovery analysis PER PATH so
+  the paths are comparable. (3) Details the loan-modification structure and,
+  for CMBS, the special-servicer / CMBS workout mechanics. (4) Coordinates
+  stakeholders (lender, special servicer, investor, borrower). (5) States an
+  implementation timeline; workout register, every recovery figure sourced.
+required_inputs:
+  - The asset and operating performance
+  - The loan profile
+  - The workout alternatives
+  - Recovery estimates per path
+  - The borrower / stakeholders
+  - The timeline
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 250

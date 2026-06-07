@@ -4,6 +4,29 @@ guidance: >-
   Written companion to an ARGUS DCF run — usually accompanied by an
   XLSX export. Key Inputs section explicit about every material
   assumption. Returns sections present unlevered AND levered.
+vertical: commercial_real_estate
+sub_domain: Valuation / Modeling
+region: global
+aliases:
+  - "argus cash flow summary"
+  - "argus summary"
+  - "argus dcf summary"
+  - "argus run summary"
+  - "argus cash flow narrative"
+document_dna: >-
+  Voice and conventions of an ARGUS cash-flow summary (companion to a DCF
+  run): (1) The Key Inputs section is EXPLICIT about every material
+  assumption. (2) NOI trajectory is shown by year. (3) Capital events (capex,
+  tenant improvements, leasing commissions) are itemised. (4) The debt
+  schedule is laid out. (5) Returns are presented UNLEVERED AND LEVERED with a
+  sensitivity grid; analyst register.
+required_inputs:
+  - The ARGUS run
+  - Key inputs and assumptions
+  - NOI projections
+  - Capital events
+  - The debt schedule
+  - The return targets
 sections:
   - heading: Model Run Summary
     min_words: 240

@@ -5,6 +5,30 @@ guidance: >-
   behaviourally-anchored evidence, not opinion. Compensation
   Considerations stays descriptive (ranges, rationale) — no specific
   numbers that pre-empt comp committee authority.
+vertical: business
+sub_domain: HR / Performance
+region: global
+aliases:
+  - "performance review document"
+  - "performance review"
+  - "annual review document"
+  - "employee review"
+  - "appraisal document"
+document_dna: >-
+  Voice and conventions of an individual performance review: (1) Legal-
+  sensitive — ratings tie to BEHAVIOURALLY-ANCHORED evidence, not opinion. (2)
+  Objectives and results are stated against the period's goals. (3) Competency
+  and behavioural feedback are specific and evidenced. (4) Compensation
+  Considerations stay DESCRIPTIVE (ranges, rationale) — no specific numbers
+  that pre-empt the comp committee. (5) A development plan and acknowledgement
+  close it; HR register.
+required_inputs:
+  - The employee and review period
+  - Objectives and results
+  - Competency / behaviour evidence
+  - The development plan
+  - The rating basis
+  - Compensation context (ranges only)
 sections:
   - heading: Employee and Review Period
     min_words: 100

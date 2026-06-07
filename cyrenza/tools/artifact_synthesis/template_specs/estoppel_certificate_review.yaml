@@ -7,6 +7,28 @@ guidance: >-
   date, outstanding landlord obligations, tenant disputes, and
   any offsets or claims. Material tenant-refusal or tenant-
   modified estoppels create deal risk.
+vertical: commercial_real_estate
+sub_domain: Transactional
+region: global
+aliases:
+  - "estoppel certificate review"
+  - "estoppel review"
+  - "tenant estoppel review"
+  - "estoppel analysis"
+  - "estoppel certificate analysis"
+document_dna: >-
+  Voice and conventions of an estoppel certificate review (acquisition / refi
+  / assignment): (1) Confirms each lease's status — rent amount, paid-through
+  date, outstanding landlord obligations, tenant disputes. (2) Reconciles the
+  estoppels to the rent roll and flags discrepancies. (3) Surfaces tenant
+  claims and offsets. (4) Flags REFUSED or MODIFIED estoppels as red flags.
+  (5) States a clear recommendation; diligence-counsel register.
+required_inputs:
+  - The estoppel certificates
+  - The transaction context
+  - The rent roll / leases
+  - The expected lease terms
+  - The PSA estoppel requirements
 sections:
   - heading: Review Scope + Transaction Context
     min_words: 200

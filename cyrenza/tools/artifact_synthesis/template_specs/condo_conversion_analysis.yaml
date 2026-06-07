@@ -7,6 +7,30 @@ guidance: >-
   approval), capital + renovation budget, absorption + pricing,
   and return analysis. Distinct from acquisition IC — focused on
   conversion-specific risk + return.
+vertical: commercial_real_estate
+sub_domain: Development
+region: US
+aliases:
+  - "condo conversion analysis"
+  - "condominium conversion analysis"
+  - "conversion feasibility"
+  - "condo conversion memo"
+  - "condo conversion feasibility"
+document_dna: >-
+  Voice and conventions of a condo conversion analysis (rental multifamily to
+  condominium): (1) Leads with the LEGAL / REGULATORY framework — condo-
+  statute compliance, tenant notification, rent-board approval. (2) States the
+  conversion and renovation budget. (3) Models pricing and absorption unit by
+  unit. (4) Addresses TENANT RELOCATION and right-of-first-refusal
+  obligations. (5) Covers financing, tax, and returns with sensitivity;
+  developer register.
+required_inputs:
+  - The property and conversion plan
+  - The legal / regulatory framework
+  - The renovation budget
+  - Pricing / absorption
+  - Tenant relocation obligations
+  - Financing and tax
 sections:
   - heading: Property + Conversion Overview
     min_words: 300

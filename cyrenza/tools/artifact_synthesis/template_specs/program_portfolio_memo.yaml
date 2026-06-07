@@ -8,6 +8,30 @@ guidance: >-
   memo coordinating dependencies + resource allocation +
   prioritisation + status reporting across simultaneous
   strategic initiatives.
+vertical: business
+sub_domain: PMO / Portfolio
+region: global
+aliases:
+  - "program portfolio memo"
+  - "portfolio memo (pmo)"
+  - "program portfolio review"
+  - "strategic program memo"
+  - "pmo portfolio memo"
+document_dna: >-
+  Voice and conventions of a strategic program-portfolio memo: (1) Portfolio-
+  level — distinct from an individual project charter. (2) Inventories
+  programs with status and maps them to strategic priorities. (3) States
+  resource allocation, capacity, and INTER-PROGRAM dependencies. (4) Makes
+  prioritisation and trade-off DECISIONS, naming top-performers and
+  underperformers. (5) Sponsor decisions and governance cadence close it; PMO
+  register.
+required_inputs:
+  - The portfolio and strategic alignment
+  - The program inventory
+  - Resource / capacity data
+  - Inter-program dependencies
+  - Risks / issues
+  - The trade-off decisions needed
 sections:
   - heading: Portfolio Context + Strategic Alignment
     min_words: 250

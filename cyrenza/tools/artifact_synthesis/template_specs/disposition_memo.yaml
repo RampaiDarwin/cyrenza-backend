@@ -6,6 +6,28 @@ guidance: >-
   design, and recommended execution path. Distinct from
   acquisition memo — focused on maximising exit value given the
   completed hold-period business plan.
+vertical: commercial_real_estate
+sub_domain: Dispositions
+region: global
+aliases:
+  - "disposition memo"
+  - "cre disposition memo"
+  - "sale memo"
+  - "asset disposition memo"
+  - "exit memo"
+document_dna: >-
+  Voice and conventions of a CRE disposition memo: (1) Assesses sale readiness
+  honestly. (2) Analyses market conditions, the buyer universe, and expected
+  pricing. (3) Designs the sale process. (4) Focuses on MAXIMISING EXIT VALUE
+  given the hold context — distinct from an acquisition memo. (5) Addresses
+  tax structuring and states a recommended execution path; fund register.
+required_inputs:
+  - The asset and fund context
+  - Sale readiness
+  - Market / pricing analysis
+  - The buyer universe
+  - Expected returns
+  - The process / tax structure
 sections:
   - heading: Asset + Fund Context
     min_words: 250

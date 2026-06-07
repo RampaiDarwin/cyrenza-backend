@@ -6,6 +6,29 @@ guidance: >-
   to tenants showing actual OpEx vs budgeted OpEx, each tenant's
   pro-rata share, and any true-up payment or refund. Lease-
   specific — CAM clauses vary materially across leases.
+vertical: commercial_real_estate
+sub_domain: Lease Administration
+region: global
+aliases:
+  - "cam reconciliation narrative"
+  - "cam reconciliation"
+  - "expense reconciliation narrative"
+  - "opex reconciliation"
+  - "cam true-up narrative"
+document_dna: >-
+  Voice and conventions of a CAM reconciliation narrative: (1) Reconciles
+  actual OpEx vs budgeted OpEx for the period. (2) Computes each tenant's PRO-
+  RATA share per the lease. (3) States the gross-up methodology explicitly.
+  (4) Produces the true-up payment or refund per tenant. (5) Addresses
+  disputed items and tenant inquiries; ties to the lease expense provisions;
+  lease-admin register.
+required_inputs:
+  - The property and reconciliation period
+  - The CAM pool definition
+  - Actual vs budget OpEx
+  - The lease pro-rata terms
+  - The gross-up basis
+  - Tenant inquiries
 sections:
   - heading: Property + Reconciliation Period
     min_words: 200
