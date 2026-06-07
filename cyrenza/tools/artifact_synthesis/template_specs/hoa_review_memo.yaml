@@ -7,6 +7,29 @@ guidance: >-
   Surfaces material HOA risks — under-funded reserves, pending
   assessments, rental restrictions, architectural restrictions,
   litigation — that may affect buyer decision or negotiation.
+vertical: residential_real_estate
+sub_domain: Transaction
+region: US
+aliases:
+  - "hoa review memo"
+  - "hoa document review"
+  - "condo association review"
+  - "hoa review"
+  - "cc&r review memo"
+document_dna: >-
+  Voice and conventions of an HOA document review memo (buyer under contract):
+  (1) Reviews CC&Rs, bylaws, budget, reserves study, minutes, special
+  assessments, and litigation. (2) Surfaces MATERIAL HOA risks — under-funded
+  reserves, pending special assessments, rental restrictions, litigation. (3)
+  Assesses financial health and reserve adequacy. (4) Flags rental / use
+  restrictions against the buyer's intent. (5) Red flags and a clear
+  recommendation close it; diligence register.
+required_inputs:
+  - The HOA documents (CC&Rs / bylaws / budget / reserves / minutes)
+  - The property
+  - The buyer's use intent (rental?)
+  - Pending assessments / litigation
+  - The contract timeline
 sections:
   - heading: HOA + Property Overview
     min_words: 200

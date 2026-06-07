@@ -10,6 +10,28 @@ guidance: >-
   residential template set — REO + foreclosure has unique
   legal-process timelines, lender-relationship dynamics, and
   property-condition considerations.
+vertical: residential_real_estate
+sub_domain: Distressed / REO
+region: US
+aliases:
+  - "foreclosure reo memo"
+  - "reo memo"
+  - "foreclosure memo"
+  - "reo disposition memo"
+  - "foreclosure specialist memo"
+document_dna: >-
+  Voice and conventions of a residential foreclosure / REO memo: (1) States
+  the foreclosure-process status and timeline. (2) Evaluates a pre-foreclosure
+  short sale. (3) Sets an REO disposition strategy tied to property condition.
+  (4) Coordinates lender / servicer and addresses legal + title. (5)
+  Identifies the investor / buyer pool; specialist register.
+required_inputs:
+  - The property and borrower
+  - Foreclosure status and timeline
+  - Short-sale viability
+  - REO condition
+  - The lender / servicer
+  - Legal / title issues
 sections:
   - heading: Property + Borrower Context
     min_words: 250

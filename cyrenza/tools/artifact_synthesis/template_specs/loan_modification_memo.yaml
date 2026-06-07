@@ -6,6 +6,29 @@ guidance: >-
   terms, lender-side analysis (recovery under mod vs foreclosure
   vs DPO), and recommendation. Used both borrower-side
   (requesting modification) and lender-side (evaluating request).
+vertical: commercial_real_estate
+sub_domain: Workout
+region: global
+aliases:
+  - "loan modification memo"
+  - "loan mod memo"
+  - "cre loan modification memo"
+  - "modification memo"
+  - "loan workout modification memo"
+document_dna: >-
+  Voice and conventions of a CRE loan-modification memo: (1) States the
+  borrower and property situation and the default trigger. (2) Lays out
+  proposed modification terms. (3) Runs a lender-side recovery analysis —
+  modification vs foreclosure vs DPO. (4) Assesses borrower capacity and
+  cooperation. (5) States which side the memo serves and addresses fees /
+  concessions; recovery-focused register.
+required_inputs:
+  - The loan and borrower
+  - The trigger / default
+  - The property / market situation
+  - Borrower capacity
+  - Proposed modification terms
+  - Recovery estimates
 sections:
   - heading: Loan + Borrower Overview
     min_words: 300

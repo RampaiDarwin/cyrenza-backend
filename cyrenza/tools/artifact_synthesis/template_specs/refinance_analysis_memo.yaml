@@ -5,6 +5,29 @@ guidance: >-
   Compares current loan vs proposed refinance across rate, term,
   structure, cash-out proceeds, and execution risk. Includes
   lender quotes comparison + recommended selection.
+vertical: commercial_real_estate
+sub_domain: Debt
+region: global
+aliases:
+  - "refinance analysis memo"
+  - "cre refinance memo"
+  - "refinancing analysis memo"
+  - "refi analysis memo"
+  - "refinance memo"
+document_dna: >-
+  Voice and conventions of a CRE refinance analysis memo: (1) Compares the
+  current loan vs the proposed refinance across rate, term, structure, cash-
+  out proceeds, and execution risk. (2) Re-underwrites property performance.
+  (3) Compares lender quotes and recommends a selection. (4) Runs the cash-out
+  / paydown analysis. (5) States transaction costs, timing, and risk factors;
+  debt register.
+required_inputs:
+  - The property and current loan
+  - The refinance objective (maturity / cash-out)
+  - Property performance
+  - Lender quotes
+  - Transaction costs
+  - The timeline
 sections:
   - heading: Property + Current Loan Overview
     min_words: 300

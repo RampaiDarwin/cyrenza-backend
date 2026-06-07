@@ -5,6 +5,29 @@ guidance: >-
   monthly payment and total interest. Recommended Scenario names one
   combination, not "explore options". Break-Even analysis explicit if
   refinancing is being considered.
+vertical: residential_real_estate
+sub_domain: Financing
+region: global
+aliases:
+  - "mortgage scenario analysis"
+  - "mortgage scenarios"
+  - "loan scenario analysis"
+  - "mortgage comparison analysis"
+  - "financing scenario analysis"
+document_dna: >-
+  Voice and conventions of a mortgage scenario analysis: (1) The scenario GRID
+  is the centrepiece — rate x LTV x term combinations with monthly payment and
+  total interest. (2) The Recommended Scenario NAMES one combination, not
+  'explore options'. (3) Monthly payment and total interest over life are
+  compared across scenarios. (4) Break-even analysis is explicit when
+  refinancing is considered. (5) Grounded in the borrower profile; advisory
+  register.
+required_inputs:
+  - The borrower profile and pre-qualification
+  - The rate / product options
+  - The scenario-grid parameters (rate / LTV / term)
+  - The loan amount
+  - Refinance context (if applicable)
 sections:
   - heading: Scenario Summary
     min_words: 200

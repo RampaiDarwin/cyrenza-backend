@@ -6,6 +6,29 @@ guidance: >-
   (Cartus, SIRVA, BGRS, Weichert, Graebel) or referring an
   outgoing client to an agent in a new market. Covers client
   profile, service tier, agent selection, and process compliance.
+vertical: residential_real_estate
+sub_domain: Relocation
+region: global
+aliases:
+  - "relocation referral package"
+  - "relocation package"
+  - "relo referral package"
+  - "relocation referral"
+  - "corporate relocation package"
+document_dna: >-
+  Voice and conventions of a relocation referral package: (1) States the
+  referral source and fee (Cartus / SIRVA / BGRS / Weichert / Graebel) and
+  whether the client is incoming or outgoing. (2) Profiles the client and the
+  buy-side or sell-side services. (3) Briefs the destination area. (4)
+  Explains relocation benefits and process. (5) Meets the relocation-network
+  SERVICE STANDARDS and compliance; coordinator register.
+required_inputs:
+  - The referral source and terms
+  - The client profile
+  - Buy-side or sell-side
+  - The destination area
+  - Relocation benefits
+  - Service-standard requirements
 sections:
   - heading: Referral Source + Client Context
     min_words: 300

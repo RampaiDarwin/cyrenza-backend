@@ -7,6 +7,29 @@ guidance: >-
   Distinct from ``asset_management_report`` — that is owner's
   internal report to LP / fund; this is PM's operational report
   to owner.
+vertical: commercial_real_estate
+sub_domain: Property Management
+region: global
+aliases:
+  - "property management report"
+  - "pm report"
+  - "property report"
+  - "management report (property)"
+  - "property operations report"
+document_dna: >-
+  Voice and conventions of a property-management report (PM to owner / asset-
+  manager): (1) OPERATIONAL focus — distinct from the strategic
+  asset_management_report. (2) Reports financial performance, occupancy, and
+  leasing activity. (3) Covers maintenance, operations, and capital projects.
+  (4) Addresses tenant relations and compliance / safety. (5) Closes with
+  specific action items; PM register.
+required_inputs:
+  - The property and period
+  - Financial performance
+  - Occupancy / leasing
+  - The maintenance log
+  - Capital projects
+  - Tenant issues
 sections:
   - heading: Property + Period
     min_words: 200

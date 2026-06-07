@@ -6,6 +6,29 @@ guidance: >-
   approval vs underwritten-pre-approval (conditional approval).
   Assesses strength-of-financing for offer-competitiveness +
   close-certainty. Distinct from lender's internal underwriting.
+vertical: residential_real_estate
+sub_domain: Financing
+region: US
+aliases:
+  - "mortgage pre-approval review"
+  - "pre-approval review"
+  - "pre-approval assessment"
+  - "financing pre-approval review"
+  - "mortgage preapproval review"
+document_dna: >-
+  Voice and conventions of a mortgage pre-approval review (before making
+  offers): (1) Distinguishes pre-qualification vs full pre-approval vs
+  underwritten (conditional) approval. (2) Assesses strength-of-financing for
+  offer competitiveness. (3) Reviews the financial assessment and loan
+  structure. (4) Flags specific conditions and risks. (5) Assesses lender
+  quality and execution risk; buyer-agent register.
+required_inputs:
+  - The pre-approval letter
+  - The loan type
+  - The buyer's financials
+  - Outstanding conditions
+  - The lender
+  - The competitive market context
 sections:
   - heading: Buyer + Financing Overview
     min_words: 250

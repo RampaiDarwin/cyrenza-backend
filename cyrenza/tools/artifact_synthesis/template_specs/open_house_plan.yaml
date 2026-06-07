@@ -4,6 +4,29 @@ guidance: >-
   Operational plan for an event. Concrete logistics — street-address,
   specific times, specific signage counts. Success metrics must be
   measurable (visitors, pre-qualified leads, showings booked).
+vertical: residential_real_estate
+sub_domain: Marketing
+region: global
+aliases:
+  - "open house plan"
+  - "open house event plan"
+  - "open house strategy"
+  - "open house memo"
+  - "open house logistics plan"
+document_dna: >-
+  Voice and conventions of an open-house plan: (1) Operational plan for an
+  event — concrete logistics (street address, specific times, signage counts).
+  (2) Marketing and promotion are specific. (3) Day-of logistics and staging
+  are detailed. (4) Visitor capture and feedback are planned. (5) Success
+  metrics are MEASURABLE — visitors, pre-qualified leads, showings booked;
+  operational register.
+required_inputs:
+  - The property and event details
+  - The target audience
+  - The promotion plan
+  - Day-of logistics
+  - The staging plan
+  - The success metrics
 sections:
   - heading: Event Details
     min_words: 180

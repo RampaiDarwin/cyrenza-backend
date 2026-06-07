@@ -4,6 +4,29 @@ guidance: >-
   Tabular pipeline tracker. Most content is in tables. Narrative is
   commentary on pipeline health, conversion, and next actions. Active
   Deals must have decision-needed flags.
+vertical: commercial_real_estate
+sub_domain: Acquisitions
+region: global
+aliases:
+  - "acquisition pipeline summary"
+  - "deal pipeline summary"
+  - "pipeline tracker"
+  - "acquisition pipeline report"
+  - "deal pipeline report"
+document_dna: >-
+  Voice and conventions of an acquisition pipeline summary: (1) Tabular
+  pipeline tracker — most content lives in tables. (2) Narrative is commentary
+  on pipeline HEALTH, conversion, and next actions. (3) Deals are organised by
+  stage (sourcing, LOI, contract, closed, dropped). (4) Active Deals carry
+  decision-needed flags. (5) Dropped deals state the reason; deal-team
+  register.
+required_inputs:
+  - The deal list by stage
+  - Pipeline metrics (count / volume / conversion)
+  - Active-deal status
+  - Dropped-deal reasons
+  - Sourcing activity
+  - Decisions needed
 sections:
   - heading: Pipeline Summary Metrics
     min_words: 220

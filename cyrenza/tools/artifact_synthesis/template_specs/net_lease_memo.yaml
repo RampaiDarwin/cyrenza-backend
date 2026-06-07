@@ -6,6 +6,30 @@ guidance: >-
   cap-rate analysis + lease structuring + 1031 exchange + DST
   tenant-in-common. Audience is owner / sponsor + net-lease
   investor + REIT + DST sponsor.
+vertical: commercial_real_estate
+sub_domain: Net Lease
+region: global
+aliases:
+  - "net lease memo"
+  - "sale-leaseback memo"
+  - "nnn memo"
+  - "net lease investment memo"
+  - "ground lease memo"
+document_dna: >-
+  Voice and conventions of a net-lease / sale-leaseback memo: (1) TENANT
+  CREDIT is central — investment-grade vs not drives the cap rate. (2) The
+  lease structure (term, escalations, options, landlord responsibilities) is
+  detailed. (3) Cap-rate analysis is anchored to comparable net-lease trades.
+  (4) Sale-leaseback and ground-lease structures are addressed where
+  applicable. (5) The 1031 / DST / TIC framework and tax / accounting are
+  covered; net-lease register.
+required_inputs:
+  - The property
+  - The tenant credit
+  - The lease structure
+  - Cap-rate comparables
+  - Sale-leaseback / ground-lease terms
+  - 1031 / DST context
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 250

@@ -7,6 +7,29 @@ guidance: >-
   agent marketing / positioning deliverable. Distinct from buyer /
   seller report — this is a broadcast to homeowners in a
   geography.
+vertical: residential_real_estate
+sub_domain: Marketing
+region: global
+aliases:
+  - "farm area market report"
+  - "farm market report"
+  - "neighborhood market report"
+  - "farm area report"
+  - "geographic farm report"
+document_dna: >-
+  Voice and conventions of a farm-area market report (homeowner marketing for
+  an agent's target geography): (1) Defines the farm area precisely. (2)
+  Summarises market activity and recent sales with real numbers. (3) Analyses
+  market trends and the buyer / seller climate. (4) Connects to the homeowner
+  with relevant events. (5) Positions the value of professional
+  representation; warm but data-grounded register.
+required_inputs:
+  - The farm-area definition
+  - Recent sales data
+  - Market trends
+  - The homeowner audience
+  - The agent's value proposition
+  - Contact info
 sections:
   - heading: Farm Area Definition
     min_words: 200

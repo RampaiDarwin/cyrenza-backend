@@ -6,6 +6,28 @@ guidance: >-
   adequacy, lien-waiver status, and recommends approval /
   hold-back / partial-approval. Lender-facing or borrower-
   internal document — lender controls the draw gate.
+vertical: commercial_real_estate
+sub_domain: Construction Finance
+region: global
+aliases:
+  - "construction draw analysis"
+  - "draw request analysis"
+  - "construction draw review"
+  - "draw analysis"
+  - "construction loan draw memo"
+document_dna: >-
+  Voice and conventions of a construction-draw analysis: (1) Reviews percent-
+  complete vs budget and schedule. (2) Examines change orders and budget
+  variances. (3) Tests cost-to-complete ADEQUACY — is the remaining budget
+  enough. (4) Checks lien-waiver and invoice status. (5) Recommends approve /
+  hold-back / partial-approval; lender-facing control register.
+required_inputs:
+  - The draw request
+  - The project budget and schedule
+  - Percent-complete data
+  - Change orders
+  - Lien waivers / invoices
+  - The cost-to-complete estimate
 sections:
   - heading: Draw Request Identification
     min_words: 200

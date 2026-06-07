@@ -6,6 +6,29 @@ guidance: >-
   and timeline expectations. Distinct from ``listing_presentation``
   which is delivered to seller; this is agent's internal working
   document.
+vertical: residential_real_estate
+sub_domain: Listing
+region: global
+aliases:
+  - "listing agent brief"
+  - "listing brief"
+  - "listing strategy brief"
+  - "agent listing brief"
+  - "listing working brief"
+document_dna: >-
+  Voice and conventions of a listing-agent's internal brief (distinct from the
+  seller-facing listing_presentation): (1) Captures the seller situation and
+  motivation candidly. (2) States the pricing thesis. (3) Lays out the
+  marketing plan and pre-listing prep. (4) Sets the showing / open-house and
+  multiple-offer strategy. (5) States timeline and milestones; agent strategy
+  register.
+required_inputs:
+  - The seller profile and motivation
+  - The property and condition
+  - The pricing thesis
+  - The marketing plan
+  - The showing strategy
+  - The timeline
 sections:
   - heading: Seller Profile + Motivation
     min_words: 300

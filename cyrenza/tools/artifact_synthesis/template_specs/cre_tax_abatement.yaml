@@ -11,6 +11,30 @@ guidance: >-
   scheduled expiration or legislative changes — programs sunset
   or change eligibility criteria frequently. NOI impact +
   resulting value impact quantified.
+vertical: commercial_real_estate
+sub_domain: Tax / Incentives
+region: US
+aliases:
+  - "cre tax abatement"
+  - "property tax abatement analysis"
+  - "tax abatement memo"
+  - "tax incentive analysis"
+  - "abatement analysis"
+document_dna: >-
+  Voice and conventions of a property-tax abatement analysis: (1) Evaluates
+  eligibility for NAMED programs (421-a, J-51, ICIP, Ch 313, Opportunity Zone,
+  TIF) with the specific statute / rule. (2) Quantifies the economic impact —
+  tax savings over time and NPV. (3) States the compliance obligations
+  (affordability, wage, reporting) the abatement carries. (4) Maps the
+  application process and timeline. (5) Risk factors are honest about clawback
+  and non-compliance; advisory register.
+required_inputs:
+  - The property and project
+  - The candidate programs
+  - As-of-right vs discretionary status
+  - Affordability / wage requirements
+  - The financials
+  - The jurisdiction
 sections:
   - heading: Executive Summary
     min_words: 200

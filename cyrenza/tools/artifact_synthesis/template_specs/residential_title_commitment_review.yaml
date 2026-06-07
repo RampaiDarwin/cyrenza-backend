@@ -9,6 +9,28 @@ guidance: >-
   (could prevent close or reduce property value). Every finding
   cites the commitment schedule + item number. Curative-action
   recommendations specify owner + timeline.
+vertical: residential_real_estate
+sub_domain: Transaction
+region: US
+aliases:
+  - "residential title commitment review"
+  - "title commitment review"
+  - "title review memo"
+  - "title commitment analysis"
+  - "preliminary title review"
+document_dna: >-
+  Voice and conventions of a residential title-commitment review: (1) Distils
+  Schedule B exceptions into three categories — standard (universal, do not
+  block), title issues (material), and deal-affecting. (2) Confirms Schedule
+  A. (3) States required curative actions for each material item. (4)
+  Addresses survey matters and recommends endorsements. (5) Closes with a
+  clear recommendation; transaction-coordinator register.
+required_inputs:
+  - The title commitment (Schedule A + B)
+  - The property and contract
+  - The survey
+  - The lender's requirements
+  - The closing timeline
 sections:
   - heading: Executive Summary
     min_words: 150
