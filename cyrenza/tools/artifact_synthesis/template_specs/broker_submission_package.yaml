@@ -6,6 +6,35 @@ guidance: >-
   supporting financials, loss runs, risk-management narrative,
   and the broker's advocacy for the insured. Quality of
   submission materially affects underwriter appetite + pricing.
+vertical: insurance
+sub_domain: Brokerage / Placement
+region: global
+aliases:
+  - "broker submission package"
+  - "submission package"
+  - "underwriting submission"
+  - "placement submission"
+  - "broker submission"
+document_dna: >-
+  Voice and conventions of a broker-to-underwriter submission package:
+  (1) Presents the insured in the best HONEST light — advocacy without
+  misrepresentation, because the submission's quality drives appetite and
+  pricing.
+  (2) Loss runs (typically 5 years) are complete, with each large loss
+  analysed and the remediation since stated.
+  (3) The risk-management narrative shows concrete controls, not generalities;
+  requested terms are specific (limits, retentions, coverage).
+  (4) Anticipates the underwriter's questions and answers them pre-emptively;
+  never omits a material adverse fact (rescission risk).
+  (5) Broker advocacy is reasoned, not promotional; producer register, precise
+  and submission-ready.
+required_inputs:
+  - Insured profile and operations
+  - Application data
+  - Loss runs (5+ years)
+  - Financial condition
+  - Current / expiring program and requested coverage + limits
+  - Risk-management controls
 sections:
   - heading: Submission Summary
     min_words: 250

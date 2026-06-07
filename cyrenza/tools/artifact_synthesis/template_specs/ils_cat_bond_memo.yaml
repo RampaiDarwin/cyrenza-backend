@@ -5,6 +5,35 @@ guidance: >-
   reinsurance + parametric triggers + 144A securities + Bermuda /
   Cayman SPV + investor pricing + secondary market trading + reset
   analysis. Audience is cedent + ILS investors + reinsurers.
+vertical: insurance
+sub_domain: ILS / Capital Markets
+region: global
+aliases:
+  - "ils cat bond memo"
+  - "catastrophe bond memo"
+  - "cat bond memo"
+  - "ils memo"
+  - "insurance-linked securities memo"
+document_dna: >-
+  Voice and conventions of an ILS / catastrophe-bond memo:
+  (1) Names the structure (cat bond / sidecar / collateralised re / parametric)
+  and designs the TRIGGER explicitly — indemnity vs industry-index vs
+  parametric vs modelled-loss — with the basis risk named.
+  (2) Exposure is quantified from cat-model output — expected loss (EL),
+  attachment / exhaustion probability, PML at stated return periods.
+  (3) Investor pricing is expressed as a MULTIPLE of expected loss and spread
+  vs comparable issues; reset mechanics are stated.
+  (4) The 144A / SPV structure (Bermuda / Cayman), collateral, and
+  secondary-market liquidity are covered.
+  (5) States whether the lens is cedent or investor; every figure carries a
+  source marker; capital-markets register.
+required_inputs:
+  - The cedent and underlying exposure
+  - The peril(s) and region
+  - Cat-model output (EL, PML, return periods)
+  - The proposed structure and trigger
+  - Target size and tenor
+  - Comparable ILS pricing and the investor base
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 250

@@ -6,6 +6,34 @@ guidance: >-
   aware for at-will vs. just-cause + California's B&PC § 16600 (non-
   competes) + state-level NDA / non-solicit enforceability. Every
   flag cites the clause + jurisdiction-specific rule.
+vertical: legal
+sub_domain: Employment
+region: US
+aliases:
+  - "employment agreement review"
+  - "employment contract review"
+  - "offer letter review"
+  - "executive agreement review"
+  - "employment agreement markup"
+document_dna: >-
+  Voice and conventions of an employment-agreement review:
+  (1) Jurisdiction-aware — at-will vs just-cause, California B&PC s 16600
+  (non-competes void), and state-level NDA / non-solicit enforceability.
+  (2) Every flag cites the clause AND the jurisdiction-specific rule it
+  implicates — no generic "review the non-compete".
+  (3) Compensation, equity, and benefits are read against market for the level
+  (executive vs mid-tier).
+  (4) Termination / severance and good-reason triggers are tested; restrictive
+  covenants are tested for ENFORCEABILITY, not just presence.
+  (5) IP assignment and carve-outs are checked; distinguishes negotiable from
+  standard; employee-side vs employer-side stated; counsel register.
+required_inputs:
+  - The employment agreement
+  - The employee level (executive vs mid-tier) and role
+  - The governing state / jurisdiction
+  - Which side the firm represents
+  - Compensation / market context
+  - The firm's standard positions
 sections:
   - heading: Agreement Summary
     min_words: 200

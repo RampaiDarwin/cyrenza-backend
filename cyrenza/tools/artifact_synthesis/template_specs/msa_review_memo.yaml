@@ -7,6 +7,34 @@ guidance: >-
   liability + indemnity, data handling + privacy, and subcontracting.
   Distinct from generic contract_review in depth on services-
   specific mechanics.
+vertical: legal
+sub_domain: Commercial Contracts / Services
+region: global
+aliases:
+  - "msa review memo"
+  - "master services agreement review"
+  - "msa review"
+  - "services agreement review"
+  - "msa markup memo"
+document_dna: >-
+  Voice and conventions of a master-services-agreement review memo:
+  (1) Goes deeper than a generic contract review on services-specific
+  mechanics — the SOW framework and how changes / change-orders are governed.
+  (2) IP ownership splits work-product from background / pre-existing IP
+  EXPLICITLY; license-back terms are stated.
+  (3) SLAs are read together with their REMEDIES (service credits, termination
+  triggers); the liability cap, indemnity, and insurance are read as one.
+  (4) Data handling and privacy (DPA, sub-processors, breach notice) and
+  subcontracting / flow-down are addressed.
+  (5) Every flag cites the clause and gives a specific redline; states which
+  side the firm represents; counsel register.
+required_inputs:
+  - The MSA (and any SOWs)
+  - Which side the firm represents
+  - The services and commercial model
+  - The firm's standard positions / playbook
+  - Data / privacy requirements
+  - The counterparty draft or markup
 sections:
   - heading: Agreement Summary
     min_words: 200

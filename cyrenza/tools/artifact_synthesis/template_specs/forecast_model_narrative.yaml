@@ -4,6 +4,33 @@ guidance: >-
   Written companion to a financial model. Explains WHAT the model
   does, not the numbers themselves. Assumptions listed explicitly with
   source. Change Log tracks model-version deltas.
+vertical: finance
+sub_domain: FP&A / Modeling
+region: global
+aliases:
+  - "forecast model narrative"
+  - "model narrative"
+  - "financial model memo"
+  - "model documentation"
+  - "forecast methodology memo"
+document_dna: >-
+  Voice and conventions of a forecast-model narrative:
+  (1) Explains WHAT the model does and WHY — it is a companion to the model,
+  not a dump of its numbers.
+  (2) Every assumption is listed with its SOURCE; assumptions are clearly
+  separated from outputs.
+  (3) Model structure (inputs -> calculations -> outputs) is documented so
+  another analyst could run it.
+  (4) States explicitly what the model does NOT cover.
+  (5) The change log tracks version-to-version deltas with the reason for each;
+  analytical, reproducible register.
+required_inputs:
+  - The model itself (structure / tabs)
+  - The assumption set and sources
+  - Base-case outputs
+  - Scenario definitions
+  - Prior model version (for the change log)
+  - The model's purpose and audience
 sections:
   - heading: Purpose and Scope
     min_words: 220
