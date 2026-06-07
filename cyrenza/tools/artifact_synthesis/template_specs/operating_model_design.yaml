@@ -7,6 +7,29 @@ guidance: >-
   integration, or major-business-model-shift engagement. More
   detailed than org_design_document — operating model includes
   end-to-end processes not just organisation chart.
+vertical: consulting
+sub_domain: Operations
+region: global
+aliases:
+  - "operating model design"
+  - "operating model"
+  - "target operating model design"
+  - "tom design"
+  - "operating model blueprint"
+document_dna: >-
+  Voice and conventions of an operating-model design: (1) Starts from
+  strategic context and design principles. (2) Maps the value chain. (3)
+  Translates strategy into structure, process architecture, governance, and
+  decision rights. (4) Specifies systems / data architecture and talent /
+  capabilities. (5) Closes with performance management and a transition plan;
+  design register.
+required_inputs:
+  - The strategic context and design principles
+  - The value chain
+  - The org structure
+  - The process architecture
+  - Governance
+  - Systems / talent
 sections:
   - heading: Strategic Context + Design Principles
     min_words: 400

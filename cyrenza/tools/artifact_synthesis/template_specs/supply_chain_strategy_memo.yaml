@@ -7,6 +7,29 @@ guidance: >-
   reshoring + ESG supply chain + supply chain risk management +
   digital supply chain. Audience is COO + CSCO + procurement +
   operations + supply-chain functional leaders.
+vertical: business
+sub_domain: Operations / Supply Chain
+region: global
+aliases:
+  - "supply chain strategy memo"
+  - "supply chain memo"
+  - "s&op memo"
+  - "sourcing strategy memo"
+  - "supply chain strategy"
+document_dna: >-
+  Voice and conventions of a supply-chain strategy memo: (1) Diagnoses the
+  current state before recommending. (2) Sets an S&OP / IBP framework and a
+  procurement / sourcing strategy. (3) Covers logistics, network design, and
+  inventory optimisation. (4) Addresses resilience, risk, nearshoring /
+  reshoring, and ESG. (5) Closes with an implementation roadmap and a
+  financial business case; ops-strategy register.
+required_inputs:
+  - The current supply chain
+  - Demand / supply data
+  - The S&OP process
+  - The network
+  - Resilience risks
+  - Cost / service targets
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 250

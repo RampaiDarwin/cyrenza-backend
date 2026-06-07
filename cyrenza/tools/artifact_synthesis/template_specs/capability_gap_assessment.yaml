@@ -6,6 +6,29 @@ guidance: >-
   industry best-practice). Identifies gaps, prioritises, +
   recommends build / buy / partner for closure. Foundation for
   talent + operating-model + M&A strategy.
+vertical: consulting
+sub_domain: Strategy
+region: global
+aliases:
+  - "capability gap assessment"
+  - "capability assessment"
+  - "capability gap analysis"
+  - "capability maturity assessment"
+  - "capability review"
+document_dna: >-
+  Voice and conventions of a capability gap assessment: (1) Defines a
+  capability framework and the REQUIRED level (strategy, competitor benchmark,
+  or best practice). (2) Rates current-state capabilities against it. (3)
+  Identifies and prioritises the gaps. (4) Recommends BUILD / BUY / PARTNER
+  per priority capability. (5) Closes with an implementation roadmap;
+  capability register.
+required_inputs:
+  - The capability framework
+  - The required levels (benchmark)
+  - Current-state ratings
+  - The gaps
+  - Build / buy / partner options
+  - The roadmap
 sections:
   - heading: Assessment Context + Scope
     min_words: 300

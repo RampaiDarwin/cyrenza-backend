@@ -5,6 +5,29 @@ guidance: >-
   Position Analysis classifies every stakeholder as Champion / Neutral /
   Blocker — no "likely supportive". Engagement Plan specifies
   touchpoint, owner, frequency.
+vertical: consulting
+sub_domain: Change / Strategy
+region: global
+aliases:
+  - "stakeholder map"
+  - "stakeholder analysis"
+  - "stakeholder mapping"
+  - "stakeholder assessment"
+  - "stakeholder matrix"
+document_dna: >-
+  Voice and conventions of a stakeholder map: (1) Matrix-centred — the
+  Influence x Interest matrix is mandatory. (2) Position Analysis classifies
+  EVERY stakeholder as Champion / Neutral / Blocker — no 'likely supportive'.
+  (3) Coalition opportunities and risk stakeholders are identified. (4) The
+  Engagement Plan specifies touchpoint, owner, and frequency. (5) Change-
+  management register, decision-driving.
+required_inputs:
+  - The initiative
+  - The stakeholder list
+  - Influence / interest data
+  - Each stakeholder's position
+  - Engagement resources
+  - The decision being driven
 sections:
   - heading: Executive Summary
     min_words: 240

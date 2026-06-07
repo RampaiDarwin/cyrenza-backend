@@ -6,6 +6,28 @@ guidance: >-
   (inspection deadline, financing contingency removal, appraisal,
   HOA docs, closing date, possession). Distributed to buyer,
   seller, cooperating agents, lender, title company, and escrow.
+vertical: residential_real_estate
+sub_domain: Transaction
+region: US
+aliases:
+  - "closing timeline memo"
+  - "closing timeline"
+  - "transaction timeline memo"
+  - "escrow timeline memo"
+  - "contract-to-close timeline"
+document_dna: >-
+  Voice and conventions of a residential closing-timeline memo: (1) Tracks the
+  path from contract acceptance to closing. (2) Names the CRITICAL DATES —
+  inspection deadline, financing-contingency removal, appraisal, HOA docs,
+  closing, possession. (3) Organises tasks week by week. (4) Flags red flags
+  and contingency plans for each date at risk. (5) Coordinator register,
+  concrete and date-anchored.
+required_inputs:
+  - The contract and key dates
+  - The contingencies
+  - The financing timeline
+  - The parties
+  - The closing / possession dates
 sections:
   - heading: Transaction Overview
     min_words: 200

@@ -4,6 +4,29 @@ guidance: >-
   Tiered pricing analysis. Table with at least 3 price tiers × DOM
   projection × net proceeds is mandatory. Recommended Strategy must
   name one tier as the recommendation (not "consider either X or Y").
+vertical: residential_real_estate
+sub_domain: Listing / Pricing
+region: global
+aliases:
+  - "pricing strategy memo"
+  - "listing pricing memo"
+  - "price strategy memo"
+  - "tiered pricing memo"
+  - "pricing tier memo"
+document_dna: >-
+  Voice and conventions of a residential pricing-strategy memo: (1) A TABLE
+  with at least three price tiers x DOM projection x net proceeds is
+  mandatory. (2) The Recommended Strategy NAMES one tier, not 'consider either
+  X or Y'. (3) Comparable sales anchor the tiers. (4) Negotiation room is
+  considered per tier. (5) Grounded in market context and the seller's
+  timeline; agent register.
+required_inputs:
+  - The property
+  - The comps
+  - The pricing tiers
+  - DOM projections
+  - The net-proceeds calculation
+  - The seller's timeline / motivation
 sections:
   - heading: Executive Summary and Recommendation
     min_words: 220

@@ -5,6 +5,29 @@ guidance: >-
   (cost, effort, time). Closure Initiatives are ranked using a named
   prioritisation framework (impact × feasibility, etc.). Prioritisation
   Framework section shows the scoring transparently.
+vertical: consulting
+sub_domain: Operations
+region: global
+aliases:
+  - "gap analysis"
+  - "gap assessment"
+  - "as-is to-be gap analysis"
+  - "gap analysis memo"
+  - "gap study"
+document_dna: >-
+  Voice and conventions of a gap analysis (the bridge between AS-IS and TO-
+  BE): (1) Each gap is SIZED — cost, effort, time. (2) Closure Initiatives are
+  RANKED using a NAMED prioritisation framework (impact x feasibility). (3)
+  Current vs target state is shown tabularly. (4) Investment required and
+  benefits projection accompany the initiatives. (5) The Prioritisation
+  Framework is stated explicitly; bridge register.
+required_inputs:
+  - The current vs target state
+  - The gaps
+  - Gap sizing (cost / effort / time)
+  - The prioritisation framework
+  - The closure initiatives
+  - Investment / benefits
 sections:
   - heading: Executive Summary
     min_words: 260

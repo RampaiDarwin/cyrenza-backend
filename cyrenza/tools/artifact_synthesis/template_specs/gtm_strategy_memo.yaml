@@ -5,6 +5,28 @@ guidance: >-
   or sales-motion change. Covers target-segment definition,
   positioning, pricing, channel, sales-motion, partner, marketing,
   success-metrics. Strategic document supporting execution.
+vertical: marketing
+sub_domain: Go-To-Market
+region: global
+aliases:
+  - "gtm strategy memo"
+  - "go-to-market strategy memo"
+  - "go to market memo"
+  - "launch strategy memo"
+  - "market entry memo"
+document_dna: >-
+  Voice and conventions of a go-to-market strategy memo: (1) Defines the
+  target segment precisely, not 'the market'. (2) States positioning and the
+  value proposition. (3) Sets pricing, channel, and sales-motion strategy. (4)
+  Covers the partner ecosystem and demand generation. (5) Phases the launch
+  and states success metrics and the required investment; strategic register.
+required_inputs:
+  - The launch and market context
+  - The target segments
+  - Positioning
+  - Pricing
+  - Channels / sales-motion
+  - Success metrics
 sections:
   - heading: Launch + Market Context
     min_words: 300

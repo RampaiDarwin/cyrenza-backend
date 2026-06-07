@@ -6,6 +6,30 @@ guidance: >-
   accountability for each synergy. Weekly / monthly cadence +
   visibility. Distinct from synergy_analysis_memo (which
   quantifies pre-close); this is execution-level post-close.
+vertical: consulting
+sub_domain: M&A Integration
+region: global
+aliases:
+  - "value capture plan"
+  - "synergy capture plan"
+  - "m&a value capture plan"
+  - "integration value capture plan"
+  - "value-capture plan"
+document_dna: >-
+  Voice and conventions of an M&A value-capture plan (post-close,
+  operationalising the synergy thesis): (1) Owner-level AND workstream-level
+  accountability for EACH synergy. (2) Synergy targets are set by workstream.
+  (3) A tracking and reporting cadence (weekly / monthly) gives visibility.
+  (4) An early-wins / quick-hit programme builds momentum. (5) Distinct from a
+  synergy analysis — this is execution; integration risks and governance close
+  it; PMI register.
+required_inputs:
+  - The deal and synergy thesis
+  - The workstreams
+  - Synergy targets by workstream
+  - Owners
+  - The tracking cadence
+  - Integration risks
 sections:
   - heading: Deal + Value-Capture Scope
     min_words: 250

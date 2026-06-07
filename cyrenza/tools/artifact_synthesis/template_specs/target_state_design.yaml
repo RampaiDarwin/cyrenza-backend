@@ -5,6 +5,29 @@ guidance: >-
   ``gap_analysis``. Design Principles lead. Target flows must be
   concrete (named roles, systems), not vague ("optimised,
   streamlined").
+vertical: consulting
+sub_domain: Operations
+region: global
+aliases:
+  - "target state design"
+  - "to-be design"
+  - "target state (to-be)"
+  - "future state design"
+  - "to be state design"
+document_dna: >-
+  Voice and conventions of a target-state (TO-BE) design (pairs with
+  current_state_assessment and gap_analysis): (1) Design Principles LEAD. (2)
+  Target process flows are CONCRETE — named roles and systems, not 'optimised,
+  streamlined'. (3) The target operating model and technology architecture are
+  specified. (4) Target performance metrics are stated. (5) Transition
+  considerations and success criteria close it; design register.
+required_inputs:
+  - The design principles
+  - The AS-IS baseline
+  - The target flows
+  - The target operating model and tech
+  - Target metrics
+  - Transition considerations
 sections:
   - heading: Executive Summary
     min_words: 260

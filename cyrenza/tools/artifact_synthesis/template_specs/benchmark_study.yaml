@@ -4,6 +4,28 @@ guidance: >-
   Heavy on data; narrative is commentary. Peer Set section must name
   peers and justify inclusion. Quartile Analysis must compare the
   client to named peers, not "the benchmark".
+vertical: consulting
+sub_domain: Benchmarking
+region: global
+aliases:
+  - "benchmark study"
+  - "benchmarking study"
+  - "benchmark analysis"
+  - "peer benchmark study"
+  - "competitive benchmark study"
+document_dna: >-
+  Voice and conventions of a benchmark study: (1) Heavy on data; narrative is
+  commentary. (2) The Peer Set NAMES the peers and justifies their inclusion.
+  (3) Quartile Analysis compares the client to the NAMED peers, not 'the
+  benchmark'. (4) Gap diagnosis follows the quartile cuts. (5) Top-quartile
+  practices drive the recommendations; analytical register.
+required_inputs:
+  - The metric universe
+  - The named peer set and inclusion rationale
+  - The client's data
+  - The data sources
+  - The quartile cuts
+  - Improvement areas
 sections:
   - heading: Executive Summary and Key Findings
     min_words: 300

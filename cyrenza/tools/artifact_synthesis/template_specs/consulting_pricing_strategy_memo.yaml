@@ -8,6 +8,30 @@ guidance: >-
   analytics + willingness-to-pay analysis. Audience is CMO + CFO +
   product team + sales leadership. Distinct from residential real
   estate listing pricing (pricing_strategy_memo template).
+vertical: consulting
+sub_domain: Pricing
+region: global
+aliases:
+  - "consulting pricing strategy memo"
+  - "pricing strategy (consulting)"
+  - "revenue management memo"
+  - "value-based pricing memo"
+  - "b2b pricing memo"
+document_dna: >-
+  Voice and conventions of a consulting pricing-strategy memo: (1) Diagnoses
+  the current state and segments customers by willingness-to-pay. (2) Names
+  the pricing methodology (cost-plus / value-based / dynamic) rather than
+  asserting a number. (3) Builds the EVC (economic value to customer) and the
+  tier / bundle structure. (4) Supports it with elasticity / conjoint
+  analysis. (5) Closes with an implementation plan and pricing analytics;
+  rigorous register.
+required_inputs:
+  - The product / service
+  - Customer segments and WTP
+  - The cost structure
+  - Competitive prices
+  - Elasticity / conjoint data
+  - The pricing objective
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 250

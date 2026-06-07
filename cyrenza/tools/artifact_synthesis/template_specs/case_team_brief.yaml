@@ -9,6 +9,29 @@ guidance: >-
   during the kickoff meeting. Pyramid-principle structure —
   the engagement's central hypothesis + supporting workstreams
   + first-week's evidence-gathering plan.
+vertical: consulting
+sub_domain: Engagement Management
+region: global
+aliases:
+  - "case team brief"
+  - "engagement brief"
+  - "case brief"
+  - "team brief (consulting)"
+  - "day-1 case brief"
+document_dna: >-
+  Voice and conventions of a case-team brief (the Day-1 deliverable of every
+  engagement): (1) Orients the team on the engagement and client context. (2)
+  States the central question and the working HYPOTHESIS TREE. (3) Lays out
+  workstreams and team allocations. (4) Includes the expert-interview plan and
+  the Week-1 deliverable. (5) Logistics, timeline, and watch items close it;
+  internal-team register.
+required_inputs:
+  - The engagement and central question
+  - The hypothesis tree
+  - The workstreams
+  - Team allocations
+  - Client access / logistics
+  - The Week-1 deliverable
 sections:
   - heading: Engagement Overview
     min_words: 200

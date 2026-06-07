@@ -6,6 +6,29 @@ guidance: >-
   probe, common objections + responses, differentiators to
   lead with, and competitive proof points. Designed for sales-
   rep quick-reference during discovery + closing conversations.
+vertical: marketing
+sub_domain: Sales Enablement
+region: global
+aliases:
+  - "competitive battlecard"
+  - "battlecard"
+  - "sales battlecard"
+  - "competitor battlecard"
+  - "competitive sales card"
+document_dna: >-
+  Voice and conventions of a competitive battlecard (sales-facing, one page,
+  per competitor): (1) States the competitor's core value proposition. (2)
+  Lists their strengths to ACKNOWLEDGE and weaknesses to PROBE. (3) Names the
+  differentiators to LEAD WITH. (4) Pairs common objections with responses.
+  (5) Gives proof points and customer evidence, plus red flags / escalation;
+  punchy, sales-usable register.
+required_inputs:
+  - The competitor
+  - Their value proposition
+  - Their strengths / weaknesses
+  - Common objections
+  - Our differentiators
+  - Proof points
 sections:
   - heading: Competitor Identification
     min_words: 200

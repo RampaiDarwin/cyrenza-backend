@@ -7,6 +7,29 @@ guidance: >-
   team development + EBITDA bridge planning + value-creation plan
   VCP execution. Audience is PE sponsor + portfolio company
   leadership + LP investors + board.
+vertical: finance
+sub_domain: Private Equity
+region: global
+aliases:
+  - "pe value creation memo"
+  - "value creation plan"
+  - "vcp memo"
+  - "portfolio value creation memo"
+  - "value-creation memo"
+document_dna: >-
+  Voice and conventions of a PE value-creation memo: (1) Diagnoses current-
+  state performance before prescribing. (2) Lays out the 100-day plan and the
+  value-creation plan (VCP). (3) Details commercial-excellence, operational-
+  efficiency, and digital initiatives, plus bolt-on M&A. (4) Builds an EBITDA
+  bridge from entry to exit. (5) States exit positioning and governance; PE
+  operating-partner register.
+required_inputs:
+  - The portfolio company
+  - Current performance
+  - The value-creation initiatives
+  - The 100-day plan
+  - The EBITDA bridge
+  - The exit thesis
 sections:
   - heading: Executive Summary + Recommendation
     min_words: 250

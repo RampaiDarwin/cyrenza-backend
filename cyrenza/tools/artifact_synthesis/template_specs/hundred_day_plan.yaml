@@ -6,6 +6,28 @@ guidance: >-
   Covers listening-tour, quick-wins, team assessment, culture
   read, and strategic direction setting. Critical for establishing
   credibility + accelerating impact.
+vertical: business
+sub_domain: Leadership
+region: global
+aliases:
+  - "hundred day plan"
+  - "100-day plan"
+  - "new leader 100-day plan"
+  - "first 100 days plan"
+  - "100 day plan"
+document_dna: >-
+  Voice and conventions of a new-leader 100-day plan: (1) Phased — Days 1-30
+  listen + learn, 31-60 assess + plan, 61-90 decide + act. (2) Identifies
+  quick wins to establish a signal early. (3) Makes team and talent decisions
+  explicit. (4) Reads the culture, not just the org chart. (5) Synthesises a
+  strategic direction and a Days-101+ sustaining plan; leadership register.
+required_inputs:
+  - The leader and role
+  - The stated objectives
+  - The org context
+  - Quick-win candidates
+  - The team / talent situation
+  - The strategic direction
 sections:
   - heading: Leader + Role Context
     min_words: 250
