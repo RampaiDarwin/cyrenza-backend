@@ -4,6 +4,33 @@ guidance: >-
   Pre-litigation instrument, not analysis. Every section is
   purposeful. Statement of Facts is neutral and verifiable. Demand and
   Deadline are specific. Consequences are credible, not bluff.
+vertical: legal
+sub_domain: Litigation / Pre-litigation
+region: global
+aliases:
+  - "demand letter"
+  - "letter of demand"
+  - "cease and desist"
+  - "pre-litigation demand"
+  - "notice of claim"
+document_dna: >-
+  Voice and conventions of a pre-litigation demand letter:
+  (1) States the claim, a NEUTRAL and verifiable statement of facts, and the
+  legal basis for the claim.
+  (2) Makes a SPECIFIC demand (amount / action) with a clear DEADLINE.
+  (3) States credible consequences of non-compliance — real next steps, not
+  a bluff.
+  (4) Reserves all rights and remedies; sent without prejudice where
+  appropriate.
+  (5) Professional but firm; clear sender and recipient; no emotional or
+  inflammatory language.
+required_inputs:
+  - The claim and the facts supporting it
+  - The legal basis for the claim
+  - The specific demand (amount / action) and deadline
+  - Recipient and sender
+  - Consequences / intended next steps
+  - Any settlement posture
 sections:
   - heading: Header and Introduction
     min_words: 200

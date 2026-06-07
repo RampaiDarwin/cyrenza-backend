@@ -4,6 +4,35 @@ guidance: >-
   Formal attorney opinion — carries professional liability. Assumptions
   and Qualifications are not boilerplate. Reliance Parties section
   restricts reliance. Firm house style supplies required disclaimers.
+vertical: legal
+sub_domain: Transactional / Opinions
+region: global
+aliases:
+  - "opinion letter"
+  - "legal opinion"
+  - "opinion of counsel"
+  - "closing opinion"
+  - "enforceability opinion"
+document_dna: >-
+  Voice and conventions of a formal opinion of counsel (carries
+  professional liability):
+  (1) States the specific legal questions opined on, then renders the opinion
+  in the stylised form — "based on and subject to the foregoing, we are of
+  the opinion that ...".
+  (2) Assumptions and qualifications are SUBSTANTIVE and reserved, not
+  boilerplate; they scope and protect the opinion.
+  (3) Reliance is restricted to named addressee(s) / reliance parties.
+  (4) States the governing law, the documents reviewed, and the date; opines
+  on NOTHING beyond the stated scope.
+  (5) Firm-required disclaimers appear verbatim; formal third-person counsel
+  register.
+required_inputs:
+  - The legal questions to opine on
+  - The transaction and documents reviewed
+  - Governing law
+  - Addressee and permitted reliance parties
+  - Assumptions and qualifications to state
+  - Opinion date
 sections:
   - heading: Addressee and Date
     min_words: 180
