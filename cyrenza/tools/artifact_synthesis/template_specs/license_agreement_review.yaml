@@ -7,6 +7,34 @@ guidance: >-
   payment (upfront / running royalty / minimums), and
   reversion / termination rights. IP-specific diligence on chain-of-
   title + warranties.
+vertical: legal
+sub_domain: IP / Licensing
+region: global
+aliases:
+  - "license agreement review"
+  - "ip license review"
+  - "licensing agreement review"
+  - "license review memo"
+  - "license agreement markup"
+document_dna: >-
+  Voice and conventions of an IP license-agreement review:
+  (1) Distinguishes the license SCOPE precisely — exclusive / sole /
+  non-exclusive — plus field of use, territory, and sublicense rights.
+  (2) States the payment model (upfront / running royalty / minimums) and the
+  audit rights that police it.
+  (3) Resolves ownership of improvements and grant-backs explicitly; runs
+  chain-of-title and warranty diligence on the licensed IP.
+  (4) Covers reversion / termination and which rights survive; flags IP-risk
+  (infringement, indemnity scope) clause by clause.
+  (5) Every flag cites the clause and gives a redline; states which side the
+  firm represents; IP-counsel register.
+required_inputs:
+  - The license agreement
+  - The IP type and licensed asset
+  - Which side the firm represents (licensor / licensee)
+  - The commercial / royalty model
+  - Chain-of-title and warranty information
+  - The firm's standard positions
 sections:
   - heading: Agreement Summary
     min_words: 200

@@ -6,6 +6,34 @@ guidance: >-
   selection, reinsurance buying, and reserve-adequacy decisions.
   Distinguishes frequency-driven vs severity-driven exposures.
   Cat + non-cat exposures analysed separately where relevant.
+vertical: insurance
+sub_domain: Actuarial / Exposure
+region: global
+aliases:
+  - "exposure analysis memo"
+  - "exposure analysis"
+  - "loss exposure memo"
+  - "exposure assessment"
+  - "policy exposure analysis"
+document_dna: >-
+  Voice and conventions of a single-policy exposure analysis:
+  (1) Builds an exposure-unit inventory and quantifies potential loss (AAL,
+  PML) to inform pricing, limit selection, reinsurance, and reserves.
+  (2) Distinguishes FREQUENCY-driven from SEVERITY-driven exposures and treats
+  them with the right method.
+  (3) Catastrophe and aggregation exposures are analysed SEPARATELY from
+  attritional.
+  (4) Includes a risk-transfer / reinsurance analysis and a capital-allocation
+  and return view.
+  (5) Every figure carries a source marker; actuarial register, no
+  hand-waving.
+required_inputs:
+  - The policy and insured operations
+  - Exposure data (TIV, locations, units)
+  - Loss history
+  - Catastrophe / peril exposure
+  - Reinsurance structure
+  - Pricing / return targets
 sections:
   - heading: Policy + Exposure Scope
     min_words: 250

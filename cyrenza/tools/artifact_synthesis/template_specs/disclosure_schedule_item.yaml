@@ -6,6 +6,33 @@ guidance: >-
   discloses the exception, related documents, and any materiality
   notation. This template is per-item; a full schedule comprises
   many instances organised by rep section.
+vertical: legal
+sub_domain: M&A / Transactional
+region: global
+aliases:
+  - "disclosure schedule item"
+  - "disclosure schedule entry"
+  - "disclosure schedule"
+  - "schedule of exceptions item"
+  - "rep and warranty disclosure item"
+document_dna: >-
+  Voice and conventions of a single M&A disclosure-schedule entry:
+  (1) Ties to a SPECIFIC representation by section number — it qualifies that
+  rep and nothing else.
+  (2) States the exception precisely and completely enough to be effective, but
+  without over-disclosing beyond what the rep requires.
+  (3) Lists the related / supporting documents that evidence the disclosure.
+  (4) Notes materiality and any cross-reference to other schedule sections the
+  disclosure also qualifies.
+  (5) Precise legal-exception register — no narrative padding; it is an
+  operative qualification, not an essay.
+required_inputs:
+  - The specific representation being qualified (section reference)
+  - The exception / fact to disclose
+  - Supporting documents
+  - Materiality context
+  - Related schedule sections
+  - The underlying agreement (SPA / APA)
 sections:
   - heading: Reference to Representation
     min_words: 200

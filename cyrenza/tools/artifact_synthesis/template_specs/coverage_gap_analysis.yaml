@@ -4,6 +4,31 @@ guidance: >-
   Systematic mapping of exposures to coverage. Exposure Inventory is
   exhaustive — missing exposures is the primary failure mode.
   Prioritisation ranks gaps by loss-magnitude × likelihood.
+vertical: insurance
+sub_domain: Coverage / Risk
+region: global
+aliases:
+  - "coverage gap analysis"
+  - "coverage gap memo"
+  - "insurance gap analysis"
+  - "gap analysis memo"
+  - "coverage adequacy review"
+document_dna: >-
+  Voice and conventions of a coverage gap analysis:
+  (1) Systematically maps every exposure to the in-force coverage that responds
+  to it — the exposure inventory is EXHAUSTIVE, because a missed exposure is
+  the primary failure mode.
+  (2) For each exposure, identifies the covering policy or flags the GAP.
+  (3) Gaps are RANKED by loss-magnitude x likelihood, not listed flat.
+  (4) Each material gap carries fill options with cost estimates.
+  (5) Closes with a prioritised recommendation; risk-manager / broker register,
+  evidence-anchored.
+required_inputs:
+  - The insured's full operations and exposure inventory
+  - The in-force program (all policies)
+  - Loss scenarios
+  - Risk tolerance
+  - Budget available for fills
 sections:
   - heading: Executive Summary
     min_words: 260

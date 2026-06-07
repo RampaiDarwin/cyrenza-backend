@@ -12,6 +12,34 @@ guidance: >-
   with company-specific cautionary factors, NOT boilerplate.
   Material omitted facts (pending litigation, known adverse
   trends under Item 303) are blocking.
+vertical: finance
+sub_domain: Capital Markets / Securities
+region: US
+aliases:
+  - "s1 section"
+  - "s-1 section"
+  - "form s-1 section"
+  - "registration statement section"
+  - "f-1 section"
+document_dna: >-
+  Voice and conventions of a Form S-1 / F-1 registration statement section:
+  (1) Complies with the SEC Plain English Rule (17 CFR 230.421) — active voice,
+  short sentences, everyday words.
+  (2) Every GAAP / non-GAAP figure reconciles to the audited financials or the
+  most recent interim filing; non-GAAP measures carry the GAAP reconciliation.
+  (3) Risk factors are SPECIFIC to the issuer (not generic boilerplate) and
+  state the actual risk and its consequence.
+  (4) Forward-looking statements carry safe-harbour framing; MD&A-style trend
+  disclosure under Item 303 is provided where relevant.
+  (5) Cross-references to other S-1 items are precise; securities-counsel
+  register, disclosure-disciplined.
+required_inputs:
+  - The issuer's audited financials and latest interim
+  - The specific S-1 item / section being drafted
+  - The issuer's business and risk profile
+  - Non-GAAP measures and their reconciliations
+  - The offering structure
+  - Underwriter / counsel comments (if any)
 sections:
   - heading: Overview
     min_words: 300

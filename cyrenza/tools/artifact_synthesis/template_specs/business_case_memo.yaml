@@ -6,6 +6,34 @@ guidance: >-
   solution, investment requirements, expected returns, risks,
   and decision required. Distinct from external proposal — this
   is internal-capital-allocation request.
+vertical: consulting
+sub_domain: Strategy / Capital Allocation
+region: global
+aliases:
+  - "business case memo"
+  - "business case"
+  - "investment case memo"
+  - "capital request memo"
+  - "investment approval memo"
+document_dna: >-
+  Voice and conventions of an internal business case seeking investment
+  approval:
+  (1) States the opportunity / problem crisply and the DECISION requested
+  explicitly.
+  (2) Presents the proposed solution AND the alternatives considered, including
+  do-nothing.
+  (3) Quantifies investment requirements and expected returns (ROI / NPV /
+  payback) with stated assumptions.
+  (4) Covers risks and mitigation candidly.
+  (5) Distinct from an external proposal — this is an internal capital-
+  allocation request to management / board; board-memo register.
+required_inputs:
+  - The problem / opportunity
+  - The proposed solution and alternatives
+  - Investment required
+  - Expected returns and the assumptions behind them
+  - Risks
+  - The decision requested and the decision-maker
 sections:
   - heading: Executive Summary
     min_words: 300
