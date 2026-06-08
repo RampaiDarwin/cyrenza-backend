@@ -277,6 +277,20 @@ async def refresh_token(
     )
 
 
+@router.post("/auth/logout", status_code=200)
+async def logout(body: RefreshRequest):
+    """Revoke the presented refresh token (remediation Phase 0.1).
+
+    Possession of the refresh token authorizes its own revocation, so no
+    access token is required (logout must work even after the access token
+    expires). Idempotent — always 200 so the client can clear local state.
+    """
+    from cyrenza.auth.middleware import revoke_refresh_token
+
+    revoked = await revoke_refresh_token(body.refresh_token, get_redis())
+    return {"revoked": revoked}
+
+
 @router.post("/auth/accept-invite", status_code=201)
 async def accept_invite(
     body: __import__("cyrenza.auth.models", fromlist=["AcceptInviteRequest"]).AcceptInviteRequest,

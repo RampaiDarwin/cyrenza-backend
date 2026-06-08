@@ -224,6 +224,33 @@ async def validate_refresh_token(token: str, redis: Redis) -> dict:
     return payload
 
 
+async def revoke_refresh_token(token: str, redis: Redis) -> bool:
+    """Revoke a refresh token for logout (remediation Phase 0.1).
+
+    Idempotent: deletes the jti from Redis if present; tolerates expired /
+    already-revoked / malformed tokens so logout always succeeds from the
+    client's view. Returns True iff a live jti was deleted. The short-lived
+    access token (<= 1h) still expires on its own; a full access-token kill
+    switch (per-user token version) is a separate, larger change.
+    """
+    settings = get_settings()
+    try:
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=[settings.jwt_algorithm],
+            options={"verify_exp": False},  # logging out an expired token is fine
+        )
+    except jwt.InvalidTokenError:
+        return False
+    if payload.get("type") != "refresh":
+        return False
+    jti = payload.get("jti")
+    if not jti:
+        return False
+    return bool(await redis.delete(f"refresh:{jti}"))
+
+
 async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
     """Authenticate via API key (cyrenza_sk_ prefixed).
 
