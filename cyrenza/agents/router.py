@@ -737,6 +737,7 @@ def _build_fallback_decision(
     reason: str,
     fallback_reason_metric: str,
     candidates: list[CandidateAgent] | None = None,
+    message: str = "",
 ) -> tuple[LoadedAgent, RouteDecision] | None:
     """
     Build a fallback decision. Order:
@@ -806,11 +807,60 @@ def _build_fallback_decision(
                         routing_version=_routing_version,
                     )
 
-    # 3. Last-resort safety net — alphabetic-first only when we have no
-    # embedding candidates at all (embedding service down, etc.).
+    # 3. Keyword last-resort — reached only when there are NO embedding
+    #    candidates (embedding service down / matrix not built). Don't fall to
+    #    alphabetic luck: score allowed agents by keyword overlap so an
+    #    embeddings outage degrades to deterministic keyword routing instead of
+    #    "every message goes to whoever sorts first" (the silent root cause of
+    #    "routing always picks the same agent" while embeddings were dead).
+    #    This path firing AT ALL means the embedding brain is unavailable — log
+    #    LOUDLY so the outage is visible rather than masquerading as a route.
     if allowed_agents:
+        logger.warning(
+            "routing_degraded_embeddings_unavailable",
+            reason=reason,
+            allowed_count=len(allowed_agents),
+            note="no embedding candidates; attempting keyword fallback",
+        )
+        if message.strip():
+            try:
+                kw = _route_by_keywords_v1(
+                    message,
+                    allowed_agents,
+                    workspace_industry=tenant_ctx.workspace_industry,
+                )
+            # rationale: keyword matcher is best-effort; any failure drops to alphabetic
+            except Exception:
+                kw = None
+            if kw is not None and kw.confidence > 0.0:
+                kw_agent = registry.get(kw.agent_id)
+                if kw_agent is not None:
+                    return kw_agent, RouteDecision(
+                        agent_id=kw_agent.agent_id,
+                        agent_name=kw_agent.name,
+                        industry=kw_agent.industry,
+                        confidence=kw.confidence,
+                        reason=(
+                            f"keyword fallback — embeddings unavailable "
+                            f"({reason}; score={kw.confidence:.3f})"
+                        ),
+                        source="fallback",
+                        confidence_tier="low",
+                        candidates=[],
+                        routing_version=_routing_version,
+                    )
+
+        # 3b. Alphabetic absolute last-resort — no embedding candidates AND no
+        #     keyword overlap (or empty message). Deterministic, but flagged
+        #     hard: this is the worst case "we genuinely cannot tell."
         sorted_agents = sorted(allowed_agents, key=lambda a: a.agent_id)
         first = sorted_agents[0]
+        logger.warning(
+            "routing_alphabetic_last_resort",
+            reason=reason,
+            chosen=first.agent_id,
+            note="no embedding candidates and no keyword overlap",
+        )
         return first, RouteDecision(
             agent_id=first.agent_id,
             agent_name=first.name,
@@ -918,6 +968,7 @@ async def route_to_agent(
             allowed_agents,
             reason="empty message",
             fallback_reason_metric="empty_message",
+            message=sanitized.cleaned,
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
@@ -951,6 +1002,7 @@ async def route_to_agent(
             allowed_agents,
             reason="no candidates",
             fallback_reason_metric="no_candidates",
+            message=sanitized.cleaned,
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
@@ -1016,6 +1068,7 @@ async def route_to_agent(
             reason="scores below noise floor",
             fallback_reason_metric="low_confidence",
             candidates=candidates,
+            message=sanitized.cleaned,
         )
         # Diagnostic: when fallback fires, record the top-3 scores so
         # we can tell from logs WHY embedding routing missed.
@@ -1063,6 +1116,7 @@ async def route_to_agent(
             reason="LLM tiebreak produced no valid candidate",
             fallback_reason_metric=reason_metric,
             candidates=candidates,
+            message=sanitized.cleaned,
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
@@ -1087,6 +1141,7 @@ async def route_to_agent(
             allowed_agents,
             reason="chosen agent vanished from registry",
             fallback_reason_metric="no_candidates",
+            message=sanitized.cleaned,
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
@@ -1110,6 +1165,7 @@ async def route_to_agent(
             allowed_agents,
             reason="tenant filter violation (defense in depth)",
             fallback_reason_metric="no_candidates",
+            message=sanitized.cleaned,
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")

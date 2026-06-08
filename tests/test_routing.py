@@ -555,3 +555,36 @@ class TestFallbackIsDeterministic:
 
         assert a1.agent_id == a2.agent_id
         assert d1.source == d2.source == "fallback"
+
+    @pytest.mark.asyncio
+    async def test_keyword_fallback_beats_alphabetic_when_embeddings_down(
+        self, agent_registry
+    ):
+        """Embeddings down + a real query: degrade to KEYWORD routing, not
+        alphabetic luck.
+
+        ``cre-valuation`` sorts first alphabetically, so the pre-fix path sent
+        every message there while embeddings were dead (the founder's "routing
+        always picks the same agent"). With finance keywords in the message,
+        the degraded path must still land on ``test-analyst``.
+        """
+        with (
+            patch(
+                "cyrenza.agents.router.is_embeddings_ready",
+                return_value=False,
+            ),
+            patch(
+                "cyrenza.agents.router._embedding_matrix",
+                new=None,
+            ),
+        ):
+            agent, decision = await route_to_agent(
+                "credit risk valuation portfolio assessment",
+                agent_registry,
+                tenant_ctx=make_permissive_tenant_context(),
+            )
+
+        assert agent.agent_id == "test-analyst"  # keyword winner, not alphabetic
+        assert decision.source == "fallback"
+        assert decision.confidence_tier == "low"
+        assert "keyword fallback" in decision.reason
