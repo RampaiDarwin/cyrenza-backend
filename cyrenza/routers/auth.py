@@ -278,17 +278,35 @@ async def refresh_token(
 
 
 @router.post("/auth/logout", status_code=200)
-async def logout(body: RefreshRequest):
+async def logout(body: RefreshRequest, all_sessions: bool = False):
     """Revoke the presented refresh token (remediation Phase 0.1).
 
     Possession of the refresh token authorizes its own revocation, so no
     access token is required (logout must work even after the access token
     expires). Idempotent — always 200 so the client can clear local state.
+    ``all_sessions=true`` additionally fires the access-token kill switch for
+    the token's user (sign out everywhere).
     """
-    from cyrenza.auth.middleware import revoke_refresh_token
+    from cyrenza.auth.middleware import revoke_all_sessions, revoke_refresh_token
 
     revoked = await revoke_refresh_token(body.refresh_token, get_redis())
-    return {"revoked": revoked}
+    if all_sessions:
+        import jwt as _jwt
+
+        try:
+            payload = _jwt.decode(
+                body.refresh_token,
+                settings.jwt_secret,
+                algorithms=[settings.jwt_algorithm],
+                options={"verify_exp": False},
+            )
+            uid = payload.get("sub")
+            if uid:
+                await revoke_all_sessions(uid, get_redis())
+        # rationale: best-effort sign-out-everywhere; per-session logout already done
+        except Exception:
+            pass
+    return {"revoked": revoked, "all_sessions": all_sessions}
 
 
 @router.post("/auth/accept-invite", status_code=201)

@@ -107,6 +107,12 @@ async def get_current_user(
         set_current_tenant(tenant_id)
         bind_tenant_context(tenant_id, user_id)
 
+        # Access-token kill switch (remediation Phase 0.1): reject a token
+        # issued before an all-sessions revocation (password change /
+        # sign-out-everywhere / compromise). Fail-open like rate-limiting.
+        if await _session_revoked(user_id, payload.get("iat")):
+            raise HTTPException(401, "Session revoked — please sign in again")
+
         # Tranche 4 PR-C: rate limits are split into two buckets.
         # Uploads get their own much-higher bucket since they're cheap
         # per-request; chat / auth / api-keys / webhooks share the
@@ -249,6 +255,40 @@ async def revoke_refresh_token(token: str, redis: Redis) -> bool:
     if not jti:
         return False
     return bool(await redis.delete(f"refresh:{jti}"))
+
+
+async def _session_revoked(user_id: str, token_iat) -> bool:
+    """Access-token kill switch (remediation Phase 0.1): True if the user's
+    sessions were revoked AFTER this token was issued. Fail-open — a Redis
+    error never blocks auth (mirrors the rate-limit posture)."""
+    if not token_iat:
+        return False
+    try:
+        from cyrenza.db import get_redis
+
+        raw = await get_redis().get(f"sess_revoked_after:{user_id}")
+        if not raw:
+            return False
+        return int(token_iat) < int(float(raw))
+    # rationale: revocation check is best-effort; never block auth on a Redis error
+    except Exception:
+        return False
+
+
+async def revoke_all_sessions(user_id: str, redis: Redis | None = None) -> None:
+    """Revoke ALL of a user's access tokens issued up to now — the kill switch
+    for password change / sign-out-everywhere / compromise. Refresh tokens are
+    revoked separately. Marker TTL = access-token lifetime (older tokens have
+    expired by then, so the key self-cleans)."""
+    settings = get_settings()
+    if redis is None:
+        from cyrenza.db import get_redis
+
+        redis = get_redis()
+    now = int(datetime.now(UTC).timestamp())
+    await redis.setex(
+        f"sess_revoked_after:{user_id}", settings.jwt_expiry_seconds, str(now)
+    )
 
 
 async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:

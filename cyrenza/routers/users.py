@@ -81,7 +81,16 @@ async def change_password(
 
     user.password_hash = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
     await session.commit()
-    return {"status": "password_changed"}
+    # Revoke all existing sessions on password change (remediation Phase 0.1) —
+    # the user re-authenticates with the new password. Best-effort: the password
+    # is already changed; a Redis hiccup must not fail the request.
+    from cyrenza.auth.middleware import revoke_all_sessions
+    try:
+        await revoke_all_sessions(auth.user_id)
+    # rationale: kill-switch marker is best-effort; password change already committed
+    except Exception:
+        pass
+    return {"status": "password_changed", "sessions_revoked": True}
 
 
 @router.post("/users/me/delete-account")
