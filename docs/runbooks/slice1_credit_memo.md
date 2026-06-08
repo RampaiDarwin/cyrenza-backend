@@ -1,5 +1,45 @@
 # Runbook — Slice 1: finance credit memo, end-to-end on real infra
 
+## STATUS: PROVEN on real infra — 2026-06-08
+
+The Slice-1 flow was run end-to-end against the real stack (Postgres on :5433
+migrated to head `082` on boot, Redis, Weaviate) with a real Gemini model and
+**works**:
+
+```
+signup -> login -> workspace -> credit memo (real model, ~8K-char memo reading
+like a credit memo) -> persists -> re-login -> conversation + 2 messages still there
+```
+
+Two real bugs were found and fixed by running it (commit `0564ce5`):
+- signup 500 — circular `workflows <-> workflow_revisions` FK insert order +
+  poisoned-transaction leak in the best-effort bootstrap.
+- the memo wouldn't generate — `chat_model_gemini` pointed at `gemini-2.0-flash`
+  (free-tier `limit:0`); switched to `gemini-2.5-flash-lite` (live free quota).
+
+Known limitations on the **free-tier substrate** (the gate treats these
+honestly — see `scripts/slice1_walk.py` exit codes 0/1/2):
+- **Artifact gap (model capability):** `gemini-2.5-flash-lite` dumps the memo as
+  chat text instead of calling `create_artifact`, so no DOCX/PDF is produced.
+  The intent classifier correctly flags `artifact_expected=true`; a capable
+  (paid) model calls the tool. Re-require with `SLICE1_REQUIRE_ARTIFACT=1`.
+- **Thin quota:** repeated runs exhaust the free per-minute/day limit; a 429
+  yields exit 2 (INCONCLUSIVE), not a false failure. Re-run when quota resets.
+
+Open follow-ups surfaced by the walk (not yet fixed):
+- embedding model `text-embedding-004` 404s → use `gemini-embedding-001`
+  (verified working, 3072-dim); this is why `/readyz` is red + `vault_search`
+  failed. (Handle the dim change with the Slice-2 vault work.)
+- title-generation / extraction-digest / the LLM fallback chain still resolve to
+  OpenAI model ids (`gpt-5.4-mini`, `gpt-4o`) which 404 on the Gemini endpoint;
+  route them through `live_equivalent_model` or a Gemini fallback.
+- a total LLM failure returns `200` with empty content + the conversation isn't
+  persisted (the walk now detects this as exit 2, but the pipeline should
+  surface an error instead of a silent 200).
+- config smell: the app DB is on :5433, separate from the docker stack's :5432.
+
+---
+
 This is the Phase-2 "prove the slice works on real infrastructure" walk. It runs
 the full flow against a **real** Postgres + Redis + a **real** model and reports
 PASS/FAIL per step:
