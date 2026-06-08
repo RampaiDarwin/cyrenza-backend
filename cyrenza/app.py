@@ -136,11 +136,21 @@ async def lifespan(app: FastAPI):
                 f"{settings.database_url.split('://')[0] or 'unknown'}."
             )
 
-        if _engine and settings.environment == "development":
-            # PR-I3: dev boot applies Alembic migrations instead of calling
-            # Base.metadata.create_all(). One code path for schema evolution
-            # in dev matches production, so schema drift surfaces locally
-            # before it can land in a PR.
+        if _engine and is_postgres and settings.run_migrations_on_boot:
+            # Remediation Phase 1.3: apply Alembic migrations on boot in EVERY
+            # environment, not just dev. Previously this was gated to
+            # `environment == "development"`, so PRODUCTION ran on whatever
+            # schema happened to already exist — the root cause behind the
+            # "DB doesn't connect properly / data gets wiped" class of failures
+            # (a model expecting a column the prod DB never got). One schema-
+            # evolution path (alembic) across dev + prod.
+            #
+            # Opt out with RUN_MIGRATIONS_ON_BOOT=false when a separate deploy
+            # step owns migrations (`python -m scripts.migrate`) — recommended
+            # for multi-instance rollouts, where running this once as a Cloud
+            # Run Job avoids N instances racing CREATE TABLE at boot. (A
+            # Postgres advisory lock to make in-app migration multi-instance-
+            # safe is deferred to Phase 7 — it needs real-PG validation.)
             from pathlib import Path
 
             from alembic import command as _alembic_command
@@ -153,7 +163,7 @@ async def lifespan(app: FastAPI):
                 _alembic_command.upgrade(cfg, "head")
 
             await asyncio.to_thread(_run_upgrade)
-            logger.info("Dev mode: alembic upgrade head applied")
+            logger.info("alembic_upgrade_head_applied", environment=settings.environment)
 
         # RLS policies apply in every environment that uses PostgreSQL —
         # not just dev. The startup audit fails the boot if any expected

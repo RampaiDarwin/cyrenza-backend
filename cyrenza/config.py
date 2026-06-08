@@ -99,6 +99,11 @@ class Settings(BaseSettings):
     db_pool_size: int = 10
     db_max_overflow: int = 20
     db_pool_timeout: int = 30
+    # remediation Phase 1.3: apply `alembic upgrade head` on boot in every
+    # environment (prod included). Set False when a separate deploy step /
+    # Cloud Run Job owns migrations (`python -m scripts.migrate`) — preferred
+    # for multi-instance rollouts.
+    run_migrations_on_boot: bool = True
 
     # --- Redis ---
     redis_url: str = "redis://localhost:6379/0"
