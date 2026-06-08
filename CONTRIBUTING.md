@@ -15,6 +15,32 @@ dormant-flag graveyard actually looked like. Then come back.
 
 ---
 
+## BREADTH FREEZE (2026-06-08 — remediation in progress)
+
+The 2026-06-08 honest audit (`docs/CYRENZA_HONEST_AUDIT.md`) found the
+codebase is breadth-first, depth-never: 160 agents, 31 routers, 12
+connectors, and many subsystems — almost none proven against real
+infrastructure, validated by tests that mock the LLM and use SQLite. We
+are fixing that by proving ONE vertical slice end-to-end on real infra,
+then re-expanding only what is proven.
+
+**Until the Phase 2 gate passes** (a finance credit-memo slice runs
+signup → login → agent → artifact → persist → reload on real Postgres +
+Redis + a real model, encoded in a real-infra test):
+
+- **No new agents, document types, connectors, tools, or subsystems.**
+- The 160 agents in `cyrenza/agents/definitions/` are **UNPROVEN** until
+  their vertical is validated against real infra. Do not treat existing
+  breadth as done.
+- In-scope only: security fixes, the provider abstraction, the
+  SPOF/persistence fixes, the test-harness work, and the proven-slice
+  work itself.
+
+Lifting the freeze is a deliberate, per-vertical decision tied to a
+passing real-infra test — never a default.
+
+---
+
 ## How we ship
 
 ### 1. New features land default-on.

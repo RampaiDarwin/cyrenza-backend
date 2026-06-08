@@ -1,5 +1,12 @@
 # Cyrenza Backend v4 — Build Spec
 
+> **STATUS (2026-06-08): this spec is ASPIRATIONAL and was found inaccurate in
+> places.** The evidence-based current state is `docs/CYRENZA_HONEST_AUDIT.md`
+> (a 9-agent code-level audit); the remediation program is tracked in the Phase
+> tasks. Verify any capability claim below against the actual code before relying
+> on it — several "COMPLETE / all green" claims describe code that is real but
+> unproven against real infrastructure, gated off, or (as of 2026-06-08) deleted.
+
 ## How You Work With Me (Operating Rules — highest priority, override defaults)
 
 YOU ARE MY ASSISTANT. YOU ARE MY BUSINESS AND CODE ADVISOR WHO HAPPENS TO BE SMARTER THAN ME. FOLLOW THESE RULES IN EVERY PIECE OF WORK YOU DO, AND IN EVERY REPLY:
@@ -28,7 +35,7 @@ Go-to-market is vertical-by-vertical: sell one industry's specialists to a firm,
 
 ONE service. ONE process. No microservices. No inter-service HTTP calls.
 
-`app.py` is a thin shell (~600 lines): lifespan, middleware, router mounting. All endpoint logic lives in `routers/` — 25 mounted modules, each owning its own route group. The `admin/` package is one mounted router that aggregates 14 focused sub-routers.
+`app.py` is a thin shell (~600 lines): lifespan, middleware, router mounting. All endpoint logic lives in `routers/` — 31 mounted modules, each owning its own route group. The `admin/` package is one mounted router that aggregates 14 focused sub-routers.
 
 ```
 cyrenza/
@@ -41,7 +48,7 @@ cyrenza/
 ├── exceptions.py                   # CyrenzaError, RateLimitError
 ├── feature_flags.py                # Per-tenant flag resolver (TenantFeatureFlagRow + cache)
 │
-├── routers/                        # 25 mounted route modules
+├── routers/                        # 31 mounted route modules (incl. platform/ package)
 │   ├── health.py                   # GET /health, GET /metrics — dependency health
 │   ├── auth.py                     # /v1/auth/* — JWT, signup, refresh, invitations
 │   ├── chat.py                     # /v1/chat/completions — SSE streaming entry point
@@ -88,9 +95,7 @@ cyrenza/
 │   ├── base.py                     # BaseConnector protocol, ConnectorContext, SyncResult
 │   ├── registry.py                 # ConnectorRegistry singleton, available types
 │   ├── crypto.py                   # Fernet credential encryption at rest (legacy path)
-│   ├── crypto_envelope.py          # Envelope encryption (DEK + per-tenant KEK rotation)
-│   ├── crypto_envelope_kms.py      # KMS-backed KEK provider for the envelope wrapper
-│   ├── oauth.py                    # Shared OAuth2 authorization code flow
+│   ├── crypto_envelope.py          # Envelope encryption (DEK + per-tenant KEK rotation)│   ├── oauth.py                    # Shared OAuth2 authorization code flow
 │   ├── runtime.py                  # Connector runtime: per-call invocation harness
 │   ├── runtime_credentials.py      # Decrypt creds at call time + rotate cache
 │   ├── sync_engine.py              # Background sync loop (checks every 5min)
@@ -303,18 +308,13 @@ cyrenza/
 ├── security/
 │   ├── audit.py                    # Security event logging
 │   ├── rls.py                      # Row-level security policies (PostgreSQL)
-│   ├── rls_audit.py                # Startup pg_policies audit; refuses traffic if missing
-│   ├── rls_dependencies.py         # Request-scoped tenant context binder for RLS
-│   ├── walls.py                    # Ethical-wall (Chinese-wall) resolver — exclusion sets
+│   ├── rls_audit.py                # Startup pg_policies audit; refuses traffic if missing│   ├── walls.py                    # Ethical-wall (Chinese-wall) resolver — exclusion sets
 │   ├── prompt_guard.py             # Prompt injection detection
 │   ├── file_validation.py          # Upload file validation + sanitization
 │   ├── validators.py               # Input validators
 │   ├── tenant_id_format.py         # Tenant-ID format validator (UUID + slug)
 │   ├── secret_guard.py             # Production secret guard (refuse boot on weak secrets)
-│   ├── api_key_crypto.py           # API-key envelope encryption
-│   ├── jurisdiction_retention.py   # Per-jurisdiction retention policies (GDPR/HIPAA/PIPEDA)
-│   ├── region_routing.py           # Region-pinned data routing for sovereignty
-│   ├── purge_lock.py               # GDPR purge lock (block reads during a purge window)
+│   ├── api_key_crypto.py           # API-key envelope encryption│   ├── purge_lock.py               # GDPR purge lock (block reads during a purge window)
 │   ├── data_export.py              # GDPR data export
 │   └── data_purge.py               # GDPR data purge
 │
@@ -1362,7 +1362,7 @@ Key: the calling agent's `system_prompt` IS the extraction intelligence. The bat
 
 Only target documents appear in results/XLSX. Reference, context, and linking documents inform extraction but are not standalone results.
 
-## API Surface (25 mounted router modules, 100+ endpoints)
+## API Surface (31 mounted router modules, 100+ endpoints)
 
 | Group | Router | Purpose |
 |-------|--------|---------|
@@ -1413,7 +1413,7 @@ All tables have `tenant_id` for multi-tenant isolation. RLS policies are applied
 
 ### Migrations
 
-Schema evolution is managed by Alembic (`alembic/versions/`, head `080_truth_cleanup_workflows.py`). Dev startup and CI both run `alembic upgrade head`; `metadata.create_all()` is no longer invoked anywhere except the in-memory SQLite unit fixtures. The CI gate `tests/test_migrations_match_models.py` confirms the revision graph is continuous + single-headed, and the `@pytest.mark.real_db` suite applies `alembic upgrade head` against fresh Postgres and asserts schema parity with `Base.metadata` — a model change without a paired migration fails CI.
+Schema evolution is managed by Alembic (`alembic/versions/`, head `082_message_citations.py`). Dev startup and CI both run `alembic upgrade head`; `metadata.create_all()` is no longer invoked anywhere except the in-memory SQLite unit fixtures. The CI gate `tests/test_migrations_match_models.py` confirms the revision graph is continuous + single-headed, and the `@pytest.mark.real_db` suite applies `alembic upgrade head` against fresh Postgres and asserts schema parity with `Base.metadata` — a model change without a paired migration fails CI.
 
 Notable recent migrations (post-053):
 
@@ -1455,7 +1455,7 @@ Four-layer architecture for external system integration:
 - **MCP Bridge** — Lets enterprise customers connect any MCP-compatible server as a data source. Surfaces as a per-tenant runtime tool via `tools/_runtime_connector_tool.py`.
 
 Sync modes: manual (user-triggered), scheduled (cron via sync engine), webhook (external push).
-Credentials are encrypted at rest with envelope encryption — DEK + per-tenant KEK rotation, KMS-backed via `connectors/crypto_envelope_kms.py`. The legacy `crypto.py` Fernet path is retained for back-compat reads only.
+Credentials are encrypted at rest with envelope encryption — DEK + per-tenant KEK rotation (`connectors/crypto_envelope.py`). The legacy `crypto.py` Fernet path is retained for back-compat reads only. (The KMS-backed KEK provider was removed 2026-06-08 as unimplemented paper — wire a real KMS before claiming KMS-backed encryption.)
 Background sync engine checks for due syncs every 5 minutes (configurable).
 OAuth2 flows with CSRF-safe state tokens stored in Redis.
 
@@ -1467,7 +1467,7 @@ OAuth2 flows with CSRF-safe state tokens stored in Redis.
 - **Prompt guard** — `security/prompt_guard.py` `sanitize_user_input` + `detect_injection_attempt` are wired into `routers/chat.py` and the workflow-run input path. Detection is non-blocking (defense-in-depth) — the request still runs; the streaming path prepends a `safety_warning` SSE frame and every path writes an `ActivityLogRow` with `action='prompt_injection_detected'`.
 - **Audit logging** — Security events (file access, permission changes, injection hits, RLS config failures) logged via `app_utils.log_activity` → `ActivityLogRow`.
 - **File validation** — Upload sanitization (type, size, content checks, filename path-traversal protection).
-- **GDPR + jurisdiction retention** — Data export + purge endpoints with full cascade. `security/jurisdiction_retention.py` resolves per-jurisdiction (GDPR/HIPAA/PIPEDA/etc.) retention windows; `security/purge_lock.py` blocks reads on a tenant during an active purge window. `security/region_routing.py` pins per-tenant data routing to a specific region for sovereignty.
+- **GDPR data export + purge** — Data export + purge endpoints with full cascade; `security/purge_lock.py` blocks reads on a tenant during an active purge window. (REMOVED 2026-06-08: per-jurisdiction retention windows and region-pinned data sovereignty — those modules existed but were imported by ZERO production code. Do not represent per-jurisdiction retention or data sovereignty as a live capability.)
 - **API key crypto** — `security/api_key_crypto.py` hashes + envelope-encrypts API keys; raw key visible to user only at create time.
 - **Ethical walls** — `security/walls.py` resolves a `(user_id, tenant_id, entity_type) → frozenset[entity_id]` exclusion set per request. Vault / memory / artifact filters drop matching rows before they reach the prompt. Migration `070` adds RLS on `WallRow` itself; admin CRUD lives at `/v1/admin/walls`.
 - **CI gates** — `tests/test_protected_routers_have_auth.py` introspects every `/v1/` route and fails if one lacks `Depends(get_current_user)`; `tests/test_endpoint_security_matrix.py` auto-generates 3 regression checks (missing / expired / forged token) for every protected route; `tests/test_no_raw_sql_in_routers.py` freezes per-router `session.execute(` counts; `tests/test_exception_discipline.py` baselines unjustified `except Exception` clauses (opt-out via `# rationale:` comment).
