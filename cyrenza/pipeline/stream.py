@@ -3658,30 +3658,53 @@ async def run_pipeline_sync(
     """Non-streaming: collect full response and return as JSON."""
     text_parts: list[str] = []
     usage = UsageInfo()
+    # Capture the REAL ids the streaming pipeline assigns. The conversation may
+    # be created mid-stream (when the request carries no conversation_id) and
+    # the assistant message id + routed agent are both decided inside
+    # run_pipeline. Pre-remediation this returned ``request.conversation_id or
+    # ""`` + a random ``uuid4()`` message_id + ``request.agent_id or ""``, so
+    # non-streaming chat / workflow runs / scheduled runs / MCP all got back ids
+    # that referenced nothing real — breaking continuity and any follow-up that
+    # needs the message/conversation/agent. ``message_start`` carries all three.
+    conversation_id = request.conversation_id or ""
+    message_id = ""
+    agent_id = request.agent_id or ""
+
+    import json as _json
 
     async for sse in run_pipeline(request, auth, registry, db, redis):
-        # Parse SSE to extract text deltas and usage
-        import json as _json
         sse_str = sse.decode("utf-8") if isinstance(sse, bytes) else sse
+        event_type = ""
         for line in sse_str.strip().split("\n"):
-            if line.startswith("data: "):
-                try:
-                    data = _json.loads(line[6:])
-                    delta = data.get("delta", {})
-                    if delta.get("type") == "text_delta":
-                        text_parts.append(delta.get("text", ""))
-                    if "usage" in data:
-                        u = data["usage"]
-                        usage.input_tokens = u.get("input_tokens", 0)
-                        usage.output_tokens = u.get("output_tokens", 0)
-                        usage.total_tokens = usage.input_tokens + usage.output_tokens
-                except _json.JSONDecodeError:
-                    pass
+            if line.startswith("event: "):
+                event_type = line[7:].strip()
+                continue
+            if not line.startswith("data: "):
+                continue
+            try:
+                data = _json.loads(line[6:])
+            except _json.JSONDecodeError:
+                continue
+            delta = data.get("delta")
+            if isinstance(delta, dict) and delta.get("type") == "text_delta":
+                text_parts.append(delta.get("text", ""))
+            if isinstance(data.get("usage"), dict):
+                u = data["usage"]
+                usage.input_tokens = u.get("input_tokens", 0)
+                usage.output_tokens = u.get("output_tokens", 0)
+                usage.total_tokens = usage.input_tokens + usage.output_tokens
+            if event_type == "message_start":
+                msg = data.get("message") or {}
+                conversation_id = msg.get("conversation_id") or conversation_id
+                message_id = msg.get("id") or message_id
+                agent_id = msg.get("agent_id") or agent_id
 
     return ChatResponse(
-        conversation_id=request.conversation_id or "",
-        message_id=str(uuid.uuid4()),
-        agent_id=request.agent_id or "",
+        conversation_id=conversation_id,
+        # Belt-and-suspenders: the pipeline always emits message_start, so a
+        # synthetic id is only used if the stream produced none at all.
+        message_id=message_id or str(uuid.uuid4()),
+        agent_id=agent_id,
         content="".join(text_parts),
         usage=usage,
     )
