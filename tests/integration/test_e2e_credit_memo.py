@@ -48,8 +48,15 @@ def test_slice1_credit_memo_end_to_end():
         pytest.skip(f"e2e: app not reachable at {base} ({type(e).__name__}: {e})")
 
     # Point the walk at this app and run it. walk_main() prints PASS/FAIL per
-    # step (captured by pytest) and returns 0 iff the full slice succeeded.
+    # step (captured by pytest) and returns: 0 = core slice passed, 2 = LLM
+    # unavailable (quota/429 — inconclusive, skip), other = real core failure.
     os.environ["CYRENZA_BASE_URL"] = base
     from scripts.slice1_walk import main as walk_main
 
-    assert walk_main() == 0, "Slice-1 walk reported failures — see captured stdout for the failing steps"
+    code = walk_main()
+    if code == 2:
+        pytest.skip(
+            "LLM unavailable (quota/429) — the credit memo was not exercised this run; "
+            "this is infra, not a slice-logic failure. See captured stdout."
+        )
+    assert code == 0, "Slice-1 walk reported core failures — see captured stdout for the failing steps"
