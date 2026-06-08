@@ -4632,6 +4632,11 @@ class ChatResponse(BaseModel):
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
     artifact: ArtifactInfo | None = None
     usage: UsageInfo | None = None
+    # Set when the non-streaming pipeline ended in a fatal error (e.g. all LLM
+    # providers failed / quota exhausted) and produced no content. Mirrors the
+    # streaming path's `error` SSE so the sync path never silently returns an
+    # empty 200. None on success.
+    error: str | None = None
 
 
 class ArtifactInfo(BaseModel):

@@ -974,8 +974,19 @@ async def stream_with_fallback(
                     if attempt == settings.llm_retry_max_attempts - 1:
                         break
 
-        # Walk fallback chain (circuit breaker per provider)
-        for fallback_model in get_fallback_models(model.provider):
+        # Walk fallback chain (circuit breaker per provider). Map each fallback
+        # through live_equivalent_model so a redirect mode (chat_provider=gemini
+        # or local_model) doesn't try OpenAI model ids against the redirected
+        # endpoint — they 404 there ("models/gpt-5.4-mini is not found"). Dedup
+        # so we never retry the model that just failed as its own "fallback":
+        # in redirect mode every entry collapses to the one live model, so the
+        # chain empties and we fail cleanly instead of looping on 404s.
+        _tried_models = {model.model_id}
+        for _raw_fallback in get_fallback_models(model.provider):
+            fallback_model = live_equivalent_model(_raw_fallback)
+            if fallback_model.model_id in _tried_models:
+                continue
+            _tried_models.add(fallback_model.model_id)
             fb_breaker = get_breaker(f"llm:{fallback_model.provider}")
             try:
                 fb_provider = get_provider(fallback_model.provider)

@@ -3669,6 +3669,7 @@ async def run_pipeline_sync(
     conversation_id = request.conversation_id or ""
     message_id = ""
     agent_id = request.agent_id or ""
+    error_message = ""
 
     import json as _json
 
@@ -3698,15 +3699,34 @@ async def run_pipeline_sync(
                 conversation_id = msg.get("conversation_id") or conversation_id
                 message_id = msg.get("id") or message_id
                 agent_id = msg.get("agent_id") or agent_id
+            if event_type in ("stream_error", "error"):  # EventType.ERROR.value == "stream_error"
+                error_message = (
+                    data.get("error_message") or data.get("error_code") or "stream error"
+                )
 
+    content = "".join(text_parts)
+    # A fatal stream error with no content (e.g. all LLM providers failed / quota
+    # exhausted) used to return a silent empty 200. Surface it on response.error
+    # (mirroring the streaming `error` SSE) and log loudly so the sync path —
+    # chat, workflow runs, scheduled runs, MCP — never hides a total brain outage
+    # behind a blank success.
+    final_error = error_message if (error_message and not content.strip()) else None
+    if final_error:
+        logger.error(
+            "sync_pipeline_no_content",
+            error=final_error,
+            agent_id=agent_id,
+            conversation_id=conversation_id,
+        )
     return ChatResponse(
         conversation_id=conversation_id,
         # Belt-and-suspenders: the pipeline always emits message_start, so a
         # synthetic id is only used if the stream produced none at all.
         message_id=message_id or str(uuid.uuid4()),
         agent_id=agent_id,
-        content="".join(text_parts),
+        content=content,
         usage=usage,
+        error=final_error,
     )
 
 

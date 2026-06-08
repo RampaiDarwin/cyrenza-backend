@@ -16,7 +16,7 @@ import pytest
 
 from cyrenza.auth.middleware import AuthContext
 from cyrenza.models import ChatRequest
-from cyrenza.pipeline import stream as S
+from cyrenza.pipeline import stream as S  # noqa: N812 — conventional short alias in this test
 from cyrenza.pipeline.events import StopReason, message_delta, message_start, message_stop
 
 
@@ -83,3 +83,35 @@ async def test_run_pipeline_sync_uuid_fallback_without_message_start(monkeypatch
     assert resp.content == "hi"
     assert resp.message_id  # non-empty synthetic uuid
     assert resp.conversation_id == ""  # request had none and none was created
+
+
+@pytest.mark.asyncio
+async def test_run_pipeline_sync_surfaces_llm_error_not_silent_200(monkeypatch):
+    """A fatal stream error with no content must surface on response.error — not
+    a silent empty 200 (the failure mode the live walk exposed when the model
+    was quota-exhausted)."""
+    from cyrenza.pipeline.events import error_event, message_start
+
+    def _frames():
+        yield message_start(
+            "s", "msg-1", "finance-credit-memo", "gemini-2.5-flash-lite",
+            conversation_id="conv-1",
+        ).to_sse()
+        yield error_event(
+            "s", "All LLM providers failed for model gemini-2.5-flash-lite",
+            code="all_providers_failed",
+        ).to_sse()
+
+    async def _fake_run_pipeline(request, auth, registry, db, redis):
+        for f in _frames():
+            yield f
+
+    monkeypatch.setattr(S, "run_pipeline", _fake_run_pipeline)
+    req = ChatRequest(workspace_id="ws-1", message="produce a credit memo")
+    auth = AuthContext(user_id="u-1", tenant_id="t-1")
+
+    resp = await S.run_pipeline_sync(req, auth, registry=None, db=None, redis=None)
+
+    assert resp.content == ""
+    assert resp.error and "providers failed" in resp.error  # surfaced, not swallowed
+    assert resp.conversation_id == "conv-1"  # ids still captured from message_start
