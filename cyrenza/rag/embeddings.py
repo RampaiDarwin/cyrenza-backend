@@ -12,7 +12,7 @@ model):
   ollama -> settings.openai_base_url      nomic-embed-text       (768d)
 
 Pick with ``settings.embedding_provider``. Failure is LOUD: a missing
-key/endpoint raises ``EmbeddingsUnavailable`` (a RuntimeError subclass, so
+key/endpoint raises ``EmbeddingsUnavailableError`` (a RuntimeError subclass, so
 existing callers that catch RuntimeError/Exception still degrade) and the
 boot + /health checks surface it, rather than a silent empty result.
 
@@ -41,7 +41,7 @@ _BATCH_SIZE = 512
 _cache: Any = None
 
 
-class EmbeddingsUnavailable(RuntimeError):
+class EmbeddingsUnavailableError(RuntimeError):
     """The configured embedding provider has no usable key/endpoint."""
 
 
@@ -63,8 +63,10 @@ def _resolve_provider() -> _EmbedProvider:
             "gemini",
             _GEMINI_OPENAI_BASE,
             s.google_api_key or "",
-            s.embedding_model_gemini or "text-embedding-004",
-            None,
+            s.embedding_model_gemini or "gemini-embedding-001",
+            # gemini-embedding-001 is natively 3072-dim; request 768 (Matryoshka,
+            # honored by the compat endpoint) to keep the 768-dim store contract.
+            768,
         )
     if provider == "ollama":
         return _EmbedProvider(
@@ -100,9 +102,9 @@ def embeddings_configured() -> bool:
     return p.name == "ollama" or bool(p.api_key)
 
 
-def _missing_key_error(p: _EmbedProvider) -> EmbeddingsUnavailable:
+def _missing_key_error(p: _EmbedProvider) -> EmbeddingsUnavailableError:
     env = {"gemini": "GOOGLE_API_KEY", "openai": "OPENAI_API_KEY"}.get(p.name, "")
-    return EmbeddingsUnavailable(
+    return EmbeddingsUnavailableError(
         f"Embeddings provider '{p.name}' is not configured"
         + (f" — set {env} or change EMBEDDING_PROVIDER." if env else ".")
     )
@@ -117,7 +119,7 @@ def _client(p: _EmbedProvider, *, is_async: bool):
 
 def _request_kwargs(p: _EmbedProvider, batch: list[str]) -> dict[str, Any]:
     kwargs: dict[str, Any] = {"model": p.model, "input": batch}
-    if p.dimensions:  # OpenAI only
+    if p.dimensions:  # OpenAI + Gemini (gemini-embedding-001) accept `dimensions`
         kwargs["dimensions"] = p.dimensions
     return kwargs
 

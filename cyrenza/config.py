@@ -177,7 +177,11 @@ class Settings(BaseSettings):
     # NOTE: all vectors in a Weaviate collection must share one dimension;
     # switching providers on a NON-EMPTY corpus requires a re-index.
     embedding_provider: str = "openai"
-    embedding_model_gemini: str = "text-embedding-004"
+    # gemini-embedding-001 is the live GA embedding model; text-embedding-004
+    # 404s on new AI Studio keys (v1main). Native dim is 3072 but it honors a
+    # requested dimensions=768 (Matryoshka) via the OpenAI-compat endpoint, so we
+    # keep the 768-dim contract (no Weaviate re-index). See _resolve_provider.
+    embedding_model_gemini: str = "gemini-embedding-001"
     embedding_model_local: str = "nomic-embed-text"
     # remediation Phase 2: skip the startup precompute of agent-routing
     # embeddings (one call per agent — hundreds). When False, routing uses the

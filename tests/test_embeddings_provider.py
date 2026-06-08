@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from cyrenza.rag import embeddings as E
+from cyrenza.rag import embeddings as E  # noqa: N812 — conventional short alias in this test
 
 
 def _s(**over) -> SimpleNamespace:
@@ -18,7 +18,7 @@ def _s(**over) -> SimpleNamespace:
         embedding_provider="openai",
         embedding_model="text-embedding-3-small",
         embedding_dimensions=1536,
-        embedding_model_gemini="text-embedding-004",
+        embedding_model_gemini="gemini-embedding-001",
         embedding_model_local="nomic-embed-text",
         google_api_key="",
         openai_api_key="",
@@ -44,7 +44,7 @@ def test_resolve_gemini(monkeypatch):
     _patch(monkeypatch, embedding_provider="gemini", google_api_key="g-key")
     p = E._resolve_provider()
     assert p.name == "gemini" and "generativelanguage" in p.base_url
-    assert p.model == "text-embedding-004" and p.dimensions is None
+    assert p.model == "gemini-embedding-001" and p.dimensions == 768
     assert p.api_key == "g-key"
 
 
@@ -73,19 +73,19 @@ def test_embeddings_configured(monkeypatch):
 
 def test_embed_batch_loud_failure_no_key(monkeypatch):
     _patch(monkeypatch)  # openai provider, empty key
-    with pytest.raises(E.EmbeddingsUnavailable):
+    with pytest.raises(E.EmbeddingsUnavailableError):
         E.embed_batch(["hello"])
 
 
 def test_async_embed_batch_loud_failure_no_key(monkeypatch):
     _patch(monkeypatch, embedding_provider="gemini")  # gemini, empty google key
-    with pytest.raises(E.EmbeddingsUnavailable):
+    with pytest.raises(E.EmbeddingsUnavailableError):
         asyncio.run(E.async_embed_batch(["hello"]))
 
 
 def test_unavailable_is_runtimeerror_for_backcompat():
     # Existing callers catch RuntimeError/Exception and degrade — preserve that.
-    assert issubclass(E.EmbeddingsUnavailable, RuntimeError)
+    assert issubclass(E.EmbeddingsUnavailableError, RuntimeError)
 
 
 def test_empty_input_returns_empty(monkeypatch):
