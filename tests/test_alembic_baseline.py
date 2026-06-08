@@ -120,6 +120,46 @@ async def test_alembic_head_does_not_leave_extra_tables(alembic_applied_engine):
 
 
 @pytest.mark.asyncio
+async def test_alembic_head_creates_every_models_column(alembic_applied_engine):
+    """Column-level parity — every column declared in ``models.py`` must exist
+    on the migrated table.
+
+    This is the drift class the table-level checks miss: a new model field
+    added WITHOUT a paired migration. The table already exists, so
+    ``test_alembic_head_creates_every_models_table`` stays green, but the new
+    column is absent from the migrated schema — and at runtime every INSERT/
+    SELECT touching it explodes (or, worse, silently drops data) in prod while
+    dev's ``create_all`` made it look fine. The Phase-1 exit gate is exactly
+    this: "a deliberately-unmigrated column is caught by the parity test."
+    """
+    from cyrenza.db import Base
+
+    async with alembic_applied_engine.connect() as conn:
+        def _inspect_columns(sync_conn):
+            insp = inspect(sync_conn)
+            tables = set(insp.get_table_names())
+            return {t: {c["name"] for c in insp.get_columns(t)} for t in tables}
+
+        db_cols = await conn.run_sync(_inspect_columns)
+
+    drift: dict[str, list[str]] = {}
+    for table_name, table in Base.metadata.tables.items():
+        if table_name not in db_cols:
+            continue  # missing-table case is owned by the table-level test
+        model_cols = {c.name for c in table.columns}
+        missing = sorted(model_cols - db_cols[table_name])
+        if missing:
+            drift[table_name] = missing
+
+    assert not drift, (
+        "Column drift — these columns are declared in models.py but "
+        f"`alembic upgrade head` did not create them: {drift}. Generate the "
+        "migration (alembic revision --autogenerate -m ...) and land it "
+        "WITH the model change."
+    )
+
+
+@pytest.mark.asyncio
 async def test_alembic_version_table_carries_head(alembic_applied_engine):
     """After upgrade head, alembic_version.version_num must equal the
     head revision from the script directory."""

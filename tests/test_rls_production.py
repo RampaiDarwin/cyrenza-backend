@@ -63,9 +63,33 @@ async def real_db():
     engine = create_async_engine(url, pool_pre_ping=True)
 
     try:
+        import subprocess
+        import sys
+        from pathlib import Path
+
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)
-            await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+
+        # Phase 1.3: build the schema with `alembic upgrade head` (the prod DDL
+        # path) instead of create_all, so cross-tenant RLS is validated against
+        # the SAME schema production actually runs — not create_all's idealized
+        # one. Subprocess so env.py reads the overridden DATABASE_URL fresh
+        # (sidesteps the get_settings() lru_cache hazard).
+        _repo_root = Path(__file__).resolve().parent.parent
+        _result = subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            env={**os.environ, "DATABASE_URL": url},
+            cwd=str(_repo_root),
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if _result.returncode != 0:
+            pytest.fail(
+                "alembic upgrade head failed in real_db fixture:\n"
+                f"stdout:\n{_result.stdout}\n\nstderr:\n{_result.stderr}"
+            )
 
         await apply_rls_policies(engine)
         _register_rls_hooks(engine)
