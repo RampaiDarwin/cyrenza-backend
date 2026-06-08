@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from sqlalchemy import select, text
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
+from cyrenza.config import get_settings
 from cyrenza.models import ActivityLogRow, UserRow
 from cyrenza.routers.platform._common import require_platform_admin
 
@@ -81,6 +82,10 @@ async def impersonate(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> ImpersonateResponse:
+    # Off by default (remediation Phase 0.1) — 404 so the endpoint isn't even
+    # discoverable unless an operator deliberately enables impersonation.
+    if not get_settings().enable_impersonation:
+        raise HTTPException(404, "Not found")
     require_platform_admin(auth)
     await session.execute(text("SET LOCAL app.is_admin = 'true'"))
 

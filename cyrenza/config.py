@@ -120,6 +120,20 @@ class Settings(BaseSettings):
     auth0_domain: str = ""
     auth0_audience: str = ""
 
+    # --- Platform-operator + dev-auth security (remediation Phase 0.1) ---
+    # Platform-operator identity is SEPARATE from tenant role. Only the emails
+    # listed here may access /v1/platform/* (cross-tenant) endpoints. Empty =
+    # fail-closed (nobody is an operator). A self-service tenant admin can NEVER
+    # pass the gate — that conflation was a cross-tenant account-takeover hole.
+    platform_operator_emails: str = ""  # comma-separated operator emails
+    # Cross-tenant impersonation is OFF unless explicitly enabled AND the caller
+    # is a platform operator. Default off — the endpoint 404s.
+    enable_impersonation: bool = False
+    # The credential-less dev-admin bypass activates ONLY when BOTH
+    # environment == "development" AND this flag is true. Default false =
+    # fail-closed: a misconfigured non-prod deploy cannot grant admin.
+    allow_dev_auth: bool = False
+
     # --- LLM ---
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-4-6"

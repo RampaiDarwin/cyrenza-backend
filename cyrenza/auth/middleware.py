@@ -49,8 +49,15 @@ async def get_current_user(
     """
     settings = get_settings()
 
-    # Development bypass
-    if settings.environment == "development" and not credentials:
+    # Development bypass — FAIL-CLOSED (remediation Phase 0.1). Activates only
+    # when BOTH environment == "development" AND allow_dev_auth is explicitly
+    # enabled, so a misconfigured staging/prod deploy can never grant
+    # credential-less admin.
+    if (
+        settings.environment == "development"
+        and settings.allow_dev_auth
+        and not credentials
+    ):
         return _dev_user(request)
 
     if not credentials:
