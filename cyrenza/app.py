@@ -73,6 +73,38 @@ async def lifespan(app: FastAPI):
     from cyrenza.security.secret_guard import assert_production_secrets_configured
     assert_production_secrets_configured(settings)
 
+    # Remediation Phase 1.2: LOUD provider preflight. A deploy with no working
+    # brain used to boot green and then fail every request (chat, routing,
+    # vault, memory). This does not block boot — local/dev may run keyless on
+    # purpose — but an operator now sees the degradation in the first seconds of
+    # logs instead of discovering it through user-facing failures.
+    try:
+        from cyrenza.llm.registry import chat_provider_configured
+        from cyrenza.rag.embeddings import embeddings_configured
+
+        _chat_ok = chat_provider_configured(settings)
+        _emb_ok = embeddings_configured()
+        if not _chat_ok or not _emb_ok:
+            logger.error(
+                "provider_preflight_degraded",
+                chat_configured=_chat_ok,
+                embeddings_configured=_emb_ok,
+                hint=(
+                    "No working LLM/embeddings provider. Chat/routing/vault/memory "
+                    "will fail or degrade. Set GOOGLE_API_KEY + CHAT_PROVIDER=gemini "
+                    "+ EMBEDDING_PROVIDER=gemini (free tier) or a paid provider key."
+                ),
+            )
+        else:
+            logger.info(
+                "provider_preflight_ok",
+                chat_provider=(settings.chat_provider or "default"),
+                embeddings_provider=settings.embedding_provider,
+            )
+    # rationale: preflight is informational; never block boot on the check itself
+    except Exception as _pf_err:
+        logger.warning("provider_preflight_failed", error=str(_pf_err)[:200])
+
     async with lifespan_db():
         # Initialize centralized tracing
         from cyrenza.observability.tracing import init_tracing

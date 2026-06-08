@@ -314,3 +314,36 @@ def test_chat_provider_gemini_routes_everything_to_gemini(monkeypatch):
         # routes via OpenAIProvider, which targets the Gemini compat endpoint
         assert m.provider == "openai", mid
         assert m.input_price_per_m == 0.0
+
+
+@pytest.mark.parametrize(
+    "settings_kwargs,expected",
+    [
+        # gemini chat -> needs GOOGLE_API_KEY specifically
+        (dict(chat_provider="gemini", google_api_key="g"), True),
+        (dict(chat_provider="gemini", google_api_key="", openai_api_key="o"), False),
+        # local endpoint -> no key needed
+        (dict(local_model="qwen2.5"), True),
+        # default -> any provider key suffices
+        (dict(anthropic_api_key="a"), True),
+        (dict(openai_api_key="o"), True),
+        # nothing configured -> the brain is unreachable
+        (dict(), False),
+    ],
+)
+def test_chat_provider_configured_single_source_of_truth(settings_kwargs, expected):
+    """Boot preflight + /health + /readyz all answer "is chat reachable?" via
+    this one helper — lock its truth table."""
+    from types import SimpleNamespace
+
+    from cyrenza.llm.registry import chat_provider_configured
+
+    base = dict(
+        chat_provider="",
+        google_api_key="",
+        local_model="",
+        anthropic_api_key="",
+        openai_api_key="",
+    )
+    base.update(settings_kwargs)
+    assert chat_provider_configured(SimpleNamespace(**base)) is expected

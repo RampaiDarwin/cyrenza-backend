@@ -358,6 +358,27 @@ def live_equivalent_model(model: ModelInfo) -> ModelInfo:
     return MODELS.get(target, model) if target else model
 
 
+def chat_provider_configured(settings) -> bool:
+    """True when the chat provider the agentic loop will actually use is
+    reachable by configuration — an API key is present, or a keyless local
+    OpenAI-compatible endpoint is set.
+
+    Single source of truth for the boot preflight (`app.py`) and the
+    `/health` + `/readyz` probes, so "can we even talk to a model?" is
+    answered the same way everywhere.
+    """
+    cp = (getattr(settings, "chat_provider", "") or "").strip().lower()
+    if cp == "gemini":
+        return bool(getattr(settings, "google_api_key", ""))
+    if (getattr(settings, "local_model", "") or "").strip():
+        return True  # local OpenAI-compatible endpoint needs no key
+    return bool(
+        getattr(settings, "anthropic_api_key", "")
+        or getattr(settings, "openai_api_key", "")
+        or getattr(settings, "google_api_key", "")
+    )
+
+
 def get_fallback_models(provider: str) -> list[ModelInfo]:
     """Get the fallback chain for a provider."""
     chain = FALLBACK_CHAINS.get(provider, [])

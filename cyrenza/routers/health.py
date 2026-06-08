@@ -34,14 +34,11 @@ _brain_probe_cache: dict = {"ts": -1e9, "result": None}
 
 
 def _chat_configured(s) -> bool:
-    """True when the chat provider the agentic loop will actually use is
-    reachable by configuration (key present, or a keyless local endpoint)."""
-    cp = (getattr(s, "chat_provider", "") or "").strip().lower()
-    if cp == "gemini":
-        return bool(s.google_api_key)
-    if (getattr(s, "local_model", "") or "").strip():
-        return True  # local OpenAI-compatible endpoint needs no key
-    return bool(s.anthropic_api_key or s.openai_api_key or s.google_api_key)
+    """Thin wrapper over the shared registry helper so /health, /readyz and the
+    boot preflight all answer "is a chat provider configured?" identically."""
+    from cyrenza.llm.registry import chat_provider_configured
+
+    return chat_provider_configured(s)
 
 
 async def _probe_embeddings(timeout: float = 5.0) -> dict:
