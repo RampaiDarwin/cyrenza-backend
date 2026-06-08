@@ -96,13 +96,18 @@ def main() -> int:
     r = client.get("/v1/workspaces", headers=auth)
     ws_list = r.json() if r.status_code == 200 else []
     workspace_id = ""
+
+    def _wid(w):
+        # the list endpoint returns {"workspace_id": ...}; other shapes use "id"
+        return w.get("workspace_id") or w.get("id") or ""
+
     if isinstance(ws_list, list) and ws_list:
-        workspace_id = ws_list[0].get("id", "")
+        workspace_id = _wid(ws_list[0])
     elif isinstance(ws_list, dict):
         items = ws_list.get("workspaces") or ws_list.get("items") or []
-        workspace_id = (items[0].get("id", "") if items else "")
+        workspace_id = (_wid(items[0]) if items else "")
     _check("GET /v1/workspaces -> a workspace_id", bool(workspace_id),
-           f"status={r.status_code} workspace_id={workspace_id}")
+           f"status={r.status_code} count={len(ws_list) if isinstance(ws_list, list) else '?'} workspace_id={workspace_id}")
     if not workspace_id:
         return _summary()
 

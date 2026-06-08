@@ -161,7 +161,10 @@ class Settings(BaseSettings):
     # free-tier path. One key var (GOOGLE_API_KEY) then serves chat AND
     # embeddings (with EMBEDDING_PROVIDER=gemini). Empty = normal routing.
     chat_provider: str = ""
-    chat_model_gemini: str = "gemini-2.0-flash"
+    # gemini-2.5-flash-lite has live free-tier quota (verified 2026-06); the
+    # 2.0-flash / 2.5-flash free tiers return limit:0 / 429 on new AI Studio
+    # keys. Override with CHAT_MODEL_GEMINI for a paid/higher-quality model.
+    chat_model_gemini: str = "gemini-2.5-flash-lite"
 
     # --- Embeddings ---
     embedding_model: str = "text-embedding-3-small"

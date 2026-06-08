@@ -250,31 +250,47 @@ async def _install_workflow_library(
             workflow_id = str(uuid.uuid4())
             revision_id = str(uuid.uuid4())
 
-            workflow = WorkflowRow(
-                id=workflow_id,
-                tenant_id=tenant_id,
-                workspace_id=workspace_id,
-                created_by=user_id,
-                name=name,
-                description=seed.get("description") or "",
-                icon=seed.get("icon"),
-                status="active",
-                current_revision_id=revision_id,
-                source_conversation_id=None,
-            )
-            session.add(workflow)
+            # Break the workflows <-> workflow_revisions insert cycle. The ORM
+            # declares BOTH workflows.current_revision_id -> workflow_revisions
+            # AND workflow_revisions.workflow_id -> workflows as FKs, so a single
+            # flush can't order the pair; SQLAlchemy inserts the revision first
+            # and the DB-enforced workflow_id FK explodes
+            # (ForeignKeyViolationError). Insert the workflow with a NULL
+            # pointer, flush, insert the revision (workflow now exists), then set
+            # the pointer. Wrap in a SAVEPOINT so a single bad seed rolls back
+            # only itself — NOT the surrounding signup transaction. The original
+            # bug poisoned the whole session and turned a best-effort bootstrap
+            # failure into a signup 500.
+            async with session.begin_nested():
+                workflow = WorkflowRow(
+                    id=workflow_id,
+                    tenant_id=tenant_id,
+                    workspace_id=workspace_id,
+                    created_by=user_id,
+                    name=name,
+                    description=seed.get("description") or "",
+                    icon=seed.get("icon"),
+                    status="active",
+                    current_revision_id=None,
+                    source_conversation_id=None,
+                )
+                session.add(workflow)
+                await session.flush()
 
-            revision = WorkflowRevisionRow(
-                id=revision_id,
-                workflow_id=workflow_id,
-                revision_number=1,
-                created_by=user_id,
-                change_note="initial default seed",
-                spec=validated_spec.model_dump(),
-            )
-            session.add(revision)
+                revision = WorkflowRevisionRow(
+                    id=revision_id,
+                    workflow_id=workflow_id,
+                    revision_number=1,
+                    created_by=user_id,
+                    change_note="initial default seed",
+                    spec=validated_spec.model_dump(),
+                )
+                session.add(revision)
+                await session.flush()
 
-            await session.flush()
+                workflow.current_revision_id = revision_id
+                await session.flush()
+
             result.workflows_installed += 1
 
         # rationale: bootstrap best-effort; row-level insert failure is logged + skipped
