@@ -155,6 +155,16 @@ class Settings(BaseSettings):
     # --- Embeddings ---
     embedding_model: str = "text-embedding-3-small"
     embedding_dimensions: int = 1536
+    # Embedding provider (remediation Phase 1.1) — kills the OpenAI-only SPOF.
+    # "openai" | "gemini" | "ollama". All three speak the OpenAI /embeddings
+    # API, so one code path serves them via base_url + key + model:
+    #   gemini -> free-tier Google AI Studio key (text-embedding-004, 768d)
+    #   ollama -> local + free (nomic-embed-text, 768d), via openai_base_url
+    # NOTE: all vectors in a Weaviate collection must share one dimension;
+    # switching providers on a NON-EMPTY corpus requires a re-index.
+    embedding_provider: str = "openai"
+    embedding_model_gemini: str = "text-embedding-004"
+    embedding_model_local: str = "nomic-embed-text"
 
     # --- Vector Store (Weaviate) ---
     weaviate_url: str = "http://localhost:8080"
