@@ -110,6 +110,14 @@ async def init_db() -> None:
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
             pool_timeout=settings.db_pool_timeout,
+            # remediation Phase 1.3: managed Postgres (Cloud SQL) drops idle
+            # connections; without pre-ping SQLAlchemy hands out a dead conn and
+            # the request — including the persist commit — fails (a contributor
+            # to "information gets lost / wiped"). pre_ping validates on
+            # checkout; recycle caps connection age below the server idle
+            # timeout so we never reuse a server-closed socket.
+            pool_pre_ping=True,
+            pool_recycle=1800,
             echo=settings.debug,
         )
     _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
