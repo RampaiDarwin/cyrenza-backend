@@ -176,6 +176,12 @@ class Settings(BaseSettings):
     embedding_provider: str = "openai"
     embedding_model_gemini: str = "text-embedding-004"
     embedding_model_local: str = "nomic-embed-text"
+    # remediation Phase 2: skip the startup precompute of agent-routing
+    # embeddings (one call per agent — hundreds). When False, routing uses the
+    # deterministic keyword fallback until embeddings are computed. Set False
+    # for fast/cheap boots and the Slice-1 e2e (credit memo is pure synthesis,
+    # no RAG) so a free-tier embeddings quota isn't spent just to start.
+    precompute_agent_embeddings: bool = True
 
     # --- Vector Store (Weaviate) ---
     weaviate_url: str = "http://localhost:8080"

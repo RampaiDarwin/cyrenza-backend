@@ -261,18 +261,32 @@ async def lifespan(app: FastAPI):
                 mark_embeddings_degraded,
                 schedule_retry as _schedule_embedding_retry,
             )
-            from cyrenza.rag.embeddings import embed_batch
+            from cyrenza.rag.embeddings import embed_batch, embeddings_configured
 
-            # Only attempt if OpenAI key looks valid (avoids a guaranteed
-            # 401 on the first call).
-            if settings.openai_api_key and settings.openai_api_key != "sk-...":
+            if not settings.precompute_agent_embeddings:
+                # Skip the (potentially hundreds of) startup embedding calls.
+                # Routing degrades to the deterministic KEYWORD fallback until
+                # embeddings are computed. Useful for fast/cheap boots and for
+                # the Slice-1 e2e (a credit memo is pure synthesis — no RAG) so
+                # a free-tier embeddings quota isn't spent just to start.
+                mark_embeddings_degraded("precompute disabled (precompute_agent_embeddings=false)")
+                logger.info(
+                    "agent_embeddings_precompute_skipped",
+                    hint="routing uses keyword fallback; set PRECOMPUTE_AGENT_EMBEDDINGS=true for semantic routing",
+                )
+            elif embeddings_configured():
+                # Pluggable check — works for openai / gemini / ollama. This
+                # previously hardcoded `openai_api_key`, so a gemini-only deploy
+                # never computed embeddings and silently ran degraded routing
+                # forever. Now any configured provider drives the precompute.
                 compute_agent_embeddings(registry, embed_fn=embed_batch)
             else:
-                # Known-missing key -> mark degraded without attempting.
-                mark_embeddings_degraded("OpenAI API key not configured")
+                mark_embeddings_degraded("no embeddings provider configured")
 
-            # If startup compute didn't succeed, schedule background retry.
-            if not _is_embeddings_ready():
+            # Schedule a background retry only when precompute is ENABLED but
+            # didn't succeed (e.g. provider briefly down). When precompute is
+            # disabled, degraded routing is intentional — don't retry.
+            if settings.precompute_agent_embeddings and not _is_embeddings_ready():
                 def _retry_compute():
                     compute_agent_embeddings(registry, embed_fn=embed_batch)
                 _schedule_embedding_retry(
@@ -285,7 +299,7 @@ async def lifespan(app: FastAPI):
                     hint="Running without embedding-based routing. "
                     "Background retry scheduled. Monitor cyrenza_routing_embeddings_ready gauge.",
                 )
-            else:
+            elif _is_embeddings_ready():
                 logger.info(
                     "agent_routing_ready",
                     mode="embeddings",

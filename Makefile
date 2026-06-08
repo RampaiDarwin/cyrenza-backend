@@ -26,7 +26,8 @@ SCRIPTS = scripts/website
 .PHONY: help website-docs website-strategy website-brief website-catalog \
         agent-produces-derive agent-produces-write \
         agent-produces-curate-dry agent-produces-curate \
-        catalog-rename-dry catalog-rename
+        catalog-rename-dry catalog-rename \
+        stack-up stack-down stack-logs migrate slice1-app walk
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) \
@@ -60,3 +61,32 @@ catalog-rename-dry: ## Dry-run vertical-prefix cleanup on cross-vertical artifac
 
 catalog-rename: ## Strip vertical-prefix display names from cross-vertical artifacts
 	$(PYTHON) $(SCRIPTS)/rename_cross_vertical_artifacts.py --write
+
+# ---------------------------------------------------------------------------
+# Phase 2 — Slice 1 (finance credit memo) on real infra
+#   Runbook: docs/runbooks/slice1_credit_memo.md
+#   1) put a Gemini key WITH quota in .env (GOOGLE_API_KEY=...)
+#   2) make stack-up
+#   3) make slice1-app        # in one terminal (runs migrations on boot)
+#   4) make walk              # in another — walks signup->memo->re-login
+# ---------------------------------------------------------------------------
+COMPOSE ?= docker compose
+VENV_PY ?= .venv/bin/python
+
+stack-up: ## Bring up local infra (Postgres + Redis + Weaviate) in the background
+	$(COMPOSE) up -d postgres redis weaviate
+
+stack-down: ## Stop local infra (keeps data volumes)
+	$(COMPOSE) stop postgres redis weaviate
+
+stack-logs: ## Tail local infra logs
+	$(COMPOSE) logs -f postgres redis weaviate
+
+migrate: ## Apply Alembic migrations to DATABASE_URL (deploy-step / Cloud Run Job path)
+	$(VENV_PY) -m scripts.migrate
+
+slice1-app: ## Run the app for the Slice-1 walk (cheap boot: skips agent-embedding precompute)
+	PRECOMPUTE_AGENT_EMBEDDINGS=false $(VENV_PY) -m uvicorn cyrenza.app:app --port 8000
+
+walk: ## Walk Slice 1 end-to-end (signup->login->credit memo->persist->re-login) vs a running app
+	$(VENV_PY) -m scripts.slice1_walk
