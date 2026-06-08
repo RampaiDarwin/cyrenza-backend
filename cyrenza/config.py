@@ -151,6 +151,12 @@ class Settings(BaseSettings):
     #   export LOCAL_MODEL=qwen2.5
     openai_base_url: str = ""
     local_model: str = ""
+    # Chat provider override (remediation Phase 1.1). "gemini" routes ALL chat
+    # through Gemini's OpenAI-compatible endpoint keyed by GOOGLE_API_KEY — the
+    # free-tier path. One key var (GOOGLE_API_KEY) then serves chat AND
+    # embeddings (with EMBEDDING_PROVIDER=gemini). Empty = normal routing.
+    chat_provider: str = ""
+    chat_model_gemini: str = "gemini-2.0-flash"
 
     # --- Embeddings ---
     embedding_model: str = "text-embedding-3-small"

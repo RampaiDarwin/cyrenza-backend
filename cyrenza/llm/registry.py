@@ -311,31 +311,49 @@ def live_equivalent_model(model: ModelInfo) -> ModelInfo:
     that preserves real identities for pricing / tokenizer / eval.
 
     Order:
-      1. If ``local_model`` is configured (Ollama / local OpenAI-compatible
-         endpoint), EVERY call routes to it via the OpenAI provider — this is
-         what lets Cyrenza run with no paid provider. Prices are 0 (local).
-      2. Else apply ``_DEAD_PROVIDER_REDIRECT`` (empty when credits return).
-      3. Else return the model unchanged.
+      1. If ``chat_provider == "gemini"``, EVERY call routes to Gemini via its
+         OpenAI-compatible endpoint (keyed by GOOGLE_API_KEY) — the free-tier
+         path. Prices are 0 (free tier).
+      2. Else if ``local_model`` is configured (Ollama / local OpenAI-compatible
+         endpoint), EVERY call routes to it via the OpenAI provider.
+      3. Else apply ``_DEAD_PROVIDER_REDIRECT`` (empty when credits return).
+      4. Else return the model unchanged.
     """
     try:
         from cyrenza.config import get_settings
 
-        local = (get_settings().local_model or "").strip()
+        s = get_settings()
     # rationale: settings access is best-effort; fall through to the redirect map on any error
     except Exception:
-        local = ""
-    if local:
-        return ModelInfo(
-            model_id=local,
-            provider="openai",  # routed through OpenAIProvider -> openai_base_url
-            display_name=f"Local ({local})",
-            context_window=32_768,
-            max_output_tokens=4_096,
-            input_price_per_m=0.0,
-            output_price_per_m=0.0,
-            supports_tools=True,
-            supports_streaming=True,
-        )
+        s = None
+
+    if s is not None:
+        if (getattr(s, "chat_provider", "") or "").strip().lower() == "gemini":
+            mid = getattr(s, "chat_model_gemini", "") or "gemini-2.0-flash"
+            return ModelInfo(
+                model_id=mid,
+                provider="openai",  # OpenAIProvider targets the Gemini compat endpoint
+                display_name=f"Gemini ({mid})",
+                context_window=1_000_000,
+                max_output_tokens=8_192,
+                input_price_per_m=0.0,
+                output_price_per_m=0.0,
+                supports_tools=True,
+                supports_streaming=True,
+            )
+        local = (getattr(s, "local_model", "") or "").strip()
+        if local:
+            return ModelInfo(
+                model_id=local,
+                provider="openai",  # routed through OpenAIProvider -> openai_base_url
+                display_name=f"Local ({local})",
+                context_window=32_768,
+                max_output_tokens=4_096,
+                input_price_per_m=0.0,
+                output_price_per_m=0.0,
+                supports_tools=True,
+                supports_streaming=True,
+            )
     target = _DEAD_PROVIDER_REDIRECT.get(model.model_id)
     return MODELS.get(target, model) if target else model
 

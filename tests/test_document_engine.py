@@ -293,3 +293,24 @@ def test_no_local_model_preserves_dead_provider_redirect(monkeypatch):
     # Falls through to the dead-provider redirect (gpt-5.4) — unchanged.
     assert m.provider == "openai"
     assert m.model_id == "gpt-5.4"
+
+
+def test_chat_provider_gemini_routes_everything_to_gemini(monkeypatch):
+    from types import SimpleNamespace
+
+    from cyrenza.llm import registry
+
+    monkeypatch.setattr(
+        "cyrenza.config.get_settings",
+        lambda: SimpleNamespace(
+            chat_provider="gemini",
+            chat_model_gemini="gemini-2.0-flash",
+            local_model="",
+        ),
+    )
+    for mid in ("claude-opus-4-6", "gpt-5.4", "gemini-2.5-flash"):
+        m = registry.live_equivalent_model(registry.get_model(mid))
+        assert m.model_id == "gemini-2.0-flash", mid
+        # routes via OpenAIProvider, which targets the Gemini compat endpoint
+        assert m.provider == "openai", mid
+        assert m.input_price_per_m == 0.0
