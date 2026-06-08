@@ -86,7 +86,8 @@ jobs:
         #   * chaos: weekly fault-injection suite (chaos-weekly.yml)
         #   * real_db: needs PostgreSQL service container (rls-integration job below)
         #   * real_redis: needs Redis service container (rate-limit-integration job below)
-        run: pytest tests/ -m "not integration and not quality_beats and not replay_smoke and not replay_full and not chaos and not real_db and not real_redis" --tb=short
+        #   * e2e: needs the full stack + a running app + a real model (nightly / on demand)
+        run: pytest tests/ -m "not integration and not quality_beats and not replay_smoke and not replay_full and not chaos and not real_db and not real_redis and not e2e" --tb=short
 
   replay-smoke:
     # Phase B5 — representative request subset through the real

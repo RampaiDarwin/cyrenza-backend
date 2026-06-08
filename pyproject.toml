@@ -95,6 +95,7 @@ markers = [
     "chaos: Phase B5 fault-injection tests (provider killed, tool timeout, malformed output, breaker open, DB disconnect). Weekly via chaos-weekly.yml + workflow_dispatch.",
     "real_db: tests that need a real PostgreSQL instance (RLS enforcement, schema drift detector). Run via the rls-integration CI job; require CYRENZA_TEST_DB_URL or default to postgresql://postgres:postgres@localhost:5432/cyrenza_test.",
     "real_redis: tests that need a real Redis instance (rate-limit atomicity, pool exhaustion, outage fallback). Run via the rate-limit-integration CI job; require CYRENZA_TEST_REDIS_URL or default to redis://localhost:6379/15.",
+    "e2e: full-stack end-to-end proof against a RUNNING app on real infra + a real model (Phase 2). Requires CYRENZA_E2E_BASE_URL; skips otherwise. Runs nightly / on demand, not on every PR.",
 ]
 
 [tool.ruff]
