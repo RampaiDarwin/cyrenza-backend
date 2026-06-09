@@ -142,9 +142,12 @@ async def _summarize_assistant_for_extraction(assistant_text: str) -> str:
     this in try/except — a failure here is non-fatal.
     """
     from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model, live_equivalent_model
 
-    model = get_model(BACKGROUND_MODEL)
+    # Route through live_equivalent_model so a redirect mode (chat_provider=
+    # gemini / local) uses the live model, not a raw OpenAI id that 404s on the
+    # redirected endpoint.
+    model = live_equivalent_model(get_model(BACKGROUND_MODEL))
     provider = get_provider(model.provider)
 
     prompt = (
@@ -385,9 +388,12 @@ async def consolidate_entity_memories(
 
     try:
         from cyrenza.llm.providers import BlockDelta, get_provider
-        from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
+        from cyrenza.llm.registry import BACKGROUND_MODEL, get_model, live_equivalent_model
 
-        model = get_model(BACKGROUND_MODEL)
+        # Route through live_equivalent_model so a redirect mode (chat_provider=
+        # gemini / local) uses the live model, not a raw OpenAI id that 404s on
+        # the redirected endpoint (the extraction_digest_failed gpt-5.4-mini noise).
+        model = live_equivalent_model(get_model(BACKGROUND_MODEL))
         provider = get_provider(model.provider)
 
         prompt = (
@@ -461,9 +467,12 @@ async def _extract_from_chunk(chunk: str) -> list[dict]:
     """Extract structured facts from a single conversation chunk."""
     try:
         from cyrenza.llm.providers import BlockDelta, get_provider
-        from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
+        from cyrenza.llm.registry import BACKGROUND_MODEL, get_model, live_equivalent_model
 
-        model = get_model(BACKGROUND_MODEL)
+        # Route through live_equivalent_model so a redirect mode (chat_provider=
+        # gemini / local) uses the live model, not a raw OpenAI id that 404s on
+        # the redirected endpoint (the extraction_digest_failed gpt-5.4-mini noise).
+        model = live_equivalent_model(get_model(BACKGROUND_MODEL))
         provider = get_provider(model.provider)
 
         prompt = (

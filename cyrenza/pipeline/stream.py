@@ -3846,14 +3846,23 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
     so callers can persist it directly.
     """
     from cyrenza.llm.providers import get_provider
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_fallback_models
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_fallback_models, live_equivalent_model
     from cyrenza.llm.registry import get_model as _get_model
 
     msgs = [{"role": "user", "content": user_message[:500]}]
 
-    # Try background model first, then its fallback chain
+    # Background model + its fallback chain, each routed through
+    # live_equivalent_model and deduped. Without the redirect a gemini/local
+    # mode tries OpenAI ids (gpt-5.4-mini, gpt-4o) against the redirected
+    # endpoint and 404s — the title_generation_all_failed noise the walk showed.
     bg_model = _get_model(BACKGROUND_MODEL)
-    models_to_try = [bg_model] + get_fallback_models(bg_model.provider)
+    _seen: set[str] = set()
+    models_to_try = []
+    for _m in [bg_model, *get_fallback_models(bg_model.provider)]:
+        _lm = live_equivalent_model(_m)
+        if _lm.model_id not in _seen:
+            _seen.add(_lm.model_id)
+            models_to_try.append(_lm)
 
     for model in models_to_try:
         try:
