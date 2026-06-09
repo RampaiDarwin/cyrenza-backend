@@ -46,9 +46,13 @@ Phase 2 splits in two; only **2b** needs model credits.
       multilingual), attribution. The spine machinery works for the wedge. The 54 failures + 1
       collection error are ALL pre-existing (see Discovered debt) — confirmed on base `39dac36`, and the
       render path reads none of the code this work changed.
-- [ ] **4. Local model (Ollama) + local embeddings** wired as the dev default. *Gate:* a local model
-      responds + local embeddings index/retrieve, zero external credits. (Wire a local-embeddings
-      provider if absent — credit-free build.)
+- [x] **4. Local model + local embeddings — CODE ALREADY WIRED (verified 2026-06-09).** The remediation
+      (Phase 1.1) already built the full local path; **nothing to build.** `LOCAL_MODEL=qwen2.5` routes
+      every tier to a local Ollama / OpenAI-compatible endpoint (`registry.py:317`, `providers.py:289`);
+      `EMBEDDING_PROVIDER=ollama` → `nomic-embed-text` (768d), local + free (`rag/embeddings.py`).
+      **To RUN:** install Ollama → `ollama pull qwen2.5 && ollama pull nomic-embed-text` → set
+      `LOCAL_MODEL`, `EMBEDDING_PROVIDER=ollama`, `OPENAI_BASE_URL=http://localhost:11434/v1`.
+      ⚠ The RUN needs the model installed on this machine (founder action) OR Gemini-free still working.
 - [ ] **5. Local END-TO-END plumbing run.** auth → upload → local-embed index → local agent → memo
       (via the deterministic backstop) → persist → reload. *Gate:* the slice runs on real infra with
       zero external credits. Output quality is NOT asserted here — that's 2b.
@@ -78,6 +82,9 @@ Phase 2 splits in two; only **2b** needs model credits.
   injection confirmed). The "generic output" risk is now purely the credit-gated model-output quality (2b).
 - **2026-06-09** — 2a#3 VERIFIED DONE: deterministic spine machinery proven — 404 tests pass. All
   failures pre-existing (Discovered debt below), confirmed on base `39dac36`.
+- **2026-06-09** — 2a#4: local path found ALREADY WIRED (remediation Phase 1.1) — Ollama LLM + ollama
+  embeddings + config flags all present; nothing to build. **#5 (local plumbing run) is the last
+  credit-free item**, gated on Ollama+model installed on this machine, or Gemini-free still working.
 
 ## Discovered pre-existing debt (non-blocking — NOT from Phase 1/2a; surfaced by running things never run)
 
@@ -94,4 +101,4 @@ Phase 2 splits in two; only **2b** needs model credits.
 These are the audit's "real but unproven" theme in the test suite. None block the CRE wedge. Reconcile
 opportunistically; do NOT let them gate the credit-gated proof.
 
-## ► CURRENT ITEM: 2a #4 — local model (Ollama) + local embeddings  ⚠ NEEDS founder input
+## ► CURRENT ITEM: 2a #5 — local end-to-end plumbing run  ⚠ gated on Ollama install (or Gemini-free)
