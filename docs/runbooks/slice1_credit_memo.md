@@ -19,20 +19,28 @@ Two real bugs were found and fixed by running it (commit `0564ce5`):
 
 Known limitations on the **free-tier substrate** (the gate treats these
 honestly — see `scripts/slice1_walk.py` exit codes 0/1/2):
-- **Artifact gap (model capability):** `gemini-2.5-flash-lite` dumps the memo as
-  chat text instead of calling `create_artifact`, so no DOCX/PDF is produced.
-  The intent classifier correctly flags `artifact_expected=true`; a capable
-  (paid) model calls the tool. Re-require with `SLICE1_REQUIRE_ARTIFACT=1`.
+- **Artifact (CLOSED 2026-06-09):** even when `gemini-2.5-flash-lite` dumps the
+  memo as chat text instead of calling `create_artifact`, a deterministic
+  backstop (`cyrenza/pipeline/_deliverable_backstop.py`) renders that prose into
+  the owed deliverable and persists it. Verified live: the walk passes **10/10
+  with `SLICE1_REQUIRE_ARTIFACT=1`** (artifact REQUIRED) — backstop log
+  `deliverable_backstop_rendered ok=true`. A capable/paid model still yields a
+  better-structured document by calling the tool directly.
 - **Thin quota:** repeated runs exhaust the free per-minute/day limit; a 429
   yields exit 2 (INCONCLUSIVE), not a false failure. Re-run when quota resets.
 
-Open follow-ups surfaced by the walk (not yet fixed):
-- embedding model `text-embedding-004` 404s → use `gemini-embedding-001`
-  (verified working, 3072-dim); this is why `/readyz` is red + `vault_search`
-  failed. (Handle the dim change with the Slice-2 vault work.)
-- title-generation / extraction-digest / the LLM fallback chain still resolve to
-  OpenAI model ids (`gpt-5.4-mini`, `gpt-4o`) which 404 on the Gemini endpoint;
-  route them through `live_equivalent_model` or a Gemini fallback.
+Fixed since the first walk:
+- embedding model → `gemini-embedding-001` @ 768 (`/readyz` green, `vault_search`
+  works).
+- title-generation / extraction-digest / the LLM fallback chain now route
+  through `live_equivalent_model` (no more `gpt-*` 404s on the Gemini endpoint).
+- a total LLM failure surfaces on `ChatResponse.error` (no silent empty 200).
+
+Still open:
+- CI nightly e2e wiring (needs `GOOGLE_API_KEY` as a CI secret).
+- routing semantic-precompute is off on the cheap boot (keyword fallback);
+  set `PRECOMPUTE_AGENT_EMBEDDINGS=true` for semantic routing.
+- the app DB (:5433) vs docker-stack DB (:5432) split — pick one.
 - a total LLM failure returns `200` with empty content + the conversation isn't
   persisted (the walk now detects this as exit 2, but the pipeline should
   surface an error instead of a silent 200).
