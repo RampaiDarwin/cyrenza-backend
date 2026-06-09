@@ -158,7 +158,7 @@ class TestFewShotMinimum:
 class TestRepoYamlValidation:
     def test_all_eighty_yamls_pass_validation(self):
         files = _all_agent_yamls()
-        assert len(files) == 160, f"expected 160 user-facing agent YAMLs, found {len(files)}"
+        assert len(files) == 18, f"expected 18 user-facing agent YAMLs (Phase 1 CRE refocus: 17 CRE + finance-credit-memo; others archived), found {len(files)}"
 
         from cyrenza.agents.spec import AgentSpec
 

@@ -107,10 +107,11 @@ def _humanise(artifact_type: str) -> str:
 
 
 def test_user_facing_fleet_size():
-    # 160 user-facing industry agents (_load_agents excludes the 35 _system
-    # reviewers + archived/reference/defaults YAMLs).
+    # Phase 1 (CRE refocus): 18 user-facing agents = 17 CRE + finance-credit-memo
+    # (the proven slice, kept). The other 7 verticals are archived under
+    # _archived/ and excluded by _load_agents. See docs/CYRENZA_NORTH_STAR.md.
     agents = _load_agents()
-    assert len(agents) == 160, f"expected 160 user-facing agents, got {len(agents)}"
+    assert len(agents) == 18, f"expected 18 user-facing agents (Phase 1 CRE refocus), got {len(agents)}"
 
 
 # ---------------------------------------------------------------------------

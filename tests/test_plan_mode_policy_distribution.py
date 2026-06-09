@@ -65,22 +65,14 @@ import yaml
 #   consulting-org-redesign, consulting-pe-value-creation,
 #   marketing-crisis-comms, business-policy-draft, business-sox-narrative.
 EXPECTED_ALWAYS_AGENTS: frozenset[str] = frozenset({
-    # Legal (5) — formal filings + adversarial work + contract drafting
-    # where misscoping creates direct legal exposure.
-    "contract-review",
-    "legal-hsr-filing",
-    "legal-securities-counsel",
-    "legal-trial-prep",
-    "legal-white-collar",
-    # Finance (4) — formal IC / S-1 / fairness-opinion / sell-side
-    # memos; misframing the structure or audience burns days.
-    "finance-credit-memo",
-    "finance-fairness-opinion",
-    "finance-pe-deal-execution",
-    "finance-s1-section-drafting",
-    # CRE (1) — formal IC investment memo; underwriting / valuation /
-    # feasibility ride the complexity-aware auto resolver instead.
+    # Phase 1 (CRE refocus): the 7 non-CRE verticals are archived, so the
+    # legal/finance `always` keepers moved out with them. The live `always`
+    # set is the two formal-memo agents that remain — the CRE IC investment
+    # memo and the retained (proven) finance credit memo. The other CRE
+    # agents (underwriting / valuation / feasibility) ride the complexity-
+    # aware `auto` resolver. See docs/CYRENZA_NORTH_STAR.md.
     "cre-investment-memo",
+    "finance-credit-memo",
 })
 
 
@@ -124,15 +116,16 @@ def test_plan_mode_always_set_matches_curated_keepers() -> None:
 
 
 def test_plan_mode_always_count_in_target_band() -> None:
-    """Sanity check on the count itself — should sit in the 8–12 band.
-    A drift far outside this means the policy taxonomy was rebalanced
-    without a corresponding update to EXPECTED_ALWAYS_AGENTS, which is
-    the policy artifact this test exists to lock. Phase C baseline = 10."""
+    """Sanity check on the count itself. Phase 1 (CRE refocus) baseline = 2
+    (cre-investment-memo + finance-credit-memo); band 1-4. A drift outside
+    this means the policy taxonomy changed without updating
+    EXPECTED_ALWAYS_AGENTS, the policy artifact this test locks."""
     specs = _load_agent_specs()
     count = sum(1 for p in specs.values() if p == "always")
-    assert 8 <= count <= 12, (
-        f"Plan Mode `always` count = {count}, outside the 8-12 target band. "
-        "Either re-tune the policy or update EXPECTED_ALWAYS_AGENTS."
+    assert 1 <= count <= 4, (
+        f"Plan Mode `always` count = {count}, outside the Phase-1 CRE-refocus "
+        "band of 1-4 (baseline = 2). Either re-tune the policy or update "
+        "EXPECTED_ALWAYS_AGENTS."
     )
 
 

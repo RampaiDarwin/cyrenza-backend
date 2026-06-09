@@ -121,19 +121,21 @@ def test_regen_script_is_idempotent():
 
 
 def test_full_roster_loads_via_registry():
-    """The registry loads the full documented roster with no YAML errors.
+    """The registry loads the active roster with no YAML errors.
 
-    Roster (2026-06): 160 user-facing industry agents + 35 ``_system``
-    reviewers (1 generic + 8 vertical + 26 archetype) = 195 loaded.
-    Production callers filter via ``get_for_tenant`` which excludes
-    ``_system`` agents, leaving the 160 user-facing.
+    Roster (Phase 1 CRE refocus): 18 user-facing agents (17 CRE +
+    finance-credit-memo, the proven slice kept) + 35 ``_system`` reviewers
+    = 53 loaded. The other 7 verticals are archived under ``_archived/``
+    (the loader skips it). Production callers filter via ``get_for_tenant``
+    which excludes ``_system`` agents, leaving the 18 user-facing.
+    See docs/CYRENZA_NORTH_STAR.md.
     """
     from cyrenza.agents.registry import AgentRegistry
     r = AgentRegistry(definitions_path="cyrenza/agents/definitions")
     r.load()
     user_facing = r.get_for_tenant(enabled_industries=[])
-    assert len(user_facing) == 160, f"expected 160 user-facing, got {len(user_facing)}"
-    assert r.count == 195, f"expected 195 loaded (160 + 35 system), got {r.count}"
+    assert len(user_facing) == 18, f"expected 18 user-facing, got {len(user_facing)}"
+    assert r.count == 53, f"expected 53 loaded (18 + 35 system), got {r.count}"
 
 
 def _tool_ids(agent) -> set[str]:
@@ -158,8 +160,10 @@ def test_domain_native_tools_wired_by_industry():
     r = AgentRegistry(definitions_path="cyrenza/agents/definitions")
     r.load()
     required: dict[str, str] = {
-        "finance": "capiq_query",
-        "legal": "westlaw_query",
+        # Phase 1 CRE refocus: the finance + legal verticals are archived, so
+        # only the CRE domain-native moat tool remains live to assert against.
+        # (Restore finance/legal entries when those verticals are un-archived
+        # in a later phase — see docs/CYRENZA_NORTH_STAR.md.)
         "commercial_real_estate": "costar_query",
     }
     missing: list[str] = []
