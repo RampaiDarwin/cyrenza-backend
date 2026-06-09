@@ -83,8 +83,16 @@ Phase 2 splits in two; only **2b** needs model credits.
 - **2026-06-09** — 2a#3 VERIFIED DONE: deterministic spine machinery proven — 404 tests pass. All
   failures pre-existing (Discovered debt below), confirmed on base `39dac36`.
 - **2026-06-09** — 2a#4: local path found ALREADY WIRED (remediation Phase 1.1) — Ollama LLM + ollama
-  embeddings + config flags all present; nothing to build. **#5 (local plumbing run) is the last
-  credit-free item**, gated on Ollama+model installed on this machine, or Gemini-free still working.
+  embeddings + config flags all present; nothing to build.
+- **2026-06-10 — 2b FIRST LIGHT.** A working Gemini free-tier key arrived → `synthesize_artifact` →
+  `gemini-2.5-flash` produced a real, structured, **54-citation** CRE IC memo from a synthetic Cape
+  Town deal. The differentiator (cited, on-blueprint output) works END TO END on a real model. Fixed
+  a stale `_DEAD_PROVIDER_REDIRECT` (gemini→gpt-5.4-mini) that capped `max_tokens` at 4096 while the
+  call ran on Gemini (committed). **REMAINING for a COMPLETE memo:** `gemini-2.5-flash` truncates the
+  full 10-section memo at ~6 sections / ~2.7k words (one-shot length limit; stops ~6k tokens under the
+  16k cap — likely thinking budget); `gemini-2.5-pro` is free-tier `limit:0` on this account. Path to
+  100%: a capable model (Claude via AWS Activate) **OR** a credit-free **section-batched synthesis**
+  tweak so free-Flash completes the full memo. The wedge itself is PROVEN.
 
 ## Discovered pre-existing debt (non-blocking — NOT from Phase 1/2a; surfaced by running things never run)
 

@@ -279,9 +279,14 @@ _DEAD_PROVIDER_REDIRECT: dict[str, str] = {
     "claude-sonnet-4-6": "gpt-5.4",
     "claude-sonnet-4-20250514": "gpt-5.4",
     "claude-haiku-4-5-20251001": "gpt-5.4-mini",
-    "gemini-2.5-pro": "gpt-5.4",
-    "gemini-2.5-flash": "gpt-5.4-mini",
-    "gemini-2.5-flash-lite": "gpt-5.4-nano",
+    # 2026-06-10: Gemini is ALIVE again (working free-tier key + CHAT_PROVIDER=gemini).
+    # Do NOT redirect Gemini ids to OpenAI — that capped synthesis max_tokens at
+    # gpt-5.4-mini's 4096 (truncating memos at ~6/10 sections) while the call ran on
+    # real Gemini. Claude/OpenAI remain credit-dead; restore these lines only if the
+    # Gemini quota lapses again.
+    # "gemini-2.5-pro": "gpt-5.4",
+    # "gemini-2.5-flash": "gpt-5.4-mini",
+    # "gemini-2.5-flash-lite": "gpt-5.4-nano",
 }
 
 
