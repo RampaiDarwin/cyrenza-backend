@@ -137,9 +137,14 @@ memo. US — private acquisitions principals/small funds (cold-closable) → len
 
 ~70% built, ~5% proven. One slice proven on real infra (free-tier model; artifact via backstop, not
 true synthesis). The engine is **real but unproven**; the differentiator (artifact + reviewer +
-provenance) is proven-as-code but renders generic for 295/299 doc types (document-DNA gap); the
-vector / firm-knowledge path has **never** run against real infrastructure. **You are at the start of
-Phase 1.** Full detail: [`CYRENZA_HONEST_AUDIT.md`](CYRENZA_HONEST_AUDIT.md).
+provenance) is proven-as-code. **[Corrected 2026-06-09] the "generic output / document-DNA gap" does
+NOT hold for the CRE wedge** — all 11 wedge-spine doc-types are fully blueprinted (`document_dna` +
+`required_inputs` + guided sections) and verified to resolve non-generically (the alias-aware resolver
+works; `prompts.py` injects the DNA), so the wedge is non-generic *by construction, up to the model
+call*. Remaining unknowns are credit-gated: real model-output quality, and the vector / firm-knowledge
+path has **never** run against real infra. **Phase 1 complete; now in Phase 2a (credit-free)** — see
+the [Phase 2 runbook](runbooks/phase2_cre_spine.md). Full code state:
+[`CYRENZA_HONEST_AUDIT.md`](CYRENZA_HONEST_AUDIT.md).
 
 ## 10. Market & competition
 

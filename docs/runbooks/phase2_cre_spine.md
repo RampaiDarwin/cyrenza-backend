@@ -24,15 +24,22 @@ Phase 2 splits in two; only **2b** needs model credits.
       (shelved-vertical catalogs kept on disk, inert — lower risk than breaking catalog tests). Also
       guarded 2 shelve-affected routing tests (`hr_talent_management`, `industry_addon`). **The fix
       unmasked pre-existing catalog/template drift** → folded into #2 below.
-- [ ] **2. Document-DNA blueprint (credit/IC memo) + catalog/template reconciliation.** Hand-author
-      (from the CRE research dossiers, zero LLM) the memo's exact sections, required inputs, and
-      per-section provenance contract — the fix for "generic output on 295/299 doc types." **Also
-      reconcile the catalog/template registry to the active CRE doc types**, which resolves the 6
-      PRE-EXISTING drift failures the loader fix unmasked (NOT from the shelve): catalog has 287
-      entries vs a stale 109-entry "Phase 7 plan" (`test_catalog_*_match_plan`); orphan templates with
-      no catalog entry (`form_10k/10q/8k/s1`, `market_study_memo`, `rfp_response`); status-field drift.
-      *Gate:* blueprint loads + deterministic render of the correct section skeleton + catalog/template
-      tests green for the active set.
+- [x] **2. Document-DNA blueprint — VERIFIED DONE (2026-06-09), no authoring needed.** Surprise: the
+      audit's "generic output from missing blueprints (4/299)" does NOT hold for CRE. All **11
+      wedge-spine doc-types** (`cre_investment_memo`, `credit_memo`, `credit_analysis`,
+      `underwriting_memo`, `rent_roll_analysis`, `lease_abstract`, `cre_valuation`,
+      `tenant_credit_review`, `cre_debt_placement`, `private_credit_memo`, `argus_cash_flow_summary`)
+      are already fully authored — populated `document_dna` (448–1014 chars), 5–8 `required_inputs`,
+      8–13 sections all with guidance. Verified deterministically that every wedge name (incl. messy
+      "Credit Memo") resolves to its authored blueprint, NOT the generic fallback — the alias-aware
+      resolver works, and `prompts.py` injects the `document_dna`. **The wedge is non-generic BY
+      CONSTRUCTION up to the model call.** The only remaining generic-output risk is credit-gated
+      model-output quality (→ 2b).
+- [ ] **2-debt (low priority, non-blocking). Catalog/template count-plan reconciliation.** The #1
+      loader fix unmasked 6 PRE-EXISTING drift failures (catalog has 287 entries vs a stale 109
+      "Phase 7 plan"; orphan templates `form_10k/10q/8k/s1`, `market_study_memo`, `rfp_response`;
+      status drift). Does NOT block the wedge (it resolves + injects fine). Reconcile the plan to
+      reality, or scope to active verticals, when convenient. *Gate:* catalog/template tests green.
 - [ ] **3. Deterministic spine.** Provenance/citation machinery, variance register, memo renderer,
       quality-gate rules, document-DNA loader — all testable with no model. *Gate:* unit tests green.
 - [ ] **4. Local model (Ollama) + local embeddings** wired as the dev default. *Gate:* a local model
@@ -61,6 +68,9 @@ Phase 2 splits in two; only **2b** needs model credits.
 - **2026-06-09** — This runbook created (durable execution tracker).
 - **2026-06-09** — 2a#1 DONE: catalog loader fixed (`distinct_shape` optional→`notes`; `load_catalog()`
   loads 287); 2 shelve-affected routing tests guarded. Unmasked 6 pre-existing catalog/template drift
-  failures (287-vs-109 plan; orphan templates; status drift) → folded into 2a#2. Not from the shelve.
+  failures (287-vs-109 plan; orphan templates; status drift) → tracked as 2-debt (non-blocking).
+- **2026-06-09** — 2a#2 VERIFIED DONE (no authoring needed): the wedge document-DNA was already fully
+  authored across 11 spine doc-types and resolves non-generically (alias-aware resolver + `prompts.py`
+  injection confirmed). The "generic output" risk is now purely the credit-gated model-output quality (2b).
 
-## ► CURRENT ITEM: 2a #2 — document-DNA blueprint (credit/IC memo) + catalog/template reconciliation
+## ► CURRENT ITEM: 2a #3 — deterministic spine (provenance / renderer / quality-gate) verification
