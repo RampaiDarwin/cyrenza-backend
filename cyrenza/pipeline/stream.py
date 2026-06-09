@@ -2546,6 +2546,42 @@ async def run_pipeline(
                         primary_produces=_prod_check.primary_produces,
                     ))
                     continue
+                elif _prod_check.triggered:
+                    # Retries exhausted: the forced tool_choice=create_artifact
+                    # round was ignored (a weak / free-tier model ships prose and
+                    # returns 0 output on the forced round — proven live with
+                    # gemini-2.5-flash-lite). Deterministic backstop — render the
+                    # prose the model DID produce into the owed deliverable so the
+                    # turn ships a document, not a chat dump. Fully guarded; never
+                    # breaks the turn.
+                    try:
+                        from cyrenza.pipeline._deliverable_backstop import (
+                            render_owed_deliverable,
+                        )
+                        _bs = await render_owed_deliverable(
+                            accumulated_text=accumulated_text,
+                            artifact_type=_prod_check.primary_produces,
+                            agent=agent,
+                            auth=auth,
+                            request=request,
+                            db=db,
+                            redis=redis,
+                            conv=conv,
+                            message_id=message_id,
+                            registry=registry,
+                        )
+                        if _bs and _bs.get("ok"):
+                            logger.warning(
+                                "deliverable_backstop_shipped",
+                                agent_id=agent.agent_id,
+                                artifact_id=_bs.get("artifact_id"),
+                            )
+                    # rationale: backstop is best-effort; never break the turn
+                    except Exception as _bs_err:
+                        logger.error(
+                            "deliverable_backstop_wire_failed",
+                            error=str(_bs_err)[:200],
+                        )
 
                 # 2026-05-11 — Past-tense fabrication retry.
                 # Mirrors the future-tense announce-without-tool gate
