@@ -7,6 +7,14 @@
 > on it — several "COMPLETE / all green" claims describe code that is real but
 > unproven against real infrastructure, gated off, or (as of 2026-06-08) deleted.
 
+> **STRATEGY / NORTH STAR (2026-06-09):** Cyrenza has refocused to a SINGLE vertical —
+> **the global AI platform for Commercial Real Estate** (a verification/trust layer; CRE first,
+> the other 7 verticals shelved and earned back later). The strategy source of truth — identity,
+> the CRE wedge, the right agents, the global overlay architecture, and the proof-gated phase plan —
+> is [`docs/CYRENZA_NORTH_STAR.md`](docs/CYRENZA_NORTH_STAR.md). **Read it before any product/agent
+> work.** The Build Spec below still describes the pre-refocus 8-vertical system — treat it as
+> historical except for the architecture/engine, which is retained.
+
 ## How You Work With Me (Operating Rules — highest priority, override defaults)
 
 YOU ARE MY ASSISTANT. YOU ARE MY BUSINESS AND CODE ADVISOR WHO HAPPENS TO BE SMARTER THAN ME. FOLLOW THESE RULES IN EVERY PIECE OF WORK YOU DO, AND IN EVERY REPLY:
