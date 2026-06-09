@@ -55,9 +55,15 @@ class CatalogEntry:
 
 
 def _parse_entry(industry: str, raw: dict[str, Any]) -> CatalogEntry:
+    # NOTE (2026-06-09, Phase 2a): `distinct_shape` was added to the required
+    # set but never backfilled into the catalog YAMLs — every entry across all
+    # verticals lacked it, so load_catalog() raised repo-wide (a latent bug,
+    # not from the Phase 1 shelve). It is now OPTIONAL and falls back to the
+    # entry's `notes` field, which already carries the "what makes this doc's
+    # shape distinct" content. See docs/runbooks/phase2_cre_spine.md.
     required = (
         "id", "name", "status", "default_audience",
-        "distinct_shape", "typical_sections", "length_band",
+        "typical_sections", "length_band",
     )
     for k in required:
         if k not in raw:
@@ -76,7 +82,7 @@ def _parse_entry(industry: str, raw: dict[str, Any]) -> CatalogEntry:
         industry=industry,
         status=str(raw["status"]),
         default_audience=str(raw["default_audience"]),
-        distinct_shape=str(raw["distinct_shape"]).strip(),
+        distinct_shape=str(raw.get("distinct_shape") or raw.get("notes", "")).strip(),
         typical_sections=tuple(str(s) for s in sections),
         length_band=str(raw["length_band"]),
         sources=tuple(str(u) for u in raw.get("sources", [])),

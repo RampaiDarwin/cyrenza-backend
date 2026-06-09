@@ -91,7 +91,12 @@ def test_industry_addon_present_for_known_industries():
         "commercial_real_estate": "CRE ROUTING",
     }
     for industry in INDUSTRIES:
-        agents = list((AGENT_ROOT / industry).glob("*.yaml"))
+        industry_dir = AGENT_ROOT / industry
+        if not industry_dir.exists():
+            # Phase 1 (CRE refocus): vertical archived under _archived/; its
+            # routing add-on test is N/A until un-archived. See docs/CYRENZA_NORTH_STAR.md.
+            continue
+        agents = list(industry_dir.glob("*.yaml"))
         assert agents, f"no agents under {industry}"
         spec = yaml.safe_load(agents[0].read_text()) or {}
         guidance = spec.get("tool_usage_guidance", "")
@@ -181,6 +186,12 @@ def test_domain_native_tools_wired_by_industry():
 
 def test_hr_talent_management_routing_mentions_cv_shortlist():
     spec_path = AGENT_ROOT / "business" / "hr_talent_management_v3.yaml"
+    if not spec_path.exists():
+        import pytest
+        pytest.skip(
+            "business vertical archived in Phase 1 (CRE refocus); add-on test "
+            "N/A until un-archived — see docs/CYRENZA_NORTH_STAR.md"
+        )
     spec = yaml.safe_load(spec_path.read_text()) or {}
     guidance = spec.get("tool_usage_guidance", "")
     # The business industry add-on calls out CV shortlists explicitly.
