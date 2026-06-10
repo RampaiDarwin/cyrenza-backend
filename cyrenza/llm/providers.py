@@ -126,7 +126,17 @@ class AnthropicProvider(LLMProvider):
         if self._client is None:
             import anthropic
             settings = get_settings()
-            self._client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
+            if (settings.anthropic_transport or "api").strip().lower() == "bedrock":
+                # Claude via Amazon Bedrock — the AWS Activate credits path.
+                # Auth comes from the standard AWS credential chain (env vars /
+                # shared config); needs the SDK's bedrock extra (boto3/botocore).
+                self._client = anthropic.AsyncAnthropicBedrock(
+                    aws_region=settings.aws_region or "us-east-1",
+                )
+            else:
+                self._client = anthropic.AsyncAnthropic(
+                    api_key=settings.anthropic_api_key
+                )
         return self._client
 
     @property
@@ -147,11 +157,23 @@ class AnthropicProvider(LLMProvider):
     ) -> AsyncIterator[StreamEvent]:
         client = self._get_client()
 
+        # Bedrock model ids differ from API ids ("us.anthropic...-v1:0"
+        # inference profiles). With transport=bedrock, settings.bedrock_model_id
+        # overrides EVERY Anthropic model id at call time — same collapse
+        # pattern as chat_model_gemini / local_model.
+        settings = get_settings()
+        model_id = model.model_id
+        if (
+            (settings.anthropic_transport or "api").strip().lower() == "bedrock"
+            and settings.bedrock_model_id
+        ):
+            model_id = settings.bedrock_model_id
+
         # Tier F1 — system_prompt may be a block-list with
         # ``cache_control`` tags. Anthropic accepts both shapes on
         # the ``system`` kwarg; the SDK forwards the list verbatim.
         kwargs: dict[str, Any] = {
-            "model": model.model_id,
+            "model": model_id,
             "max_tokens": max_tokens,
             "system": system_prompt,
             "messages": messages,

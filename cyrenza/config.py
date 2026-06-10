@@ -143,6 +143,20 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-4-6"
     anthropic_max_tokens: int = 32768
+    # Claude transport (2026-06-10, AWS Activate path): "api" hits
+    # api.anthropic.com with anthropic_api_key; "bedrock" hits Amazon Bedrock
+    # via the standard AWS credential chain (AWS_ACCESS_KEY_ID / profile).
+    # With "bedrock", set bedrock_model_id to the Bedrock model or
+    # inference-profile id (confirm via `aws bedrock list-foundation-models`,
+    # e.g. "us.anthropic.claude-sonnet-4-6-...-v1:0"); it overrides every
+    # Anthropic model id at call time (the chat_model_gemini collapse pattern).
+    # FLIP-DAY CHECKLIST (see docs/gtm/aws_activate_application.md): set
+    # ANTHROPIC_TRANSPORT=bedrock + BEDROCK_MODEL_ID + AWS creds, remove the
+    # claude->gpt lines from _DEAD_PROVIDER_REDIRECT in llm/registry.py, and
+    # set ARTIFACT_SYNTHESIS_MODEL to a claude id.
+    anthropic_transport: str = "api"
+    aws_region: str = "us-east-1"
+    bedrock_model_id: str = ""
     openai_api_key: str = ""
     google_api_key: str = ""
 

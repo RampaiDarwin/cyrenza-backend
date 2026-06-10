@@ -84,9 +84,12 @@ Phase 2 splits in two; only **2b** needs model credits.
 1. **[founder — done/doing]** AWS Activate submitted (pack: `../gtm/aws_activate_application.md`);
    Microsoft Founders Hub next (same pack — in THEIR description say "Azure OpenAI", not Bedrock:
    name the ecosystem you're applying to). Rotate both exposed `AQ.` Gemini keys.
-2. **[me — tonight, credit-free]** Pre-wire the **AnthropicBedrock** provider (`anthropic` SDK's
-   `AnthropicBedrock` client) into `cyrenza/llm/providers.py` + unit tests (mocked) — so AWS approval
-   day is a config flip + live run, not a build.
+2. **[me — DONE 2026-06-10]** Bedrock pre-wire shipped: `ANTHROPIC_TRANSPORT=bedrock` constructs
+   `AsyncAnthropicBedrock` from the AWS credential chain; `BEDROCK_MODEL_ID` collapses every
+   Anthropic model id at call time (chat_model_gemini pattern). 4 unit tests (mocked SDK), 50-test
+   sweep green; `anthropic[bedrock]` extra installed + pinned (botocore was missing — caught now,
+   not on flip day). **Flip-day = .env only** (+ remove the claude lines from
+   `_DEAD_PROVIDER_REDIRECT` in `llm/registry.py` — checklist in `config.py` comment).
 3. **[me — tonight, time-boxed]** Attempt **2a #5** (last credit-free item): end-to-end plumbing on
    real local infra — Postgres/Redis/Weaviate up, embeddings on Gemini free (separate quota), agent
    turn on flash-lite (quota remains) → gate is "the path runs", NOT output quality. If infra
