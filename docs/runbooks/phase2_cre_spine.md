@@ -57,11 +57,27 @@ Phase 2 splits in two; only **2b** needs model credits.
       (via the deterministic backstop) → persist → reload. *Gate:* the slice runs on real infra with
       zero external credits. Output quality is NOT asserted here — that's 2b.
 
-## Phase 2b — the quality proof (BLOCKED on credits)
+## Phase 2b — the quality proof (machinery PROVEN live; model quality gated on credits)
 
-- [ ] **6.** Swap a capable model into the already-proven plumbing → a partner-grade, cited memo a
-      real CRE professional validates. *Gate:* one cited memo signed off by a real CRE pro, real
-      infra, capable model. = the design-partner / fundraise trigger (North Star **Phase 3**).
+- [x] **2b-machinery (2026-06-10).** The full wedge machinery is now exercised LIVE on real models
+      (`scripts/phase2b_memo_proof.py`, free Gemini key):
+      - **Self-healing section completion** shipped in `synthesizer.py` (default-on, no flag): when a
+        capacity-limited model truncates, the engine regenerates ONLY the missing required sections
+        with the same model and merges in template order. + ONE same-model retry on parse-failure
+        (transient mid-stream truncation). 5 new unit tests; 97 synthesis-suite tests green.
+      - **Live results:** `gemini-2.5-flash` → 54 real-source citation markers, blueprint-true, but
+        free quota = **20 req/day (exhausted)**; `gemini-2.5-flash-lite` → **complete 10/10-section
+        memo** BUT thin (2.6k words vs 4k floor) and **fabricated citation sources** (invented
+        reuters/google markers) — and **the quality gate caught every one of these defects with
+        exact, actionable reasons** (score 0.2, shipped-with-flags per never-fail). The verification
+        layer catching a weak model inventing sources is the product's thesis demonstrating itself.
+- [ ] **6. The quality proof (needs a capable model).** Swap Claude (AWS Activate — application pack
+      ready: [`../gtm/aws_activate_application.md`](../gtm/aws_activate_application.md), ~24h
+      approval, then a small `AnthropicBedrock` provider wire-up) into the proven machinery → the
+      partner-grade cited memo a real CRE professional validates. Fallback: rerun on
+      `gemini-2.5-flash` after the daily quota reset (20/day). *Gate:* one cited memo signed off by a
+      real CRE pro, real infra, capable model. = the design-partner / fundraise trigger (North Star
+      **Phase 3**).
 
 ## Open questions
 

@@ -111,6 +111,7 @@ async def synthesize(
     last_latency = 0.0
 
     for model in models_to_try:
+      for parse_attempt in range(2):
         try:
             response = await _complete_once(
                 model=model,
@@ -128,18 +129,56 @@ async def synthesize(
             sections = _to_sections(parsed)
             title = parsed.get("title") or spec.title
 
+            # Self-healing section completion (2026-06-10): capacity-limited
+            # models (free-tier Gemini Flash, local Ollama) truncate long
+            # multi-section documents mid-output — the salvage parser keeps
+            # the completed sections, but required sections are simply absent.
+            # When that happens, ask the SAME model for ONLY the missing
+            # required sections in follow-up passes and merge. Default-on, no
+            # flag: it only activates when sections are actually missing, so
+            # capable one-shot models are unaffected. Best-effort — any
+            # failure ships the first-pass draft (never-fail-artifact).
+            extra_in = extra_out = 0
+            extra_lat = 0.0
+            try:
+                sections, extra_in, extra_out, extra_lat = (
+                    await _complete_missing_sections(
+                        spec=spec,
+                        model=model,
+                        system_prompt=system_prompt,
+                        messages=messages,
+                        title=title,
+                        sections=sections,
+                        out_cap=out_cap,
+                    )
+                )
+            # rationale: section self-completion is best-effort; any failure ships the first-pass draft
+            except Exception:
+                pass
+
             return SynthesisResult(
                 title=title,
                 sections=sections,
                 model_used=response.model_used,
-                input_tokens=response.input_tokens,
-                output_tokens=response.output_tokens,
-                latency_ms=response.latency_ms,
+                input_tokens=response.input_tokens + extra_in,
+                output_tokens=response.output_tokens + extra_out,
+                latency_ms=response.latency_ms + extra_lat,
                 quality_score=0.0,  # populated by quality gate downstream
             )
         except SynthesizerError as e:
-            # Parse error — the raw text exists but was malformed. Don't try
-            # more models for parse errors: they're model-independent.
+            # Parse error — usually a transient mid-stream truncation on
+            # capacity-limited models (free-tier / local): the stream cuts
+            # before even one section completes, so salvage has nothing.
+            # Truncation is stochastic → ONE same-model retry; a repeat
+            # failure is treated as the structural parse error it then is.
+            if parse_attempt == 0:
+                logger.warning(
+                    "artifact_synthesis_parse_retry_same_model",
+                    model=model.model_id,
+                    error=str(e),
+                    raw_len=len(last_raw),
+                )
+                continue
             errors.append(f"{model.model_id}: parse error: {e}")
             logger.warning(
                 "artifact_synthesis_parse_error",
@@ -159,7 +198,9 @@ async def synthesize(
                 provider=model.provider,
                 error=str(e),
             )
-            continue
+            break  # provider-level failure — move to the next model
+      else:
+        continue
 
     raise SynthesizerError(
         f"All synthesis providers failed. Last error chain: {'; '.join(errors)}"
@@ -223,6 +264,173 @@ async def _complete_once(
         output_tokens=output_tokens,
         latency_ms=latency_ms,
     )
+
+
+# ---------------------------------------------------------------------------
+# Self-healing section completion — regenerate ONLY missing required sections
+# when a capacity-limited model truncated the one-shot document.
+# ---------------------------------------------------------------------------
+
+_MAX_COMPLETION_PASSES = 3
+
+
+_HEADING_STOPWORDS = {"and", "the", "of"}
+
+
+def _norm_heading(h: str) -> str:
+    words = re.sub(r"[^a-z0-9]+", " ", (h or "").lower()).split()
+    return " ".join(w for w in words if w not in _HEADING_STOPWORDS)
+
+
+def _heading_matches(a: str, b: str) -> bool:
+    """Tolerant heading match: exact (normalized), containment either way,
+    or word-set Jaccard >= 0.7 — covers 'Financial Returns (Levered/Unlevered)'
+    vs 'Financial Returns'."""
+    na, nb = _norm_heading(a), _norm_heading(b)
+    if not na or not nb:
+        return False
+    if na == nb or na in nb or nb in na:
+        return True
+    wa, wb = set(na.split()), set(nb.split())
+    if not wa or not wb:
+        return False
+    return len(wa & wb) / len(wa | wb) >= 0.7
+
+
+def _required_headings_for(spec: ArtifactSpec) -> list[str]:
+    """Required section headings from the spec's resolved template, falling
+    back to the registry template for the artifact_type. Empty list when no
+    template applies (generic content) — completion then never triggers."""
+    template = spec.resolved_template
+    if not template:
+        try:
+            from cyrenza.tools.artifact_synthesis.templates import resolve_template
+            template = resolve_template(spec.artifact_type)
+        # rationale: no template -> no required headings; completion simply stays inert
+        except Exception:
+            return []
+    try:
+        return [s.heading for s in template if getattr(s, "required", True)]
+    # rationale: malformed template object -> treat as no template; stay inert
+    except Exception:
+        return []
+
+
+def _missing_headings(
+    required: list[str], sections: list[SynthesizedSection]
+) -> list[str]:
+    have = [s.heading for s in sections]
+    return [r for r in required if not any(_heading_matches(r, h) for h in have)]
+
+
+def _order_by_template(
+    sections: list[SynthesizedSection], template_headings: list[str]
+) -> list[SynthesizedSection]:
+    """Reorder merged sections to template order; non-template extras keep
+    their relative position at the end. Orders are reassigned 1..n."""
+    def sort_key(pair: tuple[int, SynthesizedSection]):
+        idx, s = pair
+        for ti, th in enumerate(template_headings):
+            if _heading_matches(th, s.heading):
+                return (0, ti, idx)
+        return (1, idx, 0)
+
+    ordered = [s for _, s in sorted(enumerate(sections), key=sort_key)]
+    return [
+        SynthesizedSection(
+            heading=s.heading, body=s.body, order=i + 1, notes=s.notes
+        )
+        for i, s in enumerate(ordered)
+    ]
+
+
+async def _complete_missing_sections(
+    *,
+    spec: ArtifactSpec,
+    model,
+    system_prompt: str,
+    messages: list[dict[str, Any]],
+    title: str,
+    sections: list[SynthesizedSection],
+    out_cap: int,
+) -> tuple[list[SynthesizedSection], int, int, float]:
+    """Generate any missing REQUIRED sections with the same model and merge.
+
+    Returns (sections, extra_input_tokens, extra_output_tokens, extra_latency_ms).
+    Loops up to _MAX_COMPLETION_PASSES; stops early when a pass adds nothing
+    (model can't progress) or a follow-up fails to parse. Always returns a
+    usable section list — never raises past the first-pass draft.
+    """
+    required = _required_headings_for(spec)
+    missing = _missing_headings(required, sections)
+    if not missing:
+        return sections, 0, 0, 0.0
+
+    extra_in = extra_out = 0
+    extra_lat = 0.0
+    passes = 0
+    while missing and passes < _MAX_COMPLETION_PASSES:
+        passes += 1
+        done = [s.heading for s in sections]
+        follow_messages = list(messages) + [
+            {
+                "role": "assistant",
+                "content": json.dumps({
+                    "title": title,
+                    "sections": [
+                        {"heading": h, "body": "[already written]"} for h in done
+                    ],
+                }),
+            },
+            {
+                "role": "user",
+                "content": (
+                    "The document above is INCOMPLETE — these required sections "
+                    "are still missing: " + "; ".join(missing) + ". Generate "
+                    "ONLY the missing sections now, using those exact heading "
+                    "names, in that order. Return ONE JSON object in the same "
+                    'format: {"sections": [{"heading": "...", "body": "..."}]}. '
+                    "Do NOT repeat sections already written. Apply the same "
+                    "rules as the original request — including the citation-"
+                    "marker requirement on every numeric claim and each "
+                    "section's minimum word count."
+                ),
+            },
+        ]
+        try:
+            resp = await _complete_once(
+                model=model,
+                system_prompt=system_prompt,
+                messages=follow_messages,
+                max_tokens=min(out_cap, model.max_output_tokens),
+            )
+            extra_in += resp.input_tokens
+            extra_out += resp.output_tokens
+            extra_lat += resp.latency_ms
+            new_sections = _to_sections(_parse_synthesis_json(resp.raw_text))
+        # rationale: a failed follow-up pass ends completion; ship what we have
+        except Exception:
+            break
+
+        added = 0
+        for ns in new_sections:
+            if any(_heading_matches(ns.heading, s.heading) for s in sections):
+                continue
+            sections.append(ns)
+            added += 1
+        if added == 0:
+            break
+        missing = _missing_headings(required, sections)
+
+    sections = _order_by_template(sections, required)
+    logger.info(
+        "artifact_synthesis_section_completion",
+        passes=passes,
+        recovered=len(sections),
+        still_missing=len(missing),
+        model=model.model_id,
+    )
+    return sections, extra_in, extra_out, extra_lat
 
 
 # ---------------------------------------------------------------------------
