@@ -88,9 +88,16 @@ Phase 2 splits in two; only **2b** needs model credits.
       **Phase 3**).
       **Execution plan (infra VERIFIED UP 2026-06-10: Weaviate healthy :8080, Postgres :5433,
       Redis :6379; demo asset shipped: `../demo/cyrenza_demo_ic_memo.docx` — 71 footnotes, 0 orphans):**
-      1. Boot the app against the live stack; rerun `scripts/slice1_walk.py` as-is on the Azure
-         DeepSeek wiring (smoke: HTTP + auth + agent turn on the new provider; first read on
-         DeepSeek **tool-calling** quality — the big unknown).
+      1. ~~Boot + walk smoke~~ — **DONE 2026-06-10: STRICT WALK PASSED (exit 0, every step).**
+         signup → workspace → login → 15.2-min agent turn (200) → **artifact persisted (count=1,
+         DeepSeek called create_artifact NATIVELY after 5 web_search rounds — no backstop needed)**
+         → re-login → conversation persisted (2 messages). Also live for the first time:
+         Verification-Before-Denial (agent opened with "the vault contains no prior firm work on
+         Harbour Logistics"), Gemini embeddings round-trip, memory write to fresh 768-dim Weaviate.
+         Three bugs found+fixed en route (see commit 7e11700): backstop crash on tool-calling
+         models, stale 1536-dim Weaviate collections, walk client budget. **Note for Phase-3 UX:**
+         full memo turn = 12-15 min on DeepSeek sync; streaming UI + async artifact generation is
+         the product answer, the walk's stream=false just exposes it.
       2. Author synthetic deal documents (rent-roll CSV, T-12 statement, anchor-lease text — same
          Atlantic Quarter numbers so outputs are comparable).
       3. Extend the walk: upload docs → vault indexes (gemini embeddings, free tier — separate
