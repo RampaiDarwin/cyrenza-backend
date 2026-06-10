@@ -731,3 +731,61 @@ class TestYAMLCoverage:
         for t in ("memo", "markup_document", "draft_agreement",
                   "application_filing", "comparative_analysis"):
             assert t in HEAVY_DELIVERABLES
+
+
+class TestHeadinglessPlanFallback:
+    """2026-06-10 (live smoke P0): some models write a substantive planning
+    turn but skip the literal '## PROPOSED PLAN' heading. The old derivation
+    anchored EXECUTING on that heading, so 'Proceed.' re-entered PLANNING
+    forever — the arc was hostage to model formatting. Approval after any
+    substantive assistant turn in an active arc now executes."""
+
+    def _msgs(self, *pairs):
+        return [{"role": r, "content": c} for r, c in pairs]
+
+    def test_approval_after_headingless_assistant_turn_executes(self):
+        from cyrenza.pipeline.plan_mode import derive_plan_phase
+        phase = derive_plan_phase(
+            plan_mode_active=True,
+            conversation_messages=self._msgs(
+                ("user", "Credit memo for the Atlantic Quarter facility..."),
+                ("assistant", "Here is my sizing analysis and approach: DSCR binds at..."),
+            ),
+            current_user_message="Proceed.",
+        )
+        assert phase == "executing"
+
+    def test_first_turn_approval_phrasing_still_plans(self):
+        # "go ahead and produce X" as the FIRST message of an arc must not
+        # skip planning — there is no assistant turn to approve yet.
+        from cyrenza.pipeline.plan_mode import derive_plan_phase
+        phase = derive_plan_phase(
+            plan_mode_active=True,
+            conversation_messages=[],
+            current_user_message="go ahead and produce the credit memo",
+        )
+        assert phase == "planning"
+
+    def test_replan_request_beats_headingless_approval(self):
+        from cyrenza.pipeline.plan_mode import derive_plan_phase
+        phase = derive_plan_phase(
+            plan_mode_active=True,
+            conversation_messages=self._msgs(
+                ("user", "Credit memo please"),
+                ("assistant", "My approach: ..."),
+            ),
+            current_user_message="actually wait, let's replan this",
+        )
+        assert phase == "planning"
+
+    def test_headinged_plan_still_works_unchanged(self):
+        from cyrenza.pipeline.plan_mode import derive_plan_phase
+        phase = derive_plan_phase(
+            plan_mode_active=True,
+            conversation_messages=self._msgs(
+                ("user", "Credit memo please"),
+                ("assistant", "## PROPOSED PLAN\n\n**Objective:** memo..."),
+            ),
+            current_user_message="lgtm, run it",
+        )
+        assert phase == "executing"

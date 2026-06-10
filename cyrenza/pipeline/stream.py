@@ -2503,24 +2503,36 @@ async def run_pipeline(
                     MAX_PRODUCTION_GATE_RETRIES,
                 )
                 from cyrenza.pipeline._production_gate import (
+                    DetectionResult as _ProdGateResult,
+                )
+                from cyrenza.pipeline._production_gate import (
                     build_remediation_messages as _build_prod_retry,
                 )
                 from cyrenza.pipeline._production_gate import (
                     detect as _detect_prod_gate,
                 )
-                _prod_check = _detect_prod_gate(
-                    agent=agent,
-                    intent_artifact_expected=bool(
-                        getattr(_intent, "artifact_expected", False)
-                    ),
-                    # 2026-06-10 (6b walk): pass the authoritative per-call
-                    # log. _turn_tool_results is a dict keyed by tool name
-                    # holding COMPACT projections (web tools only) — it can
-                    # never contain a create_artifact row, and iterating it
-                    # yielded string keys, crashing the gate mid-turn.
-                    turn_tool_results=all_tool_calls,
-                    round_had_tool_calls=bool(round_tool_calls),
-                )
+                # 2026-06-10 (live smoke, P0/P1): the gate must stand down
+                # during the PLANNING phase. A planning turn is REQUIRED to
+                # end without an artifact, and the clamp has removed
+                # create_artifact from tool_defs — firing the gate here
+                # pinned tool_choice to a tool the provider couldn't see,
+                # burning the forced round into all_providers_failed.
+                if _plan_mode_phase == "planning":
+                    _prod_check = _ProdGateResult(triggered=False)
+                else:
+                    _prod_check = _detect_prod_gate(
+                        agent=agent,
+                        intent_artifact_expected=bool(
+                            getattr(_intent, "artifact_expected", False)
+                        ),
+                        # 2026-06-10 (6b walk): pass the authoritative per-call
+                        # log. _turn_tool_results is a dict keyed by tool name
+                        # holding COMPACT projections (web tools only) — it can
+                        # never contain a create_artifact row, and iterating it
+                        # yielded string keys, crashing the gate mid-turn.
+                        turn_tool_results=all_tool_calls,
+                        round_had_tool_calls=bool(round_tool_calls),
+                    )
                 if (
                     _prod_check.triggered
                     and _production_gate_retries_used

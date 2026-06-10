@@ -507,6 +507,27 @@ def derive_plan_phase(
 
     # Step 2 — no plan ever proposed for this arc.
     if most_recent_plan_idx is None:
+        # 2026-06-10 (live smoke, P0): deadlock-proof fallback. Some
+        # models write a perfectly good planning turn but skip the
+        # literal "## PROPOSED PLAN" heading — the old rule then kept
+        # the arc in PLANNING forever ("Proceed." could never reach
+        # EXECUTING because step 4 anchors on the heading). When plan
+        # mode is active, the user replies with an approval, and a
+        # substantive assistant turn already exists in the arc, treat
+        # that turn as the de-facto plan: the user approved what the
+        # assistant proposed, whatever heading it carried.
+        has_prior_assistant = any(
+            isinstance(m, dict)
+            and m.get("role") == "assistant"
+            and _extract_text(m.get("content")).strip()
+            for m in msgs
+        )
+        if (
+            has_prior_assistant
+            and not is_user_replan_request(current_user_message)
+            and is_user_approval(current_user_message)
+        ):
+            return "executing"
         return "planning"
 
     # Step 3 (Phase C) — the latest user message is a replan request.
