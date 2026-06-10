@@ -95,4 +95,58 @@ async def main():
         print("\n=== SAMPLE SECTION:", getattr(s0, "heading", ""), "===")
         print(getattr(s0, "body", "")[:1400])
 
+    # --- Persist + render (2026-06-10): the demo asset -----------------
+    # Earlier runs printed a preview and discarded the memo; the 1.0 run
+    # was unrecoverable. Now every run saves the full sections JSON and a
+    # rendered DOCX (native footnotes via the real renderer path), then
+    # self-verifies the bytes: PK magic, footnote refs present, zero [?]
+    # orphan sentinels, zero raw [PROV:/[WEB: leaks in document.xml.
+    import io, json, pathlib, zipfile
+    from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
+    from cyrenza.tools.artifact_synthesis.renderer_bridge import (
+        to_renderer_inputs,
+    )
+
+    outdir = pathlib.Path(__file__).resolve().parent.parent / "docs" / "demo"
+    outdir.mkdir(parents=True, exist_ok=True)
+    inputs = to_renderer_inputs(res)
+    (outdir / "cyrenza_demo_ic_memo.json").write_text(json.dumps({
+        "model_used": res.model_used,
+        "quality_score": getattr(res, "quality_score", None),
+        "gate_failed": getattr(res, "quality_gate_failed", None),
+        "total_words": tw,
+        "headings": [s.heading for s in res.sections],
+        "sections": [
+            {"heading": s.heading, "body": s.body} for s in res.sections
+        ],
+    }, indent=1))
+
+    render_spec = RenderSpec(
+        title=inputs["title"],
+        content=inputs["content"],   # markdown blob; sections=None so the
+        sections=None,               # native-footnote path drives layout
+        branding=None,
+        charts=[],
+        table_data=None,
+        agent_name="cre-investment-memo",
+        professional_format=True,
+    )
+    blob = RENDERERS["docx"].render(render_spec)
+    docx_path = outdir / "cyrenza_demo_ic_memo.docx"
+    docx_path.write_bytes(blob)
+
+    z = zipfile.ZipFile(io.BytesIO(blob))
+    docxml = z.read("word/document.xml").decode("utf-8", errors="replace")
+    try:
+        footxml = z.read("word/footnotes.xml").decode("utf-8", errors="replace")
+    except KeyError:
+        footxml = ""
+    print("\n=== DOCX RENDER ===")
+    print("path          :", docx_path)
+    print("bytes         :", len(blob), "| PK magic:", blob[:2] == b"PK")
+    print("footnote refs :", docxml.count("footnoteReference"))
+    print("orphan [?]    :", docxml.count("[?]") + footxml.count("[?]"))
+    leaks = sum(docxml.count(t) for t in ("[PROV:", "[WEB:", "[FACT:"))
+    print("raw marker leaks in body:", leaks)
+
 asyncio.run(main())
