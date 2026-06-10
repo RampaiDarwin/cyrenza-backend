@@ -56,11 +56,22 @@ class DocxRenderer:
                 consultation_metadata=spec.consultation_metadata,
                 locale=_locale,
             )
+        # 2026-06-10 (6b walk): when the content carries citation markers,
+        # the composed sentinel body MUST drive the render. create_artifact
+        # passes synthesis sections alongside content; _create_docx's
+        # sections branch previously won, discarding the composed body —
+        # every marker leaked raw into the document ([PROV:...] visible
+        # to the reader), zero footnotes were emitted, and
+        # professional_format=not sections also disabled the cover/TOC on
+        # exactly the documents that deserve them. The composed body
+        # carries the "## heading" structure, so nothing is lost.
+        use_sections = None if footnote_bodies else spec.sections
+        professional = spec.professional_format or bool(footnote_bodies)
         return _create_docx(
-            spec.title, body, spec.sections,
+            spec.title, body, use_sections,
             branding=spec.branding, charts=spec.charts,
             agent_name=spec.agent_name,
-            professional_format=spec.professional_format,
+            professional_format=professional,
             footnote_bodies=footnote_bodies,
             locale=_locale,
         )

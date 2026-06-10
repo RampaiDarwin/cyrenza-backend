@@ -394,9 +394,25 @@ async def synthesize_artifact(spec: ArtifactSpec) -> SynthesisResult:
             model_override=escalated_model_id,
         )
     except SynthesizerError as e:
-        raise SynthesisEngineError(
-            f"Quality gate failed on first attempt; retry also failed: {e}"
-        ) from e
+        # NEVER-FAIL also covers a CRASHED retry (2026-06-10, found live in
+        # the 6b walk): the first draft scored 0.65 — nine words short in ONE
+        # section — then the escalated retry got empty provider responses
+        # twice and this path RAISED, discarding the marker-rich draft. The
+        # tool's last-ditch prose wrap then shipped a memo with ZERO
+        # provenance rows and review_status=not_reviewed. A scored draft in
+        # hand always beats a crash: ship it with its caveats, exactly like
+        # the both-attempts-failed branch below.
+        logger.warning(
+            "artifact_synthesis_retry_crashed_shipping_first_draft",
+            artifact_type=spec.artifact_type,
+            first_score=round(report.score, 3),
+            retry_error=str(e)[:200],
+        )
+        result.quality_score = report.score
+        result.quality_notes = report.error_messages()
+        result.quality_gate_failed = True
+        _apply_house_style_labels(result, spec.house_style)
+        return result
 
     retry_result.retried = True
     retry_report = evaluate(retry_result, spec)

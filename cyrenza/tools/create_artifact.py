@@ -600,6 +600,62 @@ class CreateArtifactTool(BaseTool):
                     fallback_narrative=ctx.accumulated_text or "",
                     agent_name=ctx.agent_name or "",
                 )
+                # 6b (2026-06-10): make vault citations DETERMINISTIC for
+                # synthesis. Whether real [PROV] markers reached the memo
+                # used to depend on the agent hand-copying chunk ids into
+                # findings — model roulette on the core product promise
+                # (one walk cited 3 real chunks; the next cited none and
+                # satisfied coverage purely with [ESTIMATE] flags). The
+                # turn log already projects every vault read this turn
+                # (chunk_id / source_file_id / page / filename / preview),
+                # so hand the synthesizer ready-made markers to copy
+                # verbatim, with the provenance they support.
+                try:
+                    _turn_log = getattr(ctx, "tool_results_this_turn", None) or {}
+                    _avail: list[dict] = []
+                    for _vt in ("vault_search", "vault_fetch_chunks",
+                                "vault_fetch_file"):
+                        for _hit in (_turn_log.get(_vt) or []):
+                            if not isinstance(_hit, dict):
+                                continue
+                            _cid = str(_hit.get("chunk_id") or "")
+                            _fid = str(_hit.get("source_file_id") or "")
+                            if not (_cid and _fid):
+                                continue
+                            _avail.append({
+                                "marker": (
+                                    f"[PROV:{_cid}:{_fid}:"
+                                    f"{int(_hit.get('page') or 0)}]"
+                                ),
+                                "source": (_hit.get("filename") or "")[:120],
+                                "supports": (
+                                    _hit.get("preview")
+                                    or _hit.get("section_path") or ""
+                                )[:160],
+                            })
+                    _seen_m: set[str] = set()
+                    _avail = [
+                        a for a in _avail
+                        if not (a["marker"] in _seen_m
+                                or _seen_m.add(a["marker"]))
+                    ][:40]
+                    if _avail:
+                        spec.findings.extras["available_vault_citations"] = {
+                            "instruction": (
+                                "These citation markers reference REAL "
+                                "chunks read from the tenant vault THIS "
+                                "TURN. Every figure or term taken from "
+                                "these sources MUST carry its matching "
+                                "marker COPIED VERBATIM. Do not invent "
+                                "marker ids, and do not flag vault-sourced "
+                                "figures as [ESTIMATE] — flags are only "
+                                "for genuinely derived analysis."
+                            ),
+                            "citations": _avail,
+                        }
+                # rationale: citation-availability injection is best-effort; synthesis proceeds without it
+                except Exception:
+                    pass
                 # Phase 7 Stage 4: resolve per-tenant template override +
                 # house style. Best-effort — on lookup failure the spec
                 # keeps its defaults and synthesis falls back to base

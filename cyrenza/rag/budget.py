@@ -87,9 +87,24 @@ async def _get_or_create(
         ),
         reset_at_utc=_next_utc_midnight(datetime.now(UTC)),
     )
-    db.add(row)
-    await db.flush()
-    return row
+    # Race-safe insert (2026-06-10, found live in the 6b walk): two
+    # ingestion tasks for simultaneously-uploaded files both reached this
+    # INSERT for a brand-new tenant. The loser's UniqueViolation poisoned
+    # its WHOLE session ("transaction has been rolled back...") and killed
+    # the ingestion task downstream — the file sat in "processing" forever.
+    # A SAVEPOINT confines the failed INSERT; the loser then reads the row
+    # the winner created and carries on.
+    from sqlalchemy.exc import IntegrityError
+    try:
+        async with db.begin_nested():
+            db.add(row)
+            await db.flush()
+        return row
+    except IntegrityError:
+        winner = await db.get(TenantEmbeddingBudgetRow, tenant_id)
+        if winner is not None:
+            return winner
+        raise
 
 
 async def check_and_reserve(

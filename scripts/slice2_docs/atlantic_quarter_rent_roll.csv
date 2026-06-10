@@ -1,0 +1,19 @@
+Atlantic Quarter - Rent Roll as at 31 May 2026,,,,,,,
+Property: Atlantic Quarter; Sea Point Main Road; Cape Town,,,,,,,
+Total GLA (sqm): 10440; Occupied (sqm): 9500; Occupancy: 91.0%; WALT (years): 4.2,,,,,,,
+Suite,Tenant,GLA_sqm,Rent_R_per_sqm_month,Monthly_Rent_R,Escalation,Lease_Start,Lease_Expiry
+G01-G04,National Grocer Holdings Ltd (Anchor),3200,185,592000,8.0% fixed annual,2020-07-01,2030-06-30
+1A,Meridian Advisory Partners (Pty) Ltd,2100,165,346500,8.0% fixed annual,2023-04-01,2028-03-31
+2A,HiveWorks Flexible Offices (Pty) Ltd,1800,150,270000,7.5% fixed annual,2022-12-01,2027-11-30
+2B,Cape Dental Studio,310,142,44020,CPI + 2%,2024-02-01,2027-01-31
+2C,Atlas Couriers CC,295,138,40710,CPI + 2%,2023-08-01,2026-07-31
+3A,Bergview Accounting Inc,420,141,59220,CPI + 2%,2024-06-01,2029-05-31
+3B,Solace Skin & Laser (Pty) Ltd,265,139,36835,CPI + 2%,2023-11-01,2026-10-31
+3C,Two Oceans Travel (Pty) Ltd,250,140,35000,CPI + 2%,2024-01-01,2027-12-31
+3D,Harbourline Architects,330,143,47190,CPI + 2%,2024-09-01,2029-08-31
+4A,Signal Hill Media (Pty) Ltd,280,138,38640,CPI + 2%,2023-05-01,2026-04-30
+4B,Quayside Wealth Management,250,141,35250,CPI + 2%,2024-03-01,2028-02-29
+VAC-2D,Vacant,460,0,0,n/a,n/a,n/a
+VAC-4C,Vacant,480,0,0,n/a,n/a,n/a
+TOTALS,,10440,,1545365,,,
+Notes:,"Occupied monthly gross rental R1545365 (R18.54m annualised). Anchor = 28% of in-place income. Expiry cluster 2027-2028 = 38% of GLA (HiveWorks; Cape Dental; Two Oceans; Meridian). Recoveries billed separately per lease.",,,,,,

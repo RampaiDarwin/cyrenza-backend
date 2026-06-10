@@ -82,10 +82,29 @@ Phase 2 splits in two; only **2b** needs model credits.
       see `tests/test_provenance_flags_and_slugs.py`) and 2 strangler caps in
       `live_equivalent_model` (gemini 8k, local 4k). Claude-on-Bedrock is now OPTIONAL polish /
       provider redundancy, no longer the blocker.
-- [ ] **6b. The remaining Phase-2 gate:** real deal documents through vault/RAG end-to-end (the
-      AGENT gathers + cites real vault pages — today's findings were hand-fed) and **a real CRE
-      professional validates the memo**. = the design-partner / fundraise trigger (North Star
-      **Phase 3**).
+- [x] **6b ENGINEERING: CLOSED (2026-06-10, walk #5 PASSED — `scripts/slice2_cre_walk.py`).**
+      Three real deal documents (rent roll CSV, T-12, anchor lease — `scripts/slice2_docs/`)
+      uploaded over HTTP → indexed (3/3) → `cre-investment-memo` agent read all three
+      (vault_search + 3× vault_fetch_file + calculator runs) → IC memo DOCX whose **36 native
+      footnotes reference ALL THREE real uploaded vault file UUIDs** → persisted → survives
+      re-login. The design-partner demo exists: documents in, signable cited memo out.
+      **Five production bugs found+fixed by the walk** (none findable by mocked tests):
+      (1) deliverable-backstop crash on tool-calling models (dict-shape) — 7e11700;
+      (2) never-fail gap: crashed retry discarded a scored marker-rich draft;
+      (3) DocxRenderer sections-vs-footnotes conflict — every synthesized DOCX ever produced
+      via create_artifact had raw [PROV:] leaks, no footnotes, and no cover/TOC
+      (goldens re-baselined WITH footnotes, incl. the Sea Point CMA);
+      (4) tenant_embedding_budgets get-or-create race — simultaneous uploads killed an
+      ingestion task, files stuck in "processing" forever;
+      (5) vault-citation roulette: vault tools never emitted ready-made markers (web tools do),
+      so real [PROV] citations depended on agent diligence — create_artifact now injects the
+      turn's vault reads as copy-verbatim markers into synthesis findings (deterministic).
+- [ ] **6b HUMAN HALF (= Phase 3 trigger): a real CRE professional validates the memo.**
+      Founder action: put the Atlantic Quarter memo in front of one CRE person.
+      **Follow-ups (non-blocking):** prov VALIDATION reports `weaviate_unavailable` inside the
+      request context while Weaviate is up (fail-open; investigate the validator's client path);
+      `cyrenza.eval.benchmarks` import drift breaks 6 tests in test_followup_items.py
+      (pre-existing); vault tools should emit `citation_marker` natively (web parity).
       **Execution plan (infra VERIFIED UP 2026-06-10: Weaviate healthy :8080, Postgres :5433,
       Redis :6379; demo asset shipped: `../demo/cyrenza_demo_ic_memo.docx` — 71 footnotes, 0 orphans):**
       1. ~~Boot + walk smoke~~ — **DONE 2026-06-10: STRICT WALK PASSED (exit 0, every step).**
