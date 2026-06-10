@@ -165,6 +165,25 @@ content + sections both present):**
    desks). Website rewrite spec ready for the FE team: `../gtm/website_rewrite_spec.md` — gates the
    Anthology application + outreach.
 
+## Tier-1 agent live smoke (2026-06-10 night) — two platform findings, agents themselves validated
+
+`cre-credit-memo` first live turns (two-turn HTTP smoke, Atlantic Quarter R111m facility):
+the AGENT is sound — Verification-Before-Denial opened the turn correctly ("I cannot find any
+prior firm work… runs entirely on the user-supplied figures"), then firm_knowledge_check → web →
+16 calculator calls → substantive sizing analysis. Two PLATFORM gaps surfaced:
+
+1. **P0 — plan_mode `always` is INERT on the sync chat path.** Two first-turns on an
+   always-policy agent produced zero `## PROPOSED PLAN` (skip_planning not set). The audit called
+   plan-mode detection fragile; the smoke shows entry doesn't happen at all here. Investigate
+   `pipeline/plan_mode.py` resolver wiring into the chat path (stream=false at minimum).
+   NOTE: slice1's artifact passes (finance-credit-memo, also `always`) succeeded BECAUSE plan
+   mode never engaged — green walks were unknowingly testing the no-plan path.
+2. **P1 — the production-gate forced round has no provider-flake resilience.** The backstop FIRED
+   correctly (production_gate_retry) but its pinned create_artifact round hit the Azure DeepSeek
+   intermittent flake → `all_providers_failed` (fallback chain = credit-dead models) → turn
+   failed open with analysis text and NO artifact. Mirror the synthesis-layer same-model retry
+   on the forced round, and revisit FALLBACK_CHAINS while only one live provider exists.
+
 ## Nightly real-infra CI (wired 2026-06-10)
 
 `e2e-walks` job added to `.github/workflows/nightly-workload.yml`: Postgres+Redis+Weaviate
