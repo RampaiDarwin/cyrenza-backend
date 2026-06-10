@@ -137,6 +137,49 @@ def verify_artifact_produced(
                 measured_words=words,
             )
 
+    # 2026-06-10 (four-format audit): a structurally hollow XLSX — a
+    # workbook whose only sheet is the unrenamed default "Sheet" with
+    # almost no populated cells — is ~14KB of zip container and sails
+    # past the bytes floor while delivering nothing. Open it and check
+    # for actual cells. Renderer-side fixes make legitimate output
+    # always carry named sheets + content; this is the backstop.
+    if fmt == "xlsx" and file_bytes:
+        try:
+            import io as _io
+
+            from openpyxl import load_workbook
+            wb = load_workbook(_io.BytesIO(bytes(file_bytes)), read_only=True)
+            populated = 0
+            for ws in wb.worksheets:
+                for row in ws.iter_rows():
+                    for c in row:
+                        if c.value not in (None, ""):
+                            populated += 1
+                            if populated >= 2:
+                                break
+                    if populated >= 2:
+                        break
+                if populated >= 2:
+                    break
+            only_default = wb.sheetnames == ["Sheet"]
+            if populated < 2 or (only_default and populated < 2):
+                return IntegrityCheck(
+                    ok=False,
+                    reason="hollow_workbook",
+                    detail=(
+                        "The XLSX workbook has effectively no populated "
+                        "cells. Likely cause: no table_data was supplied "
+                        "and the content was empty. Pass table_data "
+                        "(headers/rows or sheets) for spreadsheet output, "
+                        "or use docx/pdf for narrative documents."
+                    ),
+                    measured_bytes=size,
+                    measured_words=synthesis_word_count or 0,
+                )
+        # rationale: integrity backstop is best-effort — an unparseable-but-nonempty workbook should not crash the gate; the bytes floor already passed
+        except Exception:
+            pass
+
     return IntegrityCheck(
         ok=True,
         measured_bytes=size,

@@ -117,3 +117,69 @@ class TestCurrencyPrefixedClaims:
     def test_zar_claim_coverable_by_marker(self):
         text = "price of R185,000,000 [PROV:om-001:broker-om:0] agreed."
         assert provenance_coverage(text) == 1.0
+
+
+class TestXlsxNarrativeFallback:
+    """2026-06-10 (four-format audit): content-without-table_data used to
+    dump the whole narrative into column A of a sheet named "Sheet" — a
+    memo wearing a spreadsheet costume. Markdown narrative now becomes a
+    Document workbook (one named sheet per "## section"); truly hollow
+    workbooks are rejected by the integrity gate."""
+
+    def test_markdown_content_becomes_named_section_sheets(self):
+        import io
+
+        from openpyxl import load_workbook
+
+        from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
+        content = (
+            "## Executive Summary\n\nNOI is R15.7m and rising.\n\n"
+            "## Risks and Mitigants\n\nAnchor concentration at 28%."
+        )
+        blob = RENDERERS["xlsx"].render(RenderSpec(
+            title="Memo", content=content, sections=None, branding=None,
+            charts=[], table_data=None, agent_name="t",
+            professional_format=True,
+        ))
+        wb = load_workbook(io.BytesIO(blob))
+        assert "Sheet" not in wb.sheetnames
+        assert "Executive Summary" in wb.sheetnames
+        assert "Risks and Mitigants" in wb.sheetnames
+        ws = wb["Executive Summary"]
+        texts = [c.value for row in ws.iter_rows() for c in row if c.value]
+        assert any("NOI is R15.7m" in str(t) for t in texts)
+
+    def test_integrity_gate_rejects_hollow_workbook(self):
+        import io
+
+        from openpyxl import Workbook
+
+        from cyrenza.tools.artifact_integrity import verify_artifact_produced
+        wb = Workbook()  # single default "Sheet", zero cells
+        buf = io.BytesIO()
+        wb.save(buf)
+        check = verify_artifact_produced(
+            file_bytes=buf.getvalue(), synthesis_used=False, format="xlsx",
+        )
+        assert not check.ok
+        assert check.reason == "hollow_workbook"
+
+    def test_integrity_gate_accepts_real_workbook(self):
+        import io
+
+        from openpyxl import Workbook
+
+        from cyrenza.tools.artifact_integrity import verify_artifact_produced
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Rent Roll"
+        ws["A1"] = "Tenant"
+        ws["B1"] = "GLA"
+        ws["A2"] = "Anchor"
+        ws["B2"] = 3200
+        buf = io.BytesIO()
+        wb.save(buf)
+        check = verify_artifact_produced(
+            file_bytes=buf.getvalue(), synthesis_used=False, format="xlsx",
+        )
+        assert check.ok

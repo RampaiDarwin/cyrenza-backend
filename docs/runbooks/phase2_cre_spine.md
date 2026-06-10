@@ -115,11 +115,10 @@ content + sections both present):**
   EMPTY and no Sources slide despite 39 markers on this input shape — the sections path doesn't
   wire titles. Tier-2 priority (decks aren't the CRE wedge deliverable); fix before any
   pptx-typed artifact ships.
-- **XLSX ⚠⚠ gap:** content-without-table_data produces a near-empty single "Sheet" workbook
-  (14KB) that would PASS the byte-floor integrity gate — a silent garbage deliverable. The G.4
-  engine is real but only engages when table_data is supplied. Needed before the Underwriting
-  Model agent ships xlsx: either require table_data for xlsx or render sections as sheets;
-  plus an integrity check for "workbook with one empty default sheet".
+- ~~XLSX gap~~ — **FIXED 2026-06-10 (same day):** markdown narrative without table_data now renders
+  as a Document workbook (one named sheet per "## section", wrapped text; tab-separated text keeps
+  the cell-split path; the default "Sheet" name never ships), AND the integrity gate gained a
+  `hollow_workbook` backstop (rejects workbooks with <2 populated cells). 3 new tests.
 - Memo-density note from the real-world comparison: real deal docs run ~19 numeric tokens/100w
   vs our 9 — per-section word floors push prose; consider table-aware floors in the blueprint.
       **Execution plan (infra VERIFIED UP 2026-06-10: Weaviate healthy :8080, Postgres :5433,
@@ -165,6 +164,17 @@ content + sections both present):**
    real CRE professional; design-partner outreach: REdimension LP REITs + bank property-finance
    desks). Website rewrite spec ready for the FE team: `../gtm/website_rewrite_spec.md` — gates the
    Anthology application + outreach.
+
+## Nightly real-infra CI (wired 2026-06-10)
+
+`e2e-walks` job added to `.github/workflows/nightly-workload.yml`: Postgres+Redis+Weaviate
+service containers, app boot, then BOTH proven walks (slice1 strict + slice2 cited-memo) against
+the hosted model — the audit's "make the tests real" item. **Founder action to activate: add repo
+secrets** `AZURE_AI_BASE_URL`, `AZURE_AI_API_KEY`, `GOOGLE_API_KEY_NIGHTLY` (optional
+`LOCAL_MODEL_ID`). Until then the job exists and can be manually dispatched once secrets land.
+Note: the pre-existing `workload` + `replay-full` nightly jobs still point at
+ANTHROPIC/OPENAI_API_KEY_NIGHTLY secrets (credit-dead) — expect them red until those are funded
+or repointed.
 
 ## Open questions
 

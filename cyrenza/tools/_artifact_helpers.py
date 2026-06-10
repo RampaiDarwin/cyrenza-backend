@@ -489,11 +489,64 @@ def _create_xlsx(
                 wb=wb,
             )
     elif content:
-        # Tab-separated / line-separated content fallback.
-        ws = default_sheet
-        for row_idx, line in enumerate(content.strip().split("\n"), 1):
-            for col_idx, cell_value in enumerate(line.split("\t"), 1):
-                _write_cell(ws, row_idx, col_idx, cell_value.strip())
+        # 2026-06-10 (four-format audit): the old fallback dumped the entire
+        # narrative one-line-per-row into column A of a sheet still named
+        # "Sheet" — a memo wearing a spreadsheet costume. Now:
+        #   * genuinely tabular text (tab-separated) keeps the cell-split path;
+        #   * markdown-ish narrative ("## " sections) becomes a readable
+        #     Document workbook — one named sheet per section, wrapped text;
+        #   * either way the default sheet never ships named "Sheet".
+        stripped = content.strip()
+        if "\t" in stripped:
+            ws = default_sheet
+            ws.title = (title or "Data")[:31] or "Data"
+            for row_idx, line in enumerate(stripped.split("\n"), 1):
+                for col_idx, cell_value in enumerate(line.split("\t"), 1):
+                    _write_cell(ws, row_idx, col_idx, cell_value.strip())
+        else:
+            import re as _re
+            parts = _re.split(r"^##\s+", stripped, flags=_re.M)
+            preamble = parts[0].strip()
+            sections: list[tuple[str, str]] = []
+            for chunk in parts[1:]:
+                head, _, body_txt = chunk.partition("\n")
+                sections.append((head.strip(), body_txt.strip()))
+            if not sections:
+                sections = [((title or "Document")[:31], preamble)]
+                preamble = ""
+            used: set[str] = set()
+            first = True
+            for head, body_txt in sections:
+                name = _re.sub(r"[\\/*?\[\]:]", "", head)[:31] or "Section"
+                base, n = name, 2
+                while name in used:
+                    name = f"{base[:28]}_{n}"
+                    n += 1
+                used.add(name)
+                if first:
+                    ws = default_sheet
+                    ws.title = name
+                    first = False
+                else:
+                    ws = wb.create_sheet(title=name)
+                row_idx = 1
+                tcell = _write_cell(ws, row_idx, 1, head)
+                tcell.font = Font(bold=True, size=13, name="Calibri")
+                row_idx += 2
+                source_text = (
+                    (preamble + "\n\n" + body_txt) if preamble else body_txt
+                )
+                preamble = ""
+                for para in source_text.split("\n\n"):
+                    para = para.strip()
+                    if not para:
+                        continue
+                    cell = _write_cell(ws, row_idx, 1, para)
+                    cell.alignment = Alignment(
+                        wrap_text=True, vertical="top",
+                    )
+                    row_idx += 1
+                ws.column_dimensions["A"].width = 110
 
     buffer = io.BytesIO()
     wb.save(buffer)
