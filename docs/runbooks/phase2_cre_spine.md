@@ -86,6 +86,19 @@ Phase 2 splits in two; only **2b** needs model credits.
       AGENT gathers + cites real vault pages — today's findings were hand-fed) and **a real CRE
       professional validates the memo**. = the design-partner / fundraise trigger (North Star
       **Phase 3**).
+      **Execution plan (infra VERIFIED UP 2026-06-10: Weaviate healthy :8080, Postgres :5433,
+      Redis :6379; demo asset shipped: `../demo/cyrenza_demo_ic_memo.docx` — 71 footnotes, 0 orphans):**
+      1. Boot the app against the live stack; rerun `scripts/slice1_walk.py` as-is on the Azure
+         DeepSeek wiring (smoke: HTTP + auth + agent turn on the new provider; first read on
+         DeepSeek **tool-calling** quality — the big unknown).
+      2. Author synthetic deal documents (rent-roll CSV, T-12 statement, anchor-lease text — same
+         Atlantic Quarter numbers so outputs are comparable).
+      3. Extend the walk: upload docs → vault indexes (gemini embeddings, free tier — separate
+         quota) → `cre-investment-memo` agent turn → agent gathers via vault tools.
+      4. Assert the memo's `[PROV:...]` markers reference REAL chunk/file ids from the upload (not
+         model-constructed slugs) → render DOCX → persist → re-login → still there.
+      5. Founder eyeballs the demo DOCX *before* step 3 effort: if the memo reads wrong to a human,
+         blueprint tweaks come first — cheaper than re-running the slice.
 
 ## Now → tomorrow (2026-06-10 → 06-11) — execution order
 
