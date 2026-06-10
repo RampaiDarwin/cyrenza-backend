@@ -105,6 +105,23 @@ Phase 2 splits in two; only **2b** needs model credits.
       request context while Weaviate is up (fail-open; investigate the validator's client path);
       `cyrenza.eval.benchmarks` import drift breaks 6 tests in test_followup_items.py
       (pre-existing); vault tools should emit `citation_marker` natively (web parity).
+
+**Four-format audit (2026-06-10, live probe on the real create_artifact input shape —
+content + sections both present):**
+- **DOCX ✓** 42 footnotes, 0 leaks, TOC — fixed in the 6b batch.
+- **PDF ✓** twin sections-vs-footnotes bug found + fixed same day: 0 leaks, Footnotes
+  appendix, 42 clickable links, outline. PDF goldens re-baselined (84/84 green).
+- **PPTX ⚠ gap:** renders without leaks (marker substitution works) BUT every slide title is
+  EMPTY and no Sources slide despite 39 markers on this input shape — the sections path doesn't
+  wire titles. Tier-2 priority (decks aren't the CRE wedge deliverable); fix before any
+  pptx-typed artifact ships.
+- **XLSX ⚠⚠ gap:** content-without-table_data produces a near-empty single "Sheet" workbook
+  (14KB) that would PASS the byte-floor integrity gate — a silent garbage deliverable. The G.4
+  engine is real but only engages when table_data is supplied. Needed before the Underwriting
+  Model agent ships xlsx: either require table_data for xlsx or render sections as sheets;
+  plus an integrity check for "workbook with one empty default sheet".
+- Memo-density note from the real-world comparison: real deal docs run ~19 numeric tokens/100w
+  vs our 9 — per-section word floors push prose; consider table-aware floors in the blueprint.
       **Execution plan (infra VERIFIED UP 2026-06-10: Weaviate healthy :8080, Postgres :5433,
       Redis :6379; demo asset shipped: `../demo/cyrenza_demo_ic_memo.docx` — 71 footnotes, 0 orphans):**
       1. ~~Boot + walk smoke~~ — **DONE 2026-06-10: STRICT WALK PASSED (exit 0, every step).**

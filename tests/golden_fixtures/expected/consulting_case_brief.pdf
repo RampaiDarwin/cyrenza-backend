@@ -17,7 +17,7 @@ endobj
 endobj
 4 0 obj
 <<
-/Contents 14 0 R /MediaBox [ 0 0 612 792 ] /Parent 13 0 R /Resources <<
+/Contents 20 0 R /MediaBox [ 0 0 612 792 ] /Parent 19 0 R /Resources <<
 /Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
 >> /Rotate 0 /Trans <<
 
@@ -27,7 +27,7 @@ endobj
 endobj
 5 0 obj
 <<
-/Contents 15 0 R /MediaBox [ 0 0 612 792 ] /Parent 13 0 R /Resources <<
+/Contents 21 0 R /MediaBox [ 0 0 612 792 ] /Parent 19 0 R /Resources <<
 /Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
 >> /Rotate 0 /Trans <<
 
@@ -37,61 +37,116 @@ endobj
 endobj
 6 0 obj
 <<
-/Outlines 8 0 R /PageMode /UseNone /Pages 13 0 R /Type /Catalog
+/Border [ 0 0 0 ] /Contents () /Dest [ 10 0 R /XYZ 78 676.8 0 ] /Rect [ 60 591 64.448 600.6 ] /Subtype /Link /Type /Annot
 >>
 endobj
 7 0 obj
+<<
+/Border [ 0 0 0 ] /Contents () /Dest [ 10 0 R /XYZ 78 663.8 0 ] /Rect [ 253.4 461.8 257.848 471.4 ] /Subtype /Link /Type /Annot
+>>
+endobj
+8 0 obj
+<<
+/Border [ 0 0 0 ] /Contents () /Dest [ 10 0 R /XYZ 78 650.8 0 ] /Rect [ 250.64 407.8 255.088 417.4 ] /Subtype /Link /Type /Annot
+>>
+endobj
+9 0 obj
+<<
+/Annots [ 6 0 R 7 0 R 8 0 R ] /Contents 22 0 R /MediaBox [ 0 0 612 792 ] /Parent 19 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 
+  /Trans <<
+
+>> /Type /Page
+>>
+endobj
+10 0 obj
+<<
+/Contents 23 0 R /MediaBox [ 0 0 612 792 ] /Parent 19 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+11 0 obj
+<<
+/Outlines 13 0 R /PageMode /UseNone /Pages 19 0 R /Type /Catalog
+>>
+endobj
+12 0 obj
 <<
 /Author (Cyrenza) /CreationDate (D:NORMALIZED) /Creator (\(unspecified\)) /Keywords () /ModDate (D:NORMALIZED) /Producer (ReportLab PDF Library - \(opensource\)) 
   /Subject (Atlas Growth Strategy \204 Case Team Brief) /Title (Atlas Growth Strategy \204 Case Team Brief) /Trapped /False
 >>
 endobj
-8 0 obj
-<<
-/Count 4 /First 9 0 R /Last 12 0 R /Type /Outlines
->>
-endobj
-9 0 obj
-<<
-/Dest [ 4 0 R /XYZ 60 658 0 ] /Next 10 0 R /Parent 8 0 R /Title ()
->>
-endobj
-10 0 obj
-<<
-/Dest [ 4 0 R /XYZ 60 604.8 0 ] /Next 11 0 R /Parent 8 0 R /Prev 9 0 R /Title ()
->>
-endobj
-11 0 obj
-<<
-/Dest [ 4 0 R /XYZ 60 551.6 0 ] /Next 12 0 R /Parent 8 0 R /Prev 10 0 R /Title ()
->>
-endobj
-12 0 obj
-<<
-/Dest [ 5 0 R /XYZ 60 718 0 ] /Parent 8 0 R /Prev 11 0 R /Title (Footnotes)
->>
-endobj
 13 0 obj
 <<
-/Count 2 /Kids [ 4 0 R 5 0 R ] /Type /Pages
+/Count 6 /First 14 0 R /Last 18 0 R /Type /Outlines
 >>
 endobj
 14 0 obj
 <<
-/Filter [ /ASCII85Decode /FlateDecode ] /Length 362
+/Count 3 /Dest [ 9 0 R /XYZ 60 718 0 ] /First 15 0 R /Last 17 0 R /Next 18 0 R /Parent 13 0 R 
+  /Title (Case Team Brief \204 Atlas Growth Strategy)
 >>
-stream
-Gatn!btc/1&;9LtME(_NDKZ[TcB0=)9+O:9j:[_7J/Su5Ul)WoD$T:n"]_gtBQl9(AR[tU(PR:b!b7#5KKosT"Q_+gS)MX=T?5Hb^/6@9e7Bc*Y43/^aQX[uacra2\@Cd)eJcp)A(/2#hKMt,2d^f=/oY$sCUgrj1%&B6jX&\$gf4o_PY+=<]A#.m)3<67Bl&t,i1Wg6BVDgSSl_;O+uP0lQ^#ZeAXnCTZ@V_`C22*2ab,!=ca68P"CfbNm1eN^^>DA&1gt>/eaG;5Tu\).Hi?f+fA#a!`dQ"Hs3H=42R)WMjrQ3cGt\R]0u`4&6eI_L,Cpk=keb@93D?fM+`kk\Ff_4SKMjhF_$%k=C:^CB~>endstream
 endobj
 15 0 obj
+<<
+/Dest [ 9 0 R /XYZ 60 667.8 0 ] /Next 16 0 R /Parent 14 0 R /Title (Hypothesis)
+>>
+endobj
+16 0 obj
+<<
+/Dest [ 9 0 R /XYZ 60 520.6 0 ] /Next 17 0 R /Parent 14 0 R /Prev 15 0 R /Title (Workstream Structure)
+>>
+endobj
+17 0 obj
+<<
+/Dest [ 9 0 R /XYZ 60 391.4 0 ] /Parent 14 0 R /Prev 16 0 R /Title (Deliverable Plan)
+>>
+endobj
+18 0 obj
+<<
+/Dest [ 10 0 R /XYZ 60 718 0 ] /Parent 13 0 R /Prev 14 0 R /Title (Footnotes)
+>>
+endobj
+19 0 obj
+<<
+/Count 4 /Kids [ 4 0 R 5 0 R 9 0 R 10 0 R ] /Type /Pages
+>>
+endobj
+20 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 406
+>>
+stream
+Gasaka\K`-&A@6Wh@Yig4VQRiNYKl5'aLBqEetnjTVdOPW8d7`-a($G&W3o.`h'YnT]Mp9q:#D^JAI%,N%b>OAIra!'=*ZMFaS"ib,)[ckZ9j,4"-)p#)16c9PJHh[9cf_N8+*Oq?>>j>HR5e(EStP>Z[sETro:BgXgapNpqdBd1%EsV'G?`?KWWp@@Sd)9t'CBCag21XS(h)Ja"V\%fJG!b%7_r2IN_9a7c[)f:Y8RpEG'ugM,<qLf;>o;b$e_G)H#;Wn]5$%7VniOXP;3.@)tIh=1>,gU8r,[.5Oa4L"C>,t66rBIDu1HD-B'OnB?dECI'f`G`WSY=t8<a[YX(P(N+Bpk`O2+N:>tcs-6k65k,fQ11OI[u=?BCR()XRO=`N)Q_WZFRSsfDIhYZMPM[~>endstream
+endobj
+21 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 407
+>>
+stream
+Gat=e4\rsL&;KrWMK^T[WU2Z_1=AM4^egsU()BiZ+-7"P>cRdM*%)")[7.*9MPKe-T'(,.`')VbQT6ac(euM.K3WuuO@)4i:'R=VH]uqqBdh]J.qlf$lO)@SM`F6N$=/u<K,^;Z$8YWKm03r6Ph#(%?5OViU+-VO<K=?;lI?X1)s"DF9F4Ds`UB4V-tRXl"_!@<:j>I"3_#,h:>5.FMc6JS9ls*4)MJd`?qH`1gUUL'YWjIqDYTi=5p2]913^9-L>Dh3]P]g$1/Mo-==l@kl8@$==.#5+eV1+d`'/5fS=QGKo7AfEB>`*7$,#"ABm/e3]cZ-Jj635_H?&ophp$ORi;W4Cg5W8Dk6L`s\Hq\0ReOsnH:0^7DJ=;aT1)V#.I'rHgFmFA7d$0hH5HeBr0k[W~>endstream
+endobj
+22 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 1249
+>>
+stream
+Gat=j;01GN&BE]('`68$ODAfPf`o'6+uE"U;s)NHGCAF=fSWO99<KO-\PI]*)p!_2kMcLN8Ab5f^\cp-!uE%cF%o;XWs%:-oY;]54Fe5-!@2%13Z7i4lt.G'&Nf%/3%em:.^pq@h<i&Z-=brL]9G">RY#:a;0$/IE,QFJ/Dn<rO9s.0Arn]M_Nj-Ii>e$LOSmM]fQ4`Nm(q.tjSCT^]:4?b_IapZ4i/'1-m9"oh<+k-In)PSpA(5C`4k8q!(c0=%IGal)>O4Tq20sbY9(;07YnEf"n<)f"noEYfY--i,iCPLs6^:FLZ-Y&><,G.oaKq!Ahlhl`&SkLG2l)[^;[Hu43[1?bYQtcRMF:VG@L>2$@;ilMqdbD"1K.rY5M,(-K3`<i@NY7@8\TE<LI#F6llq\#$ds]PtW#u_"@%)jI.O5i0@3-Q%ikZ<j($ZVG^YKDYQG$jA>D`<)WD1%'Z?='q.dH<.GUtoj9sQ"s9_K:S:gM1S'tgOh\s4Q(m+3ON!!r"JHc)i5Bk_XlfZdW+"mI)a0n`c\E;um6IC*'mX(]@tA?oUt/pa29OuLFAe.:5,.:BY/N)_cEW`r_%k+6#7DW;g^DCm1UZ?oUW\8V#,<u991-7'`q5-<[Q*_$$RU;CCl"D*(g2ma$C3P&1;rf<!nRTC<K<3<Be!n,oFk@W"_O24p'XQi=2)/Qc^>4K]HLT8+2&h]B\qlr<Cpb:_9LQqg,k,NPPOicbC>`@;&a(>':,:P[0H!Q3#Z<*s4.%`KXBdC'-gX/`aEk<d&kK2G/Mt-IZMnI(?[Ai?2.P><YRZ/,%YU#7DGQa4"ET.#(*X.lQ(7bW0h0rV(:2;/C/cY9)qlprGQL5Z]0\sVf;7h"qH+[?hPf%p:]fTMa-X)nmY-d`*:2ZldP#kGtj3cNL&4i195#nJdP[tYmWh!mFU[=B=?H8JpC380_E5+M2FXAbXuKQOSSUu3YZRPOu`GsP%,4oL:PN1d1U4uTQsG).+l3d3jDr!:[BU3N5.8\WRP-h=Esr3M@+n;V/2$(L.sE>YDg-o6K.>nM*F"KP#iV%""Ul]c5,9kJp-hi5Fa^oK\?=>G=W7NDe*W*?=M6VRB18Y*I^AR6Z<(NH]4)r<VlfD6NNfl:snoT^W6cukM7VMYRfCR<`.W<1&j\b/)-6\[I??7cb<05_(NM[`-atIS6^`>,ru5L.T;m+m\CB@>8/KN-3!e`g+N@?FPZQn9>T1ACMKN]d04tZ<Wr^-!fpCQC&~>endstream
+endobj
+23 0 obj
 <<
 /Filter [ /ASCII85Decode /FlateDecode ] /Length 560
 >>
 stream
-Gat=g:NN!Z&B4,;'^t7/JjA=VTsqU3qp8rPXZ?*,AJqEY\<7]oDdOZX3,tEuP$pji<m/575(Fi](Nh6p^bU\[U7_qj*],&QnuqhYc[O3c-g>l;OlW%A"]M@?XJ"a"EJ-an'&,iarm<QV``dM;WN\+W0VU\g-Y!O3.^VGn$AkUZ`VpnK?c_-:`\a>k6?1]-+Nt[OXCifu0Pd4KS66;X3)7fo%5q"E-CEdI.Eb$jZ3W!-WMBDmPQL1Pa`fiE?$-c&Yn1/8L<t;AU@DC+7P0,/5b7[K1T1rX<S*YI1I=<(]%1%1QHH45kH25X587/J),BFL6'40bb:CH"&uTB5RUXLWV=(cdf./JXY8b)uZ;:d74=.?_'X)Cn,`$BSX1g`IHh(RcZNJ.^)aW.-6,fIk:r[9cD&ah55YaiGGu0h)+-_L5ObPNP0%gm'r"`MannN8G:LF,Rs&-=0SA52l5b!4H,*;`\P(\&M*dM'0F4;:ZIi&C\YemTu?*B7dH*hJmYM-/Db*1*8\u^ka[qtAq7XCg2_6Mm$K.=-IMI$j?N*Y1ifjBWDraG~>endstream
+Gat=g:NN!Z&B4,;'^t7/JjA=VTsqU3qp8rPXZ?*,AJqEY\<7]oDdOZX3,tEuP$pji<m/575(Fi](Nh6p^bU\[U7_qj*],&QnuqhYc[O3c-g>l;OlW%A"]M@?XJ"a"EJ-an'&,iarm<QV``dM;WN\+W0VU\g-Y!O3.^VGn$AkUZ`VpnK?c_-:`\a>k6?1]-+Nt[OXCifu0Pd4KS66;X3)7fo%5q"E-CEdI.Eb$jZ3W!-WMBDmPQK57P4*Sh]BUY,@Ni7O%&*F`7H:_5NEZ==JNE>!Al'f9X0+6qB7t`0FKMrA/<s5Ic<G59IjhCs1Rul"K-G@NQWJi#,u2cI28tr89AOHSY#ek9?T3/uA>'LMGY2XH-sk`f8.a[/=+,DqpZ0/PB*X6F2hJ>:Jr2c_To@UQg,MWHJXhbmo:RZ15:?tJ+q7m)?*Yd-q(9%LjjiRnT"b2.rhXM?3.V5aJN!Jp6m2<A,mj&$4n?6@k,:N>r\+cA@>/'t]3ZHRo4["e?F=(fPp`'OF]fULDqW\lNV#[DJn)R'#$#-q'YPX](q[3[ZbMU)raZ~>endstream
 endobj
 xref
-0 16
+0 24
 0000000000 65535 f 
 0000000061 00000 n 
 0000000102 00000 n 
@@ -99,24 +154,32 @@ xref
 0000000321 00000 n 
 0000000516 00000 n 
 0000000711 00000 n 
-0000000796 00000 n 
-0000001126 00000 n 
-0000001198 00000 n 
-0000001286 00000 n 
-0000001389 00000 n 
-0000001493 00000 n 
-0000001591 00000 n 
-0000001657 00000 n 
-0000002110 00000 n 
+0000000854 00000 n 
+0000001003 00000 n 
+0000001153 00000 n 
+0000001378 00000 n 
+0000001574 00000 n 
+0000001661 00000 n 
+0000001992 00000 n 
+0000002066 00000 n 
+0000002237 00000 n 
+0000002339 00000 n 
+0000002464 00000 n 
+0000002572 00000 n 
+0000002672 00000 n 
+0000002751 00000 n 
+0000003248 00000 n 
+0000003746 00000 n 
+0000005087 00000 n 
 trailer
 <<
 /ID [<NORMALIZED><NORMALIZED>]
 % ReportLab generated PDF document -- digest (opensource)
 
-/Info 7 0 R
-/Root 6 0 R
-/Size 16
+/Info 12 0 R
+/Root 11 0 R
+/Size 24
 >>
 startxref
-2761
+5738
 %%EOF

@@ -49,11 +49,19 @@ class PdfRenderer:
                 consultation_metadata=spec.consultation_metadata,
                 locale=_locale,
             )
+        # 2026-06-10 (6b walk, DOCX twin): when the content carries citation
+        # markers, the composed sentinel body must drive the render — the
+        # sections branch otherwise discards it, leaking raw [PROV:...]
+        # tokens into the PDF with zero footnotes and no professional
+        # chrome. Same fix as docx.py; the composed body keeps the
+        # "## heading" structure.
+        use_sections = None if footnote_bodies else spec.sections
+        professional = spec.professional_format or bool(footnote_bodies)
         return _create_pdf(
-            spec.title, body, spec.sections,
+            spec.title, body, use_sections,
             branding=spec.branding, charts=spec.charts,
             agent_name=spec.agent_name,
-            professional_format=spec.professional_format,
+            professional_format=professional,
             footnote_bodies=footnote_bodies,
             locale=_locale,
         )

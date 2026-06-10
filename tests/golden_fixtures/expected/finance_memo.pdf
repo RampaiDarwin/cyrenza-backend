@@ -17,17 +17,42 @@ endobj
 endobj
 4 0 obj
 <<
-/Contents 14 0 R /MediaBox [ 0 0 612 792 ] /Parent 13 0 R /Resources <<
-/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
->> /Rotate 0 /Trans <<
-
->> 
-  /Type /Page
+/Border [ 0 0 0 ] /Contents () /Dest [ 10 0 R /XYZ 78 663.8 0 ] /Rect [ 203.95 575.64 208.398 585.24 ] /Subtype /Link /Type /Annot
 >>
 endobj
 5 0 obj
 <<
-/Contents 15 0 R /MediaBox [ 0 0 612 792 ] /Parent 13 0 R /Resources <<
+/Border [ 0 0 0 ] /Contents () /Dest [ 10 0 R /XYZ 78 591.8 0 ] /Rect [ 166.15 557.64 170.598 567.24 ] /Subtype /Link /Type /Annot
+>>
+endobj
+6 0 obj
+<<
+/Border [ 0 0 0 ] /Contents () /Dest [ 10 0 R /XYZ 78 676.8 0 ] /Rect [ 60 521.64 64.448 531.24 ] /Subtype /Link /Type /Annot
+>>
+endobj
+7 0 obj
+<<
+/Border [ 0 0 0 ] /Contents () /Dest [ 10 0 R /XYZ 78 639.8 0 ] /Rect [ 151.15 443.88 155.598 453.48 ] /Subtype /Link /Type /Annot
+>>
+endobj
+8 0 obj
+<<
+/Border [ 0 0 0 ] /Contents () /Dest [ 10 0 R /XYZ 78 615.8 0 ] /Rect [ 106.67 407.88 111.118 417.48 ] /Subtype /Link /Type /Annot
+>>
+endobj
+9 0 obj
+<<
+/Annots [ 4 0 R 5 0 R 6 0 R 7 0 R 8 0 R ] /Contents 20 0 R /MediaBox [ 0 0 612 792 ] /Parent 19 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 
+  /Trans <<
+
+>> /Type /Page
+>>
+endobj
+10 0 obj
+<<
+/Contents 21 0 R /MediaBox [ 0 0 612 792 ] /Parent 19 0 R /Resources <<
 /Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
 >> /Rotate 0 /Trans <<
 
@@ -35,55 +60,61 @@ endobj
   /Type /Page
 >>
 endobj
-6 0 obj
+11 0 obj
 <<
-/Outlines 8 0 R /PageMode /UseNone /Pages 13 0 R /Type /Catalog
+/Outlines 13 0 R /PageMode /UseNone /Pages 19 0 R /Type /Catalog
 >>
 endobj
-7 0 obj
+12 0 obj
 <<
 /Author (Cyrenza) /CreationDate (D:NORMALIZED) /Creator (\(unspecified\)) /Keywords () /ModDate (D:NORMALIZED) /Producer (ReportLab PDF Library - \(opensource\)) 
   /Subject (Q2 2026 Rate-Path Memo) /Title (Q2 2026 Rate-Path Memo) /Trapped /False
 >>
 endobj
-8 0 obj
-<<
-/Count 4 /First 9 0 R /Last 12 0 R /Type /Outlines
->>
-endobj
-9 0 obj
-<<
-/Dest [ 4 0 R /XYZ 60 658 0 ] /Next 10 0 R /Parent 8 0 R /Title ()
->>
-endobj
-10 0 obj
-<<
-/Dest [ 4 0 R /XYZ 60 604.8 0 ] /Next 11 0 R /Parent 8 0 R /Prev 9 0 R /Title ()
->>
-endobj
-11 0 obj
-<<
-/Dest [ 4 0 R /XYZ 60 551.6 0 ] /Next 12 0 R /Parent 8 0 R /Prev 10 0 R /Title ()
->>
-endobj
-12 0 obj
-<<
-/Dest [ 5 0 R /XYZ 60 718 0 ] /Parent 8 0 R /Prev 11 0 R /Title (Footnotes)
->>
-endobj
 13 0 obj
 <<
-/Count 2 /Kids [ 4 0 R 5 0 R ] /Type /Pages
+/Count 6 /First 14 0 R /Last 18 0 R /Type /Outlines
 >>
 endobj
 14 0 obj
 <<
-/Filter [ /ASCII85Decode /FlateDecode ] /Length 341
+/Count 3 /Dest [ 9 0 R /XYZ 60 658 0 ] /First 15 0 R /Last 17 0 R /Next 18 0 R /Parent 13 0 R 
+  /Title (Q2 Rate-Path Memo)
 >>
-stream
-Gatn!h+kjA%#+0A'^$*jQGma*VRK*TRiuVn02QLsBNdZo8\@5^;LZ23EAKIm/)*,aHl@U!LN6Wii&4t(,7l(^JSJI8b]+HKRi3b?'jC!Z]JPlE^.fV)aOqJkX0efn>V-h0fO<;NqT5Hn4QE,rYLa%AKUXMZL0@+BH$`JtN7GVi(*Dffle,>2,-:ITpE#CYW#Wqt;fQ%+MJKHJ5*IS0D%HJ3ZBRem\t+BcLins;3Pr%MMBY-Qahl`H'^$V/d5IMPS,_92N1)QM0iO;8e4I(e84PX^_C6$&MR#rM`M`0iO/9pS4f9N@j%K@a6`f&QpX]tb-%D%#AE7@b+]+du31;o~>endstream
 endobj
 15 0 obj
+<<
+/Dest [ 9 0 R /XYZ 60 612.12 0 ] /Next 16 0 R /Parent 14 0 R /Title (Summary)
+>>
+endobj
+16 0 obj
+<<
+/Dest [ 9 0 R /XYZ 60 480.36 0 ] /Next 17 0 R /Parent 14 0 R /Prev 15 0 R /Title (Market View)
+>>
+endobj
+17 0 obj
+<<
+/Dest [ 9 0 R /XYZ 60 366.6 0 ] /Parent 14 0 R /Prev 16 0 R /Title (Positioning)
+>>
+endobj
+18 0 obj
+<<
+/Dest [ 10 0 R /XYZ 60 718 0 ] /Parent 13 0 R /Prev 14 0 R /Title (Footnotes)
+>>
+endobj
+19 0 obj
+<<
+/Count 2 /Kids [ 9 0 R 10 0 R ] /Type /Pages
+>>
+endobj
+20 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 950
+>>
+stream
+GatUr_/e6`&;KX9`EkT"4(H6m/Ru8f,],T5L4f]=QVJ%q<9)PqW+:\Sp0AP'8n(I:@up+m2:Au6rfWr4i^<$T;?36-E-b*,15LD]ona4L'mtseIsOg7["4#99g9+i]fNPGBJU\'Tc\L^B.;d"Q2u&0!-_!`S7,=@?m#gL#3&u$^TAlW/r]o>&&4h(71ATJoa$=A:Y,.-#j3^go<A&9@C1qBJCV8+`?L@fbQeoHYU1;9W;uc:aXnjN*Z_a%+N1(k^0QEHo@k%Y4h\deCB8:!"Vc+?I:e,\I;1`GK574%9RU-E-bWhR\qT0KS/$^2U:!\,F/e,A<p;%>UP,og(`od]O*Ee1@jr<;^5lo+'h+j`>nfD3"Dc^X&VNlO9blrs.+%:_V/Yb@Y'G:K\:C!gVk?lo"%`fh0^`nsh,dFJCb3&(p:2,r5U(#M],:TI1N:2h_]Q#?em[!p(jD&#5Ef\&Znka4@A9P0dT#?oCu3:qYmo<2eJ>q*Zk_jtAtWBWQrKo5nIh-3d>j;e!]QCaOj4cii]\$6cF%Y94@bTJAP'Ll"(nDGa?1,4-9;n'CBIJ!ONCC6@EL2t573G!#gJrQdTR+kcW?\2nAC',6&Y2[^(.etpC.c6)\`4ZV^NrHn\[6t05(EB3VY^<WYc-Ae7,S&.Ad@HfB^AOiJ-WZg6=BE$i8?k(R>p[&-fKs!lFK_J<I<=[)b[F"G,4Z7OM+8F#8g>"EN=nA@g)"\@=`;3)CTEO6rdLJn$QAbT<@ea,$*119KoF4.5&oJ43q?aCJ<sH)KE14st2Zp\^ogV-Y5nPEhQ!R7o\&d*hm$43qE<#ok;5LC.r;>h>+46GMS0]N/#nK3RemI39^Lb`sWJOdMKPD@;g]m)i>k$08Yr;*<a^7\d/>@Jor`qAn37@<EYAC\LDs[?)]1<AmS4"MKfp'7P$=N^\@/2V0bWrW+UR@NY~>endstream
+endobj
+21 0 obj
 <<
 /Filter [ /ASCII85Decode /FlateDecode ] /Length 710
 >>
@@ -91,32 +122,38 @@ stream
 Gat='>Ar4L'Ro4HHuGbnEFS)tZF=ZhHWdbbn1pukA:h?#-`4=$j580;[o,]K:olW;kN%",+&bSqU&J=u^o%4M*X-*lN'S,?@.4V4#-FfS2Np(VJn3WG/(cC9Be&>T?(.FU`Pcnud(X.#&^0[ZXU+@)S`3[Ll3;lJ(qfT;BLIc;iiqTC>VJ9fD35O5<pfd\L$Me`:%Rb]7/n7-%%DC`MA7k&=TXnQgbZS&'*7fYah8A!X3Mo"N^R#e`7)Cu8b4TF%9D+kTH=$$#!G8aVj+<K($5ed2-)YWX;os[\FVF>@GsJb\WguF:_]M?iAf2]`8`kU2QM\NLNZm//TiKrSk8Y`SnLBaGm=_/]Rt79XQM!a-E2W7YB/LZipRk$I#0,\8@&!gp+uQr%8S9bMatduppe[,kl<bnZ3\HZ,W(ik(nmQ*RAf:3htGRRL%u:7X4<)teqKBhL#mWo:i]U>_m-5aT2!c_TfJOpMI<\/b*eZTOTu8g,]K/1m@`^OG/P3apb<G&A>!R)5h5Al9U-S0%&HkP;!837Q)":UpJEEA\=O(D6L?lm??*3SENaJ&hENJb$[Sr7jRN;,d5qHPlcHHCY=#IH>eBfR!AWkif3GJ<2)'DP:tEPT<<"Qh2L<4g$#(Hl=U5r+9QSAI0JEHSghA^^nqO$.DlD40dOqq;1ZkO'r\gt)8n\X`n&HB+[Ar(%r[hE_rW$%cG;T~>endstream
 endobj
 xref
-0 16
+0 22
 0000000000 65535 f 
 0000000061 00000 n 
 0000000102 00000 n 
 0000000209 00000 n 
 0000000321 00000 n 
-0000000516 00000 n 
-0000000711 00000 n 
-0000000796 00000 n 
-0000001086 00000 n 
-0000001158 00000 n 
-0000001246 00000 n 
-0000001349 00000 n 
-0000001453 00000 n 
-0000001551 00000 n 
-0000001617 00000 n 
-0000002049 00000 n 
+0000000473 00000 n 
+0000000625 00000 n 
+0000000772 00000 n 
+0000000924 00000 n 
+0000001076 00000 n 
+0000001313 00000 n 
+0000001509 00000 n 
+0000001596 00000 n 
+0000001887 00000 n 
+0000001961 00000 n 
+0000002107 00000 n 
+0000002207 00000 n 
+0000002324 00000 n 
+0000002427 00000 n 
+0000002527 00000 n 
+0000002594 00000 n 
+0000003635 00000 n 
 trailer
 <<
 /ID [<NORMALIZED><NORMALIZED>]
 % ReportLab generated PDF document -- digest (opensource)
 
-/Info 7 0 R
-/Root 6 0 R
-/Size 16
+/Info 12 0 R
+/Root 11 0 R
+/Size 22
 >>
 startxref
-2850
+4436
 %%EOF
