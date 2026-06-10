@@ -340,7 +340,11 @@ def live_equivalent_model(model: ModelInfo) -> ModelInfo:
                 provider="openai",  # OpenAIProvider targets the Gemini compat endpoint
                 display_name=f"Gemini ({mid})",
                 context_window=1_000_000,
-                max_output_tokens=8_192,
+                # 2026-06-10: was 8_192 — it silently strangled synthesis output
+                # (memos truncated ~6k tokens) regardless of the registry's real
+                # per-model caps. Gemini 2.5 models support 65k output; the
+                # synthesis out_cap (16k) governs the actual request.
+                max_output_tokens=65_536,
                 input_price_per_m=0.0,
                 output_price_per_m=0.0,
                 supports_tools=True,
@@ -352,8 +356,13 @@ def live_equivalent_model(model: ModelInfo) -> ModelInfo:
                 model_id=local,
                 provider="openai",  # routed through OpenAIProvider -> openai_base_url
                 display_name=f"Local ({local})",
-                context_window=32_768,
-                max_output_tokens=4_096,
+                # 2026-06-10: LOCAL_MODEL now also fronts hosted OpenAI-compatible
+                # endpoints (Azure AI Foundry partner models — DeepSeek/Grok/Kimi),
+                # not just small Ollama models. The old 32k/4k caps strangled
+                # multi-section synthesis; 16k matches the synthesis out_cap and
+                # was probe-verified against the Azure DeepSeek deployment.
+                context_window=128_000,
+                max_output_tokens=16_384,
                 input_price_per_m=0.0,
                 output_price_per_m=0.0,
                 supports_tools=True,

@@ -71,12 +71,20 @@ Phase 2 splits in two; only **2b** needs model credits.
         reuters/google markers) — and **the quality gate caught every one of these defects with
         exact, actionable reasons** (score 0.2, shipped-with-flags per never-fail). The verification
         layer catching a weak model inventing sources is the product's thesis demonstrating itself.
-- [ ] **6. The quality proof (needs a capable model).** Swap Claude (AWS Activate — application pack
-      ready: [`../gtm/aws_activate_application.md`](../gtm/aws_activate_application.md), ~24h
-      approval, then a small `AnthropicBedrock` provider wire-up) into the proven machinery → the
-      partner-grade cited memo a real CRE professional validates. Fallback: rerun on
-      `gemini-2.5-flash` after the daily quota reset (20/day). *Gate:* one cited memo signed off by a
-      real CRE pro, real infra, capable model. = the design-partner / fundraise trigger (North Star
+- [x] **6a. ENGINE QUALITY GATE: PASSED (2026-06-10, DeepSeek-V4-Pro on Azure / MS credits).**
+      `quality_score=1.0, gate_failed=False, zero notes` — 10/10 sections, **8,358 words, 121
+      citation markers + [ESTIMATE]/[ASSUMPTION] flags on derived analysis.** The full recovery
+      matrix fired in ONE run: gate correctly failed the under-cited first draft (27%) → tier-
+      escalation retry → retry truncated at 9 sections → **self-healing section completion recovered
+      10/10** → passed at 1.0. Path: Azure AI Foundry (`LOCAL_MODEL=DeepSeek-V4-Pro`,
+      `OPENAI_BASE_URL=<foundry>/openai/v1` — OpenAI models had zero quota; partner models worked).
+      En route, fixed 3 gate-measurement bugs (slug-id WEB/FACT grammar, flag credit, ZAR amounts —
+      see `tests/test_provenance_flags_and_slugs.py`) and 2 strangler caps in
+      `live_equivalent_model` (gemini 8k, local 4k). Claude-on-Bedrock is now OPTIONAL polish /
+      provider redundancy, no longer the blocker.
+- [ ] **6b. The remaining Phase-2 gate:** real deal documents through vault/RAG end-to-end (the
+      AGENT gathers + cites real vault pages — today's findings were hand-fed) and **a real CRE
+      professional validates the memo**. = the design-partner / fundraise trigger (North Star
       **Phase 3**).
 
 ## Now → tomorrow (2026-06-10 → 06-11) — execution order

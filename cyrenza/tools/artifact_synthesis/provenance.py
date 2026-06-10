@@ -69,8 +69,17 @@ PROV_RE = re.compile(
 # falls through to the orphan sentinel path rather than being
 # half-rendered.
 WEB_RE = re.compile(
+    # 2026-06-10: url_hash loosened from hex-only ([a-fA-F0-9]{6,24}) to the
+    # PROV field charset. Models legitimately hand-construct WEB markers when
+    # the source came from findings rather than a web_search tool result
+    # (e.g. "[WEB:rode-q1-2026:rode.co.za:2026-03-15]"); under the hex-only
+    # grammar those markers failed to match, so they neither stripped (their
+    # digits leaked into the quality gate as "uncited numeric claims") nor
+    # credited coverage, and they would leak raw into rendered output.
+    # Tool-generated sha256 prefixes remain a valid subset. Unresolvable ids
+    # still fall to the orphan-sentinel path at render time.
     r"\[WEB:\s*"
-    r"(?P<url_hash>[a-fA-F0-9]{6,24})\s*:\s*"
+    r"(?P<url_hash>[A-Za-z0-9._\-]{4,48})\s*:\s*"
     r"(?P<domain>[A-Za-z0-9.\-]+)\s*:\s*"
     r"(?P<date>\d{4}-\d{2}-\d{2})"
     r"\s*\]"
@@ -98,8 +107,11 @@ WEB_RE = re.compile(
 # the artifact pipeline so the rendered Sources appendix groups
 # facts separately from both vault and web sources.
 FACT_RE = re.compile(
+    # 2026-06-10: fact_id loosened from hex-only to the PROV field charset —
+    # same failure class as WEB_RE above (model-constructed slug ids failed
+    # the grammar, leaking digits into the gate and raw markers into renders).
     r"\[FACT:\s*"
-    r"(?P<fact_id>[a-fA-F0-9]{6,24})\s*:\s*"
+    r"(?P<fact_id>[A-Za-z0-9._\-]{4,48})\s*:\s*"
     r"(?P<source_id>[A-Za-z0-9.\-]+)\s*:\s*"
     r"(?P<kind>knowledge_graph|answer_box|aggregate)"
     r"\s*\]"
@@ -213,15 +225,32 @@ ORPHAN_SENTINEL = "[?]"
 
 
 # Numeric-claim regex — used by the quality gate's coverage check.
-# Matches things like "12.3%", "$4.2M", "1,234,567", "8x EBITDA".
+# Matches things like "12.3%", "$4.2M", "1,234,567", "8x EBITDA" — and
+# currency-letter-prefixed amounts like "R185,000,000" / "R12m" (ZAR is
+# the launch market; pre-2026-06-10 the `R` prefix made the lookbehind
+# reject the start of the number, mangling "R185,000,000" into a
+# "000,000" claim fragment).
 NUMERIC_CLAIM_RE = re.compile(
     r"(?<!\w)"
     r"(?:"
-    r"\$?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
-    r"|\$?\d+(?:\.\d+)?\s*[%kMmBb]?"
+    r"[$R€£]?\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+    r"|[$R€£]?\d+(?:\.\d+)?\s*[%kMmBb]?"
     r"|\d+(?:\.\d+)?\s*x"
     r")"
     r"(?!\w)"
+)
+
+
+# Inline uncertainty flags — the sanctioned escape valve for claims the
+# model derived itself rather than sourced ("[ESTIMATE]", "[UNVERIFIED]",
+# "[ASSUMPTION: 5-year hold]"). The synthesis prompt instructs models to
+# flag bare elaboration with these, and the quality gate's error message
+# promises they count toward coverage. 2026-06-10: the code now honors
+# that contract — flags are stripped like markers (so digits inside an
+# ASSUMPTION basis don't leak into the claim count) and their positions
+# credit coverage exactly like citation markers.
+FLAG_RE = re.compile(
+    r"\[(?:ESTIMATE|UNVERIFIED|ASSUMPTION(?::[^\]]*)?)\]"
 )
 
 
@@ -946,6 +975,11 @@ def _strip_markers(text: str) -> str:
         for m in marker_type.regex.finditer(text):
             for i in range(m.start(), m.end()):
                 out[i] = " "
+    # Uncertainty flags strip like markers — digits inside an
+    # "[ASSUMPTION: ...R12m...]" basis are not numeric claims.
+    for m in FLAG_RE.finditer(text):
+        for i in range(m.start(), m.end()):
+            out[i] = " "
     return "".join(out)
 
 
@@ -981,6 +1015,12 @@ def provenance_coverage(text: str) -> float:
         marker_positions.extend(
             m.start() for m in marker_type.regex.finditer(text or "")
         )
+    # Uncertainty flags credit coverage — the documented contract for
+    # derived/estimated claims ("...discount to replacement cost
+    # [ESTIMATE]"). A flagged claim is an honest claim.
+    marker_positions.extend(
+        m.start() for m in FLAG_RE.finditer(text or "")
+    )
     marker_positions.sort()
     if not marker_positions:
         return 0.0

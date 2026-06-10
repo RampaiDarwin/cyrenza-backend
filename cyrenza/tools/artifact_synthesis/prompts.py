@@ -193,10 +193,23 @@ ABSOLUTE REQUIREMENTS
 
    If the number is estimated or derived: flag it "[ESTIMATE]" or
    "[ASSUMPTION: basis]". If it is unverifiable: flag "[UNVERIFIED]".
-   No unsourced numbers. Ever. Synthesis quality is measured by the
-   fraction of numeric claims that carry ANY marker ([PROV:...],
-   [WEB:...], [FACT:...], or [FIRM:...]) — at least 80% coverage is
-   required, or the output is rejected. Claims about prior firm work
+   No unsourced numbers. Ever.
+
+   THE RULE THAT IS MOST OFTEN BROKEN: when you elaborate BEYOND the
+   supplied findings — your own derived ratios, spreads, per-unit math,
+   comparisons to market norms or replacement cost, projections,
+   illustrative scenarios — that analysis is estimated BY DEFINITION
+   and every such sentence must carry "[ESTIMATE]" or
+   "[ASSUMPTION: basis]" inline. Example:
+     "the price implies a 50-100 bps discount to replacement
+      cost [ESTIMATE]"
+   Elaboration is encouraged; BARE elaboration is rejected. A sentence
+   containing any number must end with a citation marker or a flag —
+   no exceptions. Flags COUNT toward coverage; bare numbers count
+   against it. Synthesis quality is measured by the fraction of numeric
+   claims that carry ANY marker ([PROV:...], [WEB:...], [FACT:...], or
+   [FIRM:...]) or flag — at least 80% coverage is required, or the
+   output is rejected. Claims about prior firm work
    without [FIRM:...] markers are treated as missing-marker (counted
    against the 80% coverage and flagged by the reviewer's
    self-contradiction check).
