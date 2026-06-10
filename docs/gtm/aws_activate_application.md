@@ -38,8 +38,23 @@ multi-vertical copy and the CRE focus, so nothing reads contradictory):**
 > investment and credit memos in which every figure traces to its source
 > document and passes an adversarial review before delivery. Customers are CRE
 > investment teams, REITs, and property-finance lenders, launching in South
-> Africa with a US expansion path. We run document synthesis and review on
-> Anthropic Claude, which we plan to operate on Amazon Bedrock.
+> Africa with a US expansion path. Our synthesis and adversarial review run on
+> frontier models through a model-agnostic provider layer; we plan to operate
+> our primary models on Amazon Bedrock.
+
+**Form answers hit live (2026-06-10):**
+
+- *What customers do you serve?* — **Businesses (B2B)**; free text: "Commercial
+  real estate investment firms, REITs, and property-finance lenders (B2B)."
+- *Does your product use AI/ML?* — **"Yes, we're in the business of building
+  core AI/ML products."**
+- *What are you building? (250 chars)* —
+  > AI platform for commercial real estate: turns deal documents (rent rolls,
+  > leases, financials) into verifiable, citation-backed investment and credit
+  > memos, every figure traced to its source. Runs frontier models on Amazon
+  > Bedrock.
+- *Planned product launch date* — **October 1, 2026** (SA design-partner pilot,
+  per North Star Phase 3).
 
 **One-liner (if asked):**
 

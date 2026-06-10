@@ -79,6 +79,26 @@ Phase 2 splits in two; only **2b** needs model credits.
       real CRE pro, real infra, capable model. = the design-partner / fundraise trigger (North Star
       **Phase 3**).
 
+## Now → tomorrow (2026-06-10 → 06-11) — execution order
+
+1. **[founder — done/doing]** AWS Activate submitted (pack: `../gtm/aws_activate_application.md`);
+   Microsoft Founders Hub next (same pack — in THEIR description say "Azure OpenAI", not Bedrock:
+   name the ecosystem you're applying to). Rotate both exposed `AQ.` Gemini keys.
+2. **[me — tonight, credit-free]** Pre-wire the **AnthropicBedrock** provider (`anthropic` SDK's
+   `AnthropicBedrock` client) into `cyrenza/llm/providers.py` + unit tests (mocked) — so AWS approval
+   day is a config flip + live run, not a build.
+3. **[me — tonight, time-boxed]** Attempt **2a #5** (last credit-free item): end-to-end plumbing on
+   real local infra — Postgres/Redis/Weaviate up, embeddings on Gemini free (separate quota), agent
+   turn on flash-lite (quota remains) → gate is "the path runs", NOT output quality. If infra
+   friction blows the time-box, defer behind the Claude run (non-blocking).
+4. **[me — tomorrow ~09:00 SAST]** flash 20/day quota resets → rerun `scripts/phase2b_memo_proof.py`
+   → target: full 10/10 memo WITH real-source citations on the free tier.
+5. **[both — on AWS approval]** founder clicks Bedrock model access on (console, 2 min) → I flip
+   config to Claude → partner-grade memo → **2b gate closed** → Phase 3 begins (memo in front of a
+   real CRE professional; design-partner outreach: REdimension LP REITs + bank property-finance
+   desks). Website rewrite spec ready for the FE team: `../gtm/website_rewrite_spec.md` — gates the
+   Anthology application + outreach.
+
 ## Open questions
 
 - Is the **free tier** (esp. Gemini) also exhausted, or only paid credits? Changes whether 2a #5 can
