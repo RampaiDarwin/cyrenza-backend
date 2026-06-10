@@ -15,7 +15,7 @@ Three workstreams over 14 weeks: (1) Market Intelligence — primary
 research with 35 expert interviews via GLG [^p2];
 (2) Pricing Strategy — value-based pricing analysis using EVC and
 conjoint methodology; (3) GTM Operating Model — sales coverage,
-partner ecosystem, channel motion design [WEB:gtm26ms:mckinsey.com:2026-03-22].
+partner ecosystem, channel motion design [^w1].
 
 ## Deliverable Plan
 
@@ -28,3 +28,7 @@ Pyramid-principle structure: SCQA framing per page; named owner
 
 [^p1]: source_file_id=f-market-research, chunk_id=c-mkt, page=5
 [^p2]: source_file_id=f-expert-list, chunk_id=c-experts, page=2
+
+## Web Sources
+
+[^w1]: mckinsey.com — [B2B GTM benchmarks — McKinsey 2026 study](https://www.mckinsey.com/industries/technology/insights/b2b-gtm-2026) (2026-03-22)

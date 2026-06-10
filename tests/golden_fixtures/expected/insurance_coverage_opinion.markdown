@@ -12,8 +12,8 @@ covers ground-water inundation.
 
 Wind exclusion not invoked: NHC track confirms sustained wind
 speeds at the location exceeded named-storm threshold
-[WEB:nh1c1c1c1c1c:nhc.noaa.gov:2026-09-15]. Florida § 627.428
-[WEB:fl627428000:flsenate.gov:2026-01-01] governs the prompt-
+[^w1]. Florida § 627.428
+[^w2] governs the prompt-
 payment timeline.
 
 ## Reserve Recommendation
@@ -28,3 +28,8 @@ or upon receipt of contractor estimate, whichever first.
 [^p1]: source_file_id=f-policy-form, chunk_id=c-pol1, page=12
 [^p2]: source_file_id=f-policy-form, chunk_id=c-acc1, page=14
 [^p3]: source_file_id=f-flood-policy, chunk_id=c-nfip1, page=1
+
+## Web Sources
+
+[^w1]: nhc.noaa.gov — [NHC Tropical Cyclone Report — Hurricane Beryl](https://www.nhc.noaa.gov/data/tcr/AL022026_Beryl.pdf) (2026-09-15)
+[^w2]: flsenate.gov — [Florida Statutes § 627.428 — Attorney's fees](https://www.flsenate.gov/Laws/Statutes/2026/627.428) (2026-01-01)

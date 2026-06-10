@@ -36,7 +36,13 @@ sections:
   - heading: Executive Summary and Recommendation
     min_words: 280
     required: true
-    guidance: Thesis, recommendation (Invest / Pass / Conditional), returns summary, top risk.
+    guidance: >-
+      OPEN with a Key Terms table (markdown table, before any prose) —
+      rows: Purchase Price, Going-in Cap Rate, Stabilised Cap Rate,
+      Unlevered IRR, Levered IRR, Equity Multiple, DSCR, LTV, Hold
+      Period. THEN thesis, recommendation (Invest / Pass / Conditional),
+      and top risk. The committee reads the table in ten seconds; it is
+      the signature element of a real IC memo's first page.
   - heading: Asset Overview
     min_words: 320
     required: true
@@ -44,7 +50,10 @@ sections:
   - heading: Market and Submarket
     min_words: 360
     required: true
-    guidance: Submarket fundamentals — rent, vacancy, absorption, supply pipeline.
+    guidance: >-
+      Submarket fundamentals — rent, vacancy, absorption, supply
+      pipeline. Include a fundamentals mini-table (metric | submarket |
+      broader market) so the reader can scan the market position.
   - heading: Tenancy and Rent Roll
     min_words: 340
     required: true
@@ -68,7 +77,11 @@ sections:
   - heading: Risks and Mitigants
     min_words: 300
     required: true
-    guidance: Market, tenant, capital, entitlement, environmental risks + mitigations.
+    guidance: >-
+      Present as a RISK MATRIX table — columns Risk | Likelihood |
+      Impact | Mitigant — covering market, tenant, capital, entitlement,
+      environmental. Follow the table with brief narrative on only the
+      top 2-3 risks. Prose-only risk registers read as essays, not memos.
   - heading: Transaction Structure
     min_words: 240
     required: true

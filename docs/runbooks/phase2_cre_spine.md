@@ -158,9 +158,8 @@ Phase 2 splits in two; only **2b** needs model credits.
 
 - **Catalog count-plan drift** — catalog has 287 entries vs a stale 109 "Phase 7 plan"; 6 tests red.
   Was hidden behind the dead loader.
-- **Golden-snapshot drift** — ~53 `test_artifact_characterisation::test_golden[...]` fail on byte-drift;
-  **confirmed failing on base `39dac36`** (before any of my work); render path reads none of my changed
-  code; many are for now-shelved verticals. `GOLDEN_UPDATE=1` to re-baseline if/when intentional.
+- ~~Golden-snapshot drift~~ — **CLEARED 2026-06-10**: re-baselined intentionally alongside the
+  memo-realism renderer changes (`GOLDEN_UPDATE=1`); 84/84 characterisation tests green.
 - **`test_xlsx_provenance.py`** — collection error: imports `_strip_markers_in_cells`, removed from
   `xlsx.py`. Pre-existing test/code drift.
 - **1 reviewer chaos test** (`test_artifact_reviewer_unified::...passed_true_with_blocking_flips_to_false`)

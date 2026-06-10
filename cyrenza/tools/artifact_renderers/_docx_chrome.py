@@ -178,7 +178,7 @@ class DocxChrome:
         *,
         color: str = "1a73e8",
         font_size_pt: int = 11,
-        font_family: str = "Calibri",
+        font_family: str = "Georgia",
     ) -> None:
         """Insert a clickable hyperlink run into ``paragraph``.
 
@@ -342,7 +342,7 @@ class DocxChrome:
         *,
         color: str = "1a73e8",
         font_size_pt: int = 11,
-        font_family: str = "Calibri",
+        font_family: str = "Georgia",
     ) -> bool:
         """Append a ``w:hyperlink`` pointing at an internal bookmark.
 

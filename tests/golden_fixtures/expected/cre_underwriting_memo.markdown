@@ -13,7 +13,7 @@ Cap rate of 5.85% sourced from 4 submarket comparables in past
 Going-in NOI of $2.84M based on T-12 actuals [^p2]
 adjusted for stabilized vacancy of 6%. Top-5 tenant concentration
 at 42% of base rent with WALE of 5.7 years. Treasury reference
-rate 4.45% [WEB:t10y2026:treasury.gov:2026-04-18] supports the
+rate 4.45% [^w1] supports the
 exit cap of 6.10% (+25 bps spread to entry).
 
 ## Risk Disclosure
@@ -28,3 +28,7 @@ above hurdle.
 
 [^p1]: source_file_id=f-comp-set, chunk_id=c-comps, page=2
 [^p2]: source_file_id=f-t12-pl, chunk_id=c-noi, page=1
+
+## Web Sources
+
+[^w1]: treasury.gov — [U.S. Treasury Yield Curve — April 2026](https://www.treasury.gov/resource-center/data-chart-center/interest-rates/Pages/TextView.aspx?data=yield) (2026-04-18)

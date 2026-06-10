@@ -14,7 +14,7 @@ Per-channel allocation grounded in MTA marginal-ROI from prior
 ($760k); per-vertical webinar series 12% ($507k); per-segment
 podcast sponsorship 10% ($422k). All targets validated against
 incrementality test holdout designed at 80% statistical power
-[WEB:mmm26gt:gartner.com:2026-04-08].
+[^w1].
 
 ## Measurement Framework
 
@@ -29,3 +29,7 @@ dashboard at per-week cadence.
 
 [^p1]: source_file_id=f-historical-cac, chunk_id=c-cac, page=1
 [^p2]: source_file_id=f-mmm-output, chunk_id=c-mmm, page=3
+
+## Web Sources
+
+[^w1]: gartner.com — [Marketing Mix Modeling Benchmarks 2026](https://www.gartner.com/en/marketing/insights/mmm-2026) (2026-04-08)

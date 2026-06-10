@@ -3,7 +3,7 @@
 ## Current State
 
 Order-to-cash cycle averages 47 days against industry benchmark
-of 32 days [WEB:apqc26otc:apqc.org:2026-02-14]. Root cause analysis
+of 32 days [^w1]. Root cause analysis
 across 240 sampled transactions [^p1]
 identifies four bottlenecks: (1) credit-approval latency;
 (2) order-entry rework; (3) shipment-confirmation delay; (4) AR
@@ -16,7 +16,7 @@ straight-through processing for orders meeting auto-approval
 criteria (estimated 68% of transactions). Deploy automated
 shipment-confirmation via EDI integration. Restructure AR
 collections cadence with risk-based segmentation
-[FACT:apqc26bench:apqc.org:knowledge_graph].
+[^f1].
 
 ## Expected Impact
 
@@ -29,3 +29,11 @@ $3.4M after 20% leakage haircut.
 ## Sources
 
 [^p1]: source_file_id=f-transaction-log, chunk_id=c-otc, page=1
+
+## Web Sources
+
+[^w1]: apqc.org — [APQC Open Standards Benchmarks — Order-to-Cash 2026](https://www.apqc.org/benchmarks/order-to-cash-2026) (2026-02-14)
+
+## Key Facts
+
+[^f1]: apqc.org (knowledge graph)

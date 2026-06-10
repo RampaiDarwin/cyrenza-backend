@@ -17,7 +17,7 @@ endobj
 endobj
 4 0 obj
 <<
-/Contents 8 0 R /MediaBox [ 0 0 612 792 ] /Parent 7 0 R /Resources <<
+/Contents 14 0 R /MediaBox [ 0 0 612 792 ] /Parent 13 0 R /Resources <<
 /Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
 >> /Rotate 0 /Trans <<
 
@@ -27,47 +27,96 @@ endobj
 endobj
 5 0 obj
 <<
-/PageMode /UseNone /Pages 7 0 R /Type /Catalog
+/Contents 15 0 R /MediaBox [ 0 0 612 792 ] /Parent 13 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
 >>
 endobj
 6 0 obj
+<<
+/Outlines 8 0 R /PageMode /UseNone /Pages 13 0 R /Type /Catalog
+>>
+endobj
+7 0 obj
 <<
 /Author (Cyrenza) /CreationDate (D:NORMALIZED) /Creator (\(unspecified\)) /Keywords () /ModDate (D:NORMALIZED) /Producer (ReportLab PDF Library - \(opensource\)) 
   /Subject (Apex SaaS Q3 Mid-Market Campaign Brief) /Title (Apex SaaS Q3 Mid-Market Campaign Brief) /Trapped /False
 >>
 endobj
-7 0 obj
-<<
-/Count 1 /Kids [ 4 0 R ] /Type /Pages
->>
-endobj
 8 0 obj
 <<
-/Filter [ /ASCII85Decode /FlateDecode ] /Length 232
+/Count 4 /First 9 0 R /Last 12 0 R /Type /Outlines
+>>
+endobj
+9 0 obj
+<<
+/Dest [ 4 0 R /XYZ 60 658 0 ] /Next 10 0 R /Parent 8 0 R /Title ()
+>>
+endobj
+10 0 obj
+<<
+/Dest [ 4 0 R /XYZ 60 604.8 0 ] /Next 11 0 R /Parent 8 0 R /Prev 9 0 R /Title ()
+>>
+endobj
+11 0 obj
+<<
+/Dest [ 4 0 R /XYZ 60 551.6 0 ] /Next 12 0 R /Parent 8 0 R /Prev 10 0 R /Title ()
+>>
+endobj
+12 0 obj
+<<
+/Dest [ 5 0 R /XYZ 60 718 0 ] /Parent 8 0 R /Prev 11 0 R /Title (Footnotes)
+>>
+endobj
+13 0 obj
+<<
+/Count 2 /Kids [ 4 0 R 5 0 R ] /Type /Pages
+>>
+endobj
+14 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 360
 >>
 stream
-GarW3_%)&N%#44tMZ9V%b]U,j7ko=A"(<je-kJ3P,T_>\#9a]>dc>?;[JehmKF=7AdK>oRr_+F@dsrV`_;mQnp11OPC&sktfBa>%6)c2YF!<qP**_QaB]X)Wk:7]ghaql[`R@@P[4=.jTmicB[R(k+kcR3[a*[d%dIr4[g'=pgX.(]b%;(B'4mT7$?2S"G:[e3Y(&;O1nANADoQ(UcmGTN@5E@[/p4@\m,LT;N~>endstream
+Gatn!9hrS[&;Bj=`ENCAh2MAC0.EW3>)<l!^hV=H5cPG?_==e$!)6*&86)`_1c'UPq8J"L4I"j:"_J7n3Is0F(*o<$>N"@LDqRrAZ!`t@ntDaa>oc"?OAcdG(+cDk\@UKtT.%B+YnC.sS&s*&0@`/PI(T,I]u-peWpM\!1Yb\;V4=V6r4YlX/B?4,`Y:VB?.)e4kdOC2%,\6:cV\HLCJ;jP@"M$j_b;8&oQ:<u+BaDNIs:2u3^Be$O?5rlerMQ,:?NTZ)&hN:>VRa/XDRrPcK&q_i]AJ<idX)4MLg*W-R2lW'G2d^`i41La+.YKd_W$6&ZRO5rXqRt\3'Pj+lW4m@RDOSpGNIHp&t\iVL8~>endstream
+endobj
+15 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ] /Length 527
+>>
+stream
+Gat=fh/\u=&;BRuMKA$*JjA<Cd(?kfpSONrC0j/jAPe!^"Yn<_<sUl_ga8G4cq(CQSF^G@MV()AcU%a"$IOT[1/nM*Pbb7lic>k4$;R!u:6["g`Eg;8L3g"q-b1eID4V<:U9XRIb6RAnhr-3(<pddV+7>uE-a%g!C4l2PjP_,ZT;^Un;&[n=VmrfsS<OH>^B>h"0ecou/"OCDQ5-=l(;#n]F"H?3,qBXlYS=/]KdZi=CC0]fjN_W?>b/pV*JDd41[&?3deR7iB!5mc5eZtdHPgM!2I0riBBAp4l.YG]G>ulT3puiJr'B:8IBtA.0ITOhEB,)A..Mbh;p1P<n=fHZl_Zs=*)u7$YYh1_"snL5$8-5C'@7\SAhs)lF,7KOT>giPao7E$CE7S^m3h3;P7+//]["Uh^GF=!/]d!IaQ8^<;nG-kJ8Mc^mJO5T7Pri\7^1P@UZR1dEZh*g^oeSkqsd#f*KN_]U`bgIdV%B,R8MLo*M^.IMc`4BB[tbV]b_4>1lR@Y(*NA]eNNNF~>endstream
 endobj
 xref
-0 9
+0 16
 0000000000 65535 f 
 0000000061 00000 n 
 0000000102 00000 n 
 0000000209 00000 n 
 0000000321 00000 n 
-0000000514 00000 n 
-0000000582 00000 n 
-0000000904 00000 n 
-0000000963 00000 n 
+0000000516 00000 n 
+0000000711 00000 n 
+0000000796 00000 n 
+0000001118 00000 n 
+0000001190 00000 n 
+0000001278 00000 n 
+0000001381 00000 n 
+0000001485 00000 n 
+0000001583 00000 n 
+0000001649 00000 n 
+0000002100 00000 n 
 trailer
 <<
 /ID [<NORMALIZED><NORMALIZED>]
 % ReportLab generated PDF document -- digest (opensource)
 
-/Info 6 0 R
-/Root 5 0 R
-/Size 9
+/Info 7 0 R
+/Root 6 0 R
+/Size 16
 >>
 startxref
-1285
+2718
 %%EOF

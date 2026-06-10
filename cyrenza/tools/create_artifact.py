@@ -1375,7 +1375,7 @@ def _create_docx(
     # ── Default font ─────────────────────────────────────────────
     style = doc.styles["Normal"]
     font = style.font
-    font.name = brand.get("font_family", "Calibri")
+    font.name = brand.get("font_family", "Georgia")
     font.size = Pt(11)
     para_fmt = style.paragraph_format
     para_fmt.space_after = Pt(6)
@@ -1404,10 +1404,16 @@ def _create_docx(
         prefix=f"{_docx_labels['page']} ",
         separator=f" {_docx_labels['of']} ",
     )
-    if brand.get("footer_text"):
+    # Memo-realism pass (2026-06-10): professional documents default to a
+    # "Private & Confidential" footer line above the page numbers; tenant
+    # branding.footer_text overrides, explicit "" disables.
+    _footer_text = brand.get(
+        "footer_text", "Private & Confidential" if professional_format else ""
+    )
+    if _footer_text:
         footer = section.footer
         footer_para = footer.add_paragraph()
-        footer_para.text = brand["footer_text"]
+        footer_para.text = _footer_text
         footer_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
         for run in footer_para.runs:
             run.font.size = Pt(9)
@@ -1464,6 +1470,18 @@ def _create_docx(
         date_run = date_para.add_run(_dt.now().strftime("%B %Y"))
         date_run.font.size = Pt(11)
         date_run.font.color.rgb = RGBColor(0x99, 0x99, 0x99)
+
+        # Memo-realism pass (2026-06-10): institutional work product
+        # carries a confidentiality line on the cover. Tenant override
+        # via branding.confidentiality_text; explicit "" disables.
+        _cover_conf = brand.get("confidentiality_text", "Private & Confidential")
+        if _cover_conf:
+            conf_para = doc.add_paragraph()
+            conf_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            conf_run = conf_para.add_run(_cover_conf)
+            conf_run.font.size = Pt(10)
+            conf_run.font.bold = True
+            conf_run.font.color.rgb = RGBColor(0x99, 0x99, 0x99)
 
         # Phase G.1 batch 2 — real Word section break (w:sectPr) so
         # the TOC + body pages can carry their own header / footer /
@@ -1569,7 +1587,7 @@ def _create_docx(
             # Add plain text before this match
             if m.start() > last_end:
                 run = paragraph.add_run(text[last_end:m.start()])
-                run.font.name = brand.get("font_family", "Calibri")
+                run.font.name = brand.get("font_family", "Georgia")
                 run.font.size = Pt(11)
 
             if m.group(2):  # ***bold-italic***
@@ -1606,13 +1624,13 @@ def _create_docx(
                     paragraph, url=link_url, text=link_text,
                     color=(brand.get("primary_color", "#1a73e8").lstrip("#")),
                     font_size_pt=11,
-                    font_family=brand.get("font_family", "Calibri"),
+                    font_family=brand.get("font_family", "Georgia"),
                 )
                 last_end = m.end()
                 continue
             else:
                 continue
-            run.font.name = brand.get("font_family", "Calibri")
+            run.font.name = brand.get("font_family", "Georgia")
             if not m.group(8):  # Don't override code font
                 run.font.size = Pt(11)
             last_end = m.end()
@@ -1620,7 +1638,7 @@ def _create_docx(
         # Add remaining text
         if last_end < len(text):
             run = paragraph.add_run(text[last_end:])
-            run.font.name = brand.get("font_family", "Calibri")
+            run.font.name = brand.get("font_family", "Georgia")
             run.font.size = Pt(11)
 
     def _add_heading(text: str, level: int) -> None:
