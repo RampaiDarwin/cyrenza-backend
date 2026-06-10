@@ -184,6 +184,53 @@ async def view_artifact(
     )
 
 
+@router.get("/artifacts/{artifact_id}/provenance")
+async def get_artifact_provenance(
+    artifact_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """The artifact's citation register — one row per marker, in render
+    order. 2026-06-10: added for the FE citation viewer (hover a footnote
+    → see the source file / page / quoted text / validation status). The
+    rows have existed since migration 032; this is the first read surface.
+    """
+    from cyrenza.models import ArtifactProvenanceRow, ArtifactRow
+
+    artifact = await session.get(ArtifactRow, artifact_id)
+    if not artifact or artifact.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Artifact not found")
+    if artifact.deleted_at:
+        raise HTTPException(404, "Artifact not found")
+    _ws_id = await _artifact_workspace_id(session, artifact)
+    await require_workspace_member(_ws_id, auth, session, min_role="viewer")
+
+    stmt = (
+        select(ArtifactProvenanceRow)
+        .where(
+            ArtifactProvenanceRow.artifact_id == artifact_id,
+            ArtifactProvenanceRow.tenant_id == auth.tenant_id,
+        )
+        .order_by(ArtifactProvenanceRow.ordinal.asc())
+    )
+    result = await session.execute(stmt)
+    return [
+        {
+            "marker_id": r.marker_id,
+            "ordinal": r.ordinal,
+            "source_type": r.source_type,
+            "chunk_id": r.chunk_id,
+            "source_file_id": r.source_file_id,
+            "page": r.page,
+            "line_range": r.line_range,
+            "quoted_text": r.quoted_text,
+            "resolution_status": r.resolution_status,
+            "detail": getattr(r, "provenance_detail", None),
+        }
+        for r in result.scalars().all()
+    ]
+
+
 @router.get("/artifacts/{artifact_id}/preview")
 async def get_artifact_preview(
     artifact_id: str,

@@ -59,6 +59,53 @@ class TestUncertaintyFlags:
         assert provenance_coverage(text) == 0.0
 
 
+class TestFlagRendering:
+    """2026-06-10 (founder question: 'why do [ESTIMATE]/[ASSUMPTION] end up
+    in the exported doc?'): flags had gate semantics but no renderer
+    treatment — they leaked into finished artifacts as raw bracket tokens.
+    Native-footnote formats now render them as footnotes; the legacy text
+    pass renders professional parentheticals."""
+
+    CONTENT = (
+        "## Returns\n\nNOI is R15.7m [PROV:c1:f1:1]. CPI averaged 5.2% "
+        "[ASSUMPTION: SA CPI trailing 12m]. Replacement cost is "
+        "R23,000/sqm [ESTIMATE]. Vacancy data [UNVERIFIED]."
+    )
+
+    def test_flags_render_as_docx_footnotes(self):
+        import io
+        import zipfile
+
+        from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
+        blob = RENDERERS["docx"].render(RenderSpec(
+            title="T", content=self.CONTENT, sections=None, branding=None,
+            charts=[], table_data=None, agent_name="t",
+            professional_format=True,
+        ))
+        z = zipfile.ZipFile(io.BytesIO(blob))
+        doc = z.read("word/document.xml").decode("utf-8", "replace")
+        foot = z.read("word/footnotes.xml").decode("utf-8", "replace")
+        assert doc.count("footnoteReference") == 4  # 1 PROV + 3 flags
+        for raw in ("[ESTIMATE]", "[ASSUMPTION", "[UNVERIFIED]"):
+            assert raw not in doc, f"{raw} leaked into the document body"
+        assert "Assumption — SA CPI trailing 12m." in foot
+        assert "Estimate — derived analysis" in foot
+        assert "Unverified claim" in foot
+
+    def test_flags_inline_on_legacy_text_pass(self):
+        from cyrenza.tools.artifact_renderers._provenance_text import (
+            apply_provenance_text_pass,
+        )
+        out = apply_provenance_text_pass(
+            self.CONTENT, render_format="markdown",
+        )
+        assert "(assumption: SA CPI trailing 12m)" in out
+        assert "(estimate)" in out
+        assert "(unverified)" in out
+        for raw in ("[ESTIMATE]", "[ASSUMPTION", "[UNVERIFIED]"):
+            assert raw not in out
+
+
 class TestCurrencyPrefixedClaims:
     def test_zar_thousands_amount_extracts_whole(self):
         claims = numeric_claims("a purchase price of R185,000,000 was agreed.")

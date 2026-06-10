@@ -24,6 +24,11 @@ PUBLIC_ROUTES: set[str] = {
     "/v1/auth/login",
     "/v1/auth/signup",
     "/v1/auth/refresh",
+    # Deliberately tokenless (remediation Phase 0.1): possession of the
+    # refresh token authorizes its own revocation, and logout must work
+    # even after the access token expires. Same trust class as /refresh.
+    # (The endpoint shipped in 183dce7 without this allowlist entry.)
+    "/v1/auth/logout",
     "/v1/auth/accept-invite",
     # Dev-only auto-login for admin + workspace dev preview routes.
     # Returns 404 outside environment=development.

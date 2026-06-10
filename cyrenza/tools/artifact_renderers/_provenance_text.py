@@ -31,6 +31,7 @@ intermediate text manipulation but never reaches a user's eyes.
 from __future__ import annotations
 
 from cyrenza.tools.artifact_synthesis.provenance import (
+    FLAG_RE,
     ConsultationProvenanceRecord,
     DomainNativeProvenanceRecord,
     FactProvenanceRecord,
@@ -75,6 +76,21 @@ def apply_provenance_text_pass(
     """
     if not text:
         return text
+    # 2026-06-10 — uncertainty flags become professional parentheticals on
+    # the legacy/text path: "(estimate)", "(assumption: basis)",
+    # "(unverified)". Applied BEFORE the no-records early return so a
+    # flags-only document still converts instead of leaking raw brackets.
+    def _flag_inline(m) -> str:
+        inner = m.group(0)[1:-1].strip()
+        upper = inner.upper()
+        if upper.startswith("ASSUMPTION"):
+            basis = inner.split(":", 1)[1].strip() if ":" in inner else ""
+            return f"(assumption: {basis})" if basis else "(assumption)"
+        if upper == "UNVERIFIED":
+            return "(unverified)"
+        return "(estimate)"
+
+    text = FLAG_RE.sub(_flag_inline, text)
     pmap = parse_provenance(text)
     if (
         not pmap.records
@@ -391,7 +407,31 @@ def compose_native_footnotes(
         domain_formatter=lambda r: _alloc(_domain_body(r)),
         render_format="docx",
     )
+    # 2026-06-10 — uncertainty flags render as footnotes too. The flags
+    # ([ESTIMATE] / [ASSUMPTION: basis] / [UNVERIFIED]) were born in the
+    # prompt + quality-gate layer and never got a renderer treatment, so
+    # they leaked into finished documents as raw bracket tokens. One
+    # citation surface for the reader: superscript → footnote body.
+    body = FLAG_RE.sub(lambda m: _alloc(_flag_body(m.group(0))), body)
     return body, footnotes
+
+
+def _flag_body(token: str) -> str:
+    """Footnote/appendix body text for an uncertainty flag token."""
+    inner = token[1:-1].strip()
+    upper = inner.upper()
+    if upper.startswith("ASSUMPTION"):
+        basis = inner.split(":", 1)[1].strip() if ":" in inner else ""
+        return (
+            f"Assumption — {basis}." if basis
+            else "Assumption stated by the authoring agent."
+        )
+    if upper == "UNVERIFIED":
+        return "Unverified claim — flagged by the authoring agent for review."
+    return (
+        "Estimate — derived analysis by the authoring agent; "
+        "not sourced from a document."
+    )
 
 
 def split_text_around_footnote_sentinels(
