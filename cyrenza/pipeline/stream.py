@@ -2513,7 +2513,12 @@ async def run_pipeline(
                     intent_artifact_expected=bool(
                         getattr(_intent, "artifact_expected", False)
                     ),
-                    turn_tool_results=_turn_tool_results,
+                    # 2026-06-10 (6b walk): pass the authoritative per-call
+                    # log. _turn_tool_results is a dict keyed by tool name
+                    # holding COMPACT projections (web tools only) — it can
+                    # never contain a create_artifact row, and iterating it
+                    # yielded string keys, crashing the gate mid-turn.
+                    turn_tool_results=all_tool_calls,
                     round_had_tool_calls=bool(round_tool_calls),
                 )
                 if (

@@ -53,18 +53,41 @@ class DetectionResult:
     primary_produces: str = ""
 
 
-def _create_artifact_succeeded(turn_tool_results: Iterable[dict]) -> bool:
+def _create_artifact_succeeded(turn_tool_results) -> bool:
     """A successful create_artifact call shipped a deliverable.
 
-    Treat any ``tool_name='create_artifact'`` row with truthy
-    ``success`` (or no explicit failure) as a successful ship. The
-    persistence layer writes the ArtifactRow on success; we don't
-    need to re-check that here.
+    Accepts every surface the pipeline actually produces (2026-06-10 —
+    found live in the 6b walk, where iterating the dict shape yielded
+    its string KEYS and crashed the gate with
+    ``'str' object has no attribute 'get'``):
+
+      * ``all_tool_calls`` — flat list of per-call dicts with ``name``
+        + ``result_is_error`` (the authoritative full log; what
+        stream.py now passes).
+      * legacy flat lists with ``tool_name`` + ``success`` (tests,
+        older callers).
+      * the ``dict[tool_name, list[projection]]`` compact turn log —
+        NOTE: only web tools are projected into it today, so it can
+        never prove a create_artifact succeeded; treated as "no
+        evidence" rather than crashing.
     """
+    if isinstance(turn_tool_results, dict):
+        rows = turn_tool_results.get("create_artifact") or ()
+        return any(
+            isinstance(tr, dict)
+            and tr.get("success") is not False
+            and tr.get("is_error") is not True
+            for tr in rows
+        )
     for tr in turn_tool_results or ():
-        if tr.get("tool_name") != "create_artifact":
+        if not isinstance(tr, dict):
+            continue
+        name = tr.get("tool_name") or tr.get("name")
+        if name != "create_artifact":
             continue
         if tr.get("success") is False:
+            continue
+        if tr.get("is_error") is True or tr.get("result_is_error") is True:
             continue
         return True
     return False

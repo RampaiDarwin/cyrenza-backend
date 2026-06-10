@@ -79,7 +79,11 @@ def _gap(name: str, ok: bool, detail: str = "") -> bool:
 
 
 def main() -> int:
-    client = httpx.Client(base_url=BASE, timeout=httpx.Timeout(200.0, connect=10.0))
+    # 600s: a full agent turn on a hosted frontier model (multi-round tool
+    # loop + synthesis + reviewer) measured 212s on Azure DeepSeek; the old
+    # 200s cut it off 13 seconds short; 600s then lost to a 12.7-minute full turn (native tool-call + synthesis retry + reviewer on DeepSeek). 1500s = measured x2. Generous headroom so the walk
+    # measures the SERVER, not the client's patience.
+    client = httpx.Client(base_url=BASE, timeout=httpx.Timeout(1500.0, connect=10.0))
     stamp = int(time.time())
     email = f"slice1+{stamp}@cyrenza.test"
     password = "Slice1Walk!2026"
