@@ -417,8 +417,11 @@ PRIMARY_ARTIFACT_TYPE_BY_AGENT: dict[str, tuple[str, str]] = {
     "process-improvement":        ("process_documentation", "standard_operating_procedure"),
     "procurement-research":       ("procurement_analysis", "rfp_response"),
     "vendor-risk":                ("vendor_risk_assessment", "vendor_management_policy"),
-    # ── Commercial Real Estate (10) ──────────────────────────────────────
+    # ── Commercial Real Estate (12) ──────────────────────────────────────
     "cre-acquisition-pipeline":   ("acquisition_pipeline_summary", "cre_investment_memo"),
+    # Tier-1 wedge agents (2026-06-10, North Star §5):
+    "cre-credit-memo":            ("credit_memo", "credit_analysis"),
+    "cre-rent-roll":              ("rent_roll_analysis", "lease_abstract"),
     "cre-asset-intelligence":     ("asset_business_plan", "rent_roll_analysis"),
     "cre-capital-markets":        ("capital_markets_memo", "cre_investment_memo"),
     "cre-investment-memo":        ("cre_investment_memo", "due_diligence"),

@@ -139,8 +139,10 @@ def test_full_roster_loads_via_registry():
     r = AgentRegistry(definitions_path="cyrenza/agents/definitions")
     r.load()
     user_facing = r.get_for_tenant(enabled_industries=[])
-    assert len(user_facing) == 18, f"expected 18 user-facing, got {len(user_facing)}"
-    assert r.count == 53, f"expected 53 loaded (18 + 35 system), got {r.count}"
+    # 20 = 17 legacy CRE + finance-credit-memo + the two Tier-1 wedge
+    # agents added 2026-06-10 (cre-credit-memo, cre-rent-roll).
+    assert len(user_facing) == 20, f"expected 20 user-facing, got {len(user_facing)}"
+    assert r.count == 55, f"expected 55 loaded (20 + 35 system), got {r.count}"
 
 
 def _tool_ids(agent) -> set[str]:

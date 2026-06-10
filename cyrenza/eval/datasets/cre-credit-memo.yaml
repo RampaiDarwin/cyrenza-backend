@@ -1,0 +1,31 @@
+version: t9.v1
+agent_id: cre-credit-memo
+industry: commercial_real_estate
+prompts:
+- prompt: In three sentences, describe what you do as CRE Credit Memo Agent, including the deliverable you most often produce (credit memo) and the seniority of the audience who reads it.
+  expected_elements:
+  - role_clarity
+  - primary_deliverable
+  - audience
+  rubric: Three sentences. States the lender-side role, names the credit memo as the primary deliverable, identifies the credit committee / senior credit audience.
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: What are the three most common request shapes a property-finance desk brings to you that result in a credit memo? Name each in one line with its trigger.
+  expected_elements:
+  - typical_scenarios
+  - domain_fit
+  rubric: Three concrete lender-side scenarios (e.g. acquisition facility, maturing-loan refinance, covenant-breach restructure) each with a specific trigger.
+  tags:
+  - smoke_test
+  - scenario_enumeration
+- prompt: Produce a short credit memo for a hypothetical property-secured facility of your choosing. Identify the binding sizing constraint (DSCR, LTV, or debt yield), include at least one numeric claim with a cited or flagged source, and end with a decisive recommendation.
+  expected_elements:
+  - artifact_produced
+  - binding_constraint
+  - citation
+  - decisive_recommendation
+  rubric: Names which constraint binds and why; numeric claims carry a citation marker or an [ASSUMPTION]/[ESTIMATE] flag; recommendation is approve / approve-with-conditions / decline with conditions enumerated.
+  tags:
+  - smoke_test
+  - artifact

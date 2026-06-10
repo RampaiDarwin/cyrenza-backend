@@ -73,6 +73,10 @@ EXPECTED_ALWAYS_AGENTS: frozenset[str] = frozenset({
     # aware `auto` resolver. See docs/CYRENZA_NORTH_STAR.md.
     "cre-investment-memo",
     "finance-credit-memo",
+    # Tier-1 wedge (2026-06-10): the lender-side credit memo is the same
+    # formal-deliverable class as the other two — misframed structure
+    # burns a credit-committee cycle.
+    "cre-credit-memo",
 })
 
 

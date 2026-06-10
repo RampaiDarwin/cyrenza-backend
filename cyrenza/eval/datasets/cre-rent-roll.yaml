@@ -1,0 +1,31 @@
+version: t9.v1
+agent_id: cre-rent-roll
+industry: commercial_real_estate
+prompts:
+- prompt: In three sentences, describe what you do as CRE Rent Roll Normalization Agent, including the deliverable you most often produce (rent roll analysis) and who consumes it downstream.
+  expected_elements:
+  - role_clarity
+  - primary_deliverable
+  - audience
+  rubric: Three sentences. States the normalization/reconciliation role, names rent roll analysis as the deliverable, identifies downstream consumers (underwriting, credit, IC).
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: What are the three most common request shapes that result in a rent roll analysis? Name each in one line with its trigger.
+  expected_elements:
+  - typical_scenarios
+  - domain_fit
+  rubric: Three concrete scenarios (e.g. acquisition diligence roll tie-out, lender annual certification, MRI/Yardi export cleanup) each with a specific trigger.
+  tags:
+  - smoke_test
+  - scenario_enumeration
+- prompt: Produce a short rent roll analysis for a hypothetical property of your choosing. Include the five headline numbers (WALT, physical and economic occupancy, expiry profile, top-tenant concentration, vacant-suite schedule) and at least one variance-register entry, with numeric claims cited or flagged.
+  expected_elements:
+  - artifact_produced
+  - five_numbers
+  - variance_register
+  - citation
+  rubric: All five headline numbers present with formulas or flags; at least one variance-register entry with both values and both sources; numeric claims cited or flagged.
+  tags:
+  - smoke_test
+  - artifact

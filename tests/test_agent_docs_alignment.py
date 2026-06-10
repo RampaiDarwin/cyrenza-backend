@@ -111,7 +111,7 @@ def test_user_facing_fleet_size():
     # (the proven slice, kept). The other 7 verticals are archived under
     # _archived/ and excluded by _load_agents. See docs/CYRENZA_NORTH_STAR.md.
     agents = _load_agents()
-    assert len(agents) == 18, f"expected 18 user-facing agents (Phase 1 CRE refocus), got {len(agents)}"
+    assert len(agents) == 20, f"expected 20 user-facing agents (Phase 1 CRE refocus + 2 Tier-1 wedge agents), got {len(agents)}"
 
 
 # ---------------------------------------------------------------------------

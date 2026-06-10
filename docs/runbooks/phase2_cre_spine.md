@@ -217,6 +217,12 @@ or repointed.
   `xlsx.py`. Pre-existing test/code drift.
 - **1 reviewer chaos test** (`test_artifact_reviewer_unified::...passed_true_with_blocking_flips_to_false`)
   — reviewer code untouched by me; likely pre-existing/flaky. To confirm.
+- **Legacy agent ↔ primary-type mention drift** (found 2026-06-10 when the FULL alignment file ran
+  for the first time post-shelve; **fails on base** — pre-existing): 7 legacy CRE agents never
+  mention their mapped primary artifact type's humanised phrase (e.g. `cre-investment-memo` says
+  "cre investment committee memo", the check wants "cre investment memo").
+  `test_every_agent_mentions_its_primary_type_somewhere` + `test_domain_specific_agents_mention_type_in_prompt_or_fewshots`.
+  Fix = small wording passes on the 7 YAMLs or map adjustments; fold into the agent voice-polish pass.
 
 These are the audit's "real but unproven" theme in the test suite. None block the CRE wedge. Reconcile
 opportunistically; do NOT let them gate the credit-gated proof.
