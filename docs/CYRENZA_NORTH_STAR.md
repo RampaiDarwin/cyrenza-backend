@@ -156,6 +156,27 @@ the [Phase 2 runbook](runbooks/phase2_cre_spine.md). Full code state:
 - **Pricing / ACV — UNVALIDATED [open]:** CoStar benchmark ~$15k/yr per org (thin sample). **Validate
   pricing with 3 SA buyers before committing the roadmap.** This is the biggest unverified assumption.
 
+**Market signals (2026-06-11, founder-sourced):**
+- **Altus / ARGUS Assist = the most credible incumbent threat logged.** Altus is publishing OUR
+  thesis ("outputs that look plausible while quietly encoding assumptions that won't survive
+  scrutiny from a lender, auditor, or LP"; trust = "can I trust it AND explain it") + ISO 42001
+  AI-governance cert by end-2026. Their seam: locked inside the ARGUS valuation workflow for
+  ARGUS licensees. Ours: document-to-deliverable across the whole deal lifecycle, any stack, no
+  license, SA-first where ARGUS is thin. Steal their line for objections: generic AI = "light
+  search" only. Add ISO 42001 to our compliance roadmap language.
+- **Dealpath survey (100 institutional investors): 100% report fragmented data; 98% rank fixing
+  it a top-24-month priority.** Their narrative ("fix the data foundation first") is the
+  incumbent delay story — our counter-position: no migration, no 24-month project; your
+  documents as they sit, in → cited memo out. Use the stats; reject the frame.
+- **AI for CRE Collective (~700 paying members, $49–199/mo; partners across CBRE/JLL/C&W/etc.)
+  = NAMED EARLY GTM CHANNEL — founder decision 2026-06-11: play it EARLY,** before the SA
+  design-partner proof completes. Play: join → contribute a documented workflow ("rent roll +
+  T-12 + lease in → cited IC memo out") → demo. Cheapest warm US distribution available to a
+  cold founder; their 650-tool tracker also proves the noise problem — win by being the named
+  answer to one job, not tool #651.
+- Macro garnish: Stanford HAI — corporate AI investment $582B in 2025 (2× YoY); AI now moves CRE
+  fundamentals themselves (data centers, bulk distribution, AI-hub office). Website/pitch ammo.
+
 ## 11. What kills this (respect the gates)
 
 1. The engine never gets **proven** on a real CRE memo with a capable model (Phase 2 fails/drags) → everything above is fiction.
