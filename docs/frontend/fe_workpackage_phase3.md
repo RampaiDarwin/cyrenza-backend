@@ -74,3 +74,25 @@ The proven loop as a first-class flow:
 P1 (days, copy-only) → P2+P5 together (the artifact card grows a drawer + badges) →
 P3 (streaming polish) → P4 (the flow wrapper). P2 is the highest product-value item:
 it is the hover that sells the company.
+
+---
+
+## Addendum (2026-06-11) — three backend changes since delivery
+
+1. **The citation drawer's status chips are now REAL (P2 upgrade).** `resolution_status` on
+   `GET /v1/artifacts/{id}/provenance` is live-verified: `resolved` (chunk exists and matches),
+   `chunk_not_found` / `source_mismatch` (**fabricated citation, caught** — render red and
+   proud: we caught a model inventing `[PROV:borrower-stated:...]` in live testing; that red
+   chip IS the product demo), `validation_skipped` (store unavailable at synthesis time only —
+   rare now).
+2. **Plan-mode arc is LIVE and needs UI (new P3 item).** `plan_mode_policy: always` agents
+   (`cre-credit-memo`, `cre-investment-memo`, `finance-credit-memo`) now genuinely run the
+   two-turn arc: turn 1 returns a plan/approach and STOPS (`message_start.plan_phase:
+   "planning"`); the user's approval ("Proceed", "go ahead", "lgtm"…) triggers the full
+   deliverable turn (`plan_phase: "executing"`). FE: render the planning turn distinctly +
+   show a one-click **Proceed** button that sends the approval message. Contract details:
+   `docs/frontend/plan-mode-brief.md`.
+3. **Artifact-side flag styling is handled — chat-side still yours.** `[ESTIMATE]` /
+   `[ASSUMPTION: basis]` / `[UNVERIFIED]` render as footnotes/professional parentheticals in
+   every artifact format now; the P3 note about styling raw flags in STREAMED CHAT TEXT stands
+   unchanged (amber chips).
