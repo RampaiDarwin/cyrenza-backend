@@ -291,7 +291,10 @@ def extract_citation_markers(text: str) -> tuple[str, list[str]]:
     """
     if not isinstance(text, str) or not text:
         return text, []
-    from cyrenza.tools.artifact_synthesis.provenance import MARKER_REGISTRY
+    from cyrenza.tools.artifact_synthesis.provenance import (
+        FLAG_RE,
+        MARKER_REGISTRY,
+    )
 
     markers: list[str] = []
     out = text
@@ -299,6 +302,25 @@ def extract_citation_markers(text: str) -> tuple[str, list[str]]:
         for match in marker_type.regex.finditer(out):
             markers.append(match.group(0))
         out = marker_type.regex.sub("", out)
+
+    # 2026-06-11 — uncertainty flags get the same professional treatment
+    # in workbook cells the other formats already have: the raw bracket
+    # token never ships. "[ESTIMATE]" → " (est.)", "[ASSUMPTION: basis]"
+    # → " (assumption)", "[UNVERIFIED]" → " (unverified)"; the full flag
+    # token joins the cell comment alongside citations so a reviewer can
+    # read the basis on hover.
+    def _flag_sub(m) -> str:
+        inner = m.group(0)[1:-1].strip().upper()
+        if inner.startswith("ASSUMPTION"):
+            return " (assumption)"
+        if inner == "UNVERIFIED":
+            return " (unverified)"
+        return " (est.)"
+
+    for match in FLAG_RE.finditer(out):
+        markers.append(match.group(0))
+    out = FLAG_RE.sub(_flag_sub, out)
+    out = " ".join(out.split())
     return out.strip(), markers
 
 

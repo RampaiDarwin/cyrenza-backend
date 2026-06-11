@@ -186,3 +186,47 @@ class TestXlsxNarrativeFallback:
             file_bytes=buf.getvalue(), synthesis_used=False, format="xlsx",
         )
         assert check.ok
+
+
+class TestFlagRenderingXlsxPptx:
+    """2026-06-11 (founder: 'why do we show flags in the final deliverable?'):
+    flags are the honesty layer — computed/assumed numbers must be visibly
+    distinct from sourced ones — but the raw bracket token must never ship.
+    DOCX/PDF/text got the treatment on 2026-06-10; workbook CELLS and slide
+    bodies leaked until now."""
+
+    def test_xlsx_cells_render_flags_professionally(self):
+        from cyrenza.tools.artifact_renderers._xlsx_chrome import (
+            extract_citation_markers,
+        )
+        stripped, markers = extract_citation_markers(
+            "R23,000/sqm [ESTIMATE] vs WALT 4.2y [ASSUMPTION: income-weighted] [PROV:c1:f1:1]"
+        )
+        assert "[ESTIMATE]" not in stripped and "[ASSUMPTION" not in stripped
+        assert "(est.)" in stripped and "(assumption)" in stripped
+        assert "[ESTIMATE]" in markers  # full token preserved for the comment
+        assert any(m.startswith("[ASSUMPTION") for m in markers)
+        assert any(m.startswith("[PROV") for m in markers)
+
+    def test_pptx_slide_bodies_render_flags_professionally(self):
+        import io
+
+        from pptx import Presentation
+
+        from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
+        content = (
+            "## Returns\n\nNOI R15.7m [PROV:c1:f1:1]. Replacement cost "
+            "R23,000/sqm [ESTIMATE]. CPI 5.2% [ASSUMPTION: SA trailing]."
+        )
+        blob = RENDERERS["pptx"].render(RenderSpec(
+            title="T", content=content, sections=None, branding=None,
+            charts=[], table_data=None, agent_name="t",
+            professional_format=True,
+        ))
+        p = Presentation(io.BytesIO(blob))
+        all_text = "\n".join(
+            sh.text_frame.text for sl in p.slides for sh in sl.shapes
+            if sh.has_text_frame
+        )
+        assert "[ESTIMATE]" not in all_text and "[ASSUMPTION" not in all_text
+        assert "(est.)" in all_text

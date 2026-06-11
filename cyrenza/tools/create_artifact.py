@@ -2670,6 +2670,22 @@ def _create_pptx(
         match the DOCX / PDF render of the same artifact (instead of
         leaking raw ``[CONSULT:...]`` text into the slide content).
         """
+        # 2026-06-11 — uncertainty flags render professionally on slides
+        # too: "[ESTIMATE]" → "(est.)", "[ASSUMPTION: basis]" →
+        # "(assumption)", "[UNVERIFIED]" → "(unverified)". Raw bracket
+        # tokens never ship in any format.
+        from cyrenza.tools.artifact_synthesis.provenance import FLAG_RE
+
+        def _flag_sub(m) -> str:
+            inner = m.group(0)[1:-1].strip().upper()
+            if inner.startswith("ASSUMPTION"):
+                return "(assumption)"
+            if inner == "UNVERIFIED":
+                return "(unverified)"
+            return "(est.)"
+
+        if body:
+            body = FLAG_RE.sub(_flag_sub, body)
         if not body or not has_any_marker:
             return body
         return replace_markers(
