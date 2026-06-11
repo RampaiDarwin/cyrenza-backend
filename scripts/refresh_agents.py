@@ -419,6 +419,16 @@ PRIMARY_ARTIFACT_TYPE_BY_AGENT: dict[str, tuple[str, str]] = {
     "vendor-risk":                ("vendor_risk_assessment", "vendor_management_policy"),
     # ── Commercial Real Estate (12) ──────────────────────────────────────
     "cre-acquisition-pipeline":   ("acquisition_pipeline_summary", "cre_investment_memo"),
+    # 2026-06-11 — eight agents had no map entry (silent fallback to
+    # report/memo); primaries set from each agent's own produces list.
+    "cre-construction-draw-analysis": ("construction_draw_analysis", "report"),
+    "cre-debt-placement":         ("cre_debt_placement", "rfp_response"),
+    "cre-development-feasibility": ("development_feasibility_memo", "zoning_and_entitlements_memo"),
+    "cre-net-lease":              ("net_lease_memo", "tenant_credit_review"),
+    "cre-receivership":           ("cre_workout_memo", "disposition_memo"),
+    "cre-tax-abatement":          ("cre_tax_abatement", "memo"),
+    "cre-waterfall-promote":      ("cre_waterfall_promote", "memo"),
+    "finance-credit-memo":        ("credit_memo", "private_credit_memo"),
     # Tier-1 wedge agents (2026-06-10, North Star §5):
     "cre-credit-memo":            ("credit_memo", "credit_analysis"),
     "cre-rent-roll":              ("rent_roll_analysis", "lease_abstract"),
