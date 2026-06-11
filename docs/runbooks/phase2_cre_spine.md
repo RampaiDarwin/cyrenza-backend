@@ -111,10 +111,14 @@ content + sections both present):**
 - **DOCX ✓** 42 footnotes, 0 leaks, TOC — fixed in the 6b batch.
 - **PDF ✓** twin sections-vs-footnotes bug found + fixed same day: 0 leaks, Footnotes
   appendix, 42 clickable links, outline. PDF goldens re-baselined (84/84 green).
-- **PPTX ⚠ gap:** renders without leaks (marker substitution works) BUT every slide title is
-  EMPTY and no Sources slide despite 39 markers on this input shape — the sections path doesn't
-  wire titles. Tier-2 priority (decks aren't the CRE wedge deliverable); fix before any
-  pptx-typed artifact ships.
+- ~~PPTX gap~~ — **RETRACTED 2026-06-11: the finding was an instrument error, the deck was
+  never broken.** The audit probe checked `slide.shapes.title` (the layout PLACEHOLDER) while
+  the builder renders titles as branded text-boxes on the title bar. Corrected probe on the
+  same input: 16-slide deck with cover, Contents, SECTION dividers, headed content slides,
+  Web Sources + Sources appendix slides, zero marker leaks. Corrected-instrument regression
+  test added (`TestPptxDeckAssembly`). Status: renderer-proven + e2e-tested; like all formats
+  pre-XLSX-proof, no live AGENT walk has produced a deck yet — acceptable, decks aren't the
+  wedge deliverable.
 - ~~XLSX gap~~ — **FIXED 2026-06-10 (same day):** markdown narrative without table_data now renders
   as a Document workbook (one named sheet per "## section", wrapped text; tab-separated text keeps
   the cell-split path; the default "Sheet" name never ships), AND the integrity gate gained a

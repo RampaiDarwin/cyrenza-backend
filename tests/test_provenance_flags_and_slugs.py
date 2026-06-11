@@ -230,3 +230,47 @@ class TestFlagRenderingXlsxPptx:
         )
         assert "[ESTIMATE]" not in all_text and "[ASSUMPTION" not in all_text
         assert "(est.)" in all_text
+
+
+class TestPptxDeckAssembly:
+    """2026-06-11 — corrected-instrument regression. The four-format audit
+    (2026-06-10) reported PPTX as hollow (empty titles, no Sources slide);
+    that finding was a measurement error — the probe checked the layout
+    title PLACEHOLDER while the builder renders titles as branded
+    text-boxes on the title bar. The deck was never broken. This test uses
+    the right instrument so the claim stays locked."""
+
+    def test_sections_input_produces_fully_assembled_deck(self):
+        import io
+
+        from pptx import Presentation
+
+        from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
+        secs = [
+            {"title": "Executive Summary", "content":
+                "NOI R15.7m [PROV:c1:f1:1] and rising."},
+            {"title": "Risks and Mitigants", "content":
+                "Anchor concentration 28% [PROV:c2:f1:2]."},
+        ]
+        content = "\n\n".join(
+            f"## {s['title']}\n\n{s['content']}" for s in secs)
+        blob = RENDERERS["pptx"].render(RenderSpec(
+            title="Deck Probe", content=content, sections=secs,
+            branding=None, charts=[], table_data=None, agent_name="t",
+            professional_format=False,
+        ))
+        p = Presentation(io.BytesIO(blob))
+        slide_texts = [
+            " ".join(sh.text_frame.text for sh in sl.shapes
+                     if sh.has_text_frame)
+            for sl in p.slides
+        ]
+        all_text = " ".join(slide_texts)
+        # Every slide carries visible text (no hollow slides)...
+        assert all(t.strip() for t in slide_texts)
+        # ...section headings render...
+        assert any("Executive Summary" in t for t in slide_texts)
+        assert any("Risks and Mitigants" in t for t in slide_texts)
+        # ...the Sources appendix slide exists, and no raw markers leak.
+        assert "Sources" in all_text
+        assert "[PROV:" not in all_text
