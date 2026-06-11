@@ -165,8 +165,20 @@ class TestFallbackChains:
         assert len(fallbacks) >= 2
 
     def test_unknown_provider_empty_chain(self):
-        fallbacks = get_fallback_models("nonexistent")
-        assert fallbacks == []
+        # 2026-06-11: in deployment-spread mode (LOCAL_MODEL +
+        # LOCAL_MODEL_FALLBACKS) the chain is endpoint-global and
+        # provider-agnostic by design — this test asserts the
+        # NON-spread contract, so clear the spread for its duration.
+        from cyrenza.config import get_settings
+        s = get_settings()
+        saved = (s.local_model, s.local_model_fallbacks)
+        s.local_model = ""
+        s.local_model_fallbacks = ""
+        try:
+            fallbacks = get_fallback_models("nonexistent")
+            assert fallbacks == []
+        finally:
+            s.local_model, s.local_model_fallbacks = saved
 
 
 # =============================================================================
