@@ -173,10 +173,13 @@ class TestXlsxNarrativeFallback:
         wb = Workbook()
         ws = wb.active
         ws.title = "Rent Roll"
-        ws["A1"] = "Tenant"
-        ws["B1"] = "GLA"
-        ws["A2"] = "Anchor"
-        ws["B2"] = 3200
+        rows = [
+            ("Suite", "Tenant", "GLA", "Rent"),
+            ("G01", "Anchor", 3200, 592000),
+            ("1A", "Meridian", 2100, 346500),
+        ]
+        for r in rows:
+            ws.append(list(r))
         buf = io.BytesIO()
         wb.save(buf)
         check = verify_artifact_produced(

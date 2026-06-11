@@ -149,20 +149,24 @@ def verify_artifact_produced(
 
             from openpyxl import load_workbook
             wb = load_workbook(_io.BytesIO(bytes(file_bytes)), read_only=True)
+            # 2026-06-11 (XLSX live proof round 6): a forced create_artifact
+            # call shipped a 2-cell "Sheet1" workbook past the old <2 floor.
+            # A real deliverable schedule has dozens of cells; 8 is the
+            # boundary that still admits a legitimate tiny 2-row table.
+            _XLSX_MIN_CELLS = 8
             populated = 0
             for ws in wb.worksheets:
                 for row in ws.iter_rows():
                     for c in row:
                         if c.value not in (None, ""):
                             populated += 1
-                            if populated >= 2:
+                            if populated >= _XLSX_MIN_CELLS:
                                 break
-                    if populated >= 2:
+                    if populated >= _XLSX_MIN_CELLS:
                         break
-                if populated >= 2:
+                if populated >= _XLSX_MIN_CELLS:
                     break
-            only_default = wb.sheetnames == ["Sheet"]
-            if populated < 2 or (only_default and populated < 2):
+            if populated < _XLSX_MIN_CELLS:
                 return IntegrityCheck(
                     ok=False,
                     reason="hollow_workbook",

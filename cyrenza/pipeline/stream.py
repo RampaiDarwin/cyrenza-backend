@@ -1460,6 +1460,8 @@ async def run_pipeline(
         thinking_blocks: list[str] = []  # Per-round thinking for metadata persistence
         all_tool_calls: list[dict[str, Any]] = []
         continuation_count = 0  # Tracks consecutive max_tokens continuations
+        _malformed_provider_rounds = 0  # Rounds retried for markup-in-text flakes
+        _provider_round_retries = 0  # Rounds retried after transient provider failure
         _continuations_exhausted = False  # True when max_tokens continuations ran out
         consecutive_tool_errors = 0  # Break loop after MAX_CONSECUTIVE_TOOL_ERRORS
         # Phase 5 — per-turn per-tool rolling failure window. Survives
@@ -1671,6 +1673,55 @@ async def run_pipeline(
                 except Exception:
                     pass
 
+            # 2026-06-11 (XLSX live proof round 4): LAST-ROUND RESERVATION.
+            # Single-call-per-round models (Azure DeepSeek emits ONE
+            # calculator call per round) can burn the entire round budget
+            # on arithmetic and hit MAX_TOOL_ROUNDS without ever reaching
+            # create_artifact — and the cap exit bypasses the production
+            # gate entirely (the gate only guards the natural toolless
+            # exit). Reserve the FINAL round: when a deliverable is owed
+            # and create_artifact hasn't succeeded yet, pin it now via the
+            # existing #45 force path below.
+            if (
+                _round == _effective_max_rounds - 1
+                and not _force_create_artifact_next_round
+                and _plan_mode_phase != "planning"
+                and (
+                    bool(getattr(_intent, "artifact_expected", False))
+                    or _plan_mode_phase == "executing"
+                )
+                and getattr(agent, "produces", None)
+                and not any(
+                    t.get("name") == "create_artifact"
+                    and not t.get("result_is_error")
+                    for t in all_tool_calls
+                )
+            ):
+                logger.warning(
+                    "last_round_reserved_for_create_artifact",
+                    round=_round,
+                    agent_id=agent.agent_id,
+                )
+                _force_create_artifact_next_round = True
+                # Pinning the tool is not enough — without instruction the
+                # model emits a near-empty call (proven live: a 2-cell
+                # workbook). Tell it to pack the full computed analysis.
+                _primary_type = (getattr(agent, "produces", None) or ["report"])[0]
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "<system-reminder>FINAL ROUND — produce the deliverable "
+                        "NOW via create_artifact. Pack EVERYTHING you have "
+                        f"computed into a complete {_primary_type}: findings "
+                        "with key_metrics, tables carrying ALL rows you "
+                        "extracted (the full schedule, not a sample), risks, "
+                        "recommendations, data_sources, assumptions. For xlsx "
+                        "output also pass table_data with the full sheets. Do "
+                        "not reply in prose; do not call any other tool."
+                        "</system-reminder>"
+                    ),
+                })
+
             # #45 — production-gate hard-force. The gate fired last round and
             # the model ignored the prose nudge (proven live: it narrated
             # more instead of producing). Compel create_artifact THIS round.
@@ -1699,18 +1750,55 @@ async def run_pipeline(
                         round=_round,
                     )
 
-            # Stream with automatic retry + provider fallback
-            event_iter, active_model_info, active_provider = await stream_with_fallback(
-                model=active_model_info,
-                system_prompt=system_prompt,
-                messages=messages,
-                tools=tool_defs,
-                temperature=_llm_temp,
-                max_tokens=_llm_max,
-                thinking_budget=_round_thinking_budget,
-                thinking_effort=_round_thinking_effort,
-                tool_choice=_round_tool_choice,
-            )
+            # Stream with automatic retry + provider fallback.
+            # 2026-06-11 (XLSX live proof round 5): this await sits BEFORE
+            # the round's try-block — when the whole chain fails at call
+            # setup (AllProvidersFailedError), the exception used to sail
+            # past every loop guard straight to the top-level handler and
+            # kill the turn. Same bounded round-retry as the mid-stream
+            # path; nothing has streamed yet, so the replay is clean.
+            try:
+                event_iter, active_model_info, active_provider = await stream_with_fallback(
+                    model=active_model_info,
+                    system_prompt=system_prompt,
+                    messages=messages,
+                    tools=tool_defs,
+                    temperature=_llm_temp,
+                    max_tokens=_llm_max,
+                    thinking_budget=_round_thinking_budget,
+                    thinking_effort=_round_thinking_effort,
+                    tool_choice=_round_tool_choice,
+                )
+            # rationale: agentic loop — bounded same-round retry on transient provider failure; degrades to an error event when exhausted
+            except Exception as _swf_err:
+                # `continue` on the final allowed round would silently end
+                # the loop with no output and no error event — retry only
+                # while rounds remain.
+                if _provider_round_retries < 2 and _round < _effective_max_rounds - 1:
+                    _provider_round_retries += 1
+                    logger.warning(
+                        "provider_round_retry",
+                        round=_round,
+                        retry=_provider_round_retries,
+                        at="call_setup",
+                        error=str(_swf_err)[:120],
+                    )
+                    # Azure throttling ("Rate limited") needs a real pause.
+                    await asyncio.sleep(8 * _provider_round_retries)
+                    continue
+                logger.error(
+                    "provider_call_setup_failed",
+                    round=_round,
+                    error=str(_swf_err)[:200],
+                )
+                yield error_event(
+                    stream_id,
+                    "The AI provider is unavailable right now. Please retry shortly.",
+                    "all_providers_failed",
+                    recoverable=True,
+                    partial_content=bool(accumulated_text),
+                ).to_sse()
+                break
 
             current_tool_id: str | None = None
             current_tool_name: str | None = None
@@ -2273,6 +2361,40 @@ async def run_pipeline(
                             block_index += 1
 
             except (ProviderError, Exception) as stream_err:
+                # 2026-06-11 (XLSX live proof rounds 2-3, P1): one transient
+                # Azure flake mid-loop killed the WHOLE turn — the fallback
+                # chain holds only credit-dead models, so AllProvidersFailed
+                # here is usually a blip, not an outage. Retry the round
+                # same-model (bounded, backoff). Mid-round partial text is
+                # handled exactly like the proven MAX_TOKENS continuation:
+                # capture the partial into the message list and let the
+                # model resume — the continuation join deduplicates the
+                # seam. Unexecuted tool calls from the dead round simply
+                # get re-decided by the model on the retry. Retry only while
+                # rounds remain — a `continue` on the final round would
+                # silently end the loop with no error event.
+                if _provider_round_retries < 2 and _round < _effective_max_rounds - 1:
+                    _provider_round_retries += 1
+                    logger.warning(
+                        "provider_round_retry",
+                        round=_round,
+                        retry=_provider_round_retries,
+                        had_text=bool(round_text),
+                        had_tool_calls=bool(round_tool_calls),
+                        error=str(stream_err)[:120],
+                    )
+                    if round_text:
+                        continuation_count += 1
+                        from cyrenza.pipeline._continuation import (
+                            build_continuation_messages as _build_cont_retry,
+                        )
+                        messages.extend(_build_cont_retry(
+                            round_thinking=round_thinking,
+                            round_thinking_signature=round_thinking_signature,
+                            round_text=round_text,
+                        ))
+                    await asyncio.sleep(4 * _provider_round_retries)
+                    continue
                 # Close any open content block before emitting error
                 if round_text or round_thinking:
                     yield content_block_stop(stream_id, block_index).to_sse()
@@ -2349,6 +2471,32 @@ async def run_pipeline(
 
             # Decide whether to continue the agentic loop
             if not round_tool_calls:
+                # 2026-06-11 (XLSX live proof): Azure DeepSeek sometimes
+                # flakes its internal tool-call syntax into the TEXT channel
+                # (raw <｜DSML｜...> markup) instead of a structured call.
+                # Without this guard the loop reads "text, no tool calls",
+                # exits naturally, and raw markup ships as the final
+                # message. Treat it as a transient provider fault: strip
+                # the garbage from the accumulator and re-run the round.
+                from cyrenza.pipeline._retry_decision import (
+                    is_malformed_provider_markup as _is_malformed_markup,
+                )
+                if (
+                    round_text
+                    and _is_malformed_markup(round_text)
+                    and _malformed_provider_rounds < 2
+                ):
+                    _malformed_provider_rounds += 1
+                    if accumulated_text.endswith(round_text):
+                        accumulated_text = accumulated_text[: -len(round_text)]
+                    logger.warning(
+                        "malformed_provider_round_retried",
+                        round=_round,
+                        retry=_malformed_provider_rounds,
+                        text_head=round_text[:80],
+                    )
+                    continue
+
                 # MAX_TOKENS with partial text: model was cut off mid-response.
                 # Append what we have and ask the model to continue — up to
                 # MAX_CONTINUATIONS times to prevent infinite loops.
