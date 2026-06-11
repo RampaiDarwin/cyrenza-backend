@@ -254,6 +254,35 @@ Note: the pre-existing `workload` + `replay-full` nightly jobs still point at
 ANTHROPIC/OPENAI_API_KEY_NIGHTLY secrets (credit-dead) — expect them red until those are funded
 or repointed.
 
+## NEXT ROUND (defined 2026-06-11): Phase-3 Readiness — deploy + pilot hardening
+
+Where we sit against the North Star phase plan: **0 ✓ foundation · 1 ✓ focus/shelve · 2a ✓
+credit-free · 2b ✓ engine proof · 2-final = human memo validation (founder, playbook
+delivered) · → 3 = SA design partners.** Phase 3's engineering shadow is simple: remove every
+excuse between a "yes" and a running pilot. The product currently runs ONLY on this laptop —
+that is the gap.
+
+1. **Deploy a pilot host (the big one).** Recommendation: **Azure, single VM + docker compose**
+   (app + Postgres + Redis + Weaviate), TLS via Caddy, `app.cyrenza.com`. Why Azure: the $1,000
+   credits are IN HAND and the models are already there (no cross-cloud latency, one bill);
+   AWS/Bedrock becomes the model layer when approval lands (env flip); the GCP terraform is
+   legacy until Phase 4 scale forces a real platform choice. Includes: secret-guard-clean env,
+   nightly pg_dump + Weaviate volume backup, uptime ping alert.
+2. **Pilot onboarding kit:** tenant-creation script (tenant + admin invite + industry set),
+   firm-knowledge seeding walkthrough (the H.3 endpoint), and a one-page founder demo runbook
+   (upload trio → memo → citation drawer).
+3. **Nightly e2e CI green** — blocked only on the founder's three repo secrets; first green run
+   also rebuilds the wiped vector corpora as a side effect.
+4. **Debt sweep:** the two pre-existing failing families (`test_vault_resolver` ×8 signature
+   drift, `test_followup_items` ×6 import drift) + the legacy-agent voice-polish pass (run the
+   mutating bar suite DELIBERATELY this time, reviewing the regen diff instead of discarding it).
+5. **Model bake-off on AWS approval:** Bedrock flip (.env), then Claude-vs-DeepSeek on the memo
+   gate; pick the default tier by quality-per-rand.
+
+Founder lane (unchanged, now fully tooled): memo → a human (playbook:
+`docs/gtm/memo_validation_outreach.md`), CI secrets, key rotation, Bedrock model-access click.
+Phases 4–6 stay shelved until Phase 3 produces a design partner.
+
 ## Open questions
 
 - Is the **free tier** (esp. Gemini) also exhausted, or only paid credits? Changes whether 2a #5 can

@@ -1,5 +1,16 @@
 # FE Work Package — Phase 3 (2026-06-10)
 
+> ## TL;DR for the team (updated 2026-06-11)
+> Build order: **P1 website rewrite first** (copy-only, days — it gates a $25K grant
+> application and all outreach; spec + 2 addenda in `WEBSITE_REWRITE_SPEC.md`, incl. the new
+> "What Cyrenza produces" deliverables grid — NO agent counts, NO agents nav). Then **P2 the
+> citation drawer** (the endpoint is live; the status chips are real data — including the red
+> "fabricated citation caught" chip, which is the single best demo moment we own). Then **P3
+> streaming + plan-mode UI** (planning turn + a one-click Proceed button — the arc is live on
+> the backend), then P4 deal-room flow, P5 trust badges. Backend is DONE on its side of every
+> contract in this file; every endpoint named here exists and is tested. Questions → the
+> backend repo's `docs/runbooks/phase2_cre_spine.md` is current truth.
+
 > For the frontend monorepo (`Cyrenza-Platform-Vite`: `dev:marketing` + `dev:workspace`).
 > Strategy: [`../CYRENZA_NORTH_STAR.md`](../CYRENZA_NORTH_STAR.md). Backend state:
 > [`../runbooks/phase2_cre_spine.md`](../runbooks/phase2_cre_spine.md) — the end-to-end slice is
