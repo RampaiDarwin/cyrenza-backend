@@ -1319,6 +1319,13 @@ async def run_pipeline(
             # Workflows are explicit deliverables; chat-classification
             # would be a misread.
             and _wf_ctx is None
+            # 2026-06-10 (live smoke P0, round 2): don't fast-path inside an
+            # active plan-mode arc. The EXECUTING turn's user message is
+            # typically just "Proceed." — the classifier reads that as chat
+            # and the fast path then strips every tool, caps the loop at one
+            # round, and forces plan mode off, downgrading the heaviest turn
+            # of the arc (the one that owes the deliverable) to a prose reply.
+            and not _plan_mode_active
         )
         _fast_path_max_rounds = 1 if _is_fast_path else MAX_TOOL_ROUNDS
         if _is_fast_path:
@@ -2522,9 +2529,15 @@ async def run_pipeline(
                 else:
                     _prod_check = _detect_prod_gate(
                         agent=agent,
+                        # Arc-aware expectation (2026-06-10): on an EXECUTING
+                        # plan-mode turn the user message is just "Proceed."
+                        # — the intent classifier calls that chat, disarming
+                        # the gate on exactly the turn that owes the
+                        # deliverable. An executing arc on a produces-bearing
+                        # agent expects an artifact by construction.
                         intent_artifact_expected=bool(
                             getattr(_intent, "artifact_expected", False)
-                        ),
+                        ) or _plan_mode_phase == "executing",
                         # 2026-06-10 (6b walk): pass the authoritative per-call
                         # log. _turn_tool_results is a dict keyed by tool name
                         # holding COMPACT projections (web tools only) — it can
