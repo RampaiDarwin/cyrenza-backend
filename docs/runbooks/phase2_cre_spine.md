@@ -193,9 +193,22 @@ prior firm work… runs entirely on the user-supplied figures"), then firm_knowl
    end-to-end for the first time. NOTE stands: slice1 walks pass on the no-plan path only
    because finance-credit-memo runs WITHOUT conversation history; with these fixes the arc
    path is the tested one for always-agents.
-2. **P1 (narrowed) — forced-round provider-flake resilience.** The original observed failure was
-   actually (a) above, not a flake. The residual true gap: a GENUINE provider flake on the gate's
-   forced round still has no same-model retry (synthesis layer has one). Small fix, queued.
+2. ~~P1 — provider-flake resilience~~ — **CLOSED 2026-06-11 (XLSX live proof, 13e66e3).** The
+   agentic loop now carries full provider armor: bounded same-round retry at BOTH failure sites
+   (mid-stream with continuation-style partial resume; call-setup — the await sat BEFORE the
+   round try-block and chain failures sailed past every guard), DSML markup-in-text detection +
+   retry, last-round reservation (cap exit pins create_artifact with a packing instruction —
+   single-call-per-round models burned all 25 rounds on arithmetic), hollow-workbook floor
+   raised 2→8 cells, rounds-remaining guard so a final-round retry can't silently end the turn.
+   Six defects from seven live rounds, all provider-class.
+
+**XLSX LIVE-PROVEN (2026-06-11, proof round 7 PASSED):** real rent roll CSV + anchor lease
+uploaded over HTTP → `cre-rent-roll` → "Atlantic Quarter — Rent Roll Normalization & Anchor
+Lease Reconciliation" workbook: named sheet, 41 populated cells, **all three source tenant names
+grounded in cells**. Format matrix: DOCX ✓ PDF ✓ XLSX ✓ live-proven; PPTX = the remaining gap
+(empty titles / no Sources slide; fix before any deck ships). Ops note: Azure S0 rate-limits
+were a real factor (07:00–07:35 window) — consider TPM increase or spreading across the four
+deployed models.
 
 ## Nightly real-infra CI (wired 2026-06-10)
 
