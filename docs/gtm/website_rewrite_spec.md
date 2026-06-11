@@ -160,3 +160,31 @@ strengthen the copy (each maps to a live test or a committed artifact in the bac
    same lane.)
 
 Honesty rules from §9 are unchanged and still binding.
+
+## Addendum 2 (2026-06-11) — the capabilities surface (founder asked: "no agents on the site?")
+
+Deliberate ruling: **agents are not the merchandising unit — deliverables are.** The pre-pivot
+site sold agent count; buyers buy outcomes ("a memo my committee accepts"), and only the wedge
+trio is live-proven. But the spec as written killed the old agent claims without specifying a
+replacement capabilities surface — that gap is real. Add ONE section:
+
+**"What Cyrenza produces" — a deliverables grid, two rings:**
+
+*Ring 1 — the wedge trio (hero treatment, proof-backed):*
+- **Investment Committee memo** — footnoted to your deal documents
+- **Credit memo (lender-side)** — sizing table, covenant package, stress matrix
+- **Rent-roll normalization** — standardized schedule + variance register
+  ("every place the roll disagrees with the leases behind it")
+
+*Ring 2 — supporting deliverables (listed plainly, no proof framing):*
+lease review / abstract · underwriting memo · tenant credit review · market & comp analysis ·
+debt placement summary · zoning & compliance memo · asset business plan · development
+feasibility · valuation support
+
+Each card may carry one quiet engine credit: "produced by a specialist agent trained on this
+deliverable." That sentence is true for every item above (the agent exists and loads).
+
+**Rules:** no agent COUNT anywhere; no per-agent pages yet; no "proven/tested" language on
+Ring 2; the wedge trio may reference the footnote demo. An "Agents" nav item is OUT for this
+phase — "Product" or "What it produces" is the surface. Revisit per-agent pages only when the
+voice-polish pass closes and at least one design partner has used an agent beyond the trio.
