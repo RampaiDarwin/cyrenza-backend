@@ -430,8 +430,19 @@ def _per_section_floor_failures(
         if matched is None:
             continue
         wc = matched.word_count()
-        if wc < min_words:
-            failures.append((sec.heading, wc, min_words))
+        # 2026-06-11 — table-aware floor (real-memo density finding:
+        # actual deal documents run ~19 numeric tokens/100 words vs our
+        # 9, because prose-counted word floors push the model toward
+        # paragraphs where a professional would set a table). A section
+        # whose body carries a real markdown table satisfies its floor
+        # at HALF the declared min_words — the table IS the content.
+        body = getattr(matched, "body", "") or ""
+        has_table = bool(re.search(r"^\|.+\|\s*$", body, re.MULTILINE)) and (
+            "|---" in body or "| ---" in body or "|:--" in body
+        )
+        effective_min = min_words // 2 if has_table else min_words
+        if wc < effective_min:
+            failures.append((sec.heading, wc, effective_min))
     return failures
 
 

@@ -427,9 +427,14 @@ PRIMARY_ARTIFACT_TYPE_BY_AGENT: dict[str, tuple[str, str]] = {
     "cre-investment-memo":        ("cre_investment_memo", "due_diligence"),
     "cre-portfolio-management":   ("asset_business_plan", "rent_roll_analysis"),
     "cre-tenant-research":        ("tenant_credit_review", "rent_roll_analysis"),
-    "cre-underwriting":           ("cre_investment_memo", "credit_analysis"),
+    # 2026-06-11 — map corrected to the agent's ACTUAL deliverable: every
+    # few-shot calls CREATE_ARTIFACT underwriting_memo (cre_investment_memo
+    # belongs to the cre-investment-memo sibling).
+    "cre-underwriting":           ("underwriting_memo", "cre_investment_memo"),
     "cre-valuation":              ("cre_valuation", "argus_cash_flow_summary"),
-    "cre-zoning-compliance":      ("zoning_and_entitlements_memo", "compliance_memo"),
+    # 2026-06-11 — map corrected to the agent's ACTUAL deliverable
+    # (few-shots call CREATE_ARTIFACT compliance_memo).
+    "cre-zoning-compliance":      ("compliance_memo", "zoning_and_entitlements_memo"),
     "lease-review":               ("lease_abstract", "contract_review"),
     # ── Consulting (10) ──────────────────────────────────────────────────
     "advisory-research":          ("strategic_recommendation", "benchmark_study"),

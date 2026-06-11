@@ -274,3 +274,49 @@ class TestPptxDeckAssembly:
         # ...the Sources appendix slide exists, and no raw markers leak.
         assert "Sources" in all_text
         assert "[PROV:" not in all_text
+
+
+class TestTableAwareWordFloors:
+    """2026-06-11 (real-memo density finding, 19 vs 9 numeric tokens per
+    100 words): prose-counted word floors push the model toward paragraphs
+    where a professional sets a table. A section carrying a real markdown
+    table clears its floor at half the declared min_words."""
+
+    def _result_with_section(self, body: str):
+        from types import SimpleNamespace
+
+        from cyrenza.tools.artifact_synthesis.quality_gate import (
+            _per_section_floor_failures,
+        )
+        from cyrenza.tools.artifact_synthesis.spec import SynthesizedSection
+
+        class _SecSpec:
+            heading = "Sensitivity Analysis"
+            required = True
+            min_words = 80
+
+        spec = SimpleNamespace(resolved_template=(_SecSpec(),))
+        result = SimpleNamespace(sections=[
+            SynthesizedSection(heading="Sensitivity Analysis", body=body),
+        ])
+        return _per_section_floor_failures(result, spec)
+
+    TABLE_BODY = (
+        "The scenario grid below stresses rate, income, and exit "
+        "assumptions; the tipping point sits at the combined case.\n\n"
+        "| Scenario | DSCR | LTV |\n|---|---|---|\n"
+        "| Base | 1.30x | 60% |\n| Rate +200bps | 1.08x | 60% |\n"
+        "| NOI -10% | 1.13x | 60% |\n"
+    )
+
+    def test_table_section_clears_floor_at_half(self):
+        failures = self._result_with_section(self.TABLE_BODY)
+        assert failures == []  # ~30 words but the table carries it
+
+    def test_prose_section_keeps_full_floor(self):
+        failures = self._result_with_section(
+            "A short prose paragraph without any table at all."
+        )
+        assert len(failures) == 1
+        heading, wc, required = failures[0]
+        assert required == 80  # full floor for prose
