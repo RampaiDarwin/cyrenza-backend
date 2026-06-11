@@ -176,10 +176,22 @@ replacement capabilities surface — that gap is real. Add ONE section:
 - **Rent-roll normalization** — standardized schedule + variance register
   ("every place the roll disagrees with the leases behind it")
 
-*Ring 2 — supporting deliverables (listed plainly, no proof framing):*
-lease review / abstract · underwriting memo · tenant credit review · market & comp analysis ·
-debt placement summary · zoning & compliance memo · asset business plan · development
-feasibility · valuation support
+*Ring 2 — supporting deliverables (VERIFIED 2026-06-11: every item below is backed by a live
+agent AND a synthesis template — 34/34 types check out; listed plainly, no proof framing).
+Group under five headings:*
+
+- **Underwriting & valuation:** underwriting memo · valuation report · ARGUS cash-flow
+  summary · due-diligence summary
+- **Leases & tenancy:** lease abstract / review · estoppel certificate review · CAM
+  reconciliation · tenant credit review · net-lease memo
+- **Debt & capital:** capital markets memo · debt placement package · private credit memo ·
+  waterfall & promote analysis
+- **Development & compliance:** development feasibility · condo conversion analysis · zoning
+  & entitlements memo · entitlement risk memo · compliance memo · construction draw analysis ·
+  tax abatement analysis
+- **Asset & portfolio operations:** asset business plan · asset management report · property
+  management report · acquisition pipeline summary · property tour memo · broker proposal ·
+  workout / receivership memo · disposition memo
 
 Each card may carry one quiet engine credit: "produced by a specialist agent trained on this
 deliverable." That sentence is true for every item above (the agent exists and loads).
