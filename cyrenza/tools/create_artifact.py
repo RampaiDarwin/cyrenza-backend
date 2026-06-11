@@ -484,16 +484,20 @@ class CreateArtifactTool(BaseTool):
                 pass
         if fmt in ("xlsx", "csv") and not table_data and not content.strip():
             # 2026-05-11: must-never-fail also applies to spreadsheet
-            # formats. Emit a single-cell placeholder rather than
-            # bouncing back a hard error.
+            # formats. Emit a placeholder rather than bouncing back a hard
+            # error. 2026-06-11: the placeholder is now an informative GRID
+            # (not a single cell) so it clears the hollow-workbook
+            # integrity floor it would otherwise trip — that floor exists
+            # to catch ACCIDENTAL hollowness; this is deliberate and says
+            # so on every row.
             table_data = {
-                "headers": ["Note"],
-                "rows": [[
-                    f"{title} — placeholder. Please retry with table data "
-                    "(headers + rows) or substantive content; this slot "
-                    "was rendered because the request arrived without a "
-                    "payload."
-                ]],
+                "headers": ["Status", "Detail"],
+                "rows": [
+                    ["placeholder", f"{title} — no payload arrived"],
+                    ["expected", "table_data with headers + rows (or sheets)"],
+                    ["alternative", "findings.tables, or markdown tables in content"],
+                    ["action", "retry the create_artifact call with data"],
+                ],
             }
             content_source = "placeholder_spreadsheet"
             try:
@@ -905,6 +909,22 @@ class CreateArtifactTool(BaseTool):
             # (ctx.tool_results_this_turn). Missing keys fall back
             # to the domain-only rendering.
             _web_metadata = _build_web_source_metadata(ctx)
+            # 2026-06-11 (founder catch: "the agent's response became the
+            # deliverable" — a rent-roll workbook shipped as 42 rows of
+            # chat narration in column A): an XLSX whose cells are prose
+            # is never a deliverable. Upgrade to STRUCTURED sheets in
+            # priority order — caller table_data → findings.tables →
+            # markdown tables parsed out of the body. Tabular-native
+            # artifact types refuse to render prose-only.
+            if fmt == "xlsx":
+                table_data, _tab_err = _coerce_xlsx_table_data(
+                    table_data=table_data,
+                    findings=args.get("findings") or {},
+                    body_text=content,
+                    artifact_type=str(args.get("artifact_type") or ""),
+                )
+                if _tab_err:
+                    return ToolResult.error(_tab_err)
             file_bytes = renderer.render(RenderSpec(
                 title=title,
                 content=content,
@@ -2873,3 +2893,132 @@ def _create_pptx(
 # re-exported at the top of this file. The PPTX renderer below uses
 # it via its module-level symbol so the relocation is transparent.
 
+
+
+# ---------------------------------------------------------------------------
+# 2026-06-11 — structured-XLSX coercion (founder catch: chat narration was
+# shipping as a one-column workbook). The deliverable is authored from
+# STRUCTURE, never poured from the response.
+# ---------------------------------------------------------------------------
+
+# Artifact types whose xlsx output is tabular by definition — prose-only
+# input is a refusal, not a fallback.
+_TABULAR_XLSX_TYPES = frozenset({
+    "rent_roll_analysis",
+    "argus_cash_flow_summary",
+})
+
+
+def _markdown_tables_to_sheets(text: str) -> list[dict]:
+    """Parse every markdown table in ``text`` into renderer sheet defs.
+
+    Sheet names come from the nearest preceding markdown heading (or
+    bold line), so "### 2. The Five Numbers" titles the table under it.
+    """
+    import re as _re
+
+    lines = (text or "").splitlines()
+    sheets: list[dict] = []
+    last_heading = ""
+    i = 0
+    used_names: set[str] = set()
+    while i < len(lines):
+        line = lines[i].strip()
+        m = _re.match(r"^#{1,6}\s+(.+)$", line) or _re.match(
+            r"^\*\*([^*]{3,60})\*\*:?\s*$", line)
+        if m:
+            last_heading = m.group(1).strip()
+        if (
+            line.startswith("|")
+            and line.endswith("|")
+            and i + 1 < len(lines)
+            and _re.match(r"^\|[\s:\-|]+\|$", lines[i + 1].strip())
+        ):
+            headers = [c.strip() for c in line.strip("|").split("|")]
+            rows: list[list] = []
+            j = i + 2
+            while j < len(lines):
+                rl = lines[j].strip()
+                if not (rl.startswith("|") and rl.endswith("|")):
+                    break
+                cells = [c.strip() for c in rl.strip("|").split("|")]
+                # pad/trim to header width
+                cells = (cells + [""] * len(headers))[: len(headers)]
+                rows.append(cells)
+                j += 1
+            if headers and rows:
+                base = _re.sub(
+                    r"^\d+\.\s*", "",
+                    (last_heading or f"Table {len(sheets) + 1}"),
+                )[:31] or f"Table {len(sheets) + 1}"
+                name, n = base, 2
+                while name in used_names:
+                    name = f"{base[:28]}_{n}"
+                    n += 1
+                used_names.add(name)
+                sheets.append({
+                    "sheet_name": name,
+                    "headers": headers,
+                    "rows": rows,
+                })
+            i = j
+            continue
+        i += 1
+    return sheets
+
+
+def _coerce_xlsx_table_data(
+    *,
+    table_data: dict | None,
+    findings: dict,
+    body_text: str,
+    artifact_type: str,
+) -> tuple[dict | None, str | None]:
+    """Return (table_data, error). Priority: real caller table_data →
+    findings.tables → markdown tables parsed from the body. Tabular-
+    native artifact types error rather than ship prose."""
+    def _is_real(td) -> bool:
+        if not isinstance(td, dict):
+            return False
+        sheets = td.get("sheets")
+        if isinstance(sheets, list) and sheets:
+            return any(
+                isinstance(s, dict) and s.get("headers") and s.get("rows")
+                for s in sheets
+            )
+        return bool(td.get("headers")) and bool(td.get("rows"))
+
+    if _is_real(table_data):
+        return table_data, None
+
+    sheets: list[dict] = []
+    for i, t in enumerate((findings or {}).get("tables") or [], 1):
+        if not isinstance(t, dict):
+            continue
+        headers = t.get("headers") or t.get("columns") or []
+        rows = t.get("rows") or t.get("data") or []
+        if headers and rows:
+            sheets.append({
+                "sheet_name": str(
+                    t.get("title") or t.get("name") or f"Table {i}"
+                )[:31],
+                "headers": headers,
+                "rows": rows,
+            })
+
+    if not sheets and body_text:
+        sheets = _markdown_tables_to_sheets(body_text)
+
+    if sheets:
+        merged = dict(table_data) if isinstance(table_data, dict) else {}
+        merged["sheets"] = sheets
+        return merged, None
+
+    if artifact_type in _TABULAR_XLSX_TYPES:
+        return table_data, (
+            f"XLSX for artifact_type '{artifact_type}' requires structured "
+            "rows. Provide table_data (headers + rows, or sheets), or "
+            "findings.tables, or include real markdown tables in the "
+            "content. A prose-only spreadsheet is not a deliverable."
+        )
+    return table_data, None

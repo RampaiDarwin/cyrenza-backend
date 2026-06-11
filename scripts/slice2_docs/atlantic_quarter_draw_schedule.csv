@@ -1,0 +1,5 @@
+draw_no,date,contractor,work_package,this_draw_excl_vat,cumulative_excl_vat,budget_excl_vat,pct_complete_certified,retention_5pct,engineer_certificate
+1,2026-02-28,Bonthuys Construction,Lobby & common area refurbishment,1850000,1850000,7400000,25,92500,EC-001 signed J. Mokoena Pr.Eng
+2,2026-03-31,Bonthuys Construction,Lobby & common area refurbishment,2050000,3900000,7400000,52,102500,EC-002 signed J. Mokoena Pr.Eng
+3,2026-04-30,Bonthuys Construction,HVAC plant replacement,1480000,5380000,7400000,71,74000,EC-003 signed J. Mokoena Pr.Eng
+4,2026-05-31,Bonthuys Construction,HVAC plant + BMS integration,1120000,6500000,7400000,86,56000,EC-004 signed J. Mokoena Pr.Eng
