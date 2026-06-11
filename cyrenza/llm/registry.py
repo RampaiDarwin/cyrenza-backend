@@ -352,22 +352,31 @@ def live_equivalent_model(model: ModelInfo) -> ModelInfo:
             )
         local = (getattr(s, "local_model", "") or "").strip()
         if local:
-            return ModelInfo(
-                model_id=local,
-                provider="openai",  # routed through OpenAIProvider -> openai_base_url
-                display_name=f"Local ({local})",
-                # 2026-06-10: LOCAL_MODEL now also fronts hosted OpenAI-compatible
-                # endpoints (Azure AI Foundry partner models — DeepSeek/Grok/Kimi),
-                # not just small Ollama models. The old 32k/4k caps strangled
-                # multi-section synthesis; 16k matches the synthesis out_cap and
-                # was probe-verified against the Azure DeepSeek deployment.
-                context_window=128_000,
-                max_output_tokens=16_384,
-                input_price_per_m=0.0,
-                output_price_per_m=0.0,
-                supports_tools=True,
-                supports_streaming=True,
-            )
+            # 2026-06-11 — SPREAD ACROSS DEPLOYMENTS. One Azure S0 project
+            # rate-limits per deployment, so routing every call to one
+            # deployment self-throttles. Three lanes:
+            #   * deployment ids pass through UNCHANGED (this makes the
+            #     providers-layer re-collapse of fallback models a no-op,
+            #     so the chain genuinely walks alternate deployments);
+            #   * background-class ids (intent classifier, titles, optional
+            #     sections, correction detector) route to
+            #     LOCAL_MODEL_BACKGROUND when set — classifier chatter
+            #     stops competing with the heavy lane's TPM;
+            #   * everything else routes to LOCAL_MODEL (the heavy lane).
+            fallbacks = [
+                d.strip() for d in
+                (getattr(s, "local_model_fallbacks", "") or "").split(",")
+                if d.strip()
+            ]
+            background = (
+                getattr(s, "local_model_background", "") or ""
+            ).strip()
+            deployments = {local, background, *fallbacks} - {""}
+            if model.model_id in deployments:
+                return _local_deployment_info(model.model_id)
+            if background and model.model_id in _BACKGROUND_CLASS_IDS:
+                return _local_deployment_info(background)
+            return _local_deployment_info(local)
     target = _DEAD_PROVIDER_REDIRECT.get(model.model_id)
     return MODELS.get(target, model) if target else model
 
@@ -393,8 +402,60 @@ def chat_provider_configured(settings) -> bool:
     )
 
 
+def _local_deployment_info(deployment: str) -> ModelInfo:
+    """ModelInfo for an OpenAI-compatible hosted deployment (Azure AI
+    Foundry partner models — DeepSeek / Grok / Kimi — or a local Ollama
+    model). 128k/16k caps probe-verified against the Azure deployments;
+    16k matches the synthesis out_cap."""
+    return ModelInfo(
+        model_id=deployment,
+        provider="openai",  # routed through OpenAIProvider -> openai_base_url
+        display_name=f"Local ({deployment})",
+        context_window=128_000,
+        max_output_tokens=16_384,
+        input_price_per_m=0.0,
+        output_price_per_m=0.0,
+        supports_tools=True,
+        supports_streaming=True,
+    )
+
+
+# Model ids whose call sites are background chores (intent classifier,
+# title generation, optional-section picker, correction detector, digests).
+# When LOCAL_MODEL_BACKGROUND is set these route to the background
+# deployment instead of the heavy lane.
+_BACKGROUND_CLASS_IDS: frozenset[str] = frozenset({
+    "gpt-5.4-nano",            # ROUTING_MODEL + tier "basic"
+    "gpt-5.4-mini",            # BACKGROUND_MODEL + tier "standard"
+    "claude-haiku-4-5-20251001",  # registry key for Haiku call sites
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+})
+
+
 def get_fallback_models(provider: str) -> list[ModelInfo]:
-    """Get the fallback chain for a provider."""
+    """Get the fallback chain for a provider.
+
+    2026-06-11: when LOCAL_MODEL fronts an OpenAI-compatible endpoint, the
+    static chain is useless (its entries re-collapse to the same primary
+    deployment — one rate-limit killed the whole chain). With
+    LOCAL_MODEL_FALLBACKS set, the chain walks the OTHER deployments on
+    the same endpoint instead.
+    """
+    try:
+        from cyrenza.config import get_settings
+        s = get_settings()
+    # rationale: settings access is best-effort; fall through to the static chain
+    except Exception:
+        s = None
+    if s is not None and (getattr(s, "local_model", "") or "").strip():
+        fallbacks = [
+            d.strip() for d in
+            (getattr(s, "local_model_fallbacks", "") or "").split(",")
+            if d.strip()
+        ]
+        if fallbacks:
+            return [_local_deployment_info(d) for d in fallbacks]
     chain = FALLBACK_CHAINS.get(provider, [])
     return [get_model(mid) for mid in chain]
 

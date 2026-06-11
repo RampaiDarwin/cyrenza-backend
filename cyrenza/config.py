@@ -170,6 +170,18 @@ class Settings(BaseSettings):
     #   export LOCAL_MODEL=qwen2.5
     openai_base_url: str = ""
     local_model: str = ""
+    # 2026-06-11 — spread across deployments on the same OpenAI-compatible
+    # endpoint (Azure AI Foundry serves several partner models per project;
+    # S0 rate limits apply PER DEPLOYMENT, so one-deployment routing
+    # self-throttles).
+    #   LOCAL_MODEL_FALLBACKS: comma-separated deployment names the
+    #     fallback chain walks when the primary fails/throttles
+    #     (e.g. "grok-4.3,Kimi-K2.6").
+    #   LOCAL_MODEL_BACKGROUND: deployment for background-class calls
+    #     (intent classifier, titles, optional sections, digests) so
+    #     classifier chatter doesn't compete with the heavy lane's TPM.
+    local_model_fallbacks: str = ""
+    local_model_background: str = ""
     # Chat provider override (remediation Phase 1.1). "gemini" routes ALL chat
     # through Gemini's OpenAI-compatible endpoint keyed by GOOGLE_API_KEY — the
     # free-tier path. One key var (GOOGLE_API_KEY) then serves chat AND
