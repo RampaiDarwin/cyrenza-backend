@@ -447,6 +447,13 @@ async def _semantic_search_with_latency(
                 "page": page,
                 "section_path": r.get("section_path") or "",
                 "context_header": r.get("context_header") or "",
+                # 2026-06-11 — web-tool parity: the EXACT copyable token.
+                # The [SRC:...] snippet prefix grounds reading; this field
+                # is the marker the model copies verbatim into synthesis
+                # findings (no SRC→PROV transformation roulette).
+                "citation_marker": (
+                    f"[PROV:{chunk_id}:{fid}:{page}]" if chunk_id else ""
+                ),
                 # Filled in by the filename path if it also hits;
                 # filename_score left as 0 otherwise.
             }

@@ -155,11 +155,37 @@ async def sweep_orphan_vectors(
     if not vec_sources:
         return 0
 
+    # 2026-06-11 INCIDENT FIX — the live-files select runs under FORCE
+    # RLS: without the tenant context on this session it returned ZERO
+    # rows, every vector source became an "orphan", and the sweep
+    # deleted the tenant's ENTIRE vector corpus on each cadence
+    # (live-caught: platform-wide chunk count hit 0 twice in one day
+    # while Postgres still showed the files as indexed).
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        from sqlalchemy import text as _text
+        await db.execute(
+            _text("SELECT set_config('app.current_tenant_id', :tid, false)"),
+            {"tid": tenant_id},
+        )
+
     stmt = select(VaultFileRow.id).where(
         VaultFileRow.tenant_id == tenant_id,
         VaultFileRow.deleted_at.is_(None),
     )
     live_ids = {row[0] for row in (await db.execute(stmt)).all()}
+
+    # Abort-guard (defense in depth): vectors exist but ZERO live files
+    # visible is overwhelmingly a context/visibility bug, not truth — a
+    # real all-files-deleted tenant self-heals on a later cadence once
+    # the condition is trustworthy. Skipping costs one sweep; proceeding
+    # costs the corpus.
+    if not live_ids:
+        logger.error(
+            "vault_reconciler_vector_sweep_aborted_empty_live_set",
+            tenant_id=tenant_id,
+            vector_sources=len(vec_sources),
+        )
+        return 0
 
     orphan_sources = vec_sources - live_ids
     deleted = 0

@@ -617,21 +617,28 @@ class VectorStore:
         self,
         chunk_ids: list[str],
         tenant_id: str,
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, dict[str, Any]] | None:
         """Fetch chunks by Weaviate UUID for ANY chunk_type.
 
         Phase A4 — provenance resolution. Returns a dict keyed on the
         canonical chunk_id (UUID string) so the caller can detect missing
-        chunks via key absence. Empty dict when the vector store is
-        unavailable (fail-open); callers MUST treat absence as
-        "validation skipped", not as "chunk is fabricated".
+        chunks via key absence.
+
+        2026-06-11 tri-state contract: returns ``None`` when the store is
+        UNAVAILABLE (no client / query error — caller must SKIP
+        validation), and ``{}`` when the store answered and none of the
+        ids exist (legitimately means every queried id is fabricated —
+        caller should FAIL those markers). The old contract conflated the
+        two, so fabricated citations were skipped as "unavailable".
 
         Unlike :meth:`_fetch_by_chunk_ids` this does NOT filter by
         ``chunk_type`` — a PROV marker may point at a parent, child,
         or standard chunk and all are legitimate citation anchors.
         """
         _require_tenant_id(tenant_id, "get_chunks_by_ids")
-        if self._client is None or not chunk_ids:
+        if self._client is None:
+            return None
+        if not chunk_ids:
             return {}
 
         dedup_ids = list(dict.fromkeys(chunk_ids))  # preserve order, drop dupes
@@ -642,11 +649,37 @@ class VectorStore:
 
             results: dict[str, dict[str, Any]] = {}
             try:
-                filters = wq.Filter.by_property("tenant_id").equal(tenant_id)
+                # 2026-06-11 — the pre-fix query fetched the first N chunks
+                # of the WHOLE TENANT and intersected with the wanted ids:
+                # for any tenant with more chunks than the page size the
+                # queried ids almost never sat inside that arbitrary page,
+                # so PROV validation reported "weaviate_unavailable" while
+                # Weaviate was up and the chunks existed. Filter by the
+                # ids themselves — UUID-shaped ids via by_id(), anything
+                # else via the chunk_id_str property, arms OR'd together.
+                import uuid as _uuid
+
+                def _is_uuid(v: str) -> bool:
+                    try:
+                        _uuid.UUID(v)
+                        return True
+                    except (ValueError, AttributeError, TypeError):
+                        return False
+
+                # NOTE: chunk_id_str is NOT a schema property on
+                # CyrenzaDocuments (filtering on it hard-fails with a GRPC
+                # schema error — live-verified 2026-06-11); ids resolve by
+                # Weaviate UUID only. Non-UUID ids can't resolve — same
+                # outcome as pre-fix, now explicit.
+                uuid_ids = [i for i in dedup_ids if _is_uuid(i)]
+                if not uuid_ids:
+                    return {}
+                filters = (
+                    wq.Filter.by_property("tenant_id").equal(tenant_id)
+                    & wq.Filter.by_id().contains_any(uuid_ids)
+                )
                 response = collection.query.fetch_objects(
                     filters=filters,
-                    # Allow some headroom so a tenant's small result set
-                    # doesn't accidentally miss the queried ids.
                     limit=max(len(dedup_ids) * 2, 50),
                 )
                 wanted = set(dedup_ids)
@@ -668,13 +701,13 @@ class VectorStore:
                             obj.properties.get("content", "")[:200]
                         ),
                     }
-            # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
+            # rationale: vector store best-effort; tri-state contract — None signals "store unavailable, skip validation"
             except Exception as e:
                 logger.warning(
                     "get_chunks_by_ids_failed",
                     error=str(e)[:200], tenant_id=tenant_id,
                 )
-                return {}
+                return None
 
             return results
 

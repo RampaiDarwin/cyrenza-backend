@@ -214,6 +214,35 @@ grounded in cells**. Format matrix: DOCX ✓ PDF ✓ XLSX ✓ live-proven; PPTX 
 were a real factor (07:00–07:35 window) — consider TPM increase or spreading across the four
 deployed models.
 
+## INCIDENT (2026-06-11, found+fixed same day): reconciler wiped every tenant's vector corpus on cadence
+
+Chasing the `weaviate_unavailable` validator oddity uncovered a chain of three real bugs, one of
+them data-loss class:
+
+1. **`get_chunks_by_ids` never filtered by id** — it fetched the first ~50 chunks of the WHOLE
+   TENANT and intersected with the wanted ids; any tenant with more chunks than the page missed,
+   so PROV validation skipped as "unavailable" while Weaviate was up. Fixed: real
+   `Filter.by_id().contains_any` (UUID-shaped ids only; `chunk_id_str` is NOT a schema property —
+   filtering on it hard-fails, live-verified).
+2. **Skip/fabrication conflation** — empty lookup results were treated as "store unavailable",
+   so FULLY FABRICATED citation sets sailed through unvalidated (live-caught: a model invented
+   `[PROV:borrower-stated:...]` and validation skipped it). Fixed with a tri-state contract:
+   `None` = store unavailable (skip), `{}` = answered-and-absent (each marker fails
+   `chunk_not_found`). The fabricated-citation detector now works — live-verified on the
+   borrower-stated marker.
+3. **THE WIPE — `sweep_orphan_vectors` ran its live-files select under FORCE RLS with no tenant
+   context** → zero rows visible → every vector source classified "orphan" → the tenant's entire
+   corpus deleted, every reconciler cadence, every tenant. Platform chunk count hit literally 0
+   twice in one day while Postgres showed files as indexed (which is also why old artifacts'
+   markers now legitimately fail validation — their chunks are gone; re-upload heals).
+   Fixed twice over: the sweep sets `app.current_tenant_id` on its session (Postgres only), AND
+   an abort-guard refuses to sweep when vectors exist but ZERO live files are visible (that
+   shape is a context bug, not truth). Regression test simulates the RLS-blind session.
+
+Also shipped in the same batch: **native `citation_marker` on vault hits** (hybrid_search +
+chunk_select emit the exact copyable `[PROV:chunk:file:page]` token — web-tool parity; ends the
+SRC→PROV transformation roulette the create_artifact injection was patching around).
+
 ## Nightly real-infra CI (wired 2026-06-10)
 
 `e2e-walks` job added to `.github/workflows/nightly-workload.yml`: Postgres+Redis+Weaviate

@@ -387,3 +387,27 @@ class TestTranche2Wiring:
         assert "pending_rows_deleted" in fields
         assert "expired_locks_deleted" in fields
         assert "orphan_vector_sources_deleted" in fields
+
+    @pytest.mark.asyncio
+    async def test_sweep_aborts_when_no_live_files_visible(self, db_session):
+        """2026-06-11 INCIDENT regression: under FORCE RLS a session
+        without the tenant context saw ZERO live files, classified every
+        vector source as an orphan, and deleted the tenant's entire
+        corpus on each cadence. Vectors-present + zero-live-files now
+        ABORTS the sweep instead of mass-deleting."""
+        from cyrenza.vault.reconciler import sweep_orphan_vectors
+
+        fake_store = MagicMock()
+        fake_store.list_source_ids = AsyncMock(return_value={
+            "doc-1", "doc-2", "doc-3",
+        })
+        fake_store.delete_by_source = AsyncMock(return_value=1)
+        with patch(
+            "cyrenza.rag.vector_store.get_vector_store",
+            AsyncMock(return_value=fake_store),
+        ):
+            # tenant with NO VaultFileRow rows at all
+            n = await sweep_orphan_vectors(db_session, "t-invisible")
+
+        assert n == 0
+        fake_store.delete_by_source.assert_not_called()

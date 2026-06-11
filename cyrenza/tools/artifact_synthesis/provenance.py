@@ -1379,13 +1379,15 @@ async def validate_prov_markers(
         report.skip_reason = f"weaviate_error: {str(exc)[:120]}"
         return report
 
-    # Empty dict from a real fetch is ambiguous — could mean "no chunks
-    # matched" (all fabricated) or "vector store disabled in this env"
-    # (no client configured). Treat empty-for-nonempty-query as a skip
-    # signal only when the query had ids — the store itself returned
-    # nothing so we can't distinguish. Err on the side of skipping
-    # rather than incorrectly flagging every marker as fabricated.
-    if chunk_ids and not found:
+    # 2026-06-11 — tri-state contract from get_chunks_by_ids resolves the
+    # old ambiguity: ``None`` means the store was UNAVAILABLE (skip);
+    # ``{}`` means the store answered and none of the ids exist — which
+    # legitimately marks every queried id as fabricated (the per-record
+    # loop below emits chunk_not_found for each). The pre-fix heuristic
+    # skipped that case as "unavailable", so fully fabricated citation
+    # sets sailed through unvalidated (live-caught: a model invented
+    # ``[PROV:borrower-stated:...]`` and validation skipped it).
+    if found is None:
         report.skipped = True
         report.skip_reason = PROV_REASON_WEAVIATE_UNAVAILABLE
         return report

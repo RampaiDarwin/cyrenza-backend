@@ -77,6 +77,13 @@ async def top_chunks_for_query(
             "chunk_index": int(r.get("chunk_index", 0) or 0),
             "chunk_id": r.get("chunk_id"),
             "chunk_type": r.get("chunk_type", "standard"),
+            # 2026-06-11 — web-tool parity: the exact copyable token, so
+            # the model never reconstructs markers from parts.
+            "citation_marker": (
+                f"[PROV:{r.get('chunk_id')}:{file_id}:"
+                f"{int(r.get('page') or 0)}]"
+                if r.get("chunk_id") else ""
+            ),
         }
         for r in results
     ]
