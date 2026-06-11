@@ -124,3 +124,39 @@ Workspace (Gmail/Drive), Microsoft 365 (Outlook/OneDrive/Teams), Slack — plus
    Solutions pages, blog boilerplate).
 5. No "never trains on your data" absolute until the enterprise-endpoint condition
    is live and confirmed by backend.
+
+---
+
+## Addendum (2026-06-11) — claims that became TRUE since this spec was written
+
+The spec predates the Phase-2 proofs. The following are now **evidence-backed** and should
+strengthen the copy (each maps to a live test or a committed artifact in the backend repo):
+
+1. **The hero claim is now literally demonstrable.** "Deal documents in → a committee-ready
+   memo out, every figure footnoted to YOUR documents" — proven end-to-end (rent roll + T-12 +
+   lease uploaded → 36 native Word footnotes referencing those exact files). The demo asset
+   exists; a product screenshot/GIF of the footnote hover can be real, not mocked.
+2. **Citation VERIFICATION is a separate, stronger claim than citation itself — use it.**
+   Every vault citation is validated against the source store after synthesis; a citation
+   that doesn't resolve is flagged on the document, not hidden. Honest line for the trust
+   section: *"Our verification layer caught an AI model inventing a citation in our own live
+   testing — and flagged it. That's the point."* (True: the `borrower-stated` catch.)
+3. **Estimates are labelled.** Numbers the AI computed or assumed render as footnoted
+   estimates/assumptions — visibly distinct from sourced figures, in every format (DOCX, PDF,
+   XLSX, PPTX). "We mark what we couldn't source" is a differentiator no incumbent leads with.
+4. **Approval-first workflow (plan mode) is real.** For formal deliverables the agent proposes
+   its approach and STOPS for your approval before drafting. Trust-UX bullet: "It asks before
+   it writes."
+5. **Deliverables to name on the site (the wedge trio, all live):** IC/investment memo,
+   lender-side credit memo, rent-roll normalization with a variance register ("we flag every
+   place the roll disagrees with the leases behind it").
+6. **New stats for the problem section (sourced):** Dealpath's survey of 100 institutional
+   investors — 100% report fragmented data; 98% rank fixing it a top-24-month priority.
+   Stanford HAI — corporate AI investment $582B in 2025, 2× YoY. Use the stats, REJECT the
+   incumbent frame: our counter-position is **"No 24-month data project. Your documents, as
+   they are, today."**
+7. **Compliance roadmap line may add ISO 42001** (AI-governance) alongside SOC 2 — roadmap
+   language only, same rule as §9. (Altus is certifying by end-2026; we should signal the
+   same lane.)
+
+Honesty rules from §9 are unchanged and still binding.
