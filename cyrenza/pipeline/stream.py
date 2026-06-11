@@ -1783,8 +1783,14 @@ async def run_pipeline(
                         at="call_setup",
                         error=str(_swf_err)[:120],
                     )
-                    # Azure throttling ("Rate limited") needs a real pause.
-                    await asyncio.sleep(8 * _provider_round_retries)
+                    # Azure throttling needs a real pause: 429/RateLimit
+                    # windows run ~60s — 8s retries just burn the budget
+                    # inside the same window (live-observed 2026-06-11).
+                    _err_s = str(_swf_err)
+                    _is_429 = "429" in _err_s or "RateLimit" in _err_s
+                    await asyncio.sleep(
+                        (45 if _is_429 else 8) * _provider_round_retries
+                    )
                     continue
                 logger.error(
                     "provider_call_setup_failed",

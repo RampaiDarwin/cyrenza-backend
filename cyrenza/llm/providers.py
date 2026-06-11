@@ -938,7 +938,11 @@ async def stream_with_fallback(
     model = live_equivalent_model(model)
 
     provider = get_provider(model.provider)
-    breaker = get_breaker(f"llm:{model.provider}")
+    # 2026-06-11 — breaker keyed per (provider, MODEL): in deployment-spread
+    # mode every Azure deployment shares provider="openai"; a provider-only
+    # key let one deployment's 429 open the breaker for the whole endpoint,
+    # short-circuiting the very fallbacks the spread exists for.
+    breaker = get_breaker(f"llm:{model.provider}:{model.model_id}")
 
     # PR-I4: one span per stream_with_fallback call. Covers primary attempt,
     # retries, and fallback chain. Attributes capture the active provider
@@ -1009,7 +1013,9 @@ async def stream_with_fallback(
             if fallback_model.model_id in _tried_models:
                 continue
             _tried_models.add(fallback_model.model_id)
-            fb_breaker = get_breaker(f"llm:{fallback_model.provider}")
+            fb_breaker = get_breaker(
+                f"llm:{fallback_model.provider}:{fallback_model.model_id}"
+            )
             try:
                 fb_provider = get_provider(fallback_model.provider)
                 logger.warning(
