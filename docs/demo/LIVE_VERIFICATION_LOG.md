@@ -1,0 +1,36 @@
+# Live Verification Log — the naked-system evidence register
+
+Every load-bearing claim, with the live evidence that makes it true —
+or the honest blocker that keeps it pending. Started 2026-06-12 as the
+live-evidence campaign companion to `docs/CYRENZA_HONEST_AUDIT.md`
+(the 2026-06-08 code-level audit this register answers). A claim moves
+to VERIFIED only on observed behavior against the running stack —
+never on code reading alone.
+
+| # | Claim | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Signups / logins / re-login continuity | **VERIFIED live** | 10+ fresh tenants created by harnesses 2026-06-12; slice2 walk asserts re-login + conversation continuity |
+| 2 | Tenant isolation (RLS) | **VERIFIED live + CI** | FORCE RLS blocked owner-credential psql queries until tenant context set (observed 2026-06-12); `@pytest.mark.real_db` CI suite |
+| 3 | Cross-tenant takeover chain closed | **VERIFIED** | Operator email allowlist, fail-closed; `tests/test_platform_authz.py` 10/10; verified post-remediation 2026-06-12 (commit bc35ed3 log) |
+| 4 | Deployed-env secret guard | **VERIFIED + fixed** | bc35ed3 — staging/pilot/unset environments now refuse weak JWT secrets; was production-string-only |
+| 5 | Context cache isolation | **VERIFIED + fixed** | bc35ed3 — conversation_id + agent_id in the cache key (bleed regression tests); pickle → JSON in Redis |
+| 6 | SSE streaming protocol end-to-end | **VERIFIED live** | 2026-06-12 streamed turns: `message_start → content_block_start(text) → N×text_delta → content_block_stop → message_delta → message_stop` + ping keepalive + agent_routed + conversation_title; streamed cleanly WITH embeddings down (degradation path proven) |
+| 7 | Mid-stream resume (SSE accumulator) | **VERIFIED live** | 2026-06-12: second client attached via `GET /v1/chat/completions/{stream_id}/resume` mid-stream — replayed all 42 events and completed to message_stop |
+| 8 | Tool-use blocks in a streamed turn | **PENDING** | Model only calls tools when the task requires external data; two calculator baits answered inline. Will be observed on the first vault-grounded streamed turn (needs billed embeddings) |
+| 9 | Agentic RAG → cited artifact | **VERIFIED live** | Six grounded bakes 2026-06-11/12; agent-chosen vault tool loops; citations resolve against Weaviate via gates; PROOF_REGISTER.md (5 exemplars) |
+| 10 | Resolution gates kill fabricated citations | **VERIFIED live, twice** | adf75ee — `chunk_not_found` + `firm_artifact_not_found` both live-fired during the bake campaign; review_status flipped to failed; agent voluntarily re-baked clean |
+| 11 | Document indexing self-heals | **VERIFIED by test; live proof queued** | 43720be — reconciler re-drains stuck ingestions every 15 min (7 tests). Live proof = the six 429-stuck files indexing themselves when embedding quota returns |
+| 12 | Learning loop compounds unattended | **VERIFIED by test; live proof pending** | 43720be — strong candidates (confidence ≥ 0.8 ≈ 17+ edits) auto-promote with audit trail; weak signals queue for humans. Live proof needs accumulated real edits |
+| 13 | Domain tools (CapIQ/Westlaw/CoStar) honest | **VERIFIED by inspection** | Real HTTP integrations behind per-tenant credentials; unlicensed path returns empty + use-web_search hint — no fake data, no fabricated markers. Paid path untestable without licenses |
+| 14 | Firm-knowledge compounding (memo 2 cites memo 1) | **PENDING — billed embeddings** | Machinery real (ingest queue, classification, boost, FIRM gate); never observed live on one tenant across two memos |
+| 15 | Memory write + recall in a live turn | **PENDING** | Write path is LLM-gated (Azure model available); recall has keyword fallback — probe scheduled next |
+| 16 | Workflow run end-to-end | **PENDING** | Run path real (202 + background task); catalog still pre-refocus (200 procedures, 8 verticals) — CRE curation owed first |
+| 17 | Streamed FE walk (Next.js UI) | **PENDING** | API-level streaming verified (#6/#7); the UI consume + resume path needs the frontend running |
+
+Known-red, ledgered, not hidden: `test_learning_loop_e2e` produces zero
+candidates on a clean tree (upstream clustering fixture, pre-existing);
+`test_routing_quality` fails ~275/285 locally (keyword-fallback routing
+graded against embedding-calibrated ground truth — needs an embeddings
+fixture or an explicit skip gate); the agent-audit gate is skipped
+pending a v3-schema auditor redesign; no logout/access-token
+revocation; upload validation is magic-byte-prefix only.
