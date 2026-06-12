@@ -69,12 +69,17 @@ def _resolve_provider() -> _EmbedProvider:
             768,
         )
     if provider == "ollama":
+        # 2026-06-13: deliberately NOT openai_base_url — that var now
+        # carries the Azure Foundry chat endpoint; reusing it here sent
+        # embedding calls to the chat provider. nomic-embed-text is
+        # 768-dim, matching the store contract (no re-index on the
+        # gemini -> ollama flip for fresh tenants).
         return _EmbedProvider(
             "ollama",
-            (s.openai_base_url or "http://localhost:11434/v1"),
-            s.openai_api_key or "local",  # ollama ignores the key
+            (s.embedding_base_url or "http://localhost:11434/v1"),
+            "local",  # ollama ignores the key
             s.embedding_model_local or "nomic-embed-text",
-            None,
+            768,
         )
     # default: openai
     return _EmbedProvider(

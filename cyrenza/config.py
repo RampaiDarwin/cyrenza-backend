@@ -199,10 +199,17 @@ class Settings(BaseSettings):
     # "openai" | "gemini" | "ollama". All three speak the OpenAI /embeddings
     # API, so one code path serves them via base_url + key + model:
     #   gemini -> free-tier Google AI Studio key (text-embedding-004, 768d)
-    #   ollama -> local + free (nomic-embed-text, 768d), via openai_base_url
+    #   ollama -> local + free (nomic-embed-text, 768d), via
+    #             embedding_base_url (default http://localhost:11434/v1)
     # NOTE: all vectors in a Weaviate collection must share one dimension;
     # switching providers on a NON-EMPTY corpus requires a re-index.
     embedding_provider: str = "openai"
+    # 2026-06-13 — dedicated embeddings endpoint. The ollama branch used
+    # to fall back to ``openai_base_url``, which was fine when ollama was
+    # that var's only consumer; now OPENAI_BASE_URL carries the Azure
+    # Foundry CHAT endpoint, so reusing it would silently send embedding
+    # calls to the chat provider. Empty -> the provider's own default.
+    embedding_base_url: str = ""
     # gemini-embedding-001 is the live GA embedding model; text-embedding-004
     # 404s on new AI Studio keys (v1main). Native dim is 3072 but it honors a
     # requested dimensions=768 (Matryoshka) via the OpenAI-compat endpoint, so we

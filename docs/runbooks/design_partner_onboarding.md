@@ -113,7 +113,7 @@ Download the DOCX and check what the proof register checks:
 | Model variance (DeepSeek parse-crashes) | Engine retries, may fall back to grok-4.3; fallback drafts come out thin (~2k words, <10 footnotes) | Re-run the turn. The proof campaign's observed rate: a register-grade bake within 1-3 attempts. Rehearse before the live session. |
 | Plan Mode pause | First turn ends with PROPOSED PLAN | Reply `proceed` (UI). API: `skip_planning: true`. |
 | Gate-failed artifact | `review_status=failed`, issues banner | Fabricated citation caught — re-run; never present it. |
-| Indexing stall | Files stuck `pending`/`processing` past ~5 min | Almost always embedding-provider 429s — and `/readyz` can show embeddings UP because its single probe succeeds while bulk chunking is throttled (observed live 2026-06-12 on free-tier Gemini). Check app logs for 429; the pilot REQUIRES a billed embeddings tier. Files resume when quota does. |
+| Indexing stall | Files stuck `pending`/`processing` past ~5 min | With local Ollama embeddings (the default): check the Ollama container is up (`curl <ollama>/v1/models`). With a hosted provider: almost always 429s — `/readyz` can show embeddings UP because its single probe succeeds while bulk chunking is throttled (observed live 2026-06-12 on free-tier Gemini, which is why local is the default). Either way the reconciler re-drains stuck rows every 15 min once the provider recovers — no manual requeue needed. |
 | Two artifacts in one turn | Agent saw gate issues and voluntarily re-baked | Use the gate-clean one (later artifact, `review_status != failed`). |
 
 ## 5. Demo rehearsal
