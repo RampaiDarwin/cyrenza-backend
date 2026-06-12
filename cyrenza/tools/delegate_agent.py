@@ -442,12 +442,15 @@ class DelegateAgentTool(BaseTool):
             if target_tool_ids else None
         )
 
-        # --- Capability 6 — compute consultation_id BEFORE the loop
-        # so the FE can render the nested sub-bubble while the
-        # specialist is still drafting. The id is deterministic over
-        # (tenant, from, to, sub_question, created_at); we freeze
-        # created_at here and reuse it at persistence time so the
-        # streamed id matches the persisted row.
+        # Compute consultation_id BEFORE the loop. The id is
+        # deterministic over (tenant, from, to, sub_question,
+        # created_at); we freeze created_at here and reuse it at
+        # persistence time so the agent_handoff event carries the
+        # same id as the persisted row. (The pre-Phase-D start/delta/
+        # stop streaming emits that used to live here were removed
+        # 2026-06-12 — the methods never existed on ToolContext and
+        # every call AttributeError'd into a best-effort pass; the
+        # post-completion agent_handoff bridge is the live surface.)
         created_at = datetime.now(timezone.utc)
         consultation_id = _compute_consultation_id(
             tenant_id=ctx.tenant_id,
@@ -456,30 +459,6 @@ class DelegateAgentTool(BaseTool):
             sub_question=sub_question,
             created_at=created_at,
         )
-        # rationale: emit best-effort — stream-side failure never halts the consultation itself
-        try:
-            await ctx.emit_consultation_start(
-                consultation_id=consultation_id,
-                from_agent=from_agent,
-                to_agent=agent_id,
-                sub_question=sub_question,
-                expected_answer_shape=expected_shape,
-            )
-        # rationale: emit best-effort — stream-side failure never halts the consultation itself
-        except Exception:
-            pass
-
-        # Capability 6 follow-up — streaming delta emission. The loop
-        # calls this every ~80 chars of specialist-generated text so
-        # the FE can render a live sub-bubble. All emissions go
-        # through the progress queue (overflow-safe) and ride the
-        # same _kind-discriminated drain as consultation_start /
-        # consultation_stop.
-        async def _emit_delta(chunk: str) -> None:
-            await ctx.emit_consultation_delta(
-                consultation_id=consultation_id,
-                answer_delta=chunk,
-            )
 
         # --- Mini-agentic loop wrapped in a deadline. ----------------
         try:
@@ -493,7 +472,6 @@ class DelegateAgentTool(BaseTool):
                     system_prompt=system_prompt,
                     messages=messages,
                     settings=settings,
-                    on_text_chunk=_emit_delta,
                 ),
                 timeout=deadline_s,
             )
@@ -544,26 +522,11 @@ class DelegateAgentTool(BaseTool):
                 f"Consulted agent '{agent_id}' returned empty response"
             )
 
-        # ``consultation_id`` was computed pre-loop so the streamed
-        # consultation_start carries the same id the persisted row
-        # will get. No recomputation here.
+        # ``consultation_id`` was computed pre-loop so the persisted
+        # row and the agent_handoff event share the same id. No
+        # recomputation here.
         duration_ms = int((perf_counter() - start) * 1000)
         tokens_used = int(loop_result.input_tokens + loop_result.output_tokens)
-
-        # Capability 6 — emit stop event with the final envelope.
-        # rationale: emit best-effort — stream-side failure never halts the consultation itself
-        try:
-            await ctx.emit_consultation_stop(
-                consultation_id=consultation_id,
-                answer_summary=consultation.answer[:2000],
-                confidence=consultation.confidence,
-                caveats=list(consultation.caveats) if consultation.caveats else None,
-                status=status,
-                duration_ms=duration_ms,
-            # rationale: emit best-effort — stream-side failure never halts the consultation itself
-            )
-        except Exception:
-            pass
 
         # --- Persist row + consultation-scoped memory. ---------------
         await _persist_consultation(
