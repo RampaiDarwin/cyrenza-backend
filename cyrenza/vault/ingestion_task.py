@@ -100,6 +100,12 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
         return
 
     async with _session_factory() as session:
+        # System path under FORCE RLS: the upload-request path inherits
+        # the tenant contextvar into this spawned task, but boot-drain /
+        # reconciler-requeue spawns have NO contextvar — without the
+        # grant their session.get() silently returns None (2026-06-13).
+        from cyrenza.db import grant_rls_system_access
+        await grant_rls_system_access(session)
         pending = await session.get(PendingIngestionRow, pending_id)
         if not pending:
             return
@@ -125,6 +131,9 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
         if file_row_entry:
             file_row_entry.indexing_status = "processing"
         await session.commit()
+        # SET LOCAL dies with the commit above — re-grant for the
+        # extraction + chunking queries that follow.
+        await grant_rls_system_access(session)
 
         try:
             try:
@@ -414,6 +423,10 @@ async def retry_pending_ingestions() -> None:
         return
 
     async with _session_factory() as session:
+        # Boot-time drain runs with no tenant contextvar — system grant
+        # required or FORCE RLS returns zero rows (2026-06-13).
+        from cyrenza.db import grant_rls_system_access
+        await grant_rls_system_access(session)
         now = datetime.now(UTC)
         stmt = select(PendingIngestionRow).where(
             PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
@@ -655,6 +668,10 @@ async def requeue_stuck_ingestions(
     stale_cutoff = now - timedelta(minutes=stale_after_minutes)
 
     async with _session_factory() as session:
+        # Reconciler-cadence path — no tenant contextvar; same system
+        # grant requirement as the boot drain (2026-06-13).
+        from cyrenza.db import grant_rls_system_access
+        await grant_rls_system_access(session)
         stmt = select(PendingIngestionRow).where(
             PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
             PendingIngestionRow.attempts < PendingIngestionRow.max_attempts,

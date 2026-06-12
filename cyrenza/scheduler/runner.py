@@ -424,18 +424,23 @@ async def _run_firm_knowledge_ingest_drainer() -> None:
     :func:`drain_firm_knowledge_ingest_queue`; the catch here only
     guards against session / DB hand-off bugs."""
     try:
-        from cyrenza.db import get_session
+        from cyrenza.db import get_session, grant_rls_system_access
         from cyrenza.knowledge.ingest import (
             drain_firm_knowledge_ingest_queue,
         )
         async for session in get_session():
             try:
+                # Scheduler session has no tenant contextvar — without
+                # the system grant, FORCE RLS hid every queue row and
+                # this drainer silently no-opped on every tick
+                # (live-caught 2026-06-13: rows pending, 0 attempts).
+                await grant_rls_system_access(session)
                 processed = await drain_firm_knowledge_ingest_queue(
                     session, max_batch=25,
                 )
                 if processed:
                     await session.commit()
-                    logger.debug(
+                    logger.info(
                         "firm_knowledge_ingest_drained",
                         processed=processed,
                     )
