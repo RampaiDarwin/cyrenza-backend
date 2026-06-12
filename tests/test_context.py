@@ -615,3 +615,105 @@ class TestInlineInOrdering:
         formatted = format_context_structured(fragments)
         assert "## INLINE ATTACHMENTS" in formatted
         assert "Inline CSV data here" in formatted
+
+
+class TestRequestHashConversationIsolation:
+    """2026-06-12 — the cache-bleed regression. Compiled context includes
+    conversation-sourced fragments, so the hash MUST differ across
+    conversations and agents for an otherwise-identical request; pre-fix
+    the same query in two conversations within the 30s TTL shared one
+    cache entry."""
+
+    _BASE = ("t1", "w1", "u1", "same query", ["f1"], 10000)
+
+    def test_different_conversations_hash_differently(self):
+        h1 = compute_request_hash(*self._BASE, conversation_id="conv-a")
+        h2 = compute_request_hash(*self._BASE, conversation_id="conv-b")
+        assert h1 != h2
+
+    def test_different_agents_hash_differently(self):
+        h1 = compute_request_hash(
+            *self._BASE, conversation_id="conv-a", agent_id="cre-credit-memo",
+        )
+        h2 = compute_request_hash(
+            *self._BASE, conversation_id="conv-a", agent_id="cre-rent-roll",
+        )
+        assert h1 != h2
+
+    def test_same_identity_still_deterministic(self):
+        h1 = compute_request_hash(
+            *self._BASE, conversation_id="conv-a", agent_id="cre-credit-memo",
+        )
+        h2 = compute_request_hash(
+            *self._BASE, conversation_id="conv-a", agent_id="cre-credit-memo",
+        )
+        assert h1 == h2
+
+
+class TestCtxCacheJsonRoundTrip:
+    """2026-06-12 — pickle retired from the Redis context cache
+    (deserialising pickle from a shared store is an RCE primitive if the
+    store is compromised). The JSON path must round-trip the full
+    CompiledContext shape losslessly."""
+
+    def _compiled(self):
+        from cyrenza.pipeline.context import (
+            CompiledContext,
+            ContextFragment,
+            FragmentType,
+            Provenance,
+        )
+        frag = ContextFragment(
+            content="Tenant pays R185/m2 with 8% escalations.",
+            fragment_type=FragmentType.VAULT,
+            provenance=Provenance(
+                source_type="vault",
+                source_id="file-123",
+                source_name="anchor_lease.txt",
+                chunk_id="chunk-9",
+                confidence=0.92,
+            ),
+            relevance_score=0.8,
+        )
+        return CompiledContext(
+            fragments=[frag],
+            system_context="## CONTEXT\n...",
+            total_tokens=1234,
+            token_budget=10000,
+            pii_redacted_count=2,
+            provenance_records=[frag.provenance],
+            request_hash="abc123",
+            sources_fetched={"vault": 1, "rag": 3},
+            degraded_reason=None,
+            degraded_detail={"trimmed": 0},
+            redaction_report={"email": 2},
+        )
+
+    def test_round_trip_preserves_everything(self):
+        from cyrenza.pipeline.context import (
+            _compiled_from_json,
+            _compiled_to_json,
+        )
+        original = self._compiled()
+        restored = _compiled_from_json(_compiled_to_json(original))
+        assert restored.system_context == original.system_context
+        assert restored.total_tokens == original.total_tokens
+        assert restored.sources_fetched == original.sources_fetched
+        assert restored.redaction_report == original.redaction_report
+        assert len(restored.fragments) == 1
+        rf, of = restored.fragments[0], original.fragments[0]
+        assert rf.content == of.content
+        assert rf.fragment_type == of.fragment_type
+        assert rf.provenance.source_id == of.provenance.source_id
+        assert rf.provenance.confidence == of.provenance.confidence
+        assert rf.content_hash == of.content_hash
+        assert restored.provenance_records[0].source_name == "anchor_lease.txt"
+
+    def test_payload_is_plain_json_not_pickle(self):
+        import json
+
+        from cyrenza.pipeline.context import _compiled_to_json
+        payload = _compiled_to_json(self._compiled())
+        # Parseable as JSON and contains no pickle opcodes.
+        json.loads(payload)
+        assert not payload.startswith("\x80")

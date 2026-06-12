@@ -63,8 +63,52 @@ logger = structlog.get_logger(__name__)
 # so ops can FLUSH this namespace if a schema change invalidates cached
 # shapes. 30s TTL trades freshness (pending vault uploads appear on
 # the next turn) for a material hit rate on retry / refresh patterns.
-_CTX_CACHE_KEY_PREFIX = "cyrenza:ctx_cache:"
+# v2 (2026-06-12): payloads are JSON, not pickle — `pickle.loads` on
+# Redis-sourced bytes is an RCE primitive if Redis is ever compromised
+# (audit finding). The version bump orphans old pickle entries; with a
+# 30s TTL they age out before they could ever be read.
+_CTX_CACHE_KEY_PREFIX = "cyrenza:ctx_cache:v2:"
 _CTX_CACHE_TTL_SECONDS = 30
+
+
+def _compiled_to_json(compiled: "CompiledContext") -> str:
+    """Serialise for the cache. ``dataclasses.asdict`` recurses through
+    fragments + provenance; ``FragmentType`` is a str-Enum so it lands
+    as its plain value."""
+    import dataclasses
+    import json
+
+    return json.dumps(dataclasses.asdict(compiled))
+
+
+def _compiled_from_json(raw: bytes | str) -> "CompiledContext":
+    """Rebuild a CompiledContext from the cache payload. Raises on any
+    shape mismatch — the caller's fail-open catch turns that into a
+    cache miss."""
+    import json
+
+    data = json.loads(raw)
+    fragments = [
+        ContextFragment(
+            content=f["content"],
+            fragment_type=FragmentType(f["fragment_type"]),
+            provenance=Provenance(**f["provenance"]),
+            token_estimate=f.get("token_estimate", 0),
+            relevance_score=f.get("relevance_score", 0.5),
+            importance_score=f.get("importance_score", 0.5),
+            recency_score=f.get("recency_score", 0.5),
+            content_hash=f.get("content_hash", ""),
+        )
+        for f in data.pop("fragments", [])
+    ]
+    provenance_records = [
+        Provenance(**p) for p in data.pop("provenance_records", [])
+    ]
+    return CompiledContext(
+        fragments=fragments,
+        provenance_records=provenance_records,
+        **data,
+    )
 
 
 async def _try_read_ctx_cache(request_hash: str) -> CompiledContext | None:
@@ -73,17 +117,15 @@ async def _try_read_ctx_cache(request_hash: str) -> CompiledContext | None:
     with a full compile.
     """
     try:
-        import pickle
-
         from cyrenza.db import get_redis
         redis = get_redis()
         raw = await redis.get(_CTX_CACHE_KEY_PREFIX + request_hash)
         if not raw:
             return None
-        return pickle.loads(raw)
+        return _compiled_from_json(raw)
     # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
     except Exception:
-        # Redis unavailable, schema mismatch, or pickle error — fail
+        # Redis unavailable, schema mismatch, or JSON error — fail
         # open so a broken cache never blocks context compilation.
         return None
 
@@ -93,11 +135,9 @@ async def _try_write_ctx_cache(request_hash: str, compiled: CompiledContext) -> 
     a cache that cannot be written is not a request-level error.
     """
     try:
-        import pickle
-
         from cyrenza.db import get_redis
         redis = get_redis()
-        payload = pickle.dumps(compiled)
+        payload = _compiled_to_json(compiled)
         await redis.set(
             _CTX_CACHE_KEY_PREFIX + request_hash,
             payload,
@@ -1729,12 +1769,23 @@ def compute_request_hash(
     query: str,
     vault_file_ids: list[str],
     token_budget: int,
+    conversation_id: str | None = None,
+    agent_id: str | None = None,
 ) -> str:
-    """Deterministic hash of request parameters — same request = same hash."""
+    """Deterministic hash of request parameters — same request = same hash.
+
+    ``conversation_id`` + ``agent_id`` are part of the identity
+    (2026-06-12): compiled context includes conversation-sourced
+    fragments, so omitting them let the same query in two different
+    conversations (or to two different agents) within the 30s TTL share
+    a cache entry — cross-conversation context bleed (audit finding).
+    """
     key_parts = [
         tenant_id,
         workspace_id,
         user_id,
+        conversation_id or "",
+        agent_id or "",
         query,
         str(token_budget),
         ",".join(sorted(vault_file_ids)),
@@ -1779,6 +1830,7 @@ async def compile_context(
     # turn, not a cached earlier result.
     _req_hash = compute_request_hash(
         tenant_id, workspace_id, user_id, query, vault_file_ids, budget,
+        conversation_id=conversation_id, agent_id=agent_id,
     )
     _cached = await _try_read_ctx_cache(_req_hash)
     if _cached is not None:

@@ -1,4 +1,4 @@
-"""Production-only startup checks for security-sensitive secrets.
+"""Startup checks for security-sensitive secrets in deployed environments.
 
 Called from :func:`cyrenza.app.lifespan` after settings are loaded but
 before traffic is accepted. Refuses to start if any of:
@@ -8,8 +8,11 @@ before traffic is accepted. Refuses to start if any of:
   * ``connector_encryption_key`` is empty (Fernet credential encryption
     at rest depends on it)
 
-Returns silently in non-production environments so dev / test workflows
-keep working with default values.
+Returns silently ONLY in the explicit local environments
+(``development`` / ``test``) so dev workflows keep working with default
+values. Everything else — including ``staging``, ``pilot``, typos, and
+an unset ENVIRONMENT — enforces (deny-by-default; audit CRITICAL #2 was
+a staging deploy booting on the publicly-known default JWT secret).
 """
 
 from __future__ import annotations
@@ -29,8 +32,11 @@ _MIN_JWT_SECRET_LENGTH = 32
 
 
 def assert_production_secrets_configured(settings: Settings) -> None:
-    """Raise RuntimeError if any production secret is missing or weak."""
-    if settings.environment != "production":
+    """Raise RuntimeError if any deployed-environment secret is missing
+    or weak. Only ``development`` / ``test`` are exempt — an
+    unrecognised environment string is treated as deployed, not local.
+    """
+    if settings.environment in ("development", "test"):
         return
 
     failures: list[str] = []

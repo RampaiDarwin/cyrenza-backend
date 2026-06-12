@@ -886,7 +886,17 @@ class Settings(BaseSettings):
     hubspot_client_secret: str = ""
 
     # --- CORS ---
-    cors_origins: list[str] = ["http://localhost:3000", "http://localhost:3001", "http://localhost:3010", "http://localhost:5173", "http://localhost:5174", "https://4cs0dhj8-3001.inc1.devtunnels.ms"]
+    # Localhost-only by default; deployed origins are set via env. The
+    # app runs allow_credentials=True, so a baked-in third-party tunnel
+    # origin (removed 2026-06-12) would have been a standing credentialed
+    # cross-origin grant on every deploy that forgot to override this.
+    cors_origins: list[str] = [
+        "http://localhost:3000",
+        "http://localhost:3001",
+        "http://localhost:3010",
+        "http://localhost:5173",
+        "http://localhost:5174",
+    ]
 
 
 @lru_cache
