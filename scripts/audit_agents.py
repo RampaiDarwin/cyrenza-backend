@@ -480,10 +480,21 @@ def main() -> int:
     # Tranche 10: skip ``_system/*`` (internal agents like
     # ``system-reviewer`` don't share the customer-facing audit
     # checklist — no narration_templates, no persona, no few-shot
-    # health expectations).
+    # health expectations). 2026-06-12: also mirror the registry
+    # loader's SKIP_DIRS — pre-fix the gate audited ``_archived/``
+    # (the 7 shelved verticals) plus the non-agent
+    # ``_archetype_references`` and ``_defaults`` trees, failing
+    # 245 YAMLs the product never loads.
+    _SKIP_PARTS = {
+        "_system",
+        "_archetype_references",
+        "_archive_history",
+        "_archived",
+        "_defaults",
+    }
     files = sorted(
         p for p in Path(args.root).rglob("*.yaml")
-        if "_system" not in p.parts
+        if not _SKIP_PARTS.intersection(p.parts)
     )
     scores: list[AgentScore] = []
     for f in files:

@@ -1,19 +1,21 @@
-"""R9 — per-dataset judge override + mode metric.
+"""R9 — per-dataset judge override, current contract.
 
-The eval harness defaults to a cross-family ensemble (opus + gpt + gemini)
-for every agent. R9 lets an individual dataset YAML declare
-``judges: [model_id, ...]`` to opt that agent into a cheaper judge config
-— a single Sonnet judge for mature agents, a two-model pair for
-"agreement-worthy" ones, the harness default for everything else.
+History (2026-06-12 debt sweep): the transplanted version tested a
+``_resolve_judge_models`` priority resolver and a judge-mode metric
+call inside ``score_response``. The redesign removed both — resolution
+is now implicit in :func:`score_response` (a non-empty
+``judge_models_override`` list replaces the single-judge default), and
+the runner threads ``dataset.judges`` through as that override. The
+``record_eval_judge_mode`` recorder still exists in
+``observability.metrics`` but no production code calls it (orphaned by
+the redesign) — the metric tests are gone with the feature.
 
-These tests cover three surfaces:
+Live surfaces covered here:
 
-1. ``_resolve_judge_models`` priority — explicit single > dataset list >
-   settings.eval_judge_models > settings.eval_judge_model > registry fallback.
-2. ``score_response`` forwards ``dataset_id`` + resolved ``mode`` to the
-   judge-mode metric so ops can see which datasets opted in.
-3. ``load_dataset`` reads the new top-level ``judges:`` YAML field and
-   ``run_dataset_for_agent`` threads it through to ``run_one_prompt``.
+1. ``score_response`` invocation semantics — the override list REPLACES
+   the default judge; an empty override falls through to single-judge.
+2. ``load_dataset`` reads the top-level ``judges:`` YAML field with
+   list-coercion and entry cleaning.
 """
 
 from __future__ import annotations
@@ -24,191 +26,88 @@ from unittest.mock import AsyncMock, patch
 import pytest
 import yaml
 
-from cyrenza.eval.judges import (
-    JudgeEnsembleResult,
-    JudgeScores,
-    _resolve_judge_models,
-    score_response,
-)
+from cyrenza.eval.judges import JudgeEnsembleResult, JudgeScores, score_response
 from cyrenza.eval.runner import load_dataset
 
 # ---------------------------------------------------------------------------
-# _resolve_judge_models — dataset list override
+# score_response — override semantics
 # ---------------------------------------------------------------------------
 
 
-class TestResolveJudgeModelsWithDatasetOverride:
-    def test_dataset_override_returns_list_and_override_list_mode(self):
-        ids, mode = _resolve_judge_models(
-            None, judge_models_override=["claude-sonnet-4-6"],
-        )
-        assert ids == ["claude-sonnet-4-6"]
-        assert mode == "override_list"
-
-    def test_dataset_override_takes_priority_over_settings_ensemble(self):
-        # Even though the default settings.eval_judge_models is the trio,
-        # a dataset-level override wins.
-        ids, mode = _resolve_judge_models(
-            None,
-            judge_models_override=["claude-opus-4-6", "claude-sonnet-4-6"],
-        )
-        assert ids == ["claude-opus-4-6", "claude-sonnet-4-6"]
-        assert mode == "override_list"
-
-    def test_explicit_single_judge_beats_dataset_override(self):
-        # Explicit judge_model (the single-string admin/test override)
-        # must beat the dataset list — preserves historical contract.
-        ids, mode = _resolve_judge_models(
-            "claude-haiku-4-5",
-            judge_models_override=["claude-sonnet-4-6"],
-        )
-        assert ids == ["claude-haiku-4-5"]
-        assert mode == "override_single"
-
-    def test_empty_dataset_override_falls_through_to_settings(self):
-        # Empty or None override must NOT short-circuit — otherwise
-        # omitting ``judges:`` from YAML would accidentally degrade
-        # to the single-judge fallback.
-        ids, mode = _resolve_judge_models(
-            None, judge_models_override=[],
-        )
-        # Falls through to settings trio.
-        assert len(ids) >= 1
-        assert mode == "ensemble"
-
-    def test_whitespace_entries_in_override_are_dropped(self):
-        ids, mode = _resolve_judge_models(
-            None,
-            judge_models_override=["claude-sonnet-4-6", "   ", ""],
-        )
-        assert ids == ["claude-sonnet-4-6"]
-        assert mode == "override_list"
-
-    def test_all_whitespace_override_falls_through(self):
-        ids, mode = _resolve_judge_models(
-            None, judge_models_override=["", "   "],
-        )
-        # Cleaned list is empty — fall through to settings, NOT
-        # return an empty list.
-        assert len(ids) >= 1
-        assert mode == "ensemble"
-
-
-# ---------------------------------------------------------------------------
-# score_response — emits judge-mode metric with dataset label
-# ---------------------------------------------------------------------------
+def _fixture_scores(judge_model: str | None) -> JudgeScores:
+    return JudgeScores(
+        scores={"depth": 8.0}, composite=8.0,
+        judge_model=judge_model or "default",
+    )
 
 
 @pytest.mark.asyncio
-class TestScoreResponseEmitsJudgeModeMetric:
-    """The R9 contract is that ``score_response`` emits a
-    ``cyrenza_eval_judge_mode_total`` tick so ops can see which
-    datasets have opted into cheaper judge configs."""
-
-    async def test_override_list_mode_recorded(self):
-        with patch(
-            "cyrenza.eval.judges.score_response_single",
-            new=AsyncMock(return_value=JudgeScores(
-                scores={"depth": 8.0}, composite=8.0,
-                judge_model="claude-sonnet-4-6",
-            )),
-        ), patch(
-            "cyrenza.observability.metrics.record_eval_judge_mode",
-        ) as recorder:
-            await score_response(
-                prompt="p", response="r",
-                judge_models_override=["claude-sonnet-4-6"],
-                dataset_id="contract-review",
-            )
-        recorder.assert_called_once()
-        kwargs = recorder.call_args.kwargs
-        assert kwargs["dataset"] == "contract-review"
-        assert kwargs["mode"] == "override_list"
-
-    async def test_ensemble_mode_recorded_when_no_override(self):
-        with patch(
-            "cyrenza.eval.judges.score_response_single",
-            new=AsyncMock(return_value=JudgeScores(
-                scores={"depth": 8.0}, composite=8.0,
-                judge_model="claude-opus-4-6",
-            )),
-        ), patch(
-            "cyrenza.observability.metrics.record_eval_judge_mode",
-        ) as recorder:
-            await score_response(
-                prompt="p", response="r",
-                dataset_id="actuarial-modeling",
-            )
-        recorder.assert_called_once()
-        kwargs = recorder.call_args.kwargs
-        assert kwargs["dataset"] == "actuarial-modeling"
-        assert kwargs["mode"] == "ensemble"
-
-    async def test_override_single_mode_recorded_for_explicit_judge(self):
-        with patch(
-            "cyrenza.eval.judges.score_response_single",
-            new=AsyncMock(return_value=JudgeScores(
-                scores={"depth": 8.0}, composite=8.0,
-                judge_model="claude-haiku-4-5",
-            )),
-        ), patch(
-            "cyrenza.observability.metrics.record_eval_judge_mode",
-        ) as recorder:
-            await score_response(
-                prompt="p", response="r",
-                judge_model="claude-haiku-4-5",
-                dataset_id="case-law-research",
-            )
-        recorder.assert_called_once()
-        kwargs = recorder.call_args.kwargs
-        assert kwargs["mode"] == "override_single"
-
-    async def test_missing_dataset_id_defaults_to_unknown(self):
-        with patch(
-            "cyrenza.eval.judges.score_response_single",
-            new=AsyncMock(return_value=JudgeScores(
-                scores={"depth": 8.0}, composite=8.0,
-                judge_model="claude-opus-4-6",
-            )),
-        ), patch(
-            "cyrenza.observability.metrics.record_eval_judge_mode",
-        ) as recorder:
-            await score_response(prompt="p", response="r")
-        recorder.assert_called_once()
-        kwargs = recorder.call_args.kwargs
-        assert kwargs["dataset"] == "unknown"
-
-    async def test_ensemble_runs_only_overridden_judges(self):
-        """When the dataset pins a single judge, we must only invoke
-        THAT judge — not the settings ensemble. The whole point of the
-        opt-in is to cut cost, so running extra judges would defeat it.
-        """
-        called_with: list[str] = []
+class TestScoreResponseOverrideSemantics:
+    async def test_override_list_replaces_default_judge(self):
+        """When the dataset pins a single judge, only THAT judge runs —
+        the override REPLACES the default, it doesn't augment it. The
+        whole point of the opt-in is to cut cost."""
+        called: list = []
 
         async def fake_single(*, prompt, response, reference_answer, judge_model):
-            called_with.append(judge_model)
-            return JudgeScores(
-                scores={"depth": 8.0}, composite=8.0, judge_model=judge_model,
-            )
+            called.append(judge_model)
+            return _fixture_scores(judge_model)
 
         with patch(
-            "cyrenza.eval.judges.score_response_single",
+            "cyrenza.eval.judges._score_response_single",
             new=AsyncMock(side_effect=fake_single),
         ):
             result = await score_response(
                 prompt="p", response="r",
                 judge_models_override=["claude-sonnet-4-6"],
             )
-        assert called_with == ["claude-sonnet-4-6"], (
-            "Dataset override must REPLACE the harness ensemble, not "
-            "augment it — otherwise R9 doesn't save any money."
-        )
+        assert called == ["claude-sonnet-4-6"]
         assert isinstance(result, JudgeEnsembleResult)
+        assert result.n_valid == 1
+
+    async def test_two_model_override_runs_both_in_order(self):
+        called: list = []
+
+        async def fake_single(*, prompt, response, reference_answer, judge_model):
+            called.append(judge_model)
+            return _fixture_scores(judge_model)
+
+        with patch(
+            "cyrenza.eval.judges._score_response_single",
+            new=AsyncMock(side_effect=fake_single),
+        ):
+            result = await score_response(
+                prompt="p", response="r",
+                judge_models_override=[
+                    "claude-opus-4-6", "claude-sonnet-4-6",
+                ],
+            )
+        assert called == ["claude-opus-4-6", "claude-sonnet-4-6"]
+        assert result.n_valid == 2
+
+    async def test_empty_override_falls_through_to_single_judge(self):
+        """An empty ``judges:`` list (or absent field) must mean "use
+        the harness default", not "run zero judges"."""
+        called: list = []
+
+        async def fake_single(*, prompt, response, reference_answer, judge_model):
+            called.append(judge_model)
+            return _fixture_scores(judge_model)
+
+        with patch(
+            "cyrenza.eval.judges._score_response_single",
+            new=AsyncMock(side_effect=fake_single),
+        ):
+            result = await score_response(
+                prompt="p", response="r", judge_models_override=[],
+            )
+        assert called == [None]
+        assert result.extras == []
         assert result.n_valid == 1
 
 
 # ---------------------------------------------------------------------------
-# load_dataset — reads new ``judges:`` YAML field
+# load_dataset — reads the ``judges:`` YAML field
 # ---------------------------------------------------------------------------
 
 
@@ -233,8 +132,6 @@ class TestLoadDatasetJudgesField:
         assert ds.judges == ["claude-sonnet-4-6"]
 
     def test_dataset_without_judges_field_defaults_to_empty_list(self, tmp_path):
-        # Absence of ``judges:`` must mean "use harness default", not an
-        # error — the field is strictly additive.
         self._write(tmp_path, "test-agent", {
             "version": "t9.v1",
             "prompts": [{"prompt": "hello"}],
@@ -257,8 +154,8 @@ class TestLoadDatasetJudgesField:
 
     def test_dataset_with_non_list_judges_is_ignored(self, tmp_path):
         # Typo: somebody wrote ``judges: claude-sonnet-4-6`` (scalar).
-        # We must ignore it rather than crash — R9 is opt-in; a broken
-        # override falls through to the harness default.
+        # Ignore rather than crash — R9 is opt-in; a broken override
+        # falls through to the harness default.
         self._write(tmp_path, "test-agent", {
             "version": "t9.v1",
             "judges": "claude-sonnet-4-6",

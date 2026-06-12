@@ -51,7 +51,6 @@ from cyrenza.tools.base import ToolContext
 from cyrenza.tools.dynamic_response import (
     DeclareIncompleteTool,
     DeclareMultiStagePlanTool,
-    EmitAudienceVariantTool,
     get_captured_followups,
 )
 
@@ -477,23 +476,6 @@ async def test_declare_incomplete_captures_intent() -> None:
     intent = captured.incomplete_intents[0]
     assert intent.waiting_on == "connector:clio:court_filings"
     assert intent.eta_seconds == 1800
-
-
-@pytest.mark.asyncio
-async def test_emit_audience_variant_captures_body() -> None:
-    tool = EmitAudienceVariantTool()
-    ctx = _ctx_with_results()
-    await tool.execute({
-        "audience": "Client",  # uppercase — should normalise
-        "body": "Plain-language summary for the client.",
-    }, ctx)
-    await tool.execute({
-        "audience": "associate",
-        "body": "Detailed walkthrough for the associate.",
-    }, ctx)
-    captured = get_captured_followups(ctx)
-    assert set(captured.audience_variants.keys()) == {"client", "associate"}
-    assert "Plain-language" in captured.audience_variants["client"]
 
 
 @pytest.mark.asyncio

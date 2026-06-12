@@ -275,6 +275,12 @@ ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
         "net_lease_memo": "underwriting",
         # Debt — debt-placement memos.
         "cre_debt_placement": "debt",
+        # 2026-06-12 — lender-side credit memo + credit analysis (the
+        # cre-credit-memo wedge agent, underwriting archetype). Without
+        # these entries both types fell through to the vertical
+        # reviewer instead of the underwriting specialist.
+        "credit_memo": "underwriting",
+        "credit_analysis": "underwriting",
         # Phase 3 Batch 10 — workout + receivership + CMBS. Routes to
         # debt archetype (lender / servicer engagement + recovery
         # analysis).

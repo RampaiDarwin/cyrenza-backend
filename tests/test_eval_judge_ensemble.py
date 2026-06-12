@@ -1,18 +1,28 @@
-"""Cross-family judge ensemble (Plan-3 Item #5).
+"""Cross-family judge ensemble — current contract.
 
-The eval harness used to call one judge model per response. PR5 added
-``judge_model`` for visibility but didn't address the underlying
-single-judge bias the audit's Finding #15 surfaced. This module tests
-the new ensemble path:
+History (2026-06-12 debt sweep): the transplanted version of this file
+asserted the pre-redesign API — a ``_median_composite`` free function, a
+``_resolve_judge_models`` settings resolver, and a
+``JudgeEnsembleResult(per_judge=...)`` constructor. The production
+redesign moved the median logic into :class:`JudgeEnsembleResult`
+properties (``composite``, ``n_valid``, ``median_dimension_scores``),
+replaced settings-driven resolution with the explicit
+``judge_models_override`` parameter (driven per-dataset via
+``dataset.judges`` in the runner), and renamed the per-judge call to
+``_score_response_single``. This module tests what exists.
 
-* :func:`cyrenza.eval.judges.score_response` runs every model in
-  ``settings.eval_judge_models`` in parallel and returns a
-  :class:`JudgeEnsembleResult` whose ``composite`` is the median of
-  the per-judge composites.
-* Judges with ``parse_issue=True`` are dropped before the median.
-* Per-judge LLM exceptions degrade gracefully — the failed judge
-  becomes ``parse_issue=True`` and the others still contribute.
-* The persistable JSONB shape matches what migration 055 expects.
+Known intentional contract changes captured here:
+
+* ``to_persistable()`` now DROPS parse-failed judges (the JSONB surface
+  only carries usable signal); the old shape included them with
+  ``parse_issue`` flags.
+* Multi-judge mode runs judges sequentially with per-judge isolation —
+  one judge's exception downgrades to ``parse_issue=True`` without
+  poisoning the others.
+* ``settings.eval_judge_models`` still defaults to the cross-family trio
+  but is currently read by no production code path — the only live
+  multi-judge driver is a dataset-level ``judges:`` list. The pinning
+  test stays so the default is honest whenever the wiring lands.
 """
 
 from __future__ import annotations
@@ -25,8 +35,7 @@ import pytest
 from cyrenza.eval.judges import (
     JudgeEnsembleResult,
     JudgeScores,
-    _median_composite,
-    _resolve_judge_models,
+    composite_score,
     score_response,
 )
 
@@ -38,95 +47,71 @@ from cyrenza.eval.judges import (
 def _scores(model_id: str, *, depth: float = 8.0, citation: float = 7.0,
             domain: float = 7.0, factual: float = 8.0, structural: float = 7.0,
             parse_issue: bool = False) -> JudgeScores:
-    """Build a :class:`JudgeScores` with all 5 dimensions populated."""
+    """Build a :class:`JudgeScores` with all 5 dimensions populated.
+    Composite uses the production weighting via :func:`composite_score`
+    so these fixtures can never drift from the real formula."""
     raw = {
         "depth": depth, "citation_density": citation,
         "domain_vocabulary": domain, "factual_correctness": factual,
         "structural_quality": structural,
     }
-    composite = (
-        0.30 * depth + 0.20 * citation + 0.15 * domain
-        + 0.25 * factual + 0.10 * structural
-    )
     return JudgeScores(
         scores=raw,
-        composite=round(composite, 3),
+        composite=composite_score(raw),
         rationale="",
         parse_issue=parse_issue,
         judge_model=model_id,
     )
 
 
-# ---------------------------------------------------------------------------
-# _resolve_judge_models
-# ---------------------------------------------------------------------------
-
-
-class TestResolveJudgeModels:
-    def test_explicit_override_short_circuits_to_single_judge(self):
-        ids, mode = _resolve_judge_models("claude-haiku-4-5")
-        assert ids == ["claude-haiku-4-5"], (
-            "An explicit judge_model override must short-circuit to "
-            "single-judge mode for that model — preserves test/admin "
-            "control."
-        )
-        assert mode == "override_single"
-
-    def test_settings_list_returns_trio_in_declared_order(self):
-        # Default settings.eval_judge_models is the trio.
-        ids, mode = _resolve_judge_models(None)
-        assert isinstance(ids, list) and len(ids) >= 1
-        # Default trio: anthropic + openai + google
-        assert "claude-opus-4-6" in ids
-        assert "gpt-5.4" in ids
-        assert "gemini-2.5-pro" in ids
-        assert mode == "ensemble"
+def _ensemble(*judges: JudgeScores) -> JudgeEnsembleResult:
+    """Wrap fixture judges in the primary/extras constructor shape."""
+    if not judges:
+        return JudgeEnsembleResult(primary=None, extras=[])
+    return JudgeEnsembleResult(primary=judges[0], extras=list(judges[1:]))
 
 
 # ---------------------------------------------------------------------------
-# _median_composite — pure function
+# Median composite — now a property on JudgeEnsembleResult
 # ---------------------------------------------------------------------------
 
 
-class TestMedianComposite:
-    def test_three_valid_judges_returns_median_and_count(self):
+class TestEnsembleMedianComposite:
+    def test_three_valid_judges_composite_is_median(self):
         per = [
             _scores("a", depth=8.0),
             _scores("b", depth=7.0),
             _scores("c", depth=9.0),
         ]
-        composite, n_valid = _median_composite(per)
-        # Sorted composites are roughly close; median is the middle.
-        assert n_valid == 3
-        # Sanity check — median of three valid composites is the median.
-        expected = round(statistics.median([j.composite for j in per]), 3)
-        assert composite == expected
+        ens = _ensemble(*per)
+        assert ens.n_valid == 3
+        expected = statistics.median([j.composite for j in per])
+        assert ens.composite == pytest.approx(expected)
 
-    def test_one_judge_with_parse_issue_excluded_from_median(self):
+    def test_parse_issue_judge_excluded_from_median(self):
         per = [
             _scores("a", depth=8.0),
             _scores("b", depth=7.0),
             _scores("c", parse_issue=True),  # excluded
         ]
-        composite, n_valid = _median_composite(per)
-        assert n_valid == 2
+        ens = _ensemble(*per)
+        assert ens.n_valid == 2
         valid = [per[0].composite, per[1].composite]
-        assert composite == round(statistics.median(valid), 3)
+        assert ens.composite == pytest.approx(statistics.median(valid))
 
-    def test_all_judges_parse_issue_returns_zero_and_zero_valid(self):
-        per = [
+    def test_all_judges_parse_issue_gives_zero_composite(self):
+        ens = _ensemble(
             _scores("a", parse_issue=True),
             _scores("b", parse_issue=True),
             _scores("c", parse_issue=True),
-        ]
-        composite, n_valid = _median_composite(per)
-        assert composite == 0.0
-        assert n_valid == 0
+        )
+        assert ens.composite == 0.0
+        assert ens.n_valid == 0
 
-    def test_empty_per_judge_returns_zero(self):
-        composite, n_valid = _median_composite([])
-        assert composite == 0.0
-        assert n_valid == 0
+    def test_empty_ensemble_gives_zero(self):
+        ens = _ensemble()
+        assert ens.composite == 0.0
+        assert ens.n_valid == 0
 
 
 # ---------------------------------------------------------------------------
@@ -136,69 +121,58 @@ class TestMedianComposite:
 
 class TestJudgeEnsembleResultShape:
     def test_to_persistable_matches_jsonb_column_shape(self):
-        ensemble = JudgeEnsembleResult(
-            per_judge=[
-                _scores("claude-opus-4-6", depth=9.0),
-                _scores("gpt-5.4", depth=7.0),
-            ],
-            composite=8.0,
-            n_valid=2,
+        ens = _ensemble(
+            _scores("claude-opus-4-6", depth=9.0),
+            _scores("gpt-5.4", depth=7.0),
         )
-        payload = ensemble.to_persistable()
+        payload = ens.to_persistable()
         assert isinstance(payload, list) and len(payload) == 2
-        # Each entry must have the keys the migration's JSONB column
-        # documents — model_id, scores, composite, parse_issue.
         for entry in payload:
-            assert set(entry.keys()) == {
-                "model_id", "scores", "composite", "parse_issue",
-            }
+            assert set(entry.keys()) == {"model_id", "scores", "composite"}
             assert isinstance(entry["scores"], dict)
             assert isinstance(entry["composite"], float)
-            assert isinstance(entry["parse_issue"], bool)
 
-    def test_primary_judge_model_is_first_non_empty(self):
-        ensemble = JudgeEnsembleResult(
-            per_judge=[
-                JudgeScores(parse_issue=True, judge_model=""),
-                _scores("gpt-5.4", depth=7.0),
-            ],
-            composite=7.0,
-            n_valid=1,
+    def test_to_persistable_drops_parse_failed_judges(self):
+        """Contract change vs the pre-redesign shape: parse-failed
+        judges are excluded so persistence only carries usable signal."""
+        ens = _ensemble(
+            _scores("claude-opus-4-6", depth=9.0),
+            _scores("gpt-5.4", parse_issue=True),
         )
-        # First non-empty judge_model is gpt-5.4 (index 1).
-        assert ensemble.primary_judge_model == "gpt-5.4"
+        payload = ens.to_persistable()
+        assert len(payload) == 1
+        assert payload[0]["model_id"] == "claude-opus-4-6"
 
     def test_median_dimension_scores_excludes_parse_issue_judges(self):
-        ensemble = JudgeEnsembleResult(
-            per_judge=[
-                _scores("a", depth=8.0, citation=7.0),
-                _scores("b", depth=6.0, citation=9.0),
-                _scores("c", depth=10.0, citation=10.0, parse_issue=True),
-            ],
-            composite=7.0,
-            n_valid=2,
+        ens = _ensemble(
+            _scores("a", depth=8.0, citation=7.0),
+            _scores("b", depth=6.0, citation=9.0),
+            _scores("c", depth=10.0, citation=10.0, parse_issue=True),
         )
-        med = ensemble.median_dimension_scores()
-        # Median of [8.0, 6.0] = 7.0 ; median of [7.0, 9.0] = 8.0
+        med = ens.median_dimension_scores()
+        # Median of [8.0, 6.0] = 7.0 ; median of [7.0, 9.0] = 8.0.
         # Judge "c" is excluded.
         assert med["depth"] == 7.0
         assert med["citation_density"] == 8.0
 
+    def test_median_dimension_scores_empty_when_no_valid_judges(self):
+        ens = _ensemble(_scores("a", parse_issue=True))
+        assert ens.median_dimension_scores() == {}
+
 
 # ---------------------------------------------------------------------------
-# score_response — end-to-end ensemble path with mocked single-judge
+# score_response — single-judge default + multi-judge via override
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 class TestScoreResponseEnsemble:
-    """The public ``score_response`` runs every judge in parallel, then
-    aggregates. We mock the per-judge function (``score_response_single``)
-    so these tests don't touch real LLM providers."""
+    """``score_response`` runs one judge by default and the full list
+    when ``judge_models_override`` names 2+ models. The per-judge call
+    (``_score_response_single``) is mocked so no real provider runs."""
 
-    async def test_three_judges_aggregate_to_median_composite(self):
+    async def test_override_trio_aggregates_to_median_composite(self):
         async def fake_single(*, prompt, response, reference_answer, judge_model):
-            # Each judge returns a known composite for predictable median.
             depth = {
                 "claude-opus-4-6": 8.0,
                 "gpt-5.4": 7.0,
@@ -207,39 +181,47 @@ class TestScoreResponseEnsemble:
             return _scores(judge_model, depth=depth)
 
         with patch(
-            "cyrenza.eval.judges.score_response_single",
+            "cyrenza.eval.judges._score_response_single",
             new=AsyncMock(side_effect=fake_single),
         ):
             result = await score_response(
                 prompt="test", response="answer",
+                judge_models_override=[
+                    "claude-opus-4-6", "gpt-5.4", "gemini-2.5-pro",
+                ],
             )
         assert isinstance(result, JudgeEnsembleResult)
         assert result.n_valid == 3
-        assert len(result.per_judge) == 3
-        # Median of the three judges' composites.
-        per_composites = [j.composite for j in result.per_judge]
-        assert result.composite == round(statistics.median(per_composites), 3)
+        all_judges = [result.primary, *result.extras]
+        assert len(all_judges) == 3
+        per_composites = [j.composite for j in all_judges]
+        assert result.composite == pytest.approx(
+            statistics.median(per_composites)
+        )
 
-    async def test_one_judge_raises_falls_back_to_parse_issue(self):
-        """asyncio.gather without return_exceptions=True would raise on
-        the first failed judge. The wrapper must catch each exception
-        and downgrade to parse_issue=True so the others still contribute.
-        """
+    async def test_one_judge_raises_downgrades_to_parse_issue(self):
+        """One judge's exception must not poison the ensemble — the
+        failed judge surfaces as ``parse_issue=True`` and is excluded
+        from the median by ``n_valid``."""
         async def fake_single(*, prompt, response, reference_answer, judge_model):
             if judge_model == "gpt-5.4":
                 raise RuntimeError("simulated provider outage")
             return _scores(judge_model, depth=8.0)
 
         with patch(
-            "cyrenza.eval.judges.score_response_single",
+            "cyrenza.eval.judges._score_response_single",
             new=AsyncMock(side_effect=fake_single),
         ):
             result = await score_response(
                 prompt="test", response="answer",
+                judge_models_override=[
+                    "claude-opus-4-6", "gpt-5.4", "gemini-2.5-pro",
+                ],
             )
-        assert result.n_valid == 2  # opus + gemini contributed
-        # Exactly one judge has parse_issue=True (the GPT one that raised).
-        failed = [j for j in result.per_judge if j.parse_issue]
+        assert result.n_valid == 2
+        failed = [
+            j for j in [result.primary, *result.extras] if j.parse_issue
+        ]
         assert len(failed) == 1
         assert failed[0].judge_model == "gpt-5.4"
 
@@ -248,22 +230,43 @@ class TestScoreResponseEnsemble:
             raise RuntimeError("everything is broken")
 
         with patch(
-            "cyrenza.eval.judges.score_response_single",
+            "cyrenza.eval.judges._score_response_single",
             new=AsyncMock(side_effect=fake_single),
         ):
             result = await score_response(
                 prompt="test", response="answer",
+                judge_models_override=[
+                    "claude-opus-4-6", "gpt-5.4", "gemini-2.5-pro",
+                ],
             )
         assert result.n_valid == 0
         assert result.composite == 0.0
-        # All three judges still appear in per_judge with parse_issue=True
-        # so the persisted JSONB carries the full attempt record.
-        assert len(result.per_judge) == 3
-        assert all(j.parse_issue for j in result.per_judge)
+        # All three judges still appear (primary + extras) with
+        # parse_issue=True so the attempt record is complete in-memory;
+        # to_persistable() is what drops them.
+        all_judges = [result.primary, *result.extras]
+        assert len(all_judges) == 3
+        assert all(j.parse_issue for j in all_judges)
+
+    async def test_no_override_runs_single_judge(self):
+        """Default mode is one judge call (judge_model=None falls to
+        the configured default inside _score_response_single)."""
+        called: list = []
+
+        async def fake_single(*, prompt, response, reference_answer, judge_model):
+            called.append(judge_model)
+            return _scores(judge_model or "default", depth=8.0)
+
+        with patch(
+            "cyrenza.eval.judges._score_response_single",
+            new=AsyncMock(side_effect=fake_single),
+        ):
+            result = await score_response(prompt="test", response="answer")
+        assert called == [None]
+        assert result.extras == []
+        assert result.n_valid == 1
 
     async def test_explicit_judge_model_runs_only_that_judge(self):
-        """Single-judge mode (test/admin override) must skip the
-        ensemble entirely."""
         called: list[str] = []
 
         async def fake_single(*, prompt, response, reference_answer, judge_model):
@@ -271,7 +274,7 @@ class TestScoreResponseEnsemble:
             return _scores(judge_model, depth=8.0)
 
         with patch(
-            "cyrenza.eval.judges.score_response_single",
+            "cyrenza.eval.judges._score_response_single",
             new=AsyncMock(side_effect=fake_single),
         ):
             result = await score_response(
@@ -279,7 +282,7 @@ class TestScoreResponseEnsemble:
                 judge_model="claude-haiku-4-5",
             )
         assert called == ["claude-haiku-4-5"]
-        assert len(result.per_judge) == 1
+        assert result.extras == []
         assert result.n_valid == 1
 
 
@@ -290,20 +293,18 @@ class TestScoreResponseEnsemble:
 
 class TestEnsembleConfigPinning:
     def test_default_judge_models_covers_three_distinct_providers(self):
-        """The whole point of the ensemble is cross-family bias
-        reduction. If all three judges came from the same provider,
-        the ensemble would only catch single-MODEL bias, not
-        single-PROVIDER bias. Pin the default to span 3 families."""
+        """The point of the ensemble default is cross-family bias
+        reduction. Pin the default to span 3 provider families. (The
+        setting is currently unwired — no production reader — but the
+        default must stay honest for whenever the wiring lands.)"""
         import json
 
         from cyrenza.config import get_settings
 
         settings = get_settings()
-        raw = settings.eval_judge_models
-        ids = json.loads(raw)
+        ids = json.loads(settings.eval_judge_models)
         assert len(ids) >= 3
 
-        # Crude but stable provider classification.
         def _provider(model_id: str) -> str:
             if model_id.startswith("claude-"):
                 return "anthropic"
