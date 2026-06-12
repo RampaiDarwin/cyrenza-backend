@@ -1305,6 +1305,8 @@ def replace_markers(
 PROV_REASON_CHUNK_NOT_FOUND = "chunk_not_found"
 PROV_REASON_SOURCE_MISMATCH = "source_mismatch"
 PROV_REASON_WEAVIATE_UNAVAILABLE = "weaviate_unavailable"
+PROV_REASON_FIRM_ARTIFACT_NOT_FOUND = "firm_artifact_not_found"
+PROV_REASON_DB_UNAVAILABLE = "db_unavailable"
 
 
 @dataclass
@@ -1420,6 +1422,74 @@ async def validate_prov_markers(
             continue
         report.resolved_count += 1
 
+    return report
+
+
+async def validate_firm_markers(
+    pmap: ProvenanceMap,
+    *,
+    tenant_id: str,
+    db,
+) -> ProvenanceResolutionReport:
+    """Validate every ``[FIRM:artifact_id:...]`` marker cites a real
+    artifact belonging to this tenant.
+
+    The FIRM counterpart of :func:`validate_prov_markers` — before this
+    check, FIRM markers were the only evidence-bearing type with no
+    resolution gate: the renderer composed a "Firm prior work: artifact
+    <id>" footnote straight from the marker's segments, so a model-invented
+    artifact id rendered as a confident citation (live-caught: a credit
+    memo bake on a zero-artifact tenant cited ``art-nedbank-history``).
+
+    Failure-record field mapping (one report shape for both gates):
+    ``chunk_id`` carries the cited artifact_id and ``source_file_id``
+    carries matter_id_or_topic.
+
+    **Fail-open on infrastructure failure** — a DB error marks the report
+    ``skipped=True`` rather than failing the artifact.
+    """
+    report = ProvenanceResolutionReport()
+    if not pmap or not pmap.firm_records:
+        return report
+    if db is None:
+        report.skipped = True
+        report.skip_reason = PROV_REASON_DB_UNAVAILABLE
+        return report
+
+    cited_ids = sorted({r.artifact_id for r in pmap.firm_records})
+    try:
+        from sqlalchemy import select
+
+        from cyrenza.models import ArtifactRow
+
+        rows = await db.execute(
+            select(ArtifactRow.id).where(
+                ArtifactRow.id.in_(cited_ids),
+                ArtifactRow.tenant_id == tenant_id,
+            )
+        )
+        existing = {str(r[0]) for r in rows.fetchall()}
+    # rationale: fail-open mirror of the Weaviate branch above — transient DB failure must not block delivery
+    except Exception as exc:
+        report.skipped = True
+        report.skip_reason = f"db_error: {str(exc)[:120]}"
+        return report
+
+    for rec in pmap.firm_records:
+        if rec.artifact_id in existing:
+            report.resolved_count += 1
+        else:
+            report.failures.append(ProvenanceResolutionFailure(
+                marker_id=rec.marker_id,
+                chunk_id=rec.artifact_id,
+                source_file_id=rec.matter_id_or_topic,
+                page=0,
+                reason=PROV_REASON_FIRM_ARTIFACT_NOT_FOUND,
+                detail=(
+                    f"firm-prior citation names artifact {rec.artifact_id!r} "
+                    "which does not exist for this tenant"
+                ),
+            ))
     return report
 
 

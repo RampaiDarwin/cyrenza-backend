@@ -37,6 +37,7 @@ async def db_session():
     """In-memory async SQLite session for testing."""
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+    import cyrenza.models  # noqa: F401 — create_all only sees imported models
     from cyrenza.db import Base
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
