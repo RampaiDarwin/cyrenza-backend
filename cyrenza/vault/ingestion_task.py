@@ -6,9 +6,14 @@ Phase 7 Tranche 3 additions (M7 + L1):
 
 * Exponential backoff retry: failure sets ``status='retrying'`` and
   schedules ``next_retry_at = now + min(60 * 2**retry_count, 3600)``.
-  The worker picks rows where status is ``pending`` or ``retrying``
-  AND ``next_retry_at`` has fired. After ``max_attempts`` the row
-  transitions to ``status='dead_letter'`` — admin endpoints under
+  Rows whose backoff has elapsed are re-fired by
+  :func:`requeue_stuck_ingestions`, which the vault reconciler runs on
+  its 15-minute cadence (plus :func:`retry_pending_ingestions` once at
+  boot). 2026-06-12: before the reconciler hook existed, NOTHING
+  re-fired an elapsed-backoff row — a single provider outage (live
+  case: embedding 429s) parked every in-flight ingestion until the
+  next app restart. After ``max_attempts`` the row transitions to
+  ``status='dead_letter'`` — admin endpoints under
   ``/v1/admin/vault/ingestion-dlq`` surface the failure + offer a
   manual retry.
 
@@ -229,8 +234,9 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 )
             except VectorStoreUnavailable as vsu:
                 # Infrastructure — schedule a backoff retry instead of
-                # burning an attempt. Startup / breaker-recovery AND
-                # the worker's own next-tick pickup both re-enter.
+                # burning an attempt. Re-entered by the boot-time
+                # retry_pending_ingestions and the reconciler's
+                # requeue_stuck_ingestions once next_retry_at elapses.
                 logger.warning(
                     "ingestion_vector_unavailable",
                     file_id=pending.file_id,
@@ -608,3 +614,78 @@ async def store_and_ingest(
     )
 
     return file_id
+
+
+async def requeue_stuck_ingestions(
+    *,
+    stale_after_minutes: int = 30,
+    batch_cap: int = 50,
+) -> int:
+    """Periodic re-drain — called from the vault reconciler's 15-minute
+    sweep. Re-fires the rows the spawn-based pipeline has provably lost:
+
+      * ``retrying`` whose ``next_retry_at`` has elapsed — the failure
+        paths set the backoff and return; no live worker re-enters on
+        its own (the pre-2026-06-12 "next-tick pickup" never existed).
+      * ``pending`` / ``processing`` older than ``stale_after_minutes``
+        — their spawned worker died with the process.
+
+    Fresh rows are never touched, so a legitimately-running worker is
+    not raced (``_ingest_vault_file_inner`` has no per-row claim).
+    Dead-letter and attempt-exhausted rows stay manual, same as the
+    boot-time drain. ``batch_cap`` bounds the spawn burst after a long
+    outage; the next sweep picks up the remainder. Returns the count
+    re-fired.
+    """
+    from sqlalchemy import select
+
+    from cyrenza.db import _session_factory
+    from cyrenza.models import PendingIngestionRow
+
+    if not _session_factory:
+        return 0
+
+    now = datetime.now(UTC)
+
+    def _aware(dt: datetime | None) -> datetime | None:
+        if dt is None:
+            return None
+        return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+    stale_cutoff = now - timedelta(minutes=stale_after_minutes)
+
+    async with _session_factory() as session:
+        stmt = select(PendingIngestionRow).where(
+            PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
+            PendingIngestionRow.attempts < PendingIngestionRow.max_attempts,
+        )
+        rows = (await session.execute(stmt)).scalars().all()
+
+        ready: list[PendingIngestionRow] = []
+        for row in rows:
+            if row.status == "retrying":
+                retry_at = _aware(row.next_retry_at)
+                if retry_at is None or retry_at <= now:
+                    ready.append(row)
+            else:
+                # pending: never started; processing: worker died mid-flight.
+                anchor = _aware(row.started_at) or _aware(row.created_at)
+                if anchor is not None and anchor <= stale_cutoff:
+                    ready.append(row)
+
+        ready = ready[:batch_cap]
+        if not ready:
+            return 0
+
+        logger.info(
+            "ingestion_requeue_stuck",
+            count=len(ready),
+            statuses=sorted({r.status for r in ready}),
+        )
+        from cyrenza.observability.task_manager import spawn as _spawn_task
+        for row in ready:
+            _spawn_task(
+                f"vault_ingest_requeue:{row.id}",
+                ingest_vault_file(pending_id=row.id),
+            )
+        return len(ready)

@@ -51,6 +51,7 @@ class ReconcilerReport:
     pending_rows_deleted: int = 0
     expired_locks_deleted: int = 0
     orphan_vector_sources_deleted: int = 0
+    ingestions_requeued: int = 0
     errors: list[str] = field(default_factory=list)
 
     def as_log_fields(self) -> dict:
@@ -58,6 +59,7 @@ class ReconcilerReport:
             "pending_rows_deleted": self.pending_rows_deleted,
             "expired_locks_deleted": self.expired_locks_deleted,
             "orphan_vector_sources_deleted": self.orphan_vector_sources_deleted,
+            "ingestions_requeued": self.ingestions_requeued,
             "errors": len(self.errors),
         }
 
@@ -245,6 +247,18 @@ async def run_reconciler(
         msg = f"sweep_expired_purge_locks failed: {e}"
         report.errors.append(msg)
         logger.warning("vault_reconciler_step_failed", step="locks", error=str(e))
+
+    # 2026-06-12 — re-fire ingestions the spawn pipeline lost (elapsed
+    # retry backoff / worker died mid-flight). Before this step a single
+    # provider outage parked every in-flight ingestion until app restart.
+    try:
+        from cyrenza.vault.ingestion_task import requeue_stuck_ingestions
+        report.ingestions_requeued = await requeue_stuck_ingestions()
+    # rationale: reconciler best-effort; partial reconciliation better than aborted sweep
+    except Exception as e:
+        msg = f"requeue_stuck_ingestions failed: {e}"
+        report.errors.append(msg)
+        logger.warning("vault_reconciler_step_failed", step="requeue", error=str(e))
 
     if sweep_vectors_for_tenants:
         for tenant_id in sweep_vectors_for_tenants:

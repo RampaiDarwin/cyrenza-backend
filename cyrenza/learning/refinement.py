@@ -16,6 +16,15 @@ Flow:
   4. Validate the directive against the Loop B validators.
   5. Write passing candidates as ``status='candidate'`` into
      ``tenant_prompt_overrides``.
+  6. (2026-06-12) Auto-promote candidates whose confidence clears
+     ``settings.learning_auto_promote_min_confidence`` to ``live``
+     with ``approved_by='auto:refinement'`` — this is what makes the
+     learning loop close UNATTENDED. Pre-fix, candidates were written
+     nightly, the loader read only ``live``, and the sole promotion
+     path was a human polling the admin queue: "agents learn your
+     firm" structurally could not happen on its own. Weak signals
+     still queue for human approval; the admin archive endpoint is
+     the rollback.
 
 The pipeline is idempotent per (workflow_id, cluster_hash) — if the
 same cluster re-appears the next night, we update the existing
@@ -244,8 +253,56 @@ async def refine_tenant_edits(
 
     if not dry_run and candidates:
         await _persist_candidates(candidates, db)
+        await auto_promote_strong_candidates(tenant_id, db)
 
     return candidates
+
+
+async def auto_promote_strong_candidates(
+    tenant_id: str, db: AsyncSession,
+) -> int:
+    """Flip ``candidate`` rows whose confidence clears the configured
+    floor to ``live`` (``approved_by='auto:refinement'``). Runs at the
+    end of every non-dry refinement pass so a cluster that crossed the
+    floor — freshly created OR refreshed upward by new edits — goes
+    live the same night. Admin-decided rows (rejected/archived/live)
+    are never touched. Returns the number promoted.
+    """
+    from datetime import UTC, datetime
+
+    from cyrenza.config import get_settings
+
+    s = get_settings()
+    if not getattr(s, "learning_auto_promote", True):
+        return 0
+    floor = float(
+        getattr(s, "learning_auto_promote_min_confidence", 0.8)
+    )
+
+    stmt = select(TenantPromptOverrideRow).where(
+        TenantPromptOverrideRow.tenant_id == tenant_id,
+        TenantPromptOverrideRow.status == "candidate",
+        TenantPromptOverrideRow.confidence >= floor,
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    if not rows:
+        return 0
+
+    now = datetime.now(UTC)
+    for row in rows:
+        row.status = "live"
+        row.approved_by = "auto:refinement"
+        row.approved_at = now
+        logger.info(
+            "learning_override_auto_promoted",
+            tenant_id=tenant_id,
+            override_id=row.id,
+            confidence=row.confidence,
+            supporting_edit_count=row.supporting_edit_count,
+            agent_id_pattern=row.agent_id_pattern,
+        )
+    await db.commit()
+    return len(rows)
 
 
 async def _persist_candidates(

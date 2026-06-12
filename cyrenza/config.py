@@ -627,6 +627,17 @@ class Settings(BaseSettings):
     # lesson reflects a settled house preference, not a one-off.
     learning_lesson_cluster_min: int = 8
 
+    # 2026-06-12 — close the learning loop unattended. Candidates whose
+    # confidence clears this floor auto-promote to ``live`` at the end
+    # of the nightly refinement run (approved_by='auto:refinement').
+    # 0.8 on the logistic confidence map ≈ 17+ supporting edits — the
+    # firm has corrected the same pattern seventeen times; weak signals
+    # still queue for human approval at
+    # /v1/admin/firm-knowledge/overrides. Admin archive remains the
+    # rollback for a bad auto-promotion.
+    learning_auto_promote: bool = True
+    learning_auto_promote_min_confidence: float = 0.8
+
     # --- Memory (Phase 5) ---
     # Multiplier applied to composite score when a memory matches the
     # current agent. Cross-agent memories remain visible; only ranking is

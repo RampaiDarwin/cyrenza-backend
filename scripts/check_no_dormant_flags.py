@@ -72,6 +72,19 @@ Category = Literal["kill_switch", "env_dependency", "cost_gate", "env_control"]
 # ---------------------------------------------------------------------------
 
 _ALLOWLIST: dict[str, tuple[Category, str]] = {
+    # --- Security gates (False IS the feature: fail-closed authz) -----
+    "enable_impersonation": (
+        "env_control",
+        "Cross-tenant impersonation stays off unless an operator "
+        "deployment explicitly enables it — default-on would be the "
+        "account-takeover hole remediation Phase 0.1 closed.",
+    ),
+    "allow_dev_auth": (
+        "env_control",
+        "Header-based dev auth bypass; must be opt-in even in "
+        "development so a staging deploy can never inherit it.",
+    ),
+
     # --- Env control (not features) -----------------------------------
     "debug": (
         "env_control",
