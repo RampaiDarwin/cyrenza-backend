@@ -1,0 +1,70 @@
+# Bedrock / Claude flip — point Cyrenza synthesis at a frontier model
+
+Why: Cyrenza is frontier-designed, currently run on DeepSeek-V4-Pro
+(Azure Foundry). DeepSeek can't reliably emit two consecutive
+gate-clean memos — it fabricates chunk ids under the coverage gate and
+lands sections under word floors (audit root cause #2). Claude via
+Amazon Bedrock runs on the AWS Activate credits you're approved for,
+and [LIKELY] clears the compounding demo first try.
+
+The code is wired (`AnthropicProvider` bedrock branch + the
+`live_equivalent_model` bedrock route, verified 2026-06-13). This is
+the operator checklist.
+
+## What YOU do in AWS (one-time)
+
+1. **Enable model access.** AWS Console → Bedrock → **Model access** →
+   request the Anthropic Claude model you want, in the region you'll
+   use. Approval is usually minutes.
+2. **Pick the model + region.** Note the **inference-profile id**
+   (region-prefixed), e.g. `us.anthropic.claude-sonnet-4-5-v1:0` for
+   `us-east-1`. The prefix (`us.` / `eu.` / `apac.`) MUST match the
+   region. Recommendation: **Sonnet** for the quality/cost balance on a
+   pilot; **Opus** for maximum memo quality. Both bill to credits.
+3. **Credentials** with `bedrock:InvokeModel` +
+   `bedrock:InvokeModelWithResponseStream`: an IAM access key
+   (id + secret), or an instance/task role if deployed on AWS.
+
+## The .env block (the whole switch)
+
+```bash
+# --- Claude via Bedrock (AWS Activate credits) ---
+ANTHROPIC_TRANSPORT=bedrock
+BEDROCK_MODEL_ID=us.anthropic.claude-sonnet-4-5-v1:0   # your enabled inference-profile id
+AWS_REGION=us-east-1                                    # the region you enabled it in
+AWS_ACCESS_KEY_ID=<key>                                 # omit if using an instance/task role
+AWS_SECRET_ACCESS_KEY=<secret>                          # omit if using an instance/task role
+
+# --- turn OFF the local collapse so calls reach Anthropic ---
+# Comment these out (or blank them). With LOCAL_MODEL set, EVERY call
+# routes to DeepSeek and never reaches Claude.
+# LOCAL_MODEL=DeepSeek-V4-Pro
+# LOCAL_MODEL_FALLBACKS=grok-4.3,Kimi-K2.6
+# LOCAL_MODEL_BACKGROUND=grok-4.3
+# CHAT_PROVIDER must NOT be 'gemini' (leave empty)
+```
+
+Embeddings are independent — they stay on local Ollama
+(`EMBEDDING_PROVIDER=ollama`); this flip changes only the chat/synthesis
+brain. One global model serves every tier (Bedrock exposes one id); the
+registry keeps honest pricing/telemetry identity by inferring the
+family from the id (haiku/sonnet/opus).
+
+## Verify (before trusting it)
+
+```bash
+.venv/bin/python -m scripts.verify_bedrock_synthesis
+```
+
+Stage 1 (offline) confirms the .env routes every tier to Anthropic and
+makes NO AWS call until it's correct. Stage 2 does one minimal streamed
+Claude call and, on failure, prints the exact cause (model-access vs
+region vs credentials). Then restart the app and re-run
+`scripts/verify_firm_compounding.py` — the compounding demo (verification
+log row 14) should go green.
+
+## Rollback
+
+Restore the `LOCAL_MODEL=...` lines and set `ANTHROPIC_TRANSPORT=api`.
+Instant revert to DeepSeek; no code change. The dead-provider redirect
+and DeepSeek collapse are untouched by this path.

@@ -377,6 +377,26 @@ def live_equivalent_model(model: ModelInfo) -> ModelInfo:
             if background and model.model_id in _BACKGROUND_CLASS_IDS:
                 return _local_deployment_info(background)
             return _local_deployment_info(local)
+        # 2026-06-13 — Bedrock branch: Claude via Amazon Bedrock (AWS
+        # Activate credits). One model (settings.bedrock_model_id)
+        # serves every tier, so route ALL calls to AnthropicProvider —
+        # it applies bedrock_model_id at call time. Without this, tiers
+        # resolve to gpt-5.4 (TIER_DEFAULTS) and the dead-provider
+        # redirect keeps them on a credit-dead OpenAI; the synthesis
+        # engine never reaches Claude. Reached only when neither
+        # chat_provider=gemini NOR local_model is set, so the DeepSeek
+        # path above is wholly unaffected. The ModelInfo is chosen by
+        # the bedrock id's family so pricing / tokenizer / telemetry
+        # keep an honest identity even though the wire id is overridden.
+        if (getattr(s, "anthropic_transport", "") or "").strip().lower() == "bedrock":
+            bid = (getattr(s, "bedrock_model_id", "") or "").lower()
+            if "haiku" in bid:
+                fam = "claude-haiku-4-5-20251001"
+            elif "sonnet" in bid:
+                fam = "claude-sonnet-4-6"
+            else:
+                fam = "claude-opus-4-6"  # opus / unknown → expert-tier identity
+            return MODELS.get(fam, model)
     target = _DEAD_PROVIDER_REDIRECT.get(model.model_id)
     return MODELS.get(target, model) if target else model
 
