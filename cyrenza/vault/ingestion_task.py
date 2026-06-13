@@ -457,6 +457,87 @@ async def retry_pending_ingestions() -> None:
                 )
 
 
+def _ingestion_row_is_stuck(row, *, now: datetime, stuck_before: datetime) -> bool:
+    """Should a PERIODIC re-drain re-fire this row?
+
+    Unlike the boot-time :func:`retry_pending_ingestions` (which re-fires every
+    ready row once), the scheduler ticks every 60s, so it must NOT re-spawn an
+    ingest that is still in flight — that would double-ingest a file mid-index.
+    A row is only "stuck" (worth re-firing) when:
+
+      * ``retrying`` — its ``next_retry_at`` backoff has elapsed (explicitly
+        scheduled for another attempt), or
+      * ``processing`` — its ``started_at`` is older than ``stuck_before`` (a
+        crashed / abandoned in-flight ingest, e.g. a pod restart), or
+      * ``pending`` — its ``created_at`` is older than ``stuck_before`` (the
+        immediate upload-time spawn never picked it up).
+
+    Fresh ``pending`` / ``processing`` rows (recent timestamps) are skipped so a
+    file that is actively indexing is never re-fired.
+    """
+    if row.status == "retrying":
+        ra = row.next_retry_at
+        if ra is None:
+            return True
+        if ra.tzinfo is None:
+            ra = ra.replace(tzinfo=UTC)
+        return ra <= now
+    ref = row.started_at if row.status == "processing" else row.created_at
+    if ref is None:
+        return row.status == "pending"
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=UTC)
+    return ref < stuck_before
+
+
+async def retry_stuck_ingestions(*, stuck_after_minutes: int = 15) -> int:
+    """Periodic re-drain of STUCK vault ingestions, for the scheduler tick.
+
+    The boot-time :func:`retry_pending_ingestions` only ran once at startup, so a
+    ``PendingIngestionRow`` that failed or stalled AFTER boot (transient embed
+    error, pod restart mid-ingest) was never retried until the next deploy. This
+    ticks it like the firm-knowledge drainer, but with a staleness guard
+    (:func:`_ingestion_row_is_stuck`) so a 60s cadence can't double-ingest a file
+    that is still indexing. Self-contained (own session + RLS system grant).
+    Returns the number of rows re-fired.
+    """
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from cyrenza.db import _session_factory, grant_rls_system_access
+    from cyrenza.models import PendingIngestionRow
+
+    if not _session_factory:
+        return 0
+
+    now = datetime.now(UTC)
+    stuck_before = now - timedelta(minutes=stuck_after_minutes)
+    async with _session_factory() as session:
+        # No tenant contextvar on the scheduler session — system grant required
+        # or FORCE RLS hides every row (same hazard the firm-knowledge drainer hit).
+        await grant_rls_system_access(session)
+        rows = (
+            await session.execute(
+                select(PendingIngestionRow).where(
+                    PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
+                    PendingIngestionRow.attempts < PendingIngestionRow.max_attempts,
+                )
+            )
+        ).scalars().all()
+
+        ready = [r for r in rows if _ingestion_row_is_stuck(r, now=now, stuck_before=stuck_before)]
+        if ready:
+            from cyrenza.observability.task_manager import spawn as _spawn_task
+            for row in ready:
+                _spawn_task(
+                    f"vault_ingest_stuck_retry:{row.id}",
+                    ingest_vault_file(pending_id=row.id),
+                )
+            logger.info("vault_stuck_ingestions_redrained", count=len(ready))
+        return len(ready)
+
+
 async def store_and_ingest(
     filename: str,
     content_bytes: bytes,

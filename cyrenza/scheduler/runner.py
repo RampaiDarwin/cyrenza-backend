@@ -222,6 +222,13 @@ async def scheduler_loop(interval: int = 60) -> None:
             # and this tick drains them with retry + DLQ.
             await _run_firm_knowledge_ingest_drainer()
 
+            # Phase 4 — vault ingestion re-drainer (every 60s). The boot-time
+            # retry_pending_ingestions only ran ONCE at startup; a
+            # PendingIngestionRow that stalled AFTER boot (transient embed error,
+            # pod restart mid-ingest) was never retried until the next deploy.
+            # Staleness-guarded so an in-flight index is never double-fired.
+            await _run_vault_ingest_drainer()
+
             # Tier A2 — batch_run recovery drainer (every 60s).
             # Picks up rows stuck in ``processing`` (pod crash) or
             # ``retrying`` (deterministic failure backing off) and
@@ -453,6 +460,22 @@ async def _run_firm_knowledge_ingest_drainer() -> None:
             "firm_knowledge_ingest_drainer_failed",
             error=str(e)[:300],
         )
+
+
+async def _run_vault_ingest_drainer() -> None:
+    """Phase 4 — periodic re-drain of STUCK vault ingestions (every tick).
+
+    ``retry_stuck_ingestions`` is self-contained (own session + RLS system
+    grant) and only re-fires genuinely-stuck rows (staleness-guarded), so
+    ticking it every 60s can never double-ingest a file that is still indexing.
+    """
+    try:
+        from cyrenza.vault.ingestion_task import retry_stuck_ingestions
+
+        await retry_stuck_ingestions()
+    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
+    except Exception as e:
+        logger.warning("vault_ingest_drainer_failed", error=str(e)[:300])
 
 
 async def _run_vault_reconciler() -> None:
