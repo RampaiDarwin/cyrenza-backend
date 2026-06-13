@@ -199,15 +199,43 @@ _FRAGMENT_LAYER: dict[FragmentType, str] = {
     FragmentType.LESSON: MEMORY_LAYER_AGENT_LEARNED,
 }
 
-# firm retrieval already applies its own 1.25× boost among firm chunks, so
-# the firm weight here is modest; it governs firm-vs-individual-vs-conversation
-# competition in the unified budget packing, not intra-firm ranking.
+# Governs firm-vs-individual-vs-conversation competition in the
+# CONTESTABLE budget tier (the current turn's own documents are seated
+# separately as a sacred tier — see pack_fragments_to_budget). 2026-06-13
+# (context north-star pillar 1): firm work product is the moat, so it now
+# out-weights personal memory in the contest — pre-fix individual (1.15)
+# sat ABOVE firm (1.10), so a stale user memory could beat a firm prior
+# memo / firm RAG chunk for a budget slot. These are defensible defaults;
+# pillar 8's context eval tunes them against real CRE turns.
 _LAYER_WEIGHT: dict[str, float] = {
-    MEMORY_LAYER_FIRM: 1.10,
-    MEMORY_LAYER_INDIVIDUAL: 1.15,
+    MEMORY_LAYER_FIRM: 1.20,
+    MEMORY_LAYER_INDIVIDUAL: 1.10,
     MEMORY_LAYER_AGENT_LEARNED: 1.15,
     MEMORY_LAYER_CONVERSATION: 0.95,
 }
+
+# Context north-star pillar 2 — the SACRED tier. Fragments whose type is
+# in this set are the documents the CURRENT TURN is about: files the user
+# attached inline this turn (INLINE) and vault files referenced this turn
+# (VAULT, incl. their always-cheap metadata signposts). They are seated
+# in the budget BEFORE any scoring contest and are never silently
+# dropped — overflow truncates with a tool-fetch breadcrumb so the agent
+# knows to fetch the rest. Without this, a high-recency memory could win
+# a budget slot over the rent roll the memo is built from.
+_SACRED_FRAGMENT_TYPES: frozenset = frozenset({
+    FragmentType.INLINE,
+    FragmentType.VAULT,
+})
+# Sacred may consume at most this fraction of the available budget so a
+# giant inline upload can't starve all retrieval + memory; the rest of
+# the sacred content truncates (breadcrumbed) rather than dropping.
+_SACRED_BUDGET_FRACTION = 0.85
+# Even on the budget cliff (system prompt + message already fill the
+# budget), carve this fraction of the GROSS budget for sacred so the
+# task's own documents still reach the model. Eats into response reserve
+# by design — the documents the task is about matter more than slack.
+_SACRED_CLIFF_FLOOR = 0.10
+_SACRED_TRUNCATE_NOTE = "\n[...truncated — fetch full content with the vault tools]"
 
 
 class PIIType(str, Enum):
@@ -1362,93 +1390,146 @@ async def _process_inline_files(
 # 2. Token Budget Packing
 # =============================================================================
 
+def _truncate_fragment(
+    f: ContextFragment, max_tokens: int, note: str = "\n[...truncated]",
+) -> ContextFragment:
+    """Copy a fragment trimmed to ~max_tokens, appending a breadcrumb."""
+    return ContextFragment(
+        content=f.content[: max_tokens * 4] + note,
+        fragment_type=f.fragment_type,
+        provenance=f.provenance,
+        token_estimate=max_tokens,
+        relevance_score=f.relevance_score,
+        importance_score=f.importance_score,
+        recency_score=f.recency_score,
+        content_hash=f.content_hash,
+    )
+
+
+def _greedy_pack(
+    ordered: list[ContextFragment],
+    budget: int,
+    seen_hashes: set[str],
+    *,
+    truncate_note: str = "\n[...truncated]",
+) -> tuple[list[ContextFragment], int]:
+    """Greedily pack ``ordered`` (caller pre-sorts) into ``budget``.
+    Dedups against ``seen_hashes`` (mutated). The first fragment that
+    doesn't fit is truncated when >=100 tokens remain, then packing
+    stops. Returns (packed, tokens_used)."""
+    packed: list[ContextFragment] = []
+    used = 0
+    for f in ordered:
+        if f.content_hash in seen_hashes:
+            continue
+        remaining = budget - used
+        if remaining <= 0:
+            break
+        if f.token_estimate <= remaining:
+            seen_hashes.add(f.content_hash)
+            packed.append(f)
+            used += f.token_estimate
+        elif remaining >= 100:
+            seen_hashes.add(f.content_hash)
+            packed.append(_truncate_fragment(f, remaining, truncate_note))
+            used += remaining
+            break
+    return packed, used
+
+
 def pack_fragments_to_budget(
     fragments: list[ContextFragment],
     token_budget: int,
     system_prompt_tokens: int = 0,
     new_message_tokens: int = 0,
 ) -> list[ContextFragment]:
-    """
-    Score fragments, sort descending, greedily pack until budget full.
-    Deduplicates by content hash. Truncates oversized fragments rather
-    than discarding them.
+    """Seat the sacred tier (current-turn documents), then run the scored
+    greedy contest on everything else.
+
+    North-star pillars 1–2: the documents THIS turn is about
+    (``_SACRED_FRAGMENT_TYPES``) are seated BEFORE the contest and never
+    silently dropped — overflow truncates with a tool-fetch breadcrumb.
+    Everything else (RAG, memory, lessons, artifacts, other-user convos)
+    competes on ``composite_score`` for the remaining budget exactly as
+    before. Dedup-by-hash is shared across both tiers.
     """
     if not fragments:
         return []
 
-    # Reserve space for system prompt + new message + response
+    # Reserve space for system prompt + new message + response.
     response_reserve = int(token_budget * 0.15)
     available = token_budget - system_prompt_tokens - new_message_tokens - response_reserve
 
-    if available <= 0:
+    sacred = [f for f in fragments if f.fragment_type in _SACRED_FRAGMENT_TYPES]
+    contestable = [f for f in fragments if f.fragment_type not in _SACRED_FRAGMENT_TYPES]
+
+    seen_hashes: set[str] = set()
+    packed: list[ContextFragment] = []
+    used_total = 0
+
+    # --- Sacred tier ---------------------------------------------------
+    # Seat current-turn documents first. Smallest-first so the cheap
+    # metadata signposts always survive and only large content straddles
+    # the boundary (truncated, breadcrumbed — the agent tool-fetches the
+    # rest).
+    if sacred:
+        if available > 0:
+            sacred_budget = max(1, int(available * _SACRED_BUDGET_FRACTION))
+        else:
+            # Cliff: system prompt + message already fill the budget.
+            # Carve a floor from the GROSS budget so the task's own
+            # files still reach the model (eats response reserve by
+            # design). The stream layer still raises its banner.
+            sacred_budget = max(1, int(token_budget * _SACRED_CLIFF_FLOOR))
+            _mark_ctx_degraded(
+                "budget_exhausted_sacred_floor",
+                budget=token_budget,
+                system_prompt_tokens=system_prompt_tokens,
+                new_message_tokens=new_message_tokens,
+                used_tokens=system_prompt_tokens + new_message_tokens,
+            )
+        sacred_sorted = sorted(sacred, key=lambda f: f.token_estimate)
+        sacred_packed, used_total = _greedy_pack(
+            sacred_sorted, sacred_budget, seen_hashes,
+            truncate_note=_SACRED_TRUNCATE_NOTE,
+        )
+        packed.extend(sacred_packed)
+    elif available <= 0:
+        # Original cliff, no sacred fragments to rescue — nothing to seat.
         logger.warning("context_budget_exhausted",
                        budget=token_budget,
                        system_prompt=system_prompt_tokens,
                        new_message=new_message_tokens)
-        # Phase 6 — the user sent a request so large (or picked a
-        # system prompt so heavy) that there is no room for any
-        # context fragments. Previously we silently returned an empty
-        # list and the agent ran with just system-prompt+message; now
-        # the stream layer shows a token_budget_warning banner.
         _mark_ctx_degraded(
             "budget_exhausted",
             budget=token_budget,
             system_prompt_tokens=system_prompt_tokens,
             new_message_tokens=new_message_tokens,
-            # Alias used by stream.py:token_budget_warning — saves the
-            # reader an extra add when it just wants "how much did we
-            # blow through the budget by."
             used_tokens=system_prompt_tokens + new_message_tokens,
         )
         return []
 
-    # Score and sort descending
-    scored = sorted(fragments, key=lambda f: f.composite_score, reverse=True)
+    # --- Contestable tier ----------------------------------------------
+    # Whatever budget the sacred tier didn't use, awarded by score.
+    remaining = max(0, available - used_total)
+    if remaining > 0 and contestable:
+        contest_sorted = sorted(
+            contestable, key=lambda f: f.composite_score, reverse=True,
+        )
+        contest_packed, used_contest = _greedy_pack(
+            contest_sorted, remaining, seen_hashes,
+        )
+        packed.extend(contest_packed)
+        used_total += used_contest
 
-    # Deduplicate by content hash
-    seen_hashes: set[str] = set()
-    unique: list[ContextFragment] = []
-    for f in scored:
-        if f.content_hash not in seen_hashes:
-            seen_hashes.add(f.content_hash)
-            unique.append(f)
-
-    # Greedily pack — truncate oversized fragments rather than skipping
-    packed: list[ContextFragment] = []
-    used_tokens = 0
-
-    for f in unique:
-        remaining = available - used_tokens
-        if remaining <= 0:
-            break
-
-        if f.token_estimate <= remaining:
-            # Fits entirely
-            packed.append(f)
-            used_tokens += f.token_estimate
-        elif remaining >= 100:
-            # Truncate to fit — keep the first `remaining` tokens worth of content
-            truncated_chars = remaining * 4  # Approximate chars for remaining tokens
-            truncated_content = f.content[:truncated_chars] + "\n[...truncated]"
-            packed.append(ContextFragment(
-                content=truncated_content,
-                fragment_type=f.fragment_type,
-                provenance=f.provenance,
-                token_estimate=remaining,
-                relevance_score=f.relevance_score,
-                importance_score=f.importance_score,
-                recency_score=f.recency_score,
-                content_hash=f.content_hash,
-            ))
-            used_tokens += remaining
-            break  # Budget full after truncation
-
-    if len(packed) < len(unique):
+    total_unique = len({f.content_hash for f in fragments})
+    if len(packed) < total_unique:
         logger.info("context_budget_packed",
-                    total_fragments=len(unique),
+                    total_fragments=total_unique,
                     packed_fragments=len(packed),
+                    sacred_fragments=len(sacred),
                     budget_tokens=available,
-                    used_tokens=used_tokens)
+                    used_tokens=used_total)
 
     return packed
 

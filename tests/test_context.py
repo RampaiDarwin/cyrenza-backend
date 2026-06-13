@@ -349,7 +349,9 @@ class TestProvenance:
     def test_composite_score_calculation(self):
         # M3.1 — composite_score scales the base formula
         # (relevance·0.4 + importance·0.35 + recency·0.25) by the fragment's
-        # memory-layer weight. SOURCE is the firm layer (weight 1.10).
+        # memory-layer weight. 2026-06-13 (north-star pillar 1): firm is
+        # now 1.20 (firm work product — the moat — out-weights personal
+        # memory in the contestable tier); individual dropped to 1.10.
         f = ContextFragment(
             content="Test",
             fragment_type=FragmentType.SOURCE,
@@ -359,7 +361,7 @@ class TestProvenance:
             recency_score=1.0,
         )
         assert f.layer == "firm"
-        assert f.composite_score == pytest.approx(1.10)  # base 1.0 × firm 1.10
+        assert f.composite_score == pytest.approx(1.20)  # base 1.0 × firm 1.20
 
         f2 = ContextFragment(
             content="Test2",
@@ -371,9 +373,10 @@ class TestProvenance:
         )
         assert f2.composite_score == 0.0
 
-        # Individual-layer fragments (USER_PROFILE / MEMORY) carry the
-        # individual weight (1.15) — the unified context keeps the user's own
-        # profile/memory sticky over raw conversation under tight budgets.
+        # Individual-layer fragments (USER_PROFILE / MEMORY) now carry
+        # 1.10 — below firm work product. Firm grounding wins the contest;
+        # the user's own documents this turn are handled separately by the
+        # sacred tier, not by this weight.
         f3 = ContextFragment(
             content="Profile",
             fragment_type=FragmentType.USER_PROFILE,
@@ -383,7 +386,8 @@ class TestProvenance:
             recency_score=1.0,
         )
         assert f3.layer == "individual"
-        assert f3.composite_score == pytest.approx(1.15)
+        assert f3.composite_score == pytest.approx(1.10)
+        assert f3.composite_score < f.composite_score  # firm beats personal memory
 
 
 # =============================================================================
@@ -717,3 +721,110 @@ class TestCtxCacheJsonRoundTrip:
         # Parseable as JSON and contains no pickle opcodes.
         json.loads(payload)
         assert not payload.startswith("\x80")
+
+
+# ---------------------------------------------------------------------------
+# Sacred tier — context north-star pillars 1-2 (2026-06-13). The documents
+# THIS turn is about (INLINE attachments + VAULT references) are seated
+# before the scored contest and never lose a budget slot to memory/RAG.
+# ---------------------------------------------------------------------------
+
+
+def _frag(ftype, *, sid, tokens, content=None, rel=0.5, imp=0.5, rec=0.5):
+    from cyrenza.pipeline.context import (
+        ContextFragment,
+        FragmentType,
+        Provenance,
+    )
+    return ContextFragment(
+        content=content or (f"{sid} " + "word " * tokens),
+        fragment_type=ftype,
+        provenance=Provenance(source_type=str(ftype.value), source_id=sid),
+        token_estimate=tokens,
+        relevance_score=rel, importance_score=imp, recency_score=rec,
+    )
+
+
+class TestSacredTier:
+    def test_attached_doc_survives_against_high_score_memory(self):
+        from cyrenza.pipeline.context import (
+            FragmentType,
+            pack_fragments_to_budget,
+        )
+        # A memory pegged to max score vs a modest-scoring attached doc.
+        # Budget only fits one. Pre-fix the memory would win; the sacred
+        # tier must seat the attached doc regardless.
+        memory = _frag(FragmentType.MEMORY, sid="mem", tokens=120,
+                       rel=1.0, imp=1.0, rec=1.0)
+        attached = _frag(FragmentType.VAULT, sid="rent_roll", tokens=120,
+                         rel=0.3, imp=0.3, rec=0.3)
+        packed = pack_fragments_to_budget(
+            [memory, attached], token_budget=400,
+            system_prompt_tokens=0, new_message_tokens=0,
+        )
+        ids = {p.provenance.source_id for p in packed}
+        assert "rent_roll" in ids, "attached doc must always be seated"
+
+    def test_inline_signpost_survives_when_content_truncates(self):
+        from cyrenza.pipeline.context import (
+            FragmentType,
+            pack_fragments_to_budget,
+        )
+        # A tiny VAULT metadata signpost + a huge INLINE body. Smallest-
+        # first seating guarantees the signpost survives whole; the body
+        # truncates with a breadcrumb rather than vanishing.
+        signpost = _frag(FragmentType.VAULT, sid="meta", tokens=20)
+        big_body = _frag(FragmentType.INLINE, sid="lease_body", tokens=5000)
+        packed = pack_fragments_to_budget(
+            [big_body, signpost], token_budget=1000,
+        )
+        ids = {p.provenance.source_id for p in packed}
+        assert "meta" in ids
+        body = next(p for p in packed if p.provenance.source_id == "lease_body")
+        assert "fetch full content with the vault tools" in body.content
+
+    def test_sacred_seated_even_on_budget_cliff(self):
+        from cyrenza.pipeline.context import (
+            FragmentType,
+            pack_fragments_to_budget,
+        )
+        # System prompt + message exceed the post-reserve budget
+        # (available <= 0). Pre-fix this returned [] — the agent went
+        # blind. Now the sacred floor still seats the task's document.
+        attached = _frag(FragmentType.VAULT, sid="deal_doc", tokens=80)
+        memory = _frag(FragmentType.MEMORY, sid="mem", tokens=80, rel=1.0)
+        packed = pack_fragments_to_budget(
+            [attached, memory], token_budget=1000,
+            system_prompt_tokens=950, new_message_tokens=200,
+        )
+        ids = {p.provenance.source_id for p in packed}
+        assert "deal_doc" in ids, "sacred floor must survive the cliff"
+
+    def test_contestable_only_cliff_still_returns_empty(self):
+        from cyrenza.pipeline.context import (
+            FragmentType,
+            pack_fragments_to_budget,
+        )
+        # No sacred fragments + budget cliff → empty (unchanged behavior).
+        mem = _frag(FragmentType.MEMORY, sid="mem", tokens=80)
+        packed = pack_fragments_to_budget(
+            [mem], token_budget=1000,
+            system_prompt_tokens=950, new_message_tokens=200,
+        )
+        assert packed == []
+
+    def test_contestable_still_packs_by_score_after_sacred(self):
+        from cyrenza.pipeline.context import (
+            FragmentType,
+            pack_fragments_to_budget,
+        )
+        attached = _frag(FragmentType.VAULT, sid="doc", tokens=50)
+        hi = _frag(FragmentType.SOURCE, sid="hi", tokens=100, rel=0.9, imp=0.9, rec=0.9)
+        lo = _frag(FragmentType.SOURCE, sid="lo", tokens=100, rel=0.1, imp=0.1, rec=0.1)
+        packed = pack_fragments_to_budget(
+            [lo, hi, attached], token_budget=600,
+        )
+        ids = [p.provenance.source_id for p in packed]
+        assert "doc" in ids                       # sacred seated
+        assert ids.index("hi") < ids.index("lo") if "lo" in ids else True
+        assert "hi" in ids                        # higher-scored contestable wins
