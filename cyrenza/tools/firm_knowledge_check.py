@@ -24,6 +24,7 @@ Contract for agents (documented in description):
 """
 from __future__ import annotations
 
+import re
 from time import perf_counter
 from typing import Any
 
@@ -32,6 +33,41 @@ import structlog
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 _log = structlog.get_logger(__name__)
+
+# FIRM marker grammar (mirror of provenance.FIRM_RE, kept local so this
+# tool has no synthesis-layer import): artifact_id [A-Za-z0-9_-]{4,48},
+# qualifier [A-Za-z0-9_- ]{1,40}.
+_FIRM_QUALIFIER_BAD = re.compile(r"[^A-Za-z0-9_\- ]+")
+
+
+def _build_firm_marker(artifact_id: str, matter_or_topic: str, topic: str) -> str:
+    """Assemble a ready-to-paste ``[FIRM:artifact_id:qualifier]`` marker.
+
+    2026-06-13: firm_knowledge_check used to hand the model the
+    artifact_id + qualifier as SEPARATE fields and tell it to "construct"
+    the marker — i.e. transcribe a 36-char UUID by hand. Two live
+    compounding-demo runs failed exactly there: the model emitted a
+    near-miss id that the FIRM resolution gate (correctly) rejected as
+    fabricated. web_search never had this problem because it ships a
+    finished ``citation_marker``; this brings FIRM to parity so the
+    model pastes instead of transcribes.
+
+    Returns "" when the artifact_id can't satisfy the grammar — the
+    caller drops the field so the model never sees a degenerate marker
+    to hallucinate off of. The qualifier is sanitised to the allowed
+    charset and falls back to the query topic, then to ``firm-prior``,
+    so it is always a valid 1-40 char segment.
+    """
+    aid = (artifact_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{4,48}", aid):
+        return ""
+
+    def _clean(s: str) -> str:
+        s = _FIRM_QUALIFIER_BAD.sub(" ", (s or "")).strip()
+        return re.sub(r"\s+", " ", s)[:40].strip()
+
+    qualifier = _clean(matter_or_topic) or _clean(topic) or "firm-prior"
+    return f"[FIRM:{aid}:{qualifier}]"
 
 
 class FirmKnowledgeCheckTool(BaseTool):
@@ -51,14 +87,16 @@ class FirmKnowledgeCheckTool(BaseTool):
             "Check whether the firm has previously produced, concluded, "
             "committed to, or addressed something on a given topic. Returns "
             "matching firm-generated artifacts (artifact_id, title, "
-            "snippet, score) — NOT general firm knowledge or industry "
-            "research.\n\n"
+            "snippet, score, and a ready-to-paste citation_marker) — "
+            "NOT general firm knowledge or industry research.\n\n"
             "REQUIRED before any categorical claim about firm history. "
             "Use whenever you would otherwise write: 'we previously "
             "concluded X', 'the firm's position on Y is Z', 'this matter "
             "has [not] addressed W', 'we have [no] prior memos on Q'. "
-            "If the tool returns hits, cite each used hit inline with "
-            "[FIRM:<artifact_id>:<matter_or_topic>] markers. If it "
+            "If the tool returns hits, cite each used hit by PASTING its "
+            "``citation_marker`` field verbatim — never retype or "
+            "reconstruct the artifact_id; a mistyped id is rejected as a "
+            "fabricated citation. If it "
             "returns no hits, say 'I cannot find X in the firm-knowledge "
             "base for this matter' — never 'X does not exist.'\n\n"
             "Do NOT use for: general industry research (web_search), "
@@ -258,13 +296,17 @@ class FirmKnowledgeCheckTool(BaseTool):
 
             shaped = []
             for h in hits:
-                shaped.append({
-                    "artifact_id": (
-                        h.get("artifact_id")
-                        or h.get("source_file_id")
-                        or h.get("id")
-                        or ""
-                    ),
+                artifact_id = (
+                    h.get("artifact_id")
+                    or h.get("source_file_id")
+                    or h.get("id")
+                    or ""
+                )
+                matter_or_topic = (
+                    h.get("matter_id") or h.get("matter") or ""
+                )
+                row = {
+                    "artifact_id": artifact_id,
                     "title": (
                         h.get("title")
                         or h.get("filename")
@@ -274,16 +316,23 @@ class FirmKnowledgeCheckTool(BaseTool):
                         h.get("content") or h.get("text") or ""
                     )[:280],
                     "score": float(h.get("score", 0.0) or 0.0),
-                    "matter_id_or_topic": (
-                        h.get("matter_id") or h.get("matter") or ""
-                    ),
-                })
+                    "matter_id_or_topic": matter_or_topic,
+                }
+                # Ready-to-paste marker (parity with web_search). Only
+                # attach when valid — a dropped field can't be
+                # hallucinated off of.
+                marker = _build_firm_marker(artifact_id, matter_or_topic, topic)
+                if marker:
+                    row["citation_marker"] = marker
+                shaped.append(row)
             elapsed_ms = (perf_counter() - started) * 1000
 
             advice = (
                 f"Found {len(shaped)} prior firm-generated artifact(s). "
-                f"Cite each used hit inline with "
-                f"[FIRM:<artifact_id>:<matter_id_or_topic>]."
+                f"To cite one, PASTE its ``citation_marker`` field "
+                f"verbatim — do NOT retype or reconstruct the "
+                f"artifact_id; a mistyped id is rejected as a fabricated "
+                f"citation."
                 if shaped else
                 "No prior firm-generated artifacts found for this topic. "
                 "Say 'I cannot find X in the firm-knowledge base for "
