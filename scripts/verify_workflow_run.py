@@ -44,8 +44,18 @@ def main() -> int:
     vf = c.get(f"/v1/vault/files?workspace_id={workspace_id}", headers=auth)
     rows = vf.json()
     rows = rows.get("files") if isinstance(rows, dict) else rows
-    file_ids = [str(x.get("file_id") or x.get("id")) for x in (rows or [])][:6]
-    print(f"workspace={workspace_id}  vault_files={len(file_ids)}")
+    rows = rows or []
+    file_ids = [str(x.get("file_id") or x.get("id")) for x in rows][:6]
+    # Map the workflow's required vault_file input (rent_roll) to the
+    # actual rent-roll file id.
+    def _find(substr):
+        for x in rows:
+            fn = (x.get("filename") or "").lower()
+            if substr in fn:
+                return str(x.get("file_id") or x.get("id"))
+        return file_ids[0] if file_ids else None
+    rent_roll_id = _find("rent_roll")
+    print(f"workspace={workspace_id}  vault_files={len(file_ids)}  rent_roll={rent_roll_id}")
 
     print(f"\n=== running catalog workflow {args.workflow} (sync) ===", flush=True)
     t0 = time.time()
@@ -54,6 +64,7 @@ def main() -> int:
         json={
             "workspace_id": workspace_id,
             "vault_file_ids": file_ids,
+            "inputs": {"rent_roll": rent_roll_id},
             "stream": False,
         },
     )
@@ -85,7 +96,8 @@ def main() -> int:
     detail = c.get(f"/v1/workflows/runs/{run_id}", headers=auth)
     dj = detail.json() if detail.status_code == 200 else body
     has_output = bool(
-        dj.get("output") or dj.get("content") or dj.get("artifact_id")
+        dj.get("conversation_id") or dj.get("output_message_id")
+        or dj.get("output") or dj.get("content") or dj.get("artifact_id")
         or dj.get("artifacts") or dj.get("result")
     )
     terminal_ok = status in ("completed", "succeeded")
