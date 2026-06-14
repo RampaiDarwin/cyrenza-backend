@@ -172,10 +172,17 @@ class AnthropicProvider(LLMProvider):
         # Tier F1 — system_prompt may be a block-list with
         # ``cache_control`` tags. Anthropic accepts both shapes on
         # the ``system`` kwarg; the SDK forwards the list verbatim.
+        # 2026-06-14 (north-star pillar 5): split the stable agent
+        # prefix from the per-turn ## CONTEXT block and tag each with
+        # ephemeral cache_control so multi-round loops + repeat turns
+        # reuse the prefix at ~10% cost instead of re-billing the full
+        # prompt every round. Anthropic API + Bedrock both honor it;
+        # a plain string comes back unchanged when nothing qualifies.
+        from cyrenza.llm.cache_control import cacheable_system_blocks
         kwargs: dict[str, Any] = {
             "model": model_id,
             "max_tokens": max_tokens,
-            "system": system_prompt,
+            "system": cacheable_system_blocks(system_prompt),
             "messages": messages,
         }
 

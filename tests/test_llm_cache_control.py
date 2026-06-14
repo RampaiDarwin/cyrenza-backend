@@ -336,3 +336,65 @@ def test_dormant_flag_tripwire_stays_green():
     # Importing + evaluating the MODELS dict shouldn't raise.
     from cyrenza.llm.registry import MODELS
     assert len(MODELS) > 0
+
+
+# =============================================================================
+# cacheable_system_blocks — north-star pillar 5 (2026-06-14).
+# Splits the stable agent prefix from the per-turn ## CONTEXT block and
+# applies up to two ephemeral cache breakpoints. The invariant that
+# matters: caching changes only HOW the prompt is billed, never WHAT the
+# model sees.
+# =============================================================================
+
+from cyrenza.llm.cache_control import (  # noqa: E402
+    CONTEXT_CACHE_DELIMITER,
+    cacheable_system_blocks,
+    coerce_system_prompt_to_text,
+)
+
+_BIG = "X" * 5000  # clears the ~4096-char cache floor
+_SMALL = "tiny prompt"
+
+
+def test_prefix_and_context_both_cached_when_long():
+    sp = _BIG + CONTEXT_CACHE_DELIMITER + ("C" * 5000)
+    out = cacheable_system_blocks(sp)
+    assert isinstance(out, list) and len(out) == 2
+    assert out[0]["cache_control"] == {"type": "ephemeral"}
+    assert out[1]["cache_control"] == {"type": "ephemeral"}
+    # Context block keeps its heading so the model still sees it.
+    assert out[1]["text"].startswith("## CONTEXT")
+
+
+def test_short_context_not_cached_but_prefix_is():
+    sp = _BIG + CONTEXT_CACHE_DELIMITER + "short context"
+    out = cacheable_system_blocks(sp)
+    assert isinstance(out, list) and len(out) == 2
+    assert "cache_control" in out[0]
+    assert "cache_control" not in out[1]  # too short to cache
+
+
+def test_no_caching_for_short_prompt_returns_plain_string():
+    out = cacheable_system_blocks(_SMALL + CONTEXT_CACHE_DELIMITER + "ctx")
+    assert out == _SMALL + CONTEXT_CACHE_DELIMITER + "ctx"
+
+
+def test_list_input_passthrough():
+    blocks = [{"type": "text", "text": "hi"}]
+    assert cacheable_system_blocks(blocks) is blocks
+
+
+def test_no_delimiter_caches_whole_prompt_when_long():
+    out = cacheable_system_blocks(_BIG)
+    assert isinstance(out, list) and len(out) == 1
+    assert out[0]["cache_control"] == {"type": "ephemeral"}
+
+
+def test_caching_preserves_exact_content_seen_by_model():
+    # The whole point: flattening the cached blocks must reproduce the
+    # original prompt text the model would otherwise have seen.
+    sp = _BIG + CONTEXT_CACHE_DELIMITER + ("C" * 5000)
+    out = cacheable_system_blocks(sp)
+    flat = coerce_system_prompt_to_text(out)
+    # Normalise the single delimiter/newline join — content identical.
+    assert flat.replace("\n", "") == sp.replace("\n", "")

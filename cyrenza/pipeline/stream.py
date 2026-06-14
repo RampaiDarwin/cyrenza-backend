@@ -1199,7 +1199,13 @@ async def run_pipeline(
             planning_scope_clear=_planning_scope_clear,
         )
         if compiled.system_context:
-            system_prompt += "\n\n## CONTEXT\n" + compiled.system_context
+            # Delimiter shared with cache_control.cacheable_system_blocks
+            # so the Anthropic provider splits the cacheable agent prefix
+            # from this volatile per-turn context at exactly this boundary
+            # (north-star pillar 5 — prompt caching). CONTEXT_CACHE_DELIMITER
+            # is "\n\n## CONTEXT\n", preserving the prior wire format.
+            from cyrenza.llm.cache_control import CONTEXT_CACHE_DELIMITER
+            system_prompt += CONTEXT_CACHE_DELIMITER + compiled.system_context
 
         # Ensure conversation exists before agentic loop (artifacts need the FK)
         if not conv:

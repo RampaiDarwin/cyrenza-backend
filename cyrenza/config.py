@@ -554,6 +554,13 @@ class Settings(BaseSettings):
     # --- Token Budgets ---
     max_tokens_per_request: int = 300_000
     model_context_window: int = 200_000
+    # Fraction of the model window the context compiler may fill with
+    # retrieved context (north-star pillar 6). The rest is left for the
+    # system prompt, the new message, and the response reserve. 0.5 is
+    # the historical default; with prompt caching (pillar 5) re-sending
+    # a large cached context is cheap, so this is the knob to raise once
+    # the context eval (pillar 8) shows headroom helps grounding.
+    context_budget_fraction: float = 0.5
 
     # --- Thinking/Reasoning ---
     # Budget stays generous — we WANT agents to reason deeply.
