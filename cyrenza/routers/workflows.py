@@ -1686,6 +1686,16 @@ async def run_workflow(
                 completed_at = datetime.now(timezone.utc)
                 try:
                     async with _session_factory() as s:
+                        # Trusted system finalizer: a catalog workflow row
+                        # lives in the platform tenant, so without admin
+                        # bypass the run_count flush below matches 0 rows
+                        # under RLS and the whole finalize (incl. run_row
+                        # status) silently rolls back. Same root cause as
+                        # the sync-path fix; here it was swallowed by the
+                        # best-effort except, leaving runs stuck 'running'.
+                        _bg_bind = await s.connection()
+                        if _bg_bind.dialect.name == "postgresql":
+                            await s.execute(text("SET LOCAL app.is_admin = 'true'"))
                         rr = await s.get(_WfRunRow, _run_id)
                         if rr is not None:
                             # Honor a user-issued cancel: if the cancel
@@ -1780,6 +1790,18 @@ async def run_workflow(
         )
 
     # 8. Bump workflow run counters
+    # 2026-06-14: re-assert admin bypass for catalog runs before this
+    # commit. The SET LOCAL from step 1 is transaction-scoped and died at
+    # the run_row commit (and again through run_pipeline_sync's own
+    # commits), so the catalog `workflow` row (platform tenant) is no
+    # longer writable under the caller's RLS context — the ORM flush of
+    # this run_count mutation matched 0 rows and raised StaleDataError →
+    # 500 AFTER a fully successful pipeline (live-caught: row-16 run
+    # completed, then 500; run_row stuck 'running', run_count 0).
+    if workflow.is_catalog_entry:
+        _bind = await session.connection()
+        if _bind.dialect.name == "postgresql":
+            await session.execute(text("SET LOCAL app.is_admin = 'true'"))
     workflow.run_count = (workflow.run_count or 0) + 1
     workflow.last_run_at = completed_at
     await session.commit()
