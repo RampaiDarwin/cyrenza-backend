@@ -11,6 +11,30 @@ The code is wired (`AnthropicProvider` bedrock branch + the
 `live_equivalent_model` bedrock route, verified 2026-06-13). This is
 the operator checklist.
 
+## CONFIRMED working config (2026-06-14 live probe)
+
+- **Auth**: long-term Bedrock API key (`ABSK…` format) via
+  `AWS_BEARER_TOKEN_BEDROCK`. The anthropic SDK reads this env var
+  automatically — **zero code change**. (Short-term `bedrock-api-key-…`
+  keys were rejected `403 API key invalid`; use long-term.)
+- **Region**: `us-east-1` (full Claude, direct on-demand invoke). The
+  account default `eu-north-1` requires inference profiles and carries
+  thin Claude coverage — don't use it.
+- **Model**: `us.anthropic.claude-sonnet-4-20250514-v1:0` (reachable;
+  use-case gate already passed). Claude 3.5/3.7 Sonnet ids are 404
+  end-of-life — do not use.
+- **BLOCKER (2026-06-14)**: Bedrock on-demand **daily token quota is
+  ~zero** on this new account — every call 429s "Too many tokens per
+  day," independent of Activate credits. **Fix: AWS Service Quotas →
+  Amazon Bedrock → request an increase** for the per-day (and
+  per-minute) on-demand token quota for Claude Sonnet 4 in us-east-1.
+  Until that's granted, DO NOT flip synthesis to Bedrock — it would
+  429 every memo (worse than the working DeepSeek path).
+- **Token economics**: a memo currently burns ~550k input tokens
+  (observed). Context north-star pillars 5-6 (budget economics + prompt
+  caching) cut this sharply — do them before/with the flip so Claude
+  fits the quota and the credit burn stays sane.
+
 ## What YOU do in AWS (one-time)
 
 1. **Enable model access.** AWS Console → Bedrock → **Model access** →
