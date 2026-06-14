@@ -84,19 +84,20 @@ For any real CRE turn, the context layer must be able to answer "yes" —
 | 2 sacred tier | none — attached docs compete in a global pack | a stale memory can crowd out the rent roll |
 | 3 precision/manifest | start-pack + tool-fetch bones exist | no corpus manifest; no diversify/dedup-across-source |
 | 4 compounding | pipeline alive (0ce059c), FIRM cites paste-ready (8279f45) | not measured |
-| 5 attention/cache | typed sections (`context.py:1675`) | no positional ordering by authority; no cache-prefix discipline |
-| 6 budget | `pack_fragments_to_budget`, 50% hardcode, cliff at `:1383` | not model-scaled; all-or-nothing |
+| 5 attention/cache | DONE (caching): `cacheable_system_blocks` tags the stable agent prefix + per-turn context with ephemeral cache_control (8aa0af4); Anthropic + Bedrock. Live savings pending Bedrock quota. Positional-ordering-by-authority still TODO | within-system ordering refinement |
+| 6 budget | DONE (enabler): `context_budget_fraction` setting replaces the 50% hardcode (8aa0af4) | per-source quotas + value-density scoring still TODO |
 | 7 walls | walls resolver exists | not confirmed wired into source #4 (other users' convos) |
 | 8 eval | none | the keystone — build second |
 
 ## Build sequence
 
-1. **Sacred tier + authority-tier weights** (pillars 1–2) — mechanical,
-   correctness-critical, foundation. *(In progress.)*
-2. **Context eval harness** (pillar 8) — so every later change is
-   measured, not guessed. The keystone.
-3. **Budget economics + cache alignment** (pillars 5–6).
-4. **Corpus manifest + retrieval precision** (pillar 3).
+1. ~~**Sacred tier + authority-tier weights** (pillars 1–2)~~ — DONE (fb6a637).
+2. ~~**Context eval harness** (pillar 8)~~ — DONE (3c6e0e5), the keystone.
+3. ~~**Budget economics + cache alignment** (pillars 5–6)~~ — DONE (8aa0af4):
+   prompt caching shipped (live savings pending Bedrock quota); budget
+   fraction is now a setting. STILL TODO in 5–6: positional ordering by
+   authority, per-source quotas + value-density scoring.
+4. **Corpus manifest + retrieval precision** (pillar 3) — NEXT.
 5. **Compounding measurement + wall-aware selection** (pillars 4, 7).
 
 The recurring lesson of the codebase applies here too: the machinery is
