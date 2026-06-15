@@ -20,16 +20,25 @@ the operator checklist.
 - **Region**: `us-east-1` (full Claude, direct on-demand invoke). The
   account default `eu-north-1` requires inference profiles and carries
   thin Claude coverage — don't use it.
-- **Model**: prefer **Claude Sonnet 4.5**
-  `us.anthropic.claude-sonnet-4-5-20250929-v1:0` (newer than Sonnet 4).
-  Availability sweep in us-east-1 (2026-06-14, live key) — AVAILABLE
-  (quota-blocked, request quota): Sonnet 4.5, Sonnet 4, Opus 4.1,
-  Haiku 4.5, 3.5 Haiku. NOT available / EOL: Opus 4, Claude 3.5/3.7
-  Sonnet. Recommended set: **Sonnet 4.5** (synthesis + agents),
-  **Haiku 4.5** (cheap background lane), **Opus 4.1** (optional
-  max-quality ceiling). The current registry bedrock branch routes ALL
-  tiers to one `bedrock_model_id`; using a Haiku background lane needs a
-  tier&#8594;model map (small follow-up). Minimum to flip: Sonnet 4.5.
+- **Model**: prefer **Claude Sonnet 4.6** &#8212; invoke id
+  `us.anthropic.claude-sonnet-4-6` (current-gen; needs the `us.`
+  inference-profile prefix). Catalog list + invoke sweep in us-east-1
+  (2026-06-14, live key) gave the AUTHORITATIVE picture for THIS account:
+  - AVAILABLE (quota-blocked &#8594; request): **Sonnet 4.6**
+    (`us.anthropic.claude-sonnet-4-6`), **Haiku 4.5**
+    (`us.anthropic.claude-haiku-4-5-20251001-v1:0`), **Opus 4.6**
+    (`us.anthropic.claude-opus-4-6-v1`), Opus 4.5
+    (`us.anthropic.claude-opus-4-5-20251101-v1:0`), plus older
+    Sonnet 4 / Opus 4.1 / 3.5 Haiku.
+  - In catalog but **"not available for this account"** (need AWS
+    Marketplace one-time enablement before use): **Opus 4.8**, **Opus
+    4.7**, **Fable 5**.
+  - Recommended set: **Sonnet 4.6** (synthesis + agents), **Haiku 4.5**
+    (cheap background lane), **Opus 4.6** (optional max-quality ceiling).
+    Do NOT use the older 4.5/4.1 ids unless quota on the current-gen ones
+    is denied. The registry bedrock branch routes ALL tiers to one
+    `bedrock_model_id`; a Haiku background lane needs a tier&#8594;model
+    map (small follow-up). Minimum to flip: Sonnet 4.6.
 - **BLOCKER (2026-06-14)**: Bedrock on-demand **daily token quota is
   ~zero** on this new account — every call 429s "Too many tokens per
   day," independent of Activate credits. **Fix: AWS Service Quotas →
