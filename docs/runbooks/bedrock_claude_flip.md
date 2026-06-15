@@ -20,9 +20,16 @@ the operator checklist.
 - **Region**: `us-east-1` (full Claude, direct on-demand invoke). The
   account default `eu-north-1` requires inference profiles and carries
   thin Claude coverage — don't use it.
-- **Model**: `us.anthropic.claude-sonnet-4-20250514-v1:0` (reachable;
-  use-case gate already passed). Claude 3.5/3.7 Sonnet ids are 404
-  end-of-life — do not use.
+- **Model**: prefer **Claude Sonnet 4.5**
+  `us.anthropic.claude-sonnet-4-5-20250929-v1:0` (newer than Sonnet 4).
+  Availability sweep in us-east-1 (2026-06-14, live key) — AVAILABLE
+  (quota-blocked, request quota): Sonnet 4.5, Sonnet 4, Opus 4.1,
+  Haiku 4.5, 3.5 Haiku. NOT available / EOL: Opus 4, Claude 3.5/3.7
+  Sonnet. Recommended set: **Sonnet 4.5** (synthesis + agents),
+  **Haiku 4.5** (cheap background lane), **Opus 4.1** (optional
+  max-quality ceiling). The current registry bedrock branch routes ALL
+  tiers to one `bedrock_model_id`; using a Haiku background lane needs a
+  tier&#8594;model map (small follow-up). Minimum to flip: Sonnet 4.5.
 - **BLOCKER (2026-06-14)**: Bedrock on-demand **daily token quota is
   ~zero** on this new account — every call 429s "Too many tokens per
   day," independent of Activate credits. **Fix: AWS Service Quotas →
