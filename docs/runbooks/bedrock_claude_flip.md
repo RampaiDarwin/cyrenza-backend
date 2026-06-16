@@ -70,10 +70,19 @@ the operator checklist.
 ```bash
 # --- Claude via Bedrock (AWS Activate credits) ---
 ANTHROPIC_TRANSPORT=bedrock
-BEDROCK_MODEL_ID=us.anthropic.claude-sonnet-4-5-v1:0   # your enabled inference-profile id
-AWS_REGION=us-east-1                                    # the region you enabled it in
-AWS_ACCESS_KEY_ID=<key>                                 # omit if using an instance/task role
-AWS_SECRET_ACCESS_KEY=<secret>                          # omit if using an instance/task role
+BEDROCK_MODEL_ID=us.anthropic.claude-sonnet-4-6         # verified reachable in us-east-1 (2026-06-16)
+AWS_REGION=us-east-1                                    # us-east-1 only (eu-north-1 = profiles + thin Claude)
+
+# AUTH — long-term Bedrock API key (ABSK…). The anthropic SDK reads this
+# env var automatically; NO access keys / IAM role needed. This is the
+# path VERIFIED working: key authenticates, only the daily quota 429s
+# (re-confirmed 2026-06-16 — a live ping returned 429 "Too many tokens
+# per day", NOT 403/401/404, so the ONLY blocker is the quota).
+AWS_BEARER_TOKEN_BEDROCK=<paste ABSK key — e.g. the one in /tmp/bedrock_key.txt>
+# (Alternative, only if NOT using the bearer token — the principal then
+#  needs bedrock:InvokeModel + bedrock:InvokeModelWithResponseStream:)
+# AWS_ACCESS_KEY_ID=<key>
+# AWS_SECRET_ACCESS_KEY=<secret>
 
 # --- turn OFF the local collapse so calls reach Anthropic ---
 # Comment these out (or blank them). With LOCAL_MODEL set, EVERY call
@@ -82,11 +91,23 @@ AWS_SECRET_ACCESS_KEY=<secret>                          # omit if using an insta
 # LOCAL_MODEL_FALLBACKS=grok-4.3,Kimi-K2.6
 # LOCAL_MODEL_BACKGROUND=grok-4.3
 # CHAT_PROVIDER must NOT be 'gemini' (leave empty)
+
+# --- restore the synthesis quality gate (THE OTHER easily-missed step) ---
+# It was relaxed to 0.30 so DeepSeek's weak citations wouldn't fail the
+# provenance-coverage gate. Claude earns the real bar back — restore it,
+# or synthesis silently ships under-cited memos:
+ARTIFACT_PROVENANCE_COVERAGE_MIN=0.80
 ```
 
-Embeddings are independent — they stay on local Ollama
-(`EMBEDDING_PROVIDER=ollama`); this flip changes only the chat/synthesis
-brain. One global model serves every tier (Bedrock exposes one id); the
+> THE TWO STEPS PEOPLE MISS (both above): (1) blank `LOCAL_MODEL*` or
+> every call still routes to DeepSeek and never reaches Bedrock; (2)
+> restore `ARTIFACT_PROVENANCE_COVERAGE_MIN=0.80`. Setting
+> `ANTHROPIC_TRANSPORT=bedrock` alone is NOT enough.
+
+Embeddings are independent of this flip — they now run on **Gemini**
+(`EMBEDDING_PROVIDER=gemini`, flipped 2026-06-16; free-tier fine for a
+demo, bulk indexing needs a billed Google key). This flip changes only
+the chat/synthesis brain. One global model serves every tier (Bedrock exposes one id); the
 registry keeps honest pricing/telemetry identity by inferring the
 family from the id (haiku/sonnet/opus).
 
