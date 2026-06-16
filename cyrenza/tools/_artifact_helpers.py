@@ -182,6 +182,7 @@ def _create_xlsx(
         apply_print_setup,
         coerce_date,
         coerce_numeric,
+        compute_totals_row,
         extract_citation_markers,
         group_columns,
         locale_formats,
@@ -297,11 +298,37 @@ def _create_xlsx(
             ws.column_dimensions[get_column_letter(col_idx)].width = min(
                 width, 50,
             )
+        # Deterministic totals row — append a bold =SUM(...) row beneath the
+        # data so financial workbooks (rent rolls, cash flows) ship as LIVE
+        # spreadsheets, not static value dumps. Model-independent; suppress
+        # per-sheet with opts["totals_row"] = False. compute_totals_row
+        # returns None (and we add nothing) when no column is additively
+        # summable, so Cover / Sources / non-financial sheets are untouched.
+        if opts.get("totals_row", True) and headers and rows:
+            totals = compute_totals_row(headers, rows, first_data_row=2)
+            if totals:
+                total_row_idx = len(rows) + 2
+                totals_font = Font(bold=True, size=11, name="Calibri")
+                totals_border = Border(
+                    top=Side(style="medium", color=primary_dark_hex),
+                    bottom=Side(style="double", color=primary_dark_hex),
+                )
+                for col_idx, (value, kind) in enumerate(totals, 1):
+                    cell = ws.cell(
+                        row=total_row_idx, column=col_idx, value=value,
+                    )
+                    cell.font = totals_font
+                    cell.border = totals_border
+                    nf = number_format_for(kind, fmt)
+                    if nf:
+                        cell.number_format = nf
+                        cell.alignment = Alignment(horizontal="right")
         # Freeze header row (override via opts.freeze_pane).
         ws.freeze_panes = opts.get("freeze_pane") or "A2"
-        # Auto-filter on the data range.
+        # Auto-filter on the header + data range only (a totals row, if
+        # appended above, sits below this range so the filter never spans it).
         if headers and rows:
-            ws.auto_filter.ref = ws.dimensions
+            ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(rows) + 1}"
         ws.row_dimensions[1].height = 28
         # Tab colour from brand palette.
         tab_color = opts.get("tab_color") or primary_hex

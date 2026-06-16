@@ -275,6 +275,111 @@ def number_format_for(kind: str | None, fmt: LocaleFormats) -> str | None:
 
 
 # ---------------------------------------------------------------------------
+# Deterministic totals row (live =SUM formulas).
+# ---------------------------------------------------------------------------
+
+_SUMMABLE_KINDS = frozenset({"currency", "integer", "decimal"})
+
+# Header fragments that mark a numeric column as NON-additive: summing a
+# column of years, rates, ratios, %s, or per-unit metrics yields a
+# meaningless total, so these are never summed even when the cells parse
+# as numbers. CRE-aware (WALT / LTV / DSCR / cap rate / occupancy / /sqm).
+_NON_ADDITIVE_HEADER_HINTS = (
+    "year", "date", "rate", "ratio", "%", "percent", "cap rate", "caprate",
+    "yield", "occupanc", "escalation", "/sqm", "per sqm", "per sq ", "psf",
+    "walt", "wault", "ltv", "dscr", "icr", "irr", " multiple", "margin",
+    "identifier",
+)
+_NON_ADDITIVE_HEADER_EXACT = frozenset({"id", "no", "no.", "#", "yr"})
+
+
+def _header_is_additive(header: Any) -> bool:
+    """True unless the header reads as a non-additive metric (a column of
+    years / rates / ratios / per-unit values that must never be summed)."""
+    h = str(header or "").strip().lower()
+    if h in _NON_ADDITIVE_HEADER_EXACT:
+        return False
+    return not any(hint in h for hint in _NON_ADDITIVE_HEADER_HINTS)
+
+
+def compute_totals_row(
+    headers: list[Any],
+    rows: list[list[Any]],
+    *,
+    first_data_row: int = 2,
+) -> list[tuple[Any, str | None]] | None:
+    """Build a deterministic totals row of live ``=SUM(...)`` formulas.
+
+    Returns a list of ``(value, kind)`` tuples aligned to ``headers``:
+
+      * a summable numeric column → ``("=SUM(B2:B7)", kind)`` where ``kind``
+        (currency / decimal / integer) drives the cell's number format;
+      * the first (label) column → ``("Total", None)`` unless it is itself
+        summable;
+      * every other column → ``("", None)``.
+
+    A column is summed only when (a) its header is additive — see
+    :func:`_header_is_additive`, which excludes years / rates / ratios /
+    per-unit metrics — and (b) the majority of its non-empty body cells
+    coerce to a currency / integer / decimal number. Returns ``None`` when
+    no column qualifies, so callers never append a pointless all-blank
+    total row (Cover / Sources sheets stay untouched).
+
+    Deterministic and model-independent: it operates on whatever rows the
+    pipeline already produced, so a static value dump becomes a live
+    workbook even when the underlying model never emits a formula itself.
+    """
+    from openpyxl.utils import get_column_letter
+
+    if not headers or not rows:
+        return None
+    n_cols = len(headers)
+    last_data_row = first_data_row + len(rows) - 1
+
+    summable: list[str | None] = [None] * n_cols  # per-column dominant kind
+    for col in range(n_cols):
+        if col < len(headers) and not _header_is_additive(headers[col]):
+            continue
+        non_empty = 0
+        numeric = 0
+        kinds: dict[str, int] = {}
+        for row in rows:
+            if col >= len(row):
+                continue
+            cell = row[col]
+            if cell is None or (isinstance(cell, str) and not cell.strip()):
+                continue
+            non_empty += 1
+            _coerced, kind = coerce_numeric(cell)
+            if kind in _SUMMABLE_KINDS:
+                numeric += 1
+                kinds[kind] = kinds.get(kind, 0) + 1
+        # Majority of non-empty cells must be summable-numeric.
+        if non_empty and numeric > 0 and numeric * 2 >= non_empty:
+            for pref in ("currency", "decimal", "integer"):
+                if pref in kinds:
+                    summable[col] = pref
+                    break
+
+    if not any(summable):
+        return None
+
+    out: list[tuple[Any, str | None]] = []
+    for col in range(n_cols):
+        kind = summable[col]
+        if kind is not None:
+            letter = get_column_letter(col + 1)
+            out.append(
+                (f"=SUM({letter}{first_data_row}:{letter}{last_data_row})", kind),
+            )
+        elif col == 0:
+            out.append(("Total", None))
+        else:
+            out.append(("", None))
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Cell-comment citation extraction.
 # ---------------------------------------------------------------------------
 
