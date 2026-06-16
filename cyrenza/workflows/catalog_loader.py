@@ -49,7 +49,7 @@ from pathlib import Path
 
 import structlog
 import yaml
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import (
@@ -89,13 +89,27 @@ CATALOG_ROOT = (
 async def seed_catalog_workflows(session: AsyncSession) -> dict[str, int]:
     """Read every YAML under CATALOG_ROOT and upsert it. Returns a count
     summary keyed by ``inserted`` / ``revised`` / ``unchanged`` /
-    ``failed``. Caller is responsible for opening the transaction and
-    setting admin bypass.
+    ``failed`` / ``archived``. Caller is responsible for opening the
+    transaction and setting admin bypass.
 
     Safe to call multiple times. Failed YAMLs are logged and skipped;
     a single bad file does not abort the seed.
+
+    **Self-healing.** The upsert loop only ever adds or updates. After
+    it runs, a reconcile pass flips any *catalog* row whose YAML no
+    longer exists on disk from ``status='active'`` to ``'archived'``.
+    Without it, a workflow removed from disk (e.g. the CRE-refocus chop)
+    would linger as a stale active gallery entry that 424s on run. The
+    flip is reversible — the gallery filters ``status == 'active'`` so
+    archiving hides the row while preserving its revision/run history;
+    re-adding the YAML re-activates it on the next seed. The reconcile
+    is *skipped* whenever any YAML failed to parse this run, so a
+    transient bad edit can never archive a good row.
     """
-    summary = {"inserted": 0, "revised": 0, "unchanged": 0, "failed": 0}
+    summary = {
+        "inserted": 0, "revised": 0, "unchanged": 0,
+        "failed": 0, "archived": 0,
+    }
 
     if not CATALOG_ROOT.exists():
         logger.info("catalog_root_missing", path=str(CATALOG_ROOT))
@@ -106,6 +120,7 @@ async def seed_catalog_workflows(session: AsyncSession) -> dict[str, int]:
     await _ensure_platform_tenancy(session)
 
     # Phase 2 — walk YAMLs. Each one yields (workflow_id, name, spec).
+    seen_ids: set[str] = set()
     for yaml_path in _iter_catalog_yamls():
         try:
             workflow_id, name, spec = _load_yaml_into_spec(yaml_path)
@@ -118,10 +133,32 @@ async def seed_catalog_workflows(session: AsyncSession) -> dict[str, int]:
             summary["failed"] += 1
             continue
 
+        seen_ids.add(workflow_id)
         outcome = await _upsert_catalog_workflow(
             session, workflow_id=workflow_id, name=name, spec=spec,
         )
         summary[outcome] += 1
+
+    # Phase 3 — reconcile: archive catalog rows whose YAML is gone. Skip
+    # entirely if any file failed to parse this run (we can't tell a
+    # deleted workflow from one whose YAML is transiently broken, so the
+    # safe move is to leave every row untouched until the parse is clean).
+    if seen_ids and summary["failed"] == 0:
+        result = await session.execute(
+            update(WorkflowRow)
+            .where(
+                WorkflowRow.is_catalog_entry.is_(True),
+                WorkflowRow.status == "active",
+                WorkflowRow.id.notin_(seen_ids),
+            )
+            .values(status="archived")
+        )
+        summary["archived"] = int(result.rowcount or 0)
+    elif summary["failed"]:
+        logger.warning(
+            "catalog_reconcile_skipped_parse_failures",
+            failed=summary["failed"],
+        )
 
     logger.info("catalog_seed_complete", **summary)
     return summary

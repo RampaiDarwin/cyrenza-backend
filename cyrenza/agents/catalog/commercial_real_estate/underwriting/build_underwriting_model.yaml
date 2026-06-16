@@ -1,0 +1,99 @@
+# CRE Underwriting — Build Underwriting Model
+# Backed by cre-underwriting. The analytical core of the wedge: turn a
+# normalized rent roll + operating financials into a cited cash-flow
+# model with NOI, cap rates, DCF value and levered returns. The same
+# math the credit memo, investment memo and valuation support all draw on.
+
+workflow_id: commercial_real_estate.underwriting.build-underwriting-model
+name: Build Underwriting Model
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: underwriting
+  deliverable_type: comparative_analysis
+  jurisdictions: [za, us, uk]
+  description: |
+    Builds a property-level underwriting model from a normalized rent
+    roll and trailing operating financials: in-place and stabilised
+    NOI, going-in and stabilised cap rates, a multi-year cash-flow
+    projection, an income-capitalisation and discounted-cash-flow
+    value, and levered returns (IRR, equity multiple, cash-on-cash)
+    under base / downside / upside cases. Every assumption is cited and
+    every output is reproducible from the inputs. Built for SA opex
+    realities (load-shedding power, municipal rates and recoveries) as
+    well as US and UK deals.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: rent_roll
+      label: Rent roll (normalized output preferred)
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: operating_financials
+      label: Trailing 12-24 month operating financials
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: deal_assumptions
+      label: Purchase price, financing terms, hold period
+      type: text
+      required: true
+    - id: comp_set
+      label: Comparable sales / cap-rate evidence (optional)
+      type: vault_file
+      accepts: [pdf, xlsx, docx]
+      required: false
+
+spec:
+  agent_id: cre-underwriting
+  intent: |
+    Build a cited underwriting model for the property: in-place and
+    stabilised NOI, cap rates, a multi-year cash flow, an income-cap
+    and DCF value, and levered returns under base / downside / upside.
+  procedure: |
+    1. document_extract on the rent roll and operating financials.
+    2. Build the income side from the rent roll: gross potential rent,
+       vacancy and credit loss, recoveries, effective gross income.
+    3. Build the expense side from the financials, line by line. For SA
+       assets model these explicitly: municipal rates, refuse, sewer,
+       electricity and water (with the recovery offset), backup-power /
+       generator diesel and inverter running cost, security, cleaning,
+       management fee, and a reserve for tenant installation and
+       leasing commission.
+    4. Compute with calculator:
+       - In-place NOI and stabilised NOI (state every stabilisation
+         assumption: lease-up, expiry re-letting, vacancy downtime)
+       - Going-in and stabilised cap rate against the purchase price
+       - A multi-year cash-flow projection over the hold period with
+         escalations applied and a reversion (exit) value
+       - Income-capitalisation value and a DCF value (state the
+         discount and exit-cap assumptions)
+       - Levered returns: project IRR, equity multiple, and year-one
+         cash-on-cash using the supplied financing terms
+    5. For US/UK assets, costar_query for submarket cap-rate and rent
+       evidence; for SA assets lean on the supplied comp set,
+       firm_knowledge_check on prior comparable deals, and web_search
+       for published SAPOA / market cap-rate data (CoStar does not
+       cover SA).
+    6. Run all three cases — base, downside, upside — changing only the
+       documented assumption deltas, not the structure.
+    7. create_artifact: an XLSX model with Assumptions, Income,
+       Expenses, Cash Flow, Returns, and a one-page Summary tab.
+  house_rules: |
+    - Every input figure carries a citation — [PROV:...] for rent-roll
+      and financials, [COSTAR:...] for US/UK market evidence,
+      [FIRM:...] for firm comparable deals, [WEB:...] for public data.
+    - Every assumption that is not read directly from a document must be
+      listed on the Assumptions tab with its basis. No silent numbers.
+    - The three cases must differ only in stated assumption deltas, so a
+      reviewer can see exactly what drives the downside.
+    - Never project rent escalation above the lease's contractual rate,
+      and never assume a renewal at in-place rent where in-place is
+      already materially above market — model the reversion down.
+    - For SA, do not net electricity/water recoveries against cost
+      silently; show gross cost and the recovery line separately so
+      load-shedding exposure is visible.
+    - State the exit cap rate explicitly and never set it tighter than
+      the going-in cap without a documented reason.
+  output_template_id: null
+  plan_mode_policy: always

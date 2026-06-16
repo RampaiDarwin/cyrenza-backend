@@ -8,13 +8,16 @@ catalog:
   vertical: commercial_real_estate
   practice_area: underwriting
   deliverable_type: memo
-  jurisdictions: [us, uk]
+  jurisdictions: [za, us, uk]
   description: |
     Produces an institutional-quality investment memorandum for a
     commercial real estate acquisition. Covers property summary,
     market positioning, rent roll analysis, comparable sales, NOI
     + cap rate, return scenarios (base / downside / upside), risks,
-    business plan, and recommended bid range.
+    business plan, and recommended bid range. SA-aware: models
+    load-shedding and municipal-cost opex and screens the acquisition
+    against the REIT distribution / gearing / qualifying-income tests
+    where the acquirer is a listed property fund.
   estimated_duration_seconds: 420
   required_inputs:
     - id: offering_memorandum
@@ -87,6 +90,13 @@ spec:
       CAGR + 50bps without explicit market evidence.
     - Top three risks: rank by severity, mark each as
       Diligence-Resolvable / Pre-Close-Resolvable / Held-Risk.
+    - For SA assets, model opex with municipal rates, refuse and sewer,
+      the electricity/water recovery offset, and backup-power running
+      cost shown explicitly — never net load-shedding cost away silently.
+    - Where the acquirer is a SA listed REIT, screen the deal against
+      the qualifying-income, gearing and distribution tests under the
+      s25BB REIT regime and flag any breach as a structuring Major flag
+      for the committee.
 
   output_template_id: null
   plan_mode_policy: always
