@@ -448,7 +448,12 @@ async def fetch_context_parallel(
     firm previously committed to in the same conversation.
     """
     settings = get_settings()
-    budget = token_budget or int(settings.model_context_window * 0.5)
+    # North-star pillar 6 — budget is a tunable fraction of the live
+    # model window, not a hardcoded 0.5. Clamped to (0, 0.95] so a
+    # misconfig can't zero out context or starve the response reserve.
+    _frac = getattr(settings, "context_budget_fraction", 0.5) or 0.5
+    _frac = min(0.95, max(0.05, float(_frac)))
+    budget = token_budget or int(settings.model_context_window * _frac)
 
     is_resumed = await _is_resumed_session(conversation_id, tenant_id, db)
 
@@ -2033,6 +2038,27 @@ async def compile_context(
 # Conversation History — needed by stream.py for persistence + LLM message format
 # =============================================================================
 
+_HISTORY_TOOL_RESULT_MAX_CHARS = 16_000  # mirror stream.TOOL_RESULT_MAX_CHARS
+
+
+def _truncate_history_tool_result(content: Any) -> Any:
+    """Cap a persisted tool_result re-injected on history reload.
+
+    Tool results are persisted at up to 256 KB each; replaying them at
+    full size on the next turn's first provider call overflowed the
+    request and cascaded to "all providers unavailable" (the "streaming
+    fails on the next prompt" failure). Mirror the in-loop per-result cap
+    so a heavy first turn can't poison turn N+1. Non-str payloads pass
+    through unchanged.
+    """
+    if isinstance(content, str) and len(content) > _HISTORY_TOOL_RESULT_MAX_CHARS:
+        return (
+            content[:_HISTORY_TOOL_RESULT_MAX_CHARS]
+            + "\n…[truncated on history reload]"
+        )
+    return content
+
+
 async def load_conversation_history(
     conversation_id: str | None,
     tenant_id: str,
@@ -2072,13 +2098,19 @@ async def load_conversation_history(
             if row.content:
                 content_blocks.append({"type": "text", "text": row.content})
             for tc in row.tool_calls:
+                # Skip a partial-persisted tool_call that lost its id
+                # (crash/timeout mid-execution): an unmatched tool_use 400s
+                # the provider on reload. The tool_result loop below skips
+                # the same tcs, so the two sets stay balanced.
+                if not tc.get("id"):
+                    continue
                 content_blocks.append({
                     "type": "tool_use",
                     "id": tc["id"],
-                    "name": tc["name"],
+                    "name": tc.get("name", "tool"),
                     "input": tc.get("input", {}),
                 })
-            msg["content"] = content_blocks
+            msg["content"] = content_blocks or (row.content or "")
             messages.append(msg)
             # 2026-05-21 — Anthropic (and OpenAI's tool protocol)
             # require every assistant ``tool_use`` block to be
@@ -2094,18 +2126,27 @@ async def load_conversation_history(
             # as ``result_content`` / ``result_is_error`` — they
             # just weren't being projected back to the LLM message
             # shape on reload.
+            # 2026-06-16 — cap each replayed result. Tool results persist at
+            # up to 256 KB each; replaying them full-size on turn N+1's first
+            # provider call overflowed the request and cascaded to "all
+            # providers unavailable" (the "streaming fails on the next prompt"
+            # report). Mirror the in-loop per-result cap on reload.
             tool_result_blocks: list[dict[str, Any]] = []
             for tc in row.tool_calls:
+                tc_id = tc.get("id")
+                if not tc_id:
+                    continue
                 tool_result_blocks.append({
                     "type": "tool_result",
-                    "tool_use_id": tc["id"],
-                    "content": tc.get(
+                    "tool_use_id": tc_id,
+                    "content": _truncate_history_tool_result(tc.get(
                         "result_content",
                         "[tool result unavailable on history reload]",
-                    ),
+                    )),
                     "is_error": bool(tc.get("result_is_error", False)),
                 })
-            messages.append({"role": "user", "content": tool_result_blocks})
+            if tool_result_blocks:
+                messages.append({"role": "user", "content": tool_result_blocks})
             continue
         elif row.role == "tool" and row.tool_results:
             # Dead branch in production (no row is ever persisted
