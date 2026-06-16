@@ -78,6 +78,7 @@ MAX_CONSECUTIVE_TOOL_ERRORS = 3  # Break loop after N consecutive tool failures
 TOOL_RESULT_MAX_CHARS = 16_000  # ~4K tokens — cap individual tool results for LLM context
 COMPACTION_THRESHOLD = 0.75     # Compact messages when input > 75% of context window
 OLD_RESULT_TRUNCATE = 500       # Aggressive truncation for tool results from old rounds
+PROVIDER_THROTTLE_MAX_WAIT_SECONDS = 60  # cap one provider backoff at ~1 Azure 429 window
 # Tranche 7: thinking/visible contract — hard gate. Retry ONCE when
 # the final visible output is <= thinking tokens. The stream-layer
 # remediation prompt is below.
@@ -104,6 +105,28 @@ def _truncate_tool_result(content: str, max_chars: int = TOOL_RESULT_MAX_CHARS) 
     return content[:max_chars] + (
         f"\n\n[Truncated — {len(content):,} chars total, showing first {max_chars:,}]"
     )
+
+
+async def _sleep_with_keepalive(
+    stream_id: str, total_seconds: float, *, tick: float = 2.0,
+):
+    """Sleep through a provider backoff while emitting periodic ``ping``
+    keepalives, so a long Azure-throttle wait reads as a live "still
+    working" stream instead of a frozen spinner (the "demo looks hung"
+    failure the deep audit flagged). Yields SSE ping frames; the caller
+    re-yields them. The wait is capped at ~one Azure 429 window
+    (``PROVIDER_THROTTLE_MAX_WAIT_SECONDS``) so a second retry can no
+    longer stretch to 90s+. The real cure for the wait itself is flipping
+    off the rate-limited Azure deployment to Claude/Bedrock — this just
+    keeps the stream honest while it lasts.
+    """
+    remaining = max(
+        0.0, min(float(total_seconds), float(PROVIDER_THROTTLE_MAX_WAIT_SECONDS)),
+    )
+    while remaining > 0:
+        await asyncio.sleep(min(tick, remaining))
+        remaining -= tick
+        yield ping(stream_id).to_sse()
 
 
 # T12.P1 — turn-level compact projection. Given a successful tool
@@ -1791,12 +1814,18 @@ async def run_pipeline(
                     )
                     # Azure throttling needs a real pause: 429/RateLimit
                     # windows run ~60s — 8s retries just burn the budget
-                    # inside the same window (live-observed 2026-06-11).
+                    # inside the same window (live-observed 2026-06-11). But
+                    # a SILENT 45-90s sleep froze the demo; emit keepalive
+                    # pings through the wait (capped at one window) so the
+                    # stream stays visibly alive. Real cure = the Claude/
+                    # Bedrock flip off the rate-limited Azure deployment.
                     _err_s = str(_swf_err)
                     _is_429 = "429" in _err_s or "RateLimit" in _err_s
-                    await asyncio.sleep(
-                        (45 if _is_429 else 8) * _provider_round_retries
-                    )
+                    async for _ka in _sleep_with_keepalive(
+                        stream_id,
+                        (45 if _is_429 else 8) * _provider_round_retries,
+                    ):
+                        yield _ka
                     continue
                 logger.error(
                     "provider_call_setup_failed",
@@ -2405,7 +2434,10 @@ async def run_pipeline(
                             round_thinking_signature=round_thinking_signature,
                             round_text=round_text,
                         ))
-                    await asyncio.sleep(4 * _provider_round_retries)
+                    async for _ka in _sleep_with_keepalive(
+                        stream_id, 4 * _provider_round_retries,
+                    ):
+                        yield _ka
                     continue
                 # Close any open content block before emitting error
                 if round_text or round_thinking:
