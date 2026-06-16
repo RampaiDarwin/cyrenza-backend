@@ -178,9 +178,13 @@ async def _ensure_platform_tenancy(session: AsyncSession) -> None:
 
 
 def _iter_catalog_yamls() -> Iterable[Path]:
-    """Yield every .yaml under CATALOG_ROOT, recursively. Skips dotfiles
-    and the convention-anchor ``_template.yaml`` if present."""
-    for root, _dirs, files in os.walk(CATALOG_ROOT):
+    """Yield every .yaml under CATALOG_ROOT, recursively. Skips dotfiles,
+    the convention-anchor ``_template.yaml``, and anything under an
+    ``_archived`` directory (the CRE-refocus shelf — 2026-06-15; shelved
+    verticals live there reversibly, like agents/definitions/_archived)."""
+    for root, dirs, files in os.walk(CATALOG_ROOT):
+        # prune archived/shelved subtrees in place so os.walk skips them
+        dirs[:] = [d for d in dirs if d != "_archived" and not d.startswith(".")]
         for name in files:
             if not name.endswith(".yaml") and not name.endswith(".yml"):
                 continue

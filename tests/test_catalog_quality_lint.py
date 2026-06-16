@@ -382,16 +382,16 @@ def test_catalog_procedures_reference_only_real_tools(catalog_files):
 
 
 def test_catalog_minimum_coverage(catalog_files):
-    """Wave 1 demo-floor: at least 5 procedures across at least 2
-    verticals AND at least 3 deliverable types. If this fails, the
-    catalog is too thin to render a believable gallery and Phase G's
-    FE work would surface a janky Day-1 demo. A floor, not a target —
-    Wave 1 target is 50.
+    """Demo-floor: at least 5 procedures spanning at least 3 deliverable
+    types. 2026-06-15 (CRE refocus): the catalog is now intentionally a
+    SINGLE vertical — commercial_real_estate — so the old "span ≥2
+    verticals" floor was retired; the other 7 verticals live under
+    catalog/_archived reversibly. The procedure-count and
+    deliverable-type floors stay so the CRE gallery is still substantive.
     """
     if len(catalog_files) < 5:
         pytest.fail(
-            f"Catalog has only {len(catalog_files)} procedures; "
-            "Wave 1 floor is 5"
+            f"Catalog has only {len(catalog_files)} procedures; floor is 5"
         )
     verticals = set()
     deliverables = set()
@@ -399,8 +399,9 @@ def test_catalog_minimum_coverage(catalog_files):
         _wid, _name, spec = _load_yaml_into_spec(path)
         verticals.add(spec.catalog.vertical)
         deliverables.add(spec.catalog.deliverable_type)
-    assert len(verticals) >= 2, (
-        f"Catalog must span ≥2 verticals (currently {sorted(verticals)})"
+    assert verticals == {"commercial_real_estate"}, (
+        f"Catalog should be CRE-only post-refocus (currently {sorted(verticals)}); "
+        "shelved verticals belong under catalog/_archived"
     )
     assert len(deliverables) >= 3, (
         f"Catalog must span ≥3 deliverable types "
