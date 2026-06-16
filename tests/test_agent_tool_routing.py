@@ -128,11 +128,16 @@ def test_regen_script_is_idempotent():
 def test_full_roster_loads_via_registry():
     """The registry loads the active roster with no YAML errors.
 
-    Roster (Phase 1 CRE refocus): 18 user-facing agents (17 CRE +
-    finance-credit-memo, the proven slice kept) + 35 ``_system`` reviewers
-    = 53 loaded. The other 7 verticals are archived under ``_archived/``
-    (the loader skips it). Production callers filter via ``get_for_tenant``
-    which excludes ``_system`` agents, leaving the 18 user-facing.
+    Roster (Phase 1 CRE refocus + 2026-06-15 reviewer chop): 20
+    user-facing agents (19 CRE incl. the two Tier-1 wedge agents +
+    finance-credit-memo, the proven slice kept) + 5 ``_system`` reviewers
+    = 25 loaded. The reviewer set was cut from 35 to 5 (generic +
+    CRE-vertical + 3 CRE archetypes: underwriting / debt / asset_mgmt);
+    the 30 shelved-vertical reviewers live under
+    ``_system/_archived/`` (the loader skips ``_archived``). The other
+    7 verticals' agents are archived under ``definitions/_archived/``.
+    Production callers filter via ``get_for_tenant`` which excludes
+    ``_system`` agents, leaving the 20 user-facing.
     See docs/CYRENZA_NORTH_STAR.md.
     """
     from cyrenza.agents.registry import AgentRegistry
@@ -142,7 +147,7 @@ def test_full_roster_loads_via_registry():
     # 20 = 17 legacy CRE + finance-credit-memo + the two Tier-1 wedge
     # agents added 2026-06-10 (cre-credit-memo, cre-rent-roll).
     assert len(user_facing) == 20, f"expected 20 user-facing, got {len(user_facing)}"
-    assert r.count == 55, f"expected 55 loaded (20 + 35 system), got {r.count}"
+    assert r.count == 25, f"expected 25 loaded (20 user-facing + 5 reviewers), got {r.count}"
 
 
 def _tool_ids(agent) -> set[str]:
