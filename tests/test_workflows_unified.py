@@ -81,22 +81,26 @@ class TestWorkflowsList:
     async def test_filter_by_vertical(self, test_client):
         await _seed_catalog_into_test_db(test_client)
         r = await test_client.get(
-            "/v1/workflows?source=platform&vertical=legal",
+            "/v1/workflows?source=platform&vertical=commercial_real_estate",
             headers=auth_headers(),
         )
         assert r.status_code == 200
-        for w in r.json()["workflows"]:
-            assert w["vertical"] == "legal"
+        rows = r.json()["workflows"]
+        assert rows  # CRE is the live vertical post-refocus — must return hits
+        for w in rows:
+            assert w["vertical"] == "commercial_real_estate"
 
     async def test_filter_by_practice_area(self, test_client):
         await _seed_catalog_into_test_db(test_client)
         r = await test_client.get(
-            "/v1/workflows?source=platform&practice_area=m_and_a",
+            "/v1/workflows?source=platform&practice_area=debt_placement",
             headers=auth_headers(),
         )
         assert r.status_code == 200
-        for w in r.json()["workflows"]:
-            assert w["practice_area"] == "m_and_a"
+        rows = r.json()["workflows"]
+        assert rows  # debt_placement is a live CRE practice area
+        for w in rows:
+            assert w["practice_area"] == "debt_placement"
 
     async def test_filter_by_deliverable_type(self, test_client):
         await _seed_catalog_into_test_db(test_client)
@@ -124,12 +128,12 @@ class TestWorkflowsList:
     async def test_search_substring_match(self, test_client):
         await _seed_catalog_into_test_db(test_client)
         r = await test_client.get(
-            "/v1/workflows?source=platform&search=NDA",
+            "/v1/workflows?source=platform&search=credit",
             headers=auth_headers(),
         )
         assert r.status_code == 200
         ids = {w["workflow_id"] for w in r.json()["workflows"]}
-        assert "legal.m_and_a.draft-markup-nda" in ids
+        assert "commercial_real_estate.debt_placement.draft-credit-memo" in ids
 
 
 # ---------------------------------------------------------------------------
@@ -142,16 +146,16 @@ class TestWorkflowsDetail:
     async def test_detail_returns_catalog_entry(self, test_client):
         await _seed_catalog_into_test_db(test_client)
         r = await test_client.get(
-            "/v1/workflows/legal.m_and_a.draft-markup-nda",
+            "/v1/workflows/commercial_real_estate.debt_placement.draft-credit-memo",
             headers=auth_headers(),
         )
         assert r.status_code == 200, r.text
         body = r.json()
-        assert body["workflow_id"] == "legal.m_and_a.draft-markup-nda"
+        assert body["workflow_id"] == "commercial_real_estate.debt_placement.draft-credit-memo"
         assert body["source"] == "platform"
-        assert body["vertical"] == "legal"
-        assert body["practice_area"] == "m_and_a"
-        assert body["deliverable_type"] == "markup_document"
+        assert body["vertical"] == "commercial_real_estate"
+        assert body["practice_area"] == "debt_placement"
+        assert body["deliverable_type"] == "memo"
         assert body["current_revision"] is not None
 
     async def test_detail_404_on_unknown(self, test_client):
@@ -172,8 +176,8 @@ class TestCatalogRun:
     async def test_catalog_run_requires_workspace_id(self, test_client):
         await _seed_catalog_into_test_db(test_client)
         r = await test_client.post(
-            "/v1/workflows/legal.m_and_a.draft-markup-nda/run",
-            json={"inputs": {"counterparty_nda": "vf-1"}},
+            "/v1/workflows/commercial_real_estate.debt_placement.draft-credit-memo/run",
+            json={"inputs": {"property_financials": "vf-1"}},
             headers=auth_headers(),
         )
         assert r.status_code == 422
@@ -182,14 +186,17 @@ class TestCatalogRun:
     async def test_catalog_run_validates_required_inputs(self, test_client):
         await _seed_catalog_into_test_db(test_client)
         r = await test_client.post(
-            "/v1/workflows/legal.m_and_a.draft-markup-nda/run",
+            "/v1/workflows/commercial_real_estate.debt_placement.draft-credit-memo/run",
             json={"workspace_id": "test-ws-001", "inputs": {}},
             headers=auth_headers(),
         )
         assert r.status_code == 422
         detail = r.json()["detail"]
         assert detail["error"] == "invalid_run_inputs"
-        assert "counterparty_nda" in detail["missing"]
+        # property_financials is a required vault_file input → hard-required
+        # even under plan mode (loan_request, a text input, is collected
+        # conversationally and so is NOT reported missing).
+        assert "property_financials" in detail["missing"]
 
     async def test_catalog_run_text_inputs_optional_under_plan_mode(
         self, test_client,
@@ -205,11 +212,12 @@ class TestCatalogRun:
 
         await _seed_catalog_into_test_db(test_client)
 
-        # The independent-contractor classification memo declares two
-        # required text inputs (engagement_description, governing_states).
-        # Under the old contract this run would fail validation 422.
-        # Under the Plan Mode contract it must dispatch to the pipeline,
-        # leaving the agent to ask for missing context conversationally.
+        # The credit memo declares a required text input (loan_request)
+        # alongside its required vault attachments. We supply the vault
+        # files but omit the required text. Under the old contract this run
+        # would fail validation 422; under the Plan Mode contract it must
+        # dispatch to the pipeline, leaving the agent to collect the missing
+        # text context conversationally.
         async def _fake_pipeline(*, request, auth, registry, db, redis):
             return ChatResponse(
                 conversation_id="conv-fake",
@@ -228,14 +236,21 @@ class TestCatalogRun:
             new=AsyncMock(side_effect=_fake_pipeline),
         ):
             r = await test_client.post(
-                "/v1/workflows/legal.employment.draft-independent-contractor-memo/run",
-                json={"workspace_id": "test-ws-001", "inputs": {}},
+                "/v1/workflows/commercial_real_estate.debt_placement.draft-credit-memo/run",
+                json={
+                    "workspace_id": "test-ws-001",
+                    "inputs": {
+                        "property_financials": "vf-1",
+                        "borrower_financials": "vf-2",
+                        # loan_request (required text) intentionally omitted
+                    },
+                },
                 headers=auth_headers(),
             )
         # 200 (pipeline mocked, agent loaded) or 424 (agent registry missing
-        # the backing legal-employment-law agent in the test fixture). Either
-        # is fine — what we're asserting is that validation does NOT fail
-        # with 422 for missing required text inputs.
+        # the backing cre-credit-memo agent in the test fixture). Either is
+        # fine — what we're asserting is that validation does NOT fail with
+        # 422 for the missing required text input.
         assert r.status_code in (200, 424), r.text
         if r.status_code == 200:
             assert r.json()["status"] == "completed"
@@ -251,10 +266,13 @@ class TestCatalogRun:
         """
         await _seed_catalog_into_test_db(test_client)
         r = await test_client.post(
-            "/v1/workflows/legal.m_and_a.draft-markup-nda/run",
+            "/v1/workflows/commercial_real_estate.debt_placement.draft-credit-memo/run",
             json={
                 "workspace_id": "test-ws-001",
-                "inputs": {"counterparty_nda": "vf-test"},
+                "inputs": {
+                    "property_financials": "vf-test",
+                    "borrower_financials": "vf-test2",
+                },
                 # stream omitted — should default to True
             },
             headers=auth_headers(),
@@ -404,14 +422,13 @@ class TestCatalogRun:
         the agreement attached.
         """
         await _seed_catalog_into_test_db(test_client)
-        # Submit only the text inputs; omit the required vault_file.
+        # Submit only the text input; omit the required vault_file inputs.
         r = await test_client.post(
-            "/v1/workflows/legal.m_and_a.draft-no-shop-provision-review/run",
+            "/v1/workflows/commercial_real_estate.debt_placement.draft-credit-memo/run",
             json={
                 "workspace_id": "test-ws-001",
                 "inputs": {
-                    "representation_side": "buyer",
-                    "deal_context": "Public target acquisition.",
+                    "loan_request": "R50m 5-year term loan, refinance.",
                 },
             },
             headers=auth_headers(),
@@ -419,16 +436,17 @@ class TestCatalogRun:
         assert r.status_code == 422
         detail = r.json()["detail"]
         assert detail["error"] == "invalid_run_inputs"
-        assert "acquisition_agreement" in detail["missing"]
+        assert "property_financials" in detail["missing"]
 
     async def test_catalog_run_rejects_unknown_input_keys(self, test_client):
         await _seed_catalog_into_test_db(test_client)
         r = await test_client.post(
-            "/v1/workflows/legal.m_and_a.draft-markup-nda/run",
+            "/v1/workflows/commercial_real_estate.debt_placement.draft-credit-memo/run",
             json={
                 "workspace_id": "test-ws-001",
                 "inputs": {
-                    "counterparty_nda": "vf-1",
+                    "property_financials": "vf-1",
+                    "borrower_financials": "vf-2",
                     "definitely_not_real": "x",
                 },
             },
@@ -460,10 +478,13 @@ class TestCatalogRun:
             new=AsyncMock(side_effect=_fake_pipeline),
         ):
             r = await test_client.post(
-                "/v1/workflows/legal.m_and_a.draft-markup-nda/run",
+                "/v1/workflows/commercial_real_estate.debt_placement.draft-credit-memo/run",
                 json={
                     "workspace_id": "test-ws-001",
-                    "inputs": {"counterparty_nda": "vf-test"},
+                    "inputs": {
+                        "property_financials": "vf-test",
+                        "borrower_financials": "vf-test2",
+                    },
                 },
                 headers=auth_headers(),
             )
@@ -483,30 +504,30 @@ class TestWorkflowFork:
     async def test_fork_creates_user_workflow_in_workspace(self, test_client):
         await _seed_catalog_into_test_db(test_client)
         r = await test_client.post(
-            "/v1/workflows/legal.m_and_a.draft-markup-nda/fork",
+            "/v1/workflows/commercial_real_estate.debt_placement.draft-credit-memo/fork",
             json={"workspace_id": "test-ws-001"},
             headers=auth_headers(),
         )
         assert r.status_code == 201, r.text
         body = r.json()
         assert body["source"] == "user"
-        assert body["forked_from_workflow_id"] == "legal.m_and_a.draft-markup-nda"
+        assert body["forked_from_workflow_id"] == "commercial_real_estate.debt_placement.draft-credit-memo"
         assert body["workspace_id"] == "test-ws-001"
         # The fork has a fresh UUID id, not the catalog id
-        assert body["workflow_id"] != "legal.m_and_a.draft-markup-nda"
+        assert body["workflow_id"] != "commercial_real_estate.debt_placement.draft-credit-memo"
 
     async def test_fork_with_custom_name(self, test_client):
         await _seed_catalog_into_test_db(test_client)
         r = await test_client.post(
-            "/v1/workflows/legal.m_and_a.draft-markup-nda/fork",
+            "/v1/workflows/commercial_real_estate.debt_placement.draft-credit-memo/fork",
             json={
                 "workspace_id": "test-ws-001",
-                "name": "Acme firm's NDA markup",
+                "name": "Acme firm's credit memo",
             },
             headers=auth_headers(),
         )
         assert r.status_code == 201
-        assert r.json()["name"] == "Acme firm's NDA markup"
+        assert r.json()["name"] == "Acme firm's credit memo"
 
     async def test_fork_404_on_unknown_catalog_id(self, test_client):
         r = await test_client.post(
