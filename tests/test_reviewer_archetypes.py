@@ -1,21 +1,29 @@
-"""Reviewer archetype extension tests (T-AE Phase 0 P0.7).
+"""Reviewer archetype extension tests.
+
+Post the Phase 1 CRE refocus (2026-06) the LIVE archetype reviewer YAMLs are
+CRE-only (underwriting / debt / asset-management). The
+``ARTIFACT_TYPE_TO_ARCHETYPE`` routing table in reviewer.py intentionally
+retains the breadth-era mappings (legal / finance / insurance) as a reversible
+routing library — those types still map to an archetype but, with no YAML on
+disk, fall through gracefully to the generic reviewer. So the mapping-table
+tests below exercise the broad routing logic, while the YAML-presence and
+real-registry integration tests exercise the live CRE set.
 
 Verifies:
 
-  * All 8 new archetype reviewer YAMLs exist on disk with the
-    correct ``agent_id`` and a 10-point checklist.
-  * ``ARTIFACT_TYPE_TO_ARCHETYPE`` maps the expected artifact types
-    to the expected archetypes.
-  * :func:`_resolve_archetype` returns the mapped archetype for
-    known types, ``None`` for unknowns.
+  * The live CRE archetype reviewer YAMLs exist on disk with the correct
+    ``agent_id``, the opus tier, and a 10-point checklist.
+  * ``ARTIFACT_TYPE_TO_ARCHETYPE`` maps the expected artifact types to the
+    expected archetypes (routing library; breadth retained, CRE live).
+  * :func:`_resolve_archetype` returns the mapped archetype for known types,
+    ``None`` for unknowns.
   * :func:`_pick_reviewer_agent_id` resolution order:
       1. archetype-specialist when mapped AND loaded
       2. vertical specialist (existing behaviour)
       3. generic fallback
-  * Archetype specialist missing from registry → graceful fall-
-    through to vertical specialist (no counter tick; phased rollout).
-  * Vertical specialist missing → ticks ``industry_specialist_missing``
-    (existing contract preserved).
+  * Archetype/vertical specialist missing from registry → graceful fall-
+    through (no tick for a missing archetype; ``industry_specialist_missing``
+    tick only when the vertical specialist is also absent).
 """
 from __future__ import annotations
 
@@ -48,15 +56,16 @@ def _load(filename: str) -> dict:
 # ---------------------------------------------------------------------------
 
 
+# Live archetype reviewer YAMLs (CRE refocus, 2026-06): the breadth-era
+# legal/finance/insurance archetype reviewers were shelved with their verticals;
+# the CRE archetypes (underwriting / debt / asset-management) are what ship.
 _ARCHETYPE_YAMLS = [
-    ("reviewer_legal_transactional.yaml", "system-reviewer-legal-transactional"),
-    ("reviewer_legal_litigation.yaml", "system-reviewer-legal-litigation"),
-    ("reviewer_legal_regulatory.yaml", "system-reviewer-legal-regulatory"),
-    ("reviewer_legal_ip.yaml", "system-reviewer-legal-ip"),
-    ("reviewer_finance_ma.yaml", "system-reviewer-finance-ma"),
-    ("reviewer_finance_credit.yaml", "system-reviewer-finance-credit"),
-    ("reviewer_finance_ecm_dcm.yaml", "system-reviewer-finance-ecm-dcm"),
-    ("reviewer_finance_research.yaml", "system-reviewer-finance-research"),
+    ("reviewer_commercial_real_estate_underwriting.yaml",
+     "system-reviewer-commercial-re-underwriting"),
+    ("reviewer_commercial_real_estate_debt.yaml",
+     "system-reviewer-commercial-re-debt"),
+    ("reviewer_commercial_real_estate_asset_mgmt.yaml",
+     "system-reviewer-commercial-re-asset_mgmt"),
 ]
 
 
@@ -94,12 +103,12 @@ def test_archetype_yaml_uses_opus_tier(filename: str, expected_agent_id: str):
     assert model["temperature"] == 0.0
 
 
-def test_archetype_yaml_count_is_eight():
-    """Phase 0 ships exactly 8 archetype reviewers (legal × 4 +
-    finance × 4). More/fewer would indicate a rollout in progress —
-    surface it as a test failure so the review-depth story stays
-    explicit."""
-    assert len(_ARCHETYPE_YAMLS) == 8
+def test_archetype_yaml_count_is_three():
+    """Post-CRE-refocus exactly 3 archetype reviewers ship — the CRE
+    underwriting / debt / asset-management specialists. A change here means a
+    vertical was earned back or shelved; surface it so the review-depth story
+    stays explicit."""
+    assert len(_ARCHETYPE_YAMLS) == 3
 
 
 # ---------------------------------------------------------------------------
@@ -120,6 +129,12 @@ class TestArchetypeMapping:
         assert set(finance_map.values()) == {
             "ma", "credit", "ecm-dcm", "research",
         }
+
+    def test_cre_has_three_live_archetypes(self):
+        """The live (CRE) archetypes must be present in the routing table —
+        these are the ones backed by shipped reviewer YAMLs."""
+        cre_map = ARTIFACT_TYPE_TO_ARCHETYPE["commercial_real_estate"]
+        assert {"underwriting", "debt", "asset_mgmt"} <= set(cre_map.values())
 
     def test_contract_review_maps_to_transactional(self):
         assert ARTIFACT_TYPE_TO_ARCHETYPE["legal"]["contract_review"] == (
@@ -344,29 +359,39 @@ class TestArchetypeRegistryIntegration:
         registry.load()
         return registry
 
-    def test_all_8_archetype_yamls_load_in_registry(self):
+    def test_kept_archetype_yamls_load_in_registry(self):
         registry = self._real_registry()
         for _filename, agent_id in _ARCHETYPE_YAMLS:
             assert registry.get(agent_id) is not None, (
                 f"Registry failed to load {agent_id}"
             )
 
-    def test_legal_contract_review_resolves_to_transactional(self):
+    def test_cre_investment_memo_resolves_to_underwriting(self):
         registry = self._real_registry()
         with patch(
             "cyrenza.agents.registry.get_registry", return_value=registry,
         ):
             got = _pick_reviewer_agent_id(
-                "legal", artifact_type="contract_review",
+                "commercial_real_estate", artifact_type="cre_investment_memo",
             )
-        assert got == "system-reviewer-legal-transactional"
+        assert got == "system-reviewer-commercial-re-underwriting"
 
-    def test_finance_pitch_book_resolves_to_ma(self):
+    def test_cre_debt_placement_resolves_to_debt(self):
         registry = self._real_registry()
         with patch(
             "cyrenza.agents.registry.get_registry", return_value=registry,
         ):
             got = _pick_reviewer_agent_id(
-                "finance", artifact_type="pitch_book",
+                "commercial_real_estate", artifact_type="cre_debt_placement",
             )
-        assert got == "system-reviewer-finance-ma"
+        assert got == "system-reviewer-commercial-re-debt"
+
+    def test_cre_asset_business_plan_resolves_to_asset_mgmt(self):
+        registry = self._real_registry()
+        with patch(
+            "cyrenza.agents.registry.get_registry", return_value=registry,
+        ):
+            got = _pick_reviewer_agent_id(
+                "commercial_real_estate", artifact_type="asset_business_plan",
+            )
+        assert got == "system-reviewer-commercial-re-asset_mgmt"
