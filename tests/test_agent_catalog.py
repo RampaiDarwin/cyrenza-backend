@@ -1,9 +1,10 @@
 """Phase 7 Stage 0 — catalog integrity checks.
 
-The 8 industry YAMLs in ``cyrenza/tools/artifact_synthesis/catalog/`` are
-the authoritative source for Stage 2 template authoring. These tests
-lock in the shape the catalog is supposed to have so drift is caught
-immediately.
+The industry YAMLs in ``cyrenza/tools/artifact_synthesis/catalog/`` are the
+authoritative source for template authoring. Post the Phase 1 CRE refocus
+(2026-06) the breadth verticals are archived under ``catalog/_archived/``;
+the kept set is CRE + finance + residential. These tests lock in the shape
+the catalog is supposed to have so drift is caught immediately.
 """
 
 from __future__ import annotations
@@ -14,20 +15,18 @@ from cyrenza.tools.artifact_synthesis.catalog import (
     load_catalog,
 )
 
-# Target counts per industry from the Phase 7 plan. Any change to these
-# numbers also requires a plan update — the plan and catalog travel
-# together.
+# Per-industry document_type counts after the Phase 1 CRE refocus (2026-06):
+# the breadth verticals (legal, insurance, marketing, consulting, business)
+# were archived to catalog/_archived/. Kept: CRE (core) + finance (credit-memo
+# adjacency) + residential (CMA bellwether). If these change intentionally,
+# update the counts here AND INDUSTRIES in
+# cyrenza/tools/artifact_synthesis/catalog/__init__.py — they travel together.
 EXPECTED_COUNTS = {
-    "legal": 16,
-    "finance": 17,
-    "insurance": 12,
-    "commercial_real_estate": 13,
-    "residential_real_estate": 9,
-    "consulting": 14,
-    "marketing": 13,
-    "business": 15,
+    "commercial_real_estate": 29,
+    "finance": 54,
+    "residential_real_estate": 22,
 }
-EXPECTED_TOTAL = sum(EXPECTED_COUNTS.values())  # 109
+EXPECTED_TOTAL = sum(EXPECTED_COUNTS.values())  # 105
 
 
 def test_catalog_loads_without_error():
@@ -35,7 +34,7 @@ def test_catalog_loads_without_error():
     assert len(reg) > 0
 
 
-def test_catalog_has_all_eight_industries():
+def test_catalog_has_all_kept_industries():
     summary = catalog_summary()
     for industry in INDUSTRIES:
         assert summary[industry] > 0, f"industry {industry!r} empty"
@@ -58,29 +57,29 @@ def test_catalog_total_matches_plan():
     )
 
 
-def test_existing_templates_marked_correctly():
-    """The 11 types flagged '(★)' in the plan must have status=existing."""
+def test_canonical_types_present_and_existing():
+    """Load-bearing CRE / finance / residential types must stay in the catalog
+    with status=existing. Post-CRE-refocus the catalog ships every kept type as
+    'existing'; this guards the specific types the live agents, the CRE
+    workflows, and the Sea Point CMA bellwether depend on."""
     reg = load_catalog()
-    existing_ids = {
-        "contract_review", "case_memo",         # legal
-        "investment_memo", "due_diligence", "credit_analysis", "valuation",
-        "policy_analysis",                       # insurance
-        "cma",                                   # residential_real_estate
-        "strategic_recommendation",              # consulting
-        "positioning_doc",                       # marketing (legacy id)
-        "operational_review",                    # business
+    canonical_ids = {
+        # finance — the credit-memo adjacency (one live agent)
+        "credit_memo", "credit_analysis", "investment_memo", "valuation",
+        # residential — the Sea Point CMA bellwether
+        "cma",
+        # CRE core
+        "acquisition_pipeline_summary", "argus_cash_flow_summary",
     }
-    for art_id in existing_ids:
-        assert art_id in reg, f"expected existing type {art_id!r} missing"
+    for art_id in canonical_ids:
+        assert art_id in reg, f"expected canonical type {art_id!r} missing"
         assert reg[art_id].status == "existing", (
             f"{art_id} should be status=existing, got {reg[art_id].status}"
         )
-    # All other entries should be status=new.
+    # Every kept entry must carry a valid status.
     for entry in reg.values():
-        if entry.id in existing_ids:
-            continue
-        assert entry.status == "new", (
-            f"{entry.id}: should be status=new, got {entry.status}"
+        assert entry.status in {"existing", "new"}, (
+            f"{entry.id}: invalid status {entry.status!r}"
         )
 
 
@@ -115,24 +114,28 @@ def test_ids_are_kebab_snake_case():
 
 
 # Generic fallback templates live in TEMPLATES but are intentionally NOT in
-# the catalog — they exist as last-resort containers, not domain types. Per
-# the Phase 7 plan: "Plus the 6 generic types stay as last-resort fallbacks."
+# the catalog — they exist as last-resort containers, not domain types.
 GENERIC_FALLBACKS = frozenset({
     "report", "memo", "analysis", "brief", "plan", "proposal",
 })
 
 
-def test_existing_domain_templates_have_catalog_entry():
-    """Every domain-specific TEMPLATES key must appear in the catalog.
-    Generic fallbacks are exempt."""
+def test_catalog_entries_are_synthesizable():
+    """Every exposed catalog type must have a template in the registry so it
+    can actually be synthesized.
+
+    Direction matters post-CRE-refocus: the template-spec LIBRARY is
+    intentionally broader than the exposed catalog. It retains blueprints for
+    the shelved breadth verticals as reversible infrastructure — and the
+    document engine uses some (e.g. ``form_10k``) as fixtures — so a template
+    without a catalog entry is fine. What must NOT happen is the reverse: a
+    catalog type the synthesizer cannot render.
+    """
     from cyrenza.tools.artifact_synthesis.templates import TEMPLATES
 
     reg = load_catalog()
-    for art_type in TEMPLATES.keys():
-        key = str(art_type)
-        if key in GENERIC_FALLBACKS:
-            continue
-        assert key in reg, (
-            f"template registry contains domain type {key!r} but catalog "
-            f"does not. Every non-generic template must have a catalog entry."
+    template_keys = {str(k) for k in TEMPLATES.keys()}
+    for art_id in reg:
+        assert art_id in template_keys, (
+            f"catalog exposes {art_id!r} but no template exists to synthesize it"
         )

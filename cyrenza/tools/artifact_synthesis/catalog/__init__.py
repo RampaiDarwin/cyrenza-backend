@@ -21,17 +21,20 @@ import yaml
 
 _CATALOG_DIR = Path(__file__).parent
 
-# The 8 industry files written in Stage 0. Any addition here must also be
-# reflected in `scripts/refresh_agents.py::PRIMARY_ARTIFACT_TYPE`.
+# Phase 1 CRE refocus (2026-06): the breadth verticals (legal, insurance,
+# marketing, consulting, business) were archived to ``catalog/_archived/`` —
+# fully reversible, mirroring the agent/workflow shelving. Kept verticals:
+#   - commercial_real_estate — the core vertical
+#   - finance — the credit-memo adjacency (one live agent; its types are
+#     canonical in test_agent_catalog)
+#   - residential_real_estate — retained for the Sea Point CMA bellwether,
+#     whose ``cma`` type lives here (pare once a CRE bellwether replaces it)
+# Any addition here must also be reflected in
+# ``scripts/refresh_agents.py::PRIMARY_ARTIFACT_TYPE``.
 INDUSTRIES: tuple[str, ...] = (
-    "legal",
-    "finance",
-    "insurance",
     "commercial_real_estate",
+    "finance",
     "residential_real_estate",
-    "consulting",
-    "marketing",
-    "business",
 )
 
 

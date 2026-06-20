@@ -42,7 +42,12 @@ class ArtifactType:
     PLAN = "plan"
     PROPOSAL = "proposal"
 
-    # Domain-specific (prefixed with domain for unambiguous routing)
+    # Domain-specific (prefixed with domain for unambiguous routing).
+    # NOTE: this is the shared template/blueprint library, intentionally broader
+    # than the CRE-scoped catalog (cyrenza/tools/artifact_synthesis/catalog/):
+    # blueprints for shelved verticals are retained as reversible infrastructure
+    # and document-engine fixtures. artifact_type is an open string; unknown
+    # values still fall back to the generic REPORT template.
     INVESTMENT_MEMO = "investment_memo"
     DUE_DILIGENCE = "due_diligence"
     CREDIT_ANALYSIS = "credit_analysis"
