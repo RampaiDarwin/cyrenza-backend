@@ -25,7 +25,12 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///test.db"
 os.environ["REDIS_URL"] = "redis://localhost:6379/15"
 os.environ["JWT_SECRET"] = "test-secret-key-for-testing-1234567890"
 os.environ["ANTHROPIC_API_KEY"] = "test-key"
-os.environ["OPENAI_API_KEY"] = "test-key"
+# Stub the OpenAI key for the default (mocked) test runs so nothing makes a
+# real call. The calibrated routing-quality benchmark is the one path that
+# needs a real embedding key, so leave an env-provided key intact when
+# CYRENZA_ROUTING_CALIBRATED=1 (the CI routing-quality job sets both).
+if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
+    os.environ["OPENAI_API_KEY"] = "test-key"
 os.environ["STORAGE_BACKEND"] = "local"
 os.environ["LOCAL_STORAGE_PATH"] = "/tmp/cyrenza-test-vault"
 

@@ -184,6 +184,53 @@ jobs:
       - name: Run rate-limit integration tests
         run: pytest tests/ -m real_redis --tb=short
 
+  routing-quality:
+    # Calibrated agent-routing benchmark (tests/test_routing_quality.py +
+    # multilingual + ambiguity). These run the real router over the live
+    # registry with real embeddings + a real router-LLM tiebreak, so they
+    # only mean something against the embedding provider the thresholds +
+    # ground truth were calibrated for. OFF BY DEFAULT — the fixture skips
+    # clean unless CYRENZA_ROUTING_CALIBRATED=1, and this job only runs when
+    # the repo variable ROUTING_CALIBRATED == 'true' so PRs are never blocked
+    # on a paid/rate-limited provider. Arm it (set the variable + the secrets
+    # below) once a stable provider is wired. The source!=fallback assertion
+    # is the canary: a regression in the LLM-tiebreak path (e.g. the dead
+    # import fixed in 6fbba32) fails this job. See
+    # docs/architecture/routing_tuning_scope.md.
+    name: Routing quality (calibrated)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: ${{ vars.ROUTING_CALIBRATED == 'true' }}
+    env:
+      CYRENZA_ROUTING_CALIBRATED: "1"
+      # The embedding space the gate + ground truth were calibrated for.
+      # Default openai (text-embedding-3-small, 1536d). Set the repo variable
+      # EMBEDDING_PROVIDER=gemini to run a recalibrated gemini-768d stack.
+      # (Bedrock embeddings need code support first — see the scope doc.)
+      EMBEDDING_PROVIDER: ${{ vars.EMBEDDING_PROVIDER || 'openai' }}
+      OPENAI_API_KEY: ${{ secrets.CYRENZA_OPENAI_API_KEY }}
+      CYRENZA_OPENAI_API_KEY: ${{ secrets.CYRENZA_OPENAI_API_KEY }}
+      # The router-LLM tiebreak runs on Gemini Flash regardless of the
+      # embedding provider, so it needs a Google key to actually resolve
+      # tight-margin intra-CRE calls (otherwise it degrades to embedding).
+      GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run calibrated routing-quality suite
+        run: |
+          pytest tests/test_routing_quality.py \
+                 tests/test_routing_multilingual.py \
+                 tests/test_routing_ambiguity.py \
+                 -v --tb=short
+
   cma-bellwether:
     # CLAUDE.md: "the benchmark for does Cyrenza work?"
     # Runs as its own job so a failure is visible at a glance in the
