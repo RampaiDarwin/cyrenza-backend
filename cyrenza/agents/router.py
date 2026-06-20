@@ -563,7 +563,7 @@ async def _route_by_llm(
 
     # Per-tenant rate limit
     try:
-        from cyrenza.auth.middleware import check_rate_limit
+        from cyrenza.app_utils import check_rate_limit
 
         await check_rate_limit(
             f"routing_llm:{tenant_ctx.tenant_id}",
@@ -1045,6 +1045,7 @@ async def route_to_agent(
     final: CandidateAgent
     source: str
     reason: str
+    degraded = False
 
     if llm_choice is not None:
         final = llm_choice
@@ -1101,36 +1102,56 @@ async def route_to_agent(
         )
         return agent, decision
     else:
-        # LLM was asked to tiebreak but didn't return a valid candidate.
-        # Fall back deterministically — and flag this as ambiguous so the
-        # stream pipeline can optionally surface a disambiguation UI.
-        reason_metric = (
-            "llm_timeout"
-            if gate.action == GateAction.LLM_TIGHT
-            else "llm_down"
-        )
-        fb = _build_fallback_decision(
-            registry,
-            tenant_ctx,
-            allowed_agents,
-            reason="LLM tiebreak produced no valid candidate",
-            fallback_reason_metric=reason_metric,
-            candidates=candidates,
-            message=sanitized.cleaned,
-        )
-        if fb is None:
-            raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
-        agent, decision = fb
-        decision.candidates = _serialize_candidates(candidates[:5])
-        decision.phase_latencies_ms = phase_latencies
-        # Mark ambiguous if no workspace default was used — the caller
-        # can then emit a routing_ambiguous SSE event.
-        if decision.source != "workspace_default":
-            decision.is_ambiguous = True
-        _record_and_audit(
-            decision, sanitized, tenant_ctx, thresholds, t0,
-        )
-        return agent, decision
+        # The gate asked for an LLM tiebreak but it returned no valid candidate
+        # (router LLM disabled, rate-limited, circuit open, timed out, or
+        # malformed JSON). Graceful degradation: if the top embedding candidate
+        # is at least a medium-confidence match, accept it (source=embedding,
+        # degraded) instead of dropping to the workspace/alphabetic fallback.
+        # The embedding signal alone is a far better answer than the
+        # deterministic fallback whenever top1 is decent, and this keeps routing
+        # usable when the router LLM is unavailable (provider 429, Bedrock not
+        # yet live, etc.).
+        if candidates and candidates[0].score >= thresholds.medium:
+            _metrics.record_routing_llm_outcome("degraded_to_embedding")
+            final = candidates[0]
+            source = "embedding"
+            reason = (
+                f"router LLM unavailable; accepted top embedding match "
+                f"(degraded): {gate.reason}"
+            )
+            degraded = True
+            # falls through to the common assembly below
+        else:
+            # Top match too weak to trust without the LLM — fall back
+            # deterministically and flag ambiguous for an optional
+            # disambiguation UI.
+            reason_metric = (
+                "llm_timeout"
+                if gate.action == GateAction.LLM_TIGHT
+                else "llm_down"
+            )
+            fb = _build_fallback_decision(
+                registry,
+                tenant_ctx,
+                allowed_agents,
+                reason="LLM tiebreak produced no valid candidate",
+                fallback_reason_metric=reason_metric,
+                candidates=candidates,
+                message=sanitized.cleaned,
+            )
+            if fb is None:
+                raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
+            agent, decision = fb
+            decision.candidates = _serialize_candidates(candidates[:5])
+            decision.phase_latencies_ms = phase_latencies
+            # Mark ambiguous if no workspace default was used — the caller
+            # can then emit a routing_ambiguous SSE event.
+            if decision.source != "workspace_default":
+                decision.is_ambiguous = True
+            _record_and_audit(
+                decision, sanitized, tenant_ctx, thresholds, t0,
+            )
+            return agent, decision
 
     agent = registry.get(final.agent_id)
     if agent is None:
@@ -1187,6 +1208,12 @@ async def route_to_agent(
         phase_latencies_ms=phase_latencies,
         routing_version=_routing_version,
     )
+
+    if degraded:
+        # Top embedding match accepted because the router LLM was unavailable —
+        # flag for an optional disambiguation UI (the caller may emit a
+        # routing_ambiguous SSE event).
+        decision.is_ambiguous = True
 
     _record_and_audit(decision, sanitized, tenant_ctx, thresholds, t0)
     return agent, decision

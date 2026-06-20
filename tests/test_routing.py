@@ -459,12 +459,23 @@ class TestRoutingCascadeMocked:
         assert decision.agent_id == "general-assistant"
 
     @pytest.mark.asyncio
-    async def test_llm_returns_none_falls_back(self, agent_registry):
-        """LLM returned the 'none' escape hatch → deterministic fallback."""
+    async def test_llm_returns_none_degrades_to_top_embedding(self, agent_registry):
+        """LLM unavailable (None) but top embedding match is decent (>= medium)
+        → graceful degradation to source=embedding (flagged ambiguous), NOT
+        fallback.
+
+        This is the graceful-degradation contract: when the gate wants an LLM
+        tiebreak but the router LLM is down/timed-out/'none', a top1 at or above
+        the medium threshold is still a far better answer than the deterministic
+        fallback, so we accept it as source=embedding and set is_ambiguous so the
+        caller can optionally offer disambiguation. Contrast
+        test_low_signal_llm_failure_falls_back, where top1 is below the noise
+        floor and fallback IS the correct outcome.
+        """
         candidates = [
             CandidateAgent(
                 agent_id="test-analyst",
-                score=0.55,
+                score=0.55,  # >= medium threshold (0.45) → degrade, don't fall back
                 industry="finance",
             ),
             CandidateAgent(
@@ -498,7 +509,9 @@ class TestRoutingCascadeMocked:
                 tenant_ctx=make_permissive_tenant_context(),
             )
 
-        assert decision.source == "fallback"
+        assert decision.source == "embedding"
+        assert agent.agent_id == "test-analyst"  # the top embedding candidate
+        assert decision.is_ambiguous is True
 
     @pytest.mark.asyncio
     async def test_no_embeddings_no_candidates_falls_back(self, agent_registry):

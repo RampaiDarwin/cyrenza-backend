@@ -188,10 +188,12 @@ def real_agent_registry_with_embeddings(real_agent_registry):
     """Real registry with embeddings precomputed.
 
     Session-scoped because embedding computation is expensive (one
-    OpenAI call per agent x 80 agents). Auto-skips if OpenAI isn't
-    configured or the compute fails — the tests that depend on this
-    fixture are quality benchmarks, not unit tests, so skipping is the
-    correct behavior in CI without OpenAI access.
+    embedding call per agent). This is a CALIBRATED quality benchmark, so
+    it opts in EXPLICITLY via CYRENZA_ROUTING_CALIBRATED=1 (mirroring the
+    real_db / real_redis convention) and SKIPS CLEAN otherwise — running it
+    against a non-calibrated provider (e.g. gemini 768d vs the OpenAI-1536d
+    distribution the thresholds + ground truth were built for) would grade
+    the wrong vector space and produce meaningless failures.
     """
     import os
 
@@ -199,14 +201,19 @@ def real_agent_registry_with_embeddings(real_agent_registry):
     from cyrenza.agents.routing_pre_and_post import is_embeddings_ready
     from cyrenza.rag.embeddings import embed_batch
 
-    if not os.getenv("OPENAI_API_KEY") and not os.getenv("CYRENZA_OPENAI_API_KEY"):
-        # Also try reading from the app settings
-        try:
-            from cyrenza.config import get_settings
-            if not get_settings().openai_api_key or get_settings().openai_api_key == "sk-...":
-                pytest.skip("OpenAI API key not configured — routing quality suite requires embeddings")
-        except Exception:
-            pytest.skip("Cannot read OpenAI API key from config")
+    # Explicit opt-in for the calibrated routing stack. CI runs this in a
+    # dedicated job that sets CYRENZA_ROUTING_CALIBRATED=1 alongside the
+    # calibrated embedding provider + a live router-LLM key. Locally and in
+    # the default CI matrix it skips clean — never silently grading a
+    # mismatched provider against an OpenAI-calibrated ground truth. (The
+    # source!=fallback assertion in the suite is the canary that catches a
+    # broken router-LLM tiebreak, so it stays armed under the calibrated run.)
+    if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
+        pytest.skip(
+            "routing-quality benchmark requires a calibrated embedding+LLM "
+            "stack; set CYRENZA_ROUTING_CALIBRATED=1 (with the calibrated "
+            "provider + a live router-LLM key) to run. Skipping clean."
+        )
 
     try:
         compute_agent_embeddings(real_agent_registry, embed_fn=embed_batch)
