@@ -11,31 +11,25 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
 
-
-@pytest.mark.skip(
-    reason=(
-        "Stale vs the v3 agent schema (2026-06-12 debt sweep): the "
-        "auditor's objectives_quality dimension scores objectives' "
-        "success_criteria, but AgentSpec carries no objectives field "
-        "(non-objectives live in the system_prompt) — every active v3 "
-        "agent scores 0.00, so the gate cannot pass for the live "
-        "roster. Re-arm after the auditor is redesigned for the v3 "
-        "schema. The _archived/-skip fix in audit_agents.py already "
-        "landed (pre-fix the gate failed 245 YAMLs the registry never "
-        "loads)."
-    ),
-)
-def test_audit_gate_passes():
+# Re-armed 2026-06-20: the auditor's 5th dimension was redesigned for the v3
+# schema — objective/outcome clarity scored from `produces` + the
+# system_prompt's scope/boundary signposting, replacing the removed
+# `objectives` field. All 20 live agents now clear the 3.0-per-dimension floor.
+def test_audit_gate_passes(tmp_path):
     repo_root = Path(__file__).resolve().parent.parent
+    # Write to tmp (not the committed agent_health_report.md) so re-arming this
+    # gate doesn't dirty the working tree on every suite run.
+    report = tmp_path / "agent_health_report.md"
     result = subprocess.run(
-        [sys.executable, "scripts/audit_agents.py", "--ci", "--threshold", "3.0"],
+        [
+            sys.executable, "scripts/audit_agents.py", "--ci",
+            "--threshold", "3.0", "--report", str(report),
+        ],
         cwd=repo_root,
         capture_output=True,
         text=True,
     )
-    report = repo_root / "agent_health_report.md"
     assert result.returncode == 0, (
         f"agent audit gate FAILED\n"
         f"report: {report}\n"
