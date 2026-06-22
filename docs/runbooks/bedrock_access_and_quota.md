@@ -136,3 +136,57 @@ Use when you have traffic saturating the default, or alongside Path A.
   refresh; `503` with exponential backoff. (Bedrock scale/reliability guidance.)
 - Fill the bracketed account ID / contact / target numbers before sending. Confirm the live default
   quotas in the console before naming targets.
+
+---
+
+## STATUS (2026-06-22) — creds fixed; throttled at an account-level cap, NOT the quota form
+
+- **Bedrock invocation WORKS.** New IAM access key configured (`aws configure`, region us-east-1;
+  user `BedrockAPIKey-lcqj`, account `399827112442`). `aws sts get-caller-identity` succeeds;
+  `aws bedrock list-foundation-models --by-provider anthropic` lists Claude (Sonnet 4.6, Opus 4.6,
+  Haiku 4.5, …); a `converse` to `us.anthropic.claude-sonnet-4-6` REACHES the model. `boto3` +
+  `anthropic.AsyncAnthropicBedrock` import cleanly. So the dead key + wrong region (`eu-north-1`)
+  were the setup bug — now fixed. (Darwin was right: setup error, not a support case.)
+- **The remaining blocker is an account-level token cap, not Service Quotas.** Every invoke throttles
+  with `ThrottlingException: Too many tokens per day`. Service Quotas shows a phantom TPM default of
+  6,000,000 (the adjustable form forces a target >6M) while runtime behaves as 0, and `tokens-per-day`
+  is **non-adjustable** and effectively 0. A normally-activated account derives TPD from TPM; TPD=0
+  on a non-adjustable quota = **account activation / payment-method verification**, not a number you
+  raise on the form.
+- **Model notes for the flip:** newest models are inference-profile-only — use `us.anthropic.*` ids
+  (the base `anthropic.claude-sonnet-4-6` throws `ValidationException: on-demand not supported`).
+  `claude-opus-4-8` is `AccessDenied` for this account; `claude-opus-4-6` IS available (the
+  expert/synthesis tier).
+- **Actions:** (1) filed the adjustable TPM increase at 12,000,000 (right lever, free — but won't fix
+  TPD=0). (2) THE REAL FIX: verify a **valid payment method** in Billing (Activate credits are NOT a
+  payment method; Bedrock caps invocation to ~0 without a card) and clear any Bedrock-console
+  activation/agreement banner. Most-likely single cause: no verified payment method.
+
+## Flip the backend to Bedrock — verified PURE-ENV recipe (no code change)
+
+Verified in-process 2026-06-22: with `LOCAL_MODEL` unset + `ANTHROPIC_TRANSPORT=bedrock`, every Claude
+tier resolves to the `claude-sonnet-4-6` family on the `anthropic` provider, which `AsyncAnthropicBedrock`
+serves via `BEDROCK_MODEL_ID`. The old "remove `_DEAD_PROVIDER_REDIRECT`" step is STALE — the Bedrock
+branch (`cyrenza/llm/registry.py:391`) returns *before* the redirect, so the redirect is already
+bypassed; the ONLY thing that preempts the Bedrock branch is the `LOCAL_MODEL` (Azure/DeepSeek) path.
+
+**When the token cap clears, edit `.env` and restart — no code edit:**
+```
+# comment OUT the local-deployment path (it preempts the Bedrock branch):
+# LOCAL_MODEL=DeepSeek-V4-Pro
+# LOCAL_MODEL_FALLBACKS=grok-4.3,Kimi-K2.6
+# LOCAL_MODEL_BACKGROUND=grok-4.3
+# (OPENAI_BASE_URL is only used by the local path — leaving it set is harmless once LOCAL_MODEL is gone)
+
+ANTHROPIC_TRANSPORT=bedrock
+BEDROCK_MODEL_ID=us.anthropic.claude-sonnet-4-6     # or the opus-4-6 us.anthropic profile for opus-tier synthesis
+AWS_REGION=us-east-1
+ARTIFACT_SYNTHESIS_MODEL=claude-sonnet-4-6           # was gemini-2.5-flash; a claude id routes synthesis through Bedrock
+# CHAT_PROVIDER stays empty
+```
+AWS creds come from the shared `~/.aws` profile (no key in `.env`). Verify: `/health` shows chat
+reachable, then `scripts/verify_firm_compounding.py --email dev@cyrenza.com --password …` (the
+linchpin proof) should COMPLETE on Bedrock instead of throttling.
+
+NOTE: `BEDROCK_MODEL_ID` collapses ALL tiers to one model (current implementation). Sonnet 4.6 is the
+capable default; point it at the opus-4-6 profile if synthesis specifically needs Opus.

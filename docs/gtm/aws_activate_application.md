@@ -71,12 +71,13 @@ multi-vertical copy and the CRE focus, so nothing reads contradictory):**
 
 1. Console → **Amazon Bedrock** → Model access → request **Anthropic Claude**
    models (region: `us-east-1` or `us-west-2`).
-2. Wire Cyrenza to Bedrock: the `anthropic` Python SDK ships an
-   `AnthropicBedrock` client — a small provider change in
-   `cyrenza/llm/providers.py` (build task, ~hour; do NOT start it before
-   credits land).
-3. Run the Phase 2b quality proof: `/tmp/cre_proof.py` pointed at Claude →
-   the complete, partner-grade 10-section cited memo.
+2. Wire Cyrenza to Bedrock: **DONE** — `AnthropicProvider` already supports the
+   `AsyncAnthropicBedrock` client, so the flip is now **pure-env, no code change**.
+   See the verified flip recipe + the current account status (creds fixed; blocked
+   on an account-level token cap, likely payment-method verification) in
+   [`../runbooks/bedrock_access_and_quota.md`](../runbooks/bedrock_access_and_quota.md).
+3. Run the Phase 2b quality proof (`scripts/verify_firm_compounding.py`) once the
+   account token cap clears → the complete, cited memo on Bedrock.
 
 ## Reusable for the other two applications (this month)
 
