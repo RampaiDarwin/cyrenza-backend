@@ -173,6 +173,12 @@ Use when you have traffic saturating the default, or alongside Path A.
   profile is complete and a few days pass, open ONE targeted AWS Support case — framed as *"account not
   fully activated for Bedrock; inference quotas showing 0"* (a backend activation question, NOT a
   generic quota increase).
+- **DONE (2026-06-22):** billing profile completed (currency **ZAR**, contact **darwin@cyrenza.com**,
+  Visa …1509 default); **12,000,000 TPM** submitted on Sonnet 4.6 cross-region (quota **L-15B8E632**,
+  **support case 178214846400853**). Everything in our control is resolved; now **waiting on the
+  new-account activation window** to lift the TPD=0 cap (give it a few days; if still 0, the targeted
+  activation support case above). The backend flip is staged + verified (recipe above) — apply it the
+  hour the cap clears, then run `scripts/verify_firm_compounding.py` on Bedrock.
 
 ## Flip the backend to Bedrock — verified PURE-ENV recipe (no code change)
 
