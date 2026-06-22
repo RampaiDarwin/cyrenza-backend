@@ -157,10 +157,22 @@ Use when you have traffic saturating the default, or alongside Path A.
   (the base `anthropic.claude-sonnet-4-6` throws `ValidationException: on-demand not supported`).
   `claude-opus-4-8` is `AccessDenied` for this account; `claude-opus-4-6` IS available (the
   expert/synthesis tier).
-- **Actions:** (1) filed the adjustable TPM increase at 12,000,000 (right lever, free — but won't fix
-  TPD=0). (2) THE REAL FIX: verify a **valid payment method** in Billing (Activate credits are NOT a
-  payment method; Bedrock caps invocation to ~0 without a card) and clear any Bedrock-console
-  activation/agreement banner. Most-likely single cause: no verified payment method.
+- **Root cause (investigated 2026-06-22, console):** a **new-account activation/verification window** —
+  IAM users created 13–14 Jun 2026 (~8–9 days old); AWS commonly caps Bedrock inference quotas at 0
+  (incl. the non-adjustable per-day quotas) until a new account is fully activated. Ruled OUT: payment
+  method (a valid default Visa …1509 exp 05/2031 is on file, billed via AWS South Africa — NOT a
+  no-card/credits-only situation), and pending model agreements (Model-access page retired; calls
+  reach the model = access fine). **One incomplete-billing gap that can keep an account in limbo:**
+  Payment preferences shows **"No currency selected"** + empty billing-contact email on a non-USD (ZA)
+  account.
+- **Resolution path, in order:** (1) **complete the billing profile** — Billing → Payment preferences →
+  set payment currency (match the account/card) + add a contact email; an incomplete billing setup can
+  hold activation. (2) submit the adjustable 12,000,000 TPM request (right lever, free; won't fix TPD=0
+  but removes a variable). (3) **give activation a few days** — new-account caps often lift
+  automatically after first valid usage + a complete profile. (4) if per-day is still 0 after the
+  profile is complete and a few days pass, open ONE targeted AWS Support case — framed as *"account not
+  fully activated for Bedrock; inference quotas showing 0"* (a backend activation question, NOT a
+  generic quota increase).
 
 ## Flip the backend to Bedrock — verified PURE-ENV recipe (no code change)
 
