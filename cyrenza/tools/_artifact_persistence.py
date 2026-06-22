@@ -119,9 +119,19 @@ async def persist_artifact(
         _register = extract_figure_register(
             (args.get("findings") or {}).get("key_metrics") or []
         )
-        if _register:
+        # Deal-entity stamp: lets cross-deliverable tie-out confirm two
+        # deliverables are the SAME deal (not just the same deal room), which
+        # promotes a divergence from advisory to blocking.
+        _deal_id = getattr(ctx, "_phase_h_entity_id", None)
+        if _register or _deal_id:
             _md = dict(artifact.metadata_ or {})
-            _md["figure_register"] = _register
+            if _register:
+                _md["figure_register"] = _register
+            if _deal_id:
+                _md["deal_entity"] = {
+                    "type": getattr(ctx, "_phase_h_entity_type", None),
+                    "id": _deal_id,
+                }
             artifact.metadata_ = _md
     # rationale: register persistence is best-effort; the artifact must still persist
     except Exception:

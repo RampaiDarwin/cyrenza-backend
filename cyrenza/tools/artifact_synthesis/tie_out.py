@@ -250,6 +250,7 @@ def compare_registers(
     siblings: list[tuple[str, list[dict[str, Any]]]] | None,
     *,
     rel_tol: float = 0.01,
+    blocking: bool = False,
     artifact_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Reconcile a deliverable's figure register against its upstream
@@ -257,6 +258,11 @@ def compare_registers(
     Returns review-issue dicts for spine figures that diverge beyond
     ``rel_tol`` across deliverables. Conservative (only known spine labels) and
     fail-open.
+
+    ``blocking`` reflects linkage confidence: pass ``True`` when the siblings
+    are confirmed to be the SAME deal (shared deal entity) — the issue is then
+    ``major`` and flips ``review_status``; pass ``False`` for a same-deal-room
+    (conversation-only) match, where the issue stays an advisory ``warning``.
     """
     issues: list[dict[str, Any]] = []
     try:
@@ -285,11 +291,11 @@ def compare_registers(
                 f"{lbl} = {v} here vs {sv} in '{st}'" for lbl, v, st, sv in diverged[:10]
             )
             issues.append({
-                # WARNING (not major) for v1: cross-deliverable matching is
-                # inferential (label aliasing + same-deal-room linkage), so it
-                # surfaces the signal without flipping review_status. Promote to
-                # major once the deal-linkage (entity_id on artifacts) hardens.
-                "severity": "warning",
+                # Severity reflects linkage confidence: a deal-entity-matched
+                # divergence is "major" (blocks — it is the SAME deal, the
+                # figures must tie); a same-deal-room-only match stays an
+                # advisory "warning" (the linkage is inferential).
+                "severity": "major" if blocking else "warning",
                 "code": CROSS_TIE_OUT_CODE,
                 "location": "this deliverable vs the deal's upstream deliverables",
                 "description": (

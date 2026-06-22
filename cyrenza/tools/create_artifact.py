@@ -1037,12 +1037,13 @@ class CreateArtifactTool(BaseTool):
                     review_status = "failed"
 
             # Cross-deliverable tie-out — the connected-spine moat. Reconcile
-            # this deliverable's canonical figures against the deal's upstream
-            # siblings (same deal room / conversation). A divergence is a
-            # WARNING (surfaced in review_issues, NOT status-flipping) for v1 —
-            # the match is inferential (label aliasing + conversation linkage),
-            # so it never fails an artifact yet; promote to major once the
-            # artifact<->deal linkage hardens. Fail-open: any error is swallowed.
+            # this deliverable's canonical figures against the deal's other
+            # deliverables (same deal room). Siblings confirmed to be the SAME
+            # deal (shared deal_entity) yield a BLOCKING (major) divergence that
+            # flips review_status — figures MUST tie within a deal; siblings
+            # matched only by deal room stay an advisory WARNING. Cross-
+            # conversation deal linkage (an indexed entity_id column) is the
+            # noted follow-on. Fail-open: any error is swallowed.
             try:
                 from sqlalchemy import select as _xd_select
 
@@ -1054,6 +1055,7 @@ class CreateArtifactTool(BaseTool):
                 _xd_this = _xd_extract(
                     (args.get("findings") or {}).get("key_metrics") or []
                 )
+                _xd_deal = getattr(ctx, "_phase_h_entity_id", None)
                 _xd_db = getattr(ctx, "db", None)
                 if _xd_this and ctx.conversation_id and _xd_db is not None:
                     _xd_rows = (await _xd_db.execute(
@@ -1065,19 +1067,33 @@ class CreateArtifactTool(BaseTool):
                             _XdAR.deleted_at.is_(None),
                         ).limit(25)
                     )).all()
-                    _xd_siblings = [
-                        (t, (m or {}).get("figure_register") or [])
-                        for t, m in _xd_rows
-                        if (m or {}).get("figure_register")
-                    ]
-                    _xd_issues = _xd_compare(
-                        _xd_this, _xd_siblings, artifact_id=artifact_id,
+                    # Partition siblings by deal-linkage confidence.
+                    _xd_same_deal: list = []
+                    _xd_same_room: list = []
+                    for _t, _m in _xd_rows:
+                        _reg = (_m or {}).get("figure_register") or []
+                        if not _reg:
+                            continue
+                        _sib_deal = ((_m or {}).get("deal_entity") or {}).get("id")
+                        if _xd_deal and _sib_deal and _sib_deal == _xd_deal:
+                            _xd_same_deal.append((_t, _reg))
+                        else:
+                            _xd_same_room.append((_t, _reg))
+                    _xd_issues = (
+                        _xd_compare(_xd_this, _xd_same_deal, blocking=True,
+                                    artifact_id=artifact_id)
+                        + _xd_compare(_xd_this, _xd_same_room, blocking=False,
+                                      artifact_id=artifact_id)
                     )
                     if _xd_issues:
                         review_issues_payload = (
                             (review_issues_payload or []) + _xd_issues
                         )
-            # rationale: cross-deliverable reconciliation is a best-effort warning signal; never block delivery
+                        if review_status == "passed" and any(
+                            i.get("severity") == "major" for i in _xd_issues
+                        ):
+                            review_status = "failed"
+            # rationale: cross-deliverable reconciliation is best-effort; never block delivery
             except Exception:
                 pass
 

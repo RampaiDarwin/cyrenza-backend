@@ -148,6 +148,14 @@ class TestCrossDeliverable:
         rr = _reg([_km("Other bespoke", "99")])
         assert compare_registers(this, [("Rent Roll", rr)]) == []
 
+    def test_blocking_flag_promotes_to_major(self):
+        this = _reg([_km("In-place NOI", "R11.6m")])
+        rr = _reg([_km("NOI", "R12.4m")])  # ~7% divergence
+        warn = compare_registers(this, [("Rent Roll", rr)])
+        block = compare_registers(this, [("Rent Roll", rr)], blocking=True)
+        assert warn and warn[0]["severity"] == "warning"
+        assert block and block[0]["severity"] == "major"
+
     def test_fail_open(self):
         assert compare_registers(None, None) == []
         assert compare_registers([], [("x", [])]) == []
