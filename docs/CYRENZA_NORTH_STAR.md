@@ -19,10 +19,16 @@ Cyrenza is **the trust / verification layer for professional AI work product** �
 put its name on* — launching as **the global AI platform for Commercial Real Estate (CRE)**, and
 expanding one *earned* vertical at a time.
 
+**The line (2026-06-22):** *the CRE deal desk that refuses to ship a number it can't trace.* A
+**global** identity — not "the market where we sell first." Competitors generate the memo; we
+adjudicate it.
+
 - **Soul (what we are):** a domain-agnostic verification engine — cited extraction + adversarial
-  review + six-marker provenance + a compounding firm-knowledge moat.
+  review + six-marker provenance, plus a firm-knowledge moat that **compounds with use** (a
+  *retention* moat — see §6/§10 — not a cold-sale advantage).
 - **Face (what we sell first):** the AI platform for commercial real estate.
-- **Global by architecture**, not by where we sell first (see §7).
+- **Global by architecture**, not by where we sell first (see §7). **The US/global market is the
+  prize; SA is the proving ground**, not the destination.
 
 The name stays **Cyrenza** — like "Harvey" doesn't say "legal," the tagline carries the vertical.
 
@@ -30,7 +36,7 @@ The name stays **Cyrenza** — like "Harvey" doesn't say "legal," the tagline ca
 
 - **Not** "160 agents across 8 verticals." That was breadth-first, depth-never — the disease.
 - **Not** horizontal "AI for business / everything." That blank is too big to fill; it *is* the original sin in one phrase.
-- **Not** "the Harvey of legal" / "the Hebbia of finance" — those verticals are owned (Harvey $11B, Legora $5.6B, AlphaSense $7.5B, Hebbia, Rogo $2B). We do not fight there.
+- **Not** "the Harvey of legal" / "the Hebbia of finance" — those verticals are owned (Harvey $11B, Legora $5.6B, AlphaSense $7.5B, Hebbia, Rogo $2B). We do not fight there. *(2026-06: Legora crossed INTO CRE via the Cadastral acquisition — so CRE is contested too. We meet it on verification depth + the SA proving ground, not head-on in US blue-chip. See §10.)*
 - **Not** a tool that just generates *fast*. The differentiator is **signable / cited / verified**, not speed.
 
 ## 3. Why these decisions (so we never re-litigate them)
@@ -98,7 +104,7 @@ DD / Red-Flag Report · Covenant & Portfolio Monitor (recurring, sticky) · Quar
 
 - **Sessions → Deal rooms** (anchored to a deal/property; uses the `matters` subsystem).
 - **Vault → the Deal Document Room *and* the citation source.** Upload rent roll/leases/T-12/OM; every memo number cites a vault page. Load-bearing for the whole differentiator.
-- **Firm Knowledge → the deal-history + underwriting-standards moat.** Verification-Before-Denial = "have we looked at this sponsor / market / asset before?" *(Default-ON for CRE; vector path currently unproven — Phase 2 must light it up for real.)*
+- **Firm Knowledge → a RETENTION moat, not a cold-sale edge.** Verification-Before-Denial = "have we looked at this sponsor / market / asset before?" It compounds *after* a customer lands (Phase 3); on a cold sale our corpus is empty — and Legora just acquired 50 firms' corpora with Cadastral, so we never out-history them on day one. Sell verification depth; let the moat compound to drive retention. *(Default-ON for CRE; vector path currently unproven — Phase 2 must light it up for real.)*
 - **Artifacts → the product** (the cited, reviewed memo). The one genuinely proven-as-code asset; gap = document-DNA unauthored for 295/299 doc types → **author the CRE memo blueprint first.**
 - **Connections → CRE data-in, sequenced.** CoStar (comps; tool already built) / MRI (SA). The wedge runs on the customer's **own** uploaded docs first; data connectors are enhancement, not a blocker.
 - **Routing trivializes** (CRE-only ≈ a handful of agents) — *deletes* the audit's routing-SPOF risk.
@@ -148,11 +154,22 @@ the [Phase 2 runbook](runbooks/phase2_cre_spine.md). Full code state:
 
 ## 10. Market & competition
 
-- **CRE white space [LIKELY]:** fragmented point tools (Cactus, Diald $3.75M, Smart Capital Center,
-  Clik, LeaseLens, Prophia); **no Harvey-of-CRE**; **nobody leads with cited/signable.** Verification
-  is an *emerging checkbox* (RealQuant "cell-level provenance," Prophia "source-linked") → **win on
-  depth** (adversarial review + full provenance), not on being first to the word "trust."
-- **Threats:** Rogo ($160M, finance) could pivot to CRE; Diald already named the "Diald Memo." The clock runs.
+- **CRE landscape [updated 2026-06-22 — the seat is now CONTESTED]:** the "no Harvey-of-CRE" window
+  CLOSED. **Legora ($5.6B legal-AI) acquired Cadastral** — a *generation-first* CRE deal-desk agent
+  (investment memos, financial models, data-room analysis, decks; 50+ US firms incl. JLL, AvalonBay,
+  Equity Residential, Empire State Realty Trust; ~40%/mo growth) — and is standing up a 300-person
+  North-America hub. Plus the fragmented point tools (Cactus, Diald, Smart Capital Center, Clik,
+  LeaseLens, Prophia) and Altus/ARGUS Assist (below).
+- **How we still win — NOT on being first (we're late), but on what they structurally won't do:**
+  **(1) Verification, not generation.** Cadastral *drafts* the number; we *adjudicate* it — refuse to
+  ship a figure that can't be traced to source. A generation-first vendor structurally under-leads
+  here (it slows the demo + contradicts the "magic" narrative). **(2) The SA proving ground.** Legora
+  has no commercial reason to enter a 5x-lower-WTP market — we prove the gate on real deals + earn
+  reference logos there, inside their 12–18-month integration window, then monetize US/global. Depth
+  + a flank they won't follow into — not "first."
+- **Threats:** **Cadastral/Legora is now the #1 threat — it happened, not hypothetical.** Also Rogo
+  ($160M, finance) could pivot; Diald named the "Diald Memo"; Altus/ARGUS publishes our thesis. The
+  clock = Legora's integration window.
 - **Pricing / ACV — UNVALIDATED [open]:** CoStar benchmark ~$15k/yr per org (thin sample). **Validate
   pricing with 3 SA buyers before committing the roadmap.** This is the biggest unverified assumption.
 

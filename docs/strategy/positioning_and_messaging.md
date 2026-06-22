@@ -1,106 +1,91 @@
 # Cyrenza — Positioning & Messaging (Commercial Real Estate)
 
 **Status:** PROVISIONAL — placeholder, to firm with the co-founder.
-**Date:** 2026-06-20
+**Date:** 2026-06-22 (reframed after the Legora/Cadastral acquisition + the deeper-strategy pass).
 **Strategy source of truth:** [`docs/CYRENZA_NORTH_STAR.md`](../CYRENZA_NORTH_STAR.md). This is the
-tactical positioning/messaging layer beneath it.
+tactical layer beneath it. See also [`docs/strategy/cre_deeper_strategy.md`](cre_deeper_strategy.md).
 **Supersedes:** the 2026-05-06 multi-vertical draft, archived at
 [`_archived/positioning_and_messaging_2026-05_pre-cre.md`](_archived/positioning_and_messaging_2026-05_pre-cre.md).
 
 ---
 
-## The line (provisional — firm this)
+## The line
 
-> **Cyrenza is the AI platform for commercial real estate — the verification layer for the deal desk, where every figure in every work product traces to its source.**
+> **Cyrenza is the CRE deal desk that refuses to ship a number it can't trace.**
 
-Variants to test with the co-founder: *"the AI deal desk for CRE"* · *"verifiable AI for commercial real estate"* · *"the trust layer for CRE deal work."*
+A **global** identity — not "the market where we sell first." Competitors *generate* the memo;
+Cyrenza *adjudicates* it. (Test variants with the co-founder: *"verifiable AI for commercial real
+estate"* · *"the deal desk you can audit."*)
 
-## What changed (read first)
+## What changed — twice
 
-The prior draft argued a **multi-vertical** positioning ("8 verticals, 160 agents"). The
-2026-06-09 refocus rejected that — *breadth-first, depth-never was the disease* (North Star).
-Cyrenza is now **one vertical, fully owned: Commercial Real Estate.** The old draft's
-competitive-landscape and proof-architecture *discipline* still applies; its multi-vertical
-*thesis* does not. Read it for the analysis, not the strategy.
+1. **The pivot (2026-06-09):** dropped the multi-vertical "8 verticals, 160 agents" thesis (breadth-
+   first/depth-never) for **one vertical, owned: CRE.**
+2. **The seat got contested (2026-06):** Legora ($5.6B legal-AI) acquired **Cadastral** — a
+   *generation-first* CRE deal-desk agent (investment memos, financial models, data-room analysis,
+   decks; 50+ US firms incl. JLL, AvalonBay, Equity Residential, Empire State Realty Trust) — and is
+   building a 300-person North-America hub. **We are late to a seat we'd called open.** So we don't
+   win on being first; we win on **depth + trust in a lane they structurally won't follow into.**
 
-## What Cyrenza is
+## The two durable advantages (incentive + time, not algorithm)
 
-The analytical + verification layer for the CRE **deal desk**: underwriting models, rent-roll and
-lease abstraction, investment and credit memos, valuation support, deal screening — produced as
-**cited work product** where every number resolves to its source (a vault document, a comp, a data
-provider) or is visibly flagged. The deliverable *is* the product (services-as-software), and the
-deliverable is *trustworthy by construction*.
+Every "deeper" claim was adversarially copy-tested (see the deeper-strategy memo). Nothing is
+uncopyable as a *mechanism*. Two things survive, because they're about *incentive and time*:
 
-## The wedge — the open seat
+1. **Verification, not generation.** Cadastral drafts the number; we adjudicate it — a figure that
+   can't be traced to its source is flagged, not shipped. A generation-first vendor structurally
+   under-invests here (it slows the demo and contradicts the "magic" narrative). This is the identity,
+   and it must be *proven* (the caught-fabrication demo), not asserted.
+2. **The SA proving ground.** Legora has no commercial reason to enter a 5x-lower-WTP market. SA is
+   where we prove the gate on real deals, fill the corpus, and earn reference logos **inside their
+   12–18-month integration window** — then monetize the *US/global* prize. SA is a *tactic*, not the
+   brand.
 
-CRE's AI incumbents own adjacent territory: EliseAI (leasing ops), Basis/Juniper (accounting,
-admin). **No one owns the deal-desk analytical + verification seat.** That open seat is the
-"Harvey-of-CRE" position — a deep vertical product for the people who underwrite, structure, and
-decide on deals. Full landscape + citations: [`docs/research/`](../research/).
+**Demoted — firm-knowledge compounding is a RETENTION story, not an acquisition pitch.** Legora just
+bought 50 firms' corpora; on a cold sale our corpus is empty. It compounds *after* a customer lands —
+it doesn't win the first deal.
 
-## Why depth-in-CRE beats breadth
+## Competitive frame
 
-A vertical claim is believed *because* it's vertical — Harvey is credible on legal because Harvey
-*only* does legal; Hebbia on finance because it *only* does finance. "Good at 8 verticals" carries
-8× the burden of proof and reads as none-deep. One vertical, owned end-to-end, is both more
-provable and more defensible. The compounding firm-knowledge moat is also deeper when the corpus is
-one firm's CRE deal history, not a thin slice across eight practices.
-
-## The moat (each verifiable in code)
-
-1. **Verification, not just generation.** Deterministic resolution gates check every citation
-   against its source at render time — fabricated or unresolvable figures are flagged, not shipped.
-   This is the real trust control, *not* LLM self-review.
-2. **Compounding firm knowledge.** Every memo auto-indexes into the firm's tenant-scoped corpus;
-   the next deal consults the firm's own prior work (Verification-Before-Denial). The platform gets
-   better the longer the firm uses it — a moat a horizontal tool can't copy.
-3. **Wall-aware at the database layer.** Ethical/Chinese walls enforced via RLS + excluded-entity
-   filters at the query level, not the prompt level.
-
-## Pricing — services-as-software
-
-Sell the **work** (the cited memo), not the software — but price it like the vertical leaders, not
-like a stripped tool. Value-based **per-seat** (~$500–1k/seat/mo; ~$150–250k blended ACV), the
-Harvey/Hebbia/Legora model. SA discounted ~5× off the global premium (SA-proves / global-pays).
-Pricing rationale is LOCKED — see the pricing memo + [`docs/research/`](../research/).
-
-## Competitive frame (still accurate from the prior research)
-
-| Player | Vertical | Why it's credible |
+| Player | Lane | Why it matters to us |
 |---|---|---|
-| Harvey | Legal | legal-only depth; AmLaw logo wall |
-| Hebbia | Finance | finance-only depth; $30T-AUM logos |
-| AlphaSense | Finance research | 500M+ premium docs |
-| Glean | Horizontal enterprise | breadth, generic depth — *not* practitioner-vertical |
+| **Cadastral / Legora** | **CRE deal desk (generation-first)** | The direct threat. Funded, logo'd, US-blue-chip. We counter with verification depth + a market they won't enter. |
+| Harvey / Hebbia / AlphaSense | Legal / finance (owned) | Not our fight; proof that vertical-AI depth wins. |
+| Altus / ARGUS Assist | CRE valuation (incumbent) | Publishes our thesis; locked to ARGUS licensees. We're stack-agnostic + SA-first. |
+| Point tools (Cactus, Diald, Prophia, …) | Fragmented CRE | Verification is an emerging checkbox; we win on depth, not the word "trust." |
 
-**None is CRE-deep at the deal desk.** That is the position Cyrenza is taking.
+## Proof architecture — what credibility needs (in order)
 
-## Proof architecture — what credibility needs
-
-1. **CRE design-partner logos.** Get the cited memo in front of real CRE buyers and convert 1–3.
-2. **The verification demo.** A memo where a fabricated/borrower-stated figure is *caught and
-   flagged* — the single strongest artifact for a trust pitch.
-3. **An eval scoreboard** on CRE deliverables (the harness exists).
-4. **SOC 2** — pin a public date; stop saying "in progress" with no date.
+1. **The caught-fabrication demo** on *real* infrastructure — a memo where a fabricated/borrower-stated
+   figure is caught and flagged. This is the differentiator made real; today the gate is proven only
+   against a mocked store.
+2. **1–3 SA design partners** on real deals — the gate firing live, the corpus filling. *This proof is
+   the fundraise.*
+3. An eval scoreboard on CRE deliverables; SOC 2 with a pinned date.
 
 ## Objection map (CRE)
 
-| Objection | The honest answer |
+| Objection | Honest answer |
 |---|---|
-| *"Why not a horizontal AI tool?"* | A horizontal tool can't underwrite, abstract a rent roll, or trace a cap-rate assumption to its source. Depth + verification is the product. |
-| *"How do I trust the numbers?"* | Every figure resolves to a source at render time or is flagged; show the caught-fabrication demo + the provenance drawer. |
-| *"You're small — why you over an incumbent?"* | The incumbents are in leasing ops / accounting, not the deal desk. This seat is open, and the firm-knowledge moat compounds from day one. |
-| *"What about our data?"* | Tenant-isolated (RLS), wall-aware, with a path to ZDR / region / single-tenant when a contract requires it (see the data-residency note). |
+| *"Cadastral already does this."* | Cadastral *generates*; we *verify*. Ask them to show a fabricated figure getting caught before it ships — that's the difference, and it's the thing a lender/IC actually needs. |
+| *"You're late and small."* | We're not fighting US blue-chip head-on. We win SA completely first — a market they won't enter — and arrive at the US with proof + reference deals. |
+| *"How do I trust the numbers?"* | Every figure resolves to a source at render time or is flagged; the provenance drawer + the caught-fabrication demo. |
+
+## Pricing — services-as-software
+
+Value-based per-seat (~$500–1k/seat/mo; ~$150–250k blended ACV), the Harvey/Hebbia/Legora model;
+SA discounted ~5× off the global premium (proving ground only). Pricing rationale is LOCKED — see the
+pricing memo + [`docs/research/`](../research/).
 
 ## Pointers
 
 - Strategy SoT — [`docs/CYRENZA_NORTH_STAR.md`](../CYRENZA_NORTH_STAR.md)
-- CRE landscape + AI-thesis research — [`docs/research/`](../research/)
+- Deeper-strategy memo (the copy-test) — [`docs/strategy/cre_deeper_strategy.md`](cre_deeper_strategy.md)
+- CRE landscape research — [`docs/research/`](../research/)
 - Infrastructure charter — [`docs/architecture/infrastructure_charter.md`](../architecture/infrastructure_charter.md)
-- Data residency / ZDR tiers — [`docs/architecture/data_residency_and_zdr.md`](../architecture/data_residency_and_zdr.md)
 
 ---
 
-*Provisional. The line and the messaging are placeholders to sharpen with the co-founder; the
-analysis is grounded in the CRE research and the North Star. Firm, then brief the FE/marketing
-surface off this.*
+*Provisional. The line and messaging are placeholders to sharpen with the co-founder; the analysis is
+grounded in the CRE research, the North Star, and the adversarial copy-test. Firm, then brief the
+FE/marketing surface off this.*
