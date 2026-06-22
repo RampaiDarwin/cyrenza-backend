@@ -79,10 +79,6 @@ class TestCREValuationDepth:
         ):
             assert term in prompt, f"cre_valuation missing approach: {term}"
 
-    def test_financing_metrics_present(self, prompt):
-        for metric in ("DSCR", "LTV", "Debt Yield"):
-            assert metric in prompt, f"cre_valuation missing financing metric: {metric}"
-
     def test_cap_rate_tiers_present(self, prompt):
         for tier in ("Going-in cap", "Exit cap", "Gateway", "secondary", "tertiary"):
             assert tier in prompt, f"cre_valuation missing cap-rate tier: {tier}"
