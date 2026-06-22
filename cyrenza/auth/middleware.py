@@ -398,6 +398,13 @@ async def _check_tenant_rate_limit(tenant_id: str) -> None:
     settings = get_settings()
     window = 60
 
+    # Development verification is reload-heavy (a single developer, many
+    # reloads firing several API calls each); don't rate-limit it. Test and
+    # production keep the real caps, so the rate-limit-integration CI suite
+    # and production protection are unaffected.
+    if settings.environment == "development":
+        return
+
     try:
         from cyrenza.db import get_redis
         redis = get_redis()
@@ -429,6 +436,11 @@ async def _check_user_rate_limit(user_id: str, tenant_id: str) -> None:
     import time
     settings = get_settings()
     window = 60
+
+    # See _check_tenant_rate_limit: development is exempt so reload-heavy UI
+    # verification isn't throttled; test + production keep the real caps.
+    if settings.environment == "development":
+        return
 
     try:
         from cyrenza.db import get_redis

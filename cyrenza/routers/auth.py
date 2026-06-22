@@ -78,7 +78,13 @@ async def login(body: LoginRequest, session=Depends(get_session)):
     from cyrenza.models import UserRow
     from cyrenza.security.tenant_id_format import validate_tenant_id
 
-    await check_rate_limit(f"login:{body.email}", max_requests=5, window_seconds=60)
+    # Brute-force guard. Kept tight in production; relaxed elsewhere so that
+    # reload-heavy local/dev verification (the workspace app's dev auto-login)
+    # doesn't trip the limiter during UI testing.
+    _login_max_per_min = 200 if settings.environment == "development" else 5
+    await check_rate_limit(
+        f"login:{body.email}", max_requests=_login_max_per_min, window_seconds=60
+    )
 
     # Login is inherently cross-tenant: the email is the only identifier and
     # the tenant_id is what we are about to discover. Bypass RLS for this
