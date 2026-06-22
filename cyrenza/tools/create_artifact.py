@@ -1014,6 +1014,28 @@ class CreateArtifactTool(BaseTool):
                 if review_status == "passed":
                     review_status = "failed"
 
+            # Connected-spine numeric tie-out — every figure in the agent's
+            # structured findings must survive UNCHANGED into the delivered
+            # narrative. A dropped / altered value is a ``tie_out_mismatch``
+            # major issue with the same merge semantics as the orphan + PROV
+            # gates: ships with the banner, flips ``review_status`` to
+            # ``failed`` so a cited deliverable never quietly carries a number
+            # that differs from its source figure. Fail-open + conservative
+            # (see ``tie_out.scan_tie_out``). Skips cleanly on the render-only
+            # path (no findings -> empty key_metrics -> no issues).
+            from cyrenza.tools.artifact_synthesis.tie_out import scan_tie_out
+            _tie_out_issues = scan_tie_out(
+                (args.get("findings") or {}).get("key_metrics") or [],
+                content,
+                artifact_id=artifact_id,
+            )
+            if _tie_out_issues:
+                review_issues_payload = (
+                    (review_issues_payload or []) + _tie_out_issues
+                )
+                if review_status == "passed":
+                    review_status = "failed"
+
             # PROV resolution — extracted into
             # _artifact_prov_resolution.validate_and_issue. The
             # helper walks every PROV marker through Weaviate, ticks
