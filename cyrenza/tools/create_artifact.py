@@ -1036,6 +1036,51 @@ class CreateArtifactTool(BaseTool):
                 if review_status == "passed":
                     review_status = "failed"
 
+            # Cross-deliverable tie-out — the connected-spine moat. Reconcile
+            # this deliverable's canonical figures against the deal's upstream
+            # siblings (same deal room / conversation). A divergence is a
+            # WARNING (surfaced in review_issues, NOT status-flipping) for v1 —
+            # the match is inferential (label aliasing + conversation linkage),
+            # so it never fails an artifact yet; promote to major once the
+            # artifact<->deal linkage hardens. Fail-open: any error is swallowed.
+            try:
+                from sqlalchemy import select as _xd_select
+
+                from cyrenza.models import ArtifactRow as _XdAR
+                from cyrenza.tools.artifact_synthesis.tie_out import (
+                    compare_registers as _xd_compare,
+                    extract_figure_register as _xd_extract,
+                )
+                _xd_this = _xd_extract(
+                    (args.get("findings") or {}).get("key_metrics") or []
+                )
+                _xd_db = getattr(ctx, "db", None)
+                if _xd_this and ctx.conversation_id and _xd_db is not None:
+                    _xd_rows = (await _xd_db.execute(
+                        _xd_select(_XdAR.title, _XdAR.metadata_).where(
+                            _XdAR.tenant_id == ctx.tenant_id,
+                            _XdAR.conversation_id == ctx.conversation_id,
+                            _XdAR.id != artifact_id,
+                            _XdAR.is_latest.is_(True),
+                            _XdAR.deleted_at.is_(None),
+                        ).limit(25)
+                    )).all()
+                    _xd_siblings = [
+                        (t, (m or {}).get("figure_register") or [])
+                        for t, m in _xd_rows
+                        if (m or {}).get("figure_register")
+                    ]
+                    _xd_issues = _xd_compare(
+                        _xd_this, _xd_siblings, artifact_id=artifact_id,
+                    )
+                    if _xd_issues:
+                        review_issues_payload = (
+                            (review_issues_payload or []) + _xd_issues
+                        )
+            # rationale: cross-deliverable reconciliation is a best-effort warning signal; never block delivery
+            except Exception:
+                pass
+
             # PROV resolution — extracted into
             # _artifact_prov_resolution.validate_and_issue. The
             # helper walks every PROV marker through Weaviate, ticks

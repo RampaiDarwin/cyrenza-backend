@@ -167,4 +167,156 @@ def scan_tie_out(
     return issues
 
 
-__all__ = ["scan_tie_out", "TIE_OUT_CODE"]
+# ---------------------------------------------------------------------------
+# Cross-deliverable tie-out — the CONNECTED-SPINE moat (geography-agnostic).
+#
+# A figure that flows down a deal's chain (rent roll -> underwriting ->
+# credit / IC memo -> valuation support) must read the SAME across every
+# deliverable. Cadastral/Legora generate point deliverables and structurally
+# can't enforce this; a deal whose NOI is R11.6m in the rent roll but R12.4m
+# in the memo is exactly the failure a lender/IC fears. This engine persists a
+# canonical figure-register per deliverable, then reconciles the register of a
+# new deliverable against its upstream siblings.
+#
+# Conservative: only figures that map to a known CRE spine label are
+# cross-checked (unrecognised labels are skipped, so an unrelated "12%" in two
+# memos can't false-match), and divergence is flagged only beyond a relative
+# tolerance (rounding doesn't trip it).
+# ---------------------------------------------------------------------------
+
+CROSS_TIE_OUT_CODE = "cross_deliverable_tie_out_mismatch"
+
+# Spine figures whose value must tie out across a deal's deliverables. A label
+# is mapped to its canonical key; anything that doesn't map is NOT cross-checked.
+_CANON_ALIASES = {
+    "net operating income": "noi", "noi": "noi",
+    "going-in cap": "cap_rate", "going in cap": "cap_rate", "cap rate": "cap_rate",
+    "exit cap rate": "exit_cap", "exit cap": "exit_cap", "reversion cap": "exit_cap",
+    "occupancy": "occupancy", "physical occupancy": "occupancy",
+    "weighted average lease term": "walt", "wault": "walt", "walt": "walt",
+    "gla": "area", "nla": "area", "total area": "area", "rentable area": "area",
+    "dscr": "dscr", "debt service coverage": "dscr",
+    "ltv": "ltv", "loan to value": "ltv", "debt yield": "debt_yield",
+    "total rent": "total_rent", "gross rent": "total_rent", "passing rent": "total_rent",
+    "purchase price": "price", "acquisition price": "price", "purchase": "price",
+}
+def _canonical_label(name: str) -> str | None:
+    """Map a metric label to its canonical CRE spine key, or None if it isn't a
+    spine figure. Full-label match first, then longest-alias-first substring —
+    so "in-place NOI" resolves via the "noi" substring, and "exit cap rate"
+    resolves to exit_cap rather than cap_rate."""
+    n = " ".join(name.strip().lower().split())
+    if n in _CANON_ALIASES:
+        return _CANON_ALIASES[n]
+    for key in sorted(_CANON_ALIASES, key=len, reverse=True):
+        if key in n:
+            return _CANON_ALIASES[key]
+    return None
+
+
+def extract_figure_register(key_metrics: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Build the per-deliverable canonical figure register persisted on
+    ``ArtifactRow.metadata_['figure_register']`` — the substrate for
+    cross-deliverable tie-out (and, later, aggregate-comp data effects).
+
+    Each entry: ``{label, value, n (canonical number), kind, canon (spine key
+    or None)}``. Non-numeric metrics are skipped. Fail-open to ``[]``.
+    """
+    register: list[dict[str, Any]] = []
+    try:
+        for km in key_metrics or []:
+            if not isinstance(km, dict):
+                continue
+            parsed = _parse_metric_number(km.get("value"))
+            if parsed is None:
+                continue
+            canon_num, _as_written, kind = parsed
+            name = str(km.get("name") or km.get("label") or km.get("metric") or "")
+            register.append({
+                "label": name,
+                "value": str(km.get("value")),
+                "n": canon_num,
+                "kind": kind,
+                "canon": _canonical_label(name),
+            })
+    # rationale: register build is best-effort persistence; never block delivery
+    except Exception as exc:
+        logger.debug("figure_register_build_failed", error=str(exc)[:200])
+    return register
+
+
+def compare_registers(
+    this_register: list[dict[str, Any]] | None,
+    siblings: list[tuple[str, list[dict[str, Any]]]] | None,
+    *,
+    rel_tol: float = 0.01,
+    artifact_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Reconcile a deliverable's figure register against its upstream
+    siblings' registers. ``siblings`` is ``[(source_title, register), ...]``.
+    Returns review-issue dicts for spine figures that diverge beyond
+    ``rel_tol`` across deliverables. Conservative (only known spine labels) and
+    fail-open.
+    """
+    issues: list[dict[str, Any]] = []
+    try:
+        if not this_register or not siblings:
+            return issues
+        diverged: list[tuple[str, str, str, str]] = []
+        for f in this_register:
+            canon = f.get("canon")
+            if not canon or f.get("n") is None:
+                continue
+            for src_title, sib_reg in siblings:
+                matched = False
+                for sf in sib_reg or []:
+                    if sf.get("canon") != canon or sf.get("n") is None:
+                        continue
+                    a, b = float(f["n"]), float(sf["n"])
+                    denom = max(abs(a), abs(b), 1e-9)
+                    if abs(a - b) / denom > rel_tol:
+                        diverged.append((f["label"], f["value"], src_title, sf["value"]))
+                        matched = True
+                        break
+                if matched:
+                    break
+        if diverged:
+            detail = "; ".join(
+                f"{lbl} = {v} here vs {sv} in '{st}'" for lbl, v, st, sv in diverged[:10]
+            )
+            issues.append({
+                # WARNING (not major) for v1: cross-deliverable matching is
+                # inferential (label aliasing + same-deal-room linkage), so it
+                # surfaces the signal without flipping review_status. Promote to
+                # major once the deal-linkage (entity_id on artifacts) hardens.
+                "severity": "warning",
+                "code": CROSS_TIE_OUT_CODE,
+                "location": "this deliverable vs the deal's upstream deliverables",
+                "description": (
+                    f"{len(diverged)} figure(s) do not reconcile across the deal's "
+                    f"deliverables: {detail}. The connected spine requires the same "
+                    f"figure to tie out across rent roll, underwriting, and the memo."
+                ),
+                "suggested_fix": (
+                    "Reconcile the divergent figure to its upstream source, or state "
+                    "the reason it legitimately changed (e.g. stabilized vs in-place)."
+                ),
+            })
+            logger.warning(
+                "artifact_cross_deliverable_mismatch",
+                artifact_id=artifact_id,
+                diverged_count=len(diverged),
+            )
+    # rationale: secondary cross-deliverable signal; a scan failure must never block delivery
+    except Exception as exc:
+        logger.debug("cross_tie_out_scan_failed", error=str(exc)[:200])
+    return issues
+
+
+__all__ = [
+    "scan_tie_out",
+    "TIE_OUT_CODE",
+    "extract_figure_register",
+    "compare_registers",
+    "CROSS_TIE_OUT_CODE",
+]

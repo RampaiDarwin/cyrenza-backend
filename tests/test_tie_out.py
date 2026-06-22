@@ -6,11 +6,21 @@ The two critical properties for a gate that flips review_status:
   * NO FALSE POSITIVE — a present-but-reformatted figure is NOT flagged.
 """
 
-from cyrenza.tools.artifact_synthesis.tie_out import TIE_OUT_CODE, scan_tie_out
+from cyrenza.tools.artifact_synthesis.tie_out import (
+    CROSS_TIE_OUT_CODE,
+    TIE_OUT_CODE,
+    compare_registers,
+    extract_figure_register,
+    scan_tie_out,
+)
 
 
 def _km(name, value):
     return {"name": name, "value": value, "source": "rent_roll"}
+
+
+def _reg(key_metrics):
+    return extract_figure_register(key_metrics)
 
 
 class TestTiesOutNoFalsePositive:
@@ -86,3 +96,58 @@ class TestFailOpen:
 
     def test_malformed_metrics_skipped(self):
         assert scan_tie_out(["notadict", 5, None, {}], "text") == []
+
+
+class TestFigureRegister:
+    def test_extract_numeric_with_canon_labels(self):
+        km = [_km("In-place NOI", "R11.6m"), _km("Going-in cap", "5.2%"),
+              _km("Anchor rating", "BBB-")]
+        reg = _reg(km)
+        assert len(reg) == 2  # BBB- (non-numeric) skipped
+        by_canon = {f["canon"]: f for f in reg}
+        assert by_canon["noi"]["n"] == 11_600_000
+        assert by_canon["cap_rate"]["n"] == 5.2
+
+    def test_unknown_label_has_no_canon(self):
+        reg = _reg([_km("Bespoke metric", "7.3")])
+        assert len(reg) == 1 and reg[0]["canon"] is None
+
+    def test_fail_open(self):
+        assert extract_figure_register(None) == []
+        assert extract_figure_register(["junk", 3]) == []
+
+
+class TestCrossDeliverable:
+    def test_drift_across_deliverables_flagged(self):
+        this = _reg([_km("In-place NOI", "R11.6m")])
+        rent_roll = _reg([_km("Net Operating Income", "R12.4m")])  # different by ~7%
+        issues = compare_registers(this, [("Rent Roll", rent_roll)])
+        assert len(issues) == 1
+        assert issues[0]["code"] == CROSS_TIE_OUT_CODE
+        assert issues[0]["severity"] == "warning"
+        assert "Rent Roll" in issues[0]["description"]
+
+    def test_matching_figures_tie(self):
+        this = _reg([_km("In-place NOI", "R11.6m")])
+        rr = _reg([_km("Net Operating Income", "R11.6m")])
+        assert compare_registers(this, [("Rent Roll", rr)]) == []
+
+    def test_rounding_within_tolerance_not_flagged(self):
+        this = _reg([_km("NOI", "R11.6m")])
+        rr = _reg([_km("NOI", "R11.65m")])  # 0.43% < 1% tol
+        assert compare_registers(this, [("Rent Roll", rr)]) == []
+
+    def test_different_canon_not_cross_matched(self):
+        # an unrelated cap rate must not match against NOI
+        this = _reg([_km("NOI", "R11.6m")])
+        rr = _reg([_km("Cap rate", "5.2%")])
+        assert compare_registers(this, [("Rent Roll", rr)]) == []
+
+    def test_unknown_labels_not_cross_matched(self):
+        this = _reg([_km("Bespoke", "12")])
+        rr = _reg([_km("Other bespoke", "99")])
+        assert compare_registers(this, [("Rent Roll", rr)]) == []
+
+    def test_fail_open(self):
+        assert compare_registers(None, None) == []
+        assert compare_registers([], [("x", [])]) == []

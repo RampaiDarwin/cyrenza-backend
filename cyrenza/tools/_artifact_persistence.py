@@ -109,6 +109,23 @@ async def persist_artifact(
     )
     if metadata is not None:
         artifact.metadata_ = metadata
+    # Connected-spine moat: persist the canonical figure register so the deal's
+    # deliverables can be cross-reconciled (cross_deliverable_tie_out). Stored
+    # under metadata_['figure_register']; best-effort — never block persistence.
+    try:
+        from cyrenza.tools.artifact_synthesis.tie_out import (
+            extract_figure_register,
+        )
+        _register = extract_figure_register(
+            (args.get("findings") or {}).get("key_metrics") or []
+        )
+        if _register:
+            _md = dict(artifact.metadata_ or {})
+            _md["figure_register"] = _register
+            artifact.metadata_ = _md
+    # rationale: register persistence is best-effort; the artifact must still persist
+    except Exception:
+        pass
     ctx.db.add(artifact)
     await ctx.db.flush()
 
