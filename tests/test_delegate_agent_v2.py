@@ -18,14 +18,13 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from cyrenza import models as _models  # noqa: F401
 from cyrenza.tools.base import ToolContext
-
 
 # ---------------------------------------------------------------------------
 # Parser unit tests — no LLM, no DB, pure function
@@ -98,7 +97,7 @@ class TestConsultationId:
     def test_deterministic_for_same_inputs(self):
         from cyrenza.tools.delegate_agent import _compute_consultation_id
 
-        when = datetime(2026, 4, 19, 10, 0, 0, tzinfo=timezone.utc)
+        when = datetime(2026, 4, 19, 10, 0, 0, tzinfo=UTC)
         a = _compute_consultation_id(
             tenant_id="t1", from_agent="a", to_agent="b",
             sub_question="q", created_at=when,
@@ -114,7 +113,7 @@ class TestConsultationId:
     def test_different_inputs_different_ids(self):
         from cyrenza.tools.delegate_agent import _compute_consultation_id
 
-        when = datetime(2026, 4, 19, 10, 0, 0, tzinfo=timezone.utc)
+        when = datetime(2026, 4, 19, 10, 0, 0, tzinfo=UTC)
         a = _compute_consultation_id(
             tenant_id="t1", from_agent="a", to_agent="b",
             sub_question="q1", created_at=when,

@@ -5,9 +5,7 @@ Extracted from app.py to avoid circular imports.
 
 from __future__ import annotations
 
-import hashlib
 import re
-from datetime import datetime, timezone
 from typing import Any
 
 import structlog
@@ -15,7 +13,6 @@ from fastapi import HTTPException
 from fastapi.responses import Response
 
 from cyrenza.auth.middleware import AuthContext
-from cyrenza.config import get_settings
 from cyrenza.db import get_redis
 
 logger = structlog.get_logger(__name__)
@@ -210,12 +207,13 @@ async def require_workspace_member(
     if not workspace_id:
         return None
 
+    from sqlalchemy import select
+
     from cyrenza.models import (
         UserRole,
         WorkspaceMemberRow,
         WorkspaceRow,
     )
-    from sqlalchemy import select
 
     ws = await session.get(WorkspaceRow, workspace_id)
     if not ws or ws.tenant_id != auth.tenant_id:
@@ -284,6 +282,7 @@ async def list_user_visible_workspace_ids(
     set up yet.
     """
     from sqlalchemy import or_, select
+
     from cyrenza.models import WorkspaceMemberRow, WorkspaceRow
 
     stmt = (
@@ -309,9 +308,10 @@ async def list_user_visible_workspace_ids(
 
 async def check_storage_quota(tenant_id: str, session) -> None:
     """Check if tenant has exceeded their storage quota."""
-    from sqlalchemy import func as sqlfunc
-    from cyrenza.models import TenantRow, VaultFileRow
     import sqlalchemy
+    from sqlalchemy import func as sqlfunc
+
+    from cyrenza.models import TenantRow, VaultFileRow
 
     tenant = await session.get(TenantRow, tenant_id)
     if not tenant:

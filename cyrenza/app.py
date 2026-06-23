@@ -4,34 +4,65 @@ Thin shell: lifespan, middleware, mount routers.
 """
 
 import asyncio
-from contextlib import asynccontextmanager
 import logging
 import uuid
+from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
 from fastapi.responses import JSONResponse
 
-from cyrenza.config import get_settings, should_start_background_loops
-from cyrenza.db import lifespan_db, get_session, get_redis
 from cyrenza.agents.registry import AgentRegistry
+from cyrenza.config import get_settings, should_start_background_loops
+from cyrenza.db import lifespan_db
 from cyrenza.exceptions import CyrenzaError, RateLimitError
 from cyrenza.routers import (
-    health, auth, chat, conversations, agents, users,
-    workspaces, vault, artifacts, billing, api_keys,
-    org, admin, schedules, webhooks, gdpr, templates,
-    workflows, connectors, firm_knowledge,
-    firm_knowledge_reads,         # user-facing read surface over the moat
-    eval as eval_router,          # Tranche 9 9A
-    watchers as watchers_router,  # Tranche 9 9B
-    batches as batches_router,    # Tier A2 — batch-run status
-    daily_brief as daily_brief_router,  # Capability 5 — proactive daily brief
-    matters as matters_router,    # Phase H Week 3 — matter dashboard endpoints
-    matter_shares as matter_shares_router,  # Phase I (B) — external shares
-    mcp as mcp_router,            # Phase I (2026-05-16) — Cyrenza-as-MCP-server
+    admin,
+    agents,
+    api_keys,
+    artifacts,
+    auth,
+    billing,
+    chat,
+    connectors,
+    conversations,
+    firm_knowledge,
+    firm_knowledge_reads,  # user-facing read surface over the moat
+    gdpr,
+    health,
+    org,
+    schedules,
+    templates,
+    users,
+    vault,
+    webhooks,
+    workflows,
+    workspaces,
+)
+from cyrenza.routers import (
+    batches as batches_router,  # Tier A2 — batch-run status
+)
+from cyrenza.routers import (
     citations as citations_router,  # 2026-05-20 — opaque citation-handle resolver
+)
+from cyrenza.routers import (
+    daily_brief as daily_brief_router,  # Capability 5 — proactive daily brief
+)
+from cyrenza.routers import (
+    eval as eval_router,  # Tranche 9 9A
+)
+from cyrenza.routers import (
+    matter_shares as matter_shares_router,  # Phase I (B) — external shares
+)
+from cyrenza.routers import (
+    matters as matters_router,  # Phase H Week 3 — matter dashboard endpoints
+)
+from cyrenza.routers import (
+    mcp as mcp_router,  # Phase I (2026-05-16) — Cyrenza-as-MCP-server
+)
+from cyrenza.routers import (
+    watchers as watchers_router,  # Tranche 9 9B
 )
 
 logger = structlog.get_logger(__name__)
@@ -126,7 +157,7 @@ async def lifespan(app: FastAPI):
                 error=str(_redis_chk_err)[:200],
             )
 
-        from cyrenza.db import _engine, Base
+        from cyrenza.db import _engine
         is_postgres = "postgresql" in settings.database_url
 
         if settings.environment == "production" and not is_postgres:
@@ -153,8 +184,9 @@ async def lifespan(app: FastAPI):
             # safe is deferred to Phase 7 — it needs real-PG validation.)
             from pathlib import Path
 
-            from alembic import command as _alembic_command
             from alembic.config import Config as _AlembicConfig
+
+            from alembic import command as _alembic_command
 
             def _run_upgrade() -> None:
                 ini_path = Path(__file__).resolve().parent.parent / "alembic.ini"
@@ -238,8 +270,8 @@ async def lifespan(app: FastAPI):
             logger.warning("tokenizer_drift_check_failed", error=str(_exc))
 
         # Init connector + adapter registries
-        from cyrenza.connectors.registry import init_connector_registry
         from cyrenza.adapters.registry import init_adapter_registry
+        from cyrenza.connectors.registry import init_connector_registry
         init_connector_registry()
         init_adapter_registry()
 
@@ -258,7 +290,11 @@ async def lifespan(app: FastAPI):
             from cyrenza.agents.router import compute_agent_embeddings
             from cyrenza.agents.routing_pre_and_post import (
                 is_embeddings_ready as _is_embeddings_ready,
+            )
+            from cyrenza.agents.routing_pre_and_post import (
                 mark_embeddings_degraded,
+            )
+            from cyrenza.agents.routing_pre_and_post import (
                 schedule_retry as _schedule_embedding_retry,
             )
             from cyrenza.rag.embeddings import embed_batch, embeddings_configured
@@ -438,6 +474,7 @@ def create_app() -> FastAPI:
                 return
 
             import time as _time
+
             from starlette.requests import Request as _Request
 
             request = _Request(scope, receive)
@@ -495,10 +532,10 @@ def create_app() -> FastAPI:
     if settings.otel_enabled:
         try:
             from opentelemetry import trace
-            from opentelemetry.sdk.trace import TracerProvider
-            from opentelemetry.sdk.trace.export import BatchSpanProcessor
             from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
             from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+            from opentelemetry.sdk.trace import TracerProvider
+            from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
             provider = TracerProvider()
             if settings.otel_endpoint:
@@ -588,7 +625,7 @@ def create_app() -> FastAPI:
         @app.get("/metrics", tags=["observability"])
         async def metrics_endpoint():
             try:
-                from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+                from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
                 return Response(
                     content=generate_latest(),
                     media_type=CONTENT_TYPE_LATEST,
@@ -612,8 +649,9 @@ async def _seed_catalog_workflows() -> None:
     abort the seed.
     """
     try:
-        from cyrenza.db import _session_factory
         from sqlalchemy import text
+
+        from cyrenza.db import _session_factory
         from cyrenza.workflows.catalog_loader import seed_catalog_workflows
 
         if not _session_factory:
@@ -638,10 +676,11 @@ async def _seed_catalog_workflows() -> None:
 async def _seed_dev_user() -> None:
     """Create dev tenant + user + workspace if they don't exist. Dev mode only."""
     try:
+        import bcrypt
+        from sqlalchemy import text
+
         from cyrenza.db import _session_factory
         from cyrenza.models import TenantRow, UserRow, WorkspaceRow
-        from sqlalchemy import text
-        import bcrypt
 
         if not _session_factory:
             return
@@ -707,10 +746,8 @@ async def _seed_dev_user() -> None:
 # Background tasks (extracted to cyrenza/vault/ingestion_task.py)
 # ---------------------------------------------------------------------------
 
-from cyrenza.vault.ingestion_task import (  # noqa: E402
-    ingest_vault_file as _ingest_vault_file,
+from cyrenza.vault.ingestion_task import (
     retry_pending_ingestions as _retry_pending_ingestions,
 )
-
 
 app = create_app()

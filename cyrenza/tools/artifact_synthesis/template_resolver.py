@@ -33,7 +33,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.tools.artifact_synthesis.templates import (
-    TEMPLATES,
     SectionSpec,
     resolve_template,
 )

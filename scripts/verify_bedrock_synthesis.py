@@ -16,7 +16,6 @@ Two stages, fail-loud at each:
 from __future__ import annotations
 
 import asyncio
-import sys
 
 
 def _stage(n: str) -> None:

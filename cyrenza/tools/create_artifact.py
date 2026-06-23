@@ -1050,6 +1050,8 @@ class CreateArtifactTool(BaseTool):
                 from cyrenza.models import ArtifactRow as _XdAR
                 from cyrenza.tools.artifact_synthesis.tie_out import (
                     compare_registers as _xd_compare,
+                )
+                from cyrenza.tools.artifact_synthesis.tie_out import (
                     extract_figure_register as _xd_extract,
                 )
                 _xd_this = _xd_extract(

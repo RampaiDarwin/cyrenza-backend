@@ -43,6 +43,8 @@ from cyrenza.tools.artifact_synthesis.spec import (
 )
 from cyrenza.tools.artifact_synthesis.templates import (
     doc_meta as _doc_meta,
+)
+from cyrenza.tools.artifact_synthesis.templates import (
     resolve_template,
     type_guidance,
 )

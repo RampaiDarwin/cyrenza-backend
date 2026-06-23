@@ -37,7 +37,6 @@ import os
 import pathlib
 import secrets
 import string
-import sys
 import time
 
 import httpx

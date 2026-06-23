@@ -38,12 +38,13 @@ import asyncio
 import hashlib
 import json
 import uuid
+from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from time import perf_counter
-from typing import Any, Iterator
+from typing import Any
 
 import structlog
 
@@ -227,7 +228,9 @@ class DelegateAgentTool(BaseTool):
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from cyrenza.config import get_settings
         from cyrenza.tools.tool_audit import (
-            OUTCOME_DELEGATION_DEPTH_EXCEEDED, OUTCOME_HARD_FAIL, OUTCOME_OK,
+            OUTCOME_DELEGATION_DEPTH_EXCEEDED,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
             record_invocation,
         )
 
@@ -316,7 +319,8 @@ class DelegateAgentTool(BaseTool):
         # would breach the rolling-24h cap.
         try:
             from cyrenza.billing.preflight import (
-                check_preflight_admission, estimate_request_cost,
+                check_preflight_admission,
+                estimate_request_cost,
             )
             projected = estimate_request_cost(
                 tier="advanced",
@@ -451,7 +455,7 @@ class DelegateAgentTool(BaseTool):
         # 2026-06-12 — the methods never existed on ToolContext and
         # every call AttributeError'd into a best-effort pass; the
         # post-completion agent_handoff bridge is the live surface.)
-        created_at = datetime.now(timezone.utc)
+        created_at = datetime.now(UTC)
         consultation_id = _compute_consultation_id(
             tenant_id=ctx.tenant_id,
             from_agent=from_agent,
@@ -476,7 +480,7 @@ class DelegateAgentTool(BaseTool):
                 timeout=deadline_s,
             )
             status = "completed"
-        except asyncio.TimeoutError:
+        except TimeoutError:
             loop_result = _TimeoutLoopResult(
                 response_text="",
                 input_tokens=0,
@@ -710,7 +714,11 @@ async def _run_delegated_loop(
     are swallowed — consultation delta emission is a UX nicety, not
     a correctness contract."""
     from cyrenza.llm.providers import (
-        BlockDelta, BlockStart, BlockStop, MessageEnd, stream_with_fallback,
+        BlockDelta,
+        BlockStart,
+        BlockStop,
+        MessageEnd,
+        stream_with_fallback,
     )
     from cyrenza.llm.registry import resolve_model
 
@@ -1119,7 +1127,7 @@ async def build_consultation_context(
         if cid in seen_ids:
             continue
         seen_ids.add(cid)
-        when = getattr(row, "created_at", None) or datetime.now(timezone.utc)
+        when = getattr(row, "created_at", None) or datetime.now(UTC)
         answer_summary = _truncate((row.answer_text or "").replace("\n", " "), 400)
         caveats = row.caveats_json or []
         cav_str = f" [caveats: {', '.join(caveats[:3])}]" if caveats else ""
@@ -1139,7 +1147,7 @@ async def build_consultation_context(
             continue
         if cid:
             seen_ids.add(cid)
-        when = getattr(mem, "created_at", None) or datetime.now(timezone.utc)
+        when = getattr(mem, "created_at", None) or datetime.now(UTC)
         entries.append((when, f"- [{when.isoformat(timespec='seconds')}] {_truncate(mem.content, 600)}"))
 
     if not entries:
@@ -1172,6 +1180,7 @@ async def _resolve_max_depth(ctx: ToolContext) -> int:
     base = int(settings.delegation_max_depth)
     try:
         from sqlalchemy import select
+
         from cyrenza.models import TenantQuotaRow
         stmt = select(TenantQuotaRow).where(
             TenantQuotaRow.tenant_id == ctx.tenant_id,

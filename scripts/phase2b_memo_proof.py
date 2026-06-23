@@ -4,11 +4,14 @@ Routes Cyrenza's real synthesize_artifact engine at the authored
 cre_investment_memo blueprint. No secrets in this file — GOOGLE_API_KEY /
 CHAT_PROVIDER / CHAT_MODEL_GEMINI are passed via env at runtime.
 """
-import sys, asyncio, re
+import asyncio
+import re
+import sys
+
 sys.path.insert(0, "/Users/tumelorampai/Cyrenza-Backend-v4")
 
-from cyrenza.tools.artifact_synthesis.spec import ArtifactSpec, Findings
 from cyrenza.tools.artifact_synthesis.engine import synthesize_artifact
+from cyrenza.tools.artifact_synthesis.spec import ArtifactSpec, Findings
 
 findings = Findings(
     key_metrics=[
@@ -101,7 +104,11 @@ async def main():
     # rendered DOCX (native footnotes via the real renderer path), then
     # self-verifies the bytes: PK magic, footnote refs present, zero [?]
     # orphan sentinels, zero raw [PROV:/[WEB: leaks in document.xml.
-    import io, json, pathlib, zipfile
+    import io
+    import json
+    import pathlib
+    import zipfile
+
     from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
     from cyrenza.tools.artifact_synthesis.renderer_bridge import (
         to_renderer_inputs,

@@ -931,16 +931,15 @@ async def stream_with_fallback(
     ``"auto"``, ``"any"``, or ``{"type": "tool", "name": "..."}``.
     Non-Anthropic providers map these to their native shape.
     """
-    from cyrenza.observability.circuit_breaker import CircuitOpenError, get_breaker
-    from cyrenza.observability.metrics import record_provider_error, record_provider_fallback
-    from cyrenza.observability.tracing import start_span as _start_span
-
     # Phase 0.5 R2 — while Anthropic/Google are billing-dead, route a
     # dead-provider model to its live OpenAI equivalent at call time so no
     # request tries a dead provider as primary (many specs, incl. all 35
     # reviewer YAMLs, hardcode claude ids). get_model stays a pure lookup,
     # so pricing/tokenizer/eval keep the real model identity.
     from cyrenza.llm.registry import live_equivalent_model
+    from cyrenza.observability.circuit_breaker import CircuitOpenError, get_breaker
+    from cyrenza.observability.metrics import record_provider_error, record_provider_fallback
+    from cyrenza.observability.tracing import start_span as _start_span
 
     model = live_equivalent_model(model)
 

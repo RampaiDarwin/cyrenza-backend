@@ -178,8 +178,9 @@ def _provenance_rows_for(artifact_id, tenant_id, ProvRow, st):
 
 
 async def _resolve_dev(session, text):
-    from cyrenza.models import UserRow
     from sqlalchemy import select
+
+    from cyrenza.models import UserRow
     if "postgresql" in str(session.bind.url):
         await session.execute(text("SET LOCAL app.is_admin = 'true'"))
     res = await session.execute(select(UserRow).where(UserRow.email == DEV_EMAIL))
@@ -192,10 +193,14 @@ async def _resolve_dev(session, text):
 async def _clean(session, tenant_id):
     """Remove the prior seed (conversations + their messages + artifacts +
     provenance). Returns (n_convos, n_artifacts) removed."""
-    from cyrenza.models import (
-        ArtifactProvenanceRow, ArtifactRow, ConversationRow, MessageRow,
-    )
     from sqlalchemy import delete, select
+
+    from cyrenza.models import (
+        ArtifactProvenanceRow,
+        ArtifactRow,
+        ConversationRow,
+        MessageRow,
+    )
 
     conv_ids = (await session.execute(
         select(ConversationRow.id).where(
@@ -234,12 +239,16 @@ async def main(dry_run: bool, clean_only: bool):
 
     from cyrenza.db import get_session_factory, init_db, set_current_tenant
     from cyrenza.models import (
-        ArtifactRow, ConversationRow, MessageRow,
+        ArtifactProvenanceRow,
+        ArtifactRow,
+        ConversationRow,
+        MessageRow,
     )
     from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
-    from cyrenza.models import ArtifactProvenanceRow
     from cyrenza.tools.artifact_synthesis.provenance import (
-        SOURCE_TYPE_FACT, SOURCE_TYPE_FIRM_PRIOR, SOURCE_TYPE_WEB,
+        SOURCE_TYPE_FACT,
+        SOURCE_TYPE_FIRM_PRIOR,
+        SOURCE_TYPE_WEB,
     )
     st = {"web": SOURCE_TYPE_WEB, "fact": SOURCE_TYPE_FACT, "firm": SOURCE_TYPE_FIRM_PRIOR}
 

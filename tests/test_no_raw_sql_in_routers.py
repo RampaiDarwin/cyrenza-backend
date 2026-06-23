@@ -15,9 +15,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
-
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _ROUTERS_DIR = _REPO_ROOT / "cyrenza" / "routers"
 

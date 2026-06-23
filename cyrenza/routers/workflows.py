@@ -24,15 +24,17 @@ Endpoints:
 """
 from __future__ import annotations
 
-import structlog
+from datetime import UTC
 from typing import Any
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
+from cyrenza.app_utils import log_activity, require_workspace_member
 from cyrenza.models import (
     ConversationRow,
     GoldenExample,
@@ -42,11 +44,11 @@ from cyrenza.models import (
     WorkflowRow,
     WorkflowSpec,
 )
-# Module-level import so tests can patch `cyrenza.routers.workflows.run_pipeline_sync`
-from cyrenza.pipeline.stream import run_pipeline_sync, run_pipeline
-from cyrenza.app_utils import SSEResponse, log_activity, require_workspace_member
-from cyrenza.pipeline.sse_accumulator import accumulate_stream
 from cyrenza.observability import task_manager as _task_manager
+from cyrenza.pipeline.sse_accumulator import accumulate_stream
+
+# Module-level import so tests can patch `cyrenza.routers.workflows.run_pipeline_sync`
+from cyrenza.pipeline.stream import run_pipeline, run_pipeline_sync
 from cyrenza.security.prompt_guard import (
     detect_injection_attempt,
     sanitize_user_input,
@@ -372,7 +374,7 @@ async def list_workflows(
     catalog (vertical → practice_area → name). Reflects the typical
     user mental model: "my saved procedures, then the broader library."
     """
-    from sqlalchemy import or_, and_, text
+    from sqlalchemy import and_, or_, text
 
     # Workspace membership check applies when the caller wants user workflows
     # filtered to a specific workspace.
@@ -520,6 +522,7 @@ async def get_workflow_detail(
     other firms'.
     """
     from sqlalchemy import text
+
     from cyrenza.models import WorkflowRunRow
 
     # Bypass RLS for the workflow lookup since catalog rows live in
@@ -1111,7 +1114,7 @@ async def fork_workflow(
     remains reserved for save-from-conversation lineage.
     """
     from sqlalchemy import text
-    from cyrenza.db import get_current_tenant
+
 
     # Read the catalog source under admin bypass (Postgres-only).
     bind = await session.connection()
@@ -1319,8 +1322,10 @@ async def run_workflow(
     Streaming SSE for the workflow run path is a small follow-up; the
     foundation is in place to add it later.
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
+
     from sqlalchemy import text
+
     from cyrenza.models import ChatRequest, WorkflowContext, WorkflowRunRow
 
     # 1. Load workflow + current revision. Bypass RLS for catalog
@@ -1458,7 +1463,7 @@ async def run_workflow(
         triggered_by=auth.user_id,
         trigger_type="manual",
         status="running",
-        started_at=datetime.now(timezone.utc),
+        started_at=datetime.now(UTC),
         input_params={
             "message": effective_message,
             "vault_file_ids": effective_vault_file_ids,
@@ -1520,7 +1525,7 @@ async def run_workflow(
     else:
         redis = _get_redis()
 
-    started_monotonic = datetime.now(timezone.utc)
+    started_monotonic = datetime.now(UTC)
 
     # ---- 7a. Async-streaming branch (DEFAULT) — 202 + background task ----
     # The endpoint returns immediately with run_id + conversation_id +
@@ -1538,6 +1543,8 @@ async def run_workflow(
         from cyrenza.models import ConversationRow as _ConvRow
         from cyrenza.pipeline.context_builder import (
             TITLE_MAX_LEN as _TITLE_MAX_LEN,
+        )
+        from cyrenza.pipeline.context_builder import (
             _generate_title_fallback as _gen_title_fallback,
         )
         conv = _ConvRow(
@@ -1581,13 +1588,17 @@ async def run_workflow(
             to Redis via the accumulator; the FE attaches via the chat
             resume endpoint. Finalize WorkflowRunRow when the run ends.
             """
-            from cyrenza.db import _session_factory, get_redis as _gr
+            import json as _json
+
             from cyrenza.agents.registry import get_registry as _get_registry
+            from cyrenza.db import _session_factory
+            from cyrenza.db import get_redis as _gr
             from cyrenza.models import (
                 WorkflowRow as _WfRow,
+            )
+            from cyrenza.models import (
                 WorkflowRunRow as _WfRunRow,
             )
-            import json as _json
 
             bg_redis = _gr()
             captured_input_tokens = 0
@@ -1683,7 +1694,7 @@ async def run_workflow(
                 # Open a fresh session for run-row finalization (the
                 # router-scoped session is already closed by the time
                 # this finally block runs).
-                completed_at = datetime.now(timezone.utc)
+                completed_at = datetime.now(UTC)
                 try:
                     async with _session_factory() as s:
                         # Trusted system finalizer: a catalog workflow row
@@ -1783,7 +1794,7 @@ async def run_workflow(
         run_row.status = "failed"
         run_row.error = str(e)[:2000]
     finally:
-        completed_at = datetime.now(timezone.utc)
+        completed_at = datetime.now(UTC)
         run_row.completed_at = completed_at
         run_row.duration_ms = (
             (completed_at - started_monotonic).total_seconds() * 1000
@@ -2013,9 +2024,10 @@ async def cancel_workflow_run(
     Idempotent. Returns 404 for unknown runs; 409 if the run already
     terminated (completed/failed); 200 with the new status otherwise.
     """
-    from cyrenza.models import WorkflowRunRow
+    from datetime import datetime
+
     from cyrenza.db import get_redis
-    from datetime import datetime, timezone
+    from cyrenza.models import WorkflowRunRow
 
     run = await session.get(WorkflowRunRow, run_id)
     if run is None or run.tenant_id != auth.tenant_id:
@@ -2064,7 +2076,7 @@ async def cancel_workflow_run(
                 error=str(exc)[:200],
             )
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     run.status = "cancelled"
     run.completed_at = now
     if run.started_at:
@@ -2072,7 +2084,7 @@ async def cancel_workflow_run(
         # offset-naive on the test DB; normalize before subtracting.
         started = run.started_at
         if started.tzinfo is None:
-            started = started.replace(tzinfo=timezone.utc)
+            started = started.replace(tzinfo=UTC)
         run.duration_ms = (
             (now - started).total_seconds() * 1000
         )
@@ -2119,7 +2131,7 @@ async def record_output_edit(
     updates the message content in place. No learning logic — just data
     capture.
     """
-    from cyrenza.models import WorkflowRunRow, WorkflowOutputEditRow, MessageRow
+    from cyrenza.models import MessageRow, WorkflowOutputEditRow, WorkflowRunRow
 
     # 1. Tenant-isolated load chain
     workflow = await session.get(WorkflowRow, workflow_id)
