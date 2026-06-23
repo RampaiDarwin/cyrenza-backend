@@ -468,9 +468,9 @@ async def reindex_vault_file(
     session.add(pending)
     await session.commit()
 
-    from cyrenza.app import _ingest_vault_file
+    from cyrenza.vault.ingestion_task import ingest_vault_file
     from cyrenza.observability.task_manager import spawn as _spawn_task
-    _spawn_task("vault_ingest_file", _ingest_vault_file(pending_id=pending.id))
+    _spawn_task("vault_ingest_file", ingest_vault_file(pending_id=pending.id))
 
     logger.info(
         "vault_file_reindex_scheduled",
@@ -1149,9 +1149,9 @@ async def upload_vault_file(
 
     await session.commit()
 
-    from cyrenza.app import _ingest_vault_file
+    from cyrenza.vault.ingestion_task import ingest_vault_file
     from cyrenza.observability.task_manager import spawn as _spawn_task
-    _spawn_task("vault_ingest_file", _ingest_vault_file(pending_id=pending.id))
+    _spawn_task("vault_ingest_file", ingest_vault_file(pending_id=pending.id))
 
     sem.release()
     logger.info(
@@ -1348,10 +1348,10 @@ async def bulk_upload_vault_files(
                 db=session,
             )
 
-    from cyrenza.app import _ingest_vault_file
+    from cyrenza.vault.ingestion_task import ingest_vault_file
     from cyrenza.observability.task_manager import spawn as _spawn_task
     for pid in pending_ids:
-        _spawn_task("vault_bulk_ingest", _ingest_vault_file(pending_id=pid))
+        _spawn_task("vault_bulk_ingest", ingest_vault_file(pending_id=pid))
 
     logger.info(
         "vault_bulk_upload_completed",
