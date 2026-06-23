@@ -733,7 +733,6 @@ class TestCtxCacheJsonRoundTrip:
 def _frag(ftype, *, sid, tokens, content=None, rel=0.5, imp=0.5, rec=0.5):
     from cyrenza.pipeline.context import (
         ContextFragment,
-        FragmentType,
         Provenance,
     )
     return ContextFragment(

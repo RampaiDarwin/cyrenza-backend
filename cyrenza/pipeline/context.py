@@ -71,7 +71,7 @@ _CTX_CACHE_KEY_PREFIX = "cyrenza:ctx_cache:v2:"
 _CTX_CACHE_TTL_SECONDS = 30
 
 
-def _compiled_to_json(compiled: "CompiledContext") -> str:
+def _compiled_to_json(compiled: CompiledContext) -> str:
     """Serialise for the cache. ``dataclasses.asdict`` recurses through
     fragments + provenance; ``FragmentType`` is a str-Enum so it lands
     as its plain value."""
@@ -81,7 +81,7 @@ def _compiled_to_json(compiled: "CompiledContext") -> str:
     return json.dumps(dataclasses.asdict(compiled))
 
 
-def _compiled_from_json(raw: bytes | str) -> "CompiledContext":
+def _compiled_from_json(raw: bytes | str) -> CompiledContext:
     """Rebuild a CompiledContext from the cache payload. Raises on any
     shape mismatch — the caller's fail-open catch turns that into a
     cache miss."""
@@ -1679,7 +1679,7 @@ MEMORY_LAYER_ORDER: tuple[str, ...] = (
 )
 
 
-def build_context_manifest(compiled: "CompiledContext") -> dict[str, Any]:
+def build_context_manifest(compiled: CompiledContext) -> dict[str, Any]:
     """M3.4 — derive a compact, persistable *spine manifest* from a
     compiled context: exactly what the memory spine recalled for this
     turn, grouped by the four memory layers (M3.1).

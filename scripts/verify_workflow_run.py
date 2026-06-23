@@ -12,7 +12,6 @@ this verifies the run path itself.)
 from __future__ import annotations
 
 import argparse
-import json
 import time
 
 import httpx

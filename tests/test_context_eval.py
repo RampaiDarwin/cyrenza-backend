@@ -7,11 +7,10 @@ a harness that can't fail is worthless.
 from __future__ import annotations
 
 from cyrenza.eval.context_eval import (
+    ContextFragment,
     ContextScenario,
     FragmentType,
     Provenance,
-    ContextFragment,
-    default_cre_scenarios,
     evaluate_scenario,
     run_context_eval,
 )

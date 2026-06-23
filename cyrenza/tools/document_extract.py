@@ -230,8 +230,8 @@ async def _structured_extract(
     start = time.monotonic()
 
     try:
+        from cyrenza.llm.providers import BlockDelta, stream_with_fallback
         from cyrenza.llm.registry import resolve_model
-        from cyrenza.llm.providers import stream_with_fallback, BlockDelta
 
         # System prompt: agent's domain expertise or generic fallback
         system_prompt = agent_prompt if agent_prompt else GENERIC_SYSTEM_PROMPT

@@ -18,12 +18,10 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza.pipeline.intent_classifier import (
-    IntentClassification,
     _parse_classifier_output,
     _regex_shortcircuit,
     classify_intent,
 )
-
 
 # ---------------------------------------------------------------------------
 # Regex short-circuit
@@ -179,7 +177,7 @@ class _SWFRecorder:
         return _mock_classifier_stream(self.payload), kwargs.get("model"), "anthropic"
 
 
-def _patch_swf(recorder: "_SWFRecorder"):
+def _patch_swf(recorder: _SWFRecorder):
     return patch("cyrenza.llm.providers.stream_with_fallback", new=recorder)
 
 

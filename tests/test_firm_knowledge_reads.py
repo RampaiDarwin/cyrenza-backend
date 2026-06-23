@@ -7,17 +7,17 @@ admin-only; cross-tenant rows are never visible.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
-from tests.conftest import auth_headers
 from cyrenza.models import FirmKnowledgePOVRow
+from tests.conftest import auth_headers
 
 TENANT = "test-tenant-456"
 
 
 async def _seed_povs(test_client) -> None:
     factory = test_client._transport.app.state.session_factory_test
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     async with factory() as s:
         s.add(
             FirmKnowledgePOVRow(

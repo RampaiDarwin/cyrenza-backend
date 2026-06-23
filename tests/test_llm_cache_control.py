@@ -349,7 +349,6 @@ def test_dormant_flag_tripwire_stays_green():
 from cyrenza.llm.cache_control import (  # noqa: E402
     CONTEXT_CACHE_DELIMITER,
     cacheable_system_blocks,
-    coerce_system_prompt_to_text,
 )
 
 _BIG = "X" * 5000  # clears the ~4096-char cache floor

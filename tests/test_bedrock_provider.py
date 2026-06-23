@@ -49,7 +49,7 @@ class _FakeStreamCtx:
 
 
 class _FakeClient:
-    instances: list["_FakeClient"] = []
+    instances: list[_FakeClient] = []
 
     def __init__(self, **kwargs):
         self.init_kwargs = kwargs

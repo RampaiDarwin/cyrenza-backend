@@ -17,9 +17,10 @@ import sys
 import time
 from typing import Any
 
-from cyrenza.llm.registry import MODELS
 from cyrenza.llm.routing.classifier import wrap
 from cyrenza.llm.routing.probes import _send_ping
+
+from cyrenza.llm.registry import MODELS
 from cyrenza.observability.circuit_breaker import reset_all_breakers
 
 # ANSI colour helpers — disabled when stdout isn't a TTY so the output

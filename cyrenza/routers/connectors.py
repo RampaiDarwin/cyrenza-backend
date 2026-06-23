@@ -5,17 +5,15 @@ trigger syncs, push artifacts to external systems.
 
 from __future__ import annotations
 
-import asyncio
-from datetime import datetime, timezone
 from urllib.parse import urlencode
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import log_activity, require_workspace_member
 from cyrenza.config import get_settings
 from cyrenza.models import ConnectorConfigRow, ConnectorSyncLogRow
@@ -129,9 +127,9 @@ async def connect_api_key(
         body.workspace_id, auth, session, min_role="admin",
     )
 
-    from cyrenza.connectors.registry import get_connector_registry
-    from cyrenza.connectors.crypto import encrypt_credentials
     from cyrenza.connectors.base import ConnectorContext
+    from cyrenza.connectors.crypto import encrypt_credentials
+    from cyrenza.connectors.registry import get_connector_registry
 
     registry = get_connector_registry()
     connector = registry.instantiate(connector_type)
@@ -232,8 +230,8 @@ async def oauth_authorize(
     # everyone in the workspace; require ADMIN role.
     await require_workspace_member(workspace_id, auth, session, min_role="admin")
 
-    from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.connectors.oauth import generate_oauth_state
+    from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.db import get_redis
 
     registry = get_connector_registry()
@@ -279,10 +277,9 @@ async def oauth_callback(
     session=Depends(get_session),
 ):
     """OAuth2 callback — exchanges code for tokens and stores encrypted credentials."""
-    from cyrenza.connectors.oauth import validate_oauth_state, exchange_code_for_tokens
-    from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.connectors.crypto import encrypt_credentials
-    from cyrenza.connectors.sync_engine import _compute_next_sync
+    from cyrenza.connectors.oauth import exchange_code_for_tokens, validate_oauth_state
+    from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.db import get_redis
 
     # Validate state (CSRF protection)
@@ -512,8 +509,8 @@ async def list_connector_resources(
         config_row.workspace_id, auth, session, min_role="viewer",
     )
 
-    from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.connectors.base import ConnectorContext
+    from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.db import get_redis
 
     connector = get_connector_registry().instantiate(config_row.connector_type)

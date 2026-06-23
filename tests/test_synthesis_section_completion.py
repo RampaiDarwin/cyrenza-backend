@@ -12,8 +12,6 @@ from __future__ import annotations
 import asyncio
 import json
 
-import pytest
-
 from cyrenza.tools.artifact_synthesis import synthesizer as syn
 from cyrenza.tools.artifact_synthesis.spec import ArtifactSpec, Findings
 
