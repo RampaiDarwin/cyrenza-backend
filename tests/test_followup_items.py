@@ -275,36 +275,22 @@ async def test_run_delegated_loop_batches_text_into_chunks():
     """Verify the on_text_chunk callback fires at the ~80-char batch
     size, not per-token, so the consultation_delta queue isn't flooded.
     """
+    from cyrenza.llm.providers import BlockDelta, MessageEnd
     from cyrenza.tools.delegate_agent import _run_delegated_loop
-
-    # Fake provider that yields a stream of tiny text_delta events.
-    class _Evt:
-        pass
-
-    class _BlockDelta(_Evt):
-        def __init__(self, delta_type, text="", partial_json=""):
-            self.delta_type = delta_type
-            self.text = text
-            self.partial_json = partial_json
-
-    class _MessageEnd(_Evt):
-        input_tokens = 100
-        output_tokens = 50
 
     # Stream ~250 chars of text in 25-char chunks (10 events).
     chunks_in = ["0123456789" * 25]  # one big chunk
     # Break into 10-char events.
     flat = chunks_in[0]
     tiny_events = [
-        _BlockDelta("text_delta", text=flat[i : i + 10])
+        BlockDelta("text_delta", text=flat[i : i + 10])
         for i in range(0, len(flat), 10)
     ]
-    tiny_events.append(_MessageEnd())
+    tiny_events.append(MessageEnd(input_tokens=100, output_tokens=50))
 
-    class _FakeProvider:
-        async def stream(self, **kwargs):
-            for ev in tiny_events:
-                yield ev
+    async def _fake_stream():
+        for ev in tiny_events:
+            yield ev
 
     received: list[str] = []
 
@@ -331,20 +317,18 @@ async def test_run_delegated_loop_batches_text_into_chunks():
         conversation_id = None
         message_id = None
 
+    # _run_delegated_loop now drives the LLM via stream_with_fallback
+    # (commit 8d62976), which is async and returns
+    # (event_iterator, active_model, active_provider).
+    async def _fake_stream_with_fallback(**kwargs):
+        return _fake_stream(), _FakeModel(), "anthropic"
+
     with patch(
-        "cyrenza.llm.providers.get_provider",
-        return_value=_FakeProvider(),
+        "cyrenza.llm.providers.stream_with_fallback",
+        new=_fake_stream_with_fallback,
     ), patch(
         "cyrenza.llm.registry.resolve_model",
         return_value=_FakeModel(),
-    ), patch(
-        "cyrenza.llm.providers.BlockDelta", _BlockDelta,
-    ), patch(
-        "cyrenza.llm.providers.BlockStart", type("BS", (), {}),
-    ), patch(
-        "cyrenza.llm.providers.BlockStop", type("BE", (), {}),
-    ), patch(
-        "cyrenza.llm.providers.MessageEnd", _MessageEnd,
     ):
         result = await _run_delegated_loop(
             ctx=_FakeCtx(),
@@ -373,27 +357,17 @@ async def test_run_delegated_loop_without_callback_is_backwards_compat():
     """Legacy call sites that don't pass on_text_chunk must still
     work. Regression guard for the callers other than
     delegate_agent.execute."""
+    from cyrenza.llm.providers import BlockDelta, MessageEnd
     from cyrenza.tools.delegate_agent import _run_delegated_loop
 
-    class _BlockDelta:
-        def __init__(self, delta_type, text="", partial_json=""):
-            self.delta_type = delta_type
-            self.text = text
-            self.partial_json = partial_json
-
-    class _MessageEnd:
-        input_tokens = 100
-        output_tokens = 50
-
     events = [
-        _BlockDelta("text_delta", text="hello world"),
-        _MessageEnd(),
+        BlockDelta("text_delta", text="hello world"),
+        MessageEnd(input_tokens=100, output_tokens=50),
     ]
 
-    class _FakeProvider:
-        async def stream(self, **kwargs):
-            for ev in events:
-                yield ev
+    async def _fake_stream():
+        for ev in events:
+            yield ev
 
     class _FakeModel:
         provider = "anthropic"
@@ -415,20 +389,17 @@ async def test_run_delegated_loop_without_callback_is_backwards_compat():
         conversation_id = None
         message_id = None
 
+    # See the batching test above — _run_delegated_loop drives the LLM
+    # via the async stream_with_fallback (3-tuple return).
+    async def _fake_stream_with_fallback(**kwargs):
+        return _fake_stream(), _FakeModel(), "anthropic"
+
     with patch(
-        "cyrenza.llm.providers.get_provider",
-        return_value=_FakeProvider(),
+        "cyrenza.llm.providers.stream_with_fallback",
+        new=_fake_stream_with_fallback,
     ), patch(
         "cyrenza.llm.registry.resolve_model",
         return_value=_FakeModel(),
-    ), patch(
-        "cyrenza.llm.providers.BlockDelta", _BlockDelta,
-    ), patch(
-        "cyrenza.llm.providers.BlockStart", type("BS", (), {}),
-    ), patch(
-        "cyrenza.llm.providers.BlockStop", type("BE", (), {}),
-    ), patch(
-        "cyrenza.llm.providers.MessageEnd", _MessageEnd,
     ):
         result = await _run_delegated_loop(
             ctx=_FakeCtx(),

@@ -75,7 +75,12 @@ class TestVaultFetchFileTool:
 
         assert not result.is_error
         assert result.data["filename"] == "report.pdf"
-        assert result.data["content"] == "Report content here with detailed analysis."
+        # 2026-05-19 — content is prefixed with a [SRC:file:file:0]
+        # citation seed + a filename header, then the raw body.
+        body = "Report content here with detailed analysis."
+        assert result.data["content"] == (
+            f"[SRC:f1:f1:0]\nfilename: report.pdf\n\n{body}"
+        )
         assert result.data["download_url"] == "https://storage.example.com/report.pdf"
         assert result.data["truncated"] is False
 
@@ -102,7 +107,13 @@ class TestVaultFetchFileTool:
         assert not result.is_error
         assert result.data["truncated"] is True
         assert result.data["has_more"] is True
-        assert len(result.data["content"]) == 50
+        # Pagination math runs on the raw body (offset=100 → 400 chars,
+        # then truncated to max_chars=50). The [SRC:...] + filename seed
+        # is prepended ahead of that 50-char body slice.
+        src_seed = "[SRC:f1:f1:0]\nfilename: report.pdf\n\n"
+        assert result.data["content"] == src_seed + ("A" * 50)
+        assert result.data["content"].startswith(src_seed)
+        assert len(result.data["content"]) == len(src_seed) + 50
         assert result.data["total_chars"] == 500
 
     async def test_vault_fetch_file_not_found(self):
@@ -251,7 +262,8 @@ class TestDelegateAgentTool:
         assert tool.name == "delegate_to_agent"
         required = tool.parameters.get("required", [])
         assert "agent_id" in required
-        assert "task" in required
+        # `task` was renamed to the structured `sub_question` param.
+        assert "sub_question" in required
 
     async def test_delegate_agent_not_found(self):
         from cyrenza.tools.delegate_agent import DelegateAgentTool
@@ -263,7 +275,7 @@ class TestDelegateAgentTool:
         ctx = _make_ctx(agent_registry=mock_registry)
 
         result = await tool.execute(
-            {"agent_id": "nonexistent-agent", "task": "Review this"}, ctx
+            {"agent_id": "nonexistent-agent", "sub_question": "Review this"}, ctx
         )
         assert result.is_error
         assert "not found" in result.error_message.lower()
@@ -275,7 +287,7 @@ class TestDelegateAgentTool:
         ctx = _make_ctx(delegation_depth=2)
 
         result = await tool.execute(
-            {"agent_id": "some-agent", "task": "Analyze this"}, ctx
+            {"agent_id": "some-agent", "sub_question": "Analyze this"}, ctx
         )
         assert result.is_error
         assert "depth limit" in result.error_message.lower()
@@ -340,7 +352,11 @@ class TestBatchProcessTool:
         tool = BatchProcessTool()
         ctx = _make_ctx()
 
-        result = await tool.execute({"file_ids": []}, ctx)
+        # `instruction` is a required param read before the file_ids
+        # validation; supply it so the empty-file_ids guard fires.
+        result = await tool.execute(
+            {"file_ids": [], "instruction": "extract key terms"}, ctx
+        )
         assert result.is_error
         assert "no file" in result.error_message.lower()
 
@@ -350,7 +366,11 @@ class TestBatchProcessTool:
         ctx = _make_ctx()
 
         result = await tool.execute(
-            {"file_ids": [f"f{i}" for i in range(101)]}, ctx
+            {
+                "file_ids": [f"f{i}" for i in range(101)],
+                "instruction": "extract key terms",
+            },
+            ctx,
         )
         assert result.is_error
         assert "100" in result.error_message

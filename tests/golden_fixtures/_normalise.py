@@ -60,6 +60,23 @@ _OOXML_APP_TOTALTIME_RE = re.compile(
     rb'<TotalTime>[^<]+</TotalTime>'
 )
 
+# PPTX title + divider slides render ``date.today().isoformat()``
+# directly into a text run (pptx_builder.py byline + divider date),
+# so the slide body carries a YYYY-MM-DD that changes every day the
+# test runs. The normaliser strips ``core.xml`` metadata timestamps
+# but not in-body slide text, so this date is the one remaining
+# source of time-varying byte drift in the pptx golden. We canonicalise
+# any text run that is *exactly* a bare ISO date (``<a:t>2026-06-23</a:t>``).
+# This is safe: across every shipped fixture the only bare-ISO-date
+# text runs are the rendered today()-stamp — content dates (web-source
+# published_at, statute dates, etc.) always appear inside a larger run
+# (``[WEB:...:2026-04-18]`` / "April 18, 2026"), never as a standalone
+# ``<a:t>`` date. Without this, re-blessing the pptx golden only passes
+# on the day it was blessed and silently re-breaks the next day.
+_OOXML_BODY_ISODATE_RE = re.compile(
+    rb'<a:t>\d{4}-\d{2}-\d{2}</a:t>'
+)
+
 
 def _normalise_ooxml(data: bytes) -> bytes:
     """Rewrite a docx/pptx/xlsx zip archive with timestamps stripped
@@ -79,6 +96,12 @@ def _normalise_ooxml(data: bytes) -> bytes:
     ) as zout:
         for info in inp.infolist():
             raw = inp.read(info.filename)
+            # Bare-ISO-date text runs (the rendered today()-stamp on
+            # pptx title/divider slides) are time-varying body content;
+            # canonicalise wherever they appear (slide parts, not core.xml).
+            raw = _OOXML_BODY_ISODATE_RE.sub(
+                b'<a:t>NORMALIZED-DATE</a:t>', raw,
+            )
             if info.filename in ("docProps/core.xml", "docProps/app.xml"):
                 raw = _OOXML_CREATED_RE.sub(
                     b'<dcterms:created xsi:type="dcterms:W3CDTF">NORMALIZED</dcterms:created>',

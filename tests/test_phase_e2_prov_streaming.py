@@ -69,10 +69,14 @@ def test_buffer_handles_marker_split_across_chunks():
     buf = ProvStreamBuffer()
     clean1, cites1 = buf.feed("Revenue grew 24% [PROV:abc:")
     # Entire pending marker held back — only the pre-marker text flows.
-    assert clean1 == "Revenue grew 24% "
+    # The whitespace before the held-back fragment is pulled into the
+    # pending buffer too (so a stripped decoration marker takes its
+    # adjacent space with it); it reappears ahead of the resolved
+    # citation on the next chunk.
+    assert clean1 == "Revenue grew 24%"
     assert cites1 == []
     clean2, cites2 = buf.feed("f-9:7]. Next sentence.")
-    assert clean2 == "[^1]. Next sentence."
+    assert clean2 == " [^1]. Next sentence."
     assert len(cites2) == 1
     assert cites2[0].chunk_id == "abc"
 
@@ -96,11 +100,13 @@ def test_buffer_assigns_distinct_ordinals_to_distinct_markers():
     assert {c.chunk_id for c in cites} == {"abc", "def"}
 
 
-def test_buffer_does_not_hold_unrelated_brackets():
-    """An [ESTIMATE] tag mid-sentence should not trigger buffering."""
+def test_buffer_strips_decoration_marker_server_side():
+    """A complete [ESTIMATE] decoration marker is stripped server-side
+    (2026-05 cleanup) so it never reaches the FE — it does not emit a
+    citation and leaves no bracket behind in the visible text."""
     buf = ProvStreamBuffer()
     clean, cites = buf.feed("Revenue grew 24% [ESTIMATE]")
-    assert clean == "Revenue grew 24% [ESTIMATE]"
+    assert clean == "Revenue grew 24% "
     assert cites == []
 
 
@@ -109,9 +115,11 @@ def test_buffer_flush_returns_incomplete_marker_as_raw_text():
     rather than silently dropping user-visible tokens."""
     buf = ProvStreamBuffer()
     clean, _ = buf.feed("Truncated claim [PROV:abc:")
-    assert clean == "Truncated claim "
+    # Whitespace ahead of the held fragment is held with it, so it
+    # surfaces alongside the raw tail on flush rather than in `clean`.
+    assert clean == "Truncated claim"
     flushed, _ = buf.flush()
-    assert flushed == "[PROV:abc:"
+    assert flushed == " [PROV:abc:"
 
 
 def test_buffer_feeds_across_many_small_chunks():
@@ -243,10 +251,10 @@ def test_buffer_holds_incomplete_web_marker_across_chunk_boundary():
     leak half-rendered into the client."""
     buf = StreamCitationBuffer()
     clean1, cites1 = buf.feed("Fed held rates [WEB:aabbccdd")
-    assert clean1 == "Fed held rates "
+    assert clean1 == "Fed held rates"
     assert cites1 == []
     clean2, cites2 = buf.feed("eeff:reuters.com:2026-01-01].")
-    assert clean2 == "[^W1]."
+    assert clean2 == " [^W1]."
     assert len(cites2) == 1
     assert cites2[0].domain == "reuters.com"
 
@@ -255,9 +263,9 @@ def test_buffer_holds_incomplete_fact_marker_across_chunk_boundary():
     """FACT markers get the same mid-stream hold."""
     buf = StreamCitationBuffer()
     clean1, cites1 = buf.feed("Population 8.2M [FACT:deadbeef")
-    assert clean1 == "Population 8.2M "
+    assert clean1 == "Population 8.2M"
     clean2, cites2 = buf.feed("1234:example.com:aggregate].")
-    assert clean2 == "[^F1]."
+    assert clean2 == " [^F1]."
     assert cites2[0].kind_subtype == "aggregate"
 
 
@@ -266,24 +274,35 @@ def test_buffer_holds_bare_open_bracket_that_might_be_any_kind():
     grammars. The buffer holds it until the next chunk clarifies."""
     buf = StreamCitationBuffer()
     clean1, _ = buf.feed("Fact is [")
-    # The bare '[' is held — could become [PROV, [WEB, or [FACT.
-    assert clean1 == "Fact is "
+    # The bare '[' is held — could become [PROV, [WEB, or [FACT. The
+    # space ahead of it is held with it and returns on the next chunk.
+    assert clean1 == "Fact is"
     clean2, cites = buf.feed("WEB:aabbccddeeff:foo.com:2026-01-01] ok.")
-    assert clean2 == "[^W1] ok."
+    assert clean2 == " [^W1] ok."
     assert cites[0].kind == "web"
 
 
 def test_buffer_does_not_hold_unrelated_bracket_prefixes():
-    """[ESTIMATE, [note, [citation-needed] — none match an incomplete
-    marker prefix, so they flow through without latency."""
-    buf = StreamCitationBuffer()
-    for raw in ("Price [ESTIMATE",
-                "See [note",
+    """[note, [citation-needed] — neither matches an incomplete citation
+    marker prefix nor a stripped decoration marker, so they flow through
+    without latency and unchanged."""
+    for raw in ("See [note",
                 "Finally [citation-needed]"):
         fresh = StreamCitationBuffer()
         clean, cites = fresh.feed(raw)
         assert clean == raw
         assert cites == []
+
+
+def test_buffer_holds_incomplete_decoration_marker_prefix():
+    """[ESTIMATE (incomplete) IS a decoration-marker prefix the 2026-05
+    cleanup strips server-side, so it is held back (with its leading
+    space) rather than flowing through — it could still close into a
+    full [ESTIMATE] that must never reach the FE."""
+    fresh = StreamCitationBuffer()
+    clean, cites = fresh.feed("Price [ESTIMATE")
+    assert clean == "Price"
+    assert cites == []
 
 
 def test_buffer_dedupes_across_kinds_by_tuple_key():
@@ -303,9 +322,9 @@ def test_buffer_flush_incomplete_web_marker_surfaces_as_raw_text():
     surfaced rather than silently dropped."""
     buf = StreamCitationBuffer()
     clean, _ = buf.feed("Source [WEB:aabbccdd")
-    assert clean == "Source "
+    assert clean == "Source"
     flushed, _ = buf.flush()
-    assert flushed == "[WEB:aabbccdd"
+    assert flushed == " [WEB:aabbccdd"
 
 
 def test_buffer_citation_tokens_for_orphan_check_groups_by_kind():

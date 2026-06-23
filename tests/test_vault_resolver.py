@@ -10,6 +10,7 @@ the file ids.
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from unittest.mock import patch
 
 import pytest
@@ -19,6 +20,23 @@ from cyrenza.vault.resolver import resolve_folder_to_file_ids
 
 TENANT = "test-tenant"
 WORKSPACE = "test-ws"
+
+
+@dataclass
+class _Auth:
+    """Minimal duck-typed caller for ``apply_vault_acl`` (PR2.B1).
+
+    ``resolve_folder_to_file_ids`` now requires a keyword-only ``auth``
+    so confidential / restricted files are stripped via the vault ACL.
+    These tests seed only workspace-level files owned by ``u1`` with no
+    confidentiality, so a member-role caller in the same tenant/workspace
+    sees every seeded file — the historical count assertions hold.
+    """
+
+    user_id: str = "u1"
+    tenant_id: str = TENANT
+    workspace_id: str = WORKSPACE
+    role: str = "member"
 
 
 import pytest_asyncio
@@ -83,7 +101,9 @@ async def seeded_vault(db_session):
 async def test_empty_list_returns_empty(db_session):
     with patch("cyrenza.vault.resolver.get_settings") as mock_settings:
         mock_settings.return_value.vault_folder_file_limit = 1000
-        result = await resolve_folder_to_file_ids([], TENANT, WORKSPACE, db_session)
+        result = await resolve_folder_to_file_ids(
+            [], TENANT, WORKSPACE, db_session, auth=_Auth(),
+        )
     assert result == []
 
 
@@ -94,6 +114,7 @@ async def test_resolve_folder_id_returns_files(db_session, seeded_vault):
         mock_settings.return_value.vault_folder_file_limit = 1000
         result = await resolve_folder_to_file_ids(
             [seeded_vault["reports"].id], TENANT, WORKSPACE, db_session,
+            auth=_Auth(),
         )
     # 2 directly in reports + 1 in reports/2025
     assert len(result) == 3
@@ -106,6 +127,7 @@ async def test_unrelated_folder_isolated(db_session, seeded_vault):
         mock_settings.return_value.vault_folder_file_limit = 1000
         result = await resolve_folder_to_file_ids(
             [seeded_vault["legal"].id], TENANT, WORKSPACE, db_session,
+            auth=_Auth(),
         )
     assert len(result) == 1
 
@@ -116,7 +138,7 @@ async def test_max_files_cap(db_session, seeded_vault):
         mock_settings.return_value.vault_folder_file_limit = 1000
         result = await resolve_folder_to_file_ids(
             [seeded_vault["reports"].id], TENANT, WORKSPACE, db_session,
-            max_files=2,
+            auth=_Auth(), max_files=2,
         )
     assert len(result) == 2
 
@@ -128,6 +150,7 @@ async def test_recursive_subfolder(db_session, seeded_vault):
         mock_settings.return_value.vault_folder_file_limit = 1000
         result = await resolve_folder_to_file_ids(
             [seeded_vault["reports"].id], TENANT, WORKSPACE, db_session,
+            auth=_Auth(),
         )
     assert len(result) == 3
 
@@ -139,6 +162,7 @@ async def test_unresolvable_folder_id_returns_empty(db_session, seeded_vault):
         mock_settings.return_value.vault_folder_file_limit = 1000
         result = await resolve_folder_to_file_ids(
             [fake_id], TENANT, WORKSPACE, db_session,
+            auth=_Auth(),
         )
     assert result == []
 
@@ -150,6 +174,7 @@ async def test_cross_tenant_isolation(db_session, seeded_vault):
         mock_settings.return_value.vault_folder_file_limit = 1000
         result = await resolve_folder_to_file_ids(
             [seeded_vault["reports"].id], "other-tenant", WORKSPACE, db_session,
+            auth=_Auth(tenant_id="other-tenant"),
         )
     assert result == []
 
@@ -171,6 +196,7 @@ async def test_only_ready_files_returned(db_session, seeded_vault):
         mock_settings.return_value.vault_folder_file_limit = 1000
         result = await resolve_folder_to_file_ids(
             [seeded_vault["reports"].id], TENANT, WORKSPACE, db_session,
+            auth=_Auth(),
         )
     assert pending_file.id not in result
     assert len(result) == 3  # unchanged from earlier
