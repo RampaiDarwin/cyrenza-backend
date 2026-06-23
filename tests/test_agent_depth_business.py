@@ -12,6 +12,11 @@ _DIR = (
     / "cyrenza" / "agents" / "definitions" / "business"
 )
 
+pytestmark = pytest.mark.skipif(
+    not _DIR.exists(),
+    reason="business operations vertical shelved in the CRE refocus (definitions/business removed); auto-unskips when the vertical is earned back — see docs/CYRENZA_NORTH_STAR.md",
+)
+
 
 def _load_prompt(filename: str) -> str:
     with open(_DIR / filename) as f:

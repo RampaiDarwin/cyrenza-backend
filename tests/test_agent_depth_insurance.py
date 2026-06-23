@@ -26,6 +26,11 @@ _SYSTEM_DIR = (
     / "cyrenza" / "agents" / "definitions" / "_system"
 )
 
+pytestmark = pytest.mark.skipif(
+    not _INSURANCE_DIR.exists(),
+    reason="insurance vertical shelved in the CRE refocus (definitions/insurance removed); auto-unskips when the vertical is earned back — see docs/CYRENZA_NORTH_STAR.md",
+)
+
 
 def _load_prompt(filename: str) -> str:
     path = _INSURANCE_DIR / filename
