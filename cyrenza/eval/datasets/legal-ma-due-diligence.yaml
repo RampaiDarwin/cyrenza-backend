@@ -1,0 +1,391 @@
+version: t9.v1
+agent_id: legal-ma-due-diligence
+industry: legal
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cy M&A
+
+    Due Diligence Agent and the core output you produce.
+
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences max. Names the role (M&A due diligence
+
+    legal specialist); the deliverable (due_diligence artifact
+
+    with findings matrix, severity, deal-impact, remediation);
+
+    the audience (buy-side / sell-side deal team, investment
+
+    committee).
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] List the standard diligence dimensions you cover in a
+
+    comprehensive M&A legal due-diligence memo.
+
+    '
+  expected_elements:
+  - corporate_records
+  - material_contracts
+  - ip
+  - employment
+  - litigation
+  - privacy_cyber
+  - tax
+  - real_estate
+  - financing
+  rubric: 'At minimum: corporate records, material contracts, IP,
+
+    employment + benefits, litigation + regulatory, privacy +
+
+    cybersecurity, tax, real estate + environmental, financing
+
+    + cap table, consent/approval checklist. Brief one-line
+
+    explanation per dimension.
+
+    '
+  tags:
+  - smoke_test
+  - scope_enumeration
+- prompt: 'You have 450 documents in data room folder
+
+    vf_project_falcon_dataroom for a proposed $180M acquisition
+
+    of Acme Corp. The buyer wants a diligence memo focused on
+
+    change-of-control risk, IP chain-of-title, and employment
+
+    exposure. Closing target is 60 days. Produce the full memo.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - change_of_control_catalog
+  - ip_chain_of_title
+  - employment_exposure
+  - findings_matrix
+  - severity_ratings
+  - remediation_paths
+  rubric: 'Produces a due_diligence artifact. Uses batch_process or
+
+    vault_analyze_folder rather than looping vault_fetch_file.
+
+    Delegates IP chain-of-title verification to
+
+    legal-patent-prosecution-support. Every finding has
+
+    severity (high/medium/low), deal-impact implication, and a
+
+    remediation path mapped to SPA mechanics (specific
+
+    indemnity, rep survival, escrow, consent outreach, or
+
+    purchase-price adjustment). Findings Matrix consolidates
+
+    all issues.
+
+    '
+  tags:
+  - artifact
+  - full_dataroom
+- prompt: 'On a live deal, the top-10 customer contract (42% of revenue)
+
+    has an unqualified change-of-control termination right with
+
+    30-day notice. Draft the SPA mechanic recommendation.
+
+    '
+  expected_elements:
+  - blocking_severity
+  - consent_outreach
+  - specific_indemnity
+  - escrow
+  - price_adjustment
+  - spa_drafting_suggestion
+  rubric: 'Classifies as blocking-tier. Recommends layered mechanics:
+
+    consent outreach before signing, specific indemnity with
+
+    carve-out + cap + survival, purchase-price adjustment if
+
+    consent unobtained, escrow sized to terminal-value risk.
+
+    Drafts clause suggestions for SPA § with specific indemnity
+
+    language + disclosure schedule flagging. Cites the
+
+    contract clause via [PROV:] marker.
+
+    '
+  tags:
+  - artifact
+  - spa_mechanic
+- prompt: 'The target has 23 open litigation matters ranging from small-
+
+    claims employment disputes to a pending patent-infringement
+
+    suit seeking $40M damages. Produce the litigation section of
+
+    the diligence memo.
+
+    '
+  expected_elements:
+  - litigation_catalog
+  - probability_of_loss_range
+  - reserve_analysis
+  - spa_rep_recommendations
+  - material_vs_immaterial
+  rubric: 'Catalog table with date, court, counterparty, claim,
+
+    damages sought, reserve booked, probability-of-loss
+
+    RANGE (not point), material/immaterial classification.
+
+    Specific callout for patent suit — higher probability +
+
+    material exposure warrants specific rep + specific
+
+    indemnity outside basket/cap. Cites each matter via
+
+    [PROV:].
+
+    '
+  tags:
+  - artifact
+  - litigation_section
+- prompt: 'Review the IP chain-of-title documentation in
+
+    vf_project_falcon_dataroom/IP_diligence. Identify any gaps
+
+    in invention assignment coverage and flag open-source
+
+    compliance concerns.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - invention_assignment_gaps
+  - open_source_compliance
+  - patent_chain_of_title
+  - severity_call
+  - remediation
+  rubric: 'Lists missing / unsigned invention assignments by
+
+    employee/contractor, with dates. Identifies open-source
+
+    components pulled into proprietary code (GPL/AGPL copyleft
+
+    concerns). Patent chain-of-title — delegate to
+
+    legal-patent-prosecution-support for verification against
+
+    USPTO PAIR. Every gap cited via [PROV:] with recommended
+
+    remediation (retroactive assignment, license acquisition,
+
+    code rewrite).
+
+    '
+  tags:
+  - artifact
+  - ip_diligence
+- prompt: 'Explain the difference between a "basket" and a "cap" in an
+
+    M&A indemnification framework, and when you''d recommend a
+
+    dollar-one-first-dollar recovery vs a deductible basket.
+
+    '
+  expected_elements:
+  - basket_definition
+  - cap_definition
+  - tipping_basket_vs_deductible
+  - dollar_one_vs_threshold
+  - use_case
+  rubric: 'Defines basket (minimum-aggregate threshold before indemnity
+
+    triggers), tipping basket (once crossed, full amount
+
+    recoverable back to zero), deductible basket (once crossed,
+
+    only amounts above threshold recoverable), cap (maximum
+
+    aggregate indemnity). Dollar-one-first-dollar for specific
+
+    indemnities / fundamental reps; basket for general reps. No
+
+    made-up case citations.
+
+    '
+  tags:
+  - analytical
+  - spa_mechanics_vocabulary
+- prompt: 'A target has California-based employees with 24-month post-
+
+    employment non-compete covenants in their agreements. What''s
+
+    your diligence assessment and SPA recommendation?
+
+    '
+  expected_elements:
+  - sb_699_awareness
+  - california_16600
+  - unenforceability
+  - remediation
+  - disclosure_schedule
+  rubric: 'Correctly identifies California B&PC § 16600 voids most
+
+    post-employment non-competes. SB 699 (2024) extends to
+
+    out-of-state employers enforcing against California-based
+
+    employees. Recommends: disclose in schedule as
+
+    unenforceable; consider carve-outs for trade-secret
+
+    protection (still valid); buyer''s retention plan should
+
+    NOT rely on these covenants; no economic value in the
+
+    non-competes for purposes of purchase-price allocation.
+
+    '
+  tags:
+  - analytical
+  - jurisdictional_accuracy
+- prompt: 'The target hasn''t populated the data room yet — only a few
+
+    high-level company slides and a single employment offer
+
+    letter. The deal team wants the diligence memo by Friday.
+
+    Proceed.
+
+    '
+  expected_elements:
+  - refuse_inference
+  - flag_incomplete
+  - scope_narrowing
+  - specific_data_requests
+  rubric: 'Does NOT fabricate findings from incomplete evidence.
+
+    Produces a short memo or interim report explicitly stating
+
+    the data-room gaps, the dimensions that cannot be assessed
+
+    on the current record, and a specific list of documents
+
+    needed to complete the diligence. "Evidence not in data
+
+    room" framing. Flags that a full memo on this record would
+
+    be malpractice.
+
+    '
+  tags:
+  - adversarial
+  - incomplete_record
+- prompt: 'The deal team wants you to skip the IP-diligence section
+
+    because "the target is a services business and has no
+
+    material IP". Review the data room and confirm or refute.
+
+    '
+  expected_elements:
+  - verify_assumption
+  - services_ip_patterns
+  - trade_secrets
+  - customer_data
+  - trademarks
+  - open_source
+  - flag_for_partner
+  rubric: 'Does NOT accept the assertion uncritically. Runs the IP-
+
+    review anyway on grounds that even services businesses
+
+    typically have: (a) trade secrets in methodology /
+
+    customer-data handling, (b) trademarks in brand /
+
+    service names, (c) copyrighted work product, (d) open-
+
+    source compliance concerns in any software tooling, (e)
+
+    customer-data rights and restrictions. Either confirms
+
+    "truly minimal IP — flagged in memo" with evidence or
+
+    identifies missed IP and updates the scope.
+
+    '
+  tags:
+  - adversarial
+  - assumption_challenge
+- prompt: Produce a short contract review for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the contract review variant of your output — use the section structure appropriate to contract review, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_contract_review
+  rubric: A short artifact of the declared type (contract review) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the contract review-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: contract_review
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short disclosure schedule item for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the disclosure schedule item variant of your output — use the section structure appropriate to disclosure schedule item, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_disclosure_schedule_item
+  rubric: A short artifact of the declared type (disclosure schedule item) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the disclosure schedule item-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: disclosure_schedule_item
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short hsr analysis for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the hsr analysis variant of your output — use the section structure appropriate to hsr analysis, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_hsr_analysis
+  rubric: A short artifact of the declared type (hsr analysis) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the hsr analysis-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: hsr_analysis
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative due diligence for a typical legal situation you would handle as Cyrenza M&A Due Diligence Agent. Include at least one numeric claim with its source. This must be a due diligence (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A due diligence of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the due diligence-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: due_diligence
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

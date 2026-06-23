@@ -14,20 +14,16 @@ Covers:
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.tools.artifact_synthesis.provenance import (
     ORPHAN_SENTINEL,
     SOURCE_TYPE_VAULT,
     SOURCE_TYPE_WEB,
     WEB_RE,
-    WebProvenanceRecord,
     compute_url_hash,
     parse_provenance,
     provenance_coverage,
     replace_markers,
 )
-
 
 # ---------------------------------------------------------------------
 # Grammar + parser
@@ -56,8 +52,18 @@ class TestWebMarkerGrammar:
         bad = "[WEB:abc:reuters.com:2026-04-17]"
         assert WEB_RE.search(bad) is None
 
-    def test_rejects_non_hex_url_hash(self):
-        bad = "[WEB:ZZZZZZZZZZZZ:reuters.com:2026-04-17]"
+    def test_url_hash_accepts_slug_ids(self):
+        # 2026-06-10 contract change: url_hash is no longer hex-only.
+        # Models legitimately hand-construct WEB markers from findings
+        # (no tool result to copy) — slug ids must match so they strip,
+        # credit coverage, and render instead of leaking raw. The old
+        # test here asserted hex-only rejection of "ZZZZZZZZZZZZ".
+        slug = "[WEB:rode-q1-2026:rode.co.za:2026-03-15]"
+        m = WEB_RE.search(slug)
+        assert m and m.group("url_hash") == "rode-q1-2026"
+
+    def test_rejects_url_hash_with_spaces(self):
+        bad = "[WEB:has space:reuters.com:2026-04-17]"
         assert WEB_RE.search(bad) is None
 
     def test_domain_can_contain_hyphens_and_dots(self):

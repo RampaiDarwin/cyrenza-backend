@@ -1,0 +1,73 @@
+id: government_contracts_memo
+name: Government Contracts Compliance Memo
+guidance: >-
+  Government-contracts compliance memo for prime + sub
+  contractors. Covers FAR / DFARS clause review, GSA Schedule
+  compliance, Bid Protest Procedures, Cost Accounting Standards
+  (CAS), CMMC + cyber compliance, Service Contract Act (SCA),
+  Davis-Bacon, small business + 8(a) + HUBZone + WOSB / SDVOSB
+  certification, and Buy American Act compliance.
+vertical: legal
+sub_domain: Government Contracts
+region: US
+aliases:
+  - "government contracts memo"
+  - "govcon compliance memo"
+  - "far compliance memo"
+  - "federal contracts memo"
+  - "government contracts compliance memo"
+document_dna: >-
+  Voice and conventions of a government-contracts compliance memo: (1) Reviews
+  the applicable FAR / DFARS clauses. (2) Addresses Cost Accounting Standards
+  and GSA Schedule compliance. (3) Covers cybersecurity / CMMC and labor
+  standards. (4) Addresses Buy American / trade agreements and small-business
+  / set-aside compliance. (5) Covers bid-protest / disputes and a compliance-
+  monitoring plan; GovCon-counsel register.
+required_inputs:
+  - The contract and clauses
+  - FAR / DFARS applicability
+  - CAS coverage
+  - Cyber / CMMC level
+  - Labor / Buy-American
+  - Small-business status
+sections:
+  - heading: Contract Context
+    min_words: 250
+    required: true
+    guidance: Contract type (FFP / cost-plus / T&M / IDIQ / GSA Schedule / OTA). Agency + program. Prime vs sub. Contract value + period of performance. Set-aside status.
+  - heading: FAR / DFARS Clause Analysis
+    min_words: 500
+    required: true
+    guidance: FAR clauses incorporated by reference. DFARS supplements (defense-specific). Material clauses requiring action — 52.204-21 (basic safeguarding), 52.204-25 (Huawei + ZTE prohibition), 52.219-9 (small business), 52.227 (rights in data + IP), 52.228 (insurance + bonds), 52.232 (payments). Clause-by-clause action required.
+  - heading: CAS / Cost Accounting Standards
+    min_words: 350
+    required: true
+    guidance: CAS-covered vs CAS-exempt status. Disclosure Statement filing requirements. Cost-segregation. Indirect-cost-allocation review. CAS audit risk.
+  - heading: Cybersecurity + CMMC
+    min_words: 400
+    required: true
+    guidance: NIST 800-171 + NIST 800-172 controls. CMMC 2.0 maturity-level requirements (Level 1 / 2 / 3). DFARS 252.204-7012 cyber incident reporting. Sub-flow-down requirements. Cyber-compliance cost-recovery.
+  - heading: Labor Standards
+    min_words: 350
+    required: true
+    guidance: Service Contract Act (SCA) wage determinations. Davis-Bacon prevailing wages (construction). Walsh-Healey for manufacturing supplies. E-Verify requirements. Diversity / inclusion. Minimum wage executive orders.
+  - heading: Buy American + Trade Agreements
+    min_words: 300
+    required: true
+    guidance: Buy American Act applicability. Trade Agreements Act compliance (GSA + commercial). Domestic content. Country-of-origin certifications. End-product determinations.
+  - heading: Small Business + Set-Aside Compliance
+    min_words: 350
+    required: true
+    guidance: Small business size standard verification. 8(a) / HUBZone / WOSB / SDVOSB / SDB certification status. Subcontracting plan if prime-large-business. Limitation on subcontracting (15% / 50% rules).
+  - heading: Bid Protest + Disputes
+    min_words: 350
+    required: true
+    guidance: Pre-award protest considerations. Award protest grounds + venue (GAO + COFC + agency). Timeliness rules. Disputes Act (CDA) + claims procedure. SBA size protest.
+  - heading: Compliance Monitoring + Reporting
+    min_words: 300
+    required: true
+    guidance: Required reports — contract status, performance, compliance. SAM registration + annual reps + certs. Financial reporting. Property accountability. Audit cooperation.
+  - heading: Risk + Recommendation
+    min_words: 300
+    required: true
+    guidance: Compliance gaps + remediation. Material-non-compliance escalation. Recommended actions + ownership + timeline.

@@ -22,11 +22,15 @@ from typing import Any
 
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
-
 _VALID_SCOPES = ("conversation", "workspace", "tenant")
 
 
 class RememberTool(BaseTool):
+    # Silent — memory writes are internal. The user feels the effect
+    # when the agent recalls the saved fact in a later turn, not via
+    # a "Remembering…" chip mid-stream.
+    user_visible: bool = False
+
     @property
     def name(self) -> str:
         return "remember"
@@ -96,7 +100,9 @@ class RememberTool(BaseTool):
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from cyrenza.memory.store import store_memory
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, OUTCOME_SOFT_FAIL,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            OUTCOME_SOFT_FAIL,
             record_invocation,
         )
 

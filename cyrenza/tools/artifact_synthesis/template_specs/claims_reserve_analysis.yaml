@@ -1,0 +1,73 @@
+id: claims_reserve_analysis
+name: Claims Reserve Analysis
+guidance: >-
+  Book-level claims reserve analysis for a P&C / reinsurance /
+  MGA entity. Distinct from the single-claim ``claims_report``
+  template — this is aggregate-level actuarial-adjacent reserve
+  review used in quarterly / annual close, rate reviews, and
+  solvency-regulator filings. Every reserve-level claim cites
+  the triangles / development factors / tail assumptions.
+  LDF (loss development factor) choices stated. IBNR methodology
+  stated. Reserve adequacy indicators (schedule P / schedule F /
+  triangle movement) presented.
+vertical: insurance
+sub_domain: Actuarial / Reserving
+region: global
+aliases:
+  - "claims reserve analysis"
+  - "reserve analysis"
+  - "loss reserve analysis"
+  - "ibnr analysis"
+  - "reserve adequacy analysis"
+document_dna: >-
+  Voice and conventions of a book-level claims reserve analysis: (1)
+  Aggregate-level (distinct from the single-claim claims_report) — used in
+  close, rate reviews, and solvency reporting. (2) Loss development is shown
+  via triangles. (3) The IBNR methodology is NAMED, not assumed. (4) Reserve-
+  adequacy indicators and sensitivity are stated. (5) Reinsurance
+  considerations are addressed; actuarial-adjacent register, every figure
+  sourced.
+required_inputs:
+  - The book composition
+  - Loss development data (triangles)
+  - The IBNR method
+  - Reserve-adequacy benchmarks
+  - Reinsurance structure
+  - The reporting period
+sections:
+  - heading: Executive Summary
+    min_words: 200
+    required: true
+    guidance: Book scope, reporting period, current reserve posture (adequate / strong / weak / transition), directional change from prior period, key drivers.
+  - heading: Book Composition
+    min_words: 300
+    required: true
+    guidance: Lines of business + proportion of reserves, geographic exposure, accident-year distribution, claim-type mix (reported / IBNR / reopened), case-reserve vs bulk-reserve breakdown.
+  - heading: Loss Development Analysis
+    min_words: 500
+    required: true
+    guidance: Triangle methodology per line of business. Link-ratio methods + variants (weighted average, volume-weighted, selected). Loss development factors stated per accident year. Tail-factor assumptions (selected vs industry benchmark). Cite the triangles and LDFs used.
+  - heading: IBNR Methodology
+    min_words: 400
+    required: true
+    guidance: IBNR calculation method (chain-ladder / Bornhuetter-Ferguson / Cape Cod / Benktander / stochastic). Ultimate loss ratio selection. Expected loss ratios by accident year. Reconciliation to case-reserve roll-up.
+  - heading: Reserve Adequacy Indicators
+    min_words: 400
+    required: true
+    guidance: Schedule P development (GAAP / statutory). Schedule F reinsurance recoverables. Triangle shift analysis. Calendar-year incurred losses vs reported movement. Prior-year reserve development (favourable / adverse / neutral by accident year). Comparison to Industry / peer benchmarks if available.
+  - heading: Risk Factors + Sensitivity
+    min_words: 350
+    required: true
+    guidance: Sensitivity on LDF selections (+/- 10%), tail-factor choices, ultimate loss ratio, economic-environment assumptions (inflation, social inflation, litigation trends). Specific line-level risk flags.
+  - heading: Reinsurance Considerations
+    min_words: 300
+    required: true
+    guidance: Treaty structure impact on gross-vs-net reserves. Ceded-reserve development. Commutation considerations. Reinsurer credit exposure. Collateral / LOC adequacy.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Recommended reserve strengthening / release / hold. Specific accident-year or line-specific adjustments. Watch-list for next-period review.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Triangle tables, LDF selections, IBNR calculation worksheets, schedule P development summary, comparable peer metrics.

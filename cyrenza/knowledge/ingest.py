@@ -25,6 +25,7 @@ Design constraints:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC
 from typing import Any
 
 import structlog
@@ -376,13 +377,13 @@ async def drain_firm_knowledge_ingest_queue(
     row transitions to ``retrying`` or ``failed`` with the error
     persisted; one poisoned row never stalls the queue.
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from sqlalchemy import or_, select
 
     from cyrenza.models import FirmKnowledgeIngestRow
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stmt = (
         select(FirmKnowledgeIngestRow)
         .where(

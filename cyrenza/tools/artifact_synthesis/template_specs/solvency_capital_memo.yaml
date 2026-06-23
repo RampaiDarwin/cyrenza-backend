@@ -1,0 +1,68 @@
+id: solvency_capital_memo
+name: Solvency Capital Memo
+guidance: >-
+  Solvency + capital-adequacy analysis for an insurance entity.
+  Covers US statutory RBC, Solvency II SCR (for EU + UK entities),
+  A.M. Best's BCAR, S&P capital-adequacy, and rating-agency
+  capital-model results. Quarterly or annual deliverable to
+  board, ERM committee, regulator, or rating agency.
+vertical: insurance
+sub_domain: Capital / Solvency
+region: global
+aliases:
+  - "solvency capital memo"
+  - "capital adequacy memo"
+  - "rbc memo"
+  - "solvency ii memo"
+  - "capital position memo"
+document_dna: >-
+  Voice and conventions of a solvency / capital-adequacy memo: (1) Covers US
+  statutory RBC and, where applicable, Solvency II SCR (EU / UK). (2) Reports
+  rating-agency capital models (A.M. Best BCAR, S&P). (3) Includes stress and
+  scenario testing. (4) States capital actions and dividend / distribution
+  capacity. (5) Quarterly or annual deliverable to board / ERM; regulator-
+  grade register.
+required_inputs:
+  - The entity and reporting scope
+  - The capital position
+  - Applicable frameworks (RBC / SII / BCAR)
+  - Stress scenarios
+  - Capital-action options
+  - Dividend constraints
+sections:
+  - heading: Entity + Reporting Scope
+    min_words: 250
+    required: true
+    guidance: Reporting entity, lines of business, jurisdiction of domicile + primary state(s) of operation, reporting date, reporting scope (statutory / GAAP / Solvency II / economic capital).
+  - heading: Capital Position Summary
+    min_words: 350
+    required: true
+    guidance: Current capital (available capital / own funds / tangible book), required capital per each framework (RBC CAL / ACL / RBC ratio; SCR / MCR; BCAR score; S&P capital; economic capital). Headroom calculations.
+  - heading: US Statutory RBC Analysis
+    min_words: 500
+    required: true
+    guidance: RBC formula build — R0 (affiliates) / R1 (fixed income) / R2 (equity) / R3 (insurance) / R4 (reserving) / R5 (premium). Risk-charge calculation per category. Covariance adjustment. ACL + CAL computations. RBC ratio (TAC / ACL). Trigger levels (company action, regulatory action, authorised control, mandatory control).
+  - heading: Solvency II / Non-US Framework (if applicable)
+    min_words: 450
+    required: true
+    guidance: If EU / UK entity — SCR standard formula or internal model, per-module capital charges (market risk, counterparty default, life underwriting, non-life underwriting, health, operational). MCR computation. Solvency ratio. ORSA process + results.
+  - heading: Rating Agency Capital Models
+    min_words: 400
+    required: true
+    guidance: A.M. Best BCAR — score at each confidence level (95 / 99 / 99.5 / 99.6). S&P capital-adequacy (insurance + diversification credit). Moody's enhanced risk-based capital. Fitch Prism. Per-agency breakdown + rating-implications.
+  - heading: Stress + Scenario Testing
+    min_words: 450
+    required: true
+    guidance: Stress scenarios — catastrophe events (1-in-100 / 1-in-250 / 1-in-500 return period), financial-market shocks (equity crash, rate-spike, credit-widening), pandemic + operational events, reinsurance counterparty default. Capital impact per scenario. Reverse stress (scenario that depletes capital to trigger levels).
+  - heading: Capital Actions + Management
+    min_words: 350
+    required: true
+    guidance: Capital-management actions in response to stress or strategic needs — dividend + subsidiary restructuring, debt issuance, preferred-stock issuance, reinsurance (traditional + alternative capital), sidecar / cat-bond. Capital-generation from retained earnings forecast.
+  - heading: Dividend + Capital-Distribution Capacity
+    min_words: 300
+    required: true
+    guidance: Statutory dividend capacity (extraordinary dividend thresholds, commissioner-approval requirements per state). Holding-company debt-service capacity. Upstream-dividend strategy.
+  - heading: Recommendation + Outlook
+    min_words: 300
+    required: true
+    guidance: Current-state assessment. Forward outlook (next quarter / year). Board + regulator communication recommendations. Rating-agency conversation plan. Material-disclosure implications (for public insurers).

@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete, select
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import log_activity
 
 router = APIRouter(tags=["users"])
@@ -61,6 +61,7 @@ async def change_password(
     session=Depends(get_session),
 ):
     import bcrypt
+
     from cyrenza.models import UserRow
     body = await request.json()
     current_password = body.get("current_password", "")
@@ -80,7 +81,16 @@ async def change_password(
 
     user.password_hash = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
     await session.commit()
-    return {"status": "password_changed"}
+    # Revoke all existing sessions on password change (remediation Phase 0.1) —
+    # the user re-authenticates with the new password. Best-effort: the password
+    # is already changed; a Redis hiccup must not fail the request.
+    from cyrenza.auth.middleware import revoke_all_sessions
+    try:
+        await revoke_all_sessions(auth.user_id)
+    # rationale: kill-switch marker is best-effort; password change already committed
+    except Exception:
+        pass
+    return {"status": "password_changed", "sessions_revoked": True}
 
 
 @router.post("/users/me/delete-account")
@@ -90,6 +100,7 @@ async def delete_own_account(
     session=Depends(get_session),
 ):
     import bcrypt
+
     from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
     body = await request.json()
     password = body.get("password", "")

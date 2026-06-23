@@ -207,8 +207,8 @@ async def insight_synthesis(
         stat_highlights, comp_highlights, sample_data, agent_prompt)
 
     try:
+        from cyrenza.llm.providers import BlockDelta, get_provider
         from cyrenza.llm.registry import resolve_model
-        from cyrenza.llm.providers import get_provider, BlockDelta
         model = resolve_model("standard")
         provider = get_provider(model.provider)
         # Tier F1 — cache the insight-synthesis system prompt. In the

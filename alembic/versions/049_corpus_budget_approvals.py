@@ -25,19 +25,17 @@ Create Date: 2026-04-18
 """
 from __future__ import annotations
 
-from typing import Union
-
-from alembic import op
 import sqlalchemy as sa
 
+from alembic import op
 
 revision: str = "049"
 # E5 shipped first operationally but E1's 048_corpus_runs now sits
 # in the chain — re-parented here so alembic applies 047 → 048 → 049
 # in order.
-down_revision: Union[str, None] = "048"
-branch_labels: Union[str, None] = None
-depends_on: Union[str, None] = None
+down_revision: str | None = "048"
+branch_labels: str | None = None
+depends_on: str | None = None
 
 
 def upgrade() -> None:

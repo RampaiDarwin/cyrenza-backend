@@ -5,7 +5,12 @@ Async, non-blocking. Updates ArtifactRow.preview_url after generation.
 
 from __future__ import annotations
 
+import asyncio
 import io
+import os
+import shutil
+import subprocess
+import tempfile
 
 import structlog
 
@@ -25,19 +30,32 @@ async def generate_preview(
     Called as an async background task after artifact creation.
     """
     try:
-        from cyrenza.vault.storage import read_file_bytes, store_artifact
+        from cyrenza.vault.storage import read_file_bytes
 
         content = await read_file_bytes(storage_path)
         if not content:
             return None
 
         preview_bytes: bytes | None = None
+        is_image = False
 
         if format == "pdf":
             preview_bytes = _preview_pdf(content)
-        elif format in ("docx", "xlsx"):
-            # For Office formats, generate a text-based preview
-            preview_bytes = _preview_text_fallback(content, format)
+            is_image = preview_bytes is not None
+        elif format in ("docx", "xlsx", "pptx"):
+            # Partner-grade preview: render the REAL first page as a PNG via
+            # LibreOffice (office → pdf → png), the same crisp thumbnail PDFs
+            # get — so a Word/Excel/PowerPoint deliverable shows the document,
+            # not a bare filename chip. soffice is slow + blocking, so run it
+            # off the event loop. Falls back to a text snippet when soffice is
+            # unavailable (e.g. a container without LibreOffice) so the card
+            # still has something to show.
+            png = await asyncio.to_thread(_preview_office_png, content, format)
+            if png:
+                preview_bytes = png
+                is_image = True
+            else:
+                preview_bytes = _preview_text_fallback(content, format)
         elif format in ("markdown", "html", "txt", "csv", "json"):
             # Text formats: first 500 chars as plain text preview
             text = content.decode("utf-8", errors="replace")[:500]
@@ -47,7 +65,6 @@ async def generate_preview(
             return None
 
         # Store preview
-        is_image = format == "pdf"
         ext = "png" if is_image else "txt"
         preview_path = f"artifacts/{tenant_id}/{artifact_id}/preview.{ext}"
 
@@ -66,10 +83,16 @@ async def generate_preview(
         from cyrenza.vault.storage import get_download_url
         preview_url = await get_download_url(preview_path)
 
-        # Update artifact row
-        from cyrenza.db import _session_factory
+        # Update artifact row.
+        # RLS (2026-06-07 fix): this runs as a background task with NO request
+        # tenant context, so the per-transaction hook bound app.current_tenant_id
+        # to NULL and the UPDATE matched ZERO rows — preview_url silently never
+        # persisted, breaking thumbnails for EVERY format. Bind the tenant before
+        # the transaction begins so the write lands.
+        from cyrenza.db import _session_factory, set_current_tenant
         from cyrenza.models import ArtifactRow
         if _session_factory:
+            set_current_tenant(tenant_id)
             async with _session_factory() as session:
                 artifact = await session.get(ArtifactRow, artifact_id)
                 if artifact:
@@ -111,6 +134,63 @@ def _preview_pdf(content: bytes) -> bytes | None:
     except Exception as e:
         logger.debug("pdf_preview_failed", error=str(e)[:100])
         return None
+
+
+def _preview_office_png(content: bytes, format: str) -> bytes | None:
+    """Render the first page of an office doc (docx/xlsx/pptx) as a PNG.
+
+    LibreOffice headless converts the office file to PDF, then PyMuPDF
+    rasterises page 1 — the same crisp thumbnail the PDF path produces.
+    Best-effort: returns None when soffice is missing (prod containers may
+    not ship LibreOffice), conversion fails, or the timeout trips, so the
+    caller falls back to a text snippet.
+    """
+    soffice = shutil.which("soffice") or shutil.which("libreoffice")
+    if not soffice:
+        return None
+    try:
+        import fitz  # PyMuPDF
+    except ImportError:
+        return None
+
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, f"artifact.{format}")
+        with open(src, "wb") as fh:
+            fh.write(content)
+        # Per-call user profile dir avoids LibreOffice's single-profile lock
+        # contention when multiple previews convert concurrently.
+        profile = os.path.join(td, "profile")
+        try:
+            subprocess.run(
+                [
+                    soffice, "--headless", "--nologo", "--nofirststartwizard",
+                    f"-env:UserInstallation=file://{profile}",
+                    "--convert-to", "pdf", "--outdir", td, src,
+                ],
+                capture_output=True, timeout=90, check=False,
+            )
+        # rationale: preview generation best-effort; soffice failure → text fallback
+        except Exception as e:
+            logger.debug("soffice_convert_failed", format=format, error=str(e)[:120])
+            return None
+
+        pdf_path = os.path.join(td, "artifact.pdf")
+        if not os.path.exists(pdf_path):
+            logger.debug("soffice_no_pdf_output", format=format)
+            return None
+        try:
+            doc = fitz.open(pdf_path)
+            if doc.page_count == 0:
+                doc.close()
+                return None
+            pix = doc[0].get_pixmap(matrix=fitz.Matrix(150 / 72, 150 / 72))
+            png_bytes = pix.tobytes("png")
+            doc.close()
+            return png_bytes
+        # rationale: preview generation best-effort; absence of preview is acceptable
+        except Exception as e:
+            logger.debug("office_png_rasterise_failed", format=format, error=str(e)[:120])
+            return None
 
 
 def _preview_text_fallback(content: bytes, format: str) -> bytes | None:

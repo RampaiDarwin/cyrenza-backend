@@ -1,0 +1,48 @@
+id: cre_legal_transaction_memo
+name: CRE Legal Transaction Memo
+guidance: >-
+  Commercial real estate legal-transaction memo distinct from
+  cre_investment_memo (financial / IC) and lease_review (lease
+  abstraction). Covers acquisition / disposition / financing /
+  development legal-side workflow including title + survey
+  review, environmental due diligence, structuring (LLC / TIC /
+  REIT / 1031 exchange), financing-document negotiation,
+  estoppel + SNDA, condominium structuring, and ground-lease
+  drafting.
+sections:
+  - heading: Transaction Overview
+    min_words: 250
+    required: true
+    guidance: Property + parties + transaction type (acquisition / disposition / refinancing / development / 1031 exchange / sale-leaseback). Buyer / seller representation. Total consideration. Closing target.
+  - heading: Title + Survey Review
+    min_words: 400
+    required: true
+    guidance: Title commitment review — Schedule A confirmation, Schedule B-2 exceptions categorisation. Survey + ALTA/NSPS Land Title Survey. Encroachments + easements + restrictions. Title insurance endorsements (ALTA 9 + 8.1 + zoning + access + survey). Title-curative actions.
+  - heading: Environmental Due Diligence
+    min_words: 400
+    required: true
+    guidance: Phase I ESA review. RECs + REC-elevations. Phase II if triggered. CERCLA + state-environmental liability. Bona-fide-prospective-purchaser defense considerations. Brownfield-program eligibility. Environmental indemnity + escrow + insurance.
+  - heading: Entity + Tax Structuring
+    min_words: 450
+    required: true
+    guidance: LLC / corporation / partnership / TIC / DST / REIT structure. 1031 like-kind exchange qualification + intermediary structure. Opportunity-Zone qualification. Pass-through treatment. State-tax considerations. UBTI considerations for tax-exempt investors.
+  - heading: Purchase + Sale Agreement Negotiation
+    min_words: 500
+    required: true
+    guidance: Material PSA terms — purchase price + adjustments + escrow. Reps + warranties survival. Indemnification baskets + caps. Conditions to closing. Default + remedies. Earnest-money deposit. Closing-date mechanics. Post-closing prorations + adjustments.
+  - heading: Financing-Side Documentation
+    min_words: 450
+    required: true
+    guidance: Loan-document review (acquisition / construction / permanent / refinance). Carve-out (recourse) guarantees. Completion / non-recourse-spring carve-outs. SNDA + estoppel certificates from major tenants. Mezzanine financing intercreditor. Loan-modification considerations.
+  - heading: Lease-Side Coordination
+    min_words: 400
+    required: true
+    guidance: Major-tenant lease review (top-3 + significant). Estoppel-certificate procurement. SNDA negotiation. Existing-lease-defaults review. Lease-assignment provisions. Below-market lease + above-market lease economic-impact disclosure.
+  - heading: Closing + Post-Closing
+    min_words: 400
+    required: true
+    guidance: Closing-checklist coordination. Title insurance binding + endorsements. Closing-statement preparation. Recording priorities. Tax-bill prorations + special-assessments. Post-closing tail items (cleanup + amendments + retroactive-deed-recordings).
+  - heading: Risk + Recommendation
+    min_words: 300
+    required: true
+    guidance: Material-deal-risk assessment. Pricing / structure adjustments recommended. Specific recommendations + ownership + timeline.

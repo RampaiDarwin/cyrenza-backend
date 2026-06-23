@@ -4,6 +4,29 @@ guidance: >-
   Investor-retail audience. Gross / net yield and cash-on-cash are all
   required — no single-metric summary. Expense budget must be itemised
   and sourced; comparable rents cited with addresses and dates.
+vertical: residential_real_estate
+sub_domain: Investment
+region: global
+aliases:
+  - "rental yield report"
+  - "rental yield analysis"
+  - "investment yield report"
+  - "rental return report"
+  - "buy-to-let yield report"
+document_dna: >-
+  Voice and conventions of a rental yield report (investor-retail audience):
+  (1) Gross yield, net yield, AND cash-on-cash are ALL required — no single-
+  metric summary. (2) The operating-expense budget is itemised and sourced.
+  (3) Comparable rents are cited with addresses and dates. (4) A break-even
+  analysis is included. (5) Risks and assumptions are stated; investor
+  register, every number sourced.
+required_inputs:
+  - The property and acquisition cost
+  - The rental market
+  - Comparable rents (with addresses)
+  - The operating-expense budget
+  - Financing terms
+  - The yield targets
 sections:
   - heading: Property and Acquisition Summary
     min_words: 220

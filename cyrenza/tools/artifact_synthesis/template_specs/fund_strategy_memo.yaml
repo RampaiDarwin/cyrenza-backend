@@ -5,6 +5,29 @@ guidance: >-
   supported by specific market data. Track Record section is named
   deals with realised returns. Fund Structure and Terms references
   specific legal mechanics.
+vertical: finance
+sub_domain: Fundraising
+region: global
+aliases:
+  - "fund strategy memo"
+  - "fund strategy"
+  - "investment strategy memo (fund)"
+  - "fund thesis memo"
+  - "fundraising strategy memo"
+document_dna: >-
+  Voice and conventions of a fund-strategy memo (fundraising or re-up): (1)
+  The investment thesis is supported by SPECIFIC market data. (2) The Track
+  Record section is NAMED deals with REALISED returns, not aggregates. (3) The
+  investable universe and sourcing differentiation are stated. (4) Portfolio
+  construction and pacing are quantified. (5) Fund structure and terms
+  reference specific legal terms; LP-facing register.
+required_inputs:
+  - The investment thesis
+  - The market opportunity
+  - The investable universe
+  - The sourcing edge
+  - The team and track record (named deals)
+  - Fund terms
 sections:
   - heading: Investment Thesis
     min_words: 380

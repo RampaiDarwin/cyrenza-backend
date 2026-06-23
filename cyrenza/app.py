@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from fastapi.responses import JSONResponse
 
-from cyrenza.config import get_settings
+from cyrenza.config import get_settings, should_start_background_loops
 from cyrenza.db import lifespan_db, get_session, get_redis
 from cyrenza.agents.registry import AgentRegistry
 from cyrenza.exceptions import CyrenzaError, RateLimitError
@@ -23,9 +23,15 @@ from cyrenza.routers import (
     workspaces, vault, artifacts, billing, api_keys,
     org, admin, schedules, webhooks, gdpr, templates,
     workflows, connectors, firm_knowledge,
+    firm_knowledge_reads,         # user-facing read surface over the moat
     eval as eval_router,          # Tranche 9 9A
     watchers as watchers_router,  # Tranche 9 9B
     batches as batches_router,    # Tier A2 — batch-run status
+    daily_brief as daily_brief_router,  # Capability 5 — proactive daily brief
+    matters as matters_router,    # Phase H Week 3 — matter dashboard endpoints
+    matter_shares as matter_shares_router,  # Phase I (B) — external shares
+    mcp as mcp_router,            # Phase I (2026-05-16) — Cyrenza-as-MCP-server
+    citations as citations_router,  # 2026-05-20 — opaque citation-handle resolver
 )
 
 logger = structlog.get_logger(__name__)
@@ -67,6 +73,38 @@ async def lifespan(app: FastAPI):
     from cyrenza.security.secret_guard import assert_production_secrets_configured
     assert_production_secrets_configured(settings)
 
+    # Remediation Phase 1.2: LOUD provider preflight. A deploy with no working
+    # brain used to boot green and then fail every request (chat, routing,
+    # vault, memory). This does not block boot — local/dev may run keyless on
+    # purpose — but an operator now sees the degradation in the first seconds of
+    # logs instead of discovering it through user-facing failures.
+    try:
+        from cyrenza.llm.registry import chat_provider_configured
+        from cyrenza.rag.embeddings import embeddings_configured
+
+        _chat_ok = chat_provider_configured(settings)
+        _emb_ok = embeddings_configured()
+        if not _chat_ok or not _emb_ok:
+            logger.error(
+                "provider_preflight_degraded",
+                chat_configured=_chat_ok,
+                embeddings_configured=_emb_ok,
+                hint=(
+                    "No working LLM/embeddings provider. Chat/routing/vault/memory "
+                    "will fail or degrade. Set GOOGLE_API_KEY + CHAT_PROVIDER=gemini "
+                    "+ EMBEDDING_PROVIDER=gemini (free tier) or a paid provider key."
+                ),
+            )
+        else:
+            logger.info(
+                "provider_preflight_ok",
+                chat_provider=(settings.chat_provider or "default"),
+                embeddings_provider=settings.embedding_provider,
+            )
+    # rationale: preflight is informational; never block boot on the check itself
+    except Exception as _pf_err:
+        logger.warning("provider_preflight_failed", error=str(_pf_err)[:200])
+
     async with lifespan_db():
         # Initialize centralized tracing
         from cyrenza.observability.tracing import init_tracing
@@ -98,11 +136,21 @@ async def lifespan(app: FastAPI):
                 f"{settings.database_url.split('://')[0] or 'unknown'}."
             )
 
-        if _engine and settings.environment == "development":
-            # PR-I3: dev boot applies Alembic migrations instead of calling
-            # Base.metadata.create_all(). One code path for schema evolution
-            # in dev matches production, so schema drift surfaces locally
-            # before it can land in a PR.
+        if _engine and is_postgres and settings.run_migrations_on_boot:
+            # Remediation Phase 1.3: apply Alembic migrations on boot in EVERY
+            # environment, not just dev. Previously this was gated to
+            # `environment == "development"`, so PRODUCTION ran on whatever
+            # schema happened to already exist — the root cause behind the
+            # "DB doesn't connect properly / data gets wiped" class of failures
+            # (a model expecting a column the prod DB never got). One schema-
+            # evolution path (alembic) across dev + prod.
+            #
+            # Opt out with RUN_MIGRATIONS_ON_BOOT=false when a separate deploy
+            # step owns migrations (`python -m scripts.migrate`) — recommended
+            # for multi-instance rollouts, where running this once as a Cloud
+            # Run Job avoids N instances racing CREATE TABLE at boot. (A
+            # Postgres advisory lock to make in-app migration multi-instance-
+            # safe is deferred to Phase 7 — it needs real-PG validation.)
             from pathlib import Path
 
             from alembic import command as _alembic_command
@@ -115,7 +163,7 @@ async def lifespan(app: FastAPI):
                 _alembic_command.upgrade(cfg, "head")
 
             await asyncio.to_thread(_run_upgrade)
-            logger.info("Dev mode: alembic upgrade head applied")
+            logger.info("alembic_upgrade_head_applied", environment=settings.environment)
 
         # RLS policies apply in every environment that uses PostgreSQL —
         # not just dev. The startup audit fails the boot if any expected
@@ -130,10 +178,21 @@ async def lifespan(app: FastAPI):
         if settings.environment == "development":
             await _seed_dev_user()
 
-        # Load agents
+        # Phase G1 — seed the procedure-library catalog. Runs in every
+        # environment so prod ships with the same catalog as dev. Idempotent;
+        # safe to run on every boot. Failures degrade — logged, but never
+        # block startup, since the catalog endpoints fail-soft when empty.
+        await _seed_catalog_workflows()
+
+        # Load agents. We attach to app.state for request-scoped lookup AND
+        # bind the module-level singleton so background tasks (which don't
+        # have access to app.state) can call ``get_registry()``.
         registry = AgentRegistry(settings.agent_definitions_path)
         registry.load()
         app.state.agent_registry = registry
+        # Bind the module-level singleton for background-task use.
+        from cyrenza.agents import registry as _registry_module
+        _registry_module._registry = registry
         logger.info(f"Loaded {registry.count} agents")
 
         # Startup validation: fail fast if agent registry is degraded. This
@@ -202,18 +261,32 @@ async def lifespan(app: FastAPI):
                 mark_embeddings_degraded,
                 schedule_retry as _schedule_embedding_retry,
             )
-            from cyrenza.rag.embeddings import embed_batch
+            from cyrenza.rag.embeddings import embed_batch, embeddings_configured
 
-            # Only attempt if OpenAI key looks valid (avoids a guaranteed
-            # 401 on the first call).
-            if settings.openai_api_key and settings.openai_api_key != "sk-...":
+            if not settings.precompute_agent_embeddings:
+                # Skip the (potentially hundreds of) startup embedding calls.
+                # Routing degrades to the deterministic KEYWORD fallback until
+                # embeddings are computed. Useful for fast/cheap boots and for
+                # the Slice-1 e2e (a credit memo is pure synthesis — no RAG) so
+                # a free-tier embeddings quota isn't spent just to start.
+                mark_embeddings_degraded("precompute disabled (precompute_agent_embeddings=false)")
+                logger.info(
+                    "agent_embeddings_precompute_skipped",
+                    hint="routing uses keyword fallback; set PRECOMPUTE_AGENT_EMBEDDINGS=true for semantic routing",
+                )
+            elif embeddings_configured():
+                # Pluggable check — works for openai / gemini / ollama. This
+                # previously hardcoded `openai_api_key`, so a gemini-only deploy
+                # never computed embeddings and silently ran degraded routing
+                # forever. Now any configured provider drives the precompute.
                 compute_agent_embeddings(registry, embed_fn=embed_batch)
             else:
-                # Known-missing key -> mark degraded without attempting.
-                mark_embeddings_degraded("OpenAI API key not configured")
+                mark_embeddings_degraded("no embeddings provider configured")
 
-            # If startup compute didn't succeed, schedule background retry.
-            if not _is_embeddings_ready():
+            # Schedule a background retry only when precompute is ENABLED but
+            # didn't succeed (e.g. provider briefly down). When precompute is
+            # disabled, degraded routing is intentional — don't retry.
+            if settings.precompute_agent_embeddings and not _is_embeddings_ready():
                 def _retry_compute():
                     compute_agent_embeddings(registry, embed_fn=embed_batch)
                 _schedule_embedding_retry(
@@ -226,7 +299,7 @@ async def lifespan(app: FastAPI):
                     hint="Running without embedding-based routing. "
                     "Background retry scheduled. Monitor cyrenza_routing_embeddings_ready gauge.",
                 )
-            else:
+            elif _is_embeddings_ready():
                 logger.info(
                     "agent_routing_ready",
                     mode="embeddings",
@@ -278,22 +351,38 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"Pending ingestion retry failed: {e}")
 
-        # Start scheduler
+        # Background loops (T-AE Phase 0 P0.4):
+        #   * "all"    — start scheduler + sync engine here (legacy).
+        #   * "worker" — start them here (this IS the worker process).
+        #   * "api"    — skip; the sibling worker Cloud Run service
+        #                owns the background loops so request-path
+        #                instances don't contend with Sunday 2am eval
+        #                runs or the 60s scheduler tick.
         from cyrenza.observability.task_manager import spawn as _spawn_task
-        from cyrenza.scheduler.runner import scheduler_loop
-        scheduler_task = _spawn_task("scheduler_loop", scheduler_loop(interval=60))
-        logger.info("Scheduler started")
+        if should_start_background_loops(settings.entrypoint_mode):
+            from cyrenza.scheduler.runner import scheduler_loop
+            scheduler_task = _spawn_task(
+                "scheduler_loop", scheduler_loop(interval=60),
+            )
+            logger.info(
+                "Scheduler started",
+                entrypoint_mode=settings.entrypoint_mode,
+            )
 
-        # Start connector sync engine
-        from cyrenza.connectors.sync_engine import sync_engine_loop
-        sync_engine_task = _spawn_task(
-            "connector_sync_engine",
-            sync_engine_loop(interval=settings.connector_sync_interval),
-        )
+            from cyrenza.connectors.sync_engine import sync_engine_loop
+            sync_engine_task = _spawn_task(
+                "connector_sync_engine",
+                sync_engine_loop(interval=settings.connector_sync_interval),
+            )
+        else:
+            logger.info(
+                "Background loops skipped — this is an api-only instance; "
+                "scheduler + sync engine run in the sibling worker service",
+                entrypoint_mode=settings.entrypoint_mode,
+            )
 
-        # Phase 4: event-loop lag sampler. Reports
-        # `cyrenza_event_loop_lag_seconds` every second so ops can tell
-        # when the loop is saturated.
+        # Phase 4: event-loop lag sampler. Always on — observability is
+        # relevant in every deployment mode.
         from cyrenza.observability.metrics import event_loop_lag_sampler
         lag_task = _spawn_task(
             "event_loop_lag_sampler", event_loop_lag_sampler(interval=1.0),
@@ -379,6 +468,18 @@ def create_app() -> FastAPI:
                     message = {**message, "headers": headers}
                 elif message["type"] == "http.response.body" and not message.get("more_body", False):
                     duration_ms = (_time.monotonic() - start) * 1000
+                    # R10 — flush per-request cost accumulator before
+                    # the log line so the histogram observation and the
+                    # http_request log line carry the same request_id.
+                    try:
+                        from cyrenza.observability.metrics import flush_request_cost
+                        await flush_request_cost(
+                            request_id,
+                            outcome="ok" if status_code < 400 else "error",
+                        )
+                    # rationale: flush is best-effort observability; never break the response
+                    except Exception:
+                        pass
                     logger.info("http_request",
                                 method=request.method,
                                 path=request.url.path,
@@ -433,6 +534,17 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/v1")
     app.include_router(chat.router, prefix="/v1")
     app.include_router(conversations.router, prefix="/v1")
+    app.include_router(citations_router.router, prefix="/v1")
+    # Phase H Week 3 — matter dashboard endpoints (read-only).
+    # Writes to the workplan go through the chat pipeline's
+    # update_matter_workplan tool; there is deliberately no PATCH
+    # endpoint here in v1.
+    app.include_router(matters_router.router, prefix="/v1")
+    # Phase I (B) — matter shares: authenticated mgmt + public viewer.
+    app.include_router(
+        matter_shares_router.authenticated_router, prefix="/v1",
+    )
+    app.include_router(matter_shares_router.public_router)
     app.include_router(agents.router, prefix="/v1")
     app.include_router(users.router, prefix="/v1")
     app.include_router(workspaces.router, prefix="/v1")
@@ -442,6 +554,11 @@ def create_app() -> FastAPI:
     app.include_router(api_keys.router, prefix="/v1")
     app.include_router(org.router, prefix="/v1")
     app.include_router(admin.router, prefix="/v1")
+    # Platform-admin namespace consumed by the Cyrenza admin app
+    # (apps/admin/). Distinct from /v1/admin/* — see
+    # cyrenza/routers/platform/__init__.py docstring.
+    from cyrenza.routers import platform as platform_routers
+    app.include_router(platform_routers.router, prefix="/v1")
     app.include_router(schedules.router, prefix="/v1")
     app.include_router(webhooks.router, prefix="/v1")
     app.include_router(gdpr.router, prefix="/v1")
@@ -455,6 +572,14 @@ def create_app() -> FastAPI:
     # Tranche 9 9B — Watchers CRUD + firings feed.
     app.include_router(watchers_router.router, prefix="/v1")
     app.include_router(batches_router.router, prefix="/v1")
+    # Capability 5 — daily-brief user endpoints (auth required, /v1).
+    app.include_router(daily_brief_router.router, prefix="/v1")
+    # Firm-knowledge reads — user-facing view over the moat (auth, /v1).
+    app.include_router(firm_knowledge_reads.router, prefix="/v1")
+    # Phase I (2026-05-16) — Cyrenza-as-MCP-server. POST /v1/mcp/messages
+    # (auth required via per-tenant API key) + GET /v1/mcp/manifest
+    # (unauthenticated discovery).
+    app.include_router(mcp_router.router)
 
     # Prometheus metrics endpoint
     if settings.metrics_enabled:
@@ -477,6 +602,38 @@ def create_app() -> FastAPI:
 # ---------------------------------------------------------------------------
 # Dev user seeding
 # ---------------------------------------------------------------------------
+
+async def _seed_catalog_workflows() -> None:
+    """Phase G1 — seed pre-shipped procedure-library workflows from
+    ``cyrenza/agents/catalog/**/*.yaml`` into the platform tenant.
+
+    Idempotent: safe to call on every boot. Per-YAML failures degrade
+    (logged and counted in the summary); a single bad file does not
+    abort the seed.
+    """
+    try:
+        from cyrenza.db import _session_factory
+        from sqlalchemy import text
+        from cyrenza.workflows.catalog_loader import seed_catalog_workflows
+
+        if not _session_factory:
+            return
+
+        is_postgres = "postgresql" in settings.database_url
+
+        async with _session_factory() as session:
+            async with session.begin():
+                if is_postgres:
+                    # Cross-tenant write into the platform tenant — needs
+                    # admin bypass since startup runs without a request
+                    # tenant context.
+                    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+                summary = await seed_catalog_workflows(session)
+            logger.info("catalog_workflows_seeded", **summary)
+    # rationale: catalog seed best-effort; degraded startup preferred over boot failure
+    except Exception as e:
+        logger.warning(f"Catalog workflow seeding failed: {e}")
+
 
 async def _seed_dev_user() -> None:
     """Create dev tenant + user + workspace if they don't exist. Dev mode only."""

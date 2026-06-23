@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
 
 router = APIRouter(tags=["gdpr"])
 
@@ -33,6 +33,7 @@ async def request_account_deletion(
         # response shape stays consistent (frontend reads `purge_date` for
         # banner display).
         from datetime import timedelta
+
         from cyrenza.security.data_purge import DELETION_RETENTION_DAYS
         purge_date_dt = (
             user.deletion_requested_at + timedelta(days=DELETION_RETENTION_DAYS)
@@ -94,6 +95,7 @@ async def get_deletion_status(
 
     if user.status == "deletion_pending" and user.deletion_requested_at:
         from datetime import timedelta
+
         from cyrenza.security.data_purge import DELETION_RETENTION_DAYS
         purge_date = user.deletion_requested_at + timedelta(days=DELETION_RETENTION_DAYS)
         return {

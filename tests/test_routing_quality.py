@@ -54,9 +54,7 @@ import pytest
 from tests.routing_ground_truth import (
     ALL_GROUND_TRUTH,
     GroundTruthPair,
-    industry_ground_truth,
 )
-
 
 # =============================================================================
 # Coverage sanity checks
@@ -67,31 +65,30 @@ class TestGroundTruthCoverage:
     """Defensive checks against accidental ground-truth deletion."""
 
     def test_minimum_pair_count(self):
-        """Suite must have at least 100 ground-truth pairs."""
-        assert len(ALL_GROUND_TRUTH) >= 100, (
+        """Suite must carry a meaningful number of ground-truth pairs.
+
+        Re-scoped after the CRE refocus: the pre-pivot floor of 100 assumed
+        8 verticals. CRE alone carries the suite now, so the floor is 30.
+        """
+        assert len(ALL_GROUND_TRUTH) >= 30, (
             f"Ground truth has only {len(ALL_GROUND_TRUTH)} pairs — "
-            "must be >= 100"
+            "must be >= 30"
         )
 
-    def test_all_eight_industries_covered(self):
-        """Every industry must have at least 10 ground-truth pairs."""
+    def test_cre_is_well_covered(self):
+        """Commercial real estate (the live vertical) must be well covered.
+
+        Re-scoped after the CRE refocus: the other 7 verticals are shelved,
+        so the old all-8-industries assertion is structurally impossible. We
+        assert CRE depth instead; a small finance holdover (the cross-vertical
+        credit-memo pair) is allowed but not required.
+        """
         per_industry = Counter(p.expected_industry for p in ALL_GROUND_TRUTH)
-        expected_industries = {
-            "finance",
-            "legal",
-            "insurance",
-            "commercial_real_estate",
-            "residential_real_estate",
-            "marketing",
-            "consulting",
-            "business",
-        }
-        missing = expected_industries - set(per_industry.keys())
-        assert not missing, f"Missing industries: {missing}"
-        thin = {
-            ind: cnt for ind, cnt in per_industry.items() if cnt < 10
-        }
-        assert not thin, f"Industries with <10 pairs: {thin}"
+        cre = per_industry.get("commercial_real_estate", 0)
+        assert cre >= 15, (
+            f"commercial_real_estate has only {cre} ground-truth pairs — "
+            "must be >= 15 (CRE is the live vertical)"
+        )
 
     def test_every_pair_has_acceptable_agents(self):
         """No pair can have an empty acceptable_agents set."""

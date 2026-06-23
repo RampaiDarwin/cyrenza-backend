@@ -1,0 +1,63 @@
+id: closing_timeline_memo
+name: Residential Closing Timeline Memo
+guidance: >-
+  Timeline + task-list memo from contract acceptance through
+  closing for a residential transaction. Tracks critical dates
+  (inspection deadline, financing contingency removal, appraisal,
+  HOA docs, closing date, possession). Distributed to buyer,
+  seller, cooperating agents, lender, title company, and escrow.
+vertical: residential_real_estate
+sub_domain: Transaction
+region: US
+aliases:
+  - "closing timeline memo"
+  - "closing timeline"
+  - "transaction timeline memo"
+  - "escrow timeline memo"
+  - "contract-to-close timeline"
+document_dna: >-
+  Voice and conventions of a residential closing-timeline memo: (1) Tracks the
+  path from contract acceptance to closing. (2) Names the CRITICAL DATES —
+  inspection deadline, financing-contingency removal, appraisal, HOA docs,
+  closing, possession. (3) Organises tasks week by week. (4) Flags red flags
+  and contingency plans for each date at risk. (5) Coordinator register,
+  concrete and date-anchored.
+required_inputs:
+  - The contract and key dates
+  - The contingencies
+  - The financing timeline
+  - The parties
+  - The closing / possession dates
+sections:
+  - heading: Transaction Overview
+    min_words: 200
+    required: true
+    guidance: Property address, parties (buyer, seller, buyer-agent, listing-agent, lender, title-company, escrow, attorney if applicable). Contract date, closing date target, contingency-period dates.
+  - heading: Week 1 Tasks (Post-Acceptance)
+    min_words: 400
+    required: true
+    guidance: Post-acceptance week-1 — earnest-money deposit to escrow, loan application + pre-approval conversion to formal application, title order, inspection scheduling + completion, homeowner insurance shopping, HOA document request. Each with responsible party + deadline.
+  - heading: Week 2-3 Tasks (Inspection + Contingencies)
+    min_words: 400
+    required: true
+    guidance: Inspection-contingency response (accept-as-is / request-repair / request-credit / cancel). Negotiation of inspection items. Specialist-inspections if warranted (structural engineer, environmental, sewer, pool, chimney). HOA-document review completion. Title-commitment review + curative actions.
+  - heading: Week 3-4 Tasks (Appraisal + Financing)
+    min_words: 400
+    required: true
+    guidance: Appraisal order by lender. Appraisal completion + review. Appraisal-gap response if low appraisal. Financing contingency removal. Loan-conditional-approval received. Underwriting-conditions resolution.
+  - heading: Week 4-5 Tasks (Pre-Close)
+    min_words: 400
+    required: true
+    guidance: Loan clear-to-close. Closing-disclosure (CD) 3-business-day rule compliance. Final walkthrough scheduling. Homeowner insurance binder. HOA-transfer fees + estoppel. Title-curative completion. Buyer-final-funds-prep (certified funds or wire).
+  - heading: Closing Day + Possession
+    min_words: 350
+    required: true
+    guidance: Closing location, scheduled time, participants (buyer, seller, agents, lender rep, title / escrow officer, attorneys). Documents to sign. Funds disbursement. Keys + possession (at close vs delayed). Walk-through-to-close timing.
+  - heading: Post-Close Tasks
+    min_words: 300
+    required: true
+    guidance: Utility transfer, mail forwarding, insurance effective-date, HOA onboarding, recording confirmation, deed + final-documents to buyer, closing-statement to buyer + seller, tax-assessment re-set, any post-close credit distributions.
+  - heading: Red Flags + Contingency Plans
+    min_words: 300
+    required: true
+    guidance: Potential issues + contingency plans — appraisal-comes-in-low, loan-denial, inspection-reveals-material-issue, title-issue, HOA-assessment-discovery, seller-breach, buyer-breach. Each with recommended response.

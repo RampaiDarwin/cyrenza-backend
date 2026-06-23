@@ -1,0 +1,67 @@
+workflow_id: finance.equity_research.draft-sector-primer
+name: Draft Sector Primer
+
+catalog:
+  vertical: finance
+  practice_area: equity_research
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a sector primer covering structure, key players,
+    economic drivers, regulatory environment, valuation framework,
+    cyclical positioning, and key debates. Suitable for analyst
+    team grounding when initiating sector coverage or onboarding
+    a new analyst.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: sector_definition
+      label: Sector definition (industry + sub-segment + geography)
+      type: text
+      required: true
+    - id: focus_companies
+      label: Focus companies for the primer (5-15 tickers)
+      type: text
+      required: true
+
+spec:
+  agent_id: finance-equity-research
+  intent: |
+    Produce a sector primer for analyst onboarding or initiation
+    coverage.
+  procedure: |
+    1. capiq_query for sector financials and trading multiples
+       across the focus company set.
+    2. web_search for sector trends, regulatory developments,
+       recent M&A activity.
+    3. firm_knowledge_check on "sector primer template equity
+       research analyst onboarding" for firm structure.
+    4. Synthesize a primer with these sections:
+       - Sector overview (size, growth, segments, geographies)
+       - Structure analysis (Porter five forces summary)
+       - Key players (table: company, market cap, business model,
+         segment focus, growth profile)
+       - Economic drivers (revenue: volume, price, mix; margin:
+         scale, mix, input costs)
+       - Regulatory environment
+       - Valuation framework (preferred multiples + their
+         interpretation; sector-specific metrics like RPK for
+         airlines or NIM for banks)
+       - Cyclical positioning (where in the cycle, what cycle-
+         end indicators look like)
+       - Key debates (3-5 central investment-thesis questions
+         analysts should form views on)
+       - Recommended further reading
+  house_rules: |
+    - Numeric claims must carry citation markers — [CAPIQ:...] for
+      financials + multiples, [WEB:...] for trends + research.
+    - Key players: 8-15 companies; fewer than 8 misses the sector
+      shape; more than 15 dilutes focus.
+    - Valuation framework: cite the SECTOR-PREFERRED multiples
+      (e.g., EV/EBITDAR for capital-intensive, P/B for banks);
+      generic multiples are weaker.
+    - Key debates: framed as YES/NO answerable; vague debates
+      ("growth vs. value") get rejected.
+    - Cyclical positioning: explicit point in cycle with leading
+      indicators that would suggest a turn.
+  output_template_id: null
+  plan_mode_policy: always

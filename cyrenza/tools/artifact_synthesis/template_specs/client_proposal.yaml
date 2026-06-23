@@ -5,6 +5,33 @@ guidance: >-
   explicit fee structure (not "to be discussed"). Workstreams section
   names specific deliverables per workstream. References require named
   clients with permissions.
+vertical: consulting
+sub_domain: Business Development
+region: global
+aliases:
+  - "client proposal"
+  - "engagement proposal"
+  - "consulting proposal"
+  - "services proposal"
+  - "commercial proposal"
+document_dna: >-
+  Voice and conventions of a commercial engagement proposal:
+  (1) The Investment section carries an EXPLICIT fee structure — never "to be
+  discussed".
+  (2) Workstreams name SPECIFIC deliverables each, not generic activity.
+  (3) The approach is tailored to the client's stated objectives, not a
+  boilerplate methodology.
+  (4) Team credentials are tied to relevance; references are named clients
+  (with permission).
+  (5) Persuasive but credible; closes with clear next steps;
+  business-development register.
+required_inputs:
+  - The client's context and objectives
+  - The scope to propose
+  - The fee model / commercial terms
+  - The team and relevant credentials
+  - The timeline
+  - Reference clients (permissioned)
 sections:
   - heading: Executive Summary
     min_words: 260

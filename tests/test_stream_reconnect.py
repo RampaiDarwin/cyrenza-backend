@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import AsyncIterator
+from collections.abc import AsyncIterator
 
 import pytest
 
@@ -32,7 +32,6 @@ from cyrenza.pipeline.sse_accumulator import (
     sse_frame,
     stream_key,
 )
-
 
 # ---------------------------------------------------------------------------
 # In-memory Redis Streams fake
@@ -182,7 +181,7 @@ class FakeRedisStreams:
                 ),
                 timeout=block / 1000.0,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             return []
 
         snapshot = {}
@@ -219,7 +218,7 @@ def _id_tuple(entry_id: str) -> tuple[int, int]:
 
 
 def _sse_bytes(event_type: str, data: str = "{}", event_id: str = "uuid-xyz") -> bytes:
-    return f"event: {event_type}\nid: {event_id}\ndata: {data}\n\n".encode("utf-8")
+    return f"event: {event_type}\nid: {event_id}\ndata: {data}\n\n".encode()
 
 
 async def _mock_pipeline(events: list[tuple[str, str]]) -> AsyncIterator[bytes]:
@@ -609,10 +608,12 @@ class TestResumeGenerator:
 class TestResumeEndpointAuth:
     @pytest.mark.asyncio
     async def test_returns_404_for_unknown_stream(self, mock_redis):
-        from cyrenza.routers.chat import chat_completions_resume
-        from cyrenza.app_deps import AuthContext
-        from fastapi import HTTPException
         from unittest.mock import MagicMock
+
+        from fastapi import HTTPException
+
+        from cyrenza.app_deps import AuthContext
+        from cyrenza.routers.chat import chat_completions_resume
 
         # mock_redis from conftest is an AsyncMock; override hgetall
         # to return empty (stream doesn't exist).
@@ -632,10 +633,12 @@ class TestResumeEndpointAuth:
 
     @pytest.mark.asyncio
     async def test_returns_404_on_wrong_tenant(self, mock_redis):
-        from cyrenza.routers.chat import chat_completions_resume
-        from cyrenza.app_deps import AuthContext
-        from fastapi import HTTPException
         from unittest.mock import MagicMock
+
+        from fastapi import HTTPException
+
+        from cyrenza.app_deps import AuthContext
+        from cyrenza.routers.chat import chat_completions_resume
 
         mock_redis.hgetall = _async_return({
             "status": "completed",

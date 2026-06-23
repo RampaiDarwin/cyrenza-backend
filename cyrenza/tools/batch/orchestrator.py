@@ -29,7 +29,7 @@ import structlog
 from sqlalchemy import select
 
 from cyrenza.config import get_settings
-from cyrenza.models import BatchExtractionRow, BatchRunRow, VaultFileRow
+from cyrenza.models import BatchExtractionRow, VaultFileRow
 from cyrenza.observability.metrics import (
     record_batch_extract_success_ratio,
     record_batch_phase_duration,
@@ -282,7 +282,7 @@ async def run_batch_pipeline(
             ),
             timeout=settings.batch_total_timeout_seconds,
         )
-    except asyncio.TimeoutError:
+    except TimeoutError:
         truncated_by_timeout = True
         record_batch_timeout(agent_industry=industry)
         logger.warning(

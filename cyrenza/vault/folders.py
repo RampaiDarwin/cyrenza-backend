@@ -31,7 +31,7 @@ so call sites stay thin.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from datetime import UTC
 
 import structlog
 from fastapi import HTTPException
@@ -369,12 +369,12 @@ async def soft_delete_folder(
     Returns the number of files affected (folders are included in the
     audit log but not the return value).
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     folder = await get_folder_or_404(
         folder_id, tenant_id, workspace_id, db,
     )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     # Collect every folder in the subtree (including the root).
     subtree_stmt = select(VaultFolderRow).where(

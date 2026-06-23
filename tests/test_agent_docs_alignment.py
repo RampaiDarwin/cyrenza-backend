@@ -26,9 +26,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import pytest
 import yaml
-
 
 _AGENT_ROOT = Path("cyrenza/agents/definitions")
 # 6 templates that are intentionally generic fallbacks — agents mapped to
@@ -44,12 +42,15 @@ def _load_agents() -> list[tuple[Path, dict[str, Any]]]:
     Tranche 10: skip ``_system/*`` (internal agents like
     ``system-reviewer``).
     """
+    _skip = {"_system", "_archive_history", "_archetype_references",
+             "_defaults", "_archived"}
     out: list[tuple[Path, dict[str, Any]]] = []
     for p in sorted(_AGENT_ROOT.rglob("*.yaml")):
-        if "_system" in p.parts:
+        if _skip & set(p.parts):
             continue
         spec = yaml.safe_load(p.read_text()) or {}
-        if isinstance(spec, dict) and "agent_id" in spec:
+        if (isinstance(spec, dict) and "agent_id" in spec
+                and spec.get("status", "active") == "active"):
             out.append((p, spec))
     return out
 
@@ -101,13 +102,16 @@ def _humanise(artifact_type: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Fleet size guard — the 80-agent count is load-bearing for Stage 6 asserts.
+# Fleet size guard — catches an unintended drop/add to the user-facing roster.
 # ---------------------------------------------------------------------------
 
 
-def test_fleet_is_80_agents():
+def test_user_facing_fleet_size():
+    # Phase 1 (CRE refocus): 18 user-facing agents = 17 CRE + finance-credit-memo
+    # (the proven slice, kept). The other 7 verticals are archived under
+    # _archived/ and excluded by _load_agents. See docs/CYRENZA_NORTH_STAR.md.
     agents = _load_agents()
-    assert len(agents) == 80, f"expected 80 agents, got {len(agents)}"
+    assert len(agents) == 20, f"expected 20 user-facing agents (Phase 1 CRE refocus + 2 Tier-1 wedge agents), got {len(agents)}"
 
 
 # ---------------------------------------------------------------------------

@@ -22,7 +22,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-
 # =============================================================================
 # error_event deprecation doc is present
 # =============================================================================
@@ -94,7 +93,7 @@ def test_record_stream_rate_limited_is_callable() -> None:
 def test_record_tool_json_parse_failed_is_callable() -> None:
     from cyrenza.observability.metrics import record_tool_json_parse_failed
     record_tool_json_parse_failed(tool_name="")
-    record_tool_json_parse_failed(tool_name="rag_query")
+    record_tool_json_parse_failed(tool_name="web_search")
 
 
 # =============================================================================
@@ -115,9 +114,9 @@ async def test_chat_completions_rejects_11th_concurrent_stream(monkeypatch) -> N
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
+    from cyrenza.app_deps import get_current_user, get_session
     from cyrenza.routers import chat as chat_mod
     from cyrenza.routers.chat import router as chat_router
-    from cyrenza.app_deps import get_current_user, get_session
 
     app = FastAPI()
     app.include_router(chat_router, prefix="/v1")
@@ -179,7 +178,7 @@ def test_parse_error_flag_shape() -> None:
     with a ``_parse_error`` string when JSON parsing fails. The tool
     executor reads that field and synthesizes an error tool_result."""
     # Simulate the structure stream.py builds.
-    entry = {"id": "tu_1", "name": "rag_query", "input": {}}
+    entry = {"id": "tu_1", "name": "web_search", "input": {}}
     try:
         json.loads("{not valid json")
     except json.JSONDecodeError as e:

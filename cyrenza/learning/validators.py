@@ -12,7 +12,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-
 # Patterns that look like prompt injection / extraction attempts.
 _UNSAFE_PATTERNS: tuple[re.Pattern, ...] = (
     re.compile(r"<\|system\|>", re.IGNORECASE),

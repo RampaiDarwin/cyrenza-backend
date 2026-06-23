@@ -1,0 +1,76 @@
+id: brand_audit
+name: Brand Content Audit
+guidance: >-
+  Inverse-of-generate deliverable — scans existing brand content
+  (website copy, social posts, ad creative, sales collateral,
+  email campaigns) against the firm's brand standards and flags
+  violations. Built for brand marketers who need to answer "is
+  this content on-brand?" at scale. Every violation cites the
+  specific content piece + section + the brand-standard rule it
+  violates. Severity triage — blocking (off-brand, pull now) /
+  major (out of standards, revise on next cycle) / minor
+  (inconsistent, flag for style-guide review).
+vertical: marketing
+sub_domain: Brand / Content
+region: global
+aliases:
+  - "brand audit"
+  - "brand content audit"
+  - "content audit"
+  - "brand compliance audit"
+  - "brand consistency review"
+document_dna: >-
+  Voice and conventions of a brand content audit:
+  (1) Inverse-of-generate — SCANS existing content against the firm's brand
+  standards rather than producing new copy.
+  (2) Every violation cites the SPECIFIC content piece, its location, and the
+  exact brand-standard rule it breaks.
+  (3) Violations are severity-triaged — blocking (off-brand, pull now) / major
+  (out of standards, revise next cycle) / minor (inconsistent).
+  (4) Distinguishes on-brand from off-brand against NAMED standards, not taste;
+  gives a specific fix per violation and quantifies the violation rate.
+  (5) Never invents brand rules not in the provided standards; brand-manager
+  register, actionable and evidence-anchored.
+required_inputs:
+  - The content corpus being audited
+  - The firm's brand standards / style guide
+  - The channels in scope
+  - Severity thresholds (if any)
+  - Voice and visual guidelines
+sections:
+  - heading: Executive Summary
+    min_words: 200
+    required: true
+    guidance: Audit scope (content types + time range), brand standards used as the reference, headline findings (count by severity), action priority, audit coverage limitations.
+  - heading: Audit Scope + Methodology
+    min_words: 300
+    required: true
+    guidance: Content pieces reviewed (type + volume), brand-standard reference document (firm's brand guide version + date), review methodology (full review vs sample), reviewers + their expertise, calibration approach (inter-rater alignment if multiple reviewers).
+  - heading: Brand Standards Reference
+    min_words: 400
+    required: true
+    guidance: Summary of the brand standards applied — voice + tone principles, visual identity (logo / color / typography), messaging architecture (value propositions, taglines, positioning statements), claims substantiation requirements, accessibility + compliance standards. Cite the brand-guide version.
+  - heading: Blocking Violations
+    min_words: 400
+    required: true
+    guidance: Off-brand content that should be pulled / taken down immediately. Examples — unauthorised claims without substantiation, competitor-name or trade-dress violations, outdated product claims, accessibility failures on public content. Each violation cites the specific content piece + section + brand-standard rule violated.
+  - heading: Major Violations
+    min_words: 400
+    required: true
+    guidance: Content that's off-standard but doesn't require immediate pull. Examples — voice / tone deviations, messaging-architecture inconsistencies, visual-identity drift, inconsistent claims framing. Each violation cites the specific content piece + standard violated + recommended remediation.
+  - heading: Minor Findings
+    min_words: 300
+    required: true
+    guidance: Style-inconsistencies that don't violate but suggest the brand guide itself may need clarification. Examples — ambiguous phrasing in the guide leading to divergent interpretations, common phrasings missing from the guide. These inform the brand guide's next revision cycle.
+  - heading: Systemic Patterns
+    min_words: 400
+    required: true
+    guidance: Root-cause patterns across violations. Examples — specific teams or channels with higher off-brand rates (typically newer teams / faster-cadence channels); specific claim types frequently missing substantiation; specific visual-identity elements frequently misused. Pattern-level findings inform governance / training recommendations.
+  - heading: Remediation Plan
+    min_words: 400
+    required: true
+    guidance: Ordered action list. For each violation severity tier — pull / revise / flag, owner (marketing / legal / brand), timeline, resource requirement. Governance improvements (approval gates, training, brand-guide updates) that reduce future violations.
+  - heading: Appendix
+    min_words: 250
+    required: true
+    guidance: Full violation log with content piece / section / standard / severity / recommended fix. Content-review sample methodology + coverage rate if sampled.

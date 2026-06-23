@@ -4,6 +4,29 @@ guidance: >-
   GTM plan for a product launch. Launch Tier classification (T1/T2/T3)
   drives scope — must be set early. Sales and enablement readiness
   section names specific artefacts produced (decks, battlecards, FAQs).
+vertical: marketing
+sub_domain: Go-To-Market
+region: global
+aliases:
+  - "launch plan"
+  - "product launch plan"
+  - "gtm launch plan"
+  - "go-to-market launch plan"
+  - "launch readiness plan"
+document_dna: >-
+  Voice and conventions of a product launch plan: (1) The Launch TIER
+  classification (T1 / T2 / T3) drives scope and is set EARLY. (2) Positioning
+  is recapped. (3) The plan is phased with a channel plan per phase. (4) Sales
+  and enablement readiness NAMES specific artefacts produced (decks,
+  battlecards, FAQs). (5) Measurement and success criteria close it; launch
+  register.
+required_inputs:
+  - The launch and tier
+  - The positioning
+  - Audience / personas
+  - Key messages
+  - The phasing
+  - Sales-enablement artefacts
 sections:
   - heading: Launch Summary
     min_words: 240

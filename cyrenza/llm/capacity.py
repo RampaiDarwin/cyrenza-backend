@@ -9,7 +9,7 @@ cause.
 
 The fix is to move the semaphore out of the batch and into a
 single process-wide registry keyed by ``(provider, tier)``. Every
-caller — batch, create_artifact, rag_query's HyDE retry — acquires
+caller — batch, create_artifact, vault_search's HyDE retry — acquires
 against the same limiter, so the budget is provider-scoped, not
 batch-scoped.
 
@@ -25,7 +25,6 @@ from typing import Literal
 import anyio
 
 from cyrenza.config import get_settings
-
 
 Provider = Literal["anthropic", "openai", "google"]
 Tier = Literal["basic", "standard", "advanced", "expert", "frontier"]

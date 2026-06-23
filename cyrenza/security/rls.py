@@ -24,7 +24,10 @@ logger = structlog.get_logger(__name__)
 _TENANT_SCOPED_TABLES = [
     "activity_log",
     "agent_behavior_drift_alerts",
+    "agent_consultations",
     "agent_eval_runs",
+    # Phase H Week 1 — initiative-decision audit log per matter.
+    "agent_initiative_decisions",
     "agent_smoke_runs",
     "agent_watchers",
     "api_keys",
@@ -32,24 +35,55 @@ _TENANT_SCOPED_TABLES = [
     "artifact_review_rollups",
     "artifact_templates",
     "artifacts",
+    # Phase H Week 1 — durable queue for matter-scoped async work.
+    "async_work_queue",
+    "batch_extractions",
+    "batch_runs",
     "connector_configs",
     "connector_sync_logs",
     "conversations",
-    "execution_phase_logs",
-    "execution_plans",
+    "corpus_budget_approvals",
+    "corpus_runs",
+    "daily_brief_preferences",
+    "daily_briefs",
+    "document_entity_mentions",
+    # execution_phase_logs + execution_plans dropped in migration 080
+    # (Phase A truth cleanup — orchestration replay was pre-prod scaffolding).
     "failure_rate_daily",
     "firm_house_style",
     "firm_knowledge_ingest_queue",
+    "firm_knowledge_pov",
     "invitations",
+    # Phase H Week 1 — cross-conversation matter view.
+    "matter_conversation_links",
+    # Phase H Week 1 — agent's view of the matter.
+    "matter_workplans",
+    # Phase H Week 1 — first-class matter entity.
+    "matters",
+    # Phase I (A) — daily KPI rollups per matter.
+    "matter_kpi_snapshots",
+    # Phase I (D) — co-owner sidecar.
+    "matter_owners",
+    # Phase I (B) — external matter shares (token-auth at edge,
+    # tenant-scoped at table).
+    "matter_shares",
     "memories",
     "messages",
     "pending_ingestions",
     "routing_decisions",
+    "routing_threshold_proposals",
     "scheduled_runs",
+    "shadow_diffs",
+    "shadow_tests",
+    "streaming_message_snapshots",
     "tenant_embedding_budgets",
     "tenant_feature_flags",
+    "tenant_learning_effectiveness",
     "tenant_prompt_overrides",
     "tenant_quotas",
+    "tenant_routing_thresholds",
+    # Phase I (C) — learned per-tenant surfacing thresholds.
+    "tenant_surfacing_thresholds",
     "tenant_template_overrides",
     "tenant_trust_overrides",
     "tool_invocation_audit",
@@ -58,6 +92,7 @@ _TENANT_SCOPED_TABLES = [
     "users",
     "vault_files",
     "vault_folders",
+    "walls",
     "watcher_firings",
     "webhooks",
     "workflow_output_edits",

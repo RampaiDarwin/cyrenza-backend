@@ -10,7 +10,6 @@ import pytest
 
 from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
 
-
 # ---------------------------------------------------------------------------
 # Happy paths — must survive untouched
 # ---------------------------------------------------------------------------

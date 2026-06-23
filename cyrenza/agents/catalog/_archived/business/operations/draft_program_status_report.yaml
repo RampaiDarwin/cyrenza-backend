@@ -1,0 +1,56 @@
+workflow_id: business.operations.draft-program-status-report
+name: Draft Program Status Report
+
+catalog:
+  vertical: business
+  practice_area: operations
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a program / portfolio status report covering progress
+    against milestones, budget vs. actual, scope changes, key
+    decisions needed, risks + issues, and dependencies. RAG status
+    per work stream. Suitable for steering-committee review on
+    multi-workstream programs.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: program_data
+      label: Program data (milestones, budget actuals, work stream status)
+      type: vault_folder
+      required: true
+
+spec:
+  agent_id: business-program-portfolio
+  intent: |
+    Produce a program status report for steering committee review.
+  procedure: |
+    1. vault_analyze_folder on program data.
+    2. firm_knowledge_check on "program status report template
+       RAG steering committee" for firm structure.
+    3. Compute per work stream:
+       - Milestone progress (achieved / on-track / at-risk / missed)
+       - Budget actuals vs. plan
+       - Scope change log (since last report)
+       - Risk + issue register
+    4. Assign overall RAG status per work stream:
+       - Green: on-track on schedule + budget + scope
+       - Amber: at-risk on at least one dimension; mitigation in
+         progress
+       - Red: critical issue requiring escalation + intervention
+    5. Surface decisions needed from steering committee.
+    6. Map cross-workstream dependencies.
+    7. Generate DOCX with: executive summary, RAG dashboard,
+       per-workstream summary, decisions needed, risks, dependencies.
+  house_rules: |
+    - RAG: never auto-Green. If a workstream has unresolved risks,
+      it's at least Amber.
+    - Decisions: each decision requires (a) the question, (b) the
+      options, (c) the recommendation. Vague "leadership should
+      consider X" gets rejected.
+    - Risks vs. issues: distinguish — risks are potential, issues
+      are actual.
+    - Cross-workstream dependencies: surface even when nothing's
+      blocked yet — early visibility prevents cascading delays.
+    - Budget: present at TCV (total contract value) AND
+      run-rate; both views needed.
+  output_template_id: null

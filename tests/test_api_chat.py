@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch, AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
+
 from tests.conftest import auth_headers
 
 

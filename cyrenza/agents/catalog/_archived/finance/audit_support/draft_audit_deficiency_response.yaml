@@ -1,0 +1,62 @@
+# Audit Support — Draft Audit Deficiency Response
+workflow_id: finance.audit_support.draft-audit-deficiency-response
+name: Draft Audit Deficiency Response
+
+catalog:
+  vertical: finance
+  practice_area: audit_support
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Drafts a management response to an external auditor's deficiency
+    letter. For each finding, drafts a response acknowledging,
+    contesting, or providing remediation. Cites supporting documents
+    and identifies a remediation timeline.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: deficiency_letter
+      label: Auditor's deficiency / management letter
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: supporting_documents
+      label: Supporting documents folder (procedures, journal entries)
+      type: vault_folder
+      required: false
+
+spec:
+  agent_id: audit-support
+  intent: |
+    Draft a response to the auditor's deficiency letter. For each
+    deficiency, provide a substantive response: agree + remediate,
+    partially agree + clarify, or disagree + explain.
+  procedure: |
+    1. document_extract on the deficiency letter.
+    2. For each numbered deficiency, identify:
+       - The control or process at issue
+       - The finding's severity (material weakness / significant
+         deficiency / control deficiency)
+       - The auditor's recommended remediation
+    3. vault_analyze_folder on supporting documents if provided —
+       look for policies, procedures, journal-entry support that
+       directly addresses the deficiency.
+    4. firm_knowledge_check on "audit deficiency response template
+       SOX" for firm-standard structure.
+    5. For each deficiency, draft a response with:
+       - Position: Agree / Partially Agree / Disagree
+       - Rationale (citing supporting documents)
+       - Remediation plan + timeline (if Agree)
+       - Counter-evidence (if Disagree)
+    6. Generate a DOCX with: cover-letter style header, response
+       table (one row per deficiency), and detailed responses.
+  house_rules: |
+    - Material weakness response: ALWAYS includes a remediation
+      plan with named owner + timeline.
+    - Disagreement responses must cite source documents — never
+      contest a finding without evidence.
+    - Severity escalation: management cannot unilaterally downgrade
+      a material weakness to a significant deficiency. Flag for
+      audit committee review.
+    - Timeline commitments: realistic windows (90-180 days for
+      process redesign; 30-60 days for documentation gaps).
+  output_template_id: null

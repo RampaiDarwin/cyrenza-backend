@@ -5,6 +5,31 @@ guidance: >-
   [frame of reference] that [point of difference] because [reason to
   believe]. Messaging Architecture must show the cascade from primary
   claim to pillars to variants."
+vertical: marketing
+sub_domain: Brand Strategy
+region: global
+aliases:
+  - "positioning doc"
+  - "positioning document"
+  - "brand positioning document"
+  - "positioning statement"
+  - "positioning memo"
+document_dna: >-
+  Voice and conventions of a brand positioning document: (1) Built on the
+  classic statement — for [target] who [need], [brand] is the [frame of
+  reference] that [point of difference] because [reason to believe]. (2) The
+  frame of reference and competitive set are explicit. (3) The point of
+  difference is DEFENSIBLE and specific, not a generic claim. (4) The
+  messaging architecture cascades from the primary claim to pillars to
+  variants. (5) Reasons to believe are evidence-backed; brand-strategist
+  register.
+required_inputs:
+  - The target audience and need
+  - The brand
+  - The competitive frame of reference
+  - The point of difference
+  - The reasons to believe
+  - The brand personality
 sections:
   - heading: Positioning Summary
     min_words: 180

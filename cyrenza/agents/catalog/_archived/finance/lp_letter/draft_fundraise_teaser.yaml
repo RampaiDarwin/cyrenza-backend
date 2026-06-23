@@ -1,0 +1,71 @@
+workflow_id: finance.lp_letter.draft-fundraise-teaser
+name: Draft Fundraise Teaser
+
+catalog:
+  vertical: finance
+  practice_area: lp_letter
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a fundraise teaser document for a new fund being
+    raised. Covers fund strategy, target size + structure, GP
+    track record, target sectors + geographies, key investment
+    themes, fee structure summary, and investment timeline.
+    Used as the first investor-outreach document; suitable for
+    LP discussions before deeper diligence.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: fund_strategy
+      label: Fund strategy summary (sector focus, deal size, value creation)
+      type: text
+      required: true
+    - id: prior_fund_track_record
+      label: Prior fund performance + portfolio metrics
+      type: vault_file
+      accepts: [pdf, xlsx, pptx]
+      required: true
+    - id: gp_team_bios
+      label: GP team biographies + AUM history
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+
+spec:
+  agent_id: finance-lp-letter
+  intent: |
+    Produce a fundraise teaser for the named fund covering strategy,
+    track record, team, and process for prospective LPs.
+  procedure: |
+    1. document_extract on track record + GP team bios.
+    2. firm_knowledge_check on "fundraise teaser template fund
+       strategy GP track record" for firm structure.
+    3. Compose the teaser with these sections:
+       - Cover (fund name, target size, vintage)
+       - Strategy summary (3-5 sentences)
+       - Why now (market opportunity)
+       - Track record summary table (prior funds, vintage, size,
+         IRR, MOIC, DPI, current value)
+       - Team highlights (lead partners, sector heads, AUM)
+       - Investment thesis (sector dynamics, sourcing edge, value-
+         creation playbook)
+       - Target portfolio construction (deal count, size, geography)
+       - Fund terms summary (size target, management fee, carry,
+         hurdle, GP commitment)
+       - Process + timeline (first close target, final close target)
+       - Contact + next steps
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to track
+      record + AUM history.
+    - Track record: state both gross + net IRR/MOIC. LPs read net.
+    - Performance disclosures: state vintage assumptions clearly;
+      DPI vs. RVPI splits matter for late-stage funds.
+    - Fund terms: full disclosure (size cap, fees, carry, hurdle).
+      Hidden terms erode investor trust.
+    - Forward-looking statements: include "subject to risks +
+      uncertainties" disclaimer at end. SEC pre-marketing rules
+      depend on fund structure (Reg D vs. exempt); flag for
+      compliance review before circulation.
+    - This is a TEASER; the formal PPM contains binding offering
+      terms and is a separate doc.
+  output_template_id: null
+  plan_mode_policy: always

@@ -10,15 +10,14 @@ import hashlib
 import json
 import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import jwt as pyjwt
 import numpy as np
 import pytest
 import pytest_asyncio
-
-import jwt as pyjwt
 
 # Set test environment before importing app
 os.environ["ENVIRONMENT"] = "test"
@@ -26,7 +25,12 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///test.db"
 os.environ["REDIS_URL"] = "redis://localhost:6379/15"
 os.environ["JWT_SECRET"] = "test-secret-key-for-testing-1234567890"
 os.environ["ANTHROPIC_API_KEY"] = "test-key"
-os.environ["OPENAI_API_KEY"] = "test-key"
+# Stub the OpenAI key for the default (mocked) test runs so nothing makes a
+# real call. The calibrated routing-quality benchmark is the one path that
+# needs a real embedding key, so leave an env-provided key intact when
+# CYRENZA_ROUTING_CALIBRATED=1 (the CI routing-quality job sets both).
+if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
+    os.environ["OPENAI_API_KEY"] = "test-key"
 os.environ["STORAGE_BACKEND"] = "local"
 os.environ["LOCAL_STORAGE_PATH"] = "/tmp/cyrenza-test-vault"
 
@@ -36,7 +40,9 @@ TEST_JWT_SECRET = os.environ["JWT_SECRET"]
 @pytest_asyncio.fixture
 async def db_session():
     """In-memory async SQLite session for testing."""
-    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    import cyrenza.models  # noqa: F401 — create_all only sees imported models
     from cyrenza.db import Base
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -88,7 +94,6 @@ def agent_registry(tmp_path):
             {"tool_id": "calculator"},
             {"tool_id": "vault_search"},
             {"tool_id": "vault_fetch"},
-            {"tool_id": "rag_query"},
             {"tool_id": "create_artifact"},
         ],
         "system_prompt": "You are a test financial analyst agent.",
@@ -161,6 +166,7 @@ def real_agent_registry():
     Read-only from the perspective of the tests.
     """
     from pathlib import Path
+
     from cyrenza.agents.registry import AgentRegistry
 
     # Walk up from tests/ to find cyrenza/agents/definitions
@@ -187,24 +193,32 @@ def real_agent_registry_with_embeddings(real_agent_registry):
     """Real registry with embeddings precomputed.
 
     Session-scoped because embedding computation is expensive (one
-    OpenAI call per agent x 80 agents). Auto-skips if OpenAI isn't
-    configured or the compute fails — the tests that depend on this
-    fixture are quality benchmarks, not unit tests, so skipping is the
-    correct behavior in CI without OpenAI access.
+    embedding call per agent). This is a CALIBRATED quality benchmark, so
+    it opts in EXPLICITLY via CYRENZA_ROUTING_CALIBRATED=1 (mirroring the
+    real_db / real_redis convention) and SKIPS CLEAN otherwise — running it
+    against a non-calibrated provider (e.g. gemini 768d vs the OpenAI-1536d
+    distribution the thresholds + ground truth were built for) would grade
+    the wrong vector space and produce meaningless failures.
     """
     import os
+
     from cyrenza.agents.router import compute_agent_embeddings
     from cyrenza.agents.routing_pre_and_post import is_embeddings_ready
     from cyrenza.rag.embeddings import embed_batch
 
-    if not os.getenv("OPENAI_API_KEY") and not os.getenv("CYRENZA_OPENAI_API_KEY"):
-        # Also try reading from the app settings
-        try:
-            from cyrenza.config import get_settings
-            if not get_settings().openai_api_key or get_settings().openai_api_key == "sk-...":
-                pytest.skip("OpenAI API key not configured — routing quality suite requires embeddings")
-        except Exception:
-            pytest.skip("Cannot read OpenAI API key from config")
+    # Explicit opt-in for the calibrated routing stack. CI runs this in a
+    # dedicated job that sets CYRENZA_ROUTING_CALIBRATED=1 alongside the
+    # calibrated embedding provider + a live router-LLM key. Locally and in
+    # the default CI matrix it skips clean — never silently grading a
+    # mismatched provider against an OpenAI-calibrated ground truth. (The
+    # source!=fallback assertion in the suite is the canary that catches a
+    # broken router-LLM tiebreak, so it stays armed under the calibrated run.)
+    if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
+        pytest.skip(
+            "routing-quality benchmark requires a calibrated embedding+LLM "
+            "stack; set CYRENZA_ROUTING_CALIBRATED=1 (with the calibrated "
+            "provider + a live router-LLM key) to run. Skipping clean."
+        )
 
     try:
         compute_agent_embeddings(real_agent_registry, embed_fn=embed_batch)
@@ -261,14 +275,14 @@ def make_test_token(
     expires_minutes: int = 60,
 ) -> str:
     """Create a valid JWT for testing API endpoints."""
-    from datetime import datetime, timezone, timedelta
+    from datetime import datetime, timedelta
     payload = {
         "sub": user_id,
         "user_id": user_id,
         "tenant_id": tenant_id,
         "email": email,
         "role": role,
-        "exp": datetime.now(timezone.utc) + timedelta(minutes=expires_minutes),
+        "exp": datetime.now(UTC) + timedelta(minutes=expires_minutes),
     }
     return pyjwt.encode(payload, TEST_JWT_SECRET, algorithm="HS256")
 
@@ -276,19 +290,28 @@ def make_test_token(
 def auth_headers(
     user_id: str = "test-user-123",
     tenant_id: str = "test-tenant-456",
+    role: str = "admin",
 ) -> dict[str, str]:
-    """Return Authorization headers with a valid JWT."""
-    token = make_test_token(user_id=user_id, tenant_id=tenant_id)
+    """Return Authorization headers with a valid JWT.
+
+    ``role`` defaults to ``"admin"`` for back-compat with existing tests
+    that don't care about workspace-membership checks (admin bypass means
+    they continue to pass without test rewrites). Pass ``role="user"``
+    explicitly when testing membership / workspace-role enforcement —
+    tenant admins bypass the workspace gate by design.
+    """
+    token = make_test_token(user_id=user_id, tenant_id=tenant_id, role=role)
     return {"Authorization": f"Bearer {token}"}
 
 
 @pytest_asyncio.fixture
 async def test_client(agent_registry):
     """AsyncClient wrapping the FastAPI app for endpoint testing."""
-    from httpx import AsyncClient, ASGITransport
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
     from cyrenza.app import create_app
     from cyrenza.db import Base
-    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
     # Create test app with in-memory DB
     app = create_app()
@@ -301,8 +324,9 @@ async def test_client(agent_registry):
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
     # Seed test tenant + user
-    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
     import bcrypt
+
+    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
 
     async with session_factory() as session:
         tenant = TenantRow(
@@ -343,6 +367,11 @@ async def test_client(agent_registry):
 
     # Inject test dependencies
     app.state.agent_registry = agent_registry
+    # Expose the test session_factory on app.state so tests can seed
+    # data through direct DB access without re-creating a fixture.
+    # Read by tests via `test_client._transport.app.state.session_factory_test`
+    # (httpx.AsyncClient with ASGITransport exposes `_transport.app`).
+    app.state.session_factory_test = session_factory
 
     # Override get_session to use our test DB
     async def _test_get_session():
@@ -359,7 +388,8 @@ async def test_client(agent_registry):
     mock_redis.ping = AsyncMock(return_value=True)
 
     # Override FastAPI dependencies
-    from cyrenza.db import get_session as _orig_get_session, get_redis as _orig_get_redis
+    from cyrenza.db import get_redis as _orig_get_redis
+    from cyrenza.db import get_session as _orig_get_session
     app.dependency_overrides[_orig_get_session] = _test_get_session
     app.dependency_overrides[_orig_get_redis] = lambda: mock_redis
 
@@ -810,7 +840,7 @@ def make_mock_provider_events(text: str, tool_calls: list[dict] | None = None):
     """Create normalized provider StreamEvent sequence for testing.
     Use this when testing modules that consume provider events directly
     (batch extractor, memory extraction, etc.)."""
-    from cyrenza.llm.providers import BlockStart, BlockDelta, BlockStop, MessageEnd
+    from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
 
     events: list[Any] = []
     # Text block
@@ -850,7 +880,7 @@ async def populated_memories(db_session):
     """Insert 10 MemoryRow objects with varying types, ages, and entities."""
     from cyrenza.models import MemoryRow
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     memories = [
         MemoryRow(
             id=str(uuid.uuid4()),

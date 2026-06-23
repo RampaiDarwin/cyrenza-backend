@@ -30,7 +30,6 @@ import io
 import json
 from typing import Any
 
-
 # ---------------------------------------------------------------------------
 # Synthesis routing helper
 # ---------------------------------------------------------------------------
@@ -109,204 +108,492 @@ def _legacy_split_markdown(content: str) -> list[tuple[str, str]]:
 # ---------------------------------------------------------------------------
 
 
-def _create_xlsx(title: str, table_data: dict | None, content: str) -> bytes:
-    """Generate a professionally formatted XLSX spreadsheet.
+def _create_xlsx(
+    title: str,
+    table_data: dict | None,
+    content: str,
+    *,
+    branding: dict | None = None,
+    locale: str | None = None,
+) -> bytes:
+    """Generate a CFO-grade XLSX spreadsheet (Phase G.4, 2026-05-16).
 
-    Features:
-    - Styled headers (bold, white text, blue background, borders)
-    - Auto-fit column widths (capped at 50 chars)
-    - Frozen header row
-    - Auto-filter on all columns
-    - Number format detection (currency, percentages, decimals)
-    - Formula support (cell values starting with '=' are treated as formulas)
-    - Multiple sheets via `sheets` array in table_data
-    - Alternating row shading for readability
+    The pre-G.4 builder handled a flat ``(headers, rows)`` shape with
+    a single hard-coded styling pass. This rebuild is a multi-sheet
+    model template engine driven by the chrome helpers in
+    ``artifact_renderers/_xlsx_chrome.py``.
+
+    Accepted ``table_data`` shapes (all back-compat with the
+    pre-G.4 shape):
+
+      * ``{"headers": [...], "rows": [...]}`` — single-sheet (legacy).
+      * ``{"sheets": [{"sheet_name", "headers", "rows", **opts}]}`` —
+        multi-sheet (legacy).
+      * ``{"sheets": [{..., "kind": "cover|assumptions|inputs|calculations|output|sources|data", ...}]}`` —
+        Phase G.4 model-template shape, where each sheet can carry:
+
+          - ``table_style``: openpyxl Table style name
+            (default "TableStyleMedium2") — produces a formal Table.
+          - ``freeze_pane``: cell ref like "A2".
+          - ``conditional_formats``: list of
+            ``{"column": "B", "rule": "color_scale_3" | "data_bars"}``.
+          - ``named_ranges``: dict of ``{name: range_ref}``.
+          - ``data_validation``: list of
+            ``{"cell_range": "B2:B10", "options": [...]}``.
+          - ``column_groups``: list of
+            ``{"start": "C", "end": "F", "level": 1}``.
+          - ``print_setup``: dict overriding defaults from
+            :func:`apply_print_setup`.
+          - ``tab_color``: hex string for the sheet tab.
+          - ``hyperlinks``: dict of
+            ``{"cell": {"target_sheet": "X", "target_cell": "A1", "display_text": "..."}}``.
+
+    Plus workbook-level fields:
+
+      * ``cover_sheet``: bool — when True (default for multi-sheet
+        workbooks), prepend an auto-generated Cover sheet linking to
+        every other sheet via cross-sheet hyperlinks.
+      * ``sources_sheet``: list of citation rows for the Sources
+        sheet — when set, an extra sheet is appended.
+
+    Citation markers in cell strings are stripped from the displayed
+    text and preserved as cell comments via
+    :func:`apply_citation_comment`.
+
+    All number formats are locale-aware (de / es / fr / ja / pt / zh /
+    en) via :func:`locale_formats` reading the tenant ``locale``.
     """
     import openpyxl
     from openpyxl.styles import (
-        Font, PatternFill, Alignment, Border, Side, numbers,
+        Alignment,
+        Border,
+        Font,
+        PatternFill,
+        Side,
     )
     from openpyxl.utils import get_column_letter
 
-    # Styling constants
-    HEADER_FILL = PatternFill(start_color="1a73e8", end_color="1a73e8", fill_type="solid")
-    HEADER_FONT = Font(bold=True, color="FFFFFF", size=11, name="Calibri")
-    HEADER_ALIGN = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    DATA_FONT = Font(size=11, name="Calibri")
-    STRIPE_FILL = PatternFill(start_color="f0f4ff", end_color="f0f4ff", fill_type="solid")
-    THIN_BORDER = Border(
-        left=Side(style="thin", color="d0d0d0"),
-        right=Side(style="thin", color="d0d0d0"),
-        top=Side(style="thin", color="d0d0d0"),
-        bottom=Side(style="thin", color="d0d0d0"),
-    )
-    HEADER_BORDER = Border(
-        left=Side(style="thin", color="1a73e8"),
-        right=Side(style="thin", color="1a73e8"),
-        top=Side(style="thin", color="1a73e8"),
-        bottom=Side(style="medium", color="0d47a1"),
+    from cyrenza.tools.artifact_renderers._xlsx_chrome import (
+        add_named_range,
+        apply_citation_comment,
+        apply_color_scale,
+        apply_data_bars,
+        apply_dropdown,
+        apply_print_setup,
+        coerce_date,
+        coerce_numeric,
+        compute_totals_row,
+        extract_citation_markers,
+        group_columns,
+        locale_formats,
+        make_formal_table,
+        number_format_for,
+        set_internal_hyperlink,
     )
 
-    def _guess_number_format(value: Any) -> str | None:
-        """Detect number format from value patterns."""
+    brand = dict(branding or {})
+    primary_hex = (brand.get("primary_color") or "1a73e8").lstrip("#")
+    primary_dark_hex = _darken_hex(primary_hex)
+    fmt = locale_formats(locale or brand.get("locale"))
+    prefer_european = (locale or "").lower().startswith(("de", "fr", "es", "pt"))
+
+    # --- Style palette (rebuilt per call so each sheet picks up the
+    # tenant brand colour rather than the pre-G.4 hard-coded blue).
+    header_fill = PatternFill(
+        start_color=primary_hex, end_color=primary_hex, fill_type="solid",
+    )
+    header_font = Font(bold=True, color="FFFFFF", size=11, name="Calibri")
+    header_align = Alignment(
+        horizontal="center", vertical="center", wrap_text=True,
+    )
+    data_font = Font(size=11, name="Calibri")
+    stripe_fill = PatternFill(
+        start_color="F0F4FF", end_color="F0F4FF", fill_type="solid",
+    )
+    thin_border = Border(
+        left=Side(style="thin", color="D0D0D0"),
+        right=Side(style="thin", color="D0D0D0"),
+        top=Side(style="thin", color="D0D0D0"),
+        bottom=Side(style="thin", color="D0D0D0"),
+    )
+    header_border = Border(
+        left=Side(style="thin", color=primary_hex),
+        right=Side(style="thin", color=primary_hex),
+        top=Side(style="thin", color=primary_hex),
+        bottom=Side(style="medium", color=primary_dark_hex),
+    )
+
+    def _write_cell(
+        ws: Any, row_idx: int, col_idx: int, value: Any,
+    ) -> Any:
+        """Coerce + style one cell. Returns the openpyxl Cell."""
+        # Extract any citation markers first so they don't end up
+        # rendered as raw bracket tokens inside the cell text.
+        stripped_text = value
+        markers: list[str] = []
         if isinstance(value, str):
-            v = value.strip()
-            # Currency patterns: $1,234.56 / R1,234 / €1,234
-            if v and v[0] in "$€£¥₹R" and any(c.isdigit() for c in v):
-                return '#,##0.00'
-            # Percentage: 12.5% or 12%
-            if v.endswith("%") and v[:-1].replace(".", "").replace("-", "").isdigit():
-                try:
-                    return None  # Will convert to number below
-                except ValueError:
-                    pass
-        return None
-
-    def _coerce_value(value: Any) -> Any:
-        """Convert string values to proper types for Excel."""
-        if not isinstance(value, str):
-            return value
-        v = value.strip()
-        # Formula
-        if v.startswith("="):
-            return v  # openpyxl treats '=' prefix as formula
-        # Currency: strip symbol, return as number
-        for sym in ("$", "€", "£", "¥", "₹"):
-            if v.startswith(sym):
-                try:
-                    return float(v[len(sym):].replace(",", "").strip())
-                except ValueError:
-                    return value
-        if v.startswith("R") and len(v) > 1 and (v[1].isdigit() or v[1] == " "):
-            try:
-                return float(v[1:].replace(",", "").replace(" ", "").strip())
-            except ValueError:
-                return value
-        # Percentage: convert to decimal for Excel
-        if v.endswith("%"):
-            try:
-                return float(v[:-1].strip()) / 100
-            except ValueError:
-                return value
-        # Plain number
-        cleaned = v.replace(",", "")
-        try:
-            if "." in cleaned:
-                return float(cleaned)
-            return int(cleaned)
-        except ValueError:
-            return value
-
-    def _apply_number_format(cell: Any, original_value: Any, col_values: list) -> None:
-        """Apply Excel number format based on the original string value."""
-        if isinstance(original_value, str):
-            v = original_value.strip()
-            for sym in ("$", "€", "£", "¥", "₹"):
-                if v.startswith(sym):
-                    cell.number_format = f'{sym}#,##0.00'
-                    cell.alignment = Alignment(horizontal="right")
-                    return
-            if v.startswith("R") and len(v) > 1 and (v[1].isdigit() or v[1] == " "):
-                cell.number_format = 'R#,##0.00'
-                cell.alignment = Alignment(horizontal="right")
-                return
-            if v.endswith("%"):
-                cell.number_format = '0.0%'
-                cell.alignment = Alignment(horizontal="right")
-                return
-        if isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool):
+            stripped_text, markers = extract_citation_markers(value)
+            if not stripped_text:
+                stripped_text = value  # nothing remained — keep original
+        # Date detection.
+        d = coerce_date(stripped_text, prefer_european=prefer_european)
+        if d is not None:
+            cell = ws.cell(row=row_idx, column=col_idx, value=d)
+            cell.number_format = fmt.date_format
+            cell.font = data_font
+            cell.border = thin_border
+            if row_idx % 2 == 0:
+                cell.fill = stripe_fill
+            if markers:
+                apply_citation_comment(cell, markers)
+            return cell
+        # Numeric coercion.
+        coerced, kind = coerce_numeric(stripped_text)
+        cell = ws.cell(row=row_idx, column=col_idx, value=coerced)
+        cell.font = data_font
+        cell.border = thin_border
+        if row_idx % 2 == 0:
+            cell.fill = stripe_fill
+        nf = number_format_for(kind, fmt)
+        if nf:
+            cell.number_format = nf
             cell.alignment = Alignment(horizontal="right")
-            if isinstance(cell.value, float) and cell.value != int(cell.value):
-                cell.number_format = '#,##0.00'
-            elif isinstance(cell.value, int) and abs(cell.value) >= 1000:
-                cell.number_format = '#,##0'
+        if markers:
+            apply_citation_comment(cell, markers)
+        return cell
 
-    def _write_sheet(ws: Any, headers: list, rows: list) -> None:
-        """Write data to a worksheet with full formatting."""
-        # Track column widths (start with header lengths)
+    def _write_sheet(
+        ws: Any,
+        headers: list[Any],
+        rows: list[list[Any]],
+        *,
+        kind: str | None = None,
+        opts: dict[str, Any] | None = None,
+        wb: Any = None,
+    ) -> None:
+        """Write headers + rows with the full chrome palette."""
+        opts = opts or {}
+        # Column widths track the widest content per column.
         col_widths = [len(str(h)) + 4 for h in headers] if headers else []
-
-        # Write headers
+        # Header row.
         for col, header in enumerate(headers, 1):
             cell = ws.cell(row=1, column=col, value=header)
-            cell.font = HEADER_FONT
-            cell.fill = HEADER_FILL
-            cell.alignment = HEADER_ALIGN
-            cell.border = HEADER_BORDER
-
-        # Write data rows with formatting
+            cell.font = header_font
+            cell.fill = header_fill
+            cell.alignment = header_align
+            cell.border = header_border
+        # Body rows.
         for row_idx, row_data in enumerate(rows, 2):
-            is_stripe = (row_idx % 2 == 0)
             for col_idx, value in enumerate(row_data, 1):
-                original = value
-                coerced = _coerce_value(value)
-                cell = ws.cell(row=row_idx, column=col_idx, value=coerced)
-                cell.font = DATA_FONT
-                cell.border = THIN_BORDER
-                if is_stripe:
-                    cell.fill = STRIPE_FILL
-                # Apply number format based on original string
-                _apply_number_format(cell, original, [])
-                # Track column width
-                display_len = len(str(value)) + 2 if value is not None else 2
+                _write_cell(ws, row_idx, col_idx, value)
+                display = str(value) if value is not None else ""
                 if col_idx <= len(col_widths):
-                    col_widths[col_idx - 1] = max(col_widths[col_idx - 1], display_len)
+                    col_widths[col_idx - 1] = max(
+                        col_widths[col_idx - 1], len(display) + 2,
+                    )
                 else:
-                    col_widths.append(display_len)
-
-        # Set column widths (capped at 50)
+                    col_widths.append(len(display) + 2)
+        # Column widths (capped at 50).
         for col_idx, width in enumerate(col_widths, 1):
-            ws.column_dimensions[get_column_letter(col_idx)].width = min(width, 50)
-
-        # Freeze header row
-        ws.freeze_panes = "A2"
-
-        # Auto-filter
+            ws.column_dimensions[get_column_letter(col_idx)].width = min(
+                width, 50,
+            )
+        # Deterministic totals row — append a bold =SUM(...) row beneath the
+        # data so financial workbooks (rent rolls, cash flows) ship as LIVE
+        # spreadsheets, not static value dumps. Model-independent; suppress
+        # per-sheet with opts["totals_row"] = False. compute_totals_row
+        # returns None (and we add nothing) when no column is additively
+        # summable, so Cover / Sources / non-financial sheets are untouched.
+        if opts.get("totals_row", True) and headers and rows:
+            totals = compute_totals_row(headers, rows, first_data_row=2)
+            if totals:
+                total_row_idx = len(rows) + 2
+                totals_font = Font(bold=True, size=11, name="Calibri")
+                totals_border = Border(
+                    top=Side(style="medium", color=primary_dark_hex),
+                    bottom=Side(style="double", color=primary_dark_hex),
+                )
+                for col_idx, (value, kind) in enumerate(totals, 1):
+                    cell = ws.cell(
+                        row=total_row_idx, column=col_idx, value=value,
+                    )
+                    cell.font = totals_font
+                    cell.border = totals_border
+                    nf = number_format_for(kind, fmt)
+                    if nf:
+                        cell.number_format = nf
+                        cell.alignment = Alignment(horizontal="right")
+        # Freeze header row (override via opts.freeze_pane).
+        ws.freeze_panes = opts.get("freeze_pane") or "A2"
+        # Auto-filter on the header + data range only (a totals row, if
+        # appended above, sits below this range so the filter never spans it).
         if headers and rows:
-            ws.auto_filter.ref = ws.dimensions
-
-        # Set row height for header
+            ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{len(rows) + 1}"
         ws.row_dimensions[1].height = 28
+        # Tab colour from brand palette.
+        tab_color = opts.get("tab_color") or primary_hex
+        try:
+            ws.sheet_properties.tabColor = tab_color
+        # rationale: tab-colour is decorative.
+        except Exception:
+            pass
+        # Formal Excel Table over the data range (skip for sheets
+        # that explicitly opt out — Cover / Sources are list-shaped,
+        # not tabular).
+        if headers and rows and opts.get("table_style", "TableStyleMedium2"):
+            last_col = get_column_letter(len(headers))
+            ref = f"A1:{last_col}{len(rows) + 1}"
+            make_formal_table(
+                ws, display_name=f"{ws.title}_data", ref=ref,
+                style=opts.get("table_style", "TableStyleMedium2"),
+            )
+        # Conditional formatting.
+        for cf in (opts.get("conditional_formats") or []):
+            col = cf.get("column", "B")
+            rule = cf.get("rule")
+            if not headers or not rows:
+                continue
+            first_row = cf.get("first_row", 2)
+            last_row = cf.get("last_row", len(rows) + 1)
+            cf_range = f"{col}{first_row}:{col}{last_row}"
+            if rule in ("color_scale_3", "color_scale"):
+                apply_color_scale(ws, range_ref=cf_range)
+            elif rule == "color_scale_2":
+                apply_color_scale(ws, range_ref=cf_range, mid_color=None)
+            elif rule == "data_bars":
+                apply_data_bars(ws, range_ref=cf_range)
+        # Data validation dropdowns.
+        for dv in (opts.get("data_validation") or []):
+            apply_dropdown(
+                ws,
+                cell_range=dv.get("cell_range", "A2"),
+                options=dv.get("options", []),
+                prompt=dv.get("prompt"),
+                error_title=dv.get("error_title"),
+            )
+        # Column grouping.
+        for grp in (opts.get("column_groups") or []):
+            group_columns(
+                ws,
+                start_col=grp.get("start", "B"),
+                end_col=grp.get("end", "B"),
+                level=int(grp.get("level", 1)),
+                hidden=bool(grp.get("hidden", False)),
+            )
+        # Named ranges (workbook-scoped).
+        for name, cell_range in (opts.get("named_ranges") or {}).items():
+            if wb is not None:
+                add_named_range(
+                    wb, name=name, sheet_name=ws.title,
+                    cell_range=cell_range,
+                )
+        # Internal hyperlinks (cover sheet typically writes these).
+        for cell_ref, link in (opts.get("hyperlinks") or {}).items():
+            cell = ws[cell_ref]
+            set_internal_hyperlink(
+                cell,
+                target_sheet=link.get("target_sheet", ""),
+                target_cell=link.get("target_cell", "A1"),
+                display_text=link.get("display_text"),
+            )
+        # Print setup (per-sheet; defaults match :func:`apply_print_setup`).
+        ps = opts.get("print_setup", {}) or {}
+        apply_print_setup(
+            ws,
+            orientation=ps.get("orientation", "landscape"),
+            fit_to_page=ps.get("fit_to_page", True),
+            print_title_rows=ps.get("print_title_rows", "1:1"),
+            header_left=ps.get("header_left", ""),
+            header_center=ps.get(
+                "header_center", brand.get("company_name", "") or "",
+            ),
+            header_right=ps.get("header_right", title),
+            footer_left=ps.get("footer_left", ""),
+            footer_center=ps.get("footer_center", "Page &P of &N"),
+            footer_right=ps.get("footer_right", "&D"),
+        )
+
+    # Phase G.5 — locale-aware Cover + Sources sheet labels.
+    from cyrenza.tools.artifact_synthesis.locale_dictionaries import (
+        appendix_labels as _xlsx_appendix_labels,
+    )
+    _xlsx_labels = _xlsx_appendix_labels(locale)
+
+    def _build_cover_sheet(ws: Any, sheet_titles: list[str]) -> None:
+        """Auto-generated Cover sheet with the workbook title +
+        click-through links to every other sheet."""
+        ws.title = _xlsx_labels["cover"]
+        # Workbook title row.
+        title_cell = ws.cell(row=1, column=1, value=title)
+        title_cell.font = Font(bold=True, size=20, name="Calibri", color=primary_hex)
+        # Tenant company on row 2 if branded.
+        company = brand.get("company_name") or ""
+        if company:
+            company_cell = ws.cell(row=2, column=1, value=company)
+            company_cell.font = Font(
+                size=12, name="Calibri", color="666666",
+            )
+        # Header for the contents table.
+        ws.cell(row=4, column=1, value=_xlsx_labels["contents"]).font = Font(
+            bold=True, size=14, name="Calibri", color=primary_hex,
+        )
+        # Link rows.
+        for i, sheet_title in enumerate(sheet_titles, start=5):
+            cell = ws.cell(row=i, column=1)
+            set_internal_hyperlink(
+                cell, target_sheet=sheet_title,
+                target_cell="A1", display_text=sheet_title,
+            )
+        ws.column_dimensions["A"].width = 50
+        # Tab colour.
+        try:
+            ws.sheet_properties.tabColor = primary_hex
+        # rationale: tool path best-effort — wrapped by ToolResult.error at the outer boundary
+        except Exception:
+            pass
+        apply_print_setup(
+            ws,
+            header_center=brand.get("company_name", "") or "",
+            header_right=title,
+        )
 
     wb = openpyxl.Workbook()
-    ws = wb.active
+    # Remove the default blank sheet — we'll add named ones below.
+    default_sheet = wb.active
 
     if table_data:
-        # Support for multiple sheets: if table_data has a "sheets" array,
-        # create one sheet per entry. Otherwise, use single-sheet mode.
         sheets_data = table_data.get("sheets")
         if sheets_data and isinstance(sheets_data, list) and len(sheets_data) > 0:
-            # Multi-sheet mode
-            ws.title = sheets_data[0].get("sheet_name", "Sheet1")
-            _write_sheet(
-                ws,
-                sheets_data[0].get("headers", []),
-                sheets_data[0].get("rows", []),
-            )
-            for sheet_def in sheets_data[1:]:
-                new_ws = wb.create_sheet(title=sheet_def.get("sheet_name", "Sheet"))
+            # Multi-sheet workbook.
+            cover_requested = table_data.get("cover_sheet", True) and len(sheets_data) > 1
+            if cover_requested:
+                cover_ws = default_sheet
+                cover_ws.title = "Cover"
+            for i, sheet_def in enumerate(sheets_data):
+                sheet_name = sheet_def.get("sheet_name") or f"Sheet{i + 1}"
+                if i == 0 and not cover_requested:
+                    ws = default_sheet
+                    ws.title = sheet_name
+                else:
+                    ws = wb.create_sheet(title=sheet_name)
                 _write_sheet(
-                    new_ws,
+                    ws,
                     sheet_def.get("headers", []),
                     sheet_def.get("rows", []),
+                    kind=sheet_def.get("kind"),
+                    opts=sheet_def,
+                    wb=wb,
                 )
+            if cover_requested:
+                sheet_titles = [
+                    s.get("sheet_name") or f"Sheet{idx + 1}"
+                    for idx, s in enumerate(sheets_data)
+                ]
+                _build_cover_sheet(default_sheet, sheet_titles)
+                # Move Cover to the front.
+                wb.move_sheet(default_sheet, offset=-len(wb.sheetnames) + 1)
         else:
-            # Single-sheet mode
+            # Single-sheet workbook (legacy shape).
+            ws = default_sheet
             ws.title = table_data.get("sheet_name", "Sheet1")
             _write_sheet(
                 ws,
                 table_data.get("headers", []),
                 table_data.get("rows", []),
+                opts=table_data,
+                wb=wb,
+            )
+        # Optional auto-generated Sources sheet.
+        sources_rows = table_data.get("sources_sheet")
+        if sources_rows and isinstance(sources_rows, list):
+            # Phase G.5 — Sources sheet name is locale-aware.
+            src_ws = wb.create_sheet(title=_xlsx_labels["sources"])
+            _write_sheet(
+                src_ws,
+                ["#", _xlsx_labels["sources"]],
+                [[i + 1, str(s)] for i, s in enumerate(sources_rows)],
+                opts={"table_style": "TableStyleLight9"},
+                wb=wb,
             )
     elif content:
-        # Parse tab-separated or line-separated content
-        for row_idx, line in enumerate(content.strip().split("\n"), 1):
-            for col_idx, cell_value in enumerate(line.split("\t"), 1):
-                ws.cell(row=row_idx, column=col_idx, value=cell_value.strip())
+        # 2026-06-10 (four-format audit): the old fallback dumped the entire
+        # narrative one-line-per-row into column A of a sheet still named
+        # "Sheet" — a memo wearing a spreadsheet costume. Now:
+        #   * genuinely tabular text (tab-separated) keeps the cell-split path;
+        #   * markdown-ish narrative ("## " sections) becomes a readable
+        #     Document workbook — one named sheet per section, wrapped text;
+        #   * either way the default sheet never ships named "Sheet".
+        stripped = content.strip()
+        if "\t" in stripped:
+            ws = default_sheet
+            ws.title = (title or "Data")[:31] or "Data"
+            for row_idx, line in enumerate(stripped.split("\n"), 1):
+                for col_idx, cell_value in enumerate(line.split("\t"), 1):
+                    _write_cell(ws, row_idx, col_idx, cell_value.strip())
+        else:
+            import re as _re
+            parts = _re.split(r"^##\s+", stripped, flags=_re.M)
+            preamble = parts[0].strip()
+            sections: list[tuple[str, str]] = []
+            for chunk in parts[1:]:
+                head, _, body_txt = chunk.partition("\n")
+                sections.append((head.strip(), body_txt.strip()))
+            if not sections:
+                sections = [((title or "Document")[:31], preamble)]
+                preamble = ""
+            used: set[str] = set()
+            first = True
+            for head, body_txt in sections:
+                name = _re.sub(r"[\\/*?\[\]:]", "", head)[:31] or "Section"
+                base, n = name, 2
+                while name in used:
+                    name = f"{base[:28]}_{n}"
+                    n += 1
+                used.add(name)
+                if first:
+                    ws = default_sheet
+                    ws.title = name
+                    first = False
+                else:
+                    ws = wb.create_sheet(title=name)
+                row_idx = 1
+                tcell = _write_cell(ws, row_idx, 1, head)
+                tcell.font = Font(bold=True, size=13, name="Calibri")
+                row_idx += 2
+                source_text = (
+                    (preamble + "\n\n" + body_txt) if preamble else body_txt
+                )
+                preamble = ""
+                for para in source_text.split("\n\n"):
+                    para = para.strip()
+                    if not para:
+                        continue
+                    cell = _write_cell(ws, row_idx, 1, para)
+                    cell.alignment = Alignment(
+                        wrap_text=True, vertical="top",
+                    )
+                    row_idx += 1
+                ws.column_dimensions["A"].width = 110
 
     buffer = io.BytesIO()
     wb.save(buffer)
     return buffer.getvalue()
+
+
+def _darken_hex(hex_color: str, *, factor: float = 0.65) -> str:
+    """Return a darker variant of a 6-digit hex colour for the header
+    underline accent. Pure helper, no openpyxl dependency."""
+    hex_color = hex_color.lstrip("#")
+    try:
+        r = int(hex_color[0:2], 16)
+        g = int(hex_color[2:4], 16)
+        b = int(hex_color[4:6], 16)
+    except (ValueError, IndexError):
+        return "0D47A1"
+    r = int(r * factor)
+    g = int(g * factor)
+    b = int(b * factor)
+    return f"{r:02X}{g:02X}{b:02X}"
 
 
 # ---------------------------------------------------------------------------

@@ -5,7 +5,9 @@ Dimensions (each 0-5):
   2. few_shot_quality      — count AND depth of few-shot examples
   3. tool_narration        — coverage of declared tools by narration templates
   4. framework_methodology — named frameworks / methodologies in the system_prompt
-  5. objectives_quality    — presence + specificity of objectives' success_criteria
+  5. objectives_quality    — v3 objective/outcome clarity: declared deliverables
+                             (`produces`) + scope boundaries in the system_prompt
+                             (legacy `objectives:` lists still scored when present)
 
 Outputs:
   * `agent_health_report.md` — ranked table per industry + flagged failures
@@ -288,7 +290,7 @@ def score_frameworks(spec: dict[str, Any], notes: list[str]) -> float:
     return score
 
 
-def score_objectives(spec: dict[str, Any], notes: list[str]) -> float:
+def _score_legacy_objectives(spec: dict[str, Any], notes: list[str]) -> float:
     """Score objective blocks for specificity. Accepts three schema shapes:
       * list of strings (shortest form)
       * list of dicts with `success_criteria: [str, ...]` (plan schema)
@@ -369,8 +371,64 @@ def score_objectives(spec: dict[str, Any], notes: list[str]) -> float:
     return score
 
 
+def score_objectives(spec: dict[str, Any], notes: list[str]) -> float:
+    """Objective / outcome clarity — v3-schema aware.
+
+    v3 ``AgentSpec`` has no ``objectives`` field: the agent's boundaries and
+    non-objectives live in the ``system_prompt`` and its target deliverables in
+    ``produces``. Score how clearly the agent declares (a) its deliverables and
+    (b) its scope/boundaries. Pre-v3 specs that still carry an ``objectives:``
+    list are scored the legacy way via :func:`_score_legacy_objectives`.
+    """
+    legacy = spec.get("objectives")
+    if isinstance(legacy, list) and legacy:
+        return _score_legacy_objectives(spec, notes)
+
+    score = 0.0
+    produces = spec.get("produces") or []
+    sp = spec.get("system_prompt") or ""
+    sp_l = sp.lower()
+    mission = (spec.get("mission") or "").strip()
+
+    # 1. Declared deliverables — v3 ``produces`` states what the agent's work
+    #    yields (the concrete objective of a turn).
+    if isinstance(produces, list) and len(produces) >= 3:
+        score += 2.0
+    elif isinstance(produces, list) and produces:
+        score += 1.3
+    else:
+        notes.append("produces missing/empty")
+
+    # 2. Scope / non-objective boundaries — v3 folds these into the system_prompt.
+    if any(
+        t in sp_l
+        for t in (
+            "non-objective", "out of scope", "out-of-scope",
+            "boundaries", "do not", "must not", "never ",
+        )
+    ):
+        score += 2.0
+    elif len(sp) >= 1500:
+        score += 1.0  # deep prompt — boundaries implied but not signposted
+    else:
+        notes.append("no explicit scope/boundary signposting in system_prompt")
+
+    # 3. Stated mission — bonus; not universal in v3.
+    if mission and len(mission.split()) >= 8:
+        score += 1.0
+    elif mission:
+        score += 0.5
+
+    score = min(5.0, score)
+    if score < 3.0:
+        notes.append(
+            f"objective-clarity score={score:.1f} (weak deliverables/boundaries)"
+        )
+    return score
+
+
 def audit_one(path: Path) -> AgentScore | None:
-    with open(path, "r") as f:
+    with open(path) as f:
         spec = yaml.safe_load(f) or {}
     if not isinstance(spec, dict) or not spec.get("agent_id"):
         return None
@@ -480,10 +538,21 @@ def main() -> int:
     # Tranche 10: skip ``_system/*`` (internal agents like
     # ``system-reviewer`` don't share the customer-facing audit
     # checklist — no narration_templates, no persona, no few-shot
-    # health expectations).
+    # health expectations). 2026-06-12: also mirror the registry
+    # loader's SKIP_DIRS — pre-fix the gate audited ``_archived/``
+    # (the 7 shelved verticals) plus the non-agent
+    # ``_archetype_references`` and ``_defaults`` trees, failing
+    # 245 YAMLs the product never loads.
+    _SKIP_PARTS = {
+        "_system",
+        "_archetype_references",
+        "_archive_history",
+        "_archived",
+        "_defaults",
+    }
     files = sorted(
         p for p in Path(args.root).rglob("*.yaml")
-        if "_system" not in p.parts
+        if not _SKIP_PARTS.intersection(p.parts)
     )
     scores: list[AgentScore] = []
     for f in files:

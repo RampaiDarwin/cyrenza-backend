@@ -29,9 +29,9 @@ both are noise and the LLM won't disambiguate.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Sequence
 
 
 class GateAction(str, Enum):
@@ -183,9 +183,14 @@ def decide_gate(
             ),
         )
 
+    # Below the medium threshold — embedding alone can't disambiguate.
+    # ALWAYS escalate to LLM tiebreak. Every prompt has a domain owner;
+    # the LLM (with the top candidates' routing_profile + the prompt)
+    # is much better at picking the owner than embedding-cosine alone.
+    # We never silently fall back to a random agent here — that path was
+    # the wrong shape. The only legitimate fallback is the empty-
+    # candidates case at the top of this function (embedding service down).
     if top >= thresholds.noisy:
-        # Signal is weak-but-present. LLM tiebreak can still help when the
-        # top candidates are diverse.
         return GateDecision(
             action=GateAction.LLM_WEAK,
             top_score=top,
@@ -196,13 +201,23 @@ def decide_gate(
             ),
         )
 
-    # top < noisy — embedding has no confidence. LLM will not save us.
+    # top < noisy — embedding signal is weak. Still escalate to LLM
+    # tiebreak with a wider candidate window. The LLM can read the
+    # prompt's intent + the agents' routing_profile text and pick
+    # correctly even when the embedding cosine-similarity is muddied
+    # by numerical content (e.g. "Project Triton consideration: $441.7M
+    # equity / $487M EV at 9.35x LTM EBITDA" — embedding gets confused
+    # by the dollar figures, but the LLM reads "fairness-opinion
+    # analysis" in the same prompt and routes correctly).
     return GateDecision(
-        action=GateAction.FALLBACK,
+        action=GateAction.LLM_WEAK,
         top_score=top,
         second_score=second,
         relative_margin=margin,
-        reason=f"noise level {top:.3f} < noisy threshold {thresholds.noisy}",
+        reason=(
+            f"low signal {top:.3f} < noisy threshold {thresholds.noisy:.3f}; "
+            f"LLM tiebreak with widened candidate window"
+        ),
     )
 
 

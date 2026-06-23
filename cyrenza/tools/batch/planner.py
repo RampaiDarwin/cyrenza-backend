@@ -438,8 +438,8 @@ async def create_extraction_plan(
         except Exception:
             pass
 
+    from cyrenza.llm.providers import BlockDelta, get_provider
     from cyrenza.llm.registry import resolve_model
-    from cyrenza.llm.providers import get_provider, BlockDelta
 
     # Standard tier (claude-haiku-4.5) — reliable JSON output, still cheap.
     model = resolve_model("standard")

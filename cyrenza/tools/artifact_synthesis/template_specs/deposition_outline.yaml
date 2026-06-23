@@ -5,6 +5,28 @@ guidance: >-
   structured question lists with exhibit references. Topic sections
   parameterised in the template; the synthesis engine generates
   topic-sections from findings.
+vertical: legal
+sub_domain: Litigation
+region: global
+aliases:
+  - "deposition outline"
+  - "depo outline"
+  - "witness deposition outline"
+  - "deposition examination outline"
+  - "depo question outline"
+document_dna: >-
+  Voice and conventions of a deposition outline: (1) Topic-by-topic — NOT
+  prose; structured question lists with exhibit references. (2) Topics cover
+  key facts, documents, communications, and damages. (3) Impeachment topics
+  are flagged. (4) Each topic references its exhibits. (5) An exhibit list
+  closes it; tactical examination register.
+required_inputs:
+  - The witness and role
+  - The case context
+  - The key topics to cover
+  - The relevant exhibits / documents
+  - Impeachment material
+  - The examination goal
 sections:
   - heading: Witness Background
     min_words: 200

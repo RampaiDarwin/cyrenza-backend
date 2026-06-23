@@ -1,0 +1,80 @@
+workflow_id: business.operations.draft-internal-audit-plan
+name: Draft Internal Audit Plan
+
+catalog:
+  vertical: business
+  practice_area: operations
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces an annual internal-audit plan. Covers risk-based
+    audit-universe assessment, prioritized audit topics, audit-by-
+    audit scope outline, resource allocation, timeline, and
+    escalation criteria. Aligned with COSO + Institute of Internal
+    Auditors standards. Suitable for audit-committee approval.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: prior_audit_plan
+      label: Prior year's internal audit plan + outcomes
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: risk_register
+      label: Enterprise risk register (top risks by likelihood + impact)
+      type: vault_file
+      accepts: [pdf, xlsx, docx]
+      required: true
+    - id: audit_team_capacity
+      label: Audit team capacity (FTE + skill mix + co-source budget)
+      type: text
+      required: true
+
+spec:
+  agent_id: operations-analysis
+  intent: |
+    Produce an annual internal-audit plan covering risk-based
+    audits + resource allocation.
+  procedure: |
+    1. document_extract on prior plan + outcomes + risk register.
+    2. firm_knowledge_check on "internal audit plan template
+       COSO IIA standards" for firm structure.
+    3. Build audit universe:
+       - Process areas (procure-to-pay, order-to-cash, hire-to-
+         retire, financial close, IT general controls)
+       - Compliance domains (SOX, regulatory, data privacy)
+       - Strategic domains (vendor risk, third-party
+         relationships, M&A integration)
+    4. Risk-rank each audit-universe item:
+       - Likelihood (1-5 scale)
+       - Impact (1-5 scale)
+       - Residual risk = inherent risk × control-environment
+         maturity
+    5. Apply rotation principles (every process area visited at
+       least every 3 years; high-risk every year; SOX continuous).
+    6. Build the prioritized audit list with per-audit:
+       - Audit name + scope
+       - Estimated duration (auditor-weeks)
+       - Required skills (financial, IT, operational)
+       - Co-source vs. internal team
+    7. Allocate timeline (Q1-Q4) accounting for fiscal-year close
+       blackouts + audit committee meeting cadence.
+    8. Define escalation criteria for findings (significant
+       deficiency, material weakness, fraud indicators).
+    9. Generate DOCX with: executive summary, risk-based audit
+       universe, prioritized audit list, resource allocation,
+       timeline (Gantt), escalation framework.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Risk ranking: explicit + defensible. The audit committee will
+      challenge prioritization; ranking must withstand scrutiny.
+    - Rotation: surface skipped areas with rationale. "Skip year
+      3" is acceptable; "skip year 7" needs explicit defense.
+    - Co-source decision: trade off cost vs. expertise. IT audits
+      often co-sourced; financial audits typically in-house.
+    - Capacity: total auditor-weeks demand vs. supply. Over-
+      allocating produces burnout + missed deadlines.
+    - SOX: continuous audit cycle is non-negotiable for public
+      companies; surface as separate fixed cost in the resource
+      plan.
+  output_template_id: null
+  plan_mode_policy: always

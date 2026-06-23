@@ -1,0 +1,61 @@
+workflow_id: consulting.strategy.draft-strategy-recommendation
+name: Draft Strategy Recommendation
+
+catalog:
+  vertical: consulting
+  practice_area: strategy
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces an MBB-style strategy recommendation memo for a defined
+    business question. Covers situation, complication, key question,
+    answer (executive summary), supporting analyses (3-5 lines of
+    argument), risks, and implementation outline. Suitable for
+    senior-team review before steering-committee.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: situation_brief
+      label: Situation brief (1-2 pages on the problem context)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: data_room
+      label: Supporting data room (financials, market data, surveys)
+      type: vault_folder
+      required: true
+
+spec:
+  agent_id: strategy-development
+  intent: |
+    Produce a Pyramid-Principle strategy recommendation memo for
+    the named business question.
+  procedure: |
+    1. document_extract on the situation brief.
+    2. vault_analyze_folder on the data room.
+    3. Identify the key question (formulated as a yes/no or
+       what-should-we-do).
+    4. firm_knowledge_check on "strategy recommendation template
+       MBB Pyramid Principle" for firm structure.
+    5. Synthesize a memo using Pyramid Principle:
+       - Situation (where we are today, in 1-2 sentences)
+       - Complication (what changed, in 1-2 sentences)
+       - Key question
+       - Answer (the recommendation, in 1 sentence)
+       - Supporting argument lines (3-5, each with sub-supports)
+       - Risks (3-5, each with severity + mitigation)
+       - Implementation outline (next 30 / 60 / 90 days)
+    6. Each argument line MUST trace to specific data or analysis
+       in the data room — no claim without grounding.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers to source data.
+    - Pyramid Principle: answer FIRST, then supporting arguments;
+      never bury the answer.
+    - Argument lines: MECE (mutually exclusive, collectively
+      exhaustive). 3-5 lines, never more — fewer is fine if MECE.
+    - Risks must be RANKED (high / medium / low) with a specific
+      mitigation per risk; vague risks like "market changes" are
+      Major rejection-grounds.
+    - Implementation: name the owner per work stream; never leave
+      "TBD" on owner.
+  output_template_id: null
+  plan_mode_policy: always

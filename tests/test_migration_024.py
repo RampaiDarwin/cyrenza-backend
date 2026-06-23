@@ -23,6 +23,7 @@ def test_migration_revision_identifiers():
 def test_audit_table_columns_present():
     """Every column the audit writer + readers depend on is on the row."""
     from sqlalchemy import inspect
+
     from cyrenza.models import ToolInvocationAuditRow
     cols = {c.name for c in inspect(ToolInvocationAuditRow).columns}
     assert {

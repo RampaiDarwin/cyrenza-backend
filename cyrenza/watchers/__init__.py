@@ -3,7 +3,7 @@
 A ``Watcher`` is a subscription: "fire when condition X holds". Four
 subtypes:
 
-* :class:`TopicChangeConfig` — poll an rag_query / web_search and
+* :class:`TopicChangeConfig` — poll a vault_search / web_search and
   fire when results diff materially vs. the previous snapshot.
 * :class:`DocumentEventConfig` — fire on connector sync events
   (QBO period close, Clio matter status change).
@@ -29,11 +29,11 @@ Public surface:
 from __future__ import annotations
 
 from cyrenza.watchers.config import (  # noqa: F401
+    WATCHER_TYPES,
     DeadlineConfig,
     DocumentEventConfig,
     MarketDataConfig,
     TopicChangeConfig,
-    WATCHER_TYPES,
     WatcherConfig,
     parse_config,
 )

@@ -10,13 +10,14 @@ Cross-tenant data does NOT contribute to a tenant's baseline.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from cyrenza.eval.runner import _compute_regression
+
 # Module-level import keeps Base.metadata.create_all aware of the model.
 from cyrenza.models import AgentEvalRunRow  # noqa: F401
 
@@ -45,7 +46,7 @@ def _seed(score: float, *, tenant_id: str | None) -> AgentEvalRunRow:
         scores={},
         composite_score=score,
         judge_model="claude-opus-4-6",
-        run_at=datetime.now(timezone.utc) - timedelta(days=2),
+        run_at=datetime.now(UTC) - timedelta(days=2),
     )
 
 

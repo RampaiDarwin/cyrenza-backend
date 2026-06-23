@@ -29,10 +29,10 @@ ops uniformity.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import structlog
-from sqlalchemy import or_, select, update
+from sqlalchemy import or_, select
 
 from cyrenza.models import BatchRunRow
 from cyrenza.tools.batch.orchestrator import (
@@ -56,7 +56,7 @@ def _next_retry_at(attempts: int) -> datetime:
     failure (so the first failure gets ``delays[0]``)."""
     idx = max(0, min(len(_RETRY_DELAYS_SECONDS) - 1, attempts - 1))
     delay = _RETRY_DELAYS_SECONDS[idx]
-    return datetime.now(timezone.utc) + timedelta(seconds=delay)
+    return datetime.now(UTC) + timedelta(seconds=delay)
 
 
 async def _rehydrate_orchestrator_context(row: BatchRunRow, db, redis):
@@ -89,7 +89,7 @@ async def drain_batch_runs(db, redis, *, max_batch: int = 5) -> int:
     Returns the count of rows processed this tick (successful OR
     failed — the count is "rows we touched"). The caller commits.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stale_cutoff = now - timedelta(seconds=_STALE_PROCESSING_SECONDS)
 
     stmt = select(BatchRunRow).where(

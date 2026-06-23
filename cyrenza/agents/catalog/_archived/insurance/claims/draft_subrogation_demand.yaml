@@ -1,0 +1,66 @@
+workflow_id: insurance.claims.draft-subrogation-demand
+name: Draft Subrogation Demand
+
+catalog:
+  vertical: insurance
+  practice_area: claims
+  deliverable_type: draft_agreement
+  jurisdictions: [us]
+  description: |
+    Drafts a subrogation demand letter to a third party responsible
+    for a paid claim. Covers facts of loss, amounts paid (broken down
+    by coverage), legal basis for subrogation, demand for reimbursement,
+    deadline, and litigation-warning language. Suitable for SIU /
+    subrogation team + claims-counsel review.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: claim_file
+      label: Underlying claim file (loss reports, payments, investigation)
+      type: vault_folder
+      required: true
+    - id: target_party
+      label: Target party (third-party tortfeasor or their insurer)
+      type: text
+      required: true
+
+spec:
+  agent_id: claims-review
+  intent: |
+    Draft a subrogation demand letter to recover paid claim amounts
+    from the responsible third party.
+  procedure: |
+    1. vault_analyze_folder on claim file; extract loss facts,
+       payments by coverage, evidence of third-party fault.
+    2. firm_knowledge_check on "subrogation demand letter template"
+       for firm structure.
+    3. Identify legal basis (negligence, breach of warranty,
+       statutory subrogation, contractual subrogation under the
+       insured's policy).
+    4. Itemize amounts paid (BI, PD, medical, lost wages, ALE,
+       defense costs).
+    5. Compose the demand letter:
+       - Header (sender + recipient + claim number + DOL)
+       - Statement of facts (concise, sourced)
+       - Liability analysis (why third party is responsible)
+       - Damages breakdown (each coverage paid + total)
+       - Demand amount + deadline (typically 30-60 days)
+       - Litigation-warning language ("absent payment within X days,
+         we will pursue recovery through litigation including legal
+         fees and interest")
+       - Settlement-discussion overture
+    6. Generate DOCX letter on firm letterhead, attorney-signature
+       block.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to claim
+      file payments.
+    - Statute of limitations: surface explicitly. Demand sent past
+      SOL is unenforceable.
+    - Liability analysis: factual + sourced. Conclusory "third party
+      was negligent" gets rejected — cite specific evidence.
+    - Damages: itemize per coverage. Rolled-up totals are weaker
+      negotiation positions.
+    - Litigation warning: standard language; avoid threats that
+      could be characterized as bad-faith negotiation.
+    - This letter goes out under attorney signature; flag for
+      claims-counsel review before sending.
+  output_template_id: null

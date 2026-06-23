@@ -9,7 +9,6 @@ Verifies the plumbing:
   and threads them onto the context.
 * ``tool_progress_event`` renders a well-formed SSE with tool_use_id +
   tool_name + phase and clamps ``percent`` to [0, 100].
-* ``rag_query`` emits two progress events (searching → done).
 * ``batch_process`` emits ≥4 progress events in phase order.
 """
 
@@ -21,10 +20,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from cyrenza.pipeline.events import EventType, tool_progress_event
 from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
 from cyrenza.tools.registry import ToolRegistry
-from cyrenza.pipeline.events import EventType, tool_progress_event
-
 
 # =============================================================================
 # Helpers
@@ -199,49 +197,6 @@ def test_tool_progress_event_truncates_long_messages() -> None:
 
 
 # =============================================================================
-# rag_query emits searching → done
-# =============================================================================
-
-
-@pytest.mark.asyncio
-async def test_rag_query_emits_progress_events() -> None:
-    from cyrenza.tools.rag_query import RAGQueryTool
-
-    tool = RAGQueryTool()
-    q: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=16)
-    ctx = ToolContext(
-        tenant_id="t1", user_id="u1", workspace_id="w1",
-        db=AsyncMock(), redis=AsyncMock(),
-        progress_queue=q,
-        _tool_use_id="tu_rag",
-        _tool_name_hint="rag_query",
-    )
-
-    # Mock semantic_search to return two fake results.
-    async def _fake_search(**_: Any) -> list[dict[str, Any]]:
-        return [
-            {"content": "a", "score": 0.9, "source_id": "s1",
-             "source_name": "f.pdf", "chunk_id": "c1"},
-            {"content": "b", "score": 0.8, "source_id": "s2",
-             "source_name": "g.pdf", "chunk_id": "c2"},
-        ]
-
-    async def _fake_audit(**_: Any) -> None:
-        return None
-
-    with patch("cyrenza.rag.query.semantic_search", _fake_search), \
-         patch("cyrenza.tools.tool_audit.record_invocation", _fake_audit):
-        result = await tool.execute({"query": "what is rag"}, ctx)
-
-    assert not result.is_error
-    phases = []
-    while not q.empty():
-        phases.append(q.get_nowait()["phase"])
-    assert "searching" in phases
-    assert "done" in phases
-
-
-# =============================================================================
 # batch_process emits ≥4 progress events in phase order
 # =============================================================================
 
@@ -253,8 +208,12 @@ async def test_batch_process_emits_phase_progress_in_order() -> None:
     → cross_intel → done)."""
     from cyrenza.tools.batch.batch_process import BatchProcessTool
     from cyrenza.tools.batch.models import (
-        CrossDocumentIntelligence, DocumentCategory, DocumentResult,
-        DocumentRole, ExtractionPlan, StatisticalSummary,
+        CrossDocumentIntelligence,
+        DocumentCategory,
+        DocumentResult,
+        DocumentRole,
+        ExtractionPlan,
+        StatisticalSummary,
     )
 
     tool = BatchProcessTool()
@@ -272,7 +231,7 @@ async def test_batch_process_emits_phase_progress_in_order() -> None:
         def __init__(self, rows: list) -> None:
             self._rows = rows
 
-        def scalars(self) -> "_FakeScalarsResult":
+        def scalars(self) -> _FakeScalarsResult:
             return self
 
         def all(self) -> list:

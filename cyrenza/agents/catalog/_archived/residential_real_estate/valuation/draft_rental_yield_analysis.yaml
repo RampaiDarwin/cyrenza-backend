@@ -1,0 +1,69 @@
+workflow_id: residential_real_estate.valuation.draft-rental-yield-analysis
+name: Draft Rental Yield Analysis
+
+catalog:
+  vertical: residential_real_estate
+  practice_area: valuation
+  deliverable_type: comparative_analysis
+  jurisdictions: [us]
+  description: |
+    Produces a rental-yield analysis for a residential investment
+    property. Covers projected rent (vs. submarket comps), gross +
+    net yield, cash flow after mortgage, vacancy + maintenance
+    reserves, and appreciation scenarios. Output is XLSX with the
+    full pro-forma + DOCX commentary.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: target_property
+      label: Target property (address, beds/baths, sqft, condition)
+      type: text
+      required: true
+    - id: rental_comps
+      label: Rental comps (similar properties currently leased)
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: financing_terms
+      label: Financing terms (price, down payment, rate, term)
+      type: text
+      required: true
+
+spec:
+  agent_id: residential-rental-yield
+  intent: |
+    Produce a rental yield analysis for the target investment
+    property.
+  procedure: |
+    1. document_extract on rental comps.
+    2. firm_knowledge_check on "rental yield analysis template
+       investment property pro-forma" for firm structure.
+    3. Project monthly rent from comp set ($/sqft × subject sqft;
+       adjustments for condition, beds, parking).
+    4. Compute pro-forma:
+       - Gross annual rent = projected rent × 12
+       - Vacancy reserve (typically 5-8%)
+       - Operating expenses (taxes, insurance, HOA, utilities,
+         management)
+       - Maintenance reserve (typically 5-10% of gross rent)
+       - Net Operating Income (NOI)
+       - Mortgage debt service (P+I)
+       - Cash flow before tax
+       - Cash-on-cash yield (cash flow / down payment)
+       - Cap rate (NOI / purchase price)
+    5. Project 5-year scenarios (base / downside / upside) with
+       rent + appreciation assumptions.
+    6. Generate XLSX (pro-forma) + DOCX (commentary on yields,
+       sensitivities, risks).
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Rent projection: from comps in the SAME submarket; never
+      use citywide averages — submarket variance is large.
+    - Vacancy: minimum 5% even in tight markets; higher in markets
+      with seasonal demand.
+    - Maintenance reserve: scale with property age — 5% for new,
+      10%+ for 30-year-old properties.
+    - Cap rate vs. cash-on-cash: present BOTH; investors care
+      about cash-on-cash; the market quotes cap rates.
+    - Appreciation: historical trend, not extrapolated forever;
+      explicitly state the rate and source.
+  output_template_id: null

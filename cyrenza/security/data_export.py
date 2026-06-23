@@ -8,7 +8,7 @@ from __future__ import annotations
 import io
 import json
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -30,16 +30,20 @@ async def generate_user_export(
     Returns the ZIP bytes.
     """
     from cyrenza.models import (
-        UserRow, ConversationRow, MessageRow, VaultFileRow,
+        ArtifactRow,
+        ConversationRow,
+        MemoryRow,
+        MessageRow,
+        UserRow,
+        VaultFileRow,
         VaultFolderRow,
-        MemoryRow, ArtifactRow, ActivityLogRow,
     )
 
     export_data: dict[str, Any] = {
         "export_metadata": {
             "user_id": user_id,
             "tenant_id": tenant_id,
-            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "exported_at": datetime.now(UTC).isoformat(),
             "format_version": "1.0",
             # Phase 7 L3: point consumers at the authoritative schema.
             # Relative path is portable across on-prem + cloud; the

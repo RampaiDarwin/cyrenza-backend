@@ -1,0 +1,66 @@
+id: press_release
+name: Press Release
+guidance: >-
+  Formal press release — corporate announcement for product
+  launch, earnings, M&A, executive hires, partnerships, or
+  corporate events. Traditional AP-style structure. Distinct
+  from broader PR plan — this is the distributable document.
+  Distributed via newswire (PR Newswire, Business Wire, GlobeNewswire)
+  + direct-to-journalist.
+vertical: marketing
+sub_domain: Public Relations
+region: global
+aliases:
+  - "press release"
+  - "news release"
+  - "media release"
+  - "pr announcement"
+  - "press statement"
+document_dna: >-
+  Voice and conventions of a formal AP-style press release: (1) Inverted
+  pyramid — headline and subhead, then a dateline and a lead paragraph that
+  states the news in the first sentence. (2) Supporting details follow in
+  descending importance. (3) Carries a substantive executive quote, not
+  filler. (4) Includes the About-the-company boilerplate and, for public
+  companies, a forward-looking-statements disclaimer. (5) Distributable as-is
+  via newswire; media contact included; no marketing hyperbole.
+required_inputs:
+  - The announcement
+  - The key facts (who / what / when / where / why)
+  - The executive quote source
+  - The company boilerplate
+  - Public-company status
+  - Media contact
+sections:
+  - heading: Headline + Subhead
+    min_words: 150
+    required: true
+    guidance: Compelling headline (typically <100 characters, front-loaded with the news). Subheadline adding one additional piece of context. Avoid jargon. Active voice.
+  - heading: Dateline + Lead Paragraph
+    min_words: 250
+    required: true
+    guidance: Dateline — city + state + date. Lead paragraph (5W1H — who + what + when + where + why + how) in 50-60 words. This paragraph may be all a journalist reads; capture the essence.
+  - heading: Supporting Details
+    min_words: 400
+    required: true
+    guidance: 2-3 paragraphs with supporting details, context, specifics, numbers. Inverted-pyramid structure — most important → least important. Quotable statistics + specific milestones. Customer + partner / product references.
+  - heading: Executive Quote
+    min_words: 250
+    required: true
+    guidance: Quote from senior-most appropriate executive (CEO for major corporate news, CMO for product, CRO for customer-wins, CFO for financial). 2-3 sentences. Substantive (not corporate speak). Human + values-anchored.
+  - heading: Third-Party Quote (if applicable)
+    min_words: 250
+    required: true
+    guidance: Optional third-party quote — analyst, customer, partner, industry association. Adds credibility. Specific + substantive. Approved by quoted party with name + title.
+  - heading: About the Company
+    min_words: 250
+    required: true
+    guidance: Standard boilerplate — company description, mission, scale, key facts, web address. Updated at least annually. Length 50-75 words. Consistent across all releases.
+  - heading: Forward-Looking Statements (if public)
+    min_words: 250
+    required: true
+    guidance: For public companies — forward-looking statements disclaimer. Safe-harbor language under PSLRA. Material-nonpublic-information considerations. SEC + Reg FD coordination.
+  - heading: Media Contact + Distribution
+    min_words: 200
+    required: true
+    guidance: Media-contact details — name, title, phone, email. Investor-relations contact for financial releases. Distribution list (newswire service, direct-to-journalist, trade-publications). Embargo or same-day distribution.

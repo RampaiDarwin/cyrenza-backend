@@ -7,7 +7,7 @@ the contract the OpenAPI spec emits to FE codegen.
 
 | User intent | Right tool |
 |---|---|
-| "Find information about X" / "What do we know about Y" | **rag_query** (semantic; returns passages) |
+| "Find information about X" / "What do we know about Y" | **vault_search** (semantic; returns passages) |
 | "Find the file named X" / "Locate CV_007" | **vault_search** (filename + content hybrid; snippets) |
 | "Read file_id abc" / "Extract all clauses from this contract" | **vault_fetch(file_id=…)** (single file, full content) |
 | "Summarise this file about Y" / large PDF | **vault_fetch(file_id=…, query=…)** (top-K chunks) |
@@ -194,7 +194,7 @@ instead.
 
 ---
 
-## `rag_query`
+## `vault_search`
 
 Semantic search across the workspace knowledge base.
 

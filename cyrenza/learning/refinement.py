@@ -16,6 +16,15 @@ Flow:
   4. Validate the directive against the Loop B validators.
   5. Write passing candidates as ``status='candidate'`` into
      ``tenant_prompt_overrides``.
+  6. (2026-06-12) Auto-promote candidates whose confidence clears
+     ``settings.learning_auto_promote_min_confidence`` to ``live``
+     with ``approved_by='auto:refinement'`` — this is what makes the
+     learning loop close UNATTENDED. Pre-fix, candidates were written
+     nightly, the loader read only ``live``, and the sole promotion
+     path was a human polling the admin queue: "agents learn your
+     firm" structurally could not happen on its own. Weak signals
+     still queue for human approval; the admin archive endpoint is
+     the rollback.
 
 The pipeline is idempotent per (workflow_id, cluster_hash) — if the
 same cluster re-appears the next night, we update the existing
@@ -29,18 +38,19 @@ import math
 import re
 import uuid
 from dataclasses import dataclass
-from typing import Any
 
 import structlog
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cyrenza.learning.edit_clustering import EditCluster, run_edit_clustering
-from cyrenza.learning.validators import (
-    confidence_from_count, validate_override_candidate,
+from cyrenza.learning.edit_clustering import run_edit_clustering
+from cyrenza.learning.validators import (  # noqa: F401 — re-exported for callers/tests
+    confidence_from_count,
+    validate_override_candidate,
 )
 from cyrenza.models import (
     TenantPromptOverrideRow,
+    WorkflowRevisionRow,
     WorkflowRow,
 )
 
@@ -154,10 +164,13 @@ def _sub_cluster_by_similarity(
 # pure refactor; new code should import from prompt_refiner directly.
 from cyrenza.learning.prompt_refiner import (  # noqa: E402, F401
     REFINER_SYSTEM_PROMPT as _REFINER_SYSTEM,
+)
+from cyrenza.learning.prompt_refiner import (
     cluster_to_candidate as _cluster_to_candidate,
+)
+from cyrenza.learning.prompt_refiner import (  # noqa: E402, F401
     llm_refine_cluster as _llm_refine,
 )
-
 
 # ---------------------------------------------------------------------------
 # Refinement driver
@@ -175,18 +188,35 @@ def _cluster_hash(workflow_id: str, edit_type: str, subindexes: list[int]) -> st
 async def _load_workflow_agent_pattern(
     tenant_id: str, workflow_id: str, db: AsyncSession,
 ) -> str | None:
-    """Resolve the agent_id_pattern for a workflow. Looks at the latest
-    workflow revision; returns None when we can't pin a specific agent
-    (override becomes tenant-wide)."""
-    stmt = select(WorkflowRow).where(
+    """Resolve the agent_id_pattern for a workflow.
+
+    ``agent_id`` lives in the workflow's current revision spec — NOT on
+    ``WorkflowRow`` itself (the row has no such column). Phase A
+    (2026-05-15) fixed a silent bug where a prior ``getattr(row,
+    "agent_id", None)`` always returned ``None``, causing every learned
+    prompt-override to land as a tenant-wide override instead of an
+    agent-scoped one.
+
+    Returns ``spec["agent_id"]`` of the current revision, or None when
+    the workflow has no current revision or the field is unset (the
+    override becomes tenant-wide in that case).
+    """
+    workflow_stmt = select(WorkflowRow).where(
         WorkflowRow.tenant_id == tenant_id, WorkflowRow.id == workflow_id,
     )
-    row = (await db.execute(stmt)).scalar_one_or_none()
-    if row is None:
+    workflow = (await db.execute(workflow_stmt)).scalar_one_or_none()
+    if workflow is None or not workflow.current_revision_id:
         return None
-    # WorkflowRow.agent_id is the canonical binding; fall back to None
-    # for tenant-wide overrides when the workflow is multi-agent.
-    return getattr(row, "agent_id", None)
+
+    revision_stmt = select(WorkflowRevisionRow).where(
+        WorkflowRevisionRow.id == workflow.current_revision_id,
+        WorkflowRevisionRow.workflow_id == workflow.id,
+    )
+    revision = (await db.execute(revision_stmt)).scalar_one_or_none()
+    if revision is None or not isinstance(revision.spec, dict):
+        return None
+    agent_id = revision.spec.get("agent_id")
+    return agent_id if isinstance(agent_id, str) and agent_id.strip() else None
 
 
 async def refine_tenant_edits(
@@ -223,8 +253,56 @@ async def refine_tenant_edits(
 
     if not dry_run and candidates:
         await _persist_candidates(candidates, db)
+        await auto_promote_strong_candidates(tenant_id, db)
 
     return candidates
+
+
+async def auto_promote_strong_candidates(
+    tenant_id: str, db: AsyncSession,
+) -> int:
+    """Flip ``candidate`` rows whose confidence clears the configured
+    floor to ``live`` (``approved_by='auto:refinement'``). Runs at the
+    end of every non-dry refinement pass so a cluster that crossed the
+    floor — freshly created OR refreshed upward by new edits — goes
+    live the same night. Admin-decided rows (rejected/archived/live)
+    are never touched. Returns the number promoted.
+    """
+    from datetime import UTC, datetime
+
+    from cyrenza.config import get_settings
+
+    s = get_settings()
+    if not getattr(s, "learning_auto_promote", True):
+        return 0
+    floor = float(
+        getattr(s, "learning_auto_promote_min_confidence", 0.8)
+    )
+
+    stmt = select(TenantPromptOverrideRow).where(
+        TenantPromptOverrideRow.tenant_id == tenant_id,
+        TenantPromptOverrideRow.status == "candidate",
+        TenantPromptOverrideRow.confidence >= floor,
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    if not rows:
+        return 0
+
+    now = datetime.now(UTC)
+    for row in rows:
+        row.status = "live"
+        row.approved_by = "auto:refinement"
+        row.approved_at = now
+        logger.info(
+            "learning_override_auto_promoted",
+            tenant_id=tenant_id,
+            override_id=row.id,
+            confidence=row.confidence,
+            supporting_edit_count=row.supporting_edit_count,
+            agent_id_pattern=row.agent_id_pattern,
+        )
+    await db.commit()
+    return len(rows)
 
 
 async def _persist_candidates(

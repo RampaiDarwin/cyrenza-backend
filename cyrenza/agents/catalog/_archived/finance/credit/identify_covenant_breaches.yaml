@@ -1,0 +1,73 @@
+# Finance Credit — Identify Covenant Breaches
+workflow_id: finance.credit.identify-covenant-breaches
+name: Identify Covenant Breaches
+
+catalog:
+  vertical: finance
+  practice_area: credit
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk]
+  description: |
+    Tests a borrower's most recent financials against the credit
+    agreement's financial covenants. Computes each covenant's
+    actual vs. required level, flags breaches and near-breaches,
+    and produces a covenant-compliance certificate-style output
+    suitable for borrower or lender use.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: credit_agreement
+      label: Credit agreement (with financial-covenant section)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: borrower_financials
+      label: Borrower's most recent financials (annual or quarterly)
+      type: vault_file
+      accepts: [pdf, xlsx, csv]
+      required: true
+
+spec:
+  agent_id: credit-risk
+  intent: |
+    Test the borrower's financials against every financial covenant
+    in the credit agreement. Compute actual vs. required, flag
+    breaches and near-breaches, and produce a compliance certificate.
+  procedure: |
+    1. document_extract on the credit agreement; extract the
+       financial-covenant section verbatim, including:
+       - Leverage ratio (Debt / EBITDA)
+       - Interest coverage (EBITDA / Interest)
+       - Fixed-charge coverage (FCCR)
+       - Minimum liquidity / minimum cash
+       - Minimum tangible net worth (if applicable)
+       - Maximum capex (if applicable)
+       - Definition of EBITDA, Debt, Interest, etc. (these often
+         include adjustments)
+    2. document_extract on the borrower financials.
+    3. Compute each covenant's actual level using the credit
+       agreement's defined terms (NOT GAAP defaults — the agreement
+       definitions control).
+    4. For each covenant: actual / required / margin / status
+       (compliant / near-breach <10% margin / breach).
+    5. Generate a DOCX with:
+       - Compliance summary table (covenant, required, actual,
+         margin, status)
+       - Detail per covenant (calculation methodology, source line
+         items)
+       - Flagged items (near-breach + breach with materiality)
+       - Compliance certificate-style signature block
+  house_rules: |
+    - Every numeric claim must trace via [PROV:...] markers to the
+      credit agreement (for thresholds) and borrower financials (for
+      actuals).
+    - EBITDA computation MUST follow the agreement's definition;
+      flag any adjustments the agreement excludes that the borrower
+      claims.
+    - Near-breach threshold: covenant margin < 10% — surface as a
+      yellow flag.
+    - Breach status: stop short of a legal conclusion ("default") —
+      surface the breach and let counsel determine remediation
+      (cure period, waiver, acceleration).
+    - Never opine on cross-default to other facilities — that's a
+      separate inquiry.
+  output_template_id: null

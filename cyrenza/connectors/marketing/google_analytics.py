@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import structlog
@@ -168,7 +168,7 @@ class GoogleAnalyticsConnector(BaseConnector):
             )
 
         result = SyncResult()
-        today = datetime.now(timezone.utc)
+        today = datetime.now(UTC)
         start_date = (
             options.since.strftime("%Y-%m-%d")
             if options.since

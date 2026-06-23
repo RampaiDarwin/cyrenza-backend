@@ -16,8 +16,7 @@ Endpoints:
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any
+from datetime import UTC, datetime
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -214,12 +213,14 @@ async def get_smoke_status(
     """Latest smoke-assertion pass rates across every agent with rows
     in the window."""
     require_admin(auth)
-    from datetime import datetime as _dt, timedelta, timezone as _tz
+    from datetime import datetime as _dt
+    from datetime import timedelta
 
     from sqlalchemy import select
+
     from cyrenza.models import AgentSmokeRunRow
 
-    cutoff = _dt.now(_tz.utc) - timedelta(days=window_days)
+    cutoff = _dt.now(UTC) - timedelta(days=window_days)
     stmt = select(AgentSmokeRunRow).where(
         AgentSmokeRunRow.run_at >= cutoff,
     )
@@ -294,6 +295,7 @@ async def get_artifact_smoke_status(
     require_admin(auth)
 
     from sqlalchemy import select
+
     from cyrenza.models import ArtifactSmokeRunRow
 
     stmt = select(ArtifactSmokeRunRow).order_by(

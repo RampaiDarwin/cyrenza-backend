@@ -1,0 +1,67 @@
+id: quarterly_business_review
+name: Quarterly Business Review
+guidance: >-
+  Quarterly business review (QBR) — operational performance review
+  typically delivered to CEO / C-suite / board by business unit
+  leader. Covers performance vs plan, key wins + losses, forward
+  outlook, risks + mitigations, + resource requests. Distinct from
+  operational_review — more forward-looking + strategic.
+vertical: business
+sub_domain: Performance Management
+region: global
+aliases:
+  - "quarterly business review"
+  - "qbr"
+  - "quarterly review"
+  - "business review deck"
+  - "quarterly performance review"
+document_dna: >-
+  Voice and conventions of a quarterly business review (QBR): (1) Delivered to
+  CEO / C-suite / board by a BU leader. (2) Reports financial and operational
+  performance vs plan. (3) States key wins AND losses honestly — not a victory
+  lap. (4) Gives a forward outlook and plan refresh with risks and
+  mitigations. (5) Resource requests / asks are explicit; executive register.
+required_inputs:
+  - The BU and quarter
+  - Financial and operational performance
+  - Strategic-initiative status
+  - Key wins and losses
+  - Market / competitive update
+  - The asks
+sections:
+  - heading: BU + Quarter Overview
+    min_words: 300
+    required: true
+    guidance: Business unit name, quarter reported (e.g. Q3 FY27), BU leader, reporting chain, BU context within company strategy.
+  - heading: Financial Performance
+    min_words: 500
+    required: true
+    guidance: Quarterly financials vs plan + prior-year — revenue (by product / segment / geography), gross margin, operating expenses, operating income, FCF. YTD performance. Quarterly + YTD variance analysis (volume, price, mix, one-time). Key-KPI trends. Full-year outlook (achieve, beat, miss).
+  - heading: Operational Performance
+    min_words: 450
+    required: true
+    guidance: Operational KPIs — customer metrics (growth, retention, NPS), employee metrics (engagement, retention, hiring), productivity, quality, delivery, safety. KPI trends. Operational highlights.
+  - heading: Strategic Initiatives Progress
+    min_words: 500
+    required: true
+    guidance: Major strategic initiatives — progress vs plan, milestones achieved, milestones missed (with reasons). Status per initiative — on-track / at-risk / off-track. Quarterly deliverables + upcoming.
+  - heading: Key Wins + Losses
+    min_words: 400
+    required: true
+    guidance: Major customer wins (logo, deal size, competitive-displacement). Major losses + learnings. Product-launch outcomes. Team / talent wins + departures. Competitive landscape changes.
+  - heading: Market + Competitive Update
+    min_words: 400
+    required: true
+    guidance: Market conditions + evolution. Competitor moves (product launches, pricing, M&A, leadership changes). Customer-feedback + pain-point trends. Industry-analyst feedback. Macroeconomic impact on BU.
+  - heading: Risks + Mitigations
+    min_words: 400
+    required: true
+    guidance: Top-5 risks — execution, market, competitive, operational, financial, regulatory. Per-risk — probability, impact, mitigation, status. Risk-trend vs prior-quarter.
+  - heading: Forward Outlook + Plan Refresh
+    min_words: 450
+    required: true
+    guidance: Next-quarter outlook — revenue forecast, operational priorities, key deliverables. Annual-plan status (on-track, at-risk, over-achieve). Plan-refresh implications. Emerging opportunities + threats.
+  - heading: Resource Requests + Asks
+    min_words: 350
+    required: true
+    guidance: Specific asks from executive / board — additional investment, hiring authority, strategic-direction confirmation, cross-functional partnership, decision on specific items. Business case + expected-return per ask.

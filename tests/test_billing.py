@@ -4,19 +4,16 @@ Billing tests — usage recording, quota enforcement, per-model pricing.
 
 from __future__ import annotations
 
-import uuid
-from unittest.mock import AsyncMock, patch
-
 import pytest
-import pytest_asyncio
 
 
 class TestRecordUsage:
     @pytest.mark.asyncio
     async def test_record_creates_event(self, db_session):
+        from sqlalchemy import select
+
         from cyrenza.billing.usage import record_usage
         from cyrenza.models import UsageEventRow
-        from sqlalchemy import select
 
         await record_usage(
             tenant_id="tenant-1",
@@ -43,9 +40,10 @@ class TestRecordUsage:
 
     @pytest.mark.asyncio
     async def test_per_model_pricing_opus_more_expensive(self, db_session):
+        from sqlalchemy import select
+
         from cyrenza.billing.usage import record_usage
         from cyrenza.models import UsageEventRow
-        from sqlalchemy import select
 
         # Record with Opus
         await record_usage(
@@ -74,9 +72,10 @@ class TestRecordUsage:
 
     @pytest.mark.asyncio
     async def test_unknown_model_uses_default_pricing(self, db_session):
+        from sqlalchemy import select
+
         from cyrenza.billing.usage import record_usage
         from cyrenza.models import UsageEventRow
-        from sqlalchemy import select
 
         await record_usage(
             tenant_id="tenant-unknown", workspace_id="ws", user_id="u",
@@ -109,9 +108,10 @@ class TestTenantQuotas:
 
     @pytest.mark.asyncio
     async def test_quota_blocks_over_limit(self, db_session):
+        from fastapi import HTTPException
+
         from cyrenza.billing.usage import check_tenant_quota
         from cyrenza.models import TenantQuotaRow
-        from fastapi import HTTPException
 
         quota = TenantQuotaRow(
             tenant_id="tenant-exceeded",
@@ -135,7 +135,7 @@ class TestTenantQuotas:
 
     @pytest.mark.asyncio
     async def test_usage_summary_aggregates(self, db_session):
-        from cyrenza.billing.usage import record_usage, get_usage_summary
+        from cyrenza.billing.usage import get_usage_summary, record_usage
 
         tenant = "tenant-summary"
         for i in range(3):

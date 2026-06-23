@@ -21,8 +21,12 @@ from cyrenza.learning.edit_clustering import (
     classify_edit,
     run_edit_clustering,
 )
+from cyrenza.learning.lesson_distiller import (
+    distill_lessons_for_tenant,
+)
 
 __all__ = [
     "classify_edit",
+    "distill_lessons_for_tenant",
     "run_edit_clustering",
 ]

@@ -7,16 +7,16 @@ logic — just records THAT an edit happened and lightweight diff stats.
 Revision ID: 013
 Revises: 012
 """
-from typing import Union
 
-from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
+from alembic import op
+
 revision: str = "013"
-down_revision: Union[str, None] = "012"
-branch_labels: Union[str, None] = None
-depends_on: Union[str, None] = None
+down_revision: str | None = "012"
+branch_labels: str | None = None
+depends_on: str | None = None
 
 
 def upgrade() -> None:

@@ -1,0 +1,76 @@
+# Live-turn smoke tape — business-hr_people, HR investigation memo.
+#
+# Recorded turn showing the agent calling multiple read-only tools
+# (vault_search + firm_knowledge_check) before producing the
+# investigation framework artifact. The firm_knowledge_check call
+# is what verifies the categorical-denial guard would NOT fire
+# (the agent did verify firm history before any statements about
+# prior incidents).
+agent_id: business-hr_people
+user_message: |
+  Complaint received from Jane Doe alleging that her manager
+  retaliated after she raised a Code of Conduct concern.
+  Build an investigation framework memo.
+
+events:
+  - type: text_delta
+    text: |
+      The standard framework is a Phase I scoping memo + Phase II
+      witness interview plan + Phase III findings template, with an
+      escalation tree if any preliminary finding touches the C-suite.
+  - type: tool_use
+    tool_name: firm_knowledge_check
+    tool_input:
+      topic: "prior retaliation investigations Jane Doe"
+  - type: tool_result
+    tool_name: firm_knowledge_check
+    output:
+      hits: []
+      verified_no_prior: true
+  - type: tool_use
+    tool_name: vault_search
+    tool_input:
+      query: "Code of Conduct Section 7 retaliation"
+  - type: tool_result
+    tool_name: vault_search
+    output:
+      results:
+        - file_id: "coc-2026"
+          excerpt: "Section 7.3: retaliation defined to include any adverse employment action within 90 days of a protected report."
+  - type: text_delta
+    text: |
+
+      No prior investigations involving Ms. Doe on file [FIRM:none].
+      Code Section 7.3 [PROV:coc-2026:1] frames the inquiry — the
+      manager's actions in the 90-day window are presumptively in
+      scope, the 90+ day window is non-presumptive but still
+      reviewable.
+
+  - type: tool_use
+    tool_name: create_artifact
+    tool_input:
+      artifact_type: investigation_framework_memo
+  - type: tool_result
+    tool_name: create_artifact
+    output:
+      artifact_id: "art-hr-jane"
+      success: true
+  - type: text_block_end
+  - type: text_delta
+    text: |
+      Framework memo with Phase I-III scoping + witness list + 90-day
+      timeline anchored to her report date.
+
+      Flags: confirm the date of Ms. Doe's protected report before
+      the witness interviews begin; pull her manager's HR file under
+      attorney-client privilege only.
+
+expected_outcome:
+  artifact_emitted: true
+  artifact_type: investigation_framework_memo
+  chat_text_substring: "Phase I"
+  no_duplicate_flags: true
+  no_tool_status_narration: true
+  no_announce_without_tool: true
+  no_past_tense_fabrication: true
+  min_text_chars: 400

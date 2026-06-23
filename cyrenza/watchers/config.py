@@ -15,7 +15,6 @@ from typing import Any, Literal, Union
 
 from pydantic import BaseModel, Field, model_validator
 
-
 WATCHER_TYPES = (
     "topic_change",
     "document_event",
@@ -58,13 +57,13 @@ class _WatcherBase(BaseModel):
 
 
 class TopicChangeConfig(_WatcherBase):
-    """Fire when a rag_query / web_search result diffs materially."""
+    """Fire when a vault_search / web_search result diffs materially."""
     watcher_type: Literal["topic_change"] = "topic_change"
     # The query that the engine re-runs on every tick.
     query: str = Field(..., min_length=3, max_length=500)
     # Which sources to poll.
-    sources: list[Literal["rag_query", "web_search"]] = Field(
-        default_factory=lambda: ["rag_query"],
+    sources: list[Literal["vault_search", "web_search"]] = Field(
+        default_factory=lambda: ["vault_search"],
     )
     # Diff threshold (0..1). Changes below this are ignored.
     min_change_ratio: float = Field(default=0.20, ge=0.0, le=1.0)

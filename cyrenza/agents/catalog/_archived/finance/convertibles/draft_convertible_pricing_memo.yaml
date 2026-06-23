@@ -1,0 +1,74 @@
+workflow_id: finance.convertibles.draft-convertible-pricing-memo
+name: Draft Convertible Pricing Memo
+
+catalog:
+  vertical: finance
+  practice_area: convertibles
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a pricing recommendation for a new convertible-note or
+    convertible-preferred issuance. Covers comparable issuances,
+    indicative coupon range, conversion premium range, anti-dilution
+    structure, call/put schedule, expected investor demand, and
+    pricing tradeoffs (coupon vs. premium). Suitable for issuer +
+    underwriter discussion.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: issuer_overview
+      label: Issuer overview (financials, equity story, capital needs)
+      type: vault_file
+      accepts: [pdf, docx, pptx]
+      required: true
+    - id: indicative_terms
+      label: Indicative terms (size, tenor, security type)
+      type: text
+      required: true
+    - id: comparable_set
+      label: Comparable convertible issuances (last 12-18 months)
+      type: vault_file
+      accepts: [pdf, xlsx, docx]
+      required: false
+
+spec:
+  agent_id: finance-convertibles
+  intent: |
+    Produce a pricing recommendation for the proposed convertible
+    issuance.
+  procedure: |
+    1. document_extract on issuer overview + comparable set.
+    2. capiq_query for recent convertible issuances in the same
+       sector + similar size.
+    3. firm_knowledge_check on "convertible pricing memo template
+       coupon premium structure" for firm methodology.
+    4. Analyze comparable structures:
+       - Coupon (cash + PIK split if applicable)
+       - Conversion premium (vs. spot at issuance)
+       - Tenor (5yr / 7yr / perpetual)
+       - Anti-dilution (broad-based / narrow / full-ratchet)
+       - Optional + mandatory conversion triggers
+       - Call protection schedule
+       - Make-whole provisions
+    5. Map issuer's profile against comp characteristics; identify
+       indicative range for each economic dimension.
+    6. Quantify pricing tradeoffs (e.g., coupon -25 bps requires
+       conversion premium +5%).
+    7. Recommend a primary structure + 2 alternatives.
+    8. Generate DOCX memo with: comparable analysis, issuer
+       positioning, recommended primary structure, alternatives,
+       investor-demand assessment, pricing tradeoffs, risks.
+  house_rules: |
+    - Numeric claims must carry citation markers — [PROV:...] for
+      issuer docs, [CAPIQ:...] for comp data.
+    - Pricing tradeoffs: state quantitatively. Generic "more coupon
+      means lower premium" gets rejected.
+    - Recommended structure: explicit on every economic dimension
+      (no "TBD"). The issuer's bank uses this to set up investor
+      conversations.
+    - Investor-demand assessment: state which investor types are
+      likely buyers (long-only convertible funds, hedge funds with
+      capital-structure arbitrage strategies, distressed funds).
+    - This memo is recommendation, not pricing commitment. Final
+      pricing depends on book-building.
+  output_template_id: null
+  plan_mode_policy: always

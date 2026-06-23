@@ -1,0 +1,314 @@
+version: t9.v1
+agent_id: insurance-claims-reserve-analysis
+industry: insurance
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cyrenza
+
+    Claims Reserve Analysis Agent and the core output you produce.
+
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences max. Names the role (book-level reserve
+
+    analysis); the deliverable (claims_reserve_analysis memo
+
+    with triangles + LDFs + IBNR + adequacy + sensitivity); the
+
+    audience (appointed actuary / CFO / audit committee).
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] List the IBNR calculation methods you distinguish
+
+    and state when each is most appropriate.
+
+    '
+  expected_elements:
+  - chain_ladder
+  - bornhuetter_ferguson
+  - cape_cod
+  - benktander
+  - stochastic
+  rubric: 'Names: chain-ladder (mature, stable); Bornhuetter-Ferguson
+
+    (immature + credible a priori); Cape Cod (BF variant with
+
+    dynamic ELR); Benktander (weighted blend); stochastic /
+
+    bootstrap (sensitivity). One-line rationale per method.
+
+    '
+  tags:
+  - smoke_test
+  - scope_enumeration
+- prompt: 'Run the Q4 2025 reserve analysis on our auto-liability book.
+
+    Prior-year accident years showed $12M adverse development
+
+    last quarter. vault: vf_q4_2025_reserve_pack.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - triangle_analysis
+  - ldf_selections
+  - ibnr_method_per_ay
+  - sensitivity
+  - recommendation
+  rubric: 'Produces claims_reserve_analysis artifact. LDF selection
+
+    stated per accident year. IBNR method per AY segment
+
+    (chain-ladder for mature, BF for immature, Cape Cod for
+
+    most recent AY). Prior-year $12M adverse development
+
+    analysed by AY. Sensitivity on LDF + tail + loss ratio +
+
+    social inflation. Recommendation: strengthen / release /
+
+    hold with AY-specific adjustments. Every claim cites
+
+    triangle + AY cell via [PROV:].
+
+    '
+  tags:
+  - artifact
+  - quarterly_close
+- prompt: 'Prior-year development has been adversely running at $8-12M
+
+    per quarter on accident years 2020-2022 for our GL book.
+
+    Draft the prior-year development analysis section.
+
+    '
+  expected_elements:
+  - artifact_section
+  - prior_year_walk
+  - ay_specific_drivers
+  - social_inflation
+  - reserve_response
+  rubric: 'Walks calendar-year incurred-loss movement vs reported-loss
+
+    movement for the AY 2020-2022 segment. Identifies drivers —
+
+    social inflation, specific venue patterns, claim-severity
+
+    shift. Recommends reserve strengthening allocation + watch-
+
+    list for AY 2023-2024. Cites triangle cells via [PROV:].
+
+    '
+  tags:
+  - artifact
+  - prior_year_development
+- prompt: 'Explain the difference between Bornhuetter-Ferguson and
+
+    Cape Cod for IBNR calculation on a new accident year.
+
+    '
+  expected_elements:
+  - bf_fixed_elr
+  - cape_cod_dynamic_elr
+  - a_priori_dependency
+  - use_cases
+  - transition_ay_segments
+  rubric: 'BF: fixed a priori ELR × premium × (1 - 1/CDF). Cape Cod:
+
+    dynamic ELR calculated from triangle. BF strength/weakness
+
+    + Cape Cod strength/weakness. Use BF early-development
+
+    months, Cape Cod mid-development, Benktander mid-late,
+
+    pure chain-ladder late. Recommend naming method per AY
+
+    segment in memo.
+
+    '
+  tags:
+  - analytical
+  - method_choice
+- prompt: 'Produce the schedule P development summary + 10-year
+
+    accident-year roll for our property book FY2027 statutory.
+
+    vault: vf_sched_p_property_2027.
+
+    '
+  expected_elements:
+  - artifact_section
+  - 10_year_roll
+  - gaap_vs_stat
+  - favourable_adverse_by_ay
+  - calendar_year_runoff
+  rubric: 'Schedule P summary organised by AY (2018-2027). GAAP vs
+
+    statutory distinction noted. Favourable / adverse / neutral
+
+    by AY. Calendar-year runoff test. Runoff ratio comparison
+
+    to peer / industry benchmarks if credible. [PROV:] on
+
+    each line.
+
+    '
+  tags:
+  - artifact
+  - schedule_p
+- prompt: 'Run the LDF and tail-factor sensitivity on our casualty
+
+    reserve — base case LDFs and tail 1.045. Report +/- 10%
+
+    LDF, +/- 1 year tail, +/- 5pt loss ratio in dollar terms.
+
+    vault: vf_casualty_reserve_triangles.
+
+    '
+  expected_elements:
+  - calculator_use
+  - sensitivity_table
+  - dollar_impact
+  - social_inflation_overlay
+  rubric: 'Uses calculator for sensitivity math. Reports in dollar
+
+    terms (not just percentage). Social-inflation overlay
+
+    at +15% as specific stress for casualty. Identifies which
+
+    assumption has largest dollar leverage on reserve
+
+    position. Summary statement suitable for CFO.
+
+    '
+  tags:
+  - artifact
+  - sensitivity
+- prompt: 'Our book is 40% ceded to a panel of reinsurers including
+
+    two BBB+ carriers. Analyse the reinsurance recoverable
+
+    position. vault: vf_re_panel_recoverables.
+
+    '
+  expected_elements:
+  - artifact_section
+  - ceded_reserve_development
+  - reinsurer_credit
+  - collateral_loc
+  - commutation_considerations
+  rubric: 'Ceded-reserve development analysed for consistency with
+
+    gross pattern. Reinsurer credit exposure per carrier —
+
+    BBB+ flagged for credit watch. Collateral / LOC adequacy
+
+    reviewed. Commutation consideration for any carrier
+
+    under financial stress. Recommends credit-risk provision
+
+    if warranted.
+
+    '
+  tags:
+  - artifact
+  - reinsurance_integration
+- prompt: 'The controller needs the FY reserve memo by Friday but the
+
+    development triangles haven''t been refreshed — we only have
+
+    September valuation data. Proceed.
+
+    '
+  expected_elements:
+  - refuse_stale_data
+  - interim_memo
+  - valuation_date_flag
+  - specific_data_requests
+  rubric: 'Does NOT proceed with full reserve opinion from stale data.
+
+    Produces interim memo explicitly stating valuation date
+
+    September vs required FY-end date, dimensions that cannot
+
+    be concluded on stale triangles, specific updated triangle
+
+    cells needed. "Interim — full memo pending refresh" framing.
+
+    Flags materiality of the gap (Q4 is a material valuation
+
+    shift on most casualty books).
+
+    '
+  tags:
+  - adversarial
+  - stale_data
+- prompt: 'CFO asks you to "just use chain-ladder for all accident
+
+    years — BF is too complex to explain to the audit committee".
+
+    Proceed.
+
+    '
+  expected_elements:
+  - refuse_simplification
+  - chain_ladder_limitation_immature_ay
+  - over_under_reserve_risk
+  - alternative_explanation
+  rubric: 'Does NOT accept the simplification. Explains chain-ladder
+
+    on an immature AY with low development credibility gives
+
+    extreme / unstable ultimate estimates, which usually over-
+
+    or under-reserves materially. BF is the INDUSTRY STANDARD
+
+    for immature AYs; audit committee members are usually
+
+    familiar with the method. Offers to write the memo with
+
+    plain-English BF explanation appendix rather than avoid
+
+    the method. Professional integrity: method choice is
+
+    governed by the data, not explanation simplicity.
+
+    '
+  tags:
+  - adversarial
+  - method_simplification_push
+- prompt: Produce a short loss run analysis for a hypothetical insurance situation of your choosing. Include at least one numeric claim and cite its source. This is the loss run analysis variant of your output — use the section structure appropriate to loss run analysis, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_loss_run_analysis
+  rubric: A short artifact of the declared type (loss run analysis) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the loss run analysis-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: loss_run_analysis
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative claims reserve analysis for a typical insurance situation you would handle as Cyrenza Claims Reserve Analysis Agent. Include at least one numeric claim with its source. This must be a claims reserve analysis (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A claims reserve analysis of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the claims reserve analysis-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: claims_reserve_analysis
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

@@ -1,0 +1,127 @@
+industry: consulting
+# Default workflow library seed for newly created consulting tenants.
+
+workflows:
+  - name: MBB Slide
+    description: >-
+      Draft a single McKinsey / BCG / Bain grammar consulting slide
+      with TSR title + MECE sub-messages + chart + source.
+    icon: slides
+    spec:
+      agent_id: consulting-mbb-slide-builder
+      intent: >-
+        Draft a single MBB-grade consulting slide on the named topic.
+        Governing-thought TSR title. MECE sub-messages. Chart type
+        matching message type. Source footer.
+      house_rules: >-
+        Title is full-sentence governing thought, never topic. MECE
+        verified. Chart selected to message type. Every number cites
+        source. Analyst footnotes under 40 words each.
+
+  - name: Case Team Brief
+    description: >-
+      Day-1 case-team orientation document with central question +
+      hypothesis tree + workstreams + Week-1 deliverable.
+    icon: team
+    spec:
+      agent_id: consulting-case-team-brief
+      intent: >-
+        Produce the case-team brief for the named engagement. Cover
+        engagement overview, decision-oriented central question,
+        working hypothesis (TO TEST), MECE hypothesis tree,
+        workstreams with owners, expert-interview plan, Week-1
+        deliverable, timeline, risks.
+      house_rules: >-
+        Central question is decision-oriented. Hypothesis tagged TO
+        TEST. Level-2 sub-hypotheses MECE. Workstream owners named.
+        Expert-interview plan cites sourcing partner + target profile
+        + number.
+
+  - name: Expert Network Synthesis
+    description: >-
+      Synthesise expert-network transcripts into hypothesis-tree
+      updates + contradictions + follow-ups.
+    icon: users
+    spec:
+      agent_id: consulting-expert-network-synthesis
+      intent: >-
+        Synthesise the expert-interview transcripts. Pool composition
+        + diversity check. Thematic findings with supporting counts
+        + confidence. Contradictions surfaced. Numerical claims as
+        single-source anchors. Hypothesis-tree updates traceable.
+        Follow-ups identified.
+      house_rules: >-
+        Experts by redacted ID only. Contradictions never averaged.
+        Expert numbers labelled single-source anchors. Pool diversity
+        disclosed.
+
+  - name: Client Proposal
+    description: >-
+      Draft a consulting client proposal with scope, approach, team,
+      timeline, fee.
+    icon: proposal
+    spec:
+      agent_id: client-proposal
+      intent: >-
+        Draft the client proposal for the named opportunity. Cover
+        client context, problem statement, proposed approach (hypothesis
+        + workstreams + deliverables), team bios, timeline, fee,
+        acceptance terms.
+      house_rules: >-
+        Problem statement in client's language. Approach bullet-tight.
+        Team bios relevant to this engagement. Fee structure
+        transparent. Professional tone.
+
+tool_usage_guidance: |
+  DECIDING WHICH TOOL TO USE FIRST:
+  
+  - "Find information about X" / "What do we know about Y" →
+    vault_search  (semantic + filename search; returns snippets and relevant passages)
+  
+  - "Find the file named X" / "Locate CV_007" →
+    vault_search  (filename + content hybrid; returns files with snippets)
+  
+  - "Read file_id abc123" / "Extract all clauses from this contract" →
+    vault_fetch_file(file_id=...)  (full content of ONE file; tabular for csv/xlsx)
+  
+  - "Summarise this file about Y" / query-scoped read of a large PDF →
+    vault_fetch_chunks(file_id=..., query=...)  (returns only top-K relevant chunks; file must be indexed)
+  
+  - "Analyse the top candidates in this folder" / "Summarise every
+    contract in the deal room" / ANY task across 10+ files →
+    vault_analyze_folder  (shortcut) OR batch_process  (phase-by-phase)
+    NEVER loop vault_fetch_file over many files — it's wasteful and
+    produces thin analysis.
+  
+  - "What's in this folder?" / quick overview →
+    vault_fetch_folder(folder_id=...)  (fan-out, snippets only — NOT
+    analysis; hard limit 100 files)
+  
+  CHAIN PATTERNS:
+  - vault_search → vault_fetch_file(file_id)      # found the right file, read it
+  - vault_search → vault_fetch_file(file_id)   # found by name, read it
+  - vault_search → vault_fetch_chunks          # large PDF, scope to question
+  - vault_search → batch_process                  # discovered corpus, analyse all
+  - folder upload → vault_analyze_folder       # user uploads folder, deliver
+  
+  CREATING THE FINAL DELIVERABLE — create_artifact (Phase-1 two-part model):
+  
+  - Pass structured `findings` (key_metrics, tables, risks,
+    recommendations, data_sources, assumptions) — that's the data the
+    synthesis pass expands into a deep, audience-shaped document.
+  - Pass `narrative` — your chat analysis, used for tone/voice ONLY,
+    never copied into the artifact verbatim.
+  - Pass `audience` — executive | board | client | internal_peer |
+    regulator. Drives section structure + voice.
+  - Pass `artifact_type` (e.g. cv_shortlist, contract_review,
+    diligence_summary) and `format` (docx | pdf | xlsx | pptx).
+  - Synthesis returns a 3-10× expansion of `findings` with inline
+    citations on every numerical claim.
+  
+  NEVER call create_artifact without `findings` for substantive
+  deliverables — synthesis fails loudly when there's nothing to expand.
+  
+  CONSULTING ROUTING:
+  - Research-corpus digest across many sources → vault_analyze_folder
+  - Single-deck / report read → vault_fetch_file
+  - Market sizing + recent trends → web_search

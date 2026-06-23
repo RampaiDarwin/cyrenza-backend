@@ -15,7 +15,7 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -29,7 +29,7 @@ def _mk_row(file_id: str, age_days: int = 10):
     row.storage_path = f"/s/{file_id}.pdf"
     row.document_type = "pdf"
     row.filename = f"{file_id}.pdf"
-    row.created_at = datetime.now(timezone.utc)
+    row.created_at = datetime.now(UTC)
     return row
 
 

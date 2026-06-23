@@ -34,7 +34,7 @@ TOOL_CATEGORIES: dict[str, frozenset[str]] = {
         "create_artifact",
     }),
     "rag": frozenset({
-        "rag_query",
+        "vault_search",
     }),
     "batch": frozenset({
         "batch_process",

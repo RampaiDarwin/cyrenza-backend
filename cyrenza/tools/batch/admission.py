@@ -24,6 +24,7 @@ caller's ``try/finally`` so a crash mid-batch doesn't pin the counter
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC
 
 import structlog
 
@@ -82,12 +83,13 @@ async def _consume_corpus_budget_approval(
     falls back to the default cap check.
     """
     try:
-        from datetime import datetime, timezone
+        from datetime import datetime
+
         from sqlalchemy import select
 
         from cyrenza.models import CorpusBudgetApprovalRow
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         # Exact-match approval (corpus_run_id supplied and row has it)
         # scans first; fall back to tenant-wide NULL approval.
         stmt = select(CorpusBudgetApprovalRow).where(
@@ -163,6 +165,7 @@ async def check_batch_admission(
     from cyrenza.billing.usage import check_tenant_quota
     try:
         await check_tenant_quota(tenant_id, db)
+    # rationale: admission heuristic best-effort; degraded admission better than blocking the batch
     except Exception as exc:
         # check_tenant_quota raises HTTPException(429|402). We never
         # want a 429 to surface as an HTTP error here — the caller is
@@ -277,6 +280,7 @@ async def check_batch_admission(
             # key without a TTL because INCR on a missing key
             # initialises it atomically; the window between incr=1
             # and EXPIRE is small and the TTL is defensive anyway.
+            # rationale: admission heuristic best-effort; degraded admission better than blocking the batch
             await redis.expire(key, ttl)
     except Exception as exc:
         # Redis down — fail-open on the slot gate only (the

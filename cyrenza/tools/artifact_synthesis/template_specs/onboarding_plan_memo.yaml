@@ -1,0 +1,45 @@
+id: onboarding_plan_memo
+name: New-Hire Onboarding Plan Memo
+guidance: >-
+  New-hire onboarding plan — 30 / 60 / 90 day plan for a specific
+  new employee. Covers role context, learning objectives,
+  stakeholder meetings, initial-deliverables, performance-
+  checkpoints, + success metrics. Distinct from generic company-
+  onboarding — this is role + person specific.
+sections:
+  - heading: New Hire + Role Context
+    min_words: 250
+    required: true
+    guidance: New hire name, title, start date, reporting manager, team, location, role level, background summary.
+  - heading: Role Objectives + 90-Day Success
+    min_words: 400
+    required: true
+    guidance: Role's core objectives. 90-day success definition — what success looks like at end of 90 days. Measurable outcomes + behavioural expectations. Manager + new-hire alignment.
+  - heading: Days 1-7 (Orientation)
+    min_words: 400
+    required: true
+    guidance: Week-1 activities — company-level orientation (HR, benefits, IT setup), team introductions, document-access, tool-setup, shadowing sessions, initial 1:1s with manager + peers + skip-level. Specific outcomes.
+  - heading: Days 8-30 (Learn + Observe)
+    min_words: 450
+    required: true
+    guidance: Weeks 2-4 — deeper learning (products, processes, customers), stakeholder meetings (internal + external key contacts), first small-deliverable, process observation. Weekly 1:1 with manager. Learning goals per week.
+  - heading: Days 31-60 (Apply + Contribute)
+    min_words: 450
+    required: true
+    guidance: Applying learning to real work. First substantive deliverables. Lead-one-meeting / drive-one-project. Feedback cycle (ask peers + manager for input). Begin independent workstreams.
+  - heading: Days 61-90 (Own + Deliver)
+    min_words: 450
+    required: true
+    guidance: Day-90 targets — owned workstreams, delivered-to-stakeholders, measurable-output. Manager review of 90-day progress. Onboarding-program exit to standard-performance-management.
+  - heading: Key Stakeholder Meetings
+    min_words: 350
+    required: true
+    guidance: List of must-meet stakeholders — direct team, cross-functional partners, internal customers, executive-sponsor. Per meeting — person, timing (week), purpose, desired outcome.
+  - heading: Learning Resources + Training
+    min_words: 300
+    required: true
+    guidance: Training modules, documentation, shadowing opportunities, external training (e.g. vendor-specific certifications). Per resource — estimated time, completion target.
+  - heading: Performance Checkpoints
+    min_words: 300
+    required: true
+    guidance: Day-30, Day-60, Day-90 formal check-ins. Per check-in — agenda (progress vs plan, obstacles, support needs), feedback format. 90-day outcome review.

@@ -5,6 +5,29 @@ guidance: >-
   Distinct from objective `legal_research_memo`. Each case entry
   contains holding, facts, and application to our case. Adverse cases
   must be distinguished, not ignored.
+vertical: legal
+sub_domain: Research
+region: global
+aliases:
+  - "case law research brief"
+  - "case law brief"
+  - "persuasive research brief"
+  - "case research brief"
+  - "authority research brief"
+document_dna: >-
+  Voice and conventions of a case-law research brief (PERSUASIVE, feeds briefs
+  and motions): (1) Distinct from the objective legal_research_memo — this
+  builds the argument. (2) Each case entry contains holding, facts, and
+  APPLICATION to our case. (3) Adverse cases are DISTINGUISHED or addressed
+  head-on. (4) Controlling authority is separated from persuasive. (5) Trend
+  analysis informs the strategic recommendation; advocacy register.
+required_inputs:
+  - The research question
+  - The controlling authority
+  - Favorable cases
+  - Adverse cases (to distinguish)
+  - Our fact pattern
+  - The strategic goal
 sections:
   - heading: Research Question
     min_words: 200

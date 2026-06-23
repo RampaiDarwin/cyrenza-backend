@@ -27,10 +27,8 @@ import pytest
 from cyrenza.tools.batch.models import (
     DocumentCategory,
     DocumentRole,
-    DocumentResult,
     ExtractionPlan,
 )
-
 
 # =============================================================================
 # _retrieve_prior_patterns

@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     Date,
@@ -20,7 +21,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -33,7 +33,6 @@ JSONB = JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from cyrenza.db import Base
-
 
 # =============================================================================
 # Enums
@@ -109,6 +108,26 @@ class TenantRow(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     enabled_industries: Mapped[list] = mapped_column(JSONB, default=list)  # ["finance", "legal"] — empty = all
     settings: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # T-AE Phase 0 P0.5 — provider-override config for "Bring Your Own
+    # VPC inference". When NULL the tenant uses the platform's shared
+    # LLM providers (Anthropic / OpenAI / Google). When present, the
+    # LLM call path routes through the tenant-specified endpoint first
+    # before falling back to the shared chain. Unlocks federal + top-5
+    # legal conversations where SaaS inference is not acceptable.
+    #
+    # Schema (enforced by TenantProviderOverride pydantic model in
+    # cyrenza.llm.tenant_provider_override):
+    #   {
+    #     "provider": "azure_openai" | "anthropic_bedrock" |
+    #                 "vertex_ai" | "openai" | "anthropic",
+    #     "endpoint_url": "https://...",
+    #     "credential_ref": "secret://tenant-{id}/llm-api-key",
+    #     "model_id_map": {"claude-opus-4-6": "gpt-5.4-turbo", ...},
+    #     "fallback_to_shared": true | false
+    #   }
+    provider_override_config: Mapped[dict | None] = mapped_column(
+        JSONB, nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -207,6 +226,14 @@ class MessageRow(Base):
     model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     tool_calls: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     tool_results: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # 2026-05-19 — resolved inline-citation list for this assistant
+    # turn. One entry per emitted [PROV:…] / [WEB:…] / [FACT:…]
+    # marker, in the same shape the streaming ``citation_delta`` and
+    # ``message_delta.citations`` payloads carry: ``{ordinal,
+    # marker_id, kind, source_type, chunk_id, source_file_id, page,
+    # filename, section_path, preview, orphan?}``. Lets a conversation
+    # reload paint the citation drawer without re-streaming.
+    citations: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     thinking_content: Mapped[str | None] = mapped_column(Text, nullable=True)
     thinking_tokens: Mapped[int] = mapped_column(Integer, default=0)
     stop_reason: Mapped[str] = mapped_column(String(20), default="end_turn", server_default="end_turn")
@@ -220,6 +247,36 @@ class MessageRow(Base):
     # ``_persist`` on every insert; an IntegrityError is caught and
     # resolved by re-selecting the existing row.
     idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Phase H.6 — dynamic responses.
+    # ``matter_revision_at_write``: the matter workplan revision that was
+    # current when this message was written. Lets the FE compute "may be
+    # stale" badges by comparing to the matter's current revision. NULL on
+    # messages not anchored to a matter (legacy + non-matter chats).
+    matter_revision_at_write: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
+    )
+    # ``parent_message_id``: when this message is a follow-on to an earlier
+    # response (multi-stage delivery, incomplete-followup, re-evaluate),
+    # points at the parent message. Threaded rendering on the FE. NULL for
+    # primary turns.
+    parent_message_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+    # ``stage_index``: when this message is one stage of a multi-stage plan,
+    # the 1-based index in the plan's stage list. Pairs with
+    # parent_message_id. NULL otherwise.
+    stage_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # ``audience``: the audience this message was rendered for
+    # (partner | associate | client | regulator | self). NULL = the agent's
+    # default audience (no explicit pick). Drives the audience-toggle UX.
+    audience: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # ``followup_status``: only set on parent messages that promised a
+    # follow-on (multi-stage or incomplete). Values: ``pending`` (queued or
+    # in flight), ``delivered`` (every promised stage landed), ``failed``
+    # (gave up after retries). NULL = no follow-on promised.
+    followup_status: Mapped[str | None] = mapped_column(
+        String(20), nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -230,6 +287,8 @@ class MessageRow(Base):
             unique=True,
             postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
+        # Phase H.6 — fast lookup of every follow-on under a parent.
+        Index("ix_messages_parent_message_id", "parent_message_id"),
     )
 
 
@@ -305,6 +364,22 @@ class VaultFileRow(Base):
     extracted_deadlines: Mapped[list | None] = mapped_column(
         JSONB, nullable=True,
     )
+    # T-AE Phase 1 P1.1 — vertical-specific entity scoping.
+    # (entity_type, entity_id) tie a file to a MATTER (legal), DEAL
+    # (finance), ASSET (CRE), POLICY/CLAIM/TREATY (insurance),
+    # LISTING/TRANSACTION (residential), ENGAGEMENT (consulting),
+    # WORKFLOW (business), CAMPAIGN (marketing), or PROJECT
+    # (engineering). NULL = unscoped (visible to any workspace
+    # query). Populated at upload time per-industry; honoured by
+    # apply_vault_acl (cyrenza/vault/acl.py) and the wall system
+    # (P1.2, migration 067). Indexed partially via
+    # ix_vault_files_tenant_entity — migration 066.
+    entity_type: Mapped[str | None] = mapped_column(
+        String(32), nullable=True,
+    )
+    entity_id: Mapped[str | None] = mapped_column(
+        String(128), nullable=True,
+    )
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -318,6 +393,18 @@ class VaultFileRow(Base):
         # Phase 7 vault-remediation (Tranche 1 B2): reconciler's hot query
         # scans by (status, created_at) to find old PENDING rows.
         Index("ix_vault_files_status_created", "status", "created_at"),
+        # Capability 1 (migration 057): compound index for workspace
+        # listings on large tenants. The pre-existing single-column
+        # tenant_id index triggered a full-table scan when filtering
+        # by (tenant_id, workspace_id) together, which is the shape
+        # of every workspace-scoped file list.
+        Index("ix_vault_files_tenant_workspace", "tenant_id", "workspace_id"),
+        # T-AE Phase 1 P1.1 — entity-scoped vault queries.
+        Index(
+            "ix_vault_files_tenant_entity",
+            "tenant_id", "entity_type", "entity_id",
+            postgresql_where=text("entity_type IS NOT NULL"),
+        ),
     )
 
 
@@ -519,10 +606,19 @@ class UsageEventRow(Base):
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
     idempotency_key: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
+    # Phase H Week 10 — authoritative cost tagging. Distinguishes async-work
+    # LLM calls from chat traffic so the per-tenant async-cost endpoint
+    # can read real billing instead of estimating from cycle count.
+    # Values: chat | async_work | eval | shadow_test. NULL = chat (back-compat).
+    source: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
         Index("ix_usage_tenant_created", "tenant_id", "created_at"),
+        Index(
+            "ix_usage_tenant_source_created",
+            "tenant_id", "source", "created_at",
+        ),
     )
 
 
@@ -571,7 +667,7 @@ class TenantQuotaRow(Base):
     #   * ``firm_knowledge_retention_days``: TTL for firm-generated
     #     chunks. Hard-deleted from Weaviate + Postgres on expiry.
     #   * ``firm_knowledge_discoverable_by``: governs who can surface
-    #     a prior artifact via rag_query. ``tenant_wide`` (anyone in
+    #     a prior artifact via firm_knowledge_check. ``tenant_wide`` (anyone in
     #     the tenant), ``workspace_only`` (same workspace), or
     #     ``creator_only`` (originating user).
     firm_knowledge_auto_index: Mapped[bool] = mapped_column(
@@ -902,7 +998,7 @@ class ToolInvocationAuditRow(Base):
 
     Written by :mod:`cyrenza.tools.tool_audit` immediately after each
     call to ``create_artifact`` / ``vault_search`` / ``vault_fetch_file`` /
-    ``vault_fetch_chunks`` / ``vault_fetch_folder`` / ``rag_query`` /
+    ``vault_fetch_chunks`` / ``vault_fetch_folder`` / ``vault_search`` /
     ``batch_process`` / ``vault_analyze_folder`` / ``delegate_agent``.
     Purely observability — never referenced by business logic. The
     scheduler sweep drops rows older than 48h.
@@ -917,7 +1013,7 @@ class ToolInvocationAuditRow(Base):
     * ``vault_fetch_folder``:
       ``{"folder_id": "...", "file_count": 347,
          "routing_redirected": true}``
-    * ``rag_query``:
+    * ``vault_search``:
       ``{"query": "<first 120 chars>", "top_k": 10, "hits": 7}``
     """
     __tablename__ = "tool_invocation_audit"
@@ -1271,6 +1367,146 @@ class FirmKnowledgeIngestRow(Base):
         # index. Partial-index-on-active-statuses is a follow-up once
         # the queue has enough historical rows to justify one.
         Index("ix_firm_knowledge_ingest_retry", "status", "next_retry_at"),
+    )
+
+
+class FolderClassificationRow(Base):
+    """Phase H.2 (2026-05-16) — admin-tagged folder defaults.
+
+    An admin can pin a folder so every new upload into it inherits
+    the configured ``firm_knowledge_class`` BEFORE the auto-classifier
+    runs (skipping the LLM call entirely for trusted folders) and
+    every already-ingested file in the folder can be re-tagged in one
+    operation via the admin re-tag endpoint.
+
+    Use case: a partner uploads 10 years of legacy memos into a single
+    "Firm Memos / Archives" folder. The admin tags the folder
+    ``firm_authored_legacy`` once; every new file dropped there +
+    every existing file gets the tag without a per-file LLM call.
+
+    Multi-tenant safety: ``(tenant_id, folder_id)`` is the natural
+    key. The folder_id references the VaultFolderRow primary key
+    (string UUID); we use a soft FK (no SQL constraint) so an
+    admin can re-attach a tag if the folder is deleted + re-created.
+    """
+    __tablename__ = "folder_classifications"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    folder_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    # Defaults applied to every new upload into this folder. Both
+    # match the enums in ``cyrenza.knowledge.policies``.
+    firm_knowledge_class: Mapped[str] = mapped_column(
+        String(32), nullable=False,
+    )
+    # Optional — when set, overrides ingestion's default
+    # provenance_source so a folder of bulk-uploaded matter docs
+    # can register as ``connector_sync`` even though they came in
+    # via the upload endpoint.
+    provenance_source: Mapped[str | None] = mapped_column(
+        String(32), nullable=True,
+    )
+    # Who tagged the folder + when, for audit.
+    created_by: Mapped[str] = mapped_column(String(36), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        # One classification per (tenant, folder) pair — re-tag is an
+        # UPDATE, not an INSERT.
+        Index(
+            "ux_folder_classifications_tenant_folder",
+            "tenant_id", "folder_id", unique=True,
+        ),
+    )
+
+
+class FirmKnowledgeSeedJobRow(Base):
+    """Phase H.3 (2026-05-16) — historical-seeding job staging.
+
+    An admin uploads a zip / S3 prefix / folder of legacy firm work
+    via ``POST /v1/admin/firm-knowledge/seed``. The endpoint streams
+    files through the standard ingestion pipeline with
+    ``firm_knowledge_class='firm_authored_legacy'`` and stages a
+    seed-job row tracking progress. Admin reviews + approves before
+    the chunks become discoverable (the staging step prevents
+    accidentally indexing 50K confidential matters from a bulk drop).
+
+    Status lifecycle:
+      pending → processing → awaiting_approval → approved
+                                              ↘ rejected
+                          ↘ failed
+    """
+    __tablename__ = "firm_knowledge_seed_jobs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(36), nullable=False)
+    # pending | processing | awaiting_approval | approved | rejected | failed
+    status: Mapped[str] = mapped_column(
+        String(24), default="pending", server_default="pending",
+        nullable=False,
+    )
+    # The default classification applied to every file in the job.
+    # Admins can override per-file before approval if needed.
+    firm_knowledge_class: Mapped[str] = mapped_column(
+        String(32), nullable=False,
+        default="firm_authored_legacy",
+        server_default="firm_authored_legacy",
+    )
+    # Source kind: zip | s3_prefix | folder
+    source_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    # Free-form source descriptor — S3 URI, folder name, etc.
+    source_descriptor: Mapped[str] = mapped_column(
+        String(1000), nullable=False,
+    )
+    # Progress counters — the ingest worker updates these as it
+    # streams files into the vault + queues them for chunking.
+    files_total: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False,
+    )
+    files_processed: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False,
+    )
+    files_failed: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False,
+    )
+    # Admin who approved/rejected + when, for audit.
+    reviewed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    # Free-form audit log for per-file failures + admin notes.
+    error_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_firm_knowledge_seed_jobs_status",
+            "tenant_id", "status",
+        ),
     )
 
 
@@ -1681,11 +1917,116 @@ class MemoryRow(Base):
     auto_generated: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false", default=False,
     )
+    # Agent-network-effects PR-1 (migration 055): loose pointer to the
+    # AgentConsultationRow this memory summarises. No FK constraint —
+    # consultation rows may be purged ahead of memory rows during GDPR
+    # cascades, and a dangling pointer here is harmless (the recall path
+    # tolerates missing consultation rows).
+    consultation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # "from_agent:to_agent". Indexed partially (WHERE scope='consultation')
+    # so the pair-scoped recall stays a point lookup even once
+    # consultation memories accumulate.
+    consultation_pair_key: Mapped[str | None] = mapped_column(
+        String(160), nullable=True,
+    )
+    # T-AE Phase 1 P1.1 — vertical-specific entity scoping.
+    # (entity_type, entity_id) tie a memory to a MATTER (legal), DEAL
+    # (finance), ASSET (CRE), POLICY/CLAIM/TREATY (insurance),
+    # LISTING/TRANSACTION (residential), ENGAGEMENT (consulting),
+    # WORKFLOW (business), CAMPAIGN (marketing), or PROJECT
+    # (engineering). NULL = unscoped (visible to any recall).
+    # Populated per-industry via cyrenza.memory.store.store_memory.
+    # Indexed partially (WHERE entity_type IS NOT NULL) via
+    # ix_memories_tenant_entity — migration 066.
+    entity_type: Mapped[str | None] = mapped_column(
+        String(32), nullable=True,
+    )
+    entity_id: Mapped[str | None] = mapped_column(
+        String(128), nullable=True,
+    )
 
     __table_args__ = (
         Index("ix_memories_tenant_user", "tenant_id", "user_id"),
         Index("ix_memories_tenant_agent", "tenant_id", "agent_id"),
         Index("ix_memories_tenant_scope", "tenant_id", "scope"),
+        Index(
+            "ix_memories_tenant_consultation",
+            "tenant_id", "consultation_pair_key",
+            postgresql_where=text("scope = 'consultation'"),
+        ),
+        # T-AE Phase 1 P1.1 — entity-scoped recall.
+        Index(
+            "ix_memories_tenant_entity",
+            "tenant_id", "entity_type", "entity_id",
+            postgresql_where=text("entity_type IS NOT NULL"),
+        ),
+    )
+
+
+class AgentConsultationRow(Base):
+    """Structured record of one delegate_to_agent call.
+
+    Agent-network-effects PR-1 (migration 055). Each consultation writes
+    one row with the full envelope — sub_question, context_summary,
+    expected_answer_shape, answer_text, confidence, caveats,
+    sources (receiver's PROV/WEB/FACT markers), timing, status.
+
+    Separate from MemoryRow because the schema is rich enough to deserve
+    its own table and provenance (ArtifactProvenanceRow.source_file_id)
+    needs a stable FK target. A consultation-scoped MemoryRow gets
+    written alongside this row for semantic recall of past exchanges —
+    the AgentConsultationRow is the authoritative structured record;
+    the MemoryRow is its recall surface.
+    """
+
+    __tablename__ = "agent_consultations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    from_agent: Mapped[str] = mapped_column(String(100), nullable=False)
+    to_agent: Mapped[str] = mapped_column(String(100), nullable=False)
+    sub_question: Mapped[str] = mapped_column(Text, nullable=False)
+    context_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    expected_answer_shape: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default="analysis", default="analysis",
+    )
+    deadline_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    answer_text: Mapped[str] = mapped_column(Text, nullable=False, server_default="", default="")
+    confidence: Mapped[float] = mapped_column(
+        Float, nullable=False, server_default="0.5", default=0.5,
+    )
+    caveats_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # Receiver's own marker records (PROV/WEB/FACT) captured verbatim.
+    # Transitive citation surfacing in _provenance_text.py reads this to
+    # promote receiver sources into the caller's artifact appendices.
+    sources_json: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    tokens_used: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    duration_ms: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    # completed | timeout | failed. String not enum so new states don't
+    # cost a migration.
+    status: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default="completed", default="completed",
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        # Hot path for build_consultation_context: last N for this pair.
+        Index(
+            "ix_agent_consultations_tenant_pair",
+            "tenant_id", "from_agent", "to_agent", "created_at",
+        ),
+        Index(
+            "ix_agent_consultations_tenant_conversation",
+            "tenant_id", "conversation_id",
+        ),
     )
 
 
@@ -1788,11 +2129,23 @@ class AgentEvalRunRow(Base):
     scores: Mapped[dict] = mapped_column(JSONB, default=dict)
     composite_score: Mapped[float] = mapped_column(Float, nullable=False)
     judge_model: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Plan-3 Item #5 — per-judge breakdown when the cross-family
+    # ensemble runs. Shape: list[dict] where each entry is
+    # {model_id, scores, composite, parse_issue}. NULL on rows
+    # written before migration 055 (back-compat, no backfill).
+    judge_models: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     agent_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
     regression_flag: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false", default=False,
     )
     regression_delta: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # T-AE Phase 0 P0.6 — delegate_agent A/B instrumentation. Records
+    # which branch produced this score: True (delegation enabled),
+    # False (delegation disabled via ContextVar kill-switch), or NULL
+    # (back-compat for rows written before migration 065).
+    use_delegation: Mapped[bool | None] = mapped_column(
+        Boolean, nullable=True,
+    )
     run_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False,
     )
@@ -1808,6 +2161,12 @@ class AgentEvalRunRow(Base):
         Index(
             "ix_agent_eval_runs_tenant_agent_prompt_run_at",
             "tenant_id", "agent_id", "prompt_hash", "run_at",
+        ),
+        # T-AE Phase 0 P0.6 — supports the A/B aggregation query
+        # in cyrenza.eval.reports.compute_delegation_ab_delta.
+        Index(
+            "ix_agent_eval_runs_agent_delegation_run_at",
+            "agent_id", "use_delegation", "run_at",
         ),
     )
 
@@ -2072,98 +2431,6 @@ class ArtifactTemplateRow(Base):
     )
 
 
-# DEPRECATED (Phase D5, 2026-04-16): ``ExecutionPlanRow`` +
-# ``ExecutionPhaseLogRow`` below are legacy tables from the orchestration
-# engine that was removed pre-production in April 2026. No runtime code
-# reads them after that removal — they persist only so the workflow
-# router can replay past runs. Schedule a ``DROP TABLE`` migration once
-# replay is no longer needed; when the migration lands, delete these
-# classes and their callers in ``cyrenza/routers/workflows.py`` and
-# ``cyrenza/routers/conversations.py`` (the ``/execution-trace`` handler).
-class ExecutionPlanRow(Base):
-    """Persisted workflow execution plan for state tracking and audit."""
-    __tablename__ = "execution_plans"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    conversation_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("conversations.id"), nullable=False,
-    )
-    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
-    request_text: Mapped[str] = mapped_column(Text, nullable=False)
-    complexity_score: Mapped[float] = mapped_column(Float, nullable=False)
-    phases_json: Mapped[list] = mapped_column(JSONB, default=list)
-    status: Mapped[str] = mapped_column(
-        String(20), default="pending",
-    )  # pending | executing | paused | completed | failed
-    current_phase_id: Mapped[str | None] = mapped_column(
-        String(50), nullable=True,
-    )
-    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    duration_ms: Mapped[float] = mapped_column(Float, default=0.0)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
-    )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-
-    __table_args__ = (
-        Index("ix_plans_conversation", "conversation_id"),
-    )
-
-
-class ExecutionPhaseLogRow(Base):
-    """Log of each phase execution for audit trail and state recovery."""
-    __tablename__ = "execution_phase_logs"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    conversation_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("conversations.id"), nullable=False,
-    )
-    execution_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("execution_plans.id"), nullable=False, index=True,
-    )
-    phase_id: Mapped[str] = mapped_column(String(50), nullable=False)
-    phase_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    status: Mapped[str] = mapped_column(String(20), nullable=False)
-    output: Mapped[str | None] = mapped_column(Text, nullable=True)
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    tool_calls: Mapped[list] = mapped_column(JSONB, default=list)
-    tokens_used: Mapped[int] = mapped_column(Integer, default=0)
-    duration_ms: Mapped[float] = mapped_column(Float, default=0.0)
-    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
-    # Rollback idempotency (I6): set when execute_rollback successfully
-    # applies this phase's compensation action. Subsequent rollback
-    # invocations skip phases where this is set, so compensation actions
-    # are never applied twice.
-    compensation_applied_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
-    )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-
-    __table_args__ = (
-        Index("ix_phase_logs_execution", "execution_id"),
-    )
-
-
 class RoutingDecisionRow(Base):
     """
     Audit trail for every agent routing decision.
@@ -2256,9 +2523,8 @@ class RoutingDecisionRow(Base):
 #
 # Workflow runs reuse the existing chat pipeline: a synthetic ChatRequest is
 # constructed from the workflow spec and passed to run_pipeline(). The run
-# row links back to the synthetic ConversationRow + ExecutionPlanRow that the
-# pipeline produces, so all conversation history, message persistence, and
-# orchestration state are unchanged.
+# row links back to the synthetic ConversationRow, so all conversation history
+# and message persistence stay on the standard chat surface.
 # =============================================================================
 
 
@@ -2277,8 +2543,11 @@ class WorkflowRow(Base):
     """
     __tablename__ = "workflows"
 
+    # Widened to 128 in migration 072 so catalog workflow_ids
+    # (``vertical.practice_area.workflow-name-slug``) fit. User-saved
+    # workflows continue to use UUIDs and ignore the extra headroom.
     id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+        String(128), primary_key=True, default=lambda: str(uuid.uuid4()),
     )
     tenant_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("tenants.id"), nullable=False, index=True,
@@ -2310,11 +2579,43 @@ class WorkflowRow(Base):
         String(36), nullable=True,
     )
 
+    # Dedicated lineage for user workflows forked from a platform catalog
+    # procedure. ``source_conversation_id`` remains only the chat-origin
+    # pointer for save-from-conversation; catalog lineage is no longer
+    # overloaded into it.
+    forked_from_workflow_id: Mapped[str | None] = mapped_column(
+        String(128), nullable=True, index=True,
+    )
+
     # Denormalized counters — kept up to date by the run endpoint so
     # listing workflows can sort by recency without joining workflow_runs.
     run_count: Mapped[int] = mapped_column(Integer, default=0)
     last_run_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True,
+    )
+
+    # ---- Phase G — catalog-entry plumbing (migration 071) ---------------
+    # Catalog workflows are pre-shipped procedures (Harvey-parity catalog).
+    # User-saved workflows ALWAYS have is_catalog_entry=False; their
+    # vertical / practice_area / deliverable_type columns are NULL and
+    # they never appear in /v1/catalog/procedures responses.
+    #
+    # Catalog workflows are seeded into a platform-owned tenant + workspace
+    # at startup from agents/catalog/*.yaml. The denormalized vertical /
+    # practice_area / deliverable_type columns mirror CatalogBlock fields
+    # on the current revision's spec so the list endpoint can filter +
+    # sort on indexed columns without unpacking JSONB on every query.
+    is_catalog_entry: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False,
+    )
+    catalog_vertical: Mapped[str | None] = mapped_column(
+        String(40), nullable=True,
+    )
+    catalog_practice_area: Mapped[str | None] = mapped_column(
+        String(64), nullable=True,
+    )
+    catalog_deliverable_type: Mapped[str | None] = mapped_column(
+        String(40), nullable=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -2328,6 +2629,15 @@ class WorkflowRow(Base):
         Index("ix_workflows_workspace", "workspace_id"),
         Index("ix_workflows_tenant_status", "tenant_id", "status"),
         Index("ix_workflows_workspace_last_run", "workspace_id", "last_run_at"),
+        # Phase G — catalog browse path; partial index keeps it cheap on
+        # tenants that have many user-saved workflows but rarely query
+        # the catalog. Postgres-only; the SQLite test fixture just gets
+        # a regular index since partial-index syntax differs.
+        Index(
+            "ix_workflows_catalog_browse",
+            "catalog_vertical", "catalog_practice_area", "catalog_deliverable_type",
+            postgresql_where=text("is_catalog_entry = true"),
+        ),
     )
 
 
@@ -2343,7 +2653,6 @@ class WorkflowRevisionRow(Base):
     The `spec` JSONB column carries everything that affects execution:
       - intent (the user message template)
       - agent_id (the pinned agent)
-      - execution_phases (frozen orchestration phase list, if applicable)
       - input_shape (default vault files / folder refs from source)
       - golden_examples (few-shot pairs of past good outputs)
       - reference_document_ids (vault files always consulted on every run)
@@ -2359,7 +2668,7 @@ class WorkflowRevisionRow(Base):
         String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
     )
     workflow_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("workflows.id"), nullable=False, index=True,
+        String(128), ForeignKey("workflows.id"), nullable=False, index=True,
     )
     revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
     created_by: Mapped[str] = mapped_column(
@@ -2413,7 +2722,7 @@ class WorkflowRunRow(Base):
         String(36), ForeignKey("tenants.id"), nullable=False, index=True,
     )
     workflow_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("workflows.id"), nullable=False, index=True,
+        String(128), ForeignKey("workflows.id"), nullable=False, index=True,
     )
     revision_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("workflow_revisions.id"), nullable=False,
@@ -2483,7 +2792,7 @@ class WorkflowOutputEditRow(Base):
         String(36), ForeignKey("tenants.id"), nullable=False, index=True,
     )
     workflow_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("workflows.id"), nullable=False,
+        String(128), ForeignKey("workflows.id"), nullable=False,
     )
     run_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("workflow_runs.id"), nullable=False,
@@ -2502,6 +2811,75 @@ class WorkflowOutputEditRow(Base):
     __table_args__ = (
         Index("ix_wf_edits_workflow", "workflow_id"),
         Index("ix_wf_edits_run", "run_id"),
+    )
+
+
+class StreamingMessageSnapshotRow(Base):
+    """Incremental persistence for in-flight assistant turns.
+
+    Backend support for the FE's "tab closed mid-stream, reload, see what
+    was there" recovery path. Without this row, the assistant's turn is
+    only persisted to ``MessageRow`` at end-of-turn — closing the tab
+    during a 60-second turn would lose everything sent so far (Redis SSE
+    accumulator holds it for 1 hour, but a hard tab close + later reload
+    after Redis TTL expires would lose state entirely).
+
+    Lifecycle:
+
+    1. First content emission → INSERT row with ``status='streaming'``.
+    2. Throttled (every ~5s OR ~500 new chars) → UPDATE ``content`` +
+       ``updated_at``.
+    3. End of turn → UPDATE ``status='completed'``, ``final_committed_at``,
+       and final content.
+    4. Mid-turn cancellation / crash (best-effort) → UPDATE
+       ``status='interrupted'``.
+
+    A separate table (rather than columns on ``MessageRow``) keeps the
+    hot ``messages`` table's read semantics unchanged — every existing
+    query that reads ``MessageRow`` continues to see only completed
+    turns. The snapshot is checkpoint state, not a substitute for the
+    canonical message row.
+    """
+    __tablename__ = "streaming_message_snapshots"
+
+    # The SSE stream_id is the natural primary key — one row per
+    # streaming turn, addressable by the same id the FE uses to resume.
+    stream_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    conversation_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    message_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    agent_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    content: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default="",
+    )
+    tool_calls: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    thinking_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # streaming | completed | interrupted
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False,
+        default="streaming", server_default="streaming",
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+    final_committed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+    __table_args__ = (
+        Index("ix_streaming_msg_snap_tenant", "tenant_id"),
+        Index("ix_streaming_msg_snap_conv", "conversation_id"),
+        Index(
+            "ix_streaming_msg_snap_status_updated",
+            "status", "updated_at",
+        ),
     )
 
 
@@ -2698,6 +3076,235 @@ class ArtifactReviewRollupRow(Base):
     )
 
 
+class BenchmarkRunRow(Base):
+    """Capability 2 — one public benchmark run outcome.
+
+    Scheduled monthly: for each (vertical, rival) pair the benchmark
+    runner fires the curated prompt set through ``run_head_to_head``
+    and persists the aggregate + per-prompt outcomes here. The public
+    ``GET /benchmarks/{vertical}`` endpoint reads these rows; admin
+    endpoints can drill into ``outcomes`` for "why did we lose on
+    prompt Y" triage.
+
+    One row per (vertical, rival_provider, rival_model, run_at). The
+    table is NOT tenant-scoped — benchmark data is a global product
+    surface, not per-firm. Kept out of ``_TENANT_SCOPED_TABLES`` in
+    ``cyrenza/security/rls.py``.
+    """
+    __tablename__ = "benchmark_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    vertical: Mapped[str] = mapped_column(String(64), nullable=False)
+    rival_provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    rival_model: Mapped[str] = mapped_column(String(64), nullable=False)
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    total_prompts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cyrenza_wins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rival_wins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    ties: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cyrenza_mean_composite: Mapped[float] = mapped_column(Float, nullable=False)
+    rival_mean_composite: Mapped[float] = mapped_column(Float, nullable=False)
+    # {"depth": 0.42, "citation_density": -0.10, ...} — mean Cyrenza minus rival per dim.
+    mean_dimension_deltas: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}",
+    )
+    # [{prompt, cyrenza_composite, rival_composite, winner, deltas}, ...].
+    outcomes: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    run_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_benchmark_runs_vertical_run_at",
+            "vertical", "run_at",
+        ),
+    )
+
+
+class TenantLearningEffectivenessRow(Base):
+    """Capability 2 — weekly per-(tenant, agent) learning effectiveness
+    rollup (migration 058).
+
+    Answers the question: "is this tenant's agent getting better week
+    over week?" The edit-clustering → refinement → shadow → promote
+    pipeline that ships live on Cyrenza is supposed to make agents
+    compound for each firm that uses them; until this row exists, the
+    effect is invisible and we can't prove the loop works.
+
+    One row per (tenant_id, agent_id, week_start). The scheduled
+    rollup job computes each cell from three live sources:
+
+      * ``reviewer_pass_rate`` — ArtifactRow.review_status='passed' as
+        a fraction of reviewed artifacts for the (tenant, agent) in
+        the window. Measures "does the reviewer bless the output?"
+      * ``avg_quality_score`` — mean of ArtifactRow.quality_score in
+        the window. Measures synthesis-pipeline composite quality.
+      * ``artifact_edit_rate`` — WorkflowOutputEditRow count divided
+        by the total artifact count for the (tenant, agent) in the
+        window. Measures "did users rewrite what the agent produced?"
+      * ``avg_eval_composite`` — mean of AgentEvalRunRow.composite_score
+        for this agent in the window (global, not per-tenant — eval
+        prompts are shared). Null if no evals ran in the window.
+
+    Each metric has a ``_delta`` that is the (current - prior week)
+    value, or NULL when there's no prior-week row. Deltas surface
+    the "getting better?" question in a single number admins can see
+    trend on an 8-week chart.
+
+    The job is idempotent on ``(tenant_id, agent_id, window_start)``
+    so re-running for a past week overwrites rather than duplicates.
+    """
+    __tablename__ = "tenant_learning_effectiveness"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    window_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    window_end: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+
+    # Volume context (denominators for the rates below).
+    artifact_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    reviewed_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    edited_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    eval_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+
+    # Core rates / means. NULLable when denominator is zero.
+    reviewer_pass_rate: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    artifact_edit_rate: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    avg_quality_score: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    avg_eval_composite: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+
+    # Deltas vs. prior week. NULL for the first-ever week OR when the
+    # prior-week denominator was zero.
+    reviewer_pass_rate_delta: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    artifact_edit_rate_delta: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    avg_quality_score_delta: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    avg_eval_composite_delta: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_tenant_learning_effectiveness_unique",
+            "tenant_id", "agent_id", "window_start",
+            unique=True,
+        ),
+    )
+
+
+class WallRow(Base):
+    """Ethical-wall / Chinese-wall row (T-AE Phase 1 P1.2).
+
+    A wall is a conflict barrier between two groups of entities
+    (matters / deals / policies / etc.) and their associated users
+    within the same tenant. Users on SIDE A cannot see content
+    scoped to SIDE B's entities, and vice versa.
+
+    The two-sided model keeps the common legal / finance use cases
+    compact:
+
+      * Legal — Matter Alpha vs. Matter Helios (adversarial or same
+        counterparty on opposite sides). entity_type="matter".
+      * Finance — a live M&A deal vs. research coverage of the same
+        issuer. entity_type="deal" (MNPI-driven Chinese wall).
+
+    A user on NEITHER side receives no wall-derived restriction from
+    this row. Multiple walls may apply to a tenant simultaneously;
+    the resolver unions the exclusions across every active wall a
+    user is on.
+
+    The ``active`` column lets compliance toggle walls without
+    losing the audit trail.
+    """
+
+    __tablename__ = "walls"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Entity type the wall operates on (matter, deal, asset, etc. —
+    # see cyrenza.memory.entities for the canonical vocabulary).
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    # User IDs on each side of the wall.
+    side_a_user_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    # Entity IDs that belong to side A. Users on side A may see
+    # these; users on side B may NOT.
+    side_a_entity_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    side_b_user_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    side_b_entity_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true", default=True,
+    )
+    created_by: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_walls_tenant_active", "tenant_id", "active"),
+        Index("ix_walls_tenant_entity_type", "tenant_id", "entity_type"),
+    )
+
+
 class TenantTemplateOverrideRow(Base):
     __tablename__ = "tenant_template_overrides"
 
@@ -2768,12 +3375,245 @@ class FirmHouseStyleRow(Base):
     preferred_voice: Mapped[str] = mapped_column(
         String(40), nullable=False, default="third_person_formal",
     )
+    # Capability 3 (migration 061) — admin-authored "firm favours X
+    # over Y" entries. Distinct from the LLM-synthesised POVs in
+    # :class:`FirmKnowledgePOVRow`: those are generated + reviewed;
+    # these are directly curated by a tenant admin and injected into
+    # system prompts. Free-form JSONB list of dicts — each entry is
+    # {topic: str, position: str, rationale: str | None}.
+    preferred_positions: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
     updated_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
+    )
+
+
+class FirmKnowledgePOVRow(Base):
+    """Capability 3 — synthesised "firm POV" rows (migration 060).
+
+    The audit surfaced that Cyrenza's firm_knowledge stack was
+    retrieval-only: every artifact is auto-ingested into a tenant
+    RAG index with a 1.25× relevance boost, but there is no
+    SYNTHESIS layer that produces "here is what this firm currently
+    believes about topic X". A firm's institutional memory should
+    compound; a search index on its own doesn't.
+
+    Each row is the firm's current stance on one topic inside one
+    industry. Rows are:
+
+      * Generated weekly by :mod:`cyrenza.knowledge.pov_synthesis`
+        for every (tenant, industry) pair with ≥10 ingestable
+        artifacts in a rolling 90-day window.
+      * Approved individually by a tenant admin before they become
+        retrieval-eligible. Unapproved POVs live in the table with
+        ``approved_at IS NULL`` and are invisible to prompt assembly.
+      * Superseded rather than overwritten when a fresh synthesis
+        produces a new stance on the same topic — prior rows keep
+        ``pov_text`` intact for the audit trail; ``superseded_at``
+        marks them non-current.
+
+    One "live" row per (tenant_id, industry, topic) at any moment;
+    that invariant is enforced by the partial-unique index on the
+    table (where superseded_at IS NULL AND approved_at IS NOT NULL).
+
+    ``supporting_artifact_ids`` is the JSONB array of ArtifactRow
+    ids the synthesis cited. A POV must cite ≥3 artifacts for the
+    synthesis layer to persist it; the admin review screen surfaces
+    this evidence chain so approvals are defensible.
+    """
+    __tablename__ = "firm_knowledge_pov"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"),
+        nullable=False, index=True,
+    )
+    # One of the 8 production industries: legal, finance, insurance,
+    # commercial_real_estate, residential_real_estate, consulting,
+    # marketing, business.
+    industry: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Per-industry topic taxonomy. Example (finance):
+    #   "lbo_financing_climate", "credit_spreads", "leverage_tolerance".
+    # The synthesis module emits a closed set per industry so topics
+    # don't splinter across synonymous labels.
+    topic: Mapped[str] = mapped_column(String(128), nullable=False)
+    pov_text: Mapped[str] = mapped_column(Text, nullable=False)
+    supporting_artifact_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    # Synthesis-time confidence (0..1). Computed from the number +
+    # quality + edit signal of supporting artifacts. Surfaced in the
+    # admin review UI; not part of retrieval ranking.
+    confidence: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0, server_default="0.0",
+    )
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    # Approval gate. ``approved_at IS NULL`` ⇒ draft — retrieval hides it.
+    approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # Supersede chain: when a fresh synthesis replaces this POV, set
+    # superseded_at and the new row points back via supersedes_id.
+    superseded_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    supersedes_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    # Optional admin note attached at approval/rejection time.
+    admin_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_firm_knowledge_pov_tenant_industry_topic",
+            "tenant_id", "industry", "topic",
+        ),
+        Index(
+            "ix_firm_knowledge_pov_approved",
+            "tenant_id", "industry", "approved_at",
+        ),
+    )
+
+
+class DailyBriefPreferencesRow(Base):
+    """Capability 5 — per-user daily-brief preferences (migration 062).
+
+    One row per (tenant_id, user_id) — created lazily the first time
+    the composer runs for a user. Default state is "opted in, email
+    only, materiality floor 2 items". Explicit ``unsubscribed_at``
+    beats every other flag — a one-click unsubscribe takes the user
+    out of the sweep immediately.
+
+    Smart-suppression counters live here too. When five consecutive
+    briefs go unopened, the composer flips ``snoozed_until`` to
+    ``now + 7 days`` so we don't spam a disengaged user. The user
+    can re-engage earlier by opening any brief in the FE — the
+    endpoint resets the counter.
+    """
+    __tablename__ = "daily_brief_preferences"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true", default=True,
+    )
+    # Delivery channels the user has opted into. List of strings:
+    # ``"email"`` | ``"slack"`` | ``"inapp"``. Defaults to email only.
+    # "inapp" is always available in the FE regardless of this list —
+    # the flag gates PUSH delivery, not READ access.
+    channels: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default='["email"]',
+    )
+    # Materiality floor — brief is SKIPPED if fewer than this many
+    # material items surfaced in the window. Default 2 so a truly
+    # quiet day stays quiet.
+    materiality_floor: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="2", default=2,
+    )
+    # Smart suppression.
+    consecutive_unopened: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0", default=0,
+    )
+    snoozed_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    # One-click unsubscribe — hard off, independent of ``enabled``.
+    # We keep the row around so we can detect repeat subscribers and
+    # avoid re-mailing the same person who explicitly opted out.
+    unsubscribed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_daily_brief_prefs_unique",
+            "tenant_id", "user_id",
+            unique=True,
+        ),
+    )
+
+
+class DailyBriefRow(Base):
+    """Capability 5 — one daily-brief delivery record.
+
+    Produced by the scheduled composer, one per (user, day). Absence
+    of a row for a given date means the user was either snoozed, had
+    no material content to brief on, or the composer hit an error —
+    all three are logged separately and the row stays absent rather
+    than polluting the per-user feed with empty shells.
+
+    Items JSONB shape:
+        [
+          {"kind": "watcher_firing", "title": "...", "summary": "...",
+           "source_id": "<watcher_id>", "delta": "new"|"changed",
+           "citation": "[WEB:...]" | "[CAPIQ:...]" | null},
+          ...
+        ]
+    """
+    __tablename__ = "daily_briefs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    # 3–5 items after materiality gating.
+    items: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
+    )
+    # Composer's one-line summary ("Today: 3 new 10-Q filings, 1
+    # covenant-threshold breach"). Sits above the item list in the
+    # rendered email and at the top of the in-app feed.
+    headline: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Per-channel delivery state. One dict key per channel attempted,
+    # values one of "pending" | "sent" | "failed:<reason>". Absence
+    # of a key means the channel wasn't attempted (not in the user's
+    # channels list).
+    delivery_status: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default="{}",
+    )
+    # Opened-signal — first channel-read timestamp. Used for the
+    # consecutive-unopened suppression counter on the prefs row.
+    opened_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    opened_via: Mapped[str | None] = mapped_column(String(16), nullable=True)
+
+    __table_args__ = (
+        Index(
+            "ix_daily_briefs_tenant_user_generated",
+            "tenant_id", "user_id", "generated_at",
+        ),
     )
 
 
@@ -2809,7 +3649,20 @@ class GdprPurgeLockRow(Base):
 class TenantEmbeddingBudgetRow(Base):
     """Per-tenant daily token cap for embedding operations (Tranche 2 H9).
     Scheduler resets `tokens_used_today` at UTC midnight; `reset_at_utc`
-    tracks the last reset for idempotency."""
+    tracks the last reset for idempotency.
+
+    Migration 063 adds two fields in support of the observe-to-enforce
+    transition:
+
+      * ``enforcement_enabled`` — per-tenant opt-in. Lets ops flip a
+        design-partner ahead of the global flag, or leave a heavy user
+        in observe-only after the global flip. Defaults to NULL, which
+        defers to the global ``vault_embedding_budget_enforced`` flag.
+      * ``would_have_rejected_count`` — shadow-mode counter. Ticks every
+        time a batch WOULD have been rejected, regardless of whether
+        enforcement is on. Gives ops a real number to answer "is this
+        tenant at the cap?" without waiting for enforcement to fire.
+    """
     __tablename__ = "tenant_embedding_budgets"
 
     tenant_id: Mapped[str] = mapped_column(
@@ -2825,6 +3678,18 @@ class TenantEmbeddingBudgetRow(Base):
     )
     reset_at_utc: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
+    )
+    # NULL = fall back to global ``vault_embedding_budget_enforced`` setting.
+    # True / False = explicit per-tenant override.
+    enforcement_enabled: Mapped[bool | None] = mapped_column(
+        Boolean, nullable=True,
+    )
+    # Shadow-mode rejection counter. Incremented on every over-cap
+    # request regardless of whether enforcement is on, so ops can
+    # see a running "would have blocked" tally in the dashboard
+    # before taking the enforcement plunge.
+    would_have_rejected_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
@@ -2932,6 +3797,560 @@ class ConnectorSyncLogRow(Base):
 
 
 # =============================================================================
+# Phase H — Dynamic worker primitives
+# =============================================================================
+#
+# Five tables that anchor the matter-as-unit-of-work model. See
+# ``docs/architecture/phase_h_dynamic_workers.md`` for the full design.
+# Migrations: 074 (tables) + 075 (RLS).
+
+
+class MatterRow(Base):
+    """Phase H — first-class matter entity (the unit of dynamic work).
+
+    A matter is the long-running engagement context — a deal, a litigation,
+    a deal-team workstream — that spans many conversations. Today's
+    ``entity_type`` + ``entity_id`` columns on memory / vault / walls
+    reference matters by string; this row promotes that pair to a real
+    entity with a workplan, an assigned agent, and async-work controls.
+    """
+    __tablename__ = "matters"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+    # Entity identity — preserves the existing entity_type / entity_id
+    # contract used across memory, vault, walls, etc.
+    entity_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+
+    # Assignment + lifecycle
+    assigned_agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="active",
+    )
+    priority: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="normal",
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+    # Async-work controls (per-matter customer-side knobs)
+    async_work_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+    )
+    proactive_surfacing_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True,
+    )
+    quiet_hours_start_utc: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quiet_hours_end_utc: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_proactive_messages_per_day: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3,
+    )
+
+    # Touchpoints
+    last_user_touch_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    last_agent_touch_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    last_proactive_message_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "entity_type", "entity_id",
+            name="uq_matter_entity",
+        ),
+        Index("ix_matter_tenant_status", "tenant_id", "status"),
+        Index(
+            "ix_matter_assigned_agent",
+            "tenant_id", "assigned_agent_id", "status",
+        ),
+    )
+
+
+class MatterWorkplanRow(Base):
+    """Phase H — the agent's view of a matter at any moment.
+
+    One row per matter. The agent reads this at the start of every turn
+    and writes back at the end. State is "soft" — the agent re-validates
+    against source documents as it works. Updates use optimistic locking
+    via the ``revision`` column; concurrent turns retry-merge once.
+
+    The narrative fields (``summary``, ``next_planned_move``) are
+    regenerated on each agent touch, NOT appended to. Structured lists
+    (``open_items``, ``blockers``, etc.) are merged additively with caps
+    documented per field.
+    """
+    __tablename__ = "matter_workplans"
+
+    matter_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("matters.id"), primary_key=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+
+    # Narrative state — short prose, regenerated each turn.
+    summary: Mapped[str] = mapped_column(
+        Text, nullable=False, default="",
+    )
+    next_planned_move: Mapped[str] = mapped_column(
+        Text, nullable=False, default="",
+    )
+
+    # Structured state — JSONB lists with documented shapes:
+    #   open_items:      list of {item_id, description, status,
+    #                              blocker_id, deadline, owner, priority}
+    #                              status: 'open'|'blocked'|'in_progress'|'done'|'parked'
+    #   blockers:        list of {blocker_id, description, since,
+    #                              expected_resolution, source}
+    #                              source: 'awaiting_user'|'awaiting_external'|
+    #                                      'awaiting_delegation'|'awaiting_data'
+    #   decisions:       list of {decision_id, decision, rationale,
+    #                              made_at, made_by} — capped at 50; older
+    #                              roll into ``summary`` and drop out
+    #   upcoming_deadlines: list of {deadline_id, what, when_utc, source}
+    #   artifacts_produced: list of {artifact_id, title, format, produced_at}
+    #                              — capped at 20 most recent
+    #   delegated_work:  list of {delegation_id, to_agent_id, sub_question,
+    #                              status, started_at}
+    open_items: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    blockers: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    decisions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    upcoming_deadlines: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
+    artifacts_produced: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
+    delegated_work: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
+
+    # Optimistic locking — every write reads + asserts revision.
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (Index("ix_workplan_tenant", "tenant_id"),)
+
+
+class AgentInitiativeDecisionRow(Base):
+    """Phase H — audit log of every async-cycle "reach out / don't" call.
+
+    Every async work cycle produces one row here recording (a) what
+    triggered the cycle, (b) what work the agent did, (c) the LLM
+    initiative decider's call (surfaced now / queued for brief / silent
+    update / escalated / parked), and (d) how it was delivered to the
+    user when surfaced. Audit trail for tuning the initiative model
+    and customer-facing transparency.
+    """
+    __tablename__ = "agent_initiative_decisions"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    matter_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("matters.id"), nullable=False,
+    )
+
+    # 'vault_upload'|'connector_sync'|'watcher_firing'|'deadline_proximity'
+    # |'delegation_complete'|'time_based'|'cross_conversation'
+    trigger_kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    trigger_payload: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
+
+    work_done_summary: Mapped[str] = mapped_column(
+        Text, nullable=False, default="",
+    )
+
+    # 'surfaced_now'|'queued_for_brief'|'silent_update'|'escalated'|'parked'
+    decision: Mapped[str] = mapped_column(String(20), nullable=False)
+    decision_reason: Mapped[str] = mapped_column(
+        Text, nullable=False, default="",
+    )
+
+    # 'in_app'|'email'|'slack'|'next_conversation'  (null when not surfaced)
+    surfaced_via: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+    # Phase H Week 8 — the audit row IS the inbox. These three columns
+    # turn it into one: the user-facing message text the LLM produced
+    # when decision='surfaced_now', plus the ack / dismiss state.
+    proactive_message_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    acked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    acked_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_initiative_matter_created",
+            "matter_id", "created_at",
+        ),
+        Index("ix_initiative_tenant", "tenant_id"),
+        Index(
+            "ix_initiative_inbox_unread",
+            "tenant_id", "decision", "acked_at", "created_at",
+        ),
+    )
+
+
+class AsyncWorkQueueRow(Base):
+    """Phase H — durable queue for matter-scoped async work.
+
+    Triggers (vault upload, connector sync, watcher firing, deadline
+    proximity, delegation completion, time-based scans) enqueue items
+    here. The async work loop claims items via Redis (90s TTL),
+    runs a bounded sub-task per item, updates the matter's workplan,
+    and hands off to the initiative decider.
+
+    Failed items retry with exponential backoff (1m / 5m / 30m). Items
+    beyond ``max_attempts`` move to status='failed' (DLQ).
+    """
+    __tablename__ = "async_work_queue"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    matter_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("matters.id"), nullable=False,
+    )
+    agent_id: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    trigger_kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    trigger_payload: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
+
+    # 'queued'|'claimed'|'in_progress'|'done'|'failed'|'parked'
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="queued",
+    )
+    claimed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+    # Phase H.6 — earliest time the worker is allowed to claim this item.
+    # NULL = claimable immediately (legacy behaviour). Used by multi-stage
+    # plans (Stage 2 promised at "~30min") and incomplete-followups
+    # (waiting on a connector sync ETA). The matter async loop's claim
+    # query filters out items whose claim_after_at > now().
+    claim_after_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # FK-shaped pointer to the initiative decision the cycle produced
+    # (null while in flight; set on completion).
+    initiative_decision_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_queue_status_created", "status", "created_at"),
+        Index("ix_queue_matter", "matter_id", "status"),
+        Index("ix_queue_tenant", "tenant_id"),
+    )
+
+
+class MatterConversationLinkRow(Base):
+    """Phase H — many-to-many link between matters and conversations.
+
+    Populated whenever a chat turn touches a matter. Lets us answer
+    'what conversations have touched Project Triton?' and 'what matter
+    is this conversation about?' without parsing message text.
+
+    Powers the cross-conversation matter view: any agent picking up a
+    matter sees its full state across every conversation, not just the
+    current thread.
+    """
+    __tablename__ = "matter_conversation_links"
+
+    matter_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("matters.id"), primary_key=True,
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id"), primary_key=True,
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+
+    first_touched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    last_touched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    touch_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
+    __table_args__ = (
+        Index("ix_link_matter_last", "matter_id", "last_touched_at"),
+        Index("ix_link_conversation", "conversation_id"),
+        Index("ix_link_tenant", "tenant_id"),
+    )
+
+
+class MatterKpiSnapshotRow(Base):
+    """Phase I (A) — daily KPI rollup for a matter.
+
+    A nightly job aggregates the audit log + billing surface into one
+    row per matter per day. The admin endpoint reads from here for
+    fast KPI rendering rather than re-aggregating on every request.
+    """
+    __tablename__ = "matter_kpi_snapshots"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    matter_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("matters.id"), nullable=False,
+    )
+    period_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    period_end: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    cycles_run: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    surfaces_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    surfaces_acked_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    surfaces_dismissed_under_60s: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    followons_promised: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    followons_delivered: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    followons_failed: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    cost_chat_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    cost_async_work_usd: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0.0,
+    )
+    delegations_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    errors_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_kpi_matter_period", "matter_id", "period_start"),
+        Index("ix_kpi_tenant_period", "tenant_id", "period_start"),
+    )
+
+
+class MatterShareRow(Base):
+    """Phase I (B) — time-bounded external read access to a matter.
+
+    A firm partner creates a share to send a client / opposing counsel /
+    regulator a signed link to view a redacted version of a matter.
+    Token-based auth (no Cyrenza account needed for the external party);
+    permissions JSONB controls what fields the redaction layer surfaces;
+    the row records the audit trail (who created, when, last view).
+    """
+    __tablename__ = "matter_shares"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    matter_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("matters.id"), nullable=False,
+    )
+    # SHA-256 hash of the raw token. Raw token shown to creator at
+    # create time only; never stored.
+    token_hash: Mapped[str] = mapped_column(
+        String(64), unique=True, nullable=False,
+    )
+    audience_label: Mapped[str] = mapped_column(String(40), nullable=False)
+    invited_label: Mapped[str | None] = mapped_column(
+        String(200), nullable=True,
+    )
+    permissions: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_by_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    revoked_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), nullable=True,
+    )
+    last_viewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    view_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        Index("ix_matter_shares_matter", "matter_id"),
+        Index("ix_matter_shares_tenant", "tenant_id"),
+    )
+
+
+class TenantSurfacingThresholdsRow(Base):
+    """Phase I (C) — learned per-tenant surfacing thresholds.
+
+    The initiative decider hand-codes ceilings (surface_rate=0.30,
+    auto_dismiss=0.50, max_per_matter=10). Different firms have
+    different tolerances; this row lets the bar self-tune from each
+    tenant's actual ack patterns. NULL columns fall through to the
+    hand-coded defaults.
+
+    A nightly job (``learning/threshold_recompute.py``) updates the
+    learned values + observed-rate snapshot. Admin overrides are
+    written directly here too.
+    """
+    __tablename__ = "tenant_surfacing_thresholds"
+
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), primary_key=True,
+    )
+    surface_rate_ceiling: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    auto_dismiss_ceiling: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    max_surfaces_per_matter_ceiling: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
+    )
+    observed_surface_rate: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    observed_auto_dismiss_rate: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    observed_max_surfaces_per_matter: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
+    )
+    ack_count_window: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0,
+    )
+    last_recomputed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+
+class MatterOwnerRow(Base):
+    """Phase I (D) — sidecar for matter co-ownership.
+
+    Phase H.5 made one specialist primary on each matter
+    (``MatterRow.assigned_agent_id``). For genuinely cross-domain
+    matters (M&A: legal_corporate + finance_m_and_a; commercial real
+    estate: cre_underwriting + finance_credit_corporate; insurance:
+    insurance_p_c + insurance_legal), this row adds peer co-owners.
+
+    Roles:
+      * ``primary``  — mirrors MatterRow.assigned_agent_id (one per matter)
+      * ``co_owner`` — peer of primary; chat routes to primary by
+        default but co-owners can be addressed explicitly; both run
+        their own async cycles
+      * ``observer`` — reads matter state but doesn't run cycles
+    """
+    __tablename__ = "matter_owners"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    matter_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("matters.id"), nullable=False,
+    )
+    agent_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_matter_owners_unique",
+            "matter_id", "agent_id",
+            unique=True,
+        ),
+        Index("ix_matter_owners_tenant", "tenant_id"),
+    )
+
+
+# =============================================================================
 # Pydantic API Models
 # =============================================================================
 
@@ -2969,6 +4388,84 @@ class WorkflowInputShape(BaseModel):
     context_keys: list[str] = Field(default_factory=list)
 
 
+class CatalogRequiredInput(BaseModel):
+    """One input required (or optional) for a catalog workflow run.
+
+    Phase G — used by FE to render the input dialog when a user clicks Run
+    on a catalog procedure. Each input maps to the appropriate slot on the
+    underlying ChatRequest at execution time:
+
+    * ``vault_file`` → ``ChatRequest.vault_file_ids``
+    * ``vault_folder`` → ``ChatRequest.vault_folder_ids``
+    * ``text`` → injected into the procedure overlay's prompt
+    * ``context_value`` → ``ChatRequest.context[id]``
+
+    ``auto_detect=True`` tells the FE to attempt firm-knowledge resolution
+    before showing the input as required (e.g., the firm's underwriting
+    playbook is auto-pulled if a recent firm-prior artifact tagged
+    ``underwriting_playbook`` exists; the user can still override).
+    """
+    id: str = Field(..., min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
+    label: str = Field(..., min_length=1, max_length=200)
+    type: str = Field(..., pattern=r"^(vault_file|vault_folder|text|context_value)$")
+    accepts: list[str] = Field(default_factory=list)  # e.g., ["pdf", "docx"]
+    required: bool = True
+    auto_detect: bool = False
+    description: str = Field("", max_length=500)
+    auto_detect_query: str | None = Field(None, max_length=500)
+
+
+class CatalogBlock(BaseModel):
+    """Catalog metadata for a workflow surfaced as a Harvey-style procedure.
+
+    Phase G1 — present only on catalog workflows (``WorkflowRow.is_catalog_entry=True``).
+    User-saved workflows never carry a CatalogBlock; the field is None on
+    their specs. Filtered + searched by ``GET /v1/catalog/procedures``.
+
+    ``vertical`` must match one of the 8 industries served by the platform
+    (legal / finance / insurance / commercial_real_estate /
+    residential_real_estate / consulting / marketing / business) plus
+    ``system`` for cross-vertical procedures. ``practice_area`` is the
+    intra-vertical bucket (e.g., capital_markets, m_and_a, litigation).
+
+    ``deliverable_type`` is one of a fixed enum so the FE can pick the
+    right card icon + result viewer:
+      * markup_document — redlined .docx
+      * memo — narrative .docx
+      * extraction — structured .xlsx or .json
+      * comparative_analysis — table-heavy .xlsx
+      * draft_agreement — clean .docx
+      * issue_list — bulleted .docx
+      * impact_assessment — narrative .docx
+      * application_filing — formatted .docx (regulator-ready)
+
+    ``estimated_duration_seconds`` powers the "~3 min" badge on each
+    catalog card; computed from a rolling p75 of WorkflowRunRow.duration_ms
+    once the workflow has 20+ runs (cron'd refresh), seeded from the
+    YAML default until then.
+    """
+    vertical: str = Field(
+        ...,
+        pattern=r"^(legal|finance|insurance|commercial_real_estate|"
+                r"residential_real_estate|consulting|marketing|business|system)$",
+    )
+    practice_area: str = Field(..., min_length=1, max_length=64,
+                                pattern=r"^[a-z][a-z0-9_]*$")
+    deliverable_type: str = Field(
+        ...,
+        pattern=r"^(markup_document|memo|extraction|comparative_analysis|"
+                r"draft_agreement|issue_list|impact_assessment|application_filing)$",
+    )
+    jurisdictions: list[str] = Field(default_factory=list, max_length=50)
+    description: str = Field(..., min_length=1, max_length=2_000)
+    estimated_duration_seconds: int = Field(180, ge=10, le=3_600)
+    sample_output_url: str | None = Field(None, max_length=2_000)
+    sample_input_refs: list[str] = Field(default_factory=list, max_length=10)
+    required_inputs: list[CatalogRequiredInput] = Field(
+        default_factory=list, max_length=10,
+    )
+
+
 class WorkflowSpec(BaseModel):
     """The full spec for a workflow revision — validated at write time.
 
@@ -2976,14 +4473,19 @@ class WorkflowSpec(BaseModel):
     house_rules, output_template_id) are optional. A freshly saved
     workflow has only `golden_examples[0]` populated from the source
     conversation; users fill in the others over time.
+
+    Phase G additions: ``procedure`` carries a procedure-specific overlay
+    injected into the broad agent's system prompt at run time (the
+    "frozen procedure" that turns a broad agent into a Harvey-style
+    narrow one). ``catalog`` carries the metadata that makes a workflow
+    discoverable via /v1/catalog/procedures — present only on
+    catalog-entry workflows, None otherwise.
     """
     # Core execution
     intent: str = Field("", max_length=100_000)
     agent_id: str = Field(..., min_length=1)
     model_override: str | None = None
 
-    # Orchestration (frozen from source run if it used orchestration)
-    execution_phases: list[dict[str, Any]] | None = None
     complexity_score: float | None = None
 
     # Default inputs
@@ -2994,6 +4496,19 @@ class WorkflowSpec(BaseModel):
     reference_document_ids: list[str] = Field(default_factory=list, max_length=50)
     house_rules: str = Field("", max_length=10_000)
     output_template_id: str | None = None
+
+    # Phase G — catalog-procedure additions. Both default to None /
+    # empty so existing user-saved workflows round-trip unchanged.
+    procedure: str = Field("", max_length=20_000)
+    catalog: CatalogBlock | None = None
+
+    # Phase G — Plan Mode policy override. None defers to the agent's
+    # plan_mode_policy; "always" / "never" hard-pin behavior per workflow.
+    # Workflow-author can force plan-mode on a specific procedure (e.g.
+    # high-stakes legal filings) regardless of the agent's default.
+    plan_mode_policy: str | None = Field(
+        None, pattern=r"^(auto|always|never)$",
+    )
 
 
 class WorkflowContext(BaseModel):
@@ -3039,6 +4554,74 @@ class ChatRequest(BaseModel):
     # and create_artifact honor on every run. Always None for normal
     # chat requests; never None when invoked via /v1/workflows/{id}/run.
     workflow_context: WorkflowContext | None = None
+    # Phase G — Plan Mode escape hatch. When True, the agent skips
+    # plan-mode for this turn even if the agent / workflow / intent
+    # classifier would otherwise enter the planning arc. Power-user
+    # affordance; default False (let the system decide).
+    skip_planning: bool = False
+    # 2026-05 Tier 3 / "Show your work" toggle. When False, thinking
+    # blocks (content_block_start/delta/stop with type=thinking) are
+    # suppressed in the SSE stream — the agent still thinks, but the
+    # FE doesn't render the monologue. Most professionals want the
+    # deliverable, not the reasoning trace; on-demand reasoning will
+    # ship as a follow-up endpoint.
+    #
+    # Default is True for now to preserve existing behaviour; the FE
+    # will flip the default to False once the "[Agent name] is
+    # thinking…" presence indicator is in place. See
+    # docs/frontend/tool-and-thinking-rendering-brief.md.
+    show_thinking: bool = True
+    # Phase H Week 3 — matter scoping. When the FE knows which matter
+    # this turn belongs to (selected from the matter dashboard, picked
+    # from a workspace folder, etc.), it sets entity_type + entity_id
+    # so the pipeline resolves the matter, loads its workplan view, and
+    # renders ## MATTER STATE in the system prompt. The matter is the
+    # SSoT for engagement identity; everything else (memories, vault
+    # files, artifacts, conversations) joins to matter via the
+    # (entity_type, entity_id) pair today and matter_id FK in the
+    # future.
+    #
+    # Both fields must be set together; either alone is ignored. Valid
+    # entity_type values: matter | deal | property | engagement |
+    # client | project (enforced by the matter resolver).
+    entity_type: str | None = None
+    entity_id: str | None = None
+    # Phase H.6 — audience the agent should render the visible response
+    # for. ``partner | associate | client | regulator | self`` are the
+    # canonical values; any short string is accepted so verticals can
+    # pin their own (``broker``, ``adjuster``, ``analyst``, etc.).
+    # NULL = use the agent's default audience (no explicit pick).
+    # The pipeline injects the audience into the system prompt so the
+    # response is rendered for the right voice/depth; the audience
+    # value is stamped on ``MessageRow.audience`` so the FE can show
+    # the badge and let the user toggle to a different audience via
+    # the re-evaluate endpoint.
+    preferred_audience: str | None = None
+    # 2026-05-11 — `requested_audience_variants` was deleted along
+    # with the audience-variants feature. The plumbing existed end-
+    # to-end (prompt block, marker parser, tool, persistence, FE
+    # AudienceChip) but no composer-side UI affordance ever
+    # populated the field, so it never fired in production.
+    # Removed per CLAUDE.md principle #1.
+
+    # 2026-05-11 — structured-decision choice response. Carried when
+    # the user clicked an option from a ChoicePicker rendered after
+    # a `choice` SSE event in the prior turn. Lets the pipeline
+    # branch on (choice_id, option_id) without parsing free text.
+    # See `cyrenza/pipeline/events.py::choice_event` for the
+    # emit side.
+    choice_response: ChoiceResponse | None = None
+
+
+class ChoiceResponse(BaseModel):
+    """User's pick from a ChoicePicker rendered after a `choice` SSE
+    event. Mirrors the FE store's submitChoice() payload so the
+    pipeline can branch on the structured pick instead of parsing
+    free text.
+    """
+    choice_id: str
+    option_id: str
+    freeform_text: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -3049,6 +4632,11 @@ class ChatResponse(BaseModel):
     tool_calls: list[dict[str, Any]] = Field(default_factory=list)
     artifact: ArtifactInfo | None = None
     usage: UsageInfo | None = None
+    # Set when the non-streaming pipeline ended in a fatal error (e.g. all LLM
+    # providers failed / quota exhausted) and produced no content. Mirrors the
+    # streaming path's `error` SSE so the sync path never silently returns an
+    # empty 200. None on success.
+    error: str | None = None
 
 
 class ArtifactInfo(BaseModel):
@@ -3096,6 +4684,16 @@ class ConversationDetail(BaseModel):
     total_messages: int = 0
     created_at: datetime
     updated_at: datetime
+    # Phase H — when this conversation is linked to a matter (any chat
+    # turn carried entity_type + entity_id), surface the matter's
+    # identity here so the FE doesn't have to resolve via
+    # ``resolveMatterIdByEntity``. NULL when the conversation isn't
+    # matter-anchored. Mirrors the values on MatterRow exactly so
+    # ``setMatterContext({matter_id, entity_type, entity_id})`` reads
+    # straight from the payload.
+    matter_id: str | None = None
+    matter_entity_type: str | None = None
+    matter_entity_id: str | None = None
 
 
 class MessageOut(BaseModel):
@@ -3108,6 +4706,19 @@ class MessageOut(BaseModel):
     thinking_content: str | None = None
     thinking_tokens: int = 0
     attachments: dict[str, Any] | None = None
+    # 2026-05-20 — first-class citations array (same shape as the
+    # streaming ``citation_delta`` payload + ``message_delta.citations``).
+    # Lets the FE rebuild the footnote drawer on conversation reload
+    # without re-streaming. Empty list when the assistant message
+    # carried no resolved markers (user / system / legacy rows).
+    citations: list[dict[str, Any]] = Field(default_factory=list)
+    # M3.4 — memory-spine transparency manifest: what the firm /
+    # individual / agent-learned / conversation layers actually recalled
+    # for this turn (see cyrenza.pipeline.context.build_context_manifest).
+    # None for user / system / pre-M3.4 rows. Surfaced as a typed field
+    # so the FE reads an explicit contract rather than digging into
+    # ``metadata``; carries no file_ids.
+    context_manifest: dict[str, Any] | None = None
     # Custom message metadata. Frontend echoes specific keys verbatim:
     # orchestration_state, provider_switch, approval_history, citations,
     # safety_warnings, token_breakdown, stop_reason, partial, recoverable,
@@ -3200,6 +4811,19 @@ class UsageSummaryResponse(BaseModel):
     total_events: int = 0
     by_agent: dict[str, int] = Field(default_factory=dict)
     by_model: dict[str, int] = Field(default_factory=dict)
+    # Cost transparency (2026-05-11) — surface the tenant's
+    # monthly quota so the FE can render a usage bar with soft
+    # warnings at 80% / 95%. Without these, the user only sees
+    # raw tokens-used and has no way to know "how close to the
+    # cap am I?". When no quota row exists, `monthly_token_limit`
+    # is 0 and `usage_percent` is 0.0; FE renders an
+    # "unlimited / no quota set" state.
+    monthly_token_limit: int = 0
+    usage_percent: float = 0.0
+    # The threshold tier — drives the FE warning color + copy.
+    # "ok" (<80%) | "warning" (80-95%) | "critical" (≥95%) |
+    # "exceeded" (≥100%) | "no_quota" (no row).
+    usage_tier: str = "no_quota"
 
 
 class HealthResponse(BaseModel):

@@ -5,6 +5,30 @@ guidance: >-
   mandatory. Agent fiduciary duties section must be explicit per local
   regulations. Every promise is either contractual or clearly labelled
   as an expectation, not a commitment.
+vertical: residential_real_estate
+sub_domain: Buyer Representation
+region: US
+aliases:
+  - "buyer presentation"
+  - "buyer consultation presentation"
+  - "buyer pitch"
+  - "buyer broker presentation"
+  - "homebuyer presentation"
+document_dna: >-
+  Voice and conventions of a buyer presentation (post-NAR-settlement format):
+  (1) Buyer-broker COMPENSATION DISCLOSURE is mandatory. (2) Agent fiduciary
+  duties are stated explicitly per local regulations. (3) Every promise is
+  either contractual or clearly labelled an expectation, not a guarantee. (4)
+  Covers the buyer process, financing, and offer strategy. (5) Includes the
+  buyer-broker agreement overview; presented to the buyer; professional
+  register.
+required_inputs:
+  - The agent and credentials
+  - The buyer process
+  - Financing options
+  - Market conditions
+  - The buyer-broker agreement and compensation
+  - Fiduciary duties
 sections:
   - heading: Agent Introduction
     min_words: 220

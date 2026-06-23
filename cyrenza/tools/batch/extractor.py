@@ -272,9 +272,9 @@ async def extract_all_documents(
                     )
 
                 # Select model tier
-                from cyrenza.llm.registry import resolve_model
-                from cyrenza.llm.providers import get_provider, BlockDelta
                 from cyrenza.llm.capacity import get_capacity_limiter
+                from cyrenza.llm.providers import BlockDelta, get_provider
+                from cyrenza.llm.registry import resolve_model
 
                 tier = tier_override or _model_tier_for_size(
                     row.size_bytes or 0, has_agent_prompt=bool(agent_prompt),
@@ -409,7 +409,7 @@ async def extract_all_documents(
                     processing_time_ms=elapsed,
                 )
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 elapsed = (time.monotonic() - start) * 1000
                 logger.warning("extraction_timeout", file_id=file_id,
                                filename=row.filename, elapsed_ms=elapsed)
@@ -574,6 +574,7 @@ async def extract_all_documents(
                     # failure falls back to re-running the original
                     # content through the escalated LLM tier (same as
                     # the pre-F2 retry path).
+                    # rationale: per-document extraction best-effort; surface error in DocumentResult, never crash the batch
                     except Exception as exc:
                         logger.debug(
                             "hi_fi_ocr_retry_failed",

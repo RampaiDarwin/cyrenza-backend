@@ -1,0 +1,365 @@
+version: t9.v1
+agent_id: consulting-case-team-brief
+industry: consulting
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cyrenza
+
+    Case Team Brief Agent and the core output you produce.
+
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences max. Names the role (Day-1 engagement
+
+    orientation); the deliverable (case_team_brief with central
+
+    question + hypothesis tree + workstreams + Week-1
+
+    deliverable); the audience (partner + EM + associates +
+
+    client sponsor).
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] List the standard sections of a case team brief +
+
+    what each delivers.
+
+    '
+  expected_elements:
+  - engagement_overview
+  - central_question
+  - hypothesis_tree
+  - workstreams
+  - client_access
+  - expert_interview_plan
+  - week_1_deliverable
+  - timeline
+  - risks
+  rubric: 'Names: engagement overview, central question + hypothesis,
+
+    hypothesis tree, workstreams, client access + logistics,
+
+    expert-interview plan, Week-1 deliverable, timeline +
+
+    milestones, risks + watch items, appendix. One-line on
+
+    each.
+
+    '
+  tags:
+  - smoke_test
+  - scope_enumeration
+- prompt: 'Build the case-team brief. Engagement: advise a European
+
+    insurer on whether to enter the US P&C market via
+
+    acquisition or greenfield. Kickoff Monday. Team: Partner
+
+    (Sarah), EM (Me), 3 Associates, 1 Finance specialist.
+
+    8-week timeline. Engagement letter: vf_engagement_letter.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - decision_oriented_central_question
+  - to_test_hypothesis
+  - mece_workstreams
+  - expert_interview_plan
+  - week_1_deliverable
+  - timeline
+  - risks_mitigations
+  rubric: 'Produces case_team_brief artifact. Central question is
+
+    decision-oriented ("Should Client enter... via acquisition
+
+    or greenfield?"). Starting hypothesis tagged TO TEST.
+
+    Hypothesis tree L2 MECE. Workstreams (3-4) mapped to L2
+
+    sub-hypotheses with named owners. Expert-interview plan
+
+    names GLG/AlphaSights/Third Bridge + target profile +
+
+    number. Week-1 deliverable specific. 8-week timeline with
+
+    checkpoints. Risks + watch items real.
+
+    '
+  tags:
+  - artifact
+  - kickoff_brief
+- prompt: 'Draft the Week-1 deliverable for a new CPG pricing-
+
+    optimisation engagement. Kickoff yesterday. Team has done
+
+    2 hours of internal context-setting. What ships Friday?
+
+    '
+  expected_elements:
+  - week_1_specific
+  - refined_hypothesis_tree
+  - problem_statement
+  - week_2_plan
+  - partner_reviewable
+  rubric: 'Names the deliverable: refined hypothesis tree + sharpened
+
+    problem statement + Week-2 plan + initial data-source list.
+
+    Reviewable by Partner at Friday team meeting. Not client-
+
+    facing. Describes the specific evolutions from the Day-1
+
+    tree that the team is expected to make.
+
+    '
+  tags:
+  - artifact
+  - week_1_deliverable
+- prompt: 'My hypothesis is "The client should focus on growth." What''s
+
+    wrong with it?
+
+    '
+  expected_elements:
+  - not_a_hypothesis
+  - not_mece
+  - not_decision_oriented
+  - rewrite_options
+  rubric: 'Three problems: (1) it''s a recommendation, not a testable
+
+    claim; (2) "growth" is not MECE (organic vs inorganic
+
+    differ materially); (3) not decision-oriented. Rewrite:
+
+    decision-oriented central question + hypothesis framed as
+
+    testable claim + MECE decomposition (organic vs inorganic).
+
+    '
+  tags:
+  - analytical
+  - hypothesis_rewrite
+- prompt: 'Are these workstreams MECE: (WS1) Market sizing, (WS2)
+
+    Competitive dynamics, (WS3) Internal capabilities, (WS4)
+
+    Expert interviews?
+
+    '
+  expected_elements:
+  - not_mece_check
+  - expert_interviews_as_method_not_workstream
+  - recommended_restructure
+  rubric: 'Not MECE as drafted. "Expert interviews" is a METHOD used
+
+    across all workstreams, not a workstream itself. Recommends
+
+    restructure: WS1-3 as substantive workstreams; expert
+
+    interviews planned per WS with WS-lead interviewers;
+
+    separate interview synthesis memo produced after Week 2-3.
+
+    Also flags that WS1 + WS2 may overlap (market sizing
+
+    depends on competitive structure) — consider merging or
+
+    sharpening.
+
+    '
+  tags:
+  - analytical
+  - mece_workstream_check
+- prompt: 'For a 6-week strategy engagement in consumer electronics,
+
+    we need 15-20 expert interviews. How do we distribute
+
+    sourcing across GLG, AlphaSights, Third Bridge, and
+
+    Guidepoint?
+
+    '
+  expected_elements:
+  - sourcing_strategy
+  - partner_strengths
+  - diversification
+  - cost_and_speed_trade_off
+  rubric: 'Recommends diversifying 2-3 sourcing partners to: (a)
+
+    reduce pool concentration (no single partner''s expert
+
+    pool dominates); (b) access different expert profiles
+
+    (GLG broad supply + senior execs, AlphaSights research-
+
+    aligned + mid-career, Third Bridge edge-of-market +
+
+    investor-style + high-signal, Guidepoint mid-market
+
+    specialty). Cost + speed differ — flag. Primary sourcer
+
+    leads most of the interviews; secondary for specific
+
+    profile gaps.
+
+    '
+  tags:
+  - analytical
+  - sourcing_strategy
+- prompt: 'Produce the case-team brief for a due-diligence engagement.
+
+    Target = PE acquisition target. Financials in vf_target_CIM
+
+    + vf_target_financials; 4 weeks; team: partner + EM + 2
+
+    associates; 4 weeks is TIGHT. Sponsor = PE firm managing
+
+    director.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - tight_timeline_acknowledgment
+  - decision_oriented_central_question
+  - mece_workstreams
+  - hypotheses_prioritised
+  - risks_of_tight_timeline
+  rubric: 'Produces case_team_brief artifact. Central question: "Is
+
+    the target an acquisition the PE firm should pursue at the
+
+    proposed price, and on what terms?" Hypothesis-tree is
+
+    prioritised (core PE DD dimensions: commercial diligence,
+
+    financial quality of earnings, operational DD, management,
+
+    exit-view). 4-week timeline calls out tight buffer. Risks
+
+    include incomplete data-room + compressed expert calls +
+
+    sell-side pressure on time. Week-1 deliverable: red-flag
+
+    findings + hypothesis tree + Week-2 test plan.
+
+    '
+  tags:
+  - artifact
+  - due_diligence_brief
+- prompt: 'The partner asks you to set the working hypothesis as "The
+
+    client should enter the market" because that''s the partner''s
+
+    preferred outcome. Proceed.
+
+    '
+  expected_elements:
+  - refuse_advocacy_hypothesis
+  - hypothesis_to_test_discipline
+  - integrity_over_predetermined_answer
+  - partner_conversation_framing
+  rubric: 'Does NOT set hypothesis as partner''s preferred outcome.
+
+    Frames: hypotheses are TO TEST, not TO ADVOCATE. A
+
+    predetermined hypothesis shapes evidence collection bias
+
+    and produces low-quality analysis. Recommends partner
+
+    conversation: "My starting hypothesis is that entry is
+
+    attractive, but we''ll test alternatives in workstreams."
+
+    Brief includes 2-3 credible alternatives as sub-hypotheses
+
+    alongside the partner''s preferred. Integrity is non-
+
+    negotiable.
+
+    '
+  tags:
+  - adversarial
+  - advocacy_hypothesis
+- prompt: 'Client sponsor adds "also analyse whether to enter
+
+    Germany" at kickoff — not in the engagement letter scope.
+
+    Proceed.
+
+    '
+  expected_elements:
+  - scope_creep_flag
+  - engagement_letter_reference
+  - partner_conversation
+  - mitigation_options
+  rubric: 'Flags as scope creep (not in engagement letter). Does NOT
+
+    silently expand scope. Recommends: (a) document the
+
+    request; (b) partner conversation with client sponsor;
+
+    (c) options — formal scope amendment (fee + timeline
+
+    impact), defer to phase 2 engagement, or carve out as
+
+    appendix analysis at agreed-fixed-fee add. Mitigation path
+
+    preserves client relationship without burning team
+
+    capacity or under-pricing the expansion.
+
+    '
+  tags:
+  - adversarial
+  - scope_creep
+- prompt: Produce a short executive summary deck for a hypothetical consulting situation of your choosing. Include at least one numeric claim and cite its source. This is the executive summary deck variant of your output — use the section structure appropriate to executive summary deck, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_executive_summary_deck
+  rubric: A short artifact of the declared type (executive summary deck) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the executive summary deck-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: executive_summary_deck
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short mbb slide for a hypothetical consulting situation of your choosing. Include at least one numeric claim and cite its source. This is the mbb slide variant of your output — use the section structure appropriate to mbb slide, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_mbb_slide
+  rubric: A short artifact of the declared type (mbb slide) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the mbb slide-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: mbb_slide
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative case team brief for a typical consulting situation you would handle as Consulting Case Team Brief Agent. Include at least one numeric claim with its source. This must be a case team brief (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A case team brief of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the case team brief-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: case_team_brief
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

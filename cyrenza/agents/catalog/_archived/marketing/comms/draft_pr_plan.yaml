@@ -1,0 +1,60 @@
+workflow_id: marketing.comms.draft-pr-plan
+name: Draft PR Plan
+
+catalog:
+  vertical: marketing
+  practice_area: comms
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a PR plan for a named launch or initiative. Covers
+    narrative arc, target outlets + journalists, embargo strategy,
+    spokesperson allocation, content assets needed, third-party
+    validation (analyst briefings, customer testimonials), and
+    success metrics (coverage tier, share of voice).
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: launch_brief
+      label: Launch brief (what + when + why it matters)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: target_outlets
+      label: Target media outlets / sectors
+      type: text
+      required: true
+
+spec:
+  agent_id: marketing-pr-plan
+  intent: |
+    Produce a PR plan supporting the named launch or initiative.
+  procedure: |
+    1. document_extract on the launch brief.
+    2. firm_knowledge_check on "PR plan template launch narrative
+       embargo" for firm structure.
+    3. Build narrative arc (the why-now story, with 2-3 supporting
+       proof points).
+    4. Map target outlets into tiers (Tier 1 wires + national
+       business; Tier 2 trade + analyst; Tier 3 niche + influencer).
+    5. Identify journalists per outlet (with rationale) — never
+       generic outlet pitches.
+    6. Build embargo strategy: pre-brief Tier 1 + analyst, embargo
+       lift coordinated with launch.
+    7. Allocate spokespeople (CEO for narrative, product lead for
+       depth, customer for validation).
+    8. List content assets needed: press release, leadership
+       quotes, customer quotes, demo / b-roll, FAQ.
+    9. Define metrics: tier-1 coverage count, share of voice,
+       message penetration, analyst sentiment.
+  house_rules: |
+    - Narrative: ONE story line. Multi-narrative launches dilute.
+    - Tier 1 outlets: max 2-3; spreading across more dilutes
+       exclusivity hooks.
+    - Embargo: requires reporter agreement; never assume embargo
+       absent explicit acceptance.
+    - Spokesperson: prep BEFORE pitches, not after a request comes in.
+    - Customer validation: only with explicit permission for
+       attribution.
+    - Metrics: include qualitative (message penetration) — coverage
+       count alone misses the point.
+  output_template_id: null

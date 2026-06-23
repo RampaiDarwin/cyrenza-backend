@@ -4,6 +4,30 @@ guidance: >-
   Partner capital account statement — heavily tabular. Most "content"
   lives in tables; narrative is minimal. Performance Metrics must be
   computed per ILPA conventions.
+vertical: finance
+sub_domain: Fund Administration
+region: global
+aliases:
+  - "pcap statement"
+  - "partner capital account statement"
+  - "capital account statement"
+  - "lp capital statement"
+  - "capital account rollforward"
+document_dna: >-
+  Voice and conventions of a partner capital account (PCAP) statement: (1)
+  Heavily tabular — most content lives in tables, narrative is minimal. (2) A
+  capital-account rollforward ties opening to closing balance. (3) Current-
+  period activity (calls, distributions, allocations) is itemised. (4)
+  Performance metrics (IRR, TVPI, DPI, RVPI) are computed per ILPA
+  conventions. (5) Fee and expense detail and footnotes are precise; audit-
+  grade register.
+required_inputs:
+  - The partner and fund
+  - Capital commitment
+  - Opening / closing capital account
+  - Period activity (calls / distributions / allocations)
+  - Fee and expense detail
+  - The schedule of investments
 sections:
   - heading: Partner and Fund Identification
     min_words: 160

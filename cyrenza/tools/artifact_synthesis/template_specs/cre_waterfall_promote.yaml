@@ -1,0 +1,72 @@
+id: cre_waterfall_promote
+name: CRE GP/LP Waterfall + Promote Analysis
+guidance: >-
+  This is a commercial real-estate equity-waterfall memo used to
+  analyse GP/LP distribution mechanics on a deal or fund. Every
+  tier MUST be explicit: return of capital, preferred return, IRR
+  hurdles with catch-up, promote splits above each hurdle. Every
+  numerical claim ties to the operating model — gross deal cash
+  flow, LP + GP capital contributions, fees paid to the GP, and
+  the resulting distribution waterfall. Cross-promote (fund-level
+  vs deal-level) and clawback mechanics are addressed when
+  present. Silent on a clawback trigger is a blocking issue when
+  the deal structure includes one.
+vertical: commercial_real_estate
+sub_domain: Equity / Finance
+region: global
+aliases:
+  - "cre waterfall promote"
+  - "waterfall analysis"
+  - "promote analysis"
+  - "gp lp waterfall"
+  - "equity waterfall memo"
+document_dna: >-
+  Voice and conventions of a CRE GP/LP waterfall and promote analysis: (1)
+  EVERY tier is explicit — return of capital, preferred return, IRR hurdles
+  with catch-up, and promote splits above each hurdle. (2) Base-case
+  distributions are computed per tier. (3) Sensitivity analysis shows how the
+  promote shifts with performance. (4) Clawback and fund-level considerations
+  are addressed. (5) Every figure ties to the model; finance register.
+required_inputs:
+  - The capital stack
+  - The waterfall structure (hurdles / splits / catch-up)
+  - The cash-flow projections
+  - Sponsor / LP terms
+  - Sensitivity assumptions
+sections:
+  - heading: Executive Summary
+    min_words: 200
+    required: true
+    guidance: Deal / fund context, headline GP promote IRR + LP net IRR, headline GP vs LP proceeds split at base case, key structural features (prefs, hurdles, catch-up, clawback).
+  - heading: Capital Stack
+    min_words: 250
+    required: true
+    guidance: LP equity contribution, GP equity contribution, GP co-invest if any, third-party debt. Promoted interest structure (promoted interest pool, sweet equity, carried interest vehicle).
+  - heading: Waterfall Structure
+    min_words: 400
+    required: true
+    guidance: Tier-by-tier structure. Return of capital (LP first / pro rata / LP preferred), preferred return rate (simple / compounding), IRR hurdles with catch-up percentage, tier promotes above each hurdle. Whether hurdles are on LP capital only or including GP pro rata.
+  - heading: Base-Case Distributions
+    min_words: 400
+    required: true
+    guidance: Project cash-flow schedule through exit. Compute waterfall allocation period-by-period. Resulting LP net IRR, LP equity multiple, GP promote IRR, GP total cash-on-cash, GP share of total proceeds.
+  - heading: Sensitivity Analysis
+    min_words: 350
+    required: true
+    guidance: Sensitivity on exit-value (±10%, ±20%), hold-period (4 / 5 / 6 years), and leverage (within bank covenant). Show LP IRR and GP promote under each. Identify the break-even exit value where GP promote is zero.
+  - heading: Clawback and Fund-Level Considerations
+    min_words: 300
+    required: true
+    guidance: If the structure has clawback (interim promote returned if final fund-level metrics underperform), calculate whether the current deal creates clawback exposure. Fund-level vs deal-level promote interplay. GP affiliates fee income offsets if applicable.
+  - heading: Risk Factors
+    min_words: 250
+    required: true
+    guidance: Hurdle-miss scenarios, downside returns where GP gets zero promote, upside scenarios where promote compounds aggressively, tax implications on promote income (§ 1061 carried-interest-holding-period rules).
+  - heading: Recommendation / Structural Commentary
+    min_words: 200
+    required: true
+    guidance: Assessment of the structure's fairness to LP and GP alignment. If negotiating, recommend specific changes (higher preferred, catch-up adjustment, clawback addition, high-water mark).
+  - heading: Appendix
+    min_words: 250
+    required: true
+    guidance: Full distribution waterfall table by tier by period, cash-flow schedule, comparable deal-structure benchmarks from the firm's library.

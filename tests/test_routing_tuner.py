@@ -18,29 +18,27 @@ Coverage:
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-# Module-level imports so create_all sees them before fixture runs.
-from cyrenza.models import (  # noqa: F401
-    RoutingDecisionRow,
-    RoutingThresholdProposalRow,
-    TenantRoutingThresholdRow,
-)
 from cyrenza.learning import routing_tuner
 from cyrenza.learning.routing_tuner import (
-    LLM_TIEBREAK_RATE_TRIGGER,
     MIN_AUDIT_VOLUME,
     aggregate_audits,
     apply_proposal,
     get_tenant_threshold_overrides,
     propose_deltas_for_tenant,
     reject_proposal,
+)
+
+# Module-level imports so create_all sees them before fixture runs.
+from cyrenza.models import (  # noqa: F401
+    RoutingDecisionRow,
+    RoutingThresholdProposalRow,
+    TenantRoutingThresholdRow,
 )
 
 
@@ -74,7 +72,7 @@ def _audit(*, tenant_id: str, source: str, was_overridden: bool = False) -> Rout
         selected_agent_id="legal-contract-review",
         routing_source=source,
         was_overridden=was_overridden,
-        created_at=datetime.now(timezone.utc) - timedelta(hours=1),
+        created_at=datetime.now(UTC) - timedelta(hours=1),
     )
 
 

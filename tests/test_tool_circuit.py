@@ -14,7 +14,7 @@ from cyrenza.pipeline.tool_circuit import ToolCircuitTracker
 
 def test_new_tracker_reports_all_tools_closed():
     tracker = ToolCircuitTracker()
-    assert tracker.is_open("rag_query") is False
+    assert tracker.is_open("vault_search") is False
     assert tracker.is_open("web_search") is False
 
 
@@ -43,9 +43,9 @@ def test_per_tool_independence():
     tracker.record_failure("web_search", now=0.0)
     tracker.record_failure("web_search", now=1.0)
     tracker.record_failure("web_search", now=2.0)
-    # web_search is open but rag_query must stay closed.
+    # web_search is open but vault_search must stay closed.
     assert tracker.is_open("web_search", now=2.0) is True
-    assert tracker.is_open("rag_query", now=2.0) is False
+    assert tracker.is_open("vault_search", now=2.0) is False
 
 
 def test_success_does_not_clear_window():
@@ -64,10 +64,10 @@ def test_success_does_not_clear_window():
 def test_window_slides_naturally():
     """Old failures drop off as wall clock advances past window_seconds."""
     tracker = ToolCircuitTracker(window_size=3, window_seconds=10)
-    tracker.record_failure("rag_query", now=0.0)
-    tracker.record_failure("rag_query", now=1.0)
-    tracker.record_failure("rag_query", now=2.0)
-    assert tracker.is_open("rag_query", now=2.0) is True
+    tracker.record_failure("vault_search", now=0.0)
+    tracker.record_failure("vault_search", now=1.0)
+    tracker.record_failure("vault_search", now=2.0)
+    assert tracker.is_open("vault_search", now=2.0) is True
 
     # 30 seconds later, all three failures are outside the window.
-    assert tracker.is_open("rag_query", now=30.0) is False
+    assert tracker.is_open("vault_search", now=30.0) is False

@@ -1,0 +1,89 @@
+id: residential_inspection_review
+name: Residential Home Inspection Review
+guidance: >-
+  This is a listing-agent or buyer-agent review of a home-
+  inspection report produced by a licensed home inspector. The
+  deliverable distils the inspection's findings into three
+  categories — material / cosmetic / deal-killing — and recommends
+  the negotiation posture: repair request, credit, re-inspection,
+  walk. Dollar estimates for material items. Every finding cites
+  the page + section in the inspector's report.
+vertical: residential_real_estate
+sub_domain: Transaction / Inspection
+region: global
+aliases:
+  - "residential inspection review"
+  - "home inspection review"
+  - "inspection report review"
+  - "inspection summary memo"
+  - "inspection negotiation memo"
+document_dna: >-
+  Voice and conventions of a home-inspection review: (1) Distils the
+  inspector's findings into three categories — material, cosmetic, and DEAL-
+  KILLING — rather than reciting the report. (2) Recommends a negotiation
+  posture: repair request, credit, re-inspection, or walk. (3) Attaches dollar
+  estimates to material items so the negotiation is concrete. (4) Separates
+  quasi-legal / permit / documentation issues from physical defects. (5)
+  Honest about normal wear vs a real defect — does not inflate; agent
+  register.
+required_inputs:
+  - The inspection report
+  - The property and contract
+  - Which side the agent represents
+  - Local repair-cost benchmarks
+  - The deal timeline / contingency window
+sections:
+  - heading: Executive Summary
+    min_words: 150
+    required: true
+    guidance: Property address, inspection date, inspector name + license, report pages, headline findings count by severity, recommended negotiation posture.
+  - heading: Material Findings
+    min_words: 500
+    required: true
+    guidance: >-
+      Items that affect habitability, safety, value, or
+      insurability. Roof condition + remaining useful life,
+      foundation / structural, HVAC systems, plumbing, electrical
+      (code compliance, panel capacity), water intrusion /
+      moisture, pest / termite, lead / asbestos / mold / radon,
+      septic / well systems (rural), grading / drainage. For each
+      item describe the finding, location in property, dollar-
+      range repair estimate, urgency (immediate / 1-year / 5-year).
+  - heading: Cosmetic Findings
+    min_words: 300
+    required: true
+    guidance: Items that don't affect safety or value but a buyer might mention. Paint, flooring, cabinet hardware, landscaping. These are informational — typically absorbed by buyer, not negotiation leverage.
+  - heading: Deal-Killing Findings
+    min_words: 300
+    required: true
+    guidance: Findings that could kill the transaction if not addressed. Failed septic perc test, unpermitted additions, active leaks / mold, major electrical hazards (knob-and-tube in an insurance-restrictive state), structural settlement requiring engineering evaluation. Separate section so buyer and listing agent align on what's "fix-or-walk".
+  - heading: Quasi-Legal / Documentation Issues
+    min_words: 250
+    required: true
+    guidance: Missing permits for visible additions, CO detector code compliance, smoke detector compliance, evidence of unpermitted work. These are documentation + liability issues as much as physical ones.
+  - heading: Recommended Negotiation Posture
+    min_words: 350
+    required: true
+    guidance: >-
+      Specific negotiation recommendation tailored to the findings
+      and the market. Example postures include: (a) "Request seller
+      credit of $X for material findings; do not request specific
+      repairs as seller quality is uncertain" — common for
+      buyer-friendly markets. (b) "Request seller repair of the
+      roof (specific contractor or AHG-licensed, completion before
+      close); accept as-is on minor cosmetic items" — common for
+      specific high-dollar, high-visibility items. (c) "Request
+      re-inspection after seller remediation; contingency remains
+      live until re-inspection passes" — common for water
+      intrusion / mold. (d) "Recommend walk — deal-killing finding
+      list is too long or too expensive to remediate in the
+      transaction timeline" — rare but honest when the inspection
+      reveals fundamental issues.
+  - heading: Dollar Estimates Summary
+    min_words: 200
+    required: true
+    guidance: Consolidated table of material + deal-killing findings with repair-cost ranges (low / median / high). Total exposure. Compares to transaction price to indicate whether negotiation is meaningful vs. rounding error.
+  - heading: Appendix
+    min_words: 150
+    required: true
+    guidance: Inspector's report page references, photograph references, follow-up inspection recommendations (roof specialist, structural engineer, mold tester) with typical cost.

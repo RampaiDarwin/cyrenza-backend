@@ -162,30 +162,38 @@ async def _mock_classifier_stream(text: str):
     yield BlockDelta(delta_type="text_delta", text=text)
 
 
-class _FakeProvider:
+class _SWFRecorder:
+    """Stands in for ``cyrenza.llm.providers.stream_with_fallback`` — the
+    seam ``_call_classifier`` now uses for provider failover. Records each
+    call and returns ``(stream, model, provider)`` where the stream yields a
+    single text_delta carrying ``payload``. Patching here keeps these tests
+    on the classifier's parse/coerce logic, isolated from the failover +
+    circuit-breaker machinery (which is covered by the providers tests)."""
+
     def __init__(self, payload: str):
         self.payload = payload
         self.calls: list[dict] = []
 
-    async def stream(self, **kwargs):
+    async def __call__(self, **kwargs):
         self.calls.append(kwargs)
-        async for ev in _mock_classifier_stream(self.payload):
-            yield ev
+        return _mock_classifier_stream(self.payload), kwargs.get("model"), "anthropic"
+
+
+def _patch_swf(recorder: "_SWFRecorder"):
+    return patch("cyrenza.llm.providers.stream_with_fallback", new=recorder)
 
 
 @pytest.mark.asyncio
 async def test_classify_intent_shortcircuits_on_ack():
     """'ok' never reaches the LLM — no provider calls."""
-    fake = _FakeProvider("ignored")
-    with patch(
-        "cyrenza.llm.providers.get_provider", return_value=fake,
-    ):
+    rec = _SWFRecorder("ignored")
+    with _patch_swf(rec):
         result = await classify_intent(
             user_message="ok", available_tools=["vault_search"],
         )
     assert result.source == "regex_shortcircuit"
     assert result.intent == "chat"
-    assert fake.calls == []  # LLM never called
+    assert rec.calls == []  # LLM never called
 
 
 @pytest.mark.asyncio
@@ -197,10 +205,8 @@ async def test_classify_intent_returns_deliverable_from_llm():
         '"artifact_expected": true, "confidence": 0.9}\n'
         "```"
     )
-    fake = _FakeProvider(payload)
-    with patch(
-        "cyrenza.llm.providers.get_provider", return_value=fake,
-    ):
+    rec = _SWFRecorder(payload)
+    with _patch_swf(rec):
         result = await classify_intent(
             user_message="Produce a credit analysis report for Acme Corp",
             available_tools=["vault_search", "create_artifact", "calculator"],
@@ -209,38 +215,31 @@ async def test_classify_intent_returns_deliverable_from_llm():
     assert "create_artifact" in result.required_tools
     assert result.artifact_expected is True
     assert result.source == "classifier"
-    assert len(fake.calls) == 1
+    assert len(rec.calls) == 1
 
 
 @pytest.mark.asyncio
 async def test_classify_intent_agent_without_tools_shortcircuits():
     """When the agent has no tools there's no point classifying — skip LLM."""
-    fake = _FakeProvider("ignored")
-    with patch(
-        "cyrenza.llm.providers.get_provider", return_value=fake,
-    ):
+    rec = _SWFRecorder("ignored")
+    with _patch_swf(rec):
         result = await classify_intent(
             user_message="Produce a detailed analysis please.",
             available_tools=[],
         )
     assert result.source == "regex_shortcircuit"
-    assert fake.calls == []
+    assert rec.calls == []
 
 
 @pytest.mark.asyncio
-async def test_classify_intent_fails_open_on_provider_exception():
-    """Provider raises → return fallback IntentClassification."""
+async def test_classify_intent_fails_open_on_all_providers_down():
+    """stream_with_fallback raises only when EVERY provider failed →
+    classify_intent fail-opens to the heuristic default."""
 
-    class _RaisingProvider:
-        async def stream(self, **kwargs):
-            # Empty async generator that also raises on iteration
-            if False:
-                yield  # pragma: no cover
-            raise RuntimeError("haiku outage")
+    async def _all_down(**kwargs):
+        raise RuntimeError("all providers down (anthropic+openai+google)")
 
-    with patch(
-        "cyrenza.llm.providers.get_provider", return_value=_RaisingProvider(),
-    ):
+    with patch("cyrenza.llm.providers.stream_with_fallback", new=_all_down):
         result = await classify_intent(
             user_message="Produce a detailed report on something.",
             available_tools=["vault_search"],
@@ -255,10 +254,8 @@ async def test_classify_intent_fails_open_on_provider_exception():
 @pytest.mark.asyncio
 async def test_classify_intent_falls_back_on_garbage_output():
     """Provider returns unparseable text → fallback."""
-    fake = _FakeProvider("the model said some prose instead of json")
-    with patch(
-        "cyrenza.llm.providers.get_provider", return_value=fake,
-    ):
+    rec = _SWFRecorder("the model said some prose instead of json")
+    with _patch_swf(rec):
         result = await classify_intent(
             user_message="Something substantial that needs classifying.",
             available_tools=["vault_search"],
@@ -276,10 +273,8 @@ async def test_classify_intent_filters_hallucinated_tools():
         '"artifact_expected": false, "confidence": 0.8}\n'
         '```'
     )
-    fake = _FakeProvider(payload)
-    with patch(
-        "cyrenza.llm.providers.get_provider", return_value=fake,
-    ):
+    rec = _SWFRecorder(payload)
+    with _patch_swf(rec):
         result = await classify_intent(
             user_message="Analyse my balance sheet in depth please.",
             available_tools=["vault_search", "calculator"],

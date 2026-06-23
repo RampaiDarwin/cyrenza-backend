@@ -6,7 +6,6 @@ Adding a new model = adding a dict entry. No code change needed.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 
 @dataclass(frozen=True)
@@ -218,29 +217,44 @@ MODELS: dict[str, ModelInfo] = {
 # Capability tiers — agents reference these, not model IDs
 # =============================================================================
 
+# 2026-06-06 — OpenAI-primary. Anthropic (no credits) AND Google
+# (429 quota-exhausted) are both unavailable, so every Claude/Gemini
+# primary was burning a failed request before falling over to OpenAI —
+# the source of the 8-15s first-token latency, the dead Opus synthesis,
+# and most of the "everything falls apart" instability. OpenAI is the
+# only live provider, so the tiers, fallbacks, and special-model slots
+# all point at it. FULLY REVERSIBLE: restore the Claude/Gemini IDs below
+# when credits are topped up.
 TIER_DEFAULTS: dict[str, str] = {
     "basic":    "gpt-5.4-nano",
-    "standard": "claude-haiku-4-5-20251001",
-    "advanced": "claude-sonnet-4-6",
-    "expert":   "claude-opus-4-6",
-    "frontier": "claude-opus-4-6",
+    "standard": "gpt-5.4-mini",
+    "advanced": "gpt-5.4",
+    "expert":   "gpt-5.4",
+    "frontier": "gpt-5.4",
 }
 
-# Fallback chain: if primary fails, try these in order
+# Fallback chain: if primary fails, try these in order. Cross-provider
+# fallback is pointless while Anthropic + Google are down, so fall back
+# WITHIN OpenAI. The anthropic/google keys still map to OpenAI so any
+# legacy path that resolves a Claude/Gemini model still lands on a live
+# provider instead of erroring.
 FALLBACK_CHAINS: dict[str, list[str]] = {
-    "anthropic": ["gpt-5.4", "gemini-2.5-pro"],
-    "openai":    ["claude-sonnet-4-6", "gemini-2.5-pro"],
-    "google":    ["claude-sonnet-4-6", "gpt-5.4"],
+    "openai":    ["gpt-5.4-mini", "gpt-4o"],
+    "anthropic": ["gpt-5.4", "gpt-5.4-mini"],
+    "google":    ["gpt-5.4", "gpt-5.4-mini"],
 }
 
-# Routing model — fast + cheap classification
-ROUTING_MODEL = "gemini-2.5-flash"
+# Routing model — fast + cheap classification (LLM-tier fallback; routing
+# is primarily embedding-based). Gemini is quota-dead → OpenAI nano.
+ROUTING_MODEL = "gpt-5.4-nano"
 
-# Background tasks — cheap, fast
-BACKGROUND_MODEL = "claude-haiku-4-5-20251001"
+# Background tasks — cheap, fast (intent classifier, correction detector,
+# digests). Claude Haiku is credit-dead → OpenAI mini.
+BACKGROUND_MODEL = "gpt-5.4-mini"
 
-# Long-context model — for 50+ page documents
-LONG_CONTEXT_MODEL = "gemini-2.5-pro"
+# Long-context model — for 50+ page documents. Gemini-pro is quota-dead;
+# gpt-5.4 carries a 1M-token window, so it covers this slot too.
+LONG_CONTEXT_MODEL = "gpt-5.4"
 LONG_CONTEXT_THRESHOLD_TOKENS = 100_000
 
 
@@ -250,8 +264,40 @@ def resolve_model(capability_tier: str) -> ModelInfo:
     return get_model(model_id)
 
 
+# 2026-06-07 — Anthropic + Google are billing-dead (no credits / quota
+# exhausted) and won't return soon. Many specs hardcode concrete model ids
+# rather than capability tiers — notably ALL 35 reviewer YAMLs pin
+# ``claude-opus-4-6`` — so every such call tried a dead provider as
+# "primary", burned a failed request + retry-backoff, and occasionally
+# exhausted the whole chain into a degraded "all providers unavailable".
+# Until credits return, transparently route dead-provider model ids to
+# their live OpenAI equivalent. Empty this map when Anthropic/Google
+# billing is restored (one edit, fully reversible).
+_DEAD_PROVIDER_REDIRECT: dict[str, str] = {
+    "claude-opus-4-6": "gpt-5.4",
+    "claude-opus-4-20250514": "gpt-5.4",
+    "claude-sonnet-4-6": "gpt-5.4",
+    "claude-sonnet-4-20250514": "gpt-5.4",
+    "claude-haiku-4-5-20251001": "gpt-5.4-mini",
+    # 2026-06-10: Gemini is ALIVE again (working free-tier key + CHAT_PROVIDER=gemini).
+    # Do NOT redirect Gemini ids to OpenAI — that capped synthesis max_tokens at
+    # gpt-5.4-mini's 4096 (truncating memos at ~6/10 sections) while the call ran on
+    # real Gemini. Claude/OpenAI remain credit-dead; restore these lines only if the
+    # Gemini quota lapses again.
+    # "gemini-2.5-pro": "gpt-5.4",
+    # "gemini-2.5-flash": "gpt-5.4-mini",
+    # "gemini-2.5-flash-lite": "gpt-5.4-nano",
+}
+
+
 def get_model(model_id: str) -> ModelInfo:
-    """Get model info by ID. Falls back to default if unknown."""
+    """Get model info by ID. Falls back to default if unknown.
+
+    Pure lookup — does NOT redirect dead providers, so pricing, tokenizer,
+    eval baselines, and display labels keep the real model's identity. The
+    billing-dead → live redirect happens at CALL time via
+    :func:`live_equivalent_model` (applied inside stream_with_fallback).
+    """
     if model_id in MODELS:
         return MODELS[model_id]
     # Check if it's an alias (model_id might be the full versioned ID)
@@ -262,8 +308,174 @@ def get_model(model_id: str) -> ModelInfo:
     return MODELS["claude-sonnet-4-6"]
 
 
+def live_equivalent_model(model: ModelInfo) -> ModelInfo:
+    """Map a requested model to the one a live provider will actually serve.
+
+    Applied at CALL time (stream_with_fallback) so an actual LLM call never
+    tries a dead provider as primary — while get_model stays a pure lookup
+    that preserves real identities for pricing / tokenizer / eval.
+
+    Order:
+      1. If ``chat_provider == "gemini"``, EVERY call routes to Gemini via its
+         OpenAI-compatible endpoint (keyed by GOOGLE_API_KEY) — the free-tier
+         path. Prices are 0 (free tier).
+      2. Else if ``local_model`` is configured (Ollama / local OpenAI-compatible
+         endpoint), EVERY call routes to it via the OpenAI provider.
+      3. Else apply ``_DEAD_PROVIDER_REDIRECT`` (empty when credits return).
+      4. Else return the model unchanged.
+    """
+    try:
+        from cyrenza.config import get_settings
+
+        s = get_settings()
+    # rationale: settings access is best-effort; fall through to the redirect map on any error
+    except Exception:
+        s = None
+
+    if s is not None:
+        if (getattr(s, "chat_provider", "") or "").strip().lower() == "gemini":
+            mid = getattr(s, "chat_model_gemini", "") or "gemini-2.0-flash"
+            return ModelInfo(
+                model_id=mid,
+                provider="openai",  # OpenAIProvider targets the Gemini compat endpoint
+                display_name=f"Gemini ({mid})",
+                context_window=1_000_000,
+                # 2026-06-10: was 8_192 — it silently strangled synthesis output
+                # (memos truncated ~6k tokens) regardless of the registry's real
+                # per-model caps. Gemini 2.5 models support 65k output; the
+                # synthesis out_cap (16k) governs the actual request.
+                max_output_tokens=65_536,
+                input_price_per_m=0.0,
+                output_price_per_m=0.0,
+                supports_tools=True,
+                supports_streaming=True,
+            )
+        local = (getattr(s, "local_model", "") or "").strip()
+        if local:
+            # 2026-06-11 — SPREAD ACROSS DEPLOYMENTS. One Azure S0 project
+            # rate-limits per deployment, so routing every call to one
+            # deployment self-throttles. Three lanes:
+            #   * deployment ids pass through UNCHANGED (this makes the
+            #     providers-layer re-collapse of fallback models a no-op,
+            #     so the chain genuinely walks alternate deployments);
+            #   * background-class ids (intent classifier, titles, optional
+            #     sections, correction detector) route to
+            #     LOCAL_MODEL_BACKGROUND when set — classifier chatter
+            #     stops competing with the heavy lane's TPM;
+            #   * everything else routes to LOCAL_MODEL (the heavy lane).
+            fallbacks = [
+                d.strip() for d in
+                (getattr(s, "local_model_fallbacks", "") or "").split(",")
+                if d.strip()
+            ]
+            background = (
+                getattr(s, "local_model_background", "") or ""
+            ).strip()
+            deployments = {local, background, *fallbacks} - {""}
+            if model.model_id in deployments:
+                return _local_deployment_info(model.model_id)
+            if background and model.model_id in _BACKGROUND_CLASS_IDS:
+                return _local_deployment_info(background)
+            return _local_deployment_info(local)
+        # 2026-06-13 — Bedrock branch: Claude via Amazon Bedrock (AWS
+        # Activate credits). One model (settings.bedrock_model_id)
+        # serves every tier, so route ALL calls to AnthropicProvider —
+        # it applies bedrock_model_id at call time. Without this, tiers
+        # resolve to gpt-5.4 (TIER_DEFAULTS) and the dead-provider
+        # redirect keeps them on a credit-dead OpenAI; the synthesis
+        # engine never reaches Claude. Reached only when neither
+        # chat_provider=gemini NOR local_model is set, so the DeepSeek
+        # path above is wholly unaffected. The ModelInfo is chosen by
+        # the bedrock id's family so pricing / tokenizer / telemetry
+        # keep an honest identity even though the wire id is overridden.
+        if (getattr(s, "anthropic_transport", "") or "").strip().lower() == "bedrock":
+            bid = (getattr(s, "bedrock_model_id", "") or "").lower()
+            if "haiku" in bid:
+                fam = "claude-haiku-4-5-20251001"
+            elif "sonnet" in bid:
+                fam = "claude-sonnet-4-6"
+            else:
+                fam = "claude-opus-4-6"  # opus / unknown → expert-tier identity
+            return MODELS.get(fam, model)
+    target = _DEAD_PROVIDER_REDIRECT.get(model.model_id)
+    return MODELS.get(target, model) if target else model
+
+
+def chat_provider_configured(settings) -> bool:
+    """True when the chat provider the agentic loop will actually use is
+    reachable by configuration — an API key is present, or a keyless local
+    OpenAI-compatible endpoint is set.
+
+    Single source of truth for the boot preflight (`app.py`) and the
+    `/health` + `/readyz` probes, so "can we even talk to a model?" is
+    answered the same way everywhere.
+    """
+    cp = (getattr(settings, "chat_provider", "") or "").strip().lower()
+    if cp == "gemini":
+        return bool(getattr(settings, "google_api_key", ""))
+    if (getattr(settings, "local_model", "") or "").strip():
+        return True  # local OpenAI-compatible endpoint needs no key
+    return bool(
+        getattr(settings, "anthropic_api_key", "")
+        or getattr(settings, "openai_api_key", "")
+        or getattr(settings, "google_api_key", "")
+    )
+
+
+def _local_deployment_info(deployment: str) -> ModelInfo:
+    """ModelInfo for an OpenAI-compatible hosted deployment (Azure AI
+    Foundry partner models — DeepSeek / Grok / Kimi — or a local Ollama
+    model). 128k/16k caps probe-verified against the Azure deployments;
+    16k matches the synthesis out_cap."""
+    return ModelInfo(
+        model_id=deployment,
+        provider="openai",  # routed through OpenAIProvider -> openai_base_url
+        display_name=f"Local ({deployment})",
+        context_window=128_000,
+        max_output_tokens=16_384,
+        input_price_per_m=0.0,
+        output_price_per_m=0.0,
+        supports_tools=True,
+        supports_streaming=True,
+    )
+
+
+# Model ids whose call sites are background chores (intent classifier,
+# title generation, optional-section picker, correction detector, digests).
+# When LOCAL_MODEL_BACKGROUND is set these route to the background
+# deployment instead of the heavy lane.
+_BACKGROUND_CLASS_IDS: frozenset[str] = frozenset({
+    "gpt-5.4-nano",            # ROUTING_MODEL + tier "basic"
+    "gpt-5.4-mini",            # BACKGROUND_MODEL + tier "standard"
+    "claude-haiku-4-5-20251001",  # registry key for Haiku call sites
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+})
+
+
 def get_fallback_models(provider: str) -> list[ModelInfo]:
-    """Get the fallback chain for a provider."""
+    """Get the fallback chain for a provider.
+
+    2026-06-11: when LOCAL_MODEL fronts an OpenAI-compatible endpoint, the
+    static chain is useless (its entries re-collapse to the same primary
+    deployment — one rate-limit killed the whole chain). With
+    LOCAL_MODEL_FALLBACKS set, the chain walks the OTHER deployments on
+    the same endpoint instead.
+    """
+    try:
+        from cyrenza.config import get_settings
+        s = get_settings()
+    # rationale: settings access is best-effort; fall through to the static chain
+    except Exception:
+        s = None
+    if s is not None and (getattr(s, "local_model", "") or "").strip():
+        fallbacks = [
+            d.strip() for d in
+            (getattr(s, "local_model_fallbacks", "") or "").split(",")
+            if d.strip()
+        ]
+        if fallbacks:
+            return [_local_deployment_info(d) for d in fallbacks]
     chain = FALLBACK_CHAINS.get(provider, [])
     return [get_model(mid) for mid in chain]
 

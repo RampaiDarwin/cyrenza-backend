@@ -10,7 +10,6 @@ import pytest
 
 from tests.quality_beats.conftest import assert_beat_quality
 
-
 LEGAL_VOCAB = [
     "SOX", "internal controls", "ITGC", "SOC 2", "materiality",
     "walkthrough", "control design", "management assertion",

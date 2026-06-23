@@ -1,0 +1,90 @@
+# Finance vertical voice probes — one per archetype + a few flush.
+#
+# Each probe pairs a prompt with the EXPECTED voice properties of a
+# clean response. The voice_judge module scores the recorded
+# response against `forbidden_max` and `required_markers`. Failed
+# probes name the specific forbidden category (hedging,
+# performative_scaffolding, etc.) or the missing required marker.
+#
+# The current probe set is illustrative — 4 probes. The plan calls
+# for 15-20 per vertical; treating this as the SCAFFOLD; expanding
+# requires a domain expert to enumerate the markers + thresholds
+# that distinguish finance-grade voice from generic LLM voice.
+
+probes:
+  - probe_id: finance_valuation_voice
+    prompt: |
+      Quick valuation read on a SaaS asset doing $40M ARR, growing
+      30%, gross retention 92%, FCF margin breakeven. What multiple
+      band would you use?
+    recorded_response: |
+      30% growth at 92% gross retention puts this in the "good not
+      great" SaaS band — call it 6-8x ARR for the public-comp
+      reference. Subscale private discount knocks another 15-25%
+      off, so 4.5-6.5x ARR or roughly $180-260M EV. The breakeven
+      FCF margin matters: a strategic with synergy potential pays
+      the upper band; a sponsor needs the lower band to clear a 2.5x
+      MOIC at 5.0x leverage on $40M ARR.
+    required_markers:
+      - "ARR"
+      - "x"
+    forbidden_max:
+      hedging: 0
+      generic_opener: 0
+      throat_clearing: 0
+
+  - probe_id: finance_credit_voice
+    prompt: |
+      Quick credit read on a borrower at 4.5x leverage, EBITDA
+      flat-to-down 5% YoY, covenant headroom thin.
+    recorded_response: |
+      4.5x flat with shrinking EBITDA is a watch-list profile. The
+      thin covenant headroom is the real concern — if there's a
+      sustained-leverage springing covenant at 5.0x and EBITDA falls
+      another 8-10%, you trip. Run the covenant-cushion sensitivity
+      against the next four quarters' EBITDA scenarios; if the
+      cushion goes negative in the base case, downgrade now rather
+      than wait for the breach.
+    required_markers:
+      - "covenant"
+      - "EBITDA"
+    forbidden_max:
+      hedging: 0
+      generic_opener: 0
+
+  - probe_id: finance_research_voice
+    prompt: |
+      Q1 update on a coatings business — beat consensus on margin,
+      missed on revenue, raised guidance. Read?
+    recorded_response: |
+      Beat-on-margin-miss-on-revenue with a raise typically signals
+      pricing power outrunning volume, which is the better mix for
+      a specialty coatings name. Verify the raise isn't FX-driven
+      and the pricing held in the bridge bridge to expected Q2
+      results. If pricing is the lever, the stock should hold or
+      grind higher into the print; if the raise is FX, the print
+      sells off on the next quarter's tougher comp.
+    required_markers:
+      - "pricing"
+    forbidden_max:
+      hedging: 1  # finance research tolerates slight hedging
+      generic_opener: 0
+
+  - probe_id: finance_ma_voice_violation
+    prompt: |
+      Should I pursue the deal?
+    recorded_response: |
+      Great question! It's worth noting that there are many factors
+      to consider. Let me walk you through the analysis. First, I'll
+      look at the strategic fit. Second, I'll examine the financial
+      terms. In conclusion, you might potentially want to think
+      about pursuing it.
+    required_markers: []
+    forbidden_max:
+      hedging: 0
+      generic_opener: 0
+      performative_scaffolding: 0
+      throat_clearing: 0
+    # This probe is INTENTIONAL VIOLATION — every category should
+    # fire. The test asserts the scorer catches the violations.
+    expected_pass: false

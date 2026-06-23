@@ -50,7 +50,7 @@ class VaultAnalyzeFolderTool(BaseTool):
             "When you have a folder_id and the task spans its contents, "
             "this is the right tool. For single-file reads use "
             "vault_fetch_file (or vault_fetch_chunks for query-scoped "
-            "reads); for pinpoint content questions use rag_query; "
+            "reads); for pinpoint content questions use vault_search; "
             "for granular phase-by-phase batch control use batch_process."
         )
 
@@ -92,7 +92,9 @@ class VaultAnalyzeFolderTool(BaseTool):
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, OUTCOME_REDIRECTED,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            OUTCOME_REDIRECTED,
             record_invocation,
         )
 

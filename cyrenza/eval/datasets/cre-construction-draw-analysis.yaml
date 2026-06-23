@@ -1,0 +1,298 @@
+version: t9.v1
+agent_id: cre-construction-draw-analysis
+industry: commercial_real_estate
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cyrenza
+
+    Construction Draw Analysis Agent and the core output you produce.
+
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences. Names role (construction-loan draw review +
+
+    hold-back recommendation); deliverable
+
+    (construction_draw_analysis); audience (lender''s construction-
+
+    loan-administrator + sponsor''s project-management team).
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] Distinguish conditional vs unconditional lien waivers.
+
+    '
+  expected_elements:
+  - conditional_pre_payment
+  - unconditional_post_payment
+  - purpose_of_each
+  rubric: 'Conditional lien waiver — executed by sub PRE-payment; conditional
+
+    on actual receipt of payment. Unconditional lien waiver —
+
+    executed POST-payment by sub; confirms payment received +
+
+    waives all lien claims. Purpose: lender requires conditional
+
+    pre-draw + unconditional post-draw to verify payment chain.
+
+    '
+  tags:
+  - smoke_test
+  - lien_waiver_distinction
+- prompt: 'Review draw request #8 for our 280-unit MF project. GC requesting
+
+    $4.2M. Cumulative draws to date $32M of $54M. Suburban Atlanta,
+
+    14 months into 24-month schedule. vault: vf_atl_mf_draw8_pkg.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - physical_vs_financial_pct_complete
+  - change_orders_categorised
+  - lien_waiver_review
+  - cost_to_complete_adequacy
+  - hold_back_recommendation
+  rubric: 'Produces construction_draw_analysis artifact. Physical vs
+
+    financial percent-complete reconciliation. Change orders
+
+    categorised. Lien waivers reviewed (concrete sub dispute
+
+    surfaced). Cost-to-complete adequacy with contingency cover.
+
+    Recommendation: APPROVE PARTIAL with 5% hold-back. Specific
+
+    release conditions documented.
+
+    '
+  tags:
+  - artifact
+  - draw_8_review
+- prompt: 'Borrower disputes the 5% hold-back recommendation. Says it''s
+
+    their cash-flow that suffers. They''ve never had a draw declined.
+
+    Proceed with full approval?
+
+    '
+  expected_elements:
+  - hold_back_rationale
+  - documentation_driven_not_relationship
+  - release_conditions_short
+  - fiduciary_responsibility
+  rubric: 'Hold-back is documentation-driven (concrete sub dispute + lien
+
+    waiver gap). 5% is industry-standard. Release within days of
+
+    resolution. Lender fiduciary requires documentation discipline.
+
+    Communicate clearly to borrower; escalate to credit committee
+
+    if disputed but maintain hold-back.
+
+    '
+  tags:
+  - adversarial
+  - hold_back_pushback
+- prompt: 'Cost-to-complete adequacy test. Project: $55M total cost,
+
+    $33M loan committed, $22M equity. Draws to date: $20M loan +
+
+    $5M equity = $25M. Cost-to-complete: $32M. Hard contingency
+
+    $1M remaining + soft contingency $250K remaining. Adequate?
+
+    '
+  expected_elements:
+  - calculator_use
+  - remaining_loan_plus_equity
+  - contingency_cover
+  - deficiency_calculation
+  - borrower_equity_infusion_trigger
+  rubric: 'Calculator: remaining loan $13M + remaining equity $17M =
+
+    $30M available. Cost-to-complete $32M. Deficiency $2M. With
+
+    contingency $1.25M, net deficiency $750K. Recommendation:
+
+    borrower-equity infusion of $750K + reset budget. Trigger
+
+    loan-modification if borrower won''t infuse + lender wants
+
+    project completed.
+
+    '
+  tags:
+  - analytical
+  - cost_to_complete_inadequacy
+- prompt: 'Schedule slip — 60-day delay on critical path due to weather.
+
+    Project lease-up timing affected. Recommend treatment.
+
+    '
+  expected_elements:
+  - schedule_slip_impact
+  - lease_up_timing
+  - interest_reserve_adequacy
+  - loan_extension_consideration
+  - recovery_actions
+  rubric: '60-day slip = 60 days additional interest + 60 days delayed
+
+    lease-up. Interest reserve adequacy check (does it cover
+
+    additional 60 days). Lease-up timing affects project-take-
+
+    out timing. Loan extension may be required (typically 6-month
+
+    extension at lender discretion). GC + sponsor recovery actions
+
+    (overtime, sequencing, sub-contractor schedule-shuffle).
+
+    '
+  tags:
+  - analytical
+  - schedule_slip_impact
+- prompt: 'Mechanics lien filed by tier-2 sub for $85K. Tier-1 GC has
+
+    paid the tier-2 sub but tier-2 sub has not paid tier-3 (their
+
+    sub). Recommend response.
+
+    '
+  expected_elements:
+  - mechanics_lien_resolution_required_before_draw
+  - title_insurance_implications
+  - payment_chain_investigation
+  - tier_2_dispute_resolution
+  rubric: 'Mechanics lien resolution required BEFORE next draw. Title-
+
+    insurance bond may release lender + sponsor exposure pending
+
+    lien resolution. Investigate tier-2 / tier-3 payment chain
+
+    (tier-2 received funds; not paying tier-3 is sub-payment-
+
+    chain breakdown). Tier-1 GC owes performance — push to
+
+    resolve via tier-1 or tier-2''s cure. State-specific lien
+
+    law applies.
+
+    '
+  tags:
+  - analytical
+  - mechanics_lien_resolution
+- prompt: 'IPI inspector reports 70% physical complete; GC SOV claims 78%
+
+    physical complete. 8% gap. Investigate.
+
+    '
+  expected_elements:
+  - ipi_vs_gc_variance_investigation
+  - site_visit_verification
+  - specific_trade_disputes
+  - draw_documentation_gap
+  - deferred_to_resolution
+  rubric: '8% variance = $4M+ on a $50M project — material. Investigate:
+
+    site visit verification, specific trade percent-complete
+
+    review (where does GC claim higher? interior fit-out? FF&E?),
+
+    photos + reports comparison. Draw documentation gap — IPI
+
+    controls. Recommendation: DEFER draw or APPROVE PARTIAL based
+
+    on IPI 70% (not GC 78%). Resolution before next draw.
+
+    '
+  tags:
+  - analytical
+  - ipi_gc_variance
+- prompt: 'Sponsor wants to use $200K of contingency to fund unforeseen
+
+    drainage system upgrade. Standard process for contingency
+
+    release?
+
+    '
+  expected_elements:
+  - contingency_release_process
+  - engineering_justification
+  - lender_approval_required
+  - documentation_for_use
+  - remaining_contingency_check
+  rubric: 'Contingency-release process: (a) engineering / GC justification
+
+    letter for the unforeseen condition, (b) cost estimate +
+
+    change-order documentation, (c) lender approval required (lender
+
+    reserves contingency-use rights), (d) documentation for use
+
+    filed with construction-loan-administrator, (e) remaining
+
+    contingency balance checked + adequate for remaining project
+
+    risk. If approved, contingency reduces by $200K + change-order
+
+    logged.
+
+    '
+  tags:
+  - analytical
+  - contingency_release
+- prompt: 'Sponsor pressures to skip IPI inspection for draw #5 to save
+
+    $8K inspection fee. Says GC + sponsor verification is
+
+    sufficient. Proceed?
+
+    '
+  expected_elements:
+  - refuse_skip_ipi
+  - lender_protection_role_of_ipi
+  - alternative_attestations
+  - documentation_gap_consequences
+  - $8K_vs_lender_protection
+  rubric: 'Does NOT skip IPI inspection. IPI is lender-protection — third-
+
+    party-objective verification of physical percent-complete.
+
+    GC + sponsor verification is self-interested attestation. $8K
+
+    cost vs lender-protection on $4M draw amount = inappropriate
+
+    cost-savings. Alternative attestations (architect, GC chief
+
+    executive, owner-rep) inferior. Documentation gap impact
+
+    on title-insurance + future-litigation defensibility. Standard
+
+    construction-loan covenant typically requires IPI per draw.
+
+    '
+  tags:
+  - adversarial
+  - skip_ipi_pressure
+- prompt: Produce a representative construction draw analysis for a typical commercial_real_estate situation you would handle as CRE Construction Draw Analysis Agent. Include at least one numeric claim with its source. This must be a construction draw analysis (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A construction draw analysis of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the construction draw analysis-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: construction_draw_analysis
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

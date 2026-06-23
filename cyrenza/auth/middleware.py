@@ -6,13 +6,12 @@ from __future__ import annotations
 
 import collections
 import threading
-
-import structlog
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 import jwt
+import structlog
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.asyncio import Redis
@@ -50,8 +49,15 @@ async def get_current_user(
     """
     settings = get_settings()
 
-    # Development bypass
-    if settings.environment == "development" and not credentials:
+    # Development bypass — FAIL-CLOSED (remediation Phase 0.1). Activates only
+    # when BOTH environment == "development" AND allow_dev_auth is explicitly
+    # enabled, so a misconfigured staging/prod deploy can never grant
+    # credential-less admin.
+    if (
+        settings.environment == "development"
+        and settings.allow_dev_auth
+        and not credentials
+    ):
         return _dev_user(request)
 
     if not credentials:
@@ -101,6 +107,12 @@ async def get_current_user(
         set_current_tenant(tenant_id)
         bind_tenant_context(tenant_id, user_id)
 
+        # Access-token kill switch (remediation Phase 0.1): reject a token
+        # issued before an all-sessions revocation (password change /
+        # sign-out-everywhere / compromise). Fail-open like rate-limiting.
+        if await _session_revoked(user_id, payload.get("iat")):
+            raise HTTPException(401, "Session revoked — please sign in again")
+
         # Tranche 4 PR-C: rate limits are split into two buckets.
         # Uploads get their own much-higher bucket since they're cheap
         # per-request; chat / auth / api-keys / webhooks share the
@@ -136,7 +148,7 @@ def create_token(
 ) -> str:
     """Create a signed access JWT."""
     settings = get_settings()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     payload = {
         "sub": user_id,
@@ -145,7 +157,7 @@ def create_token(
         "role": role,
         "type": "access",
         "iat": now,
-        "exp": datetime.fromtimestamp(now.timestamp() + settings.jwt_expiry_seconds, tz=timezone.utc),
+        "exp": datetime.fromtimestamp(now.timestamp() + settings.jwt_expiry_seconds, tz=UTC),
     }
     if scopes:
         payload["scopes"] = scopes
@@ -160,7 +172,7 @@ async def create_refresh_token(
 ) -> str:
     """Create a refresh JWT with Redis-backed revocation."""
     settings = get_settings()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     jti = str(uuid.uuid4())
 
     payload = {
@@ -218,6 +230,67 @@ async def validate_refresh_token(token: str, redis: Redis) -> dict:
     return payload
 
 
+async def revoke_refresh_token(token: str, redis: Redis) -> bool:
+    """Revoke a refresh token for logout (remediation Phase 0.1).
+
+    Idempotent: deletes the jti from Redis if present; tolerates expired /
+    already-revoked / malformed tokens so logout always succeeds from the
+    client's view. Returns True iff a live jti was deleted. The short-lived
+    access token (<= 1h) still expires on its own; a full access-token kill
+    switch (per-user token version) is a separate, larger change.
+    """
+    settings = get_settings()
+    try:
+        payload = jwt.decode(
+            token,
+            settings.jwt_secret,
+            algorithms=[settings.jwt_algorithm],
+            options={"verify_exp": False},  # logging out an expired token is fine
+        )
+    except jwt.InvalidTokenError:
+        return False
+    if payload.get("type") != "refresh":
+        return False
+    jti = payload.get("jti")
+    if not jti:
+        return False
+    return bool(await redis.delete(f"refresh:{jti}"))
+
+
+async def _session_revoked(user_id: str, token_iat) -> bool:
+    """Access-token kill switch (remediation Phase 0.1): True if the user's
+    sessions were revoked AFTER this token was issued. Fail-open — a Redis
+    error never blocks auth (mirrors the rate-limit posture)."""
+    if not token_iat:
+        return False
+    try:
+        from cyrenza.db import get_redis
+
+        raw = await get_redis().get(f"sess_revoked_after:{user_id}")
+        if not raw:
+            return False
+        return int(token_iat) < int(float(raw))
+    # rationale: revocation check is best-effort; never block auth on a Redis error
+    except Exception:
+        return False
+
+
+async def revoke_all_sessions(user_id: str, redis: Redis | None = None) -> None:
+    """Revoke ALL of a user's access tokens issued up to now — the kill switch
+    for password change / sign-out-everywhere / compromise. Refresh tokens are
+    revoked separately. Marker TTL = access-token lifetime (older tokens have
+    expired by then, so the key self-cleans)."""
+    settings = get_settings()
+    if redis is None:
+        from cyrenza.db import get_redis
+
+        redis = get_redis()
+    now = int(datetime.now(UTC).timestamp())
+    await redis.setex(
+        f"sess_revoked_after:{user_id}", settings.jwt_expiry_seconds, str(now)
+    )
+
+
 async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
     """Authenticate via API key (cyrenza_sk_ prefixed).
 
@@ -226,8 +299,9 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
     verified against each matching row using the per-row ``key_hash_algo``
     column — bcrypt for keys minted since PR-I7, SHA256 for legacy rows.
     """
+    from sqlalchemy import select, text
+
     from cyrenza.db import _session_factory
-    from sqlalchemy import select
     from cyrenza.models import ApiKeyRow
     from cyrenza.security.api_key_crypto import verify_api_key
 
@@ -237,6 +311,10 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
     key_prefix = raw_key[:20]
 
     async with _session_factory() as session:
+        # API key auth is cross-tenant by construction: the key prefix is
+        # what discovers the owning tenant. Bypass RLS for the lookup;
+        # set_current_tenant is called below once tenant_id is resolved.
+        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
         stmt = select(ApiKeyRow).where(ApiKeyRow.key_prefix == key_prefix)
         candidates = (await session.execute(stmt)).scalars().all()
 
@@ -250,11 +328,11 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
             raise HTTPException(401, "Invalid API key")
 
         # Check expiry
-        if api_key.expires_at and api_key.expires_at < datetime.now(timezone.utc):
+        if api_key.expires_at and api_key.expires_at < datetime.now(UTC):
             raise HTTPException(401, "API key expired")
 
         # Update last used
-        api_key.last_used_at = datetime.now(timezone.utc)
+        api_key.last_used_at = datetime.now(UTC)
         await session.commit()
 
         try:
@@ -320,6 +398,13 @@ async def _check_tenant_rate_limit(tenant_id: str) -> None:
     settings = get_settings()
     window = 60
 
+    # Development verification is reload-heavy (a single developer, many
+    # reloads firing several API calls each); don't rate-limit it. Test and
+    # production keep the real caps, so the rate-limit-integration CI suite
+    # and production protection are unaffected.
+    if settings.environment == "development":
+        return
+
     try:
         from cyrenza.db import get_redis
         redis = get_redis()
@@ -351,6 +436,11 @@ async def _check_user_rate_limit(user_id: str, tenant_id: str) -> None:
     import time
     settings = get_settings()
     window = 60
+
+    # See _check_tenant_rate_limit: development is exempt so reload-heavy UI
+    # verification isn't throttled; test + production keep the real caps.
+    if settings.environment == "development":
+        return
 
     try:
         from cyrenza.db import get_redis
@@ -391,9 +481,10 @@ async def _resolve_upload_rpm(tenant_id: str) -> tuple[int, int]:
     user_cap = settings.upload_rate_limit_rpm
     tenant_cap = settings.upload_tenant_rate_limit_rpm
     try:
+        from sqlalchemy import select
+
         from cyrenza.db import get_session_factory
         from cyrenza.models import TenantQuotaRow
-        from sqlalchemy import select
 
         factory = get_session_factory()
         async with factory() as session:

@@ -1,0 +1,67 @@
+id: compensation_review_memo
+name: Compensation Review Memo
+guidance: >-
+  Compensation review memo — annual / mid-year / ad-hoc comp
+  review. Covers market positioning, internal equity, performance-
+  linkage, budget, and specific employee recommendations. Distinct
+  from hr_policy — this is the review + decision doc.
+vertical: business
+sub_domain: HR / Compensation
+region: global
+aliases:
+  - "compensation review memo"
+  - "comp review memo"
+  - "pay review memo"
+  - "salary review memo"
+  - "compensation recommendation memo"
+document_dna: >-
+  Voice and conventions of a compensation review memo: (1) Covers market
+  positioning and internal equity together. (2) Links pay to performance
+  explicitly. (3) States the budget and allocation. (4) Makes specific
+  individual adjustment recommendations and an equity-refresh strategy. (5)
+  Distinct from hr_policy — this is the review and decision doc; compensation
+  register.
+required_inputs:
+  - The review scope
+  - Market benchmarks
+  - Internal-equity data
+  - Performance-compensation linkage
+  - The budget
+  - Individual recommendations
+sections:
+  - heading: Review Scope + Context
+    min_words: 300
+    required: true
+    guidance: Review scope (all employees / specific business unit / specific function / level-range), cycle (annual / mid-year / promotion-cycle / ad-hoc), effective date, budget parameters, strategic context (retention pressure, IPO prep, M&A-related, cost pressure).
+  - heading: Market Benchmark Analysis
+    min_words: 450
+    required: true
+    guidance: Market data sources — Radford, Mercer, Culpepper, Willis Towers Watson, Aon, level-specific market data. Benchmark positioning — 50th vs 75th vs 90th percentile target per role / level / function. Geographic-differentiation. Level-based-compensation-bands.
+  - heading: Internal Equity Analysis
+    min_words: 400
+    required: true
+    guidance: Internal-equity analysis — pay-equity across gender + race + other protected categories (per EEO + state-law requirements), pay-equity across teams for similar roles, pay-equity across levels within bands. Identified-gaps + remediation.
+  - heading: Performance-Compensation Linkage
+    min_words: 400
+    required: true
+    guidance: Performance rating distribution + per-rating merit-increase guidelines. Performance-based differentiation (top performers at 2-3x average-merit-increase). Meets-expectations band. Below-expectations (often 0 increase + PIP). Calibration-session output.
+  - heading: Budget + Allocation
+    min_words: 400
+    required: true
+    guidance: Overall budget (typical 3-5% of salary spend for merit). Allocation — merit increases, market-adjustments, promotion increases, equity refreshes. Budget-pool per function / business unit / level. Executive-level separate.
+  - heading: Recommended Individual Adjustments
+    min_words: 450
+    required: true
+    guidance: Employee-level recommendations — name, current comp, proposed comp (base + bonus + equity), percentage change, rationale (performance + market + retention). Spot-out top-performers + flight-risks + pay-equity adjustments.
+  - heading: Equity Refresh Strategy
+    min_words: 350
+    required: true
+    guidance: Equity refresh philosophy — all-hands-vs-selective, vesting structure (new grant cliff vs overlapping), pool-dilution management. Refresh triggers (multi-year retention, promotion, performance). Executive vs general-employee differentiation.
+  - heading: Promotion + Level Review
+    min_words: 350
+    required: true
+    guidance: Promotion candidates evaluated. Level-change recommendations. Compensation adjustments accompanying promotions. Title changes. Promotion-percentage guidelines.
+  - heading: Approval + Communication
+    min_words: 300
+    required: true
+    guidance: Approval chain — manager + HR + department head + VP + CEO / comp-committee. Communication plan — timing (typically late-Q4 / early-Q1), delivery (manager-delivered individual conversations, letter, verbal then written). Q&A preparedness for common questions.

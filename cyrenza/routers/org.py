@@ -1,13 +1,13 @@
 """Organization management — invitations, users, billing, settings, industries, activity."""
 
 import secrets
-from datetime import datetime, timezone, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import select, func, delete
+from sqlalchemy import delete, func, select
 
-from cyrenza.app_deps import get_current_user, get_session, AuthContext, settings
-from cyrenza.app_utils import require_org_role, log_activity
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
+from cyrenza.app_utils import log_activity, require_org_role
 
 router = APIRouter(tags=["org"])
 
@@ -38,7 +38,7 @@ async def invite_user(
         role=role,
         invited_by=auth.user_id,
         token=token,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+        expires_at=datetime.now(UTC) + timedelta(days=7),
     )
     session.add(invitation)
     await session.commit()
@@ -77,7 +77,7 @@ async def bulk_invite(
         invitation = InvitationRow(
             tenant_id=auth.tenant_id, email=email, role=role,
             invited_by=auth.user_id, token=token,
-            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+            expires_at=datetime.now(UTC) + timedelta(days=7),
         )
         session.add(invitation)
         results.append({"email": email, "status": "invited", "token": token})
@@ -199,13 +199,13 @@ async def org_billing_dashboard(
     session=Depends(get_session),
 ):
     require_org_role(auth, ["admin", "owner"])
-    from cyrenza.models import TenantRow, TenantQuotaRow, UsageEventRow
+    from cyrenza.models import TenantQuotaRow, TenantRow, UsageEventRow
 
     tenant = await session.get(TenantRow, auth.tenant_id)
     if not tenant:
         raise HTTPException(404, "Tenant not found")
 
-    month_start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    month_start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
     token_sum = (await session.execute(
         select(func.coalesce(func.sum(UsageEventRow.total_tokens), 0))
@@ -237,7 +237,7 @@ async def org_billing_dashboard(
     result = {
         "plan": tenant.plan,
         "enabled_industries": tenant.enabled_industries,
-        "billing_period": {"start": month_start.isoformat(), "end": datetime.now(timezone.utc).isoformat()},
+        "billing_period": {"start": month_start.isoformat(), "end": datetime.now(UTC).isoformat()},
         "tokens": {"used": token_sum, "limit": token_limit, "remaining": max(0, token_limit - token_sum), "percent_used": percent_used},
         "cost_usd": round(cost_sum, 2),
         "by_agent": [{"agent_id": a or "unknown", "tokens": int(t), "runs": int(c)} for a, t, c in by_agent],
@@ -289,6 +289,54 @@ async def update_org_settings(
     await session.commit()
     await log_activity(auth, "settings.updated", "settings", details={"keys": list(body.keys())}, db=session)
     return {"status": "updated"}
+
+
+@router.get("/org/onboarding")
+async def get_org_onboarding(
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """First-run cold-start state for the workspace 'Get started' checklist.
+
+    Gated to admin/owner — connecting sources + seeding prior work are
+    admin actions, so the checklist is the firm-setup surface they drive.
+    ``enabled_industries`` is returned so the FE can derive the
+    practice-areas step without a second call."""
+    require_org_role(auth, ["admin", "owner"])
+    from cyrenza.models import TenantRow
+    tenant = await session.get(TenantRow, auth.tenant_id)
+    if not tenant:
+        raise HTTPException(404)
+    onb = (tenant.settings or {}).get("onboarding", {})
+    return {
+        "dismissed": bool(onb.get("dismissed", False)),
+        "enabled_industries": tenant.enabled_industries or [],
+    }
+
+
+@router.patch("/org/onboarding")
+async def update_org_onboarding(
+    request: Request,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Persist the cold-start checklist state (currently just ``dismissed``)
+    into ``TenantRow.settings.onboarding`` — no migration needed."""
+    require_org_role(auth, ["admin", "owner"])
+    from cyrenza.models import TenantRow
+    body = await request.json()
+    tenant = await session.get(TenantRow, auth.tenant_id)
+    if not tenant:
+        raise HTTPException(404)
+    # New top-level dict so SQLAlchemy reliably flags the JSONB column dirty.
+    current = dict(tenant.settings or {})
+    onb = dict(current.get("onboarding", {}))
+    if "dismissed" in body:
+        onb["dismissed"] = bool(body["dismissed"])
+    current["onboarding"] = onb
+    tenant.settings = current
+    await session.commit()
+    return {"dismissed": bool(onb.get("dismissed", False))}
 
 
 @router.post("/org/industries", status_code=201)

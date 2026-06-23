@@ -70,11 +70,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json as _json
-import logging
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 import structlog
@@ -86,7 +86,6 @@ from cyrenza.agents.routing_audit import (
 )
 from cyrenza.agents.routing_confidence import (
     GateAction,
-    GateDecision,
     GateThresholds,
     apply_attachment_hint_bias,
     apply_industry_bias,
@@ -564,7 +563,7 @@ async def _route_by_llm(
 
     # Per-tenant rate limit
     try:
-        from cyrenza.auth.middleware import check_rate_limit
+        from cyrenza.app_utils import check_rate_limit
 
         await check_rate_limit(
             f"routing_llm:{tenant_ctx.tenant_id}",
@@ -618,7 +617,7 @@ async def _route_by_llm(
                 ):
                     if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
                         response_text += event.text
-        except asyncio.TimeoutError:
+        except TimeoutError:
             _metrics.record_routing_llm_outcome("timeout")
             logger.debug("routing_llm_timeout", tenant_id=tenant_ctx.tenant_id)
             return None
@@ -737,13 +736,21 @@ def _build_fallback_decision(
     allowed_agents: list[LoadedAgent],
     reason: str,
     fallback_reason_metric: str,
+    candidates: list[CandidateAgent] | None = None,
+    message: str = "",
 ) -> tuple[LoadedAgent, RouteDecision] | None:
     """
-    Build a deterministic fallback decision. Order:
+    Build a fallback decision. Order:
       1. Workspace default agent, IF it's in the tenant's allowed set
-      2. First agent in allowed_agents sorted by agent_id
-         (deterministic, NOT filesystem iteration order)
-      3. None if allowed_agents is empty (caller should 503)
+      2. Top-embedding-score candidate from ``candidates`` (even when
+         that score is below the noise floor) — at least the alphabet-
+         agnostic best guess instead of "always picks ``actuarial-
+         modeling`` because it sorts first." Marked low-confidence so
+         the FE still surfaces disambiguation if it wants.
+      3. Deterministic alphabetic-first as last-resort safety net (only
+         hit when ``candidates`` is empty / unavailable, e.g. embeddings
+         outage or zero-allowed-agents edge case)
+      4. None if allowed_agents is empty (caller should 503)
 
     Emits cyrenza_routing_fallbacks_total{reason=...} on every fallback.
     """
@@ -767,16 +774,99 @@ def _build_fallback_decision(
                 routing_version=_routing_version,
             )
 
-    # 2. Deterministic first-allowed
+    # 2. Top-embedding-score fallback — when we have candidates, use the
+    # top scorer even if below the noise floor. This is "least-bad guess"
+    # rather than "alphabetic luck-of-the-draw." A buyer-side fairness
+    # opinion prompt that scores 0.28 on `finance-fairness-opinion` and
+    # 0.05 on `actuarial-modeling` will now route to the former even
+    # under the FALLBACK path, not the latter (which used to win because
+    # `actuarial-modeling` sorts first alphabetically).
+    if candidates:
+        # Filter to candidates that are still in the tenant-allowed set.
+        # `candidates` comes from the embedding step, which already
+        # respects the allowed_agents set; this re-filter is defensive.
+        for cand in candidates:
+            if cand.agent_id in allowed_ids:
+                top_agent = registry.get(cand.agent_id)
+                if top_agent is not None:
+                    return top_agent, RouteDecision(
+                        agent_id=top_agent.agent_id,
+                        agent_name=top_agent.name,
+                        industry=top_agent.industry,
+                        # Surface the actual score even though it's low —
+                        # FE displays this; users see "63% match" instead
+                        # of an opaque 0.0.
+                        confidence=float(getattr(cand, "score", 0.0) or 0.0),
+                        reason=(
+                            f"low-confidence top match ({reason}; "
+                            f"score={getattr(cand, 'score', 0.0):.3f})"
+                        ),
+                        source="fallback",
+                        confidence_tier="low",
+                        candidates=[],
+                        routing_version=_routing_version,
+                    )
+
+    # 3. Keyword last-resort — reached only when there are NO embedding
+    #    candidates (embedding service down / matrix not built). Don't fall to
+    #    alphabetic luck: score allowed agents by keyword overlap so an
+    #    embeddings outage degrades to deterministic keyword routing instead of
+    #    "every message goes to whoever sorts first" (the silent root cause of
+    #    "routing always picks the same agent" while embeddings were dead).
+    #    This path firing AT ALL means the embedding brain is unavailable — log
+    #    LOUDLY so the outage is visible rather than masquerading as a route.
     if allowed_agents:
+        logger.warning(
+            "routing_degraded_embeddings_unavailable",
+            reason=reason,
+            allowed_count=len(allowed_agents),
+            note="no embedding candidates; attempting keyword fallback",
+        )
+        if message.strip():
+            try:
+                kw = _route_by_keywords_v1(
+                    message,
+                    allowed_agents,
+                    workspace_industry=tenant_ctx.workspace_industry,
+                )
+            # rationale: keyword matcher is best-effort; any failure drops to alphabetic
+            except Exception:
+                kw = None
+            if kw is not None and kw.confidence > 0.0:
+                kw_agent = registry.get(kw.agent_id)
+                if kw_agent is not None:
+                    return kw_agent, RouteDecision(
+                        agent_id=kw_agent.agent_id,
+                        agent_name=kw_agent.name,
+                        industry=kw_agent.industry,
+                        confidence=kw.confidence,
+                        reason=(
+                            f"keyword fallback — embeddings unavailable "
+                            f"({reason}; score={kw.confidence:.3f})"
+                        ),
+                        source="fallback",
+                        confidence_tier="low",
+                        candidates=[],
+                        routing_version=_routing_version,
+                    )
+
+        # 3b. Alphabetic absolute last-resort — no embedding candidates AND no
+        #     keyword overlap (or empty message). Deterministic, but flagged
+        #     hard: this is the worst case "we genuinely cannot tell."
         sorted_agents = sorted(allowed_agents, key=lambda a: a.agent_id)
         first = sorted_agents[0]
+        logger.warning(
+            "routing_alphabetic_last_resort",
+            reason=reason,
+            chosen=first.agent_id,
+            note="no embedding candidates and no keyword overlap",
+        )
         return first, RouteDecision(
             agent_id=first.agent_id,
             agent_name=first.name,
             industry=first.industry,
             confidence=0.0,
-            reason=f"deterministic fallback ({reason})",
+            reason=f"alphabetic last-resort fallback ({reason})",
             source="fallback",
             confidence_tier="low",
             candidates=[],
@@ -878,6 +968,7 @@ async def route_to_agent(
             allowed_agents,
             reason="empty message",
             fallback_reason_metric="empty_message",
+            message=sanitized.cleaned,
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
@@ -911,6 +1002,7 @@ async def route_to_agent(
             allowed_agents,
             reason="no candidates",
             fallback_reason_metric="no_candidates",
+            message=sanitized.cleaned,
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
@@ -953,6 +1045,7 @@ async def route_to_agent(
     final: CandidateAgent
     source: str
     reason: str
+    degraded = False
 
     if llm_choice is not None:
         final = llm_choice
@@ -967,13 +1060,33 @@ async def route_to_agent(
         source = "embedding"
         reason = f"medium confidence accepted: {gate.reason}"
     elif gate.action == GateAction.FALLBACK:
+        # Pass embedding candidates so the fallback can pick the top-
+        # scoring match instead of alphabetic-first.
         fb = _build_fallback_decision(
             registry,
             tenant_ctx,
             allowed_agents,
             reason="scores below noise floor",
             fallback_reason_metric="low_confidence",
+            candidates=candidates,
+            message=sanitized.cleaned,
         )
+        # Diagnostic: when fallback fires, record the top-3 scores so
+        # we can tell from logs WHY embedding routing missed.
+        try:
+            _top3 = candidates[:3] if candidates else []
+            logger.warning(
+                "routing_fallback_low_confidence",
+                top_candidates=[
+                    {"agent_id": c.agent_id, "score": float(c.score)}
+                    for c in _top3
+                ],
+                tenant_id=tenant_ctx.tenant_id,
+                noise_threshold=thresholds.noisy,
+            )
+        # rationale: diagnostic best-effort; never block routing
+        except Exception:
+            pass
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
         agent, decision = fb
@@ -989,34 +1102,56 @@ async def route_to_agent(
         )
         return agent, decision
     else:
-        # LLM was asked to tiebreak but didn't return a valid candidate.
-        # Fall back deterministically — and flag this as ambiguous so the
-        # stream pipeline can optionally surface a disambiguation UI.
-        reason_metric = (
-            "llm_timeout"
-            if gate.action == GateAction.LLM_TIGHT
-            else "llm_down"
-        )
-        fb = _build_fallback_decision(
-            registry,
-            tenant_ctx,
-            allowed_agents,
-            reason="LLM tiebreak produced no valid candidate",
-            fallback_reason_metric=reason_metric,
-        )
-        if fb is None:
-            raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
-        agent, decision = fb
-        decision.candidates = _serialize_candidates(candidates[:5])
-        decision.phase_latencies_ms = phase_latencies
-        # Mark ambiguous if no workspace default was used — the caller
-        # can then emit a routing_ambiguous SSE event.
-        if decision.source != "workspace_default":
-            decision.is_ambiguous = True
-        _record_and_audit(
-            decision, sanitized, tenant_ctx, thresholds, t0,
-        )
-        return agent, decision
+        # The gate asked for an LLM tiebreak but it returned no valid candidate
+        # (router LLM disabled, rate-limited, circuit open, timed out, or
+        # malformed JSON). Graceful degradation: if the top embedding candidate
+        # is at least a medium-confidence match, accept it (source=embedding,
+        # degraded) instead of dropping to the workspace/alphabetic fallback.
+        # The embedding signal alone is a far better answer than the
+        # deterministic fallback whenever top1 is decent, and this keeps routing
+        # usable when the router LLM is unavailable (provider 429, Bedrock not
+        # yet live, etc.).
+        if candidates and candidates[0].score >= thresholds.medium:
+            _metrics.record_routing_llm_outcome("degraded_to_embedding")
+            final = candidates[0]
+            source = "embedding"
+            reason = (
+                f"router LLM unavailable; accepted top embedding match "
+                f"(degraded): {gate.reason}"
+            )
+            degraded = True
+            # falls through to the common assembly below
+        else:
+            # Top match too weak to trust without the LLM — fall back
+            # deterministically and flag ambiguous for an optional
+            # disambiguation UI.
+            reason_metric = (
+                "llm_timeout"
+                if gate.action == GateAction.LLM_TIGHT
+                else "llm_down"
+            )
+            fb = _build_fallback_decision(
+                registry,
+                tenant_ctx,
+                allowed_agents,
+                reason="LLM tiebreak produced no valid candidate",
+                fallback_reason_metric=reason_metric,
+                candidates=candidates,
+                message=sanitized.cleaned,
+            )
+            if fb is None:
+                raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
+            agent, decision = fb
+            decision.candidates = _serialize_candidates(candidates[:5])
+            decision.phase_latencies_ms = phase_latencies
+            # Mark ambiguous if no workspace default was used — the caller
+            # can then emit a routing_ambiguous SSE event.
+            if decision.source != "workspace_default":
+                decision.is_ambiguous = True
+            _record_and_audit(
+                decision, sanitized, tenant_ctx, thresholds, t0,
+            )
+            return agent, decision
 
     agent = registry.get(final.agent_id)
     if agent is None:
@@ -1027,6 +1162,7 @@ async def route_to_agent(
             allowed_agents,
             reason="chosen agent vanished from registry",
             fallback_reason_metric="no_candidates",
+            message=sanitized.cleaned,
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
@@ -1050,6 +1186,7 @@ async def route_to_agent(
             allowed_agents,
             reason="tenant filter violation (defense in depth)",
             fallback_reason_metric="no_candidates",
+            message=sanitized.cleaned,
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
@@ -1071,6 +1208,12 @@ async def route_to_agent(
         phase_latencies_ms=phase_latencies,
         routing_version=_routing_version,
     )
+
+    if degraded:
+        # Top embedding match accepted because the router LLM was unavailable —
+        # flag for an optional disambiguation UI (the caller may emit a
+        # routing_ambiguous SSE event).
+        decision.is_ambiguous = True
 
     _record_and_audit(decision, sanitized, tenant_ctx, thresholds, t0)
     return agent, decision

@@ -6,7 +6,7 @@ column on ``tenant_quotas``, and the admin endpoints.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -42,7 +42,7 @@ async def tenant_fixture(db_session):
             total_tokens=tokens,
             cost_usd=cost_usd,
             model_id=model_id,
-            created_at=datetime.now(timezone.utc) - timedelta(seconds=seconds_ago),
+            created_at=datetime.now(UTC) - timedelta(seconds=seconds_ago),
         ))
         await db_session.flush()
 
@@ -181,6 +181,7 @@ async def test_check_tenant_quota_raises_402_when_exceeded(
 ):
     """The real pre-flight call raises HTTPException 402."""
     from fastapi import HTTPException
+
     from cyrenza.billing.usage import check_tenant_quota
     from cyrenza.config import get_settings
     default_limit = get_settings().tenant_daily_spend_usd_default
@@ -217,8 +218,8 @@ async def test_check_tenant_quota_lets_warn_threshold_through(
 async def test_admin_daily_spend_endpoint_returns_status(
     tenant_fixture, db_session,
 ):
-    from cyrenza.routers.admin import admin_daily_spend
     from cyrenza.app_deps import AuthContext
+    from cyrenza.routers.admin import admin_daily_spend
 
     await tenant_fixture["add_event"](cost_usd=1.25, seconds_ago=120)
 
@@ -239,10 +240,11 @@ async def test_admin_daily_spend_endpoint_returns_status(
 async def test_admin_patch_spend_limit_creates_quota_row(
     tenant_fixture, db_session,
 ):
-    from cyrenza.routers.admin import admin_set_tenant_spend_limit
+    from sqlalchemy import select
+
     from cyrenza.app_deps import AuthContext
     from cyrenza.models import TenantQuotaRow
-    from sqlalchemy import select
+    from cyrenza.routers.admin import admin_set_tenant_spend_limit
 
     auth = AuthContext(
         user_id="admin-1",
@@ -267,9 +269,9 @@ async def test_admin_patch_spend_limit_creates_quota_row(
 @pytest.mark.asyncio
 async def test_admin_patch_spend_limit_can_null_out(tenant_fixture, db_session):
     """Passing None reverts to the global default."""
-    from cyrenza.routers.admin import admin_set_tenant_spend_limit
     from cyrenza.app_deps import AuthContext
     from cyrenza.models import TenantQuotaRow
+    from cyrenza.routers.admin import admin_set_tenant_spend_limit
 
     db_session.add(TenantQuotaRow(
         tenant_id=tenant_fixture["tenant_id"],
@@ -295,9 +297,10 @@ async def test_admin_patch_spend_limit_cross_tenant_forbidden(
     tenant_fixture, db_session,
 ):
     """An admin cannot patch a different tenant's spend limit."""
-    from cyrenza.routers.admin import admin_set_tenant_spend_limit
-    from cyrenza.app_deps import AuthContext
     from fastapi import HTTPException
+
+    from cyrenza.app_deps import AuthContext
+    from cyrenza.routers.admin import admin_set_tenant_spend_limit
 
     auth = AuthContext(
         user_id="admin-other",
@@ -315,12 +318,13 @@ async def test_admin_patch_spend_limit_cross_tenant_forbidden(
 
 @pytest.mark.asyncio
 async def test_admin_endpoints_require_admin_role(tenant_fixture, db_session):
+    from fastapi import HTTPException
+
+    from cyrenza.app_deps import AuthContext
     from cyrenza.routers.admin import (
         admin_daily_spend,
         admin_set_tenant_spend_limit,
     )
-    from cyrenza.app_deps import AuthContext
-    from fastapi import HTTPException
 
     auth = AuthContext(
         user_id="member-1",

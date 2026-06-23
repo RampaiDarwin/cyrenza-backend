@@ -1,0 +1,81 @@
+# Legal Compliance — Draft Code of Conduct
+workflow_id: legal.compliance.draft-code-of-conduct
+name: Draft Code of Conduct
+
+catalog:
+  vertical: legal
+  practice_area: compliance
+  deliverable_type: draft_agreement
+  jurisdictions: [us, uk]
+  description: |
+    Drafts an enterprise Code of Conduct covering legal compliance,
+    ethics, conflicts of interest, gifts + entertainment, harassment
+    + discrimination, confidentiality, and reporting / non-retaliation.
+    Customized to industry and jurisdiction. Suitable for board
+    adoption + employee distribution.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: company_industry
+      label: Company industry (drives industry-specific provisions)
+      type: text
+      required: true
+    - id: jurisdictions_of_operation
+      label: Jurisdictions where the company operates
+      type: text
+      required: true
+    - id: prior_code
+      label: Existing Code of Conduct being updated (optional)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+
+spec:
+  agent_id: compliance-advisory
+  intent: |
+    Draft an enterprise Code of Conduct customized to the named
+    industry and jurisdictions. Include all standard sections
+    plus industry-specific provisions.
+  procedure: |
+    1. firm_knowledge_check on "Code of Conduct template
+       enterprise compliance" for firm-standard structure.
+    2. Identify industry-specific provisions:
+       - Financial services: insider trading, market abuse,
+         fiduciary duties
+       - Healthcare: anti-kickback, false claims, HIPAA
+       - Defense: ITAR, government contracting ethics
+       - Tech: data privacy, AI ethics, IP protection
+    3. Identify jurisdiction-specific provisions:
+       - US: FCPA, securities laws (if public)
+       - UK: Bribery Act 2010
+       - EU: GDPR-aligned data handling
+    4. Draft the Code with these sections:
+       - Letter from CEO
+       - Mission + values
+       - Compliance with laws
+       - Conflicts of interest
+       - Gifts + entertainment (with $ thresholds)
+       - Insider trading (if public company)
+       - Anti-corruption (FCPA + UK Bribery Act)
+       - Non-discrimination + anti-harassment
+       - Confidentiality + privacy
+       - Use of company assets
+       - Workplace safety
+       - Political activities
+       - Environmental responsibility
+       - Reporting concerns + non-retaliation
+       - Compliance officer + Code administration
+       - Acknowledgment block
+  house_rules: |
+    - Letter from CEO: drafted in CEO voice; if no CEO bio
+      provided, use a placeholder ("[CEO NAME]").
+    - Gifts + entertainment thresholds: state both giving and
+      receiving thresholds; default to $100 / $250.
+    - Non-retaliation: must include the statutory whistleblower
+      protections (Sarbanes-Oxley § 806, Dodd-Frank § 922).
+    - Compliance officer contact: explicit phone + email + 24/7
+      hotline (if available).
+    - Acknowledgment block: signature line + date + statement of
+      receipt and understanding.
+    - Cite firm precedent for any departure from standard scope.
+  output_template_id: null
+  plan_mode_policy: always

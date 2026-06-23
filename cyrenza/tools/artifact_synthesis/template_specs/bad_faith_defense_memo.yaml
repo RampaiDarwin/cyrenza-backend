@@ -1,0 +1,70 @@
+id: bad_faith_defense_memo
+name: Bad Faith Defense Memo
+guidance: >-
+  Internal insurer memo analysing exposure to first-party or
+  third-party bad-faith claims. First-party bad faith (insured
+  suing their own carrier) + third-party bad faith (insured
+  assigning claims or insurer sued by judgment creditor) differ
+  in standards + damages. Memo anchors defense strategy, reserve
+  recommendation, and settlement posture.
+vertical: insurance
+sub_domain: Coverage Litigation
+region: US
+aliases:
+  - "bad faith defense memo"
+  - "bad faith memo"
+  - "bad-faith defense memo"
+  - "insurer bad faith memo"
+  - "bad faith exposure memo"
+document_dna: >-
+  Voice and conventions of a bad-faith defense memo (internal insurer): (1)
+  States the jurisdiction and the bad-faith STANDARD (first-party vs third-
+  party). (2) Lays out the underlying-claim timeline. (3) Assesses allegations
+  against the evidence. (4) Quantifies damages exposure, including extra-
+  contractual / punitive. (5) States available defenses, the settlement vs
+  trial decision, and the reserve / reinsurance posture; defense-counsel
+  register.
+required_inputs:
+  - The allegation and claim
+  - The jurisdiction + bad-faith standard
+  - The underlying-claim timeline
+  - The evidence
+  - Damages exposure
+  - Available defenses
+sections:
+  - heading: Matter + Allegation Summary
+    min_words: 300
+    required: true
+    guidance: Claimant, plaintiff, underlying claim, policy at issue, current status (pre-suit demand / litigation / trial-eve), alleged bad-faith theory (first-party failure to pay / unreasonable delay / improper investigation / failure to settle within limits).
+  - heading: Jurisdiction + Bad Faith Standard
+    min_words: 400
+    required: true
+    guidance: Governing law + jurisdiction-specific bad-faith standard. Common-law bad faith elements (unreasonable + without proper cause). Statutory bad faith (state unfair-claim-settlement-practices acts). Burden of proof (often clear-and-convincing for punitive). Recent jurisdictional case-law.
+  - heading: Underlying Claim Timeline
+    min_words: 400
+    required: true
+    guidance: Chronological timeline of the underlying claim handling — notice received, investigation steps, coverage determinations, ROR letters, settlement communications, trial events. Highlighted events that may support or rebut bad-faith allegations.
+  - heading: Allegations + Evidence Assessment
+    min_words: 450
+    required: true
+    guidance: Allegation-by-allegation analysis. For each allegation — supporting facts claimant will rely on, insurer defenses, documentary evidence (both supportive + harmful), witness credibility. Allocation of risk per allegation.
+  - heading: Damages Exposure
+    min_words: 400
+    required: true
+    guidance: Compensatory damages (excess judgment exposure for failure-to-settle cases). Consequential damages. Emotional-distress / personal-injury damages. Attorneys' fees (if recoverable). Punitive damages (jurisdiction-specific test + ratio to compensatory). Total exposure range.
+  - heading: Available Defenses
+    min_words: 400
+    required: true
+    guidance: Reasonableness defense (good-faith investigation + decision). Coverage-defense (no underlying coverage = no bad faith). Litigation-conduct defense (settlement offer reasonable). Advice-of-counsel defense. Claim-file documentation quality. Witness preparation.
+  - heading: Settlement vs Trial Decision
+    min_words: 350
+    required: true
+    guidance: Settlement vs trial analysis. Trial risk assessment. Mediation strategy. Global settlement considerations (underlying + bad-faith claims). Reinsurance coordination. Regulatory-complaint risk.
+  - heading: Reserve + Reinsurance Posture
+    min_words: 300
+    required: true
+    guidance: Reserve recommendation. Excess layer + umbrella coordination. Reinsurance notification + cooperation. Pool + facultative reinsurance implications.
+  - heading: Recommendation
+    min_words: 300
+    required: true
+    guidance: Recommended strategy — aggressive defense / settle early / mediate / continue under ROR. Specific next steps + decision triggers. Escalation path if alternative strategy fails.

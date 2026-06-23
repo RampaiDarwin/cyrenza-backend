@@ -6,7 +6,6 @@ import pytest
 
 from tests.quality_beats.conftest import assert_beat_quality
 
-
 CRE_VOCAB = [
     "cap rate", "NOI", "IRR", "DSCR", "LTV",
     "absorption", "sublease", "stacking plan",

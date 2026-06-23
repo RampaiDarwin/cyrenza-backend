@@ -6,16 +6,14 @@ These test the actual user flow.
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
-import pytest_asyncio
 
-from cyrenza.auth.middleware import AuthContext
+from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
+from cyrenza.llm.registry import get_model
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline.stream import run_pipeline
-from cyrenza.llm.providers import BlockStart, BlockDelta, BlockStop, MessageEnd
-from cyrenza.llm.registry import get_model
 
 
 def _parse_sse_events(sse_strings: list[str | bytes]) -> list[dict]:
@@ -168,16 +166,25 @@ async def test_tool_use_in_stream(agent_registry, db_session, mock_redis, auth_c
     parsed = _parse_sse_events(events)
     event_types = [e["event"] for e in parsed]
 
-    # Should have tool_use content blocks
+    # 2026-05-11 — chip-visibility audit: calculator is now a SILENT
+    # tool (internal computation, not user-visible evidence). The
+    # tool still EXECUTES (verified via call_count == 2 below), but
+    # no content_block_start / tool_executing / tool_result chip is
+    # emitted to the FE. The numeric answer surfaces in the agent's
+    # prose response.
     tool_starts = [
         e for e in parsed
         if e["event"] == "content_block_start"
         and e["data"].get("content_block", {}).get("type") == "tool_use"
     ]
-    assert len(tool_starts) >= 1
-    assert tool_starts[0]["data"]["content_block"]["name"] == "calculator"
+    # Calculator is silent — must NOT appear as a tool_use chip
+    assert not any(
+        t["data"]["content_block"].get("name") == "calculator"
+        for t in tool_starts
+    ), "Silent tool 'calculator' must not emit a content_block_start chip"
 
-    # Model should have been called twice (tool call + final answer)
+    # Model should have been called twice (tool call + final answer) —
+    # the tool ran on the server side regardless of chip visibility.
     assert call_count == 2
 
 
@@ -190,8 +197,11 @@ async def test_auto_routing(agent_registry, auth_context):
     regression suite (tests/test_routing_quality.py).
     """
     from unittest.mock import patch
+
     from cyrenza.agents.router import (
-        route_to_agent, TenantContext, CandidateAgent,
+        CandidateAgent,
+        TenantContext,
+        route_to_agent,
     )
 
     tenant_ctx = TenantContext(
@@ -316,6 +326,86 @@ async def test_conversation_history_sent_to_llm(agent_registry, db_session, mock
 
 
 @pytest.mark.asyncio
+async def test_history_reload_pairs_tool_use_with_tool_result(db_session, auth_context):
+    """Regression for the 2026-05-21 'All LLM providers unavailable' bug:
+    when an assistant message in history carried ``tool_calls`` but the
+    follow-up user turn carried no synthetic tool_result blocks,
+    Anthropic 400'd with ``tool_use ids were found without tool_result
+    blocks``. The loader now appends a synthetic user message with one
+    ``tool_result`` block per ``tool_call`` reconstructed from the
+    persisted ``result_content`` / ``result_is_error`` fields.
+    """
+    from cyrenza.models import ConversationRow, MessageRow
+    from cyrenza.pipeline.context import load_conversation_history
+
+    conv_id = "conv-tool-history"
+    conv = ConversationRow(
+        id=conv_id, tenant_id=auth_context.tenant_id,
+        workspace_id="test-ws", user_id=auth_context.user_id,
+        agent_id="test-analyst", message_count=2,
+    )
+    db_session.add(conv)
+    db_session.add_all([
+        MessageRow(
+            conversation_id=conv_id, tenant_id=auth_context.tenant_id,
+            role="user", content="Search the vault for X", sequence=1,
+        ),
+        MessageRow(
+            conversation_id=conv_id, tenant_id=auth_context.tenant_id,
+            role="assistant",
+            content="I'll search now.",
+            tool_calls=[
+                {
+                    "id": "toolu_001", "name": "vault_search",
+                    "input": {"query": "X"},
+                    "result_content": "Found 2 hits", "result_is_error": False,
+                },
+                {
+                    "id": "toolu_002", "name": "vault_fetch_file",
+                    "input": {"file_id": "abc"},
+                    "result_content": "content here", "result_is_error": False,
+                },
+            ],
+            sequence=2,
+        ),
+    ])
+    await db_session.commit()
+
+    _, messages, _ = await load_conversation_history(
+        conv_id, auth_context.tenant_id, db_session,
+    )
+
+    # Anthropic shape contract: every tool_use block must be IMMEDIATELY
+    # followed by a user message carrying matching tool_result blocks.
+    assistant_idx = next(i for i, m in enumerate(messages) if m["role"] == "assistant")
+    assistant = messages[assistant_idx]
+    tool_use_ids = [
+        b["id"] for b in assistant["content"]
+        if isinstance(b, dict) and b.get("type") == "tool_use"
+    ]
+    assert tool_use_ids == ["toolu_001", "toolu_002"], (
+        "assistant content should carry tool_use blocks in tool_call order"
+    )
+    follower = messages[assistant_idx + 1]
+    assert follower["role"] == "user", (
+        "tool_use must be immediately followed by a user message of tool_results"
+    )
+    follower_blocks = follower["content"]
+    assert isinstance(follower_blocks, list)
+    follower_ids = [
+        b["tool_use_id"] for b in follower_blocks
+        if isinstance(b, dict) and b.get("type") == "tool_result"
+    ]
+    assert follower_ids == tool_use_ids, (
+        "every tool_use must have a matching tool_result by id, in order"
+    )
+    # And the results carry the persisted content (not a placeholder).
+    assert follower_blocks[0]["content"] == "Found 2 hits"
+    assert follower_blocks[1]["content"] == "content here"
+    assert follower_blocks[0]["is_error"] is False
+
+
+@pytest.mark.asyncio
 async def test_error_produces_error_event(agent_registry, db_session, mock_redis, auth_context):
     """Verify API errors produce proper error SSE events."""
     request = ChatRequest(
@@ -415,27 +505,47 @@ async def test_artifact_in_pipeline_stream(agent_registry, db_session, mock_redi
     ]
     assert any(t["data"]["content_block"]["name"] == "create_artifact" for t in tool_starts)
 
-    # Must have artifact SSE events with artifact_id
-    artifact_starts = [
-        e for e in parsed
-        if e["event"] == "content_block_start"
-        and e["data"].get("content_block", {}).get("type") == "artifact"
+    # 2026-05-10 — the dedicated artifact_block_start/stop SSE events
+    # were removed. Artifact metadata (artifact_id, title, format,
+    # download_url, etc.) now ships once: it is baked into the
+    # ``create_artifact`` tool_result content (model-visible) and onto
+    # the persisted ``MessageRow.tool_calls`` entry the FE reads on
+    # render. The SSE contract for the FE is just:
+    #   1) a ``tool_use`` content_block_start for ``create_artifact``
+    #      (asserted above)
+    #   2) a ``tool_result`` SSE event for the same tool_use_id with
+    #      ``is_error=false``
+    #   3) a ``content_block_stop`` closing the tool_use block with
+    #      ``tool_name='create_artifact'`` and ``success=true``
+    create_artifact_starts = [
+        t for t in tool_starts
+        if t["data"]["content_block"]["name"] == "create_artifact"
     ]
-    assert len(artifact_starts) == 1, "Expected exactly one artifact_block_start event"
-    assert artifact_starts[0]["data"]["content_block"]["artifact_id"], (
-        "artifact_block_start must include artifact_id for frontend rendering"
+    assert len(create_artifact_starts) == 1, (
+        "Expected exactly one tool_use content_block_start for create_artifact"
+    )
+    tool_use_id = create_artifact_starts[0]["data"]["content_block"]["id"]
+
+    tool_results = [
+        e for e in parsed
+        if e["event"] == "tool_result"
+        and e["data"].get("tool_name") == "create_artifact"
+    ]
+    assert len(tool_results) == 1, "Expected exactly one tool_result for create_artifact"
+    assert tool_results[0]["data"]["tool_use_id"] == tool_use_id
+    assert tool_results[0]["data"]["is_error"] is False, (
+        "create_artifact tool_result must report success"
     )
 
-    artifact_stops = [
+    create_artifact_stops = [
         e for e in parsed
         if e["event"] == "content_block_stop"
-        and e["data"].get("metadata", {}).get("type") == "artifact"
+        and e["data"].get("metadata", {}).get("tool_name") == "create_artifact"
     ]
-    assert len(artifact_stops) == 1, "Expected exactly one artifact_block_stop event"
-    stop_meta = artifact_stops[0]["data"]["metadata"]
-    assert stop_meta["artifact_id"], "artifact_block_stop must include artifact_id"
-    assert stop_meta["download_url"], "artifact_block_stop must include download_url"
-    assert stop_meta["artifact_id"] == artifact_starts[0]["data"]["content_block"]["artifact_id"]
+    assert len(create_artifact_stops) == 1, (
+        "Expected exactly one content_block_stop closing the create_artifact tool block"
+    )
+    assert create_artifact_stops[0]["data"]["metadata"]["success"] is True
 
     # Must complete with final text
     text_deltas = [

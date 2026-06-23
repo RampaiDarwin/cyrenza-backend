@@ -1,0 +1,49 @@
+id: minutes_of_meeting
+name: Minutes of Meeting
+guidance: >-
+  Minutes of board or committee meeting — official record of
+  proceedings for governance and audit purposes. Accuracy +
+  completeness + appropriate detail are critical. Minutes
+  approved at subsequent meeting and retained permanently per
+  state corporate law + company bylaws.
+sections:
+  - heading: Meeting Identification
+    min_words: 250
+    required: true
+    guidance: Corporate name, committee name (if committee meeting), meeting type (regular / special / annual), meeting date + time + location (physical or virtual), notice provided (sufficient time per bylaws), call-to-order time.
+  - heading: Attendance + Quorum
+    min_words: 300
+    required: true
+    guidance: Directors / members present + absent. Guests attending (management, advisors, auditors). Quorum established (majority present per bylaws typical). Recusals for specific items (conflicts, related-party transactions). Independence tabulation where required.
+  - heading: Chair + Secretary
+    min_words: 200
+    required: true
+    guidance: Presiding chair (typically Board Chair or Committee Chair). Secretary (typically Corporate Secretary or designated alternative). Approval of prior-meeting minutes (as distributed or as amended).
+  - heading: Agenda Items + Discussion Summary
+    min_words: 600
+    required: true
+    guidance: Per agenda item — brief description, presenters (management + advisors), key points of discussion (not verbatim; substantive summary of issues raised + information presented), questions from directors, concerns flagged. Level-of-detail balanced — sufficient for governance-record but not creating unnecessary litigation exposure.
+  - heading: Actions Taken + Resolutions
+    min_words: 500
+    required: true
+    guidance: Per action item — resolution text (full or summary), mover + seconder, vote result (unanimous vs specific vote count), dissents / abstentions + reasons if stated, effective date of action. Formal resolutions incorporated by reference.
+  - heading: Committee Reports + Reviews
+    min_words: 400
+    required: true
+    guidance: Committee reports presented (audit, comp, nominating / governance, risk). Material committee-discussion summary. Committee-level action-items reported.
+  - heading: Management Reports + Updates
+    min_words: 400
+    required: true
+    guidance: CEO + CFO + other-executive reports. Business updates. Financial performance review. Strategic initiatives status. Risk + compliance updates. Notable-event disclosures.
+  - heading: Executive Session
+    min_words: 250
+    required: true
+    guidance: Executive session note (non-management + non-employee). Executive-session with outside-counsel. Audit-committee separate with auditor. Executive-session topics noted summarily. Non-executive-session summary for full minutes.
+  - heading: Adjournment + Next Meeting
+    min_words: 200
+    required: true
+    guidance: Adjournment time. Next-meeting date + location if scheduled.
+  - heading: Signature + Attestation
+    min_words: 200
+    required: true
+    guidance: Secretary attestation of accuracy. Typically signed at subsequent meeting when minutes are approved. Retention per state law (permanent for corporate minutes typical).

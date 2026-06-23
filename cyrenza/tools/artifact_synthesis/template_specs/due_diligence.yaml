@@ -4,6 +4,35 @@ guidance: >-
   This is a diligence report. Each finding must have severity (high/med/low),
   deal-impact implication, and remediation path. Findings Matrix must be a
   single consolidated table cross-referencing issues to remediation.
+vertical: finance
+sub_domain: Transactions / Due Diligence
+region: global
+aliases:
+  - "due diligence report"
+  - "DD report"
+  - "diligence report"
+  - "commercial due diligence"
+  - "CDD report"
+  - "vendor due diligence"
+  - "red flag report"
+document_dna: >-
+  Voice and conventions of a transaction due-diligence report:
+  (1) Every finding carries a SEVERITY (high / medium / low), a concrete
+  DEAL IMPACT, and a REMEDIATION path — no vague "needs review".
+  (2) A single consolidated Findings Matrix cross-references each issue to
+  its severity, impact, and remediation.
+  (3) Deal-breakers are distinguished from confirmatories; the recommendation
+  follows directly from the findings.
+  (4) Findings are evidence-based — each cites the data-room document or data
+  point it rests on; exposures are quantified where the data allows.
+  (5) Third-person advisory register; no hedging where the evidence is clear.
+required_inputs:
+  - Data-room index / list of documents reviewed
+  - The deal thesis + structure being tested
+  - Diligence scope + workstreams (commercial / financial / legal / ops)
+  - Target financials and material contracts
+  - Legal / litigation / regulatory status
+  - Management interviews or reference inputs
 sections:
   - heading: Executive Summary
     min_words: 200

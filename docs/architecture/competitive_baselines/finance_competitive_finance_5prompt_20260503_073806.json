@@ -1,0 +1,109 @@
+{
+  "vertical": "finance",
+  "dataset_id": "competitive_finance_5prompt",
+  "cyrenza_agent_id": "finance-pitchbook-production",
+  "competitors": [
+    "frontier_baseline"
+  ],
+  "n_prompts": 5,
+  "cyrenza_mean_composite": 6.895,
+  "competitor_mean_composites": {
+    "frontier_baseline": 6.405
+  },
+  "per_competitor_win_rate": {
+    "frontier_baseline": 0.6
+  },
+  "per_dimension_means_cyrenza": {
+    "depth": 8.1,
+    "citation_density": 3.9,
+    "domain_vocabulary": 9.3,
+    "factual_correctness": 6.0,
+    "structural_quality": 7.9
+  },
+  "per_dimension_means_competitor": {
+    "frontier_baseline": {
+      "depth": 7.8,
+      "citation_density": 1.8,
+      "domain_vocabulary": 9.1,
+      "factual_correctness": 6.0,
+      "structural_quality": 8.4
+    }
+  },
+  "outcomes": [
+    {
+      "prompt_id": "finance-001-pitchbook-page",
+      "prompt": "Build a 1-page IB pitchbook executive summary for the\nfollowing sell-side mandate:\n\nTarget: TechCo, a $180M-revenue vertical SaaS company\nserving the mid-market healthcare RCM segment. Mid-30s%\nEBITDA margins. 28% Y/Y growth. Net Revenue Retention 124%.\nOwned by founders + a $42M growth-equity round (Series C,\n2023) at a $560M post-money. The founders want a strategic\nsale (not PE secondary) targeting a $1.2-1.5B EV.\n\nCover: (1) executive summary; (2) target overview;\n(3) financial highlights; (4) preliminary valuation\nbracket with comparable transactions; (5) recommended\nauction process.\n",
+      "cyrenza_composite": 6.825,
+      "cyrenza_dimensions": {
+        "depth": 7.5,
+        "citation_density": 5.5,
+        "domain_vocabulary": 9.0,
+        "factual_correctness": 5.5,
+        "structural_quality": 7.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 6.025
+      }
+    },
+    {
+      "prompt_id": "finance-002-lbo-model-narrative",
+      "prompt": "A PE deal team is evaluating an LBO of TargetCo, a $180M\nrevenue / $42M EBITDA industrial services company. Sponsor\nequity check $300M; total EV $640M (15x EBITDA). Pro-forma\ncapital structure: $400M term loan B (SOFR + 425, 7-year);\n$100M revolver (undrawn at close); $140M sponsor equity;\n$100M rollover. Outline the LBO model narrative:\n\n(1) Source + uses bridge;\n(2) Operating model assumptions (organic growth + EBITDA\nmargin expansion + capex);\n(3) Debt amortization + leverage trajectory;\n(4) 5-year IRR + MOIC under base / upside / downside cases;\n(5) Refinance + exit assumptions + sensitivity to multiple\ncontraction.\n",
+      "cyrenza_composite": 7.525,
+      "cyrenza_dimensions": {
+        "depth": 9.0,
+        "citation_density": 5.5,
+        "domain_vocabulary": 9.5,
+        "factual_correctness": 6.0,
+        "structural_quality": 8.0
+      },
+      "competitor_composites": {
+        "frontier_baseline": 6.125
+      }
+    },
+    {
+      "prompt_id": "finance-003-fairness-opinion",
+      "prompt": "A public-company target's special committee has retained\nCyrenza-advised IB to render a fairness opinion on a $4.2B\ntake-private transaction. The bid is $58.50/share (cash);\nthe stock has traded $42-67 over the past 52 weeks; the\ncommittee asked for a discounted-cash-flow + comparable-\ncompanies + comparable-transactions valuation triangulation.\nOutline the fairness opinion structure:\n\n(1) Methodology disclosure (SEC + Delaware case-law\nreference);\n(2) DCF + WACC build-up + terminal-value methodology;\n(3) Comparable-companies + multiple selection rationale;\n(4) Comparable-transactions + selected precedent rationale;\n(5) Sensitivity bracket + summary fairness opinion paragraph.\n",
+      "cyrenza_composite": 7.125,
+      "cyrenza_dimensions": {
+        "depth": 8.0,
+        "citation_density": 5.0,
+        "domain_vocabulary": 9.0,
+        "factual_correctness": 6.5,
+        "structural_quality": 7.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 7.225
+      }
+    },
+    {
+      "prompt_id": "finance-004-credit-memo",
+      "prompt": "A direct-lending sponsor is underwriting a $250M unitranche\nterm loan to Acquirer Co for the LBO of Target Co\n($85M EBITDA, $40M maintenance capex). Required\nstructure: 6.5x leverage; SOFR + 575 bps; covenant\npackage (max leverage + minimum interest coverage); 5-year\nterm. Build the credit memo:\n\n(1) Borrower + sponsor + transaction overview;\n(2) Collateral package + intercreditor with revolver;\n(3) Financial covenant package + cushions;\n(4) Pro-forma + 5-year leverage / interest coverage / FCCR\ntrajectory under base / downside cases;\n(5) Recommended pricing + structure tweaks + key risk flags.\n",
+      "cyrenza_composite": 6.075,
+      "cyrenza_dimensions": {
+        "depth": 8.0,
+        "citation_density": 1.0,
+        "domain_vocabulary": 9.5,
+        "factual_correctness": 5.0,
+        "structural_quality": 8.0
+      },
+      "competitor_composites": {
+        "frontier_baseline": 5.475
+      }
+    },
+    {
+      "prompt_id": "finance-005-s1-section",
+      "prompt": "A $480M-revenue vertical SaaS company is preparing for IPO.\nDraft the Risk Factors section narrative covering the top\nfive risks an SEC-registered S-1 must disclose:\n\n(1) Customer concentration (top-10 = 38% of ARR);\n(2) Cyber + data-protection regulation (HIPAA + GDPR + state\nprivacy);\n(3) Competition + market disruption (incumbents + new\nentrants);\n(4) Reliance on key technology partners + integration risk;\n(5) Going-concern + capital-needs disclosure given $42M\ncash + $58M LTM operating loss.\n\nInclude cross-reference to MD&A + Critical Accounting Policies\nwhere applicable; address PSLRA safe harbor for forward-\nlooking statements.\n",
+      "cyrenza_composite": 6.925,
+      "cyrenza_dimensions": {
+        "depth": 8.0,
+        "citation_density": 2.5,
+        "domain_vocabulary": 9.5,
+        "factual_correctness": 7.0,
+        "structural_quality": 8.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 7.175
+      }
+    }
+  ]
+}

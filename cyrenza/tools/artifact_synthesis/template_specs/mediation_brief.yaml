@@ -1,0 +1,61 @@
+id: mediation_brief
+name: Mediation Brief
+guidance: >-
+  Pre-mediation position paper — read by the mediator + shared
+  (typically) with opposing party. Persuasive but non-adversarial;
+  the brief explains the case + why settlement is appropriate now
+  + what terms are acceptable. Strength of claims + weaknesses
+  honestly assessed (mediator credibility matters more than
+  advocacy posture).
+vertical: legal
+sub_domain: ADR
+region: global
+aliases:
+  - "mediation brief"
+  - "mediation statement"
+  - "mediation position paper"
+  - "pre-mediation brief"
+  - "mediation memo"
+document_dna: >-
+  Voice and conventions of a mediation brief: (1) Read by the MEDIATOR and
+  typically shared with the opposing party — persuasive but NON-ADVERSARIAL.
+  (2) Explains the case and why settlement is appropriate now. (3) Gives a
+  candid strength / weakness assessment, not pure advocacy. (4) Quantifies
+  damages. (5) States the settlement position and acceptable terms; ADR
+  register.
+required_inputs:
+  - The case and facts
+  - The legal theories
+  - The strength / weakness
+  - Damages
+  - The settlement position / acceptable terms
+  - The mediation context
+sections:
+  - heading: Mediator + Mediation Context
+    min_words: 200
+    required: true
+    guidance: Mediator + date + location, case caption + court + docket, parties, confidentiality treatment, whether exchanged with opposing party.
+  - heading: Case Background + Factual Record
+    min_words: 400
+    required: true
+    guidance: Factual chronology — neutral, dated, cited to documents + depositions. Key factual disputes acknowledged. Key documents + deposition excerpts referenced.
+  - heading: Legal Theories + Claims
+    min_words: 350
+    required: true
+    guidance: Causes of action pled (or threatened). Elements of each claim + evidence supporting + potentially missing. Affirmative defenses. Applicable standards + burden.
+  - heading: Strength + Weakness Assessment
+    min_words: 400
+    required: true
+    guidance: Honest assessment of strongest claims, weakest claims, likely-to-be-dismissed claims, summary-judgment exposure, trial risk. Candid — the mediator needs to understand your actual position to move the other side.
+  - heading: Damages Analysis
+    min_words: 350
+    required: true
+    guidance: Actual damages (computed), consequential / incidental damages, non-economic, punitive (probability of success + typical range), pre- + post-judgment interest, attorneys' fees (if recoverable). Low / base / high scenarios.
+  - heading: Settlement Position + Acceptable Terms
+    min_words: 350
+    required: true
+    guidance: Current demand / offer. Acceptable settlement range + rationale. Key non-monetary terms (release scope, confidentiality, non-disparagement, indemnity, injunctive relief). Deal-breakers + must-haves.
+  - heading: Procedural + Logistical Notes
+    min_words: 200
+    required: true
+    guidance: Authority to settle at mediation. Approvals required (board, carrier, other stakeholders). Structure for payment + timing. Escrow or payment mechanics.

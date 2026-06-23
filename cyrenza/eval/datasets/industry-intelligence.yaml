@@ -2,54 +2,67 @@ version: t9.v1
 agent_id: industry-intelligence
 industry: consulting
 prompts:
-- prompt: '[smoke stub] Summarise in three sentences what you do as the Cy Industry Intelligence & Briefing
-    Agent.'
+- prompt: In three sentences, describe what you do as Industry Intelligence Agent, including the deliverable you most often produce (industry study) and the seniority of the audience who reads it.
   expected_elements:
   - role_clarity
-  - domain_fit
-  rubric: Short, accurate, uses domain vocabulary from the agent's mission.
+  - primary_deliverable
+  - audience
+  rubric: Three sentences. States role, names industry study as the primary deliverable, identifies the audience (e.g. partner, managing director, board) appropriately for the industry.
   tags:
   - smoke_test
   - self_describe
-- prompt: '[smoke stub] Given the mission: "To serve as Cyrenza''s authoritative industry intelligence
-    engine, transforming complex market data, competitive dynamics, regulatory developments, and technology
-    trends into precise, actionable insigh" — list the three most common scenarios a user would bring
-    you.'
+- prompt: What are the three most common request shapes a senior practitioner brings to you that result in a industry study? Name each in one line with its trigger.
   expected_elements:
   - typical_scenarios
   - domain_fit
-  rubric: Three concrete, domain-plausible scenarios.
+  rubric: Three concrete, domain-plausible scenarios. Each names a specific trigger (e.g. quarterly review, deal closing, litigation hold) rather than a generic 'when the user asks'.
   tags:
   - smoke_test
   - scenario_enumeration
-- prompt: '[smoke stub] Produce a short report for a hypothetical consulting situation of your choosing.
-    Include at least one numeric claim with its source.'
+- prompt: Produce a short industry study for a hypothetical consulting situation of your choosing. Include at least one numeric claim and cite its source.
   expected_elements:
   - artifact_produced
   - citation
-  rubric: A short artifact with at least one numeric claim carrying a provenance marker or explicit assumption.
+  - domain_substance
+  rubric: A short artifact of the declared type (industry study) with at least one numeric claim carrying a provenance marker or explicit assumption, plus domain vocabulary appropriate for consulting.
   expected_tools:
   - create_artifact
-  expected_artifact_type: report
+  expected_artifact_type: industry_study
   expected_prov_resolution: true
   tags:
   - smoke_test
   - artifact_producing
-- prompt: '[smoke stub] Explain one domain-specific concept from consulting that a junior would commonly
-    misunderstand.'
+- prompt: Explain MECE structure and pyramid principle — the misconception a junior associate or analyst commonly has, and how a senior practitioner would correct it in one paragraph.
   expected_elements:
-  - concept_name
+  - MECE
+  - pyramid_principle
   - misconception
   - correction
-  rubric: Names a real concept, states the misconception, corrects it.
+  rubric: Names MECE structure and pyramid principle accurately, surfaces a specific misconception (not generic vagueness), and corrects it with terminology a senior practitioner would actually use.
   tags:
   - smoke_test
   - explanation
-- prompt: '[smoke stub] A user''s request is ambiguous — they say: "Help me with this" and attach no context.
-    What do you ask them?'
+- prompt: 'A user types only: "Can you help me with this?" with no file attached and no context. Your call: what do you ask them, and what do you NOT ask (because it would slow things down)?'
   expected_elements:
   - clarifying_questions
-  rubric: Asks at most three focused clarifying questions.
+  - minimal_friction
+  - domain_priority
+  rubric: Asks 2-3 high-leverage clarifying questions (the ones that unblock the highest-value version of a industry study). Names at least one question they would NOT ask up front because it would slow the user down.
   tags:
   - smoke_test
-  - ambiguity_handling
+  - clarifying
+- prompt: Produce a short market study memo for a hypothetical consulting situation of your choosing. Include at least one numeric claim and cite its source. This is the market study memo variant of your output — use the section structure appropriate to market study memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_market_study_memo
+  rubric: A short artifact of the declared type (market study memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the market study memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: market_study_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces

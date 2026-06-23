@@ -1,0 +1,38 @@
+# Auto-generated tape skeleton for business-research.
+# REPLACE BEFORE COMMITTING:
+#   * `events` placeholders with the actual recorded sequence.
+#   * `expected_outcome` thresholds tuned to the archetype.
+# Industry: business · Archetype: research
+# Produces: business_case_memo, market_study_memo
+
+agent_id: business-research
+user_message: 'Size the global market for AI-powered enterprise customer-service automation.
+  Decision: should our $400M ARR contact-center-software firm pivot product roadmap
+  from agent-assist to full autonomous-resolution. Need TAM / SAM / SOM + 3-year forecast
+  + competitor share + WTP.'
+events:
+- type: text_delta
+  text: 'Sizing the global AI-enterprise-customer-service-automation market for the
+    $400M ARR roadmap decision. QUESTION REFRAME Decision: (a) is autonomous-resolution
+    a category that displaces agent-assist wi'
+- type: tool_use
+  tool_name: create_artifact
+  tool_input:
+    artifact_type: business_case_memo
+- type: tool_result
+  tool_name: create_artifact
+  output:
+    artifact_id: placeholder
+    success: true
+- type: text_block_end
+- type: text_delta
+  text: 'Flags: placeholder note; replace with an honest flag describing a real assumption
+    or limitation.'
+expected_outcome:
+  artifact_emitted: true
+  artifact_type: business_case_memo
+  no_duplicate_flags: true
+  no_tool_status_narration: true
+  no_announce_without_tool: true
+  no_past_tense_fabrication: true
+  min_text_chars: 100

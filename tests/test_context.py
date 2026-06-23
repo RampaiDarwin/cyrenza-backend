@@ -5,32 +5,25 @@ deterministic ordering, structured formatting.
 
 from __future__ import annotations
 
-import uuid
-from unittest.mock import AsyncMock, patch
-
 import pytest
-import pytest_asyncio
 
 from cyrenza.pipeline.context import (
     ContextFragment,
-    CompiledContext,
     FragmentType,
     PIIType,
     Provenance,
     RedactionPolicy,
+    _detect_document_type,
     _estimate_tokens,
     _keyword_relevance,
     _process_inline_files,
-    _detect_document_type,
-    compile_context,
+    compute_request_hash,
     format_context_structured,
     order_fragments_deterministic,
     pack_fragments_to_budget,
-    redact_pii,
     redact_fragments,
-    compute_request_hash,
+    redact_pii,
 )
-
 
 # =============================================================================
 # Token Estimation
@@ -354,6 +347,11 @@ class TestProvenance:
         assert f.provenance.confidence == 0.85
 
     def test_composite_score_calculation(self):
+        # M3.1 — composite_score scales the base formula
+        # (relevance·0.4 + importance·0.35 + recency·0.25) by the fragment's
+        # memory-layer weight. 2026-06-13 (north-star pillar 1): firm is
+        # now 1.20 (firm work product — the moat — out-weights personal
+        # memory in the contestable tier); individual dropped to 1.10.
         f = ContextFragment(
             content="Test",
             fragment_type=FragmentType.SOURCE,
@@ -362,7 +360,8 @@ class TestProvenance:
             importance_score=1.0,
             recency_score=1.0,
         )
-        assert f.composite_score == 1.0  # 0.4 + 0.35 + 0.25
+        assert f.layer == "firm"
+        assert f.composite_score == pytest.approx(1.20)  # base 1.0 × firm 1.20
 
         f2 = ContextFragment(
             content="Test2",
@@ -373,6 +372,22 @@ class TestProvenance:
             recency_score=0.0,
         )
         assert f2.composite_score == 0.0
+
+        # Individual-layer fragments (USER_PROFILE / MEMORY) now carry
+        # 1.10 — below firm work product. Firm grounding wins the contest;
+        # the user's own documents this turn are handled separately by the
+        # sacred tier, not by this weight.
+        f3 = ContextFragment(
+            content="Profile",
+            fragment_type=FragmentType.USER_PROFILE,
+            provenance=Provenance(source_type="user_profile", source_id="u1"),
+            relevance_score=1.0,
+            importance_score=1.0,
+            recency_score=1.0,
+        )
+        assert f3.layer == "individual"
+        assert f3.composite_score == pytest.approx(1.10)
+        assert f3.composite_score < f.composite_score  # firm beats personal memory
 
 
 # =============================================================================
@@ -515,6 +530,7 @@ class TestInlineFileProcessing:
     async def test_oversized_file_produces_warning(self):
         """File exceeding 10MB limit produces a warning fragment."""
         import base64
+
         # Create a fake "large" file by patching the constant
         from cyrenza.pipeline import context as ctx_module
         original = ctx_module._MAX_INLINE_FILE_BYTES
@@ -603,3 +619,212 @@ class TestInlineInOrdering:
         formatted = format_context_structured(fragments)
         assert "## INLINE ATTACHMENTS" in formatted
         assert "Inline CSV data here" in formatted
+
+
+class TestRequestHashConversationIsolation:
+    """2026-06-12 — the cache-bleed regression. Compiled context includes
+    conversation-sourced fragments, so the hash MUST differ across
+    conversations and agents for an otherwise-identical request; pre-fix
+    the same query in two conversations within the 30s TTL shared one
+    cache entry."""
+
+    _BASE = ("t1", "w1", "u1", "same query", ["f1"], 10000)
+
+    def test_different_conversations_hash_differently(self):
+        h1 = compute_request_hash(*self._BASE, conversation_id="conv-a")
+        h2 = compute_request_hash(*self._BASE, conversation_id="conv-b")
+        assert h1 != h2
+
+    def test_different_agents_hash_differently(self):
+        h1 = compute_request_hash(
+            *self._BASE, conversation_id="conv-a", agent_id="cre-credit-memo",
+        )
+        h2 = compute_request_hash(
+            *self._BASE, conversation_id="conv-a", agent_id="cre-rent-roll",
+        )
+        assert h1 != h2
+
+    def test_same_identity_still_deterministic(self):
+        h1 = compute_request_hash(
+            *self._BASE, conversation_id="conv-a", agent_id="cre-credit-memo",
+        )
+        h2 = compute_request_hash(
+            *self._BASE, conversation_id="conv-a", agent_id="cre-credit-memo",
+        )
+        assert h1 == h2
+
+
+class TestCtxCacheJsonRoundTrip:
+    """2026-06-12 — pickle retired from the Redis context cache
+    (deserialising pickle from a shared store is an RCE primitive if the
+    store is compromised). The JSON path must round-trip the full
+    CompiledContext shape losslessly."""
+
+    def _compiled(self):
+        from cyrenza.pipeline.context import (
+            CompiledContext,
+            ContextFragment,
+            FragmentType,
+            Provenance,
+        )
+        frag = ContextFragment(
+            content="Tenant pays R185/m2 with 8% escalations.",
+            fragment_type=FragmentType.VAULT,
+            provenance=Provenance(
+                source_type="vault",
+                source_id="file-123",
+                source_name="anchor_lease.txt",
+                chunk_id="chunk-9",
+                confidence=0.92,
+            ),
+            relevance_score=0.8,
+        )
+        return CompiledContext(
+            fragments=[frag],
+            system_context="## CONTEXT\n...",
+            total_tokens=1234,
+            token_budget=10000,
+            pii_redacted_count=2,
+            provenance_records=[frag.provenance],
+            request_hash="abc123",
+            sources_fetched={"vault": 1, "rag": 3},
+            degraded_reason=None,
+            degraded_detail={"trimmed": 0},
+            redaction_report={"email": 2},
+        )
+
+    def test_round_trip_preserves_everything(self):
+        from cyrenza.pipeline.context import (
+            _compiled_from_json,
+            _compiled_to_json,
+        )
+        original = self._compiled()
+        restored = _compiled_from_json(_compiled_to_json(original))
+        assert restored.system_context == original.system_context
+        assert restored.total_tokens == original.total_tokens
+        assert restored.sources_fetched == original.sources_fetched
+        assert restored.redaction_report == original.redaction_report
+        assert len(restored.fragments) == 1
+        rf, of = restored.fragments[0], original.fragments[0]
+        assert rf.content == of.content
+        assert rf.fragment_type == of.fragment_type
+        assert rf.provenance.source_id == of.provenance.source_id
+        assert rf.provenance.confidence == of.provenance.confidence
+        assert rf.content_hash == of.content_hash
+        assert restored.provenance_records[0].source_name == "anchor_lease.txt"
+
+    def test_payload_is_plain_json_not_pickle(self):
+        import json
+
+        from cyrenza.pipeline.context import _compiled_to_json
+        payload = _compiled_to_json(self._compiled())
+        # Parseable as JSON and contains no pickle opcodes.
+        json.loads(payload)
+        assert not payload.startswith("\x80")
+
+
+# ---------------------------------------------------------------------------
+# Sacred tier — context north-star pillars 1-2 (2026-06-13). The documents
+# THIS turn is about (INLINE attachments + VAULT references) are seated
+# before the scored contest and never lose a budget slot to memory/RAG.
+# ---------------------------------------------------------------------------
+
+
+def _frag(ftype, *, sid, tokens, content=None, rel=0.5, imp=0.5, rec=0.5):
+    from cyrenza.pipeline.context import (
+        ContextFragment,
+        FragmentType,
+        Provenance,
+    )
+    return ContextFragment(
+        content=content or (f"{sid} " + "word " * tokens),
+        fragment_type=ftype,
+        provenance=Provenance(source_type=str(ftype.value), source_id=sid),
+        token_estimate=tokens,
+        relevance_score=rel, importance_score=imp, recency_score=rec,
+    )
+
+
+class TestSacredTier:
+    def test_attached_doc_survives_against_high_score_memory(self):
+        from cyrenza.pipeline.context import (
+            FragmentType,
+            pack_fragments_to_budget,
+        )
+        # A memory pegged to max score vs a modest-scoring attached doc.
+        # Budget only fits one. Pre-fix the memory would win; the sacred
+        # tier must seat the attached doc regardless.
+        memory = _frag(FragmentType.MEMORY, sid="mem", tokens=120,
+                       rel=1.0, imp=1.0, rec=1.0)
+        attached = _frag(FragmentType.VAULT, sid="rent_roll", tokens=120,
+                         rel=0.3, imp=0.3, rec=0.3)
+        packed = pack_fragments_to_budget(
+            [memory, attached], token_budget=400,
+            system_prompt_tokens=0, new_message_tokens=0,
+        )
+        ids = {p.provenance.source_id for p in packed}
+        assert "rent_roll" in ids, "attached doc must always be seated"
+
+    def test_inline_signpost_survives_when_content_truncates(self):
+        from cyrenza.pipeline.context import (
+            FragmentType,
+            pack_fragments_to_budget,
+        )
+        # A tiny VAULT metadata signpost + a huge INLINE body. Smallest-
+        # first seating guarantees the signpost survives whole; the body
+        # truncates with a breadcrumb rather than vanishing.
+        signpost = _frag(FragmentType.VAULT, sid="meta", tokens=20)
+        big_body = _frag(FragmentType.INLINE, sid="lease_body", tokens=5000)
+        packed = pack_fragments_to_budget(
+            [big_body, signpost], token_budget=1000,
+        )
+        ids = {p.provenance.source_id for p in packed}
+        assert "meta" in ids
+        body = next(p for p in packed if p.provenance.source_id == "lease_body")
+        assert "fetch full content with the vault tools" in body.content
+
+    def test_sacred_seated_even_on_budget_cliff(self):
+        from cyrenza.pipeline.context import (
+            FragmentType,
+            pack_fragments_to_budget,
+        )
+        # System prompt + message exceed the post-reserve budget
+        # (available <= 0). Pre-fix this returned [] — the agent went
+        # blind. Now the sacred floor still seats the task's document.
+        attached = _frag(FragmentType.VAULT, sid="deal_doc", tokens=80)
+        memory = _frag(FragmentType.MEMORY, sid="mem", tokens=80, rel=1.0)
+        packed = pack_fragments_to_budget(
+            [attached, memory], token_budget=1000,
+            system_prompt_tokens=950, new_message_tokens=200,
+        )
+        ids = {p.provenance.source_id for p in packed}
+        assert "deal_doc" in ids, "sacred floor must survive the cliff"
+
+    def test_contestable_only_cliff_still_returns_empty(self):
+        from cyrenza.pipeline.context import (
+            FragmentType,
+            pack_fragments_to_budget,
+        )
+        # No sacred fragments + budget cliff → empty (unchanged behavior).
+        mem = _frag(FragmentType.MEMORY, sid="mem", tokens=80)
+        packed = pack_fragments_to_budget(
+            [mem], token_budget=1000,
+            system_prompt_tokens=950, new_message_tokens=200,
+        )
+        assert packed == []
+
+    def test_contestable_still_packs_by_score_after_sacred(self):
+        from cyrenza.pipeline.context import (
+            FragmentType,
+            pack_fragments_to_budget,
+        )
+        attached = _frag(FragmentType.VAULT, sid="doc", tokens=50)
+        hi = _frag(FragmentType.SOURCE, sid="hi", tokens=100, rel=0.9, imp=0.9, rec=0.9)
+        lo = _frag(FragmentType.SOURCE, sid="lo", tokens=100, rel=0.1, imp=0.1, rec=0.1)
+        packed = pack_fragments_to_budget(
+            [lo, hi, attached], token_budget=600,
+        )
+        ids = [p.provenance.source_id for p in packed]
+        assert "doc" in ids                       # sacred seated
+        assert ids.index("hi") < ids.index("lo") if "lo" in ids else True
+        assert "hi" in ids                        # higher-scored contestable wins

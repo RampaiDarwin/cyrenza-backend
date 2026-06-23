@@ -1,0 +1,69 @@
+workflow_id: business.vendor.draft-vendor-risk-assessment
+name: Draft Vendor Risk Assessment
+
+catalog:
+  vertical: business
+  practice_area: vendor
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk, eu]
+  description: |
+    Produces a vendor risk assessment for a third-party engagement.
+    Covers data-handling risk, business-continuity risk, financial
+    stability, regulatory compliance (SOC 2, ISO 27001, HIPAA, GDPR
+    where applicable), insurance coverage, sub-processors, and
+    recommended risk-tier classification. Suitable for procurement
+    + InfoSec sign-off.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: vendor_packet
+      label: Vendor packet (questionnaire, attestations, policies)
+      type: vault_folder
+      required: true
+    - id: data_classification
+      label: Data classification handled by vendor (public / internal / confidential / regulated)
+      type: text
+      required: true
+
+spec:
+  agent_id: vendor-risk
+  intent: |
+    Produce a vendor risk assessment on the named third-party.
+  procedure: |
+    1. vault_analyze_folder on vendor packet.
+    2. firm_knowledge_check on "vendor risk assessment template
+       SOC 2 GDPR sub-processors" for firm methodology.
+    3. Assess across dimensions:
+       - Data handling: scope of data accessed, encryption posture,
+         data residency, sub-processors, deletion + return policies
+       - Business continuity: redundancy, RTO + RPO, recent
+         incidents
+       - Financial stability: revenue, profitability, runway
+         (private), credit rating (public)
+       - Regulatory: SOC 2 Type II currency, ISO 27001, industry-
+         specific (HIPAA / PCI / GDPR depending on data class)
+       - Insurance: cyber, E&O, general liability — limits vs.
+         exposure
+       - Sub-processors: list + their attestations
+    4. Classify into risk tier:
+       - Tier 1: regulated data + critical to ops → highest
+         scrutiny + annual reassessment
+       - Tier 2: sensitive data OR ops-critical
+       - Tier 3: limited data, non-critical
+    5. Identify gaps + recommended remediations.
+    6. Generate DOCX with: vendor summary, dimension-by-dimension
+       assessment, risk-tier classification, gap table, remediation
+       plan, recommended contractual protections (indemnification,
+       insurance minimums, audit rights).
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to vendor docs.
+    - SOC 2 currency: must be from last 12 months; older = Major gap.
+    - Sub-processors: full chain disclosed; if vendor doesn't disclose,
+      flag as a Blocker.
+    - Data residency: explicit jurisdiction; "US + EU" without
+      specifying which data goes where = Major gap.
+    - Risk-tier classification: explicit, with rationale. Don't
+      tier without stating the dimension that drove it.
+    - Indemnification: data-breach indemnity must be tied to actual
+      damages, not capped at fees-paid (which is often inadequate).
+  output_template_id: null
+  plan_mode_policy: always

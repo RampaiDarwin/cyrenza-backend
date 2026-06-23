@@ -8,12 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import structlog
 
 from cyrenza.config import get_settings
-from cyrenza.exceptions import ConnectorError
 
 logger = structlog.get_logger(__name__)
 
@@ -42,16 +41,22 @@ async def sync_engine_loop(interval: int = 300) -> None:
 
 async def _check_and_sync() -> None:
     """Find due connector syncs and execute them."""
-    from sqlalchemy import select, and_
-    from cyrenza.db import _session_factory, get_redis
+    from sqlalchemy import and_, select, text
+
+    from cyrenza.db import _session_factory
     from cyrenza.models import ConnectorConfigRow
 
     if not _session_factory:
         return
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     async with _session_factory() as session:
+        # Cross-tenant scan: this background loop walks every tenant to find
+        # due syncs, so RLS would hide everything without admin bypass.
+        # Each due connector is then handed to _execute_connector_sync which
+        # sets per-tenant context for its own work.
+        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
         stmt = select(ConnectorConfigRow).where(and_(
             ConnectorConfigRow.is_active == True,  # noqa: E712
             ConnectorConfigRow.sync_schedule.isnot(None),
@@ -96,13 +101,13 @@ async def _check_and_sync() -> None:
 
 async def _execute_connector_sync(connector_id: str) -> None:
     """Execute a single connector sync. Runs as a background task."""
+    from cyrenza.connectors.crypto import decrypt_credentials
+    from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.db import _session_factory, get_redis, set_current_tenant
     from cyrenza.models import ConnectorConfigRow, ConnectorSyncLogRow
-    from cyrenza.connectors.registry import get_connector_registry
-    from cyrenza.connectors.crypto import decrypt_credentials
 
     settings = get_settings()
-    started_at = datetime.now(timezone.utc)
+    started_at = datetime.now(UTC)
     start_mono = time.monotonic()
 
     if not _session_factory:
@@ -110,6 +115,12 @@ async def _execute_connector_sync(connector_id: str) -> None:
 
     try:
         async with _session_factory() as session:
+            # Bootstrap lookup happens before we know the tenant; bypass RLS
+            # for this single read, then bind tenant context for everything
+            # downstream (subsequent queries on this session re-establish the
+            # tenant binding via the begin event hook).
+            from sqlalchemy import text
+            await session.execute(text("SET LOCAL app.is_admin = 'true'"))
             config_row = await session.get(ConnectorConfigRow, connector_id)
             if not config_row or not config_row.is_active:
                 return
@@ -161,7 +172,7 @@ async def _execute_connector_sync(connector_id: str) -> None:
             sync_result = await connector.sync(ctx, options)
 
             # Update config row
-            completed_at = datetime.now(timezone.utc)
+            completed_at = datetime.now(UTC)
             duration_ms = (time.monotonic() - start_mono) * 1000
 
             config_row.last_sync_at = completed_at
@@ -195,6 +206,39 @@ async def _execute_connector_sync(connector_id: str) -> None:
                 duration_ms=round(duration_ms, 1),
             )
 
+            # Phase H.6 / H.7 — release any incomplete-followup queue
+            # items that were waiting on this connector. Best-effort;
+            # never blocks sync completion if the release path fails.
+            # H.7: pass ``resources_synced`` so resource-specific waits
+            # (``connector:clio:court_filings``) only fire when the
+            # right resource type actually moved.
+            try:
+                from cyrenza.workers.followup_release import (
+                    release_incomplete_followups_for_connector,
+                )
+                _resources = list(getattr(sync_result, "resources_synced", []) or [])
+                released = await release_incomplete_followups_for_connector(
+                    tenant_id=config_row.tenant_id,
+                    connector_type=config_row.connector_type,
+                    db=session,
+                    resources_synced=_resources or None,
+                )
+                if released:
+                    logger.info(
+                        "phase_h6_followup_released",
+                        connector_id=connector_id,
+                        connector_type=config_row.connector_type,
+                        resources_synced=_resources,
+                        items_released=released,
+                    )
+            # rationale: followup release best-effort; sync engine
+            # must not crash if the queue helper hiccups
+            except Exception as _exc:
+                logger.debug(
+                    "phase_h6_followup_release_failed",
+                    error=str(_exc)[:200],
+                )
+
     # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
     except Exception as e:
         logger.error(
@@ -215,7 +259,7 @@ async def _execute_connector_sync(connector_id: str) -> None:
                     tenant_id=config_row.tenant_id if config_row else "",
                     status="failed",
                     started_at=started_at,
-                    completed_at=datetime.now(timezone.utc),
+                    completed_at=datetime.now(UTC),
                     duration_ms=round((time.monotonic() - start_mono) * 1000, 1),
                     error=str(e)[:2000],
                 )
@@ -234,14 +278,14 @@ def _compute_next_sync(cron_expression: str | None) -> datetime | None:
         return None
     try:
         from croniter import croniter
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         cron = croniter(cron_expression, now)
-        return cron.get_next(datetime).replace(tzinfo=timezone.utc)
+        return cron.get_next(datetime).replace(tzinfo=UTC)
     # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
     except Exception:
         # Fallback: 6 hours from now
         from datetime import timedelta
-        return datetime.now(timezone.utc) + timedelta(hours=6)
+        return datetime.now(UTC) + timedelta(hours=6)
 
 
 # ---------------------------------------------------------------------------

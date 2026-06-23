@@ -1,0 +1,69 @@
+id: hoa_review_memo
+name: HOA Document Review Memo
+guidance: >-
+  Review of HOA / condo-association documents (CC&Rs, bylaws,
+  rules, budget, reserves study, recent meeting minutes, pending
+  special assessments, litigation) for a buyer under contract.
+  Surfaces material HOA risks — under-funded reserves, pending
+  assessments, rental restrictions, architectural restrictions,
+  litigation — that may affect buyer decision or negotiation.
+vertical: residential_real_estate
+sub_domain: Transaction
+region: US
+aliases:
+  - "hoa review memo"
+  - "hoa document review"
+  - "condo association review"
+  - "hoa review"
+  - "cc&r review memo"
+document_dna: >-
+  Voice and conventions of an HOA document review memo (buyer under contract):
+  (1) Reviews CC&Rs, bylaws, budget, reserves study, minutes, special
+  assessments, and litigation. (2) Surfaces MATERIAL HOA risks — under-funded
+  reserves, pending special assessments, rental restrictions, litigation. (3)
+  Assesses financial health and reserve adequacy. (4) Flags rental / use
+  restrictions against the buyer's intent. (5) Red flags and a clear
+  recommendation close it; diligence register.
+required_inputs:
+  - The HOA documents (CC&Rs / bylaws / budget / reserves / minutes)
+  - The property
+  - The buyer's use intent (rental?)
+  - Pending assessments / litigation
+  - The contract timeline
+sections:
+  - heading: HOA + Property Overview
+    min_words: 200
+    required: true
+    guidance: HOA / condo association name, property address, unit, HOA-management company, HOA fee + frequency + what-included (water, trash, insurance, amenities). HOA founded, size (number of units).
+  - heading: CC&Rs + Bylaws Summary
+    min_words: 400
+    required: true
+    guidance: Declaration of covenants + restrictions summary. Bylaws key provisions (board election, voting rights, meetings, amendments). Use restrictions (residential-only, owner-occupancy requirements, pet rules, architectural restrictions, short-term-rental / Airbnb rules, commercial-use prohibitions).
+  - heading: Financial Health + Reserves
+    min_words: 400
+    required: true
+    guidance: Current HOA budget (operating + reserve contributions). Reserve study status (current, age, adequate funding percentage). Common reserve-funding best-practice (70-100% of baseline reserves). Historical reserve deficits. Recent special-assessments (amount + purpose). Fee-increase history.
+  - heading: Rules + Architectural Restrictions
+    min_words: 350
+    required: true
+    guidance: Architectural-review requirements (additions, changes, paint colors, fence, landscaping). Approval process + timeline. Historical architectural disputes. Common-element alteration rules. Fines + enforcement history.
+  - heading: Rental + Use Restrictions
+    min_words: 350
+    required: true
+    guidance: Rental restrictions (rent-to-own, minimum lease terms, rental cap, short-term / Airbnb restrictions). Owner-occupancy requirements. Guest-policy. Pet-policy (size, breed, count restrictions).
+  - heading: Insurance + Coverage
+    min_words: 300
+    required: true
+    guidance: HOA master-insurance coverage (property + liability + D&O + fidelity). What's covered (building shell, common-area liability) vs what owner's insurance required (personal-contents + walls-in). Mortgage-lender HOA master policy requirements.
+  - heading: Meeting Minutes + Recent Activity
+    min_words: 400
+    required: true
+    guidance: Recent (12-24 months) board meeting minutes review. Pending projects + initiatives. Board-member tenure + turnover. Governance style (engaged, absent, contentious). Membership-engagement signals (quorum, disputes, litigation).
+  - heading: Pending Assessments + Litigation
+    min_words: 350
+    required: true
+    guidance: Pending special assessments (amount, purpose, timeline). Anticipated assessments (known major repairs not yet assessed). Pending litigation (HOA as plaintiff or defendant, type of litigation, exposure). Construction-defect, insurance-dispute, assessment-dispute, neighbor-dispute.
+  - heading: Red Flags + Recommendation
+    min_words: 400
+    required: true
+    guidance: Material red flags — under-reserved, pending large assessment, active litigation, declining unit values, HOA governance issues, restrictions buyer can't live with. Recommendation — proceed-as-planned, negotiate-with-seller, reconsider-purchase. Negotiation items (seller-to-pay-assessment-at-close, price-reduction, buyer-walk).

@@ -4,6 +4,29 @@ guidance: >-
   Broker's recommended list price. NOT an appraisal — explicit
   disclaimer required. Comparable Sales are named with addresses.
   Recommended Exposure Time is concrete (e.g. 90-120 days).
+vertical: commercial_real_estate
+sub_domain: Valuation
+region: global
+aliases:
+  - "broker opinion of value"
+  - "bov"
+  - "broker price opinion"
+  - "bpo"
+  - "opinion of value"
+document_dna: >-
+  Voice and conventions of a broker opinion of value (BOV): (1) Delivers a
+  broker's recommended LIST PRICE. (2) It is NOT an appraisal — an explicit
+  disclaimer is required. (3) Comparable Sales are NAMED with addresses. (4)
+  The income approach and a market-based cap-rate discussion support the
+  number. (5) The Recommended Exposure Time is concrete (e.g. 90-120 days);
+  broker register.
+required_inputs:
+  - The property
+  - The market / submarket
+  - Named comparable sales
+  - The income approach
+  - The cap-rate discussion
+  - The exposure-time estimate
 sections:
   - heading: Executive Summary and Recommended List Price
     min_words: 240

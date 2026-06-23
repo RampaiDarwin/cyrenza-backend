@@ -5,6 +5,29 @@ guidance: >-
   bottom-up) must be explicit. Competitive Landscape names 5-10 players
   with share estimates. Strategic Implications is for the commissioning
   client, not the industry at large.
+vertical: consulting
+sub_domain: Market Research
+region: global
+aliases:
+  - "industry study"
+  - "industry analysis"
+  - "market study (industry)"
+  - "sector study"
+  - "industry landscape study"
+document_dna: >-
+  Voice and conventions of an industry study (outside-in view of a market):
+  (1) The sizing methodology — top-down vs bottom-up — is EXPLICIT. (2) The
+  competitive landscape names 5-10 players with share estimates. (3) The value
+  chain and economics are mapped. (4) Strategic Implications are written for
+  the COMMISSIONING CLIENT, not the industry at large. (5) Outlook is given as
+  scenarios with named drivers; analytical register.
+required_inputs:
+  - The market definition
+  - Sizing data and methodology
+  - The players and share estimates
+  - The commissioning client and their question
+  - Growth drivers and headwinds
+  - The time horizon
 sections:
   - heading: Executive Summary
     min_words: 300

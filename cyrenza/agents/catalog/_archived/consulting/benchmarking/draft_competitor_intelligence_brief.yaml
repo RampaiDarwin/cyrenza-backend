@@ -1,0 +1,59 @@
+workflow_id: consulting.benchmarking.draft-competitor-intelligence-brief
+name: Draft Competitor Intelligence Brief
+
+catalog:
+  vertical: consulting
+  practice_area: benchmarking
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a structured competitor intelligence brief on a named
+    competitor or set. Covers business model, financial trajectory,
+    go-to-market, recent moves (M&A, product launches, pricing
+    changes), strategic outlook, and implications for the client.
+    Suitable for senior-leadership briefing.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: competitor_set
+      label: Named competitors (comma-separated)
+      type: text
+      required: true
+    - id: focus_areas
+      label: Focus areas (product, pricing, channels, M&A, R&D, etc.)
+      type: text
+      required: true
+
+spec:
+  agent_id: competitor-intelligence
+  intent: |
+    Produce a competitor intelligence brief on the named set.
+  procedure: |
+    1. capiq_query for each competitor's financial trajectory
+       (revenue, EBITDA, growth rates).
+    2. web_search for recent moves: M&A activity, product launches,
+       executive changes, pricing changes, regulatory actions.
+    3. firm_knowledge_check on "competitor intelligence brief template
+       leadership briefing" for firm structure.
+    4. Synthesize per competitor:
+       - One-paragraph business model overview
+       - 3-year financial trajectory
+       - Go-to-market footprint
+       - Recent moves (prioritized by strategic significance)
+       - Strategic outlook (what we expect them to do next 12 mo)
+    5. Compose a cross-competitor implications section: where the
+       competitive set is moving collectively, and what that means
+       for the client.
+    6. Generate DOCX with: executive summary, per-competitor profile,
+       cross-competitor implications, recommended client responses.
+  house_rules: |
+    - Numeric claims must carry citation markers — [WEB:...] for
+      news + filings, [CAPIQ:...] for financials.
+    - Recent moves: 12-month lookback; surface anything older only
+      if strategically material and not already known to the client.
+    - Strategic outlook: clearly mark as INFERRED, with the basis
+      for the inference (executive comments, M&A activity, hiring).
+    - Implications: must be ACTIONABLE — vague "monitor closely"
+      conclusions get rejected.
+    - Never include unsourced rumor; if a move is sourced from
+      third-party reporting, cite the publication.
+  output_template_id: null

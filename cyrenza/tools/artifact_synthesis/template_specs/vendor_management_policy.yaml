@@ -4,6 +4,33 @@ guidance: >-
   Policy-voice document — "shall", "must". Not an analysis; not a
   specific vendor assessment. Reader is anyone responsible for managing
   third parties. Must cover the full vendor lifecycle and enforcement.
+vertical: business
+sub_domain: Operations / Vendor Risk
+region: global
+aliases:
+  - "vendor management policy"
+  - "third party risk policy"
+  - "vendor risk policy"
+  - "supplier management policy"
+  - "third-party management policy"
+document_dna: >-
+  Voice and conventions of a vendor-management policy:
+  (1) POLICY voice — "shall" / "must" — not analysis and not a specific vendor
+  assessment.
+  (2) Covers the full vendor LIFECYCLE: classification, onboarding / due
+  diligence, contracting, ongoing monitoring, offboarding.
+  (3) Risk-tiers vendors so critical third parties get more rigour than
+  low-risk ones.
+  (4) Carries enforcement teeth and a defined exception / escalation path.
+  (5) Names roles and responsibilities; applies to everyone who manages third
+  parties; governance register.
+required_inputs:
+  - The organisation's vendor / third-party risk appetite
+  - Applicable regulatory requirements (third-party risk)
+  - Existing vendor classification tiers
+  - Contracting standards
+  - The functions involved
+  - Enforcement authority
 sections:
   - heading: Policy Purpose and Scope
     min_words: 220

@@ -8,16 +8,12 @@ connectors — they see Vault files and RAG results.
 
 from __future__ import annotations
 
-import asyncio
-import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 import structlog
-
-from cyrenza.exceptions import ConnectorError
 
 logger = structlog.get_logger(__name__)
 
@@ -58,6 +54,15 @@ class SyncResult:
     errors: list[str] = field(default_factory=list)
     file_ids: list[str] = field(default_factory=list)
     source_metadata: dict[str, Any] = field(default_factory=dict)
+    # Phase H.7 — resource-type granularity for the incomplete-followup
+    # release path. When the connector touched a discrete set of
+    # resource types (e.g. ``["court_filings", "deposition_transcripts"]``
+    # for a Clio sync), it lists them here so an agent waiting on
+    # ``connector:clio:court_filings`` only fires when court_filings
+    # actually moved. Empty list = the connector doesn't report
+    # resource granularity (older connectors degrade to type-level
+    # release only).
+    resources_synced: list[str] = field(default_factory=list)
 
     @property
     def status(self) -> str:
@@ -176,11 +181,32 @@ class BaseConnector(ABC):
         document_type: str,
         ctx: ConnectorContext,
         folder: str | None = None,
+        *,
+        firm_knowledge_class: str | None = None,
+        provenance_source: str | None = None,
     ) -> str:
         """Store a synced file in Vault and trigger RAG ingestion.
 
+        Phase H.5 (2026-05-16) — connectors thread per-resource
+        classification through here so each chunk lands in Weaviate
+        tagged with the right ``firm_knowledge_class``:
+
+          * Matter docs / firm-authored emails →
+            ``firm_authored_legacy`` (the firm produced it, satisfies
+            Verification-Before-Denial).
+          * Counterparty / vendor / regulator correspondence →
+            ``firm_received`` (visible but doesn't count as firm work).
+          * Court opinions / public-domain references →
+            ``external_reference``.
+
+        ``provenance_source`` defaults to ``connector_sync`` — the
+        canonical signal for "this came from a scheduled connector
+        pull". A webhook-driven realtime ingest can override to
+        ``connector_realtime``.
+
         Returns the file_id of the created VaultFileRow.
         """
+        from cyrenza.knowledge.policies import ProvenanceSource
         from cyrenza.vault.ingestion_task import store_and_ingest
 
         file_id = await store_and_ingest(
@@ -193,5 +219,9 @@ class BaseConnector(ABC):
             folder=folder or f"_connectors/{self.connector_type}",
             session=ctx.db,
             source_connector=self.connector_type,
+            firm_knowledge_class=firm_knowledge_class,
+            provenance_source=(
+                provenance_source or ProvenanceSource.CONNECTOR_SYNC.value
+            ),
         )
         return file_id

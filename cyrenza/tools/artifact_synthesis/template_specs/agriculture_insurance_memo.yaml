@@ -1,0 +1,77 @@
+id: agriculture_insurance_memo
+name: Agriculture & Crop Insurance Memo
+guidance: >-
+  Crop insurance + multi-peril crop insurance MPCI + crop-hail +
+  livestock insurance + agribusiness commercial + farm package +
+  weather derivatives + climate parametric + USDA RMA Risk
+  Management Agency program + dairy revenue protection + pasture
+  rangeland forage PRF. Audience is farm owner + agricultural
+  cooperative + USDA RMA Approved Insurance Provider.
+vertical: insurance
+sub_domain: Agriculture
+region: US
+aliases:
+  - "agriculture insurance memo"
+  - "crop insurance memo"
+  - "ag insurance memo"
+  - "farm insurance memo"
+  - "agricultural insurance memo"
+document_dna: >-
+  Voice and conventions of an agriculture / crop insurance memo: (1) Covers
+  multi-peril crop insurance (MPCI), crop-hail, livestock, and agribusiness
+  commercial. (2) Ensures USDA RMA program compliance. (3) Addresses Pasture
+  Rangeland Forage (PRF) and weather derivatives / climate parametric. (4)
+  Assesses climate risk. (5) States an implementation plan and annual review;
+  ag-specialist register.
+required_inputs:
+  - The operation profile (crops / livestock)
+  - The RMA program
+  - Loss history
+  - Climate / weather exposure
+  - The agribusiness coverage
+  - The carrier
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Operation summary + recommended program + key economic terms + critical risks.
+  - heading: Operation Profile
+    min_words: 400
+    required: true
+    guidance: Acreage + crop mix + livestock inventory + 10-year APH + reference prices + farming systems + climate exposure.
+  - heading: Crop Insurance Program
+    min_words: 500
+    required: true
+    guidance: MPCI (USDA RMA-subsidised) + crop-hail (private) + revenue protection RP + yield protection YP + ARC / PLC USDA-FSA programs. Coverage levels + reference prices.
+  - heading: USDA RMA Program Compliance
+    min_words: 400
+    required: false
+    guidance: Federal-subsidised crop insurance with 65-80% premium subsidy + Approved Insurance Provider (AIP) framework + actual production history (APH).
+  - heading: Livestock Insurance Programs
+    min_words: 500
+    required: false
+    guidance: LGM (livestock gross margin) + LRP (livestock risk protection) + dairy revenue protection (DRP) + livestock indemnity (whole-herd / catastrophic).
+  - heading: Pasture Rangeland Forage (PRF)
+    min_words: 350
+    required: false
+    guidance: Rainfall-index parametric + state-specific grids + 11 grazing intervals + indemnity at trigger.
+  - heading: Agribusiness Commercial Coverage
+    min_words: 400
+    required: false
+    guidance: Farm-package + scheduled equipment + livestock specialty + agribusiness umbrella + crop-handler liability + grain-elevator + cooperative.
+  - heading: Climate Parametric + Weather Derivatives
+    min_words: 350
+    required: false
+    guidance: Index-based — heat units / rainfall / wind speed / temperature deviation. Customizable triggers + climate adaptation tool.
+  - heading: Climate Risk Assessment
+    min_words: 350
+    required: false
+    guidance: Drought monitor index + extreme weather trends + crop-yield decline + pest pressure + adaptation strategies.
+  - heading: Implementation Plan + Annual Review
+    min_words: 250
+    required: true
+    guidance: Implementation timeline + AIP selection + private overlay + annual review process + climate-event-monitoring.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: APH detail + comparable operations + state-specific provisions + AIP comparison + climate analytics.

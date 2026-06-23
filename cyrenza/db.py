@@ -3,12 +3,12 @@ Postgres + Redis connections. Async, pooled, one place.
 Includes tenant context propagation for PostgreSQL Row-Level Security.
 """
 
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
-from typing import AsyncGenerator
 
-import structlog
 import redis.asyncio as aioredis
+import structlog
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -56,29 +56,39 @@ def clear_current_tenant() -> None:
 def _register_rls_hooks(engine: AsyncEngine) -> None:
     """
     Register SQLAlchemy event hooks that propagate tenant_id to PostgreSQL sessions.
-    SET LOCAL scopes to the current transaction — safe for connection pooling.
+
+    Listens on the per-transaction ``begin`` event (not ``checkout``) so that
+    ``set_config(..., is_local=true)`` lands inside the transaction the
+    application query will actually run in. The earlier ``checkout`` variant
+    set the GUC inside an implicit autocommit micro-transaction that ended
+    immediately after the call — by the time the real transaction began, the
+    setting was already gone, so RLS policies (``current_setting('app.current_tenant_id', true)``)
+    saw NULL and silently let every row through.
+
+    Uses ``set_config(name, value, is_local=true)`` rather than ``SET LOCAL``
+    because the latter does not accept parameter binding for the value;
+    ``set_config`` does via SQLAlchemy ``text()`` bindparams, so the tenant_id
+    is never interpolated into the SQL string.
+
     No-op for SQLite (tests).
     """
-    is_postgres = "postgresql" in str(engine.url)
-    if not is_postgres:
+    if "postgresql" not in str(engine.url):
         return
 
-    @event.listens_for(engine.sync_engine, "checkout")
-    def _set_tenant_on_checkout(dbapi_conn, connection_record, connection_proxy):
-        """Set tenant_id when a connection is checked out from the pool.
+    @event.listens_for(engine.sync_engine, "begin")
+    def _set_tenant_on_begin(conn):
+        """Bind ``app.current_tenant_id`` for the duration of this transaction.
 
-        Uses ``set_config(name, value, is_local=true)`` rather than ``SET LOCAL``
-        because the latter does not accept parameter binding for the value;
-        ``set_config`` does, so the tenant_id never enters the SQL string.
+        Fires after ``BEGIN`` on the real connection so the GUC outlives
+        the call and is visible to RLS predicates on subsequent statements
+        in this transaction.
         """
         tenant_id = _current_tenant_id.get(None)
         if tenant_id:
-            cursor = dbapi_conn.cursor()
-            cursor.execute(
-                "SELECT set_config('app.current_tenant_id', %s, true)",
-                (tenant_id,),
+            conn.execute(
+                text("SELECT set_config('app.current_tenant_id', :tid, true)"),
+                {"tid": tenant_id},
             )
-            cursor.close()
 
     logger.info("rls_hooks_registered")
 
@@ -100,6 +110,14 @@ async def init_db() -> None:
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
             pool_timeout=settings.db_pool_timeout,
+            # remediation Phase 1.3: managed Postgres (Cloud SQL) drops idle
+            # connections; without pre-ping SQLAlchemy hands out a dead conn and
+            # the request — including the persist commit — fails (a contributor
+            # to "information gets lost / wiped"). pre_ping validates on
+            # checkout; recycle caps connection age below the server idle
+            # timeout so we never reuse a server-closed socket.
+            pool_pre_ping=True,
+            pool_recycle=1800,
             echo=settings.debug,
         )
     _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
@@ -121,6 +139,31 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
     assert _session_factory is not None, "Database not initialized. Call init_db() first."
     async with _session_factory() as session:
         yield session
+
+
+async def grant_rls_system_access(session: AsyncSession) -> None:
+    """``SET LOCAL app.is_admin = 'true'`` — the RLS admin-bypass GUC,
+    for TRUSTED SYSTEM PATHS ONLY (schedulers, queue drainers, boot
+    drains) that legitimately operate across tenants.
+
+    2026-06-13 root cause: every tenant-scoped table runs FORCE RLS,
+    and request paths get their tenant GUC from a contextvar the
+    engine's per-transaction ``begin`` hook propagates. Scheduler-side
+    sessions have NO contextvar, so their queries silently saw zero
+    rows — the firm-knowledge ingest drainer no-opped on every tick
+    since B10 shipped (live-caught: queue rows stuck ``pending`` with
+    0 attempts while the compounding demo's turn-2 found no prior
+    work). Same pattern as the existing system paths in ``app.py`` /
+    ``routers/auth.py``.
+
+    SET LOCAL is transaction-scoped — it cannot leak through the
+    connection pool, and it must be RE-GRANTED after any
+    ``session.commit()`` when the caller keeps querying. No-op on
+    SQLite (tests).
+    """
+    if _engine is None or "postgresql" not in str(_engine.url):
+        return
+    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
 
 
 def get_session_factory() -> async_sessionmaker[AsyncSession]:

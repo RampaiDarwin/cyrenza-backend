@@ -1,0 +1,80 @@
+workflow_id: legal.tax.draft-section-382-nol-analysis
+name: Draft Section 382 NOL Analysis
+
+catalog:
+  vertical: legal
+  practice_area: tax
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces an IRC Section 382 net-operating-loss limitation analysis
+    following an ownership change. Covers ownership-change testing
+    (5%-shareholder threshold + segregation rules), Section 382
+    annual limitation computation, recognized built-in gains/losses,
+    NUBIG/NUBIL analysis, and the limitation's impact on tax-attribute
+    utilization. Suitable for transaction-team + audit review.
+  estimated_duration_seconds: 480
+  required_inputs:
+    - id: ownership_change_details
+      label: Ownership change facts (closing date, structure, parties)
+      type: text
+      required: true
+    - id: shareholder_history
+      label: 3-year shareholder history (5%+ holders, public-float estimates)
+      type: vault_file
+      accepts: [pdf, xlsx, csv]
+      required: true
+    - id: nol_inventory
+      label: NOL inventory + carryforward years
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: true
+
+spec:
+  agent_id: legal-tax-counsel
+  intent: |
+    Produce a Section 382 NOL limitation analysis after the named
+    ownership change.
+  procedure: |
+    1. document_extract on shareholder history + NOL inventory.
+    2. firm_knowledge_check on "Section 382 ownership change NOL
+       limitation memo template" for firm structure.
+    3. web_search (regulatory backend) for current Treasury
+       regulations under §382 + recent IRS guidance.
+    4. Apply the §382 framework:
+       - Identify the testing date + lookback period (3 years)
+       - Compute "owner shifts" of 5%-shareholders + public groups
+       - Determine whether cumulative ownership change exceeds 50%
+         on the testing date (the threshold for limitation)
+       - Identify the loss corporation's stock value at testing date
+       - Compute base annual limitation = stock value × long-term
+         tax-exempt rate (published monthly)
+       - Identify NUBIG (Net Unrealized Built-In Gain) or NUBIL
+         (Net Unrealized Built-In Loss) at testing date — adjusts
+         limitation for 5-year recognition period
+       - Apply continuity of business enterprise (COBE) requirement
+       - Compute NOL utilization per year going forward
+    5. Generate DOCX memo with:
+       - Facts + transaction structure
+       - Ownership-change conclusion (yes/no, with computation)
+       - Testing-date stock value + base limitation
+       - NUBIG/NUBIL adjustments
+       - NOL utilization schedule (year-by-year)
+       - Risk areas (related-party rules, anti-stuffing, COBE)
+       - Conclusion + qualifications
+  house_rules: |
+    - §382 ownership-change testing is HIGHLY technical; cite the
+      specific Treasury regulation (Treas. Reg. §1.382-X) for each
+      step.
+    - Long-term tax-exempt rate: cite the IRS revenue ruling for
+      the testing-date month.
+    - NUBIG/NUBIL threshold: greater of $10M or 15% of stock value;
+      below threshold, the de minimis rule applies (no adjustment).
+    - Public-group segregation rules: ALWAYS address; this is the
+      most-litigated area of §382.
+    - Conclusion qualifications are MANDATORY: factual reliance,
+      no-changes-in-law assumption, scope limitation.
+    - This is a DRAFT for tax-counsel review; the formal opinion
+      requires partner sign-off.
+  output_template_id: null
+  plan_mode_policy: always

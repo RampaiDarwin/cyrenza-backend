@@ -1,0 +1,81 @@
+id: cre_workout_memo
+name: CRE Workout & Receivership Memo
+guidance: >-
+  CRE receivership + workout + loan modification + DPO + DIL +
+  foreclosure + court-appointed receiver + special-servicer
+  coordination + REO disposition + CMBS workout + bridge loan
+  workout. Audience is lender + special servicer + investor +
+  borrower + receiver.
+vertical: commercial_real_estate
+sub_domain: Distressed / Workout
+region: global
+aliases:
+  - "cre workout memo"
+  - "workout memo"
+  - "receivership memo"
+  - "loan workout memo"
+  - "cmbs workout memo"
+document_dna: >-
+  Voice and conventions of a CRE workout / receivership memo: (1) Lays out
+  workout ALTERNATIVES — modification, DPO, deed-in-lieu, foreclosure,
+  receivership, REO disposition. (2) Provides a recovery analysis PER PATH so
+  the paths are comparable. (3) Details the loan-modification structure and,
+  for CMBS, the special-servicer / CMBS workout mechanics. (4) Coordinates
+  stakeholders (lender, special servicer, investor, borrower). (5) States an
+  implementation timeline; workout register, every recovery figure sourced.
+required_inputs:
+  - The asset and operating performance
+  - The loan profile
+  - The workout alternatives
+  - Recovery estimates per path
+  - The borrower / stakeholders
+  - The timeline
+sections:
+  - heading: Executive Summary + Recommendation
+    min_words: 250
+    required: true
+    guidance: Situation summary + recommended workout path + key economic terms + critical risks.
+  - heading: Asset Profile + Operating Performance
+    min_words: 500
+    required: true
+    guidance: Property type + current operating financials + rent roll + capex + market position + competitive supply + stabilization timeline.
+  - heading: Loan Profile
+    min_words: 500
+    required: true
+    guidance: Current balance + rate + maturity + amortization + recourse + carve-outs + lender position + relationship + portfolio context.
+  - heading: Workout Alternatives
+    min_words: 600
+    required: true
+    guidance: Loan modification + forbearance + DPO + DIL + foreclosure + receivership + bankruptcy. Per-alternative analysis with recovery scenario.
+  - heading: Loan Modification Structure
+    min_words: 500
+    required: false
+    guidance: Interest rate reduction + term extension + amortization restructuring + cash sweep + cash flow control + additional collateral + recourse modification.
+  - heading: Court-Appointed Receivership
+    min_words: 500
+    required: false
+    guidance: Receiver appointment + receiver fees + court order scope + receiver's duties + reporting + property management + leasing + sale.
+  - heading: CMBS Workout (if CMBS loan)
+    min_words: 500
+    required: false
+    guidance: PSA pooling and servicing agreement + special-servicer engagement + AB note + hope note + master / special servicer transition.
+  - heading: REO Disposition Framework
+    min_words: 400
+    required: false
+    guidance: Property management + leasing + capex + marketing + sale process + post-disposition.
+  - heading: Recovery Analysis Per Path
+    min_words: 500
+    required: true
+    guidance: Net recovery to lender + tax / structure to borrower per workout path. Comparative analysis.
+  - heading: Stakeholder Coordination
+    min_words: 350
+    required: true
+    guidance: Lender + investor + servicer + borrower + tenant + receiver + counsel + tax + accounting coordination.
+  - heading: Implementation Timeline
+    min_words: 250
+    required: true
+    guidance: Key milestones + critical-path activities + decision points + go / no-go criteria.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Loan documents + property valuation + cash flow projections + comparable workouts + servicer / receiver materials.

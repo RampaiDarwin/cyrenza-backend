@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from cyrenza.agents.spec import AgentSpec, FewShotExample, ModelConfig
+from cyrenza.agents.spec import AgentSpec, FewShotExample
 
 
 def _minimal_spec(**overrides) -> dict:
@@ -57,9 +57,9 @@ class TestToolNormalization:
 
     def test_dict_tools(self):
         spec = AgentSpec(**_minimal_spec(
-            tools=[{"tool_id": "vault_fetch"}, {"tool_id": "rag_query"}]
+            tools=[{"tool_id": "vault_fetch"}, {"tool_id": "vault_search"}]
         ))
-        assert spec.tool_ids == ["vault_fetch", "rag_query"]
+        assert spec.tool_ids == ["vault_fetch", "vault_search"]
 
     def test_mixed_string_and_dict(self):
         spec = AgentSpec(**_minimal_spec(
@@ -177,4 +177,4 @@ class TestNamingConvention:
                 violations.append(f"{aid}: has version suffix")
             if "-agent" in aid and not aid.startswith("delegate"):
                 violations.append(f"{aid}: contains '-agent' infix")
-        assert not violations, f"Naming violations:\n" + "\n".join(violations)
+        assert not violations, "Naming violations:\n" + "\n".join(violations)

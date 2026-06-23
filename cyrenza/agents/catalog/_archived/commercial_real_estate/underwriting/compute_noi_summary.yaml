@@ -1,0 +1,64 @@
+# CRE Underwriting — Compute NOI Summary
+workflow_id: commercial_real_estate.underwriting.compute-noi-summary
+name: Compute NOI Summary
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: underwriting
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk]
+  description: |
+    Builds an NOI summary from trailing-12-month operating financials.
+    Computes income (gross rent, expense recoveries, other income,
+    vacancy/credit loss), operating expenses (taxes, insurance,
+    utilities, R&M, management, payroll), and adjustments
+    (replacement reserves, leasing commissions). Output is a
+    standard NOI buildup XLSX.
+  estimated_duration_seconds: 180
+  required_inputs:
+    - id: operating_financials
+      label: Trailing-12-month or prior-year operating financials
+      type: vault_file
+      accepts: [pdf, xlsx, csv]
+      required: true
+
+spec:
+  agent_id: cre-underwriting
+  intent: |
+    Build a standard NOI buildup from the operating financials.
+    Apply standard underwriting adjustments (replacement reserves,
+    LCs, vacancy normalization).
+  procedure: |
+    1. document_extract on the operating financials.
+    2. Categorize line items into:
+       - Gross potential rent (in-place + vacancy at market rents)
+       - Vacancy & credit loss (% of gross rent)
+       - Expense recoveries / NNN reimbursements
+       - Other income (parking, signage, late fees)
+       - Effective gross income (EGI)
+       - Operating expenses (taxes, insurance, utilities, R&M,
+         management, payroll, G&A)
+       - NOI (EGI - Operating Expenses)
+       - Below-the-line adjustments (replacement reserves, leasing
+         commissions, tenant improvements amortized)
+       - Adjusted NOI
+    3. Apply standard underwriting adjustments:
+       - Vacancy: max(actual, 5% submarket benchmark)
+       - Management fee: max(actual, 3% of EGI)
+       - Replacement reserves: $0.20/sqft for office, $0.15/sqft
+         for industrial, $250/unit/yr for multifamily (or as
+         specified in firm playbook)
+    4. Generate an XLSX with two tabs:
+       - "T-12 As-Is" (the financials as reported)
+       - "T-12 Underwritten" (with adjustments applied)
+       - Adjustments column showing the bridge
+  house_rules: |
+    - Every numeric claim must carry [PROV:...] markers.
+    - Underwriting adjustments must be itemized — never apply a
+      blended adjustment without showing the buildup.
+    - Vacancy floor: never underwrite below 5% even if T-12 actual
+      is 0% — flag to follow-up.
+    - Management fee floor: 3% of EGI even if owner-managed.
+    - Replacement reserves: cite the firm playbook source for the
+      per-sqft / per-unit assumption.
+  output_template_id: null

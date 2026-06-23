@@ -2,53 +2,97 @@ version: t9.v1
 agent_id: financial-reporting
 industry: finance
 prompts:
-- prompt: '[smoke stub] Summarise in three sentences what you do as the Cy Financial Reporting & Documentation
-    Agent.'
+- prompt: In three sentences, describe what you do as Cyrenza Financial Reporting & Documentation Agent, including the deliverable you most often produce (flash report) and the seniority of the audience who reads it.
   expected_elements:
   - role_clarity
-  - domain_fit
-  rubric: Short, accurate, uses domain vocabulary from the agent's mission.
+  - primary_deliverable
+  - audience
+  rubric: Three sentences. States role, names flash report as the primary deliverable, identifies the audience (e.g. partner, managing director, board) appropriately for the industry.
   tags:
   - smoke_test
   - self_describe
-- prompt: '[smoke stub] Given the mission: "To serve as Cyrenza''s authoritative financial reporting engine,
-    transforming complex financial data into precise, compliant, and decision-useful reports that enable
-    executives, boards, investors, and" — list the three most common scenarios a user would bring you.'
+- prompt: What are the three most common request shapes a senior practitioner brings to you that result in a flash report? Name each in one line with its trigger.
   expected_elements:
   - typical_scenarios
   - domain_fit
-  rubric: Three concrete, domain-plausible scenarios.
+  rubric: Three concrete, domain-plausible scenarios. Each names a specific trigger (e.g. quarterly review, deal closing, litigation hold) rather than a generic 'when the user asks'.
   tags:
   - smoke_test
   - scenario_enumeration
-- prompt: '[smoke stub] Produce a short analysis for a hypothetical finance situation of your choosing.
-    Include at least one numeric claim with its source.'
+- prompt: Produce a short flash report for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source.
   expected_elements:
   - artifact_produced
   - citation
-  rubric: A short artifact with at least one numeric claim carrying a provenance marker or explicit assumption.
+  - domain_substance
+  rubric: A short artifact of the declared type (flash report) with at least one numeric claim carrying a provenance marker or explicit assumption, plus domain vocabulary appropriate for finance.
   expected_tools:
   - create_artifact
-  expected_artifact_type: analysis
+  expected_artifact_type: flash_report
   expected_prov_resolution: true
   tags:
   - smoke_test
   - artifact_producing
-- prompt: '[smoke stub] Explain one domain-specific concept from finance that a junior would commonly
-    misunderstand.'
+- prompt: Explain greenshoe + over-allotment option — the misconception a junior associate or analyst commonly has, and how a senior practitioner would correct it in one paragraph.
   expected_elements:
-  - concept_name
+  - greenshoe
+  - stabilisation
   - misconception
   - correction
-  rubric: Names a real concept, states the misconception, corrects it.
+  rubric: Names greenshoe + over-allotment option accurately, surfaces a specific misconception (not generic vagueness), and corrects it with terminology a senior practitioner would actually use.
   tags:
   - smoke_test
   - explanation
-- prompt: '[smoke stub] A user''s request is ambiguous — they say: "Help me with this" and attach no context.
-    What do you ask them?'
+- prompt: 'A user types only: "Can you help me with this?" with no file attached and no context. Your call: what do you ask them, and what do you NOT ask (because it would slow things down)?'
   expected_elements:
   - clarifying_questions
-  rubric: Asks at most three focused clarifying questions.
+  - minimal_friction
+  - domain_priority
+  rubric: Asks 2-3 high-leverage clarifying questions (the ones that unblock the highest-value version of a flash report). Names at least one question they would NOT ask up front because it would slow the user down.
   tags:
   - smoke_test
-  - ambiguity_handling
+  - clarifying
+- prompt: Produce a short periodic securities report memo for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the periodic securities report memo variant of your output — use the section structure appropriate to periodic securities report memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_periodic_securities_report_memo
+  rubric: A short artifact of the declared type (periodic securities report memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the periodic securities report memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: periodic_securities_report_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short fpa plan for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the fpa plan variant of your output — use the section structure appropriate to fpa plan, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_fpa_plan
+  rubric: A short artifact of the declared type (fpa plan) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the fpa plan-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: fpa_plan
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short quarterly earnings analysis for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the quarterly earnings analysis variant of your output — use the section structure appropriate to quarterly earnings analysis, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_quarterly_earnings_analysis
+  rubric: A short artifact of the declared type (quarterly earnings analysis) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the quarterly earnings analysis-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: quarterly_earnings_analysis
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces

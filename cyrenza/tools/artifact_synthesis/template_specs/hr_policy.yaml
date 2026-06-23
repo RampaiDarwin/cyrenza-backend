@@ -4,6 +4,32 @@ guidance: >-
   Formal HR policy — "shall / must / will" voice. Must include
   enforcement teeth and exception path. Procedure section must be
   actionable, not aspirational. Legal review and sign-off assumed post-drafting.
+vertical: business
+sub_domain: HR / People
+region: global
+aliases:
+  - "hr policy"
+  - "human resources policy"
+  - "people policy"
+  - "employee policy"
+  - "workplace policy"
+document_dna: >-
+  Voice and conventions of a formal HR policy:
+  (1) Policy voice — "shall / must / will".
+  (2) Carries enforcement teeth and a defined exception / escalation path.
+  (3) The Procedures section is ACTIONABLE, not aspirational — a reader can
+  follow the steps.
+  (4) Defines terms and names roles and responsibilities; states the population
+  it applies to.
+  (5) Carries a revision history; flags where legal review / sign-off is
+  required; governance register.
+required_inputs:
+  - The policy topic
+  - The employee population in scope
+  - Applicable employment law / jurisdiction
+  - The procedure steps
+  - Enforcement authority
+  - The exception / escalation path
 sections:
   - heading: Policy Statement
     min_words: 180

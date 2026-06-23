@@ -1,0 +1,74 @@
+id: coverage_opinion_memo
+name: Coverage Opinion Memo
+guidance: >-
+  Detailed coverage opinion on a specific claim or fact pattern
+  against a specific policy. Distinct from generic
+  ``coverage_advisory`` — this is the written legal opinion often
+  used in coverage litigation or reserve decisions. Every coverage
+  conclusion cites the policy provision. Reservation-of-rights
+  framing throughout; the opinion is not a waiver.
+vertical: insurance
+sub_domain: Coverage
+region: global
+aliases:
+  - "coverage opinion memo"
+  - "coverage opinion"
+  - "coverage memo"
+  - "policy coverage opinion"
+  - "coverage determination memo"
+document_dna: >-
+  Voice and conventions of a coverage opinion memo: (1) A detailed opinion on
+  a SPECIFIC claim against a SPECIFIC policy — the written legal opinion often
+  used in coverage litigation, distinct from a general advisory. (2)
+  Identifies the policy provisions and the factual record relied upon. (3)
+  Runs covered-perils and exclusions analysis. (4) Addresses endorsements,
+  sublimits, aggregate, and retention. (5) States a coverage conclusion and
+  reservation of rights / defence obligation; coverage-counsel register.
+required_inputs:
+  - The claim and facts
+  - The policy and provisions
+  - The factual record
+  - Covered-perils / exclusions
+  - Endorsements
+  - The coverage question
+sections:
+  - heading: Matter + Claim Overview
+    min_words: 250
+    required: true
+    guidance: Insured, claimant, claim number, loss date, loss location, loss description, reported amount, policy number, policy period, retention / deductible / SIR, reinsurance treaty (if applicable).
+  - heading: Policy Identification + Provisions
+    min_words: 350
+    required: true
+    guidance: Policy form number + edition, endorsements modifying coverage, declarations page (limits, retention, sublimits), key coverage grant provisions quoted verbatim with section reference.
+  - heading: Factual Record Relied Upon
+    min_words: 350
+    required: true
+    guidance: Facts relied upon from claim file, adjuster notes, investigator reports, witness statements, expert reports. Facts assumed (pending further investigation). Distinction between established facts + assumed facts.
+  - heading: Covered-Perils Analysis
+    min_words: 450
+    required: true
+    guidance: For each covered peril — whether the reported loss falls within the grant (causation analysis, occurrence definition, trigger-theory analysis for long-tail / progressive losses). Recent case-law considered.
+  - heading: Exclusions Analysis
+    min_words: 450
+    required: true
+    guidance: Each potentially-applicable exclusion analysed. Burden of proof on insurer to establish exclusion applicability. Exception-to-exclusion analysis. Concurrent-causation framework if multiple causes. Recent case-law considered.
+  - heading: Endorsements + Modifications
+    min_words: 300
+    required: true
+    guidance: Endorsements modifying the coverage grant or exclusions. Manuscript endorsements. Retained-limits endorsements. Other-insurance clauses. Extensions of coverage.
+  - heading: Sublimits, Aggregate + Retention
+    min_words: 300
+    required: true
+    guidance: Application of sublimits, aggregates, per-occurrence limits, retention / SIR / deductible. Erosion of limits across claims. Reinstatement availability.
+  - heading: Coverage Conclusion
+    min_words: 350
+    required: true
+    guidance: Conclusion — covered in full / covered in part (with carve-out detail) / not covered. Rationale summary. Remaining coverage questions pending further fact development.
+  - heading: Reservation of Rights + Defence Obligation
+    min_words: 300
+    required: true
+    guidance: Reservation-of-rights framework if mixed coverage. Duty-to-defend analysis (broader than indemnity). Right-to-appoint-counsel considerations. Tripartite relationship + potential conflict issues.
+  - heading: Recommendation
+    min_words: 250
+    required: true
+    guidance: Recommended coverage action (defend + indemnify / defend under ROR / decline / settle). Reserve recommendation. Next steps (ROR letter, further investigation, declination letter, payment).

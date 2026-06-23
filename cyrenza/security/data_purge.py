@@ -5,7 +5,7 @@ Marks accounts for deletion, then purges all associated data after retention per
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import structlog
 from sqlalchemy import delete, select, update
@@ -30,7 +30,7 @@ async def schedule_data_purge(
     """
     from cyrenza.models import UserRow
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     await db.execute(
         update(UserRow)
@@ -96,11 +96,17 @@ async def execute_data_purge(
     records per table.
     """
     from cyrenza.models import (
-        ConversationRow, MessageRow, ArtifactRow, VaultFileRow,
-        MemoryRow, ApiKeyRow, UsageEventRow,
+        ApiKeyRow,
+        ArtifactRow,
+        ConversationRow,
+        MemoryRow,
+        MessageRow,
+        UsageEventRow,
+        VaultFileRow,
     )
     from cyrenza.security.purge_lock import (
-        acquire_purge_lock, release_purge_lock,
+        acquire_purge_lock,
+        release_purge_lock,
     )
 
     # Phase 7 B4: serialise per-user purges.
@@ -325,10 +331,11 @@ async def check_and_run_pending_purges(db: AsyncSession) -> int:
     Called by the scheduler. Finds accounts past retention period and purges them.
     Returns number of accounts purged.
     """
-    from cyrenza.models import UserRow
     from datetime import timedelta
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=DELETION_RETENTION_DAYS)
+    from cyrenza.models import UserRow
+
+    cutoff = datetime.now(UTC) - timedelta(days=DELETION_RETENTION_DAYS)
 
     stmt = select(UserRow).where(
         UserRow.status == "deletion_pending",

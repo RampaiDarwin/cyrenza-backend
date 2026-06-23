@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
 from urllib.parse import urlsplit
@@ -368,7 +368,7 @@ class WebFetchTool(BaseTool):
         text = _sanitize_snippet(text_raw, limit=max_chars * 2)[:max_chars]
 
         domain = urlsplit(url).netloc.lower()
-        accessed_date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        accessed_date = datetime.now(UTC).strftime("%Y-%m-%d")
         citation_marker = _build_fetch_marker(url, domain, accessed_date)
 
         payload: dict[str, Any] = {

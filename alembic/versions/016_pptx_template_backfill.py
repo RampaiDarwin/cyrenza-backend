@@ -17,17 +17,16 @@ Create Date: 2026-04-14
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
-from typing import Union
+from datetime import UTC, datetime
 
-from alembic import op
 import sqlalchemy as sa
 
+from alembic import op
 
 revision: str = "016"
-down_revision: Union[str, None] = "015"
-branch_labels: Union[str, None] = None
-depends_on: Union[str, None] = None
+down_revision: str | None = "015"
+branch_labels: str | None = None
+depends_on: str | None = None
 
 
 _BACKFILL_DISCRIMINATOR = "_phase3_backfill"
@@ -44,7 +43,7 @@ def upgrade() -> None:
         )
     ).mappings().all()
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for row in rows:
         # Skip tenants that already have a PPTX template with the same name —
         # avoids duplicating rows if someone runs the migration twice or if

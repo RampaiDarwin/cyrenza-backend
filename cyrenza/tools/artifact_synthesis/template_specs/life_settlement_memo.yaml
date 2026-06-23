@@ -1,0 +1,71 @@
+id: life_settlement_memo
+name: Life Settlement & Viatical Memo
+guidance: >-
+  Life settlement / viatical settlement deliverable — life expectancy
+  underwriting + tertiary market valuation + STOLI detection +
+  provider compliance + state-specific licensing + policy origination
+  + secondary market dynamics. Audience is policy holder + life-
+  settlement provider + secondary / tertiary market investors.
+vertical: insurance
+sub_domain: Life Settlements
+region: US
+aliases:
+  - "life settlement memo"
+  - "viatical memo"
+  - "life settlement valuation memo"
+  - "viatical settlement memo"
+  - "life settlement analysis"
+document_dna: >-
+  Voice and conventions of a life-settlement / viatical memo: (1) Underwrites
+  the insured's life expectancy. (2) Values the policy on a tertiary-market
+  basis. (3) Runs STOLI detection. (4) Ensures provider compliance and state-
+  specific licensing. (5) Addresses longevity risk and reserve setting;
+  specialist register.
+required_inputs:
+  - The policy profile
+  - The insured's life expectancy
+  - The net valuation
+  - STOLI indicators
+  - Provider / state compliance
+  - The market dynamics
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Transaction summary + recommended action + key economic terms + critical risks.
+  - heading: Policy Profile
+    min_words: 400
+    required: true
+    guidance: Death benefit + premium structure + cash value + COI mechanism + rider features + assignability + carrier rating + age + carrier financial strength.
+  - heading: Insured Life Expectancy
+    min_words: 500
+    required: true
+    guidance: LE certification — major LE provider methodology + impairment scoring + medical record review + 2-3+ provider averaging.
+  - heading: Net Policy Valuation
+    min_words: 500
+    required: true
+    guidance: Discounted future death benefit at LE-mortality + future premium projection. Discount rate + tertiary market multiples + secondary discount.
+  - heading: STOLI Detection
+    min_words: 400
+    required: true
+    guidance: Stranger-Originated Life Insurance — premium financing + lack of insurable interest + immediate-secondary-market intent. Red flags + compliance framework + court precedent review.
+  - heading: Provider Compliance
+    min_words: 400
+    required: true
+    guidance: State-by-state licensing + NCOIL Model Act compliance + broker / provider disclosure + 30-day cooling-off + fiduciary duty.
+  - heading: Secondary + Tertiary Market Dynamics
+    min_words: 350
+    required: false
+    guidance: Tertiary multiples + secondary market spread + COI rate increase impact + portfolio diversification.
+  - heading: Longevity Risk + Reserve Setting
+    min_words: 350
+    required: false
+    guidance: LE prediction error + actual / expected mortality + portfolio diversification + reinsurance overlay.
+  - heading: Documentation + Closing Process
+    min_words: 250
+    required: true
+    guidance: Documentation + closing mechanics + state filings + disbursement timing.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: LE certifications + valuation model + comparable transactions + state license verification.

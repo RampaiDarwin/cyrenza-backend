@@ -1,0 +1,42 @@
+id: subpoena_response_memo
+name: Subpoena Response Memo
+guidance: >-
+  Internal + client-facing memo evaluating a subpoena and planning
+  response strategy. Distinguishes types (federal / state / grand-
+  jury / administrative / civil / SEC / DOJ), analyses
+  substantive + procedural objections (privilege, burden, overbreadth,
+  jurisdiction, standing), and plans production or motion-to-quash
+  strategy.
+sections:
+  - heading: Subpoena Summary
+    min_words: 200
+    required: true
+    guidance: Issuing authority, date issued, date of service, return date, demand type (testimony / documents / tangible items), scope, proceeding caption.
+  - heading: Subpoena Type + Context
+    min_words: 300
+    required: true
+    guidance: Type — federal-court Rule 45, state-court analogue, federal grand jury, SEC, DOJ, state-AG, administrative agency, private-party in civil litigation. Procedural context (pending litigation, pre-suit investigation, regulatory inquiry).
+  - heading: Recipient + Counsel Posture
+    min_words: 250
+    required: true
+    guidance: Recipient (company, individual, third party). Standing to object. Counsel representation — personal vs company counsel, indemnification availability, joint-defense agreement potential.
+  - heading: Substantive Objections Analysis
+    min_words: 400
+    required: true
+    guidance: Potential objections — attorney-client privilege, work-product, self-incrimination (individuals), trade-secret, bank-secrecy, tax-privilege, spouse / clergy / medical privileges. Per-category document universe + likelihood of sustaining.
+  - heading: Procedural Objections Analysis
+    min_words: 350
+    required: true
+    guidance: Procedural — service defects, jurisdictional reach, overbreadth, burden (undue cost / time), specificity failure, tracking-time notice requirements. Motion-to-quash + motion-to-modify standards + timing.
+  - heading: Production Strategy
+    min_words: 400
+    required: true
+    guidance: If compliance required — ESI scope, custodian list, keyword + date-range narrowing, privilege review approach, vendor engagement, timeline. Produced format (TIFF + load file vs native vs PDF). Log requirements for privilege.
+  - heading: Motion-to-Quash / Modify Strategy
+    min_words: 300
+    required: true
+    guidance: If challenging — jurisdiction for motion filing, timing, substantive grounds, stay of compliance, meet-and-confer requirements. Expected success + settlement negotiation posture.
+  - heading: Client Communication + Next Steps
+    min_words: 250
+    required: true
+    guidance: Client-facing summary, recommended path (comply with protections, negotiate narrowed scope, motion to quash, voluntary production with reservation), decision required, deadline.

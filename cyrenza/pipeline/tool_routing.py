@@ -26,8 +26,9 @@ work (query + top-K semantic) and ``vault_fetch_folder`` is fan-out
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable
+from typing import Any
 
 # Thresholds. Documented in docs/operations/tool_routing_guardrails.md.
 LOOP_SOFT_WARN = 5      # inject routing nudge on the next round

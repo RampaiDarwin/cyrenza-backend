@@ -25,7 +25,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import structlog
-from sqlalchemy import case, func, select, update as sql_update
+from sqlalchemy import case, func, select
+from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = structlog.get_logger(__name__)
@@ -376,7 +377,7 @@ async def compute_current_snapshot(
 def _diff_signals(
     *,
     agent_id: str,
-    baseline: "AgentBehaviorBaselineRow",
+    baseline: AgentBehaviorBaselineRow,
     current: AgentBaselineSnapshot,
 ) -> list[DriftSignal]:
     """Compute per-metric drift signals from a baseline row + current

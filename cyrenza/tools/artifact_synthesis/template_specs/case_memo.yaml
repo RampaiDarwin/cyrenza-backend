@@ -4,6 +4,30 @@ guidance: >-
   Legal memo conventions: Issue, Short Answer, Facts, Applicable Law,
   Analysis, Conclusion. Cite authority on first use with full citation,
   short form thereafter. Address the strongest counterargument head-on.
+vertical: legal
+sub_domain: Research / Advisory
+region: global
+aliases:
+  - "case memo"
+  - "legal case memo"
+  - "irac memo"
+  - "client advice memo"
+  - "legal advice memo"
+document_dna: >-
+  Voice and conventions of a case memo (applies law to specific facts): (1)
+  Follows IRAC — Issue, Short Answer, Facts, Applicable Law, Analysis,
+  Conclusion. (2) Authority is cited in full on first use, short form
+  thereafter. (3) The strongest counterargument is addressed head-on, not
+  avoided. (4) The analysis applies the law to THESE facts (distinct from the
+  objective legal_research_memo). (5) The conclusion follows the analysis;
+  counsel register.
+required_inputs:
+  - The legal question
+  - The specific facts
+  - The governing law / authority
+  - The jurisdiction
+  - The client's objective
+  - The counterarguments
 sections:
   - heading: Issue
     min_words: 100

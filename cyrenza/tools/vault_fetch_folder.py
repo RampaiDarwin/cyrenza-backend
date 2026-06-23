@@ -78,7 +78,9 @@ class VaultFetchFolderTool(BaseTool):
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from cyrenza.tools.tool_audit import (
-            OUTCOME_HARD_FAIL, OUTCOME_OK, OUTCOME_REDIRECTED,
+            OUTCOME_HARD_FAIL,
+            OUTCOME_OK,
+            OUTCOME_REDIRECTED,
             record_invocation,
         )
         from cyrenza.tools.vault.fanout import FANOUT_HARD_LIMIT, fanout_fetch

@@ -4,6 +4,29 @@ guidance: >-
   Planning-level campaign blueprint. Consumer Insight section must be a
   specific insight — not a demographic fact ("millennials like X"). KPIs
   must be measurable at the campaign level; attribution approach named.
+vertical: marketing
+sub_domain: Campaign
+region: global
+aliases:
+  - "campaign plan"
+  - "marketing campaign plan"
+  - "campaign blueprint"
+  - "campaign strategy plan"
+  - "advertising campaign plan"
+document_dna: >-
+  Voice and conventions of a campaign plan: (1) Planning-level blueprint. (2)
+  The Consumer Insight is a SPECIFIC insight — not a demographic fact like
+  'millennials like X'. (3) KPIs are measurable at the campaign level and the
+  attribution approach is NAMED. (4) Channel mix and creative approach are
+  stated. (5) Media / budget allocation and flighting close it; campaign
+  register.
+required_inputs:
+  - The campaign objective
+  - The audience
+  - The consumer insight
+  - The strategy / idea
+  - The channel mix and budget
+  - KPIs / attribution
 sections:
   - heading: Campaign Objectives
     min_words: 240

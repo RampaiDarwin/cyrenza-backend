@@ -21,7 +21,6 @@ from __future__ import annotations
 import asyncio
 import multiprocessing as mp
 import os
-from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -40,8 +39,9 @@ def _worker_fire(tenant_id: str, n: int, redis_url: str) -> tuple[int, int]:
     async def _main() -> tuple[int, int]:
         # Fresh event loop, fresh Redis client, fresh module import —
         # mirroring a uvicorn worker's isolated process state.
-        import cyrenza.db as _db
         from fastapi import HTTPException
+
+        import cyrenza.db as _db
 
         client = aioredis.from_url(redis_url, decode_responses=True)
         _db._redis = client

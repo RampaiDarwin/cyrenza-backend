@@ -4,11 +4,9 @@ Tool tests — each tool: happy path + error cases.
 
 from __future__ import annotations
 
-import json
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 
 from cyrenza.tools.base import ToolContext
 
@@ -165,8 +163,8 @@ class TestCalculator:
 class TestVaultSearch:
     @pytest.mark.asyncio
     async def test_search_finds_files(self, db_session, mock_redis):
-        from cyrenza.tools.vault_search import VaultSearchTool
         from cyrenza.models import VaultFileRow
+        from cyrenza.tools.vault_search import VaultSearchTool
 
         # Insert test files
         for i, name in enumerate(["Q3_Financial_Report.pdf", "Annual_Budget.xlsx", "Meeting_Notes.docx"]):

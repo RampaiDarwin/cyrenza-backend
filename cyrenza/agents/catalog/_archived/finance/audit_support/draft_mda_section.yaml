@@ -1,0 +1,82 @@
+workflow_id: finance.audit_support.draft-mda-section
+name: Draft MD&A Section
+
+catalog:
+  vertical: finance
+  practice_area: audit_support
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Drafts the Management's Discussion & Analysis section of a
+    10-K or 10-Q, consistent with SEC requirements. Covers results
+    of operations (period-over-period analysis with drivers),
+    liquidity + capital resources, off-balance-sheet arrangements,
+    contractual obligations, critical accounting estimates, and
+    forward-looking-statement disclaimer language. Suitable for
+    SEC filing review.
+  estimated_duration_seconds: 480
+  required_inputs:
+    - id: financial_statements
+      label: Period financial statements (current + prior period)
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: true
+    - id: prior_period_mda
+      label: Prior 10-K or 10-Q MD&A (format precedent)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: business_drivers_summary
+      label: Business drivers explaining the period (revenue, margin, costs)
+      type: text
+      required: true
+
+spec:
+  agent_id: finance-s1-section-drafting
+  intent: |
+    Produce the MD&A section consistent with SEC requirements +
+    the issuer's prior-period format.
+  procedure: |
+    1. document_extract on financials + prior MD&A.
+    2. firm_knowledge_check on "MD&A template 10-K 10-Q SEC
+       requirements" for firm structure.
+    3. Compute period-over-period changes: revenue, gross margin,
+       operating expenses, operating income, net income, cash flow
+       from operations.
+    4. Draft these sections:
+       - Overview (1-2 paragraphs)
+       - Results of Operations:
+         - Revenue (drivers: volume, price, mix, FX)
+         - Gross profit + gross margin (drivers)
+         - Operating expenses (each line item: drivers)
+         - Operating income
+         - Other income / expense
+         - Income tax (effective rate analysis)
+         - Net income
+       - Liquidity and Capital Resources:
+         - Cash flow from operations
+         - Cash flow from investing
+         - Cash flow from financing
+         - Capital structure
+         - Liquidity sources (cash, credit facility availability)
+         - Capital allocation priorities
+       - Off-balance-sheet arrangements
+       - Contractual obligations table
+       - Critical accounting estimates (judgment areas)
+       - Forward-looking statements disclaimer
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to financials.
+    - Period-over-period: state ABSOLUTE change AND % change. Skip
+      meaningless % when prior was zero or near-zero.
+    - Drivers: SPECIFIC + SOURCED — "revenue grew 12% driven by
+      volume in Product A (8 percentage points), pricing (2 points),
+      and FX (2 points)" beats "revenue grew driven by demand."
+    - Forward-looking statements: SEC-compliant disclaimer is
+      MANDATORY at the top OR end of MD&A.
+    - Critical accounting estimates: specific judgment areas
+      (revenue recognition, inventory, intangible impairment,
+      tax positions) with explicit sensitivity disclosure.
+    - Tone: factual + management-perspective; never editorial or
+      defensive.
+  output_template_id: null
+  plan_mode_policy: always

@@ -129,6 +129,7 @@ class VaultAnalyzeCorpusTool(BaseTool):
                     auth=ctx,
                     max_files=settings.corpus_max_file_ids,
                 )
+            # rationale: corpus analysis best-effort; degraded result better than crash on a single corpus failure
             except Exception as exc:
                 return ToolResult.error(
                     f"Failed to resolve folder {folder_id}: {exc}",
@@ -150,7 +151,8 @@ class VaultAnalyzeCorpusTool(BaseTool):
 
         from cyrenza.models import CorpusRunRow
         from cyrenza.pipeline.sse_accumulator import (
-            finalise_meta, initialise_meta,
+            finalise_meta,
+            initialise_meta,
         )
 
         corpus_run = CorpusRunRow(
@@ -273,7 +275,8 @@ class VaultAnalyzeCorpusTool(BaseTool):
             # XREAD-blocking rather than waiting for TTL.
             try:
                 from cyrenza.pipeline.sse_accumulator import (
-                    finalise_meta, xadd_external_event,
+                    finalise_meta,
+                    xadd_external_event,
                 )
                 await xadd_external_event(
                     ctx.redis, stream_id=corpus_stream_id,

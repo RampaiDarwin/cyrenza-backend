@@ -11,7 +11,7 @@ import pytest
 
 class TestLagMetricRegistration:
     def test_gauge_registered(self):
-        from cyrenza.observability.metrics import EVENT_LOOP_LAG, _METRICS_AVAILABLE
+        from cyrenza.observability.metrics import _METRICS_AVAILABLE, EVENT_LOOP_LAG
 
         assert _METRICS_AVAILABLE
         # The Gauge carries its metric name on the ._name attr.
@@ -44,8 +44,8 @@ class TestSamplerTask:
         """When the loop is blocked by synchronous sleep during a sampling
         window, the lag gauge should reflect a measurable lag."""
         from cyrenza.observability.metrics import (
-            event_loop_lag_sampler,
             EVENT_LOOP_LAG,
+            event_loop_lag_sampler,
         )
 
         # Reset gauge.
@@ -97,8 +97,8 @@ class TestSseAlias:
         record_tool_call, updating the canonical cyrenza_tool_duration_seconds
         histogram."""
         from cyrenza.observability.metrics import (
-            record_sse_tool_execution,
             TOOL_CALLS_TOTAL,
+            record_sse_tool_execution,
         )
 
         before = TOOL_CALLS_TOTAL.labels(

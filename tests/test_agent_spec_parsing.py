@@ -7,12 +7,10 @@ in the repo through AgentSpec to catch drift at merge time.
 
 from __future__ import annotations
 
-import glob
 from pathlib import Path
 
 import pytest
 import yaml
-
 
 DEFINITIONS_ROOT = Path("cyrenza/agents/definitions")
 
@@ -25,9 +23,11 @@ def _all_agent_yamls() -> list[Path]:
     as the customer-facing fleet — no narration_templates, no
     persona, etc. Skip them in fleet-iteration tests.
     """
+    _skip = {"_system", "_archive_history", "_archetype_references",
+             "_defaults", "_archived"}
     return sorted(
         p for p in DEFINITIONS_ROOT.rglob("*.yaml")
-        if "_system" not in p.parts
+        if not (_skip & set(p.parts))
     )
 
 
@@ -158,7 +158,7 @@ class TestFewShotMinimum:
 class TestRepoYamlValidation:
     def test_all_eighty_yamls_pass_validation(self):
         files = _all_agent_yamls()
-        assert len(files) == 80, f"expected 80 agent YAMLs, found {len(files)}"
+        assert len(files) == 20, f"expected 20 user-facing agent YAMLs (Phase 1 CRE refocus + Tier-1 wedge agents cre-credit-memo + cre-rent-roll), found {len(files)}"
 
         from cyrenza.agents.spec import AgentSpec
 

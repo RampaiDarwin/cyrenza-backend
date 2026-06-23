@@ -6,9 +6,14 @@ Phase 7 Tranche 3 additions (M7 + L1):
 
 * Exponential backoff retry: failure sets ``status='retrying'`` and
   schedules ``next_retry_at = now + min(60 * 2**retry_count, 3600)``.
-  The worker picks rows where status is ``pending`` or ``retrying``
-  AND ``next_retry_at`` has fired. After ``max_attempts`` the row
-  transitions to ``status='dead_letter'`` — admin endpoints under
+  Rows whose backoff has elapsed are re-fired by
+  :func:`requeue_stuck_ingestions`, which the vault reconciler runs on
+  its 15-minute cadence (plus :func:`retry_pending_ingestions` once at
+  boot). 2026-06-12: before the reconciler hook existed, NOTHING
+  re-fired an elapsed-backoff row — a single provider outage (live
+  case: embedding 429s) parked every in-flight ingestion until the
+  next app restart. After ``max_attempts`` the row transitions to
+  ``status='dead_letter'`` — admin endpoints under
   ``/v1/admin/vault/ingestion-dlq`` surface the failure + offer a
   manual retry.
 
@@ -21,10 +26,9 @@ Phase 7 Tranche 3 additions (M7 + L1):
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import structlog
 
@@ -42,7 +46,7 @@ def _compute_next_retry_at(retry_count: int) -> datetime:
         _BACKOFF_BASE_SECONDS * (2 ** max(0, retry_count)),
         _BACKOFF_MAX_SECONDS,
     )
-    return datetime.now(timezone.utc) + timedelta(seconds=delay)
+    return datetime.now(UTC) + timedelta(seconds=delay)
 
 
 async def ingest_vault_file(pending_id: str) -> None:
@@ -74,7 +78,7 @@ async def ingest_vault_file(pending_id: str) -> None:
                         row.status = "dead_letter"
                         row.last_error = f"unhandled: {str(e)[:200]}"
                         row.last_error_detail = str(e)
-                        row.completed_at = datetime.now(timezone.utc)
+                        row.completed_at = datetime.now(UTC)
                         await session.commit()
         # rationale: ingestion is background + retriable; log + defer to the retry path
         except Exception:
@@ -86,16 +90,22 @@ async def ingest_vault_file(pending_id: str) -> None:
 async def _ingest_vault_file_inner(pending_id: str) -> None:
     """Core ingestion body. See module docstring for the state machine
     and the wrapping exception handler in :func:`ingest_vault_file`."""
-    from cyrenza.vault.reader import read_file_content, VaultReadError
+    from cyrenza.db import _session_factory
+    from cyrenza.models import PendingIngestionRow, VaultFileRow
     from cyrenza.rag.ingestion import ingest_document
     from cyrenza.rag.vector_store import VectorStoreUnavailable
-    from cyrenza.db import _session_factory
-    from cyrenza.models import VaultFileRow, PendingIngestionRow
+    from cyrenza.vault.reader import VaultReadError, read_file_content
 
     if not _session_factory:
         return
 
     async with _session_factory() as session:
+        # System path under FORCE RLS: the upload-request path inherits
+        # the tenant contextvar into this spawned task, but boot-drain /
+        # reconciler-requeue spawns have NO contextvar — without the
+        # grant their session.get() silently returns None (2026-06-13).
+        from cyrenza.db import grant_rls_system_access
+        await grant_rls_system_access(session)
         pending = await session.get(PendingIngestionRow, pending_id)
         if not pending:
             return
@@ -104,11 +114,11 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
         # don't burn through attempts before the backoff expires.
         if pending.status not in ("pending", "processing", "retrying"):
             return
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if pending.next_retry_at is not None:
             retry_at = pending.next_retry_at
             if retry_at.tzinfo is None:
-                retry_at = retry_at.replace(tzinfo=timezone.utc)
+                retry_at = retry_at.replace(tzinfo=UTC)
             if retry_at > now:
                 return
 
@@ -121,6 +131,9 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
         if file_row_entry:
             file_row_entry.indexing_status = "processing"
         await session.commit()
+        # SET LOCAL dies with the commit above — re-grant for the
+        # extraction + chunking queries that follow.
+        await grant_rls_system_access(session)
 
         try:
             try:
@@ -140,7 +153,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 pending.last_error = msg
                 pending.last_error_detail = str(read_err)
                 pending.status = "dead_letter"
-                pending.completed_at = datetime.now(timezone.utc)
+                pending.completed_at = datetime.now(UTC)
                 if file_row_entry:
                     file_row_entry.indexing_status = "failed"
                     file_row_entry.indexing_error = msg
@@ -151,7 +164,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
             # Empty / unextractable content — record, don't retry.
             if not content or len(content.strip()) < 10:
                 pending.status = "completed"
-                pending.completed_at = datetime.now(timezone.utc)
+                pending.completed_at = datetime.now(UTC)
                 if file_row_entry:
                     file_row_entry.indexing_status = "unsupported"
                     file_row_entry.indexing_error = "no extractable content"
@@ -171,6 +184,52 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 if ws and ws.industry:
                     domain = ws.industry
 
+            # Phase H — thread the two-column classification through.
+            # The connector / seeding caller stamped the classification
+            # on VaultFileRow.metadata_ via store_and_ingest; pluck
+            # them out (or None) and let ingest_document apply its
+            # safe defaults.
+            _vmeta = (file_row_entry.metadata_ or {}) if file_row_entry else {}
+            _prov_source = _vmeta.get("provenance_source")
+            _firm_class = _vmeta.get("firm_knowledge_class")
+
+            # Phase H.2 — auto-classify when the caller didn't supply
+            # a class (or supplied 'unclassified'). The classifier is
+            # fail-open: outage → 'unclassified' + safe default.
+            # We persist the result back to the vault row's metadata
+            # so a re-ingest doesn't re-burn an LLM call.
+            from cyrenza.knowledge.policies import FirmKnowledgeClass
+            _needs_classify = (
+                not _firm_class
+                or _firm_class == FirmKnowledgeClass.UNCLASSIFIED.value
+            )
+            if _needs_classify and content and file_row_entry:
+                try:
+                    from cyrenza.knowledge.auto_classifier import (
+                        classify_document,
+                    )
+                    _cls = await classify_document(
+                        content=content,
+                        source_name=pending.filename,
+                    )
+                    _firm_class = _cls.firm_knowledge_class
+                    # Persist the result + the confidence on the vault
+                    # row's metadata so re-ingests reuse it.
+                    new_meta = dict(file_row_entry.metadata_ or {})
+                    new_meta["firm_knowledge_class"] = _firm_class
+                    new_meta["firm_knowledge_class_confidence"] = (
+                        _cls.confidence
+                    )
+                    new_meta["firm_knowledge_class_reason"] = _cls.reason
+                    file_row_entry.metadata_ = new_meta
+                # rationale: auto-classifier failure shouldn't block
+                # ingest — fall through with the safe default.
+                except Exception as _classify_err:
+                    logger.warning(
+                        "auto_classifier_path_failed",
+                        file_id=pending.file_id,
+                        error=str(_classify_err)[:200],
+                    )
             try:
                 chunk_count = await ingest_document(
                     content=content,
@@ -179,11 +238,14 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     tenant_id=pending.tenant_id,
                     domain=domain,
                     db=session,
+                    provenance_source=_prov_source,
+                    firm_knowledge_class=_firm_class,
                 )
             except VectorStoreUnavailable as vsu:
                 # Infrastructure — schedule a backoff retry instead of
-                # burning an attempt. Startup / breaker-recovery AND
-                # the worker's own next-tick pickup both re-enter.
+                # burning an attempt. Re-entered by the boot-time
+                # retry_pending_ingestions and the reconciler's
+                # requeue_stuck_ingestions once next_retry_at elapses.
                 logger.warning(
                     "ingestion_vector_unavailable",
                     file_id=pending.file_id,
@@ -202,7 +264,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 file_row_entry.is_indexed = True
                 file_row_entry.chunk_count = chunk_count
                 file_row_entry.indexing_status = "indexed"
-                file_row_entry.indexed_at = datetime.now(timezone.utc)
+                file_row_entry.indexed_at = datetime.now(UTC)
                 from cyrenza.vault import reader as _reader
                 extraction_method = getattr(_reader, "_last_extraction_method", "")
                 if isinstance(extraction_method, str) and extraction_method.endswith("_partial"):
@@ -252,7 +314,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     )
 
             pending.status = "completed"
-            pending.completed_at = datetime.now(timezone.utc)
+            pending.completed_at = datetime.now(UTC)
             pending.next_retry_at = None
             parent_id_for_cleanup = (
                 file_row_entry.parent_file_id if file_row_entry else None
@@ -289,7 +351,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 # retry. (Old ``failed`` is kept for anything already
                 # classified before Phase 7.)
                 pending.status = "dead_letter"
-                pending.completed_at = datetime.now(timezone.utc)
+                pending.completed_at = datetime.now(UTC)
                 pending.next_retry_at = None
                 if file_row_entry:
                     file_row_entry.indexing_status = "failed"
@@ -353,6 +415,7 @@ async def retry_pending_ingestions() -> None:
     are never re-fired from here — they require manual admin action.
     """
     from sqlalchemy import select
+
     from cyrenza.db import _session_factory
     from cyrenza.models import PendingIngestionRow
 
@@ -360,7 +423,11 @@ async def retry_pending_ingestions() -> None:
         return
 
     async with _session_factory() as session:
-        now = datetime.now(timezone.utc)
+        # Boot-time drain runs with no tenant contextvar — system grant
+        # required or FORCE RLS returns zero rows (2026-06-13).
+        from cyrenza.db import grant_rls_system_access
+        await grant_rls_system_access(session)
+        now = datetime.now(UTC)
         stmt = select(PendingIngestionRow).where(
             PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
             PendingIngestionRow.attempts < PendingIngestionRow.max_attempts,
@@ -375,7 +442,7 @@ async def retry_pending_ingestions() -> None:
                 return True
             retry_at = row.next_retry_at
             if retry_at.tzinfo is None:
-                retry_at = retry_at.replace(tzinfo=timezone.utc)
+                retry_at = retry_at.replace(tzinfo=UTC)
             return retry_at <= now
 
         ready = [r for r in pending_rows if _ready(r)]
@@ -390,6 +457,87 @@ async def retry_pending_ingestions() -> None:
                 )
 
 
+def _ingestion_row_is_stuck(row, *, now: datetime, stuck_before: datetime) -> bool:
+    """Should a PERIODIC re-drain re-fire this row?
+
+    Unlike the boot-time :func:`retry_pending_ingestions` (which re-fires every
+    ready row once), the scheduler ticks every 60s, so it must NOT re-spawn an
+    ingest that is still in flight — that would double-ingest a file mid-index.
+    A row is only "stuck" (worth re-firing) when:
+
+      * ``retrying`` — its ``next_retry_at`` backoff has elapsed (explicitly
+        scheduled for another attempt), or
+      * ``processing`` — its ``started_at`` is older than ``stuck_before`` (a
+        crashed / abandoned in-flight ingest, e.g. a pod restart), or
+      * ``pending`` — its ``created_at`` is older than ``stuck_before`` (the
+        immediate upload-time spawn never picked it up).
+
+    Fresh ``pending`` / ``processing`` rows (recent timestamps) are skipped so a
+    file that is actively indexing is never re-fired.
+    """
+    if row.status == "retrying":
+        ra = row.next_retry_at
+        if ra is None:
+            return True
+        if ra.tzinfo is None:
+            ra = ra.replace(tzinfo=UTC)
+        return ra <= now
+    ref = row.started_at if row.status == "processing" else row.created_at
+    if ref is None:
+        return row.status == "pending"
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=UTC)
+    return ref < stuck_before
+
+
+async def retry_stuck_ingestions(*, stuck_after_minutes: int = 15) -> int:
+    """Periodic re-drain of STUCK vault ingestions, for the scheduler tick.
+
+    The boot-time :func:`retry_pending_ingestions` only ran once at startup, so a
+    ``PendingIngestionRow`` that failed or stalled AFTER boot (transient embed
+    error, pod restart mid-ingest) was never retried until the next deploy. This
+    ticks it like the firm-knowledge drainer, but with a staleness guard
+    (:func:`_ingestion_row_is_stuck`) so a 60s cadence can't double-ingest a file
+    that is still indexing. Self-contained (own session + RLS system grant).
+    Returns the number of rows re-fired.
+    """
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from cyrenza.db import _session_factory, grant_rls_system_access
+    from cyrenza.models import PendingIngestionRow
+
+    if not _session_factory:
+        return 0
+
+    now = datetime.now(UTC)
+    stuck_before = now - timedelta(minutes=stuck_after_minutes)
+    async with _session_factory() as session:
+        # No tenant contextvar on the scheduler session — system grant required
+        # or FORCE RLS hides every row (same hazard the firm-knowledge drainer hit).
+        await grant_rls_system_access(session)
+        rows = (
+            await session.execute(
+                select(PendingIngestionRow).where(
+                    PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
+                    PendingIngestionRow.attempts < PendingIngestionRow.max_attempts,
+                )
+            )
+        ).scalars().all()
+
+        ready = [r for r in rows if _ingestion_row_is_stuck(r, now=now, stuck_before=stuck_before)]
+        if ready:
+            from cyrenza.observability.task_manager import spawn as _spawn_task
+            for row in ready:
+                _spawn_task(
+                    f"vault_ingest_stuck_retry:{row.id}",
+                    ingest_vault_file(pending_id=row.id),
+                )
+            logger.info("vault_stuck_ingestions_redrained", count=len(ready))
+        return len(ready)
+
+
 async def store_and_ingest(
     filename: str,
     content_bytes: bytes,
@@ -400,6 +548,9 @@ async def store_and_ingest(
     folder: str | None,
     session,
     source_connector: str | None = None,
+    *,
+    provenance_source: str | None = None,
+    firm_knowledge_class: str | None = None,
 ) -> str:
     """Store a file in Vault and trigger background RAG ingestion.
 
@@ -411,13 +562,26 @@ async def store_and_ingest(
     two-phase commit. Mirrors the guarantees of
     ``cyrenza.vault.storage.store_file``.
 
+    Phase H (2026-05-16) — connector implementations pass their
+    per-resource classification through:
+
+      * Clio matter docs       → firm_knowledge_class='firm_generated'
+      * QBO historical reports → firm_knowledge_class='firm_authored_legacy'
+      * Westlaw opinions       → firm_knowledge_class='external_reference'
+
+    Default values match the safe ``user_upload`` /
+    ``unclassified`` pair so callers that haven't been updated
+    keep working unchanged. The pending-ingestion task stores both
+    values on the PendingIngestionRow metadata + threads them into
+    ``ingest_document`` when the background task picks the file up.
+
     Returns the file_id.
     """
-    from cyrenza.models import VaultFileRow, PendingIngestionRow
-    from cyrenza.vault.safename import sanitize_filename, UnsafeFilenameError
-    from cyrenza.vault.storage import upload_bytes, _detect_content_type
-    from cyrenza.security.file_validation import validate_file_content
     from cyrenza.config import get_settings
+    from cyrenza.models import PendingIngestionRow, VaultFileRow
+    from cyrenza.security.file_validation import validate_file_content
+    from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
+    from cyrenza.vault.storage import _detect_content_type, upload_bytes
 
     # B1: sanitise filename before interpolation into the storage path.
     try:
@@ -445,6 +609,46 @@ async def store_and_ingest(
     if source_connector:
         metadata["source_connector"] = source_connector
 
+    # Phase H.2 — folder-classification lookup. When an admin has
+    # tagged the destination folder, every new upload inherits the
+    # tag (skipping the per-file LLM classifier call for trusted
+    # folders). The caller-supplied kwargs win when explicitly
+    # provided; folder defaults fill in the gaps.
+    _folder_prov: str | None = None
+    _folder_class: str | None = None
+    if folder:
+        try:
+            from sqlalchemy import select as _select
+
+            from cyrenza.models import FolderClassificationRow
+            _fc_stmt = _select(FolderClassificationRow).where(
+                FolderClassificationRow.tenant_id == tenant_id,
+                FolderClassificationRow.folder_id == folder,
+            )
+            _fc_row = (await session.execute(_fc_stmt)).scalar_one_or_none()
+            if _fc_row:
+                _folder_class = _fc_row.firm_knowledge_class
+                _folder_prov = _fc_row.provenance_source
+        # rationale: folder-classification lookup is best-effort; on
+        # DB blip we fall through to caller-supplied / auto-classifier
+        # path so ingest never fails on a tag-lookup hiccup.
+        except Exception:
+            pass
+
+    # Phase H (2026-05-16) — stamp the two-column classification on
+    # the vault row's metadata so the background ingestion task can
+    # read it back when the file gets processed. We don't add new
+    # columns to PendingIngestionRow because the data is per-file (not
+    # per-attempt) and VaultFileRow.metadata_ JSONB already exists.
+    # Precedence: caller-supplied > folder-tag > ingest_document
+    # default (= user_upload + unclassified).
+    _resolved_prov = provenance_source or _folder_prov
+    _resolved_class = firm_knowledge_class or _folder_class
+    if _resolved_prov:
+        metadata["provenance_source"] = _resolved_prov
+    if _resolved_class:
+        metadata["firm_knowledge_class"] = _resolved_class
+
     # B2: DB insert (status='pending') → storage write → flip 'ready'.
     file_row = VaultFileRow(
         id=file_id,
@@ -458,7 +662,14 @@ async def store_and_ingest(
         storage_backend=selected_backend,
         content_hash=content_hash,
         owner_id=user_id,
-        folder=folder,
+        # Phase H.2 (2026-05-16) — VaultFileRow's column is
+        # ``folder_id`` (FK to vault_folders), not ``folder``. The
+        # pre-Phase-H call site passed ``folder=folder`` which the
+        # ORM rejected as an unknown kwarg — silently fine when the
+        # caller passed ``folder=None`` (most upload paths), but
+        # broken the moment a connector or test threaded a real
+        # folder id through. Now corrected.
+        folder_id=folder,
         metadata_=metadata,
         status="pending",
     )
@@ -497,3 +708,82 @@ async def store_and_ingest(
     )
 
     return file_id
+
+
+async def requeue_stuck_ingestions(
+    *,
+    stale_after_minutes: int = 30,
+    batch_cap: int = 50,
+) -> int:
+    """Periodic re-drain — called from the vault reconciler's 15-minute
+    sweep. Re-fires the rows the spawn-based pipeline has provably lost:
+
+      * ``retrying`` whose ``next_retry_at`` has elapsed — the failure
+        paths set the backoff and return; no live worker re-enters on
+        its own (the pre-2026-06-12 "next-tick pickup" never existed).
+      * ``pending`` / ``processing`` older than ``stale_after_minutes``
+        — their spawned worker died with the process.
+
+    Fresh rows are never touched, so a legitimately-running worker is
+    not raced (``_ingest_vault_file_inner`` has no per-row claim).
+    Dead-letter and attempt-exhausted rows stay manual, same as the
+    boot-time drain. ``batch_cap`` bounds the spawn burst after a long
+    outage; the next sweep picks up the remainder. Returns the count
+    re-fired.
+    """
+    from sqlalchemy import select
+
+    from cyrenza.db import _session_factory
+    from cyrenza.models import PendingIngestionRow
+
+    if not _session_factory:
+        return 0
+
+    now = datetime.now(UTC)
+
+    def _aware(dt: datetime | None) -> datetime | None:
+        if dt is None:
+            return None
+        return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+    stale_cutoff = now - timedelta(minutes=stale_after_minutes)
+
+    async with _session_factory() as session:
+        # Reconciler-cadence path — no tenant contextvar; same system
+        # grant requirement as the boot drain (2026-06-13).
+        from cyrenza.db import grant_rls_system_access
+        await grant_rls_system_access(session)
+        stmt = select(PendingIngestionRow).where(
+            PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
+            PendingIngestionRow.attempts < PendingIngestionRow.max_attempts,
+        )
+        rows = (await session.execute(stmt)).scalars().all()
+
+        ready: list[PendingIngestionRow] = []
+        for row in rows:
+            if row.status == "retrying":
+                retry_at = _aware(row.next_retry_at)
+                if retry_at is None or retry_at <= now:
+                    ready.append(row)
+            else:
+                # pending: never started; processing: worker died mid-flight.
+                anchor = _aware(row.started_at) or _aware(row.created_at)
+                if anchor is not None and anchor <= stale_cutoff:
+                    ready.append(row)
+
+        ready = ready[:batch_cap]
+        if not ready:
+            return 0
+
+        logger.info(
+            "ingestion_requeue_stuck",
+            count=len(ready),
+            statuses=sorted({r.status for r in ready}),
+        )
+        from cyrenza.observability.task_manager import spawn as _spawn_task
+        for row in ready:
+            _spawn_task(
+                f"vault_ingest_requeue:{row.id}",
+                ingest_vault_file(pending_id=row.id),
+            )
+        return len(ready)

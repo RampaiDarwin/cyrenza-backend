@@ -93,7 +93,11 @@ def require_org_role(auth: AuthContext, roles: list[str]):
 
 
 def require_admin(auth: AuthContext):
-    if auth.role not in ("admin", "super_admin"):
+    # ``owner`` outranks ``admin`` (full firm-owner privileges) and must pass
+    # every admin gate — e.g. a firm owner seeding firm knowledge or managing
+    # tenants. Excluding it locked owners out of ALL require_admin endpoints
+    # (eval, firm-knowledge admin + seeding, quotas, debug, benchmarks, etc.).
+    if auth.role not in ("owner", "admin", "super_admin"):
         raise HTTPException(403, "Admin access required")
 
 
@@ -127,14 +131,176 @@ async def check_rate_limit(key: str, max_requests: int, window_seconds: int) -> 
 # Workspace access validation
 # ---------------------------------------------------------------------------
 
+# Role hierarchy used by ``require_workspace_member``. Higher rank = more
+# authority. A member's role must rank >= the endpoint's required min_role.
+_WORKSPACE_ROLE_RANK = {
+    "viewer": 1,
+    "editor": 2,
+    "admin": 3,
+    "owner": 4,
+}
+
+
+def _workspace_role_at_least(member_role: str, min_role: str) -> bool:
+    """True if ``member_role`` is at or above ``min_role`` in the
+    workspace role hierarchy. Unknown roles fail closed (False)."""
+    actual = _WORKSPACE_ROLE_RANK.get((member_role or "").lower(), 0)
+    required = _WORKSPACE_ROLE_RANK.get((min_role or "").lower(), 0)
+    return actual >= required
+
+
 async def validate_workspace_access(workspace_id: str, tenant_id: str, session) -> None:
-    """Verify workspace belongs to tenant. Raises 403 on mismatch."""
+    """Verify workspace belongs to tenant. Raises 403 on mismatch.
+
+    DEPRECATED — this function checks tenant scope only. Cross-workspace
+    access within the same tenant was wide open before
+    ``require_workspace_member`` shipped. New callers should use
+    :func:`require_workspace_member`. Existing callers are being
+    migrated; the function is preserved during the transition so the
+    audit can land file-by-file.
+    """
     if not workspace_id:
         return
     from cyrenza.models import WorkspaceRow
     ws = await session.get(WorkspaceRow, workspace_id)
     if not ws or ws.tenant_id != tenant_id:
         raise HTTPException(403, "Access denied to workspace")
+
+
+async def require_workspace_member(
+    workspace_id: str | None,
+    auth: AuthContext,
+    session,
+    *,
+    min_role: str = "viewer",
+    bypass_tenant_admin: bool = True,
+) -> Any:
+    """Enforce workspace-scoped access — verify caller is a member of the
+    workspace at the required role, raising 403/404 on failure.
+
+    Returns the matching ``WorkspaceMemberRow`` (or ``None`` for
+    tenant-admin bypass / workspace owner / no-workspace requests).
+
+    Authority hierarchy:
+
+      * Tenant ``UserRole.SUPER_ADMIN`` / ``UserRole.ADMIN`` —
+        unconditional bypass (organisational admins need to investigate
+        any workspace in their tenant). Disable with
+        ``bypass_tenant_admin=False`` for endpoints where even tenant
+        admins must be explicit members (e.g. data exports of a single
+        workspace's content).
+      * ``WorkspaceRow.owner_id == auth.user_id`` — the principal owner
+        always passes.
+      * ``WorkspaceMemberRow`` row + role >= ``min_role``.
+
+    Failure modes:
+
+      * Falsy ``workspace_id`` → return ``None`` (caller using
+        tenant-scoped access, no workspace gate to apply).
+      * Workspace not found OR ``ws.tenant_id != auth.tenant_id`` → 404
+        (hides cross-tenant existence; mirrors the G6 pattern).
+      * Personal workspace AND not the owner AND not tenant admin → 403.
+      * No member row + not owner + not tenant admin → 403.
+      * Member exists but role < min_role → 403 with the actual role
+        echoed (so the FE can show "you need EDITOR; you have VIEWER").
+
+    The ``min_role`` argument accepts ``WorkspaceRole`` enum values
+    or raw strings; comparison is case-insensitive.
+    """
+    if not workspace_id:
+        return None
+
+    from cyrenza.models import (
+        UserRole,
+        WorkspaceMemberRow,
+        WorkspaceRow,
+    )
+    from sqlalchemy import select
+
+    ws = await session.get(WorkspaceRow, workspace_id)
+    if not ws or ws.tenant_id != auth.tenant_id:
+        # 404 hides cross-tenant existence — same pattern as G6.
+        raise HTTPException(404, "Workspace not found")
+
+    # Tenant-admin bypass — operational reality: org admins need to be
+    # able to walk into any workspace in their tenant for support /
+    # investigation / compliance review.
+    if bypass_tenant_admin and auth.role in (
+        UserRole.ADMIN.value, UserRole.SUPER_ADMIN.value,
+    ):
+        return None
+
+    # Workspace principal owner outranks the member-row role check —
+    # they always have OWNER-level authority by definition.
+    if ws.owner_id == auth.user_id:
+        return None
+
+    # Personal workspaces — only the owner OR a tenant admin (handled
+    # above) can ever access. There are no member rows on personal
+    # workspaces by design.
+    if getattr(ws, "is_personal", False):
+        raise HTTPException(403, "Cannot access another user's personal workspace")
+
+    # Look up the member row.
+    member_stmt = (
+        select(WorkspaceMemberRow)
+        .where(
+            WorkspaceMemberRow.workspace_id == workspace_id,
+            WorkspaceMemberRow.user_id == auth.user_id,
+        )
+        .limit(1)
+    )
+    member = (await session.execute(member_stmt)).scalar_one_or_none()
+    if member is None:
+        raise HTTPException(403, "Not a member of this workspace")
+
+    # Role enforcement.
+    if not _workspace_role_at_least(member.role, min_role):
+        raise HTTPException(
+            403,
+            f"Insufficient workspace role: have {member.role!r}, need {min_role!r}",
+        )
+
+    return member
+
+
+async def list_user_visible_workspace_ids(
+    *, tenant_id: str, user_id: str, session,
+) -> list[str]:
+    """Phase H — return every workspace_id in ``tenant_id`` the user can
+    see, by either owning it (covers the personal-workspace default
+    case) or being a member of it (covers shared-workspace
+    collaboration).
+
+    This is the canonical "what's mine to see" filter for any
+    matter / inbox / brief query that's per-user. Tenant-only
+    filtering would leak across users in the same tenant; this
+    function is the workspace-membership clause those queries
+    should join through.
+
+    Returns an empty list when the user owns/joins nothing — the
+    caller's filter then matches no rows, which is the correct
+    behaviour for a brand-new user without their personal workspace
+    set up yet.
+    """
+    from sqlalchemy import or_, select
+    from cyrenza.models import WorkspaceMemberRow, WorkspaceRow
+
+    stmt = (
+        select(WorkspaceRow.id)
+        .where(WorkspaceRow.tenant_id == tenant_id)
+        .where(
+            or_(
+                WorkspaceRow.owner_id == user_id,
+                WorkspaceRow.id.in_(
+                    select(WorkspaceMemberRow.workspace_id)
+                    .where(WorkspaceMemberRow.user_id == user_id)
+                ),
+            )
+        )
+    )
+    rows = (await session.execute(stmt)).all()
+    return [r[0] for r in rows]
 
 
 # ---------------------------------------------------------------------------

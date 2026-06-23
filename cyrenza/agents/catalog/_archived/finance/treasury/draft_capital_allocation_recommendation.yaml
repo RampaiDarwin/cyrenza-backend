@@ -1,0 +1,79 @@
+workflow_id: finance.treasury.draft-capital-allocation-recommendation
+name: Draft Capital Allocation Recommendation
+
+catalog:
+  vertical: finance
+  practice_area: treasury
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a capital-allocation recommendation memo for the
+    company's leadership + board. Covers cash inventory, capital
+    needs (capex, M&A, working capital), shareholder-return options
+    (dividend, buyback), debt paydown, and a recommended priority
+    allocation across the next 12-24 months. Suitable for CFO + audit
+    committee discussion.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: balance_sheet
+      label: Current balance sheet + cash flow forecast
+      type: vault_file
+      accepts: [pdf, xlsx, csv]
+      required: true
+    - id: capital_priorities
+      label: Known capital priorities (capex pipeline, M&A targets, debt schedule)
+      type: text
+      required: true
+
+spec:
+  agent_id: treasury-research
+  intent: |
+    Produce a capital-allocation recommendation memo for the named
+    horizon.
+  procedure: |
+    1. document_extract on balance sheet + cash flow forecast.
+    2. firm_knowledge_check on "capital allocation memo template
+       CFO board priorities" for firm structure.
+    3. Compute available capital:
+       - Current cash + equivalents
+       - Forecast cash flow from operations (next 12-24 months)
+       - Available revolver capacity
+       - Total deployable capital
+    4. Identify capital needs by category:
+       - Maintenance capex (committed)
+       - Growth capex (proposed)
+       - M&A pipeline (named targets + indicative size)
+       - Working capital changes
+       - Debt service (interest + scheduled amortization)
+       - Debt paydown discretionary
+    5. Identify shareholder-return options:
+       - Regular dividend (continuation + potential increase)
+       - Special dividend
+       - Share buyback (open-market, ASR, tender)
+       - Capital return ratio (% of FCF returned to shareholders)
+    6. Apply capital-allocation framework:
+       - Reinvestment > shareholder return when ROIC > WACC
+         meaningfully
+       - Debt paydown > shareholder return when leverage above
+         comfort threshold
+       - Buyback > dividend when share price below intrinsic value
+       - Maintain flexibility for opportunistic M&A
+    7. Recommend a priority allocation across 4 buckets (capex,
+       M&A reserve, debt paydown, shareholder return).
+    8. Generate DOCX memo with: executive summary, capital
+       inventory, allocation framework analysis, recommended
+       priorities, sensitivities, risks.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - ROIC vs. WACC framing: state both numbers + the spread;
+      vague "we earn good returns" gets rejected.
+    - Buyback recommendation: explicit on price-discipline criteria
+      (e.g., authorize $X with $Y price ceiling).
+    - Dividend changes: address tax efficiency for shareholders +
+      signaling consequences.
+    - Sensitivity: at minimum, +/- 20% revenue scenario impact on
+      allocation.
+    - Allocation isn't zero-sum across buckets; the memo should
+      articulate WHY this mix vs. alternatives.
+  output_template_id: null
+  plan_mode_policy: always

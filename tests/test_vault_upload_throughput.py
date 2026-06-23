@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 
 import pytest
+
 from tests.conftest import auth_headers
 
 
@@ -139,7 +140,8 @@ class TestConcurrencySemaphoreSettings:
     async def test_semaphore_initialises_with_settings_cap(self, test_client):
         from cyrenza.config import get_settings
         from cyrenza.routers.vault import (
-            _get_upload_semaphore, _upload_semaphore_caps,
+            _get_upload_semaphore,
+            _upload_semaphore_caps,
         )
 
         _get_upload_semaphore("t-sem", "u-sem")
@@ -150,8 +152,9 @@ class TestConcurrencySemaphoreSettings:
     @pytest.mark.asyncio
     async def test_idle_semaphore_gc_removes_unheld(self, test_client):
         from cyrenza.routers.vault import (
-            _get_upload_semaphore, gc_idle_upload_semaphores,
+            _get_upload_semaphore,
             _upload_semaphores,
+            gc_idle_upload_semaphores,
         )
         sem = _get_upload_semaphore("t-gc", "u-gc")
         assert ("t-gc", "u-gc") in _upload_semaphores
@@ -167,8 +170,8 @@ class TestEffectiveBulkMax:
 
     @pytest.mark.asyncio
     async def test_default_bulk_max_returned(self, test_client):
-        from cyrenza.routers.vault import _effective_bulk_max
         from cyrenza.config import get_settings
+        from cyrenza.routers.vault import _effective_bulk_max
 
         app = test_client._transport.app  # type: ignore[attr-defined]
         override = None

@@ -22,7 +22,6 @@ from __future__ import annotations
 
 from typing import Any
 
-
 # -----------------------------------------------------------------------
 # Helper for declaring findings compactly.
 # -----------------------------------------------------------------------
@@ -541,6 +540,7 @@ WORKLOAD: list[dict[str, Any]] = [
 # (artifact_type, audience, industry) cells to reach the 48-cell nightly
 # matrix. Kept in a separate module to keep diffs clean.
 from tests.fixtures.workload_prompts_stage5 import STAGE5_CELLS  # noqa: E402
+
 WORKLOAD.extend(STAGE5_CELLS)
 
 

@@ -26,7 +26,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 async def _search_general(
     query: str, num_results: int = 10, **_: object,
-) -> "ToolResult":
+) -> ToolResult:
     """Dispatch to the legacy Parallel AI + Serper pipeline.
 
     Delegates to ``cyrenza.tools.web_search._dispatch_general_search``

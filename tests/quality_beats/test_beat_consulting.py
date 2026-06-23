@@ -6,7 +6,6 @@ import pytest
 
 from tests.quality_beats.conftest import assert_beat_quality
 
-
 CONSULTING_VOCAB = [
     "hypothesis", "MECE", "synthesise", "recommendation",
     "SWOT", "value driver", "working backwards", "stakeholder",

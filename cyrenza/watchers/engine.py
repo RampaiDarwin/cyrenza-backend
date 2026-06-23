@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -194,7 +194,7 @@ async def run_tick() -> None:
             return
 
         fired = 0
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         # PR3.D3 — per-handler timeout. A hung handler (e.g. provider
         # client without an inner timeout) used to block the whole tick;
         # at scale a single hang could starve every other watcher and
@@ -211,7 +211,7 @@ async def run_tick() -> None:
                     _dispatch_watcher(w, db=db),
                     timeout=_watcher_timeout,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning(
                     "watcher_handler_timeout",
                     watcher_id=w.id, kind=w.kind,
@@ -245,6 +245,35 @@ async def run_tick() -> None:
                 firing = await _persist_firing(w, payload, db=db)
                 await _invoke_bound_workflow(w, firing, db=db)
                 await _dispatch_notifications(w, firing, db=db)
+
+                # Phase H Week 6 — fire async-work trigger for the
+                # matter this watcher is scoped to. Watchers store
+                # entity_type / entity_id on `config` (the
+                # discriminated-union watcher config carries it for
+                # matter-scoped watchers like document_event with a
+                # matter filter). Hook drops silently when the watcher
+                # isn't matter-scoped.
+                try:
+                    from cyrenza.matters.event_hooks import (
+                        maybe_enqueue_for_watcher_firing,
+                    )
+                    _cfg = w.config or {}
+                    await maybe_enqueue_for_watcher_firing(
+                        tenant_id=w.tenant_id,
+                        entity_type=_cfg.get("entity_type"),
+                        entity_id=_cfg.get("entity_id"),
+                        watcher_id=w.id,
+                        firing_id=firing.id,
+                        db=db,
+                    )
+                # rationale: phase H trigger is best-effort — never crash the watcher loop
+                except Exception as _ph_err:
+                    logger.debug(
+                        "phase_h_watcher_trigger_failed",
+                        watcher_id=w.id,
+                        error=str(_ph_err)[:200],
+                    )
+
                 fired += 1
 
                 # Update watcher bookkeeping once per fire.
@@ -281,7 +310,7 @@ def _should_check(w: AgentWatcherRow, now: datetime) -> bool:
     try:
         from croniter import croniter
         cr = croniter(cron, last.replace(tzinfo=None))
-        next_due = cr.get_next(datetime).replace(tzinfo=timezone.utc)
+        next_due = cr.get_next(datetime).replace(tzinfo=UTC)
     # rationale: watcher tick is best-effort; one watcher's failure must not stop the others
     except Exception:
         # Unparseable cron — check every tick so the user sees firings.
@@ -304,7 +333,7 @@ async def push_document_event(
     ))
     rows = list((await db.execute(stmt)).scalars().all())
     fired = 0
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for w in rows:
         cfg = w.config or {}
         if cfg.get("connector") != connector or cfg.get("event") != event:

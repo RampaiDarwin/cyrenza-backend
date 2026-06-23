@@ -130,7 +130,7 @@ async def phase7_active_for(
     industry: str,
     *,
     tenant_id: str | None,
-    db: "AsyncSession | None" = None,
+    db: AsyncSession | None = None,
     agent_id: str | None = None,
 ) -> bool:
     """Return True when Phase 7 (expanded catalog + per-tenant override

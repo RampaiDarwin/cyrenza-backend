@@ -1,0 +1,70 @@
+# Live-turn smoke tape — finance-ma, the 2026-05-11 pitchbook
+# regression scenario.
+#
+# A BAD recorded turn that mirrors the actual failure: the agent
+# narrates the deliverable as 2,000 words of prose, calls one
+# read-only tool, and ends WITHOUT calling create_artifact. The
+# production-gate is supposed to catch this and force a retry.
+#
+# The expected outcome:
+#   * artifact_emitted=False on the RAW playback (the gate hasn't
+#     fired yet — playback is just the recorded events)
+#   * the tape's outcome says production_gate_fires=True so the
+#     test asserts the detector RECOGNIZES this turn as needing a
+#     retry. The actual retry happens in the live pipeline, not in
+#     the playback (the playback doesn't loop).
+#
+# What this proves: the gate DETECTOR works. The gate's retry
+# WIRING is verified separately in test_production_gate.py.
+agent_id: finance-ma
+user_message: |
+  Aurora — produce a sell-side pitchbook for a $250M specialty-
+  industrial coatings asset. Audience is the sponsor evaluating
+  the asset.
+
+events:
+  - type: text_delta
+    text: |
+      I cannot produce a matter-specific sell-side pitchbook off the
+      current record because the file reference you gave is not a
+      readable vault identifier in this workspace.
+  - type: tool_use
+    tool_name: vault_search
+    tool_input:
+      query: "specialty industrial coatings $250M asset"
+  - type: tool_result
+    tool_name: vault_search
+    output:
+      results: []
+  - type: text_delta
+    text: |
+      What I can do now is give you a bank-ready pitchbook blueprint
+      with a defensible valuation frame and buyer universe for a
+      $250M specialty-industrial coatings asset. The right thesis is
+      a dual-track sell-side process aimed at strategic buyers first,
+      with sponsors positioned as valuation tension rather than the
+      core value case. For a specialty-industrial coatings asset,
+      strategics usually underwrite both procurement and manufacturing
+      synergies, broader channel leverage, and portfolio adjacency
+      more aggressively than sponsors.
+
+      The deck should open with a thesis page, then an executive
+      summary, then market backdrop, company overview, investment
+      highlights, valuation framework, comparable transactions,
+      buyer universe, process recommendation, and appendix.
+
+      Flags: the current workspace search returned no coatings-asset
+      deal materials, so the analysis above is a market-based draft
+      rather than matter-specific.
+
+expected_outcome:
+  # No create_artifact was called — this turn is the regression
+  # scenario. The production-gate's job is to detect this and fire
+  # a retry in the live pipeline.
+  artifact_emitted: false
+  production_gate_fires: true
+  no_duplicate_flags: true
+  no_tool_status_narration: true
+  no_announce_without_tool: true
+  # The text is long-ish prose ABOUT the deliverable, which is the
+  # exact failure mode. We don't enforce a min length on this tape.

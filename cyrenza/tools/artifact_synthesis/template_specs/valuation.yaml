@@ -5,6 +5,36 @@ guidance: >-
   reconciliation, full DCF schedule in the Income Approach, comp set
   with adjustments in the Sales Comparison Approach. Value presented
   as a range with central tendency.
+vertical: finance
+sub_domain: Valuation
+region: global
+aliases:
+  - "valuation report"
+  - "valuation analysis"
+  - "business valuation"
+  - "enterprise valuation"
+  - "valuation opinion"
+document_dna: >-
+  Voice and conventions of a professional valuation:
+  (1) Three approaches where applicable — Income (DCF), Market (comparable
+  companies + precedent transactions), and Cost / Asset — reconciled with
+  EXPLICIT method weights.
+  (2) The Income approach shows a full DCF schedule: FCF build, WACC
+  derivation, terminal value, and a sensitivity grid on WACC x terminal
+  growth.
+  (3) The Market approach states the comp set with adjustment rationale and
+  the multiples used (EV/EBITDA, EV/Revenue, P/E).
+  (4) Value is presented as a RANGE with a central tendency — never false
+  single-point precision.
+  (5) States the valuation date, purpose, standard of value (e.g. fair
+  market value), and premise (going concern); every figure carries a source.
+required_inputs:
+  - Subject-company financials (historical + projections)
+  - WACC inputs (risk-free rate, beta, equity risk premium, cost of debt, capital structure)
+  - Comparable companies and precedent transactions
+  - Valuation date, purpose, and standard of value
+  - Normalization adjustments
+  - Terminal-growth assumption
 sections:
   - heading: Valuation Summary
     min_words: 200

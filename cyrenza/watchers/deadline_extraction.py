@@ -26,7 +26,7 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 import structlog
@@ -280,7 +280,7 @@ async def _upsert_deadline_watcher(
     a new row was inserted."""
     # Stable id so re-ingestion is idempotent.
     stable = hashlib.sha256(
-        f"{file_row.id}:{d.iso_date}:{d.action[:80]}".encode("utf-8"),
+        f"{file_row.id}:{d.iso_date}:{d.action[:80]}".encode(),
     ).hexdigest()[:32]
     existing = (await db.execute(
         select(AgentWatcherRow).where(and_(

@@ -1,0 +1,68 @@
+id: estoppel_certificate_review
+name: Estoppel Certificate Review
+guidance: >-
+  Review of tenant estoppel certificates received during a CRE
+  acquisition, refinancing, or lease-assignment. Estoppels
+  confirm the status of each lease — rent amount, paid-through
+  date, outstanding landlord obligations, tenant disputes, and
+  any offsets or claims. Material tenant-refusal or tenant-
+  modified estoppels create deal risk.
+vertical: commercial_real_estate
+sub_domain: Transactional
+region: global
+aliases:
+  - "estoppel certificate review"
+  - "estoppel review"
+  - "tenant estoppel review"
+  - "estoppel analysis"
+  - "estoppel certificate analysis"
+document_dna: >-
+  Voice and conventions of an estoppel certificate review (acquisition / refi
+  / assignment): (1) Confirms each lease's status — rent amount, paid-through
+  date, outstanding landlord obligations, tenant disputes. (2) Reconciles the
+  estoppels to the rent roll and flags discrepancies. (3) Surfaces tenant
+  claims and offsets. (4) Flags REFUSED or MODIFIED estoppels as red flags.
+  (5) States a clear recommendation; diligence-counsel register.
+required_inputs:
+  - The estoppel certificates
+  - The transaction context
+  - The rent roll / leases
+  - The expected lease terms
+  - The PSA estoppel requirements
+sections:
+  - heading: Review Scope + Transaction Context
+    min_words: 200
+    required: true
+    guidance: Transaction (acquisition / refinancing / lease-assignment), property, tenants required to deliver estoppels, deadline under purchase agreement or loan documents.
+  - heading: Estoppel Status Summary
+    min_words: 300
+    required: true
+    guidance: Estoppel status per tenant — received / outstanding / refused / modified / disputed. Percent of total rent represented by received estoppels. Material-tenant compliance.
+  - heading: Rent Roll Confirmation
+    min_words: 450
+    required: true
+    guidance: Each tenant's confirmed rent vs rent roll. Effective date of rent. Discrepancies between estoppel + rent roll flagged. Expense-reimbursement / CAM-charge confirmation. Rent-escalation schedule confirmed.
+  - heading: Term + Options
+    min_words: 350
+    required: true
+    guidance: Lease term confirmed. Extension options + option-exercise rights. Termination rights + outstanding terminations. Commencement / rent-commencement dates confirmed.
+  - heading: Outstanding Landlord Obligations
+    min_words: 400
+    required: true
+    guidance: Outstanding tenant improvement allowance + unfunded amounts. Landlord repair / maintenance obligations. Delivery-condition warranties. Free-rent periods remaining. Other landlord undertakings.
+  - heading: Tenant Claims + Offsets
+    min_words: 400
+    required: true
+    guidance: Any tenant claims against landlord (disputed CAM, lease-default-related claim, service complaints). Rent offsets claimed. Litigation between landlord + tenant. Abatement claims (business-interruption / building-condition). Renegotiation pending.
+  - heading: Modifications + Side Letters
+    min_words: 300
+    required: true
+    guidance: Confirmation that all lease amendments + side letters disclosed. Any undocumented agreements tenant will honor or disclaim. Outstanding lease-modification requests.
+  - heading: Refused + Modified Estoppels
+    min_words: 400
+    required: true
+    guidance: Tenants who refused or materially modified estoppel. Reasons stated. Negotiation strategy. Impact on transaction (seller indemnity, purchase-price holdback, specific closing condition, walk trigger).
+  - heading: Recommendation
+    min_words: 300
+    required: true
+    guidance: Overall estoppel-review posture (clean / minor issues / material issues / deal-threatening). Recommended actions — accept with current estoppels, escrow for outstanding, additional tenant outreach, purchase-price adjustment, seller-indemnity negotiation, walk.

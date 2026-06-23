@@ -1,0 +1,59 @@
+# CRE Net Lease — Summarize Net Lease Terms
+workflow_id: commercial_real_estate.net_lease.summarize-net-lease-terms
+name: Summarize Net Lease Terms
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: net_lease
+  deliverable_type: extraction
+  jurisdictions: [us]
+  description: |
+    Extracts the key terms of a net lease (single tenant or
+    multi-tenant net) and produces a structured summary covering
+    base rent, escalations, tenant credit, term + renewal options,
+    expense pass-throughs (NN vs. NNN vs. absolute net), and exit
+    options. Output is a 1-page DOCX with a comp-friendly format.
+  estimated_duration_seconds: 150
+  required_inputs:
+    - id: lease_document
+      label: Net lease agreement
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+
+spec:
+  agent_id: cre-net-lease
+  intent: |
+    Extract a structured summary of the net lease's key terms.
+    Output suitable for inclusion in a comp set or net-lease deal
+    book.
+  procedure: |
+    1. document_extract on the lease document.
+    2. Identify and extract:
+       - Tenant (legal name, parent if guaranteed)
+       - Tenant credit rating (if disclosed or known)
+       - Base rent + start date
+       - Lease term (years)
+       - Rent escalation (fixed % / CPI / market reset; stipulate
+         the annual cap if any)
+       - Renewal options (number, length, rent at renewal — fixed
+         / FMV / FMV-floor)
+       - Expense classification (NN: tenant pays op-ex but
+         landlord roof/structure; NNN: tenant pays everything;
+         absolute net: tenant indemnifies landlord for everything)
+       - Right of first refusal / right of first offer (if any)
+       - Termination rights (early-out / casualty / condemnation)
+    3. Generate a 1-page DOCX with the structured summary.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to
+      lease sections.
+    - Tenant credit: cite the source (S&P / Moody's / Fitch
+      rating; or note "private — credit not disclosed").
+    - Escalation: always quote the formula verbatim (e.g.,
+      "1.5% annual" or "CPI capped at 3%").
+    - Net-classification: classify into NN / NNN / absolute net
+      using the firm's standard test (who pays for roof,
+      structure, taxes, insurance).
+    - "Net lease" alone is ambiguous — never use without the
+      classification.
+  output_template_id: null

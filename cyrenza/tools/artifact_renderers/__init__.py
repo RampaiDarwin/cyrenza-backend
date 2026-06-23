@@ -51,6 +51,14 @@ class RenderSpec:
     web_source_metadata: dict[str, dict[str, Any]] = field(
         default_factory=dict,
     )
+    # Agent Network Effects — optional per-consultation_id metadata join
+    # surface. Keyed on consultation_id → {sub_question, answer_summary,
+    # confidence, caveats, duration_ms}. Renderers look up each CONSULT
+    # marker's consultation_id here to populate the "Consulted Specialists"
+    # appendix. Missing keys fall back to compact "from→to" attribution.
+    consultation_metadata: dict[str, dict[str, Any]] = field(
+        default_factory=dict,
+    )
 
 
 @runtime_checkable
@@ -88,13 +96,29 @@ def register(renderer: Renderer) -> Renderer:
 # this module for the protocol types.
 from . import (  # noqa: F401,E402 — import order matters for registration
     csv as _csv,
+)
+from . import (
     docx as _docx,
+)
+from . import (
     html as _html,
+)
+from . import (
     json as _json,
+)
+from . import (
     markdown as _markdown,
+)
+from . import (
     pdf as _pdf,
+)
+from . import (
     pptx as _pptx,
+)
+from . import (
     txt as _txt,
+)
+from . import (
     xlsx as _xlsx,
 )
 

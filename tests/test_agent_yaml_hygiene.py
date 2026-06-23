@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AGENT_ROOT = REPO_ROOT / "cyrenza" / "agents" / "definitions"
 OUTLIER_MULTIPLE = 5.0

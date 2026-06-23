@@ -5,17 +5,20 @@ OAuth state management, and store_and_ingest helper.
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
-from typing import Any
 
 from cyrenza.connectors.base import (
-    BaseConnector, ConnectorContext, SyncResult, SyncOptions,
-    ConnectionStatus, ConnectorResource,
+    BaseConnector,
+    ConnectionStatus,
+    ConnectorContext,
+    ConnectorResource,
+    SyncOptions,
+    SyncResult,
 )
-from cyrenza.connectors.crypto import encrypt_credentials, decrypt_credentials, generate_encryption_key
+from cyrenza.connectors.crypto import decrypt_credentials, encrypt_credentials, generate_encryption_key
 from cyrenza.exceptions import ConnectorError
-
 
 # ---------------------------------------------------------------------------
 # Stub connector for testing

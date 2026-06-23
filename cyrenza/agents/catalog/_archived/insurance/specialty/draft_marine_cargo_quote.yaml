@@ -1,0 +1,63 @@
+workflow_id: insurance.specialty.draft-marine-cargo-quote
+name: Draft Marine Cargo Quote
+
+catalog:
+  vertical: insurance
+  practice_area: specialty
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a marine-cargo insurance quote recommendation from a
+    submission. Covers conveyances (ocean / air / inland), cargo
+    type, exposure base (annual sales or per-shipment), recommended
+    coverage (Institute Cargo Clauses A/B/C), warranties, deductible,
+    and indicative premium. Suitable for broker / underwriter
+    discussion.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: submission_documents
+      label: Submission packet (application, prior loss runs)
+      type: vault_folder
+      required: true
+    - id: cargo_description
+      label: Cargo description (commodity, packaging, conveyance routes)
+      type: text
+      required: true
+
+spec:
+  agent_id: insurance-marine
+  intent: |
+    Produce a marine cargo quote recommendation for the named
+    submission.
+  procedure: |
+    1. vault_analyze_folder on submission documents.
+    2. firm_knowledge_check on "marine cargo quote template Institute
+       Cargo Clauses" for firm-standard structure.
+    3. Identify exposure profile:
+       - Annual sales or shipment count (basis for premium)
+       - Conveyance mix (ocean, air, inland)
+       - Geography (origin / destination pairs)
+       - Cargo classification (heated / refrigerated / break bulk)
+       - Maximum value per conveyance
+    4. Apply coverage selection logic:
+       - Institute Cargo Clauses A: all-risks (default for
+         high-value general cargo)
+       - Institute Cargo Clauses B: named perils (project cargo)
+       - Institute Cargo Clauses C: limited perils (commodities)
+       - Plus war + strikes clauses (standard)
+    5. Identify warranties needed: specific stowage, packaging,
+       seaworthiness, classification society.
+    6. Generate DOCX with: submission summary, recommended coverage
+       structure, warranties, deductible, indicative premium range,
+       open underwriting questions.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers to submission docs.
+    - Single-conveyance limit: must reflect the maximum value at risk
+      on any one conveyance (per the cargo description).
+    - Sanctions screening: any origin / destination touching sanctioned
+      jurisdictions requires explicit underwriting review.
+    - Indicative premium: present a RANGE (low / high) with rationale,
+      not a point estimate.
+    - Never bind — output is recommendation; binding is underwriter's
+      function.
+  output_template_id: null

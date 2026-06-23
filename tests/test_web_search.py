@@ -97,6 +97,7 @@ class TestRedactIntegration:
         ``ToolResult.error`` call — route it through ``_redact`` first.
         """
         import inspect
+
         from cyrenza.tools import web_search as mod
 
         source = inspect.getsource(mod)
@@ -153,24 +154,28 @@ class TestRetryParity:
 
     def test_serper_delays_match_parallel(self):
         from cyrenza.tools.web_search import (
-            _PARALLEL_RETRY_DELAYS, _SERPER_RETRY_DELAYS,
+            _PARALLEL_RETRY_DELAYS,
+            _SERPER_RETRY_DELAYS,
         )
         assert _SERPER_RETRY_DELAYS == _PARALLEL_RETRY_DELAYS
 
     def test_serper_retryable_status_matches_parallel(self):
         from cyrenza.tools.web_search import (
-            _PARALLEL_RETRYABLE_STATUS, _SERPER_RETRYABLE_STATUS,
+            _PARALLEL_RETRYABLE_STATUS,
+            _SERPER_RETRYABLE_STATUS,
         )
         assert _SERPER_RETRYABLE_STATUS == _PARALLEL_RETRYABLE_STATUS
 
     def test_serper_classifies_timeout_as_retryable(self):
         import httpx
+
         from cyrenza.tools.web_search import _is_serper_retryable
         assert _is_serper_retryable(httpx.TimeoutException("x")) is True
         assert _is_serper_retryable(httpx.ConnectTimeout("x")) is True
 
     def test_serper_classifies_auth_error_as_nonretryable(self):
         import httpx
+
         from cyrenza.tools.web_search import _is_serper_retryable
 
         class _FakeResponse:
@@ -183,6 +188,7 @@ class TestRetryParity:
 
     def test_serper_classifies_rate_limit_as_retryable(self):
         import httpx
+
         from cyrenza.tools.web_search import _is_serper_retryable
 
         class _FakeResponse:
@@ -242,9 +248,11 @@ class TestConcurrencyBoundary:
         the boundary without a live Redis: swap in an in-memory
         fake and exercise the call path end-to-end."""
         import asyncio
+
         from cyrenza.tools import web_search as ws_mod
         from cyrenza.tools.web_search import (
-            _WebSearchRateLimitError, _check_web_search_rate_limit,
+            _check_web_search_rate_limit,
+            _WebSearchRateLimitError,
         )
 
         # In-memory counter indexed by bucket key. Mirrors the Redis

@@ -1,0 +1,68 @@
+# CRE Debt Placement — Draft Financing Options Memo
+workflow_id: commercial_real_estate.debt_placement.draft-financing-options-memo
+name: Draft Financing Options Memo
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: debt_placement
+  deliverable_type: comparative_analysis
+  jurisdictions: [us]
+  description: |
+    Synthesizes a financing-options memo for a CRE acquisition or
+    refinancing. Covers loan-type alternatives (agency, CMBS, life
+    company, bank, debt fund), indicative pricing, structure
+    (LTV / DSCR), prepayment, and a recommendation.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: deal_summary
+      label: Property + transaction summary (address, asset type, NOI, basis)
+      type: text
+      required: true
+    - id: term_sheets
+      label: Term sheets received from lenders (folder)
+      type: vault_folder
+      required: false
+
+spec:
+  agent_id: cre-debt-placement
+  intent: |
+    Compare available financing options for the named transaction.
+    Recommend a primary path with rationale.
+  procedure: |
+    1. Identify the transaction's key parameters: asset type,
+       acquisition vs. refinance, target LTV, target DSCR, hold
+       period.
+    2. vault_analyze_folder on term_sheets if provided — extract
+       lender name, loan amount, rate, term, amortization,
+       prepayment, recourse, key conditions.
+    3. firm_knowledge_check on "financing options memo template
+       CRE debt placement" for firm structure.
+    4. costar_query for current market rates / spreads for the
+       asset type and loan size.
+    5. Compose a comparative table covering each option (or
+       indicative options if no term sheets):
+       - Lender / loan type (agency / CMBS / life co / bank / debt fund)
+       - Loan amount + LTV
+       - Rate + index + spread
+       - Term + amortization
+       - Prepayment terms
+       - Recourse vs. non-recourse
+       - Key conditions / structural requirements
+    6. Synthesize a memo with:
+       - Transaction summary
+       - Comparative table
+       - Pros / cons per option
+       - Recommendation (primary + backup)
+       - Rationale + risks
+  house_rules: |
+    - Numeric claims (rates, spreads, LTVs) must carry citation
+      markers — [PROV:...] for term sheets, [COSTAR:...] for
+      market benchmarks.
+    - Recommendation must address: (1) total cost, (2) execution
+      certainty, (3) flexibility (prepayment / future refinance).
+    - Prepayment penalties: always quote both the structure (yield
+      maintenance / step-down / open) AND the dollar cost at
+      year 3 hold.
+    - Recourse vs. non-recourse: flag any non-firm-standard recourse
+      provisions for partner review.
+  output_template_id: null

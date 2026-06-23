@@ -1,0 +1,69 @@
+id: property_management_report
+name: Property Management Report
+guidance: >-
+  Periodic property-management report from PM to owner /
+  asset-manager. Covers operational performance, tenant relations,
+  maintenance + capital, lease activity, and recommendations.
+  Distinct from ``asset_management_report`` — that is owner's
+  internal report to LP / fund; this is PM's operational report
+  to owner.
+vertical: commercial_real_estate
+sub_domain: Property Management
+region: global
+aliases:
+  - "property management report"
+  - "pm report"
+  - "property report"
+  - "management report (property)"
+  - "property operations report"
+document_dna: >-
+  Voice and conventions of a property-management report (PM to owner / asset-
+  manager): (1) OPERATIONAL focus — distinct from the strategic
+  asset_management_report. (2) Reports financial performance, occupancy, and
+  leasing activity. (3) Covers maintenance, operations, and capital projects.
+  (4) Addresses tenant relations and compliance / safety. (5) Closes with
+  specific action items; PM register.
+required_inputs:
+  - The property and period
+  - Financial performance
+  - Occupancy / leasing
+  - The maintenance log
+  - Capital projects
+  - Tenant issues
+sections:
+  - heading: Property + Period
+    min_words: 200
+    required: true
+    guidance: Property name, address, property type, reporting period (monthly / quarterly), PM firm, portfolio manager.
+  - heading: Financial Performance Summary
+    min_words: 350
+    required: true
+    guidance: Revenue + expenses vs budget for the period + YTD. NOI + cash flow. Collections performance (delinquency, A/R aging). Fee income. Budget variance explanation.
+  - heading: Occupancy + Leasing
+    min_words: 400
+    required: true
+    guidance: Current occupancy + vacancy vs prior period. Move-ins + move-outs. Leasing pipeline (prospects, tours, applications, conversions). Lease-expiration schedule next 12 months. Retention rate. Concession trend.
+  - heading: Maintenance + Operations
+    min_words: 400
+    required: true
+    guidance: Work orders received + completed + open. Recurring maintenance programs status. Emergency calls + response times. Vendor performance. Seasonal / preventive programs executed.
+  - heading: Capital Projects
+    min_words: 350
+    required: true
+    guidance: CapEx projects status (completed, in-progress, planned). Budget vs actual per project. Contractor + bid management. Major-work coordination with tenants.
+  - heading: Tenant Relations
+    min_words: 350
+    required: true
+    guidance: Significant tenant interactions. Tenant complaints + resolutions. Tenant-retention activities. Tenant-specific issues (major concerns, disputes, accommodation requests). Anchor / key-tenant health.
+  - heading: Compliance + Safety
+    min_words: 300
+    required: true
+    guidance: Inspection results (municipal, fire, health, ADA). Insurance compliance. Safety-incident log. Regulatory compliance updates. Environmental compliance (Phase I updates, remediation).
+  - heading: Staffing + Operations
+    min_words: 250
+    required: true
+    guidance: Site-staff status (openings, turnover, training, performance). On-site PM + maintenance team updates. Vendor-relationship status.
+  - heading: Recommendations + Action Items
+    min_words: 300
+    required: true
+    guidance: PM's recommendations to owner — capital needs, rent-rate adjustments, tenant-retention actions, market-condition responses, vendor changes, operations improvements. Prioritised action-item list with owner + PM accountability.

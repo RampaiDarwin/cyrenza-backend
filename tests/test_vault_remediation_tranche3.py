@@ -9,13 +9,12 @@ doc, L4 error-message consistency).
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from cyrenza import models as _models  # noqa: F401 — ORM mapper config
-
 
 # ---------------------------------------------------------------------------
 # M7 — retry backoff + DLQ + admin endpoints
@@ -26,7 +25,7 @@ class TestM7RetryBackoff:
     def test_backoff_doubles_until_clamp(self):
         from cyrenza.vault.ingestion_task import _compute_next_retry_at
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         d0 = (_compute_next_retry_at(0) - now).total_seconds()
         d3 = (_compute_next_retry_at(3) - now).total_seconds()
         d10 = (_compute_next_retry_at(10) - now).total_seconds()
@@ -72,6 +71,7 @@ class TestM7RetryBackoff:
     @pytest.mark.asyncio
     async def test_dlq_requires_admin(self, db_session):
         from fastapi import HTTPException
+
         from cyrenza.app_deps import AuthContext
         from cyrenza.routers.admin import list_ingestion_dlq
 
@@ -116,6 +116,7 @@ class TestM7RetryBackoff:
     @pytest.mark.asyncio
     async def test_retry_rejects_non_dead_letter(self, db_session):
         from fastapi import HTTPException
+
         from cyrenza.app_deps import AuthContext
         from cyrenza.models import PendingIngestionRow
         from cyrenza.routers.admin import retry_ingestion
@@ -188,7 +189,8 @@ class TestM10WorkspaceCascade:
     async def test_assert_empty_raises_when_files_present(self, db_session):
         from cyrenza.models import VaultFileRow
         from cyrenza.workspaces.cascade import (
-            WorkspaceNotEmpty, assert_workspace_empty_of_vault,
+            WorkspaceNotEmpty,
+            assert_workspace_empty_of_vault,
         )
 
         db_session.add(VaultFileRow(
@@ -217,7 +219,7 @@ class TestM10WorkspaceCascade:
             id="f-gone", tenant_id="t1", workspace_id="ws-trashed",
             filename="x.pdf", document_type="pdf", size_bytes=1,
             storage_path="x", owner_id="u1", status="ready",
-            deleted_at=datetime.now(timezone.utc),
+            deleted_at=datetime.now(UTC),
         ))
         await db_session.commit()
         # Soft-deleted rows don't block a workspace deletion.
@@ -283,6 +285,7 @@ class TestM11FolderNormalisation:
 class TestM12ParentChunkSourceValidation:
     def test_fetch_by_chunk_ids_accepts_whitelist(self):
         from inspect import signature
+
         from cyrenza.rag.vector_store import VectorStore
         params = signature(VectorStore._fetch_by_chunk_ids).parameters
         assert "source_id_whitelist" in params
@@ -305,6 +308,7 @@ class TestL2ImmutableAudit:
     @pytest.mark.asyncio
     async def test_log_security_event_writes_immutable_flag(self, db_session):
         from sqlalchemy import select
+
         from cyrenza.models import ActivityLogRow
         from cyrenza.security.audit import log_security_event
 
@@ -329,6 +333,7 @@ class TestL2ImmutableAudit:
     @pytest.mark.asyncio
     async def test_log_security_event_default_is_mutable(self, db_session):
         from sqlalchemy import select
+
         from cyrenza.models import ActivityLogRow
         from cyrenza.security.audit import log_security_event
 
@@ -409,8 +414,7 @@ class TestTranche3Wiring:
 
     def test_workspaces_package_exports_cascade(self):
         from cyrenza.workspaces.cascade import (
-            WorkspaceNotEmpty, assert_workspace_empty_of_vault,
-            cascade_delete_vault_for_workspace, count_live_vault_files,
+            WorkspaceNotEmpty,
         )
         assert issubclass(WorkspaceNotEmpty, RuntimeError)
 

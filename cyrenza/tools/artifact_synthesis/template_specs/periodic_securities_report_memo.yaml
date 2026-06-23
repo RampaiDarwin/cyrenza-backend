@@ -1,0 +1,66 @@
+id: periodic_securities_report_memo
+name: Periodic Securities Report Memo (10-K / 10-Q / 8-K)
+guidance: >-
+  Drafting + review memo for periodic SEC filings: 10-K annual,
+  10-Q quarterly, 8-K event-driven. Distinct from s1_section
+  (registration). Covers MD&A narrative, risk-factor framing,
+  forward-looking-statement discipline, audit-committee
+  coordination, materiality assessment, and disclosure-
+  committee compliance.
+vertical: finance
+sub_domain: Securities / Reporting
+region: US
+aliases:
+  - "periodic securities report memo"
+  - "10-k drafting memo"
+  - "10-q memo"
+  - "8-k memo"
+  - "periodic filing memo"
+document_dna: >-
+  Voice and conventions of a periodic SEC filing (10-K / 10-Q / 8-K) drafting
+  + review memo: (1) States the filing type and period; distinct from
+  s1_section (registration). (2) Covers MD&A narrative and risk-factor framing
+  with forward-looking-statement discipline. (3) Coordinates the disclosure
+  committee and runs a materiality assessment. (4) Addresses item-specific
+  disclosures and 8-K material events. (5) Compliance and sign-off are
+  recorded; securities-counsel register.
+required_inputs:
+  - The filing type and period
+  - The financials and notes
+  - Risk-factor updates
+  - Material events
+  - Disclosure-committee inputs
+  - The prior filing
+sections:
+  - heading: Filing Type + Period
+    min_words: 200
+    required: true
+    guidance: 10-K / 10-Q / 8-K type, period covered, filer (registrant + CIK), filing deadline, amended-filing status if applicable.
+  - heading: Disclosure-Committee Coordination
+    min_words: 300
+    required: true
+    guidance: Disclosure committee membership + cadence. Material-disclosure determination process. Reg FD compliance. Sub-certifications + sign-off chain (CEO + CFO + CAO + GC + IR).
+  - heading: MD&A Narrative
+    min_words: 500
+    required: true
+    guidance: Management Discussion + Analysis sections — overview, results of operations, liquidity + capital resources, critical accounting estimates, off-balance-sheet arrangements. Forward-looking statement legend + safe-harbour. Material trends + uncertainties.
+  - heading: Risk Factor Updates
+    min_words: 400
+    required: true
+    guidance: Risk-factor inventory + updates since last filing. New risks + materially changed risks bolded. Item 1A 10-K + Item 1A 10-Q quarterly updates. Specific-vs-generic risk-factor discipline.
+  - heading: Material Events (8-K)
+    min_words: 400
+    required: true
+    guidance: For 8-K filings — Item 1.01 entry into material agreement, Item 1.02 termination, Item 2.01 acquisition / disposition, Item 4.02 non-reliance on prior financials, Item 5.02 director / officer changes, Item 8.01 other events. 4-business-day filing window.
+  - heading: Financial Statements + Notes
+    min_words: 400
+    required: true
+    guidance: Coordination with finance + auditor. Restatement considerations (Item 4.02 8-K trigger). Critical accounting policies + estimates discussion. Subsequent events review. SOX 302 + 404 certification language.
+  - heading: Item-Specific Disclosures
+    min_words: 350
+    required: true
+    guidance: Per applicable item — Properties (Item 2), Legal Proceedings (Item 3), Mine Safety (Item 4), Quantitative + Qualitative Disclosures (Item 7A), Controls + Procedures (Item 9A), Cybersecurity (Item 1.05 / 106), Trading Plans (Item 9B / 408).
+  - heading: Compliance + Sign-Off
+    min_words: 300
+    required: true
+    guidance: SOX 302 + 906 certifications. Internal-controls assertion (Item 9A). Auditor report + integrated-audit considerations. Executive + audit-committee sign-off chain. EDGAR filing + paragraph-format requirements.

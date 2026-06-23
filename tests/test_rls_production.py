@@ -12,8 +12,6 @@ Skipped in the default unit-test job. Runs in the dedicated
 from __future__ import annotations
 
 import os
-import uuid
-from datetime import datetime, timezone
 
 import pytest
 import pytest_asyncio
@@ -65,9 +63,33 @@ async def real_db():
     engine = create_async_engine(url, pool_pre_ping=True)
 
     try:
+        import subprocess
+        import sys
+        from pathlib import Path
+
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)
-            await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+
+        # Phase 1.3: build the schema with `alembic upgrade head` (the prod DDL
+        # path) instead of create_all, so cross-tenant RLS is validated against
+        # the SAME schema production actually runs — not create_all's idealized
+        # one. Subprocess so env.py reads the overridden DATABASE_URL fresh
+        # (sidesteps the get_settings() lru_cache hazard).
+        _repo_root = Path(__file__).resolve().parent.parent
+        _result = subprocess.run(
+            [sys.executable, "-m", "alembic", "upgrade", "head"],
+            env={**os.environ, "DATABASE_URL": url},
+            cwd=str(_repo_root),
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if _result.returncode != 0:
+            pytest.fail(
+                "alembic upgrade head failed in real_db fixture:\n"
+                f"stdout:\n{_result.stdout}\n\nstderr:\n{_result.stderr}"
+            )
 
         await apply_rls_policies(engine)
         _register_rls_hooks(engine)
@@ -80,16 +102,22 @@ async def real_db():
                 await session.execute(text("SET LOCAL app.is_admin = 'true'"))
                 for tid in (TENANT_A, TENANT_B):
                     session.add(TenantRow(id=tid, name=tid, slug=tid, plan="enterprise"))
+                    # Flush between parent and child rows so FKs (tenants.id,
+                    # users.id, workspaces.id) resolve before the dependent
+                    # inserts hit the wire.
+                    await session.flush()
                     session.add(UserRow(
                         id=f"user-{tid}", tenant_id=tid,
                         email=f"u@{tid}.example", username=f"u-{tid}",
                         password_hash="x", role="owner", status="active",
                         email_verified=True,
                     ))
+                    await session.flush()
                     session.add(WorkspaceRow(
                         id=f"ws-{tid}", tenant_id=tid, name="ws", slug="ws",
                         owner_id=f"user-{tid}", is_personal=True,
                     ))
+                    await session.flush()
                     session.add(ConversationRow(
                         id=f"conv-{tid}", tenant_id=tid, user_id=f"user-{tid}",
                         workspace_id=f"ws-{tid}", title=f"conv {tid}",
@@ -97,14 +125,15 @@ async def real_db():
                     session.add(MessageRow(
                         id=f"msg-{tid}", tenant_id=tid,
                         conversation_id=f"conv-{tid}", role="user",
-                        content=f"hello from {tid}",
+                        content=f"hello from {tid}", sequence=0,
                     ))
+                    await session.flush()
                     session.add(VaultFileRow(
                         id=f"vf-{tid}", tenant_id=tid,
-                        workspace_id=f"ws-{tid}", uploader_id=f"user-{tid}",
-                        filename=f"f-{tid}.txt", display_name=f"f-{tid}",
-                        storage_path=f"/{tid}/f.txt", file_type="text/plain",
-                        size_bytes=10, status="ready",
+                        workspace_id=f"ws-{tid}", owner_id=f"user-{tid}",
+                        filename=f"f-{tid}.txt",
+                        storage_path=f"/{tid}/f.txt",
+                        document_type="text", size_bytes=10, status="ready",
                     ))
                     session.add(MemoryRow(
                         id=f"mem-{tid}", tenant_id=tid,
@@ -135,7 +164,10 @@ async def test_select_returns_only_active_tenant_rows(real_db):
     """The classic 'forgot the WHERE clause' attack — verify RLS catches it."""
     from cyrenza.db import set_current_tenant
     from cyrenza.models import (
-        ConversationRow, MessageRow, MemoryRow, VaultFileRow,
+        ConversationRow,
+        MemoryRow,
+        MessageRow,
+        VaultFileRow,
     )
 
     _engine, session_factory = real_db
@@ -276,3 +308,36 @@ async def test_join_does_not_leak_across_tenants(real_db):
         rows = [r[0] for r in result]
         assert len(rows) == 1
         assert rows[0].endswith(TENANT_A)
+
+
+@pytest.mark.asyncio
+async def test_guc_is_visible_inside_application_transaction(real_db):
+    """Targeted regression for the begin-event RLS hook.
+
+    Pre-fix the hook ran on ``checkout`` with ``set_config(..., true)``. asyncpg
+    runs ``cursor.execute`` outside any explicit transaction, so the LOCAL GUC
+    landed in an autocommit micro-txn and was discarded before the application
+    transaction even started. ``current_setting('app.current_tenant_id', true)``
+    then returned '' inside the real query, so RLS predicates silently failed
+    open or denied everything depending on policy shape.
+
+    The fix moves the listener to ``begin`` so the GUC is set inside the real
+    transaction. This test proves that — and that the binding survives across
+    multiple statements in the same transaction, which is the actual contract
+    every RLS predicate depends on.
+    """
+    from cyrenza.db import set_current_tenant
+
+    _engine, session_factory = real_db
+
+    set_current_tenant(TENANT_A)
+    async with session_factory() as session:
+        async with session.begin():
+            for _ in range(3):
+                result = await session.execute(text(
+                    "SELECT current_setting('app.current_tenant_id', true)"
+                ))
+                assert result.scalar() == TENANT_A, (
+                    "GUC must be visible to every statement in the txn — "
+                    "this is the contract RLS USING clauses depend on"
+                )

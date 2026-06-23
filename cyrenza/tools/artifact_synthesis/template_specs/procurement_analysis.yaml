@@ -5,6 +5,29 @@ guidance: >-
   ranked by addressable-spend × % savings × implementation ease.
   Concentration analysis is required — name the top 5-10 suppliers and
   their share of spend.
+vertical: business
+sub_domain: Procurement
+region: global
+aliases:
+  - "procurement analysis"
+  - "spend analysis"
+  - "sourcing analysis"
+  - "procurement spend analysis"
+  - "savings analysis"
+document_dna: >-
+  Voice and conventions of a procurement spend analysis: (1) States explicit
+  savings potential up front. (2) Opportunities are RANKED by addressable-
+  spend x percent-savings x implementation-ease. (3) Concentration analysis is
+  REQUIRED — names the top 5-10 suppliers and their share of spend. (4) A
+  category strategy follows. (5) An implementation roadmap with risks and
+  dependencies closes it; procurement register, quantified.
+required_inputs:
+  - The spend data (by category, by supplier)
+  - The supplier base
+  - Savings benchmarks
+  - Category context
+  - Implementation constraints
+  - The baseline period
 sections:
   - heading: Executive Summary and Savings Potential
     min_words: 240

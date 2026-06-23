@@ -1,0 +1,91 @@
+workflow_id: finance.audit_support.draft-internal-control-memo
+name: Draft Internal Control Memo
+
+catalog:
+  vertical: finance
+  practice_area: audit_support
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces an internal-controls assessment memo for a specific
+    process or risk area. Covers process narrative, key risks,
+    existing controls, control-design assessment, control-operating-
+    effectiveness assessment, identified deficiencies, and
+    remediation recommendations. Aligned with COSO + SOX-relevant
+    methodologies. Suitable for internal-audit + audit-committee
+    review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: process_scope
+      label: Process being assessed (e.g., revenue recognition, expense reimbursement)
+      type: text
+      required: true
+    - id: process_documentation
+      label: Process documentation + control descriptions
+      type: vault_folder
+      required: true
+    - id: testing_evidence
+      label: Control testing evidence (samples, results)
+      type: vault_file
+      accepts: [pdf, xlsx, docx]
+      required: false
+
+spec:
+  agent_id: audit-support
+  intent: |
+    Produce an internal-control assessment memo for the named
+    process.
+  procedure: |
+    1. vault_analyze_folder on process documentation.
+    2. document_extract on testing evidence if provided.
+    3. firm_knowledge_check on "internal control memo template
+       COSO SOX deficiencies" for firm structure.
+    4. Compose the memo with these sections:
+       - Process scope + objectives
+       - Process narrative (key activities, hand-offs, systems)
+       - Risk assessment per process step:
+         - Misstatement risk (financial reporting)
+         - Compliance risk (regulatory)
+         - Operational risk (efficiency, errors)
+         - Fraud risk (susceptibility to manipulation)
+       - Key controls:
+         - Authorization controls
+         - Segregation of duties
+         - System controls (access, automation)
+         - Reconciliation controls
+         - Review controls (manager approvals)
+         - IT general controls supporting the process
+       - Control-design assessment:
+         - For each key control: is it designed adequately to
+           mitigate the risk?
+       - Control-operating-effectiveness assessment:
+         - Sample testing results
+         - Exception rate per control
+       - Deficiencies identified:
+         - Severity classification (Material weakness / Significant
+           deficiency / Control deficiency)
+         - Combined severity (multiple control deficiencies may
+           aggregate to significant deficiency)
+       - Remediation recommendations:
+         - Per deficiency: recommended action + owner + timeline
+       - Management response (placeholder for management input)
+  house_rules: |
+    - Severity classification: hierarchical (Material weakness >
+      Significant deficiency > Control deficiency). Specific
+      criteria from PCAOB / SOX literature.
+    - Material weakness is a HIGH bar: deficiency that creates
+      reasonable possibility of material misstatement. Don't use
+      lightly.
+    - Aggregation: multiple control deficiencies may aggregate to
+      significant deficiency. Surface explicitly when this
+      occurs.
+    - Sample sizes: cite the testing methodology (sample size
+      should align with attribute-sampling tables for the control's
+      population + risk level).
+    - Remediation: SPECIFIC + assigned. "Improve controls" is not
+      remediation; "implement automated three-way match in SAP by
+      Q4" is.
+    - Management response: leave placeholder; this memo flows to
+      management for response, not unilateral assessment.
+  output_template_id: null
+  plan_mode_policy: always

@@ -5,6 +5,29 @@ guidance: >-
   framework referenced explicitly. Training plan names specific
   audiences, curricula, and completion thresholds. Resistance Management
   is proactive.
+vertical: business
+sub_domain: Change Management
+region: global
+aliases:
+  - "change management plan"
+  - "change plan (people)"
+  - "people change plan"
+  - "adkar plan"
+  - "change adoption plan"
+document_dna: >-
+  Voice and conventions of a change-management plan (the people-side plan,
+  distinct from the programme plan): (1) References ADKAR or Kotter
+  EXPLICITLY. (2) The training plan names specific audiences, curricula, and
+  completion thresholds. (3) Resistance management is proactive, not reactive.
+  (4) Sponsorship and governance are named. (5) Success metrics and a risk
+  register close it; change-management register.
+required_inputs:
+  - The change and impact
+  - Stakeholder readiness
+  - The communications plan
+  - The training plan
+  - Sponsorship
+  - Success metrics
 sections:
   - heading: Executive Summary
     min_words: 280

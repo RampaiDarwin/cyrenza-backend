@@ -1,0 +1,77 @@
+workflow_id: marketing.brand.draft-brand-voice-guide
+name: Draft Brand Voice Guide
+
+catalog:
+  vertical: marketing
+  practice_area: brand
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a brand voice and tone guide for a company. Covers
+    voice attributes (e.g., "expert but warm", "direct, never
+    preachy"), tone variations by context (web, email, social,
+    customer support, legal/compliance), do's and don'ts, vocabulary
+    preferences, and example rewrites of common content. Suitable
+    for content team + agency onboarding.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: brand_positioning
+      label: Brand positioning statement + target audience
+      type: text
+      required: true
+    - id: existing_content_samples
+      label: Recent content samples (web, email, social, ads)
+      type: vault_folder
+      required: true
+    - id: competitive_voice_set
+      label: 2-3 competitor brands with reference voices
+      type: text
+      required: false
+
+spec:
+  agent_id: marketing-creative-brief
+  intent: |
+    Produce a brand voice + tone guide for content team + agency
+    onboarding.
+  procedure: |
+    1. vault_analyze_folder on existing content samples.
+    2. firm_knowledge_check on "brand voice guide template content
+       team agency" for firm structure.
+    3. Identify voice attributes — choose 4-6 that BEST capture how
+       the brand wants to sound, with explicit definition + opposite
+       (what we are NOT). Examples:
+       - "Expert" → "BUT NOT academic"
+       - "Warm" → "BUT NOT casual"
+       - "Direct" → "BUT NOT blunt"
+    4. Define tone variations by context:
+       - Web (homepage + product pages): the brand at full voice
+       - Email (transactional): clearer, less ornamented
+       - Social: shorter, more playful
+       - Customer support: empathetic + reassuring
+       - Legal / compliance: factual + restrained
+    5. Vocabulary preferences:
+       - Words we use (signature phrases, sector terms we own)
+       - Words we avoid (industry buzzwords, vague verbs, hedging
+         language)
+    6. Provide 5-10 example rewrites of common content:
+       - Boilerplate "About us" rewrite
+       - Product description rewrite
+       - Transactional email rewrite
+       - Social post rewrite
+    7. Generate DOCX guide with all sections + a 1-page voice cheat
+       sheet for quick reference.
+  house_rules: |
+    - Voice attributes: 4-6 max. Fewer than 4 is too thin; more
+      than 6 dilutes — content writers can't remember 8.
+    - Each attribute MUST include the "BUT NOT" — without contrast,
+      attributes are meaningless. "Expert" everyone aspires to;
+      "expert but not academic" is differentiating.
+    - Vocabulary: explicit AVOID list is more useful than only
+      USE list. Writers know what to do; they need clarity on
+      what to stop.
+    - Example rewrites: BEFORE / AFTER format. Without seeing the
+      transformation, writers can't internalize the difference.
+    - Cheat sheet: 1 page max. The 30-page guide gets read once;
+      the cheat sheet gets pinned above the desk.
+  output_template_id: null
+  plan_mode_policy: always

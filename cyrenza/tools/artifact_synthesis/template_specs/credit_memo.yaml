@@ -1,0 +1,87 @@
+id: credit_memo
+name: Credit Memo
+guidance: >-
+  Lender-facing credit memo for a senior-debt or mezzanine
+  financing. Distinct from the analytical ``credit_analysis``
+  template — this is the committee-submission form with specific
+  structure, rationale, approved terms, and conditions precedent.
+  Every number cites a source. Downside scenarios quantified.
+vertical: finance
+sub_domain: Credit / Leveraged Finance
+region: global
+aliases:
+  - "credit memo"
+  - "credit committee memo"
+  - "credit approval memo"
+  - "loan approval memo"
+  - "credit paper"
+  - "credit write-up"
+  - "credit application memo"
+document_dna: >-
+  Voice and conventions of a real lender / credit-committee memo:
+  (1) It RECOMMENDS a specific action — approve / approve-with-conditions /
+  decline — unambiguously, not hedged.
+  (2) Underwrites to a conservative BASE case and quantifies a DOWNSIDE /
+  stress case (revenue decline, margin compression, covenant headroom under
+  stress); recovery / LGD analysed.
+  (3) Every figure carries a source marker; leverage as 'x' (e.g. 4.5x),
+  pricing in bps over the benchmark, coverage ratios (DSCR / FCCR / interest
+  coverage) on an explicit basis.
+  (4) Structure is concrete — facility amount, tenor, seniority (senior /
+  unitranche / mezz), sources & uses, security / collateral and perfection,
+  covenant package (maintenance vs incurrence), conditions precedent and
+  conditions subsequent.
+  (5) Risks are named and EACH is paired with a mitigant + monitoring; no
+  generic risk boilerplate.
+  (6) Third-person credit-officer register; no marketing language; the 5 Cs
+  (character, capacity, capital, collateral, conditions) are addressed.
+required_inputs:
+  - Borrower / obligor financials (historical 3yr + management projections)
+  - Facility terms (amount, tenor, pricing, structure, purpose)
+  - Sources & uses of funds
+  - Sponsor / ownership and management background
+  - Collateral / security package and perfection approach
+  - Covenant package (financial + incurrence + baskets)
+  - Industry / market context and cyclicality
+  - Comparable transactions / pricing benchmarks
+sections:
+  - heading: Transaction Summary
+    min_words: 250
+    required: true
+    guidance: Borrower, parent, industry, proposed facility (amount, tenor, pricing, purpose), sources + uses, structure (senior / unitranche / mezz / holdco), participation structure.
+  - heading: Borrower + Sponsor Overview
+    min_words: 350
+    required: true
+    guidance: Borrower history, products / services, customer base, management team, ownership structure, sponsor thesis (if PE-backed).
+  - heading: Market + Industry Context
+    min_words: 300
+    required: true
+    guidance: Industry dynamics, TAM + growth, competitive landscape, regulatory environment, cyclicality + recession sensitivity, ESG considerations.
+  - heading: Financial Performance + Projections
+    min_words: 450
+    required: true
+    guidance: Historical financials (revenue, EBITDA, margins, cash conversion). Management projections + adjustments. Base case + downside. Working-capital + capex + FCF build-up.
+  - heading: Collateral + Security Package
+    min_words: 300
+    required: true
+    guidance: Collateral described (asset-coverage, first lien vs second, guarantees). Perfection approach. Appraisal or valuation support. Intercreditor if applicable.
+  - heading: Covenant Package
+    min_words: 300
+    required: true
+    guidance: Financial covenants (leverage, interest coverage, FCCR, CapEx cap), incurrence tests, permitted-baskets, material MAC. Covenant-lite vs maintenance-covenant status.
+  - heading: Recovery Analysis
+    min_words: 300
+    required: true
+    guidance: Downside + severe-stress scenarios. Enterprise value recovery analysis. Fire-sale vs going-concern recovery. LGD calculation.
+  - heading: Risk Factors + Mitigants
+    min_words: 300
+    required: true
+    guidance: Named risks (leverage, cyclicality, customer concentration, key-person, technology shift, regulatory). Per risk, mitigant + monitoring approach.
+  - heading: Recommendation + Conditions
+    min_words: 250
+    required: true
+    guidance: Recommended action (approve / approve-with-modifications / decline). Conditions precedent (CP-list). Conditions subsequent. Pricing + structure flex.
+  - heading: Appendix
+    min_words: 250
+    required: true
+    guidance: Financial model tabs referenced, comparable-transactions schedule, collateral appraisals, management-team bios.

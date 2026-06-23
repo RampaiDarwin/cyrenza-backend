@@ -5,6 +5,34 @@ guidance: >-
   from a financial point of view" language. Assumptions and
   Qualifications must be explicit. FirmHouseStyleRow supplies
   firm-specific disclaimer text.
+vertical: finance
+sub_domain: M&A Advisory / Fairness Opinions
+region: global
+aliases:
+  - "fairness opinion"
+  - "fairness opinion letter"
+  - "financial fairness opinion"
+  - "board fairness opinion"
+document_dna: >-
+  Voice and conventions of a financial fairness opinion:
+  (1) It is a formal OPINION, not an analysis — the opinion paragraph uses
+  the stylised "fair, from a financial point of view, to [the holders]"
+  language.
+  (2) Assumptions, limitations, and qualifications are explicit and reserved;
+  the opinion relies on but does not restate the full underlying analyses
+  (DCF, comparable companies, precedent transactions, premia-paid).
+  (3) Addressed to the board / special committee; states the engagement,
+  the advisor's independence, and the fee arrangement.
+  (4) Renders NO view on the merits of the deal or how to vote — only the
+  financial-fairness conclusion as of the opinion date.
+  (5) Firm-specific disclaimer boilerplate appears verbatim (from house
+  style); third-person formal legal register.
+required_inputs:
+  - Transaction terms (consideration, structure, parties)
+  - Financial analyses relied upon (DCF, comparable companies, precedent transactions, premia paid)
+  - Board / special-committee engagement and fee arrangement
+  - Assumptions, limitations, and qualifications to disclose
+  - Opinion date
 sections:
   - heading: Opening and Addressee
     min_words: 220

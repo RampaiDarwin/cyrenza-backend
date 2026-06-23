@@ -73,6 +73,90 @@ _NOTE_COMMENT = re.compile(
 _PIPE_TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
 
 
+# ---------------------------------------------------------------------------
+# Phase G.3 (2026-05-16) — OOXML primitive helpers.
+# ---------------------------------------------------------------------------
+
+# Drawing-ml namespace — every PPTX paragraph property element lives here.
+_NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+
+
+def _apply_bullet(paragraph: Any, *, level: int = 0) -> None:
+    """Attach a proper OOXML bullet character to ``paragraph``.
+
+    PPTX paragraphs carry their bullet rendering on a ``<a:pPr>`` element
+    via ``<a:buChar char="•"/>`` (or other buN elements for numbered
+    bullets). python-pptx exposes ``paragraph.level`` for indentation
+    but does NOT expose a way to set the bullet character — without
+    the buChar element, a paragraph either inherits the slide-master
+    bullet (which is often non-existent on blank layouts) or shows no
+    bullet at all. The pre-G.3 builder side-stepped this by prefixing
+    the body text with ``"• "``, which got the marker visible but
+    broke wrapping + indentation + made copy-paste leak the prefix.
+
+    The bullet character is the Unicode U+2022 BULLET that Word and
+    Office use by default. Level 0 → flush against the textbox left
+    edge; level 1+ adds ~0.3" of indent per level. Word indents at
+    0.3 / 0.5 / 0.75 / 1.0 — we follow a similar progression.
+    """
+    from lxml import etree
+
+    p_pr = paragraph._pPr
+    if p_pr is None:
+        # _pPr is lazy; force creation via `paragraph.level` which
+        # python-pptx populates the element under the hood.
+        paragraph.level = level
+        p_pr = paragraph._pPr
+    else:
+        # Set level explicitly so indent honours the caller's request.
+        p_pr.set("lvl", str(level))
+
+    # Drop any inherited buNone / buAutoNum so our buChar takes.
+    for tag in ("buNone", "buAutoNum"):
+        for child in p_pr.findall(f"{{{_NS_A}}}{tag}"):
+            p_pr.remove(child)
+
+    # buChar element. Element order inside pPr matters for OOXML
+    # validation; insert at end which is safe for buN elements.
+    bu_char_existing = p_pr.find(f"{{{_NS_A}}}buChar")
+    if bu_char_existing is not None:
+        p_pr.remove(bu_char_existing)
+    bu_char = etree.SubElement(p_pr, f"{{{_NS_A}}}buChar")
+    bu_char.set("char", "•")
+
+
+def _table_set_text_to_shape(table: Any) -> None:
+    """Phase G.3 — apply MSO_AUTO_SIZE.TEXT_TO_SHAPE to every cell so
+    text doesn't clip when a cell carries a multi-line phrase.
+
+    The previous builder allocated a fixed ``Inches(0.4) * nrows``
+    table height and then crammed runs of arbitrary length inside
+    each cell. Long phrases ("Comparable transactions in 2025-2026
+    in the Sea Point market...") clipped at the cell border. By
+    flipping every cell's text frame to TEXT_TO_SHAPE the cell grows
+    to fit; combined with auto-fit on the table itself this gives
+    each row the height it actually needs.
+    """
+    from pptx.enum.text import MSO_AUTO_SIZE
+
+    try:
+        for row in table.rows:
+            for cell in row.cells:
+                tf = cell.text_frame
+                tf.word_wrap = True
+                try:
+                    tf.auto_size = MSO_AUTO_SIZE.TEXT_TO_SHAPE
+                # rationale: auto-size is best-effort — some PPTX
+                # renderers don't honour the attr, fall back to
+                # word_wrap-only behavior.
+                except Exception:
+                    pass
+    # rationale: table render best-effort; clipping is preferable to a
+    # missing table.
+    except Exception:
+        return
+
+
 def strip_notes_from_body(body: str) -> tuple[str, str]:
     """Extract `<!-- Note: ... -->` blocks out of a markdown body.
 
@@ -124,9 +208,8 @@ class PPTXBuilder:
         master_bytes: bytes | None = None,
         tenant_id: str = "",
     ):
-        from pptx import Presentation
-        from pptx.util import Inches, Pt
         from pptx.dml.color import RGBColor
+        from pptx.util import Inches, Pt
 
         self._Inches = Inches
         self._Pt = Pt
@@ -352,6 +435,114 @@ class PPTXBuilder:
         self._render_markdown_body(slide, cleaned_body)
         self._set_speaker_notes(slide, final_notes)
 
+    def add_native_chart_slide(
+        self,
+        heading: str,
+        *,
+        chart_type: str,
+        categories: list[str],
+        series: list[dict],
+        caption: str = "",
+        notes: str = "",
+    ) -> None:
+        """Phase G.3 batch 2 (2026-05-17) — embed a NATIVE python-pptx
+        chart (real ``chart_part`` in the .pptx zip) rather than a
+        pre-rendered image.
+
+        Native charts beat image-based charts on:
+          * Sharpness at any zoom level — vector data, not a rasterised
+            PNG. Looks crisp at 200% zoom + on retina displays.
+          * Editability — a partner can right-click → Edit Data and
+            tweak the numbers without round-tripping to matplotlib.
+          * File size — typically 30-50% smaller than image charts
+            because the data points compress better than the rendered
+            pixels.
+
+        Parameters
+        ----------
+        chart_type:
+            One of ``bar`` / ``column`` / ``line`` / ``pie``.
+        categories:
+            X-axis labels (or pie-slice names).
+        series:
+            List of ``{"name": "Revenue", "values": [1, 2, 3, ...]}``
+            dicts. One series per dataset.
+
+        The image-based ``add_chart_slide`` stays as the fallback
+        path for callers that produce chart bytes via matplotlib
+        (e.g. complex chart types we don't expose here, or rendered
+        screenshots from another system).
+        """
+        Inches, Pt = self._Inches, self._Pt
+        try:
+            from pptx.chart.data import CategoryChartData
+            from pptx.enum.chart import XL_CHART_TYPE
+        # rationale: python-pptx native chart subpackage missing on
+        # exotic installs — fall through to a graceful no-op so
+        # the deck still renders without the chart slide.
+        except Exception as e:
+            logger.warning(
+                "pptx_native_chart_subpackage_unavailable",
+                error=str(e),
+            )
+            return
+
+        xl_chart_type = {
+            "bar": XL_CHART_TYPE.BAR_CLUSTERED,
+            "column": XL_CHART_TYPE.COLUMN_CLUSTERED,
+            "line": XL_CHART_TYPE.LINE,
+            "pie": XL_CHART_TYPE.PIE,
+        }.get((chart_type or "").lower())
+        if xl_chart_type is None:
+            logger.warning(
+                "pptx_native_chart_unknown_type",
+                chart_type=chart_type,
+            )
+            return
+
+        slide = self._add_slide(kind="chart", layout=self._blank_layout())
+        self._branded_chrome(slide, title=heading, render_footer=True)
+
+        chart_data = CategoryChartData()
+        chart_data.categories = list(categories)
+        for s in series:
+            s_name = str(s.get("name") or "Series")
+            s_values = list(s.get("values") or [])
+            chart_data.add_series(s_name, s_values)
+
+        try:
+            slide.shapes.add_chart(
+                xl_chart_type,
+                self.MARGIN,
+                self.BODY_TOP,
+                self.CW,
+                self.SH - self.BODY_TOP - Inches(1.1),
+                chart_data,
+            )
+        # rationale: native chart embed best-effort; on failure we
+        # log + skip the chart rather than abort the whole deck.
+        except Exception as e:
+            logger.warning("pptx_native_chart_embed_failed", error=str(e))
+            return
+
+        if caption:
+            cap_tb = slide.shapes.add_textbox(
+                self.MARGIN,
+                self.SH - Inches(1.0),
+                self.CW,
+                Inches(0.4),
+            )
+            p = cap_tb.text_frame.paragraphs[0]
+            p.alignment = self._align("CENTER")
+            r = p.add_run()
+            r.text = caption
+            r.font.name = self.font_family
+            r.font.size = Pt(11)
+            r.font.italic = True
+            r.font.color.rgb = self.LIGHT
+
+        self._set_speaker_notes(slide, notes)
+
     def add_chart_slide(
         self,
         heading: str,
@@ -484,70 +675,119 @@ class PPTXBuilder:
     def add_sources_slide(
         self,
         vault_entries: list[str],
-        web_entries: list[str],
+        web_entries: list[str] | None = None,
         *,
         heading: str = "Sources",
         notes: str = "",
     ) -> None:
-        """Two-column provenance slide — vault citations on the left,
-        web citations on the right. Entries are already formatted
-        lines (``[V1] chunk_id=..., source_file_id=..., page=...``
-        / ``[W1] reuters.com — Title (2026-04-18) — primary source``).
-        Empty columns are rendered as a dim placeholder so the
-        layout reads as deliberate even when only one source type is
-        present."""
-        if not vault_entries and not web_entries:
+        """Vault citations slide — single-column list of vault PROV
+        markers. Entries are already formatted lines (``[1] source_file_id=...,
+        chunk_id=..., page=...``). Each marker type now gets its own
+        dedicated appendix slide (Sources / Web Sources / Key Facts /
+        Consulted Specialists) — matching the appendix shape used by
+        DOCX, PDF, HTML, Markdown, and XLSX renderers.
+
+        Back-compat: legacy callers passed a second ``web_entries`` list
+        for the old 2-column design. When present here, web entries are
+        redirected to :meth:`add_web_sources_slide` so the deck still
+        ends with separated appendix slides."""
+        # Back-compat: legacy 2-column callers passed (vault, web).
+        # Redirect web entries to the dedicated Web Sources slide.
+        web_entries = list(web_entries or [])
+        if web_entries:
+            self.add_web_sources_slide(web_entries)
+        if not vault_entries:
+            return
+        # Single-column vault-only Sources slide.
+        Inches, Pt = self._Inches, self._Pt
+        slide = self._add_slide(
+            kind="content", layout=self._blank_layout(),
+        )
+        self._branded_chrome(slide, title=heading, render_footer=True)
+        tb = slide.shapes.add_textbox(
+            self.MARGIN, self.BODY_TOP, self.CW,
+            self.SH - self.BODY_TOP - Inches(0.9),
+        )
+        tf = tb.text_frame
+        tf.word_wrap = True
+        for i, line in enumerate(vault_entries):
+            para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            self._fmt_runs(para, line, size=12)
+            para.space_after = Pt(8)
+        self._set_speaker_notes(slide, notes)
+
+    def add_web_sources_slide(
+        self,
+        entries: list[str],
+        *,
+        heading: str = "Web Sources",
+        notes: str = "",
+    ) -> None:
+        """Web citations slide — TWO-COLUMN entry layout. Each entry is
+        a pre-formatted line such as ``[W1] reuters.com — Title
+        (2026-04-18) — primary source``. Entries split between left and
+        right columns so a single slide holds roughly twice as many
+        web sources as a single-column Sources slide. Empty list is a
+        no-op."""
+        if not entries:
             return
         Inches, Pt = self._Inches, self._Pt
         slide = self._add_slide(
             kind="content", layout=self._blank_layout(),
         )
         self._branded_chrome(slide, title=heading, render_footer=True)
-
         gap = Inches(0.3)
         col_w = (self.CW - gap) / 2
         col_h = self.SH - self.BODY_TOP - Inches(0.9)
+        # Right column gets the ceiling of the half so an odd-count list
+        # places the extra entry on the left.
+        half = (len(entries) + 1) // 2
+        left_col = entries[:half]
+        right_col = entries[half:]
 
-        def _render_column(
-            title_text: str, entries: list[str], x,
-        ) -> None:
-            # Subheading for the column.
-            head_tb = slide.shapes.add_textbox(
-                x, self.BODY_TOP, col_w, Inches(0.4),
-            )
-            p = head_tb.text_frame.paragraphs[0]
-            r = p.add_run()
-            r.text = title_text
-            r.font.name = self.font_family
-            r.font.size = Pt(14)
-            r.font.bold = True
-            r.font.color.rgb = self.primary_rgb
-            # Body column.
-            body_tb = slide.shapes.add_textbox(
-                x, self.BODY_TOP + Inches(0.5), col_w,
-                col_h - Inches(0.5),
-            )
-            btf = body_tb.text_frame
-            btf.word_wrap = True
-            if not entries:
-                para = btf.paragraphs[0]
-                r = para.add_run()
-                r.text = "— none —"
-                r.font.name = self.font_family
-                r.font.size = Pt(12)
-                r.font.italic = True
-                r.font.color.rgb = self.LIGHT
+        def _render_col(items: list[str], x) -> None:
+            if not items:
                 return
-            for i, line in enumerate(entries):
-                para = btf.paragraphs[0] if i == 0 else btf.add_paragraph()
+            tb = slide.shapes.add_textbox(x, self.BODY_TOP, col_w, col_h)
+            tf = tb.text_frame
+            tf.word_wrap = True
+            for i, line in enumerate(items):
+                para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
                 self._fmt_runs(para, line, size=11)
                 para.space_after = Pt(6)
 
-        _render_column("Vault", vault_entries, self.MARGIN)
-        _render_column(
-            "Web", web_entries, self.MARGIN + col_w + gap,
-        )
+        _render_col(left_col, self.MARGIN)
+        _render_col(right_col, self.MARGIN + col_w + gap)
+        self._set_speaker_notes(slide, notes)
 
+    def add_consulted_specialists_slide(
+        self,
+        entries: list[str],
+        *,
+        heading: str = "Consulted Specialists",
+        notes: str = "",
+    ) -> None:
+        """Cross-agent consultation slide — single-column list of
+        ``[CONSULT:...]`` marker resolutions. Entries pre-formatted as
+        ``[C1] {to_agent} (requested by {from_agent}): "{sub_question}"
+        — {duration_ms}ms — confidence {0.83}``. Empty list is a no-op."""
+        if not entries:
+            return
+        Inches, Pt = self._Inches, self._Pt
+        slide = self._add_slide(
+            kind="content", layout=self._blank_layout(),
+        )
+        self._branded_chrome(slide, title=heading, render_footer=True)
+        tb = slide.shapes.add_textbox(
+            self.MARGIN, self.BODY_TOP, self.CW,
+            self.SH - self.BODY_TOP - Inches(0.9),
+        )
+        tf = tb.text_frame
+        tf.word_wrap = True
+        for i, line in enumerate(entries):
+            para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
+            self._fmt_runs(para, line, size=12)
+            para.space_after = Pt(8)
         self._set_speaker_notes(slide, notes)
 
     def add_closing_slide(
@@ -576,9 +816,12 @@ class PPTXBuilder:
         )
         tf = tb.text_frame
         tf.word_wrap = True
+        # Phase G.3 — closing-slide recommendations use real OOXML
+        # bullets instead of "• " text prefix.
         for i, rec in enumerate(recommendations):
             para = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
-            self._fmt_runs(para, "• " + rec, size=16, bold=True)
+            _apply_bullet(para, level=0)
+            self._fmt_runs(para, rec, size=16, bold=True)
             para.space_after = Pt(12)
         if next_steps:
             para = tf.add_paragraph()
@@ -870,12 +1113,24 @@ class PPTXBuilder:
         lines = (body or "").splitlines()
         first_para = True
 
-        def _push_para(text: str, *, bold: bool = False, bullet: bool = False, size: int = 14) -> None:
+        def _push_para(
+            text: str, *,
+            bold: bool = False, bullet: bool = False, size: int = 14,
+            level: int = 0,
+        ) -> None:
+            """Phase G.3 — emit real OOXML bullets via ``a:buChar`` on
+            the paragraph's properties instead of a text ``"• "`` prefix.
+            Real bullets indent correctly, survive copy-paste, and
+            inherit the paragraph's font + colour automatically. The
+            ``level`` arg drives the indentation depth for nested
+            lists (0 = top-level, 1 = first sub-bullet, ...).
+            """
             nonlocal first_para
             para = tf.paragraphs[0] if first_para else tf.add_paragraph()
             first_para = False
-            display = ("• " + text) if bullet else text
-            self._fmt_runs(para, display, size=size, bold=bold)
+            if bullet:
+                _apply_bullet(para, level=level)
+            self._fmt_runs(para, text, size=size, bold=bold)
 
         i = 0
         while i < len(lines):
@@ -910,6 +1165,13 @@ class PPTXBuilder:
             i += 1
 
     def _render_table(self, slide, rows: list[list[str]], x, y, w) -> None:
+        """Phase G.3 — replaces the fixed ``Inches(0.4) * nrows``
+        height with a per-row height that scales with cell content
+        length, then flips every cell to ``MSO_AUTO_SIZE.TEXT_TO_SHAPE``
+        so long phrases (multi-line comparable descriptions, full
+        sentences in a "Notes" column) grow the cell to fit rather
+        than clipping at the previous fixed-height border.
+        """
         if not rows:
             return
         Inches, Pt = self._Inches, self._Pt
@@ -917,11 +1179,37 @@ class PPTXBuilder:
         nrows = len(rows)
         # Python-pptx requires a rectangular table — pad short rows.
         rect = [r + [""] * (ncols - len(r)) for r in rows]
+
+        # Estimate per-row height. Header row gets a fixed 0.45". Body
+        # rows scale with the longest cell in the row using a rough
+        # heuristic: ~50 chars/line at 11pt + a 0.34" base. The PPTX
+        # auto-size we apply after still grows cells with more text.
+        col_width_pt = (w / max(ncols, 1)) / 12700  # EMU → pt
+        chars_per_line = max(int(col_width_pt / 5.5), 12)
+        row_heights: list[float] = []
+        for ri, row in enumerate(rect):
+            if ri == 0:
+                row_heights.append(0.45)
+                continue
+            max_chars = max((len(c) for c in row), default=0)
+            lines = max(1, (max_chars + chars_per_line - 1) // chars_per_line)
+            row_heights.append(0.32 + 0.22 * lines)
+        total_h = sum(row_heights)
+
         try:
             tbl_shape = slide.shapes.add_table(
-                nrows, ncols, x, y, w, Inches(0.4) * nrows,
+                nrows, ncols, x, y, w, Inches(total_h),
             )
             tbl = tbl_shape.table
+            # Set per-row heights so the auto-size has a sensible
+            # starting point even on renderers that don't honour it.
+            for ri, h in enumerate(row_heights):
+                try:
+                    tbl.rows[ri].height = Inches(h)
+                # rationale: best-effort; row.height isn't always
+                # writable on every python-pptx version.
+                except Exception:
+                    pass
             for ri, row in enumerate(rect):
                 for ci, cell_text in enumerate(row):
                     cell = tbl.cell(ri, ci)
@@ -941,6 +1229,10 @@ class PPTXBuilder:
                     elif ri % 2 == 1:
                         cell.fill.solid()
                         cell.fill.fore_color.rgb = self.STRIPE
+            # Phase G.3 — flip cell text frames to TEXT_TO_SHAPE so
+            # any cell that still overflows expands rather than
+            # clipping at the row border.
+            _table_set_text_to_shape(tbl)
         # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
             logger.warning("pptx_table_render_failed", error=str(e))

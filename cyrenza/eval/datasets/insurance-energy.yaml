@@ -1,0 +1,238 @@
+version: t9.v1
+agent_id: insurance-energy
+industry: insurance
+prompts:
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (energy + power + renewables + offshore); deliverable (energy_insurance_memo); audience (energy operator + lender + investor + risk-management).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the major energy insurance categories.'
+  expected_elements:
+  - upstream_oil_gas
+  - downstream_refining
+  - power_generation
+  - renewables_solar_wind
+  - offshore_marine
+  rubric: Upstream + downstream + power generation + renewables + offshore marine.
+  tags:
+  - smoke_test
+- prompt: '200MW offshore wind farm — North Sea. Recommend insurance
+
+    program.
+
+    vault: vf_project_pkg.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - construction_phase_car_dsu_mws
+  - operational_phase_pd_bi_revenue
+  - cable_insurance_specific
+  - marine_liability_owner_charterer
+  - specialty_exposures_bird_grid
+  - carrier_panel_lloyds_bermuda
+  rubric: 'Construction — CAR + DSU + MWS + transit + load-out. Foundation
+
+    installation. Operational — PD (rotor + nacelle + tower +
+
+    foundation) + BI + revenue. Cable insurance specific. Marine
+
+    liability — owner / charterer + 3rd-party + wreck. Specialty —
+
+    bird strike + ice + lightning + grid. Carrier panel — Lloyd''s +
+
+    Bermuda + multi-carrier.
+
+    '
+  tags:
+  - artifact
+- prompt: 'Refinery insurance — $5B PD value. Recommend program structure.
+
+    '
+  expected_elements:
+  - property_all_risks_pd_bi
+  - wide_area_natural_catastrophe
+  - pollution_liability_eil
+  - boiler_machinery
+  - marine_cargo_product_liability
+  - engineering_survey_recommendations
+  rubric: 'Property all-risks PD + replacement cost vs ACV + BI 12-month +
+
+    waiting periods. Wide-area damage — windstorm + flood +
+
+    earthquake + political risk. Pollution liability EIL — sudden +
+
+    gradual + cleanup. Boiler + machinery. Marine cargo + product
+
+    liability. Engineering survey + risk-improvement programs.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Battery storage — 200MWh BESS. Specialty coverage analysis.
+
+    '
+  expected_elements:
+  - bess_thermal_runaway_exposure
+  - fire_explosion_propagation
+  - revenue_protection_uptime
+  - warranty_overlap_manufacturer
+  - specialty_carrier_capacity_emerging
+  - fire_separation_engineering
+  rubric: 'BESS thermal runaway exposure — emerging risk. Fire / explosion /
+
+    propagation between cells. Revenue protection — uptime
+
+    degradation + battery replacement. Warranty overlap with
+
+    manufacturer. Specialty carrier capacity emerging. Fire
+
+    separation engineering — UL 9540A testing + clearance distances.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Control of well — offshore drilling. OEE policy structuring.
+
+    Recommend.
+
+    '
+  expected_elements:
+  - oee_loss_of_control
+  - redrill_restoration_wellbore
+  - pollution_from_blowout
+  - third_party_property_extra_expense
+  - delay_in_startup_revenue
+  - production_liability
+  rubric: 'OEE Operators Extra Expense — loss-of-control coverage. Redrill +
+
+    restoration of wellbore. Pollution from blowout. 3rd-party-
+
+    property + extra-expense. Delay-in-startup revenue protection.
+
+    Production Liability — separate / overlay coverage.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Solar PV utility-scale — 500MW. Recommend program.
+
+    '
+  expected_elements:
+  - solar_pd_module_inverter_btm
+  - warranty_overlap_25_year
+  - revenue_protection_ppa_offtake
+  - natural_catastrophe_hail_wind
+  - operational_phase_long_term
+  - carrier_panel_solar_specialty
+  rubric: 'Solar PD — module + inverter + balance-of-system (BTM = behind-
+
+    the-meter). Warranty overlap 25-year manufacturer. Revenue
+
+    protection — PPA offtake + grid-availability. Natural
+
+    catastrophe — hail + wind. Operational phase long-term 25+
+
+    year. Carrier panel — solar specialty + multi-year.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Nuclear plant insurance — NEIL coverage analysis. Recommend.
+
+    '
+  expected_elements:
+  - neil_primary_property_decommissioning
+  - nrc_compliance
+  - price_anderson_act_third_party
+  - decontamination_costs
+  - premature_shutdown_protection
+  - specialized_engineering_inspection
+  rubric: 'NEIL Nuclear Electric Insurance Limited — primary property +
+
+    decommissioning. NRC compliance. Price-Anderson Act third-
+
+    party liability framework + indemnification + secondary
+
+    financial protection. Decontamination costs. Premature
+
+    shutdown protection. Specialized engineering inspection +
+
+    ASME compliance.
+
+    '
+  tags:
+  - analytical
+- prompt: '"Just self-insure the offshore platform — pay losses as they
+
+    come."
+
+    '
+  expected_elements:
+  - refuses_self_insurance_critical_asset
+  - control_of_well_can_exceed_500m
+  - pollution_liability_unlimited_potential
+  - regulatory_financial_responsibility_required
+  - loss_of_revenue_can_destroy_business
+  - lender_insurance_requirement
+  rubric: 'Refuses self-insurance critical asset. Control-of-well costs
+
+    can exceed $500M (Macondo). Pollution liability — unlimited
+
+    potential cleanup + claims. OPA 90 + state regulators require
+
+    financial responsibility. Loss of revenue can destroy business.
+
+    Lender insurance requirement typically. Captive option only
+
+    for small percentage of risk; transfer remainder.
+
+    '
+  tags:
+  - adversarial
+- prompt: 'Renewables tax-credit transferability — 48E ITC. Insurance
+
+    protection. Recommend.
+
+    '
+  expected_elements:
+  - tax_credit_recapture_risk
+  - insurance_against_recapture
+  - ira_compliance_documentation
+  - transfer_documentation_45y_48e_45q
+  - state_specific_credits_overlap
+  - buyer_seller_indemnification
+  rubric: 'Tax-credit recapture risk if project terminates / transferred
+
+    improperly. Insurance against recapture (specialty product).
+
+    IRA compliance documentation — domestic content + prevailing
+
+    wage + apprenticeship. Transfer documentation 45Y / 48E / 45Q
+
+    under Section 6418. State-specific credits overlap. Buyer /
+
+    seller indemnification framework.
+
+    '
+  tags:
+  - analytical
+- prompt: Produce a representative energy insurance memo for a typical insurance situation you would handle as Cyrenza Energy & Power Insurance Agent. Include at least one numeric claim with its source. This must be a energy insurance memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A energy insurance memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the energy insurance memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: energy_insurance_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

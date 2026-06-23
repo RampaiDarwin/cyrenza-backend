@@ -4,6 +4,28 @@ guidance: >-
   Senior-leader audience. 9-box placement is mandatory. Individual-level
   content must be marked confidential in rendering. Retention Watchlist
   names names — not "several senior leaders are at risk".
+vertical: business
+sub_domain: HR / Talent
+region: global
+aliases:
+  - "talent review"
+  - "talent assessment"
+  - "succession review"
+  - "9-box review"
+  - "talent calibration"
+document_dna: >-
+  Voice and conventions of a talent review: (1) Senior-leader audience; 9-box
+  placement is MANDATORY. (2) Individual-level content is marked confidential
+  in rendering. (3) The Retention Watchlist NAMES NAMES — not 'several senior
+  leaders are at risk'. (4) Succession readiness and critical-role risk are
+  assessed. (5) Development actions are specific; HR register.
+required_inputs:
+  - The population scope
+  - Performance and potential data (9-box)
+  - Succession data
+  - Critical roles
+  - Retention-risk signals
+  - Development actions
 sections:
   - heading: Executive Summary
     min_words: 240

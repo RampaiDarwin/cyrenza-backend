@@ -33,7 +33,7 @@ constant regardless of tenant count.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import delete, select
@@ -51,6 +51,7 @@ class ReconcilerReport:
     pending_rows_deleted: int = 0
     expired_locks_deleted: int = 0
     orphan_vector_sources_deleted: int = 0
+    ingestions_requeued: int = 0
     errors: list[str] = field(default_factory=list)
 
     def as_log_fields(self) -> dict:
@@ -58,6 +59,7 @@ class ReconcilerReport:
             "pending_rows_deleted": self.pending_rows_deleted,
             "expired_locks_deleted": self.expired_locks_deleted,
             "orphan_vector_sources_deleted": self.orphan_vector_sources_deleted,
+            "ingestions_requeued": self.ingestions_requeued,
             "errors": len(self.errors),
         }
 
@@ -77,7 +79,7 @@ async def sweep_orphan_pending_rows(
 
     Returns the number of rows deleted.
     """
-    cutoff = datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)
+    cutoff = datetime.now(UTC) - timedelta(minutes=max_age_minutes)
     # ``synchronize_session=False`` tells SQLAlchemy to execute the
     # DELETE at the DB level without evaluating the predicate in
     # Python. Critical here because SQLite drops tzinfo on write, so
@@ -109,7 +111,7 @@ async def sweep_expired_purge_locks(db: AsyncSession) -> int:
 
     Returns the number of expired locks removed.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # See sweep_orphan_pending_rows for rationale on synchronize_session=False.
     stmt = delete(GdprPurgeLockRow).where(
         GdprPurgeLockRow.lease_expires_at < now,
@@ -155,11 +157,37 @@ async def sweep_orphan_vectors(
     if not vec_sources:
         return 0
 
+    # 2026-06-11 INCIDENT FIX — the live-files select runs under FORCE
+    # RLS: without the tenant context on this session it returned ZERO
+    # rows, every vector source became an "orphan", and the sweep
+    # deleted the tenant's ENTIRE vector corpus on each cadence
+    # (live-caught: platform-wide chunk count hit 0 twice in one day
+    # while Postgres still showed the files as indexed).
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        from sqlalchemy import text as _text
+        await db.execute(
+            _text("SELECT set_config('app.current_tenant_id', :tid, false)"),
+            {"tid": tenant_id},
+        )
+
     stmt = select(VaultFileRow.id).where(
         VaultFileRow.tenant_id == tenant_id,
         VaultFileRow.deleted_at.is_(None),
     )
     live_ids = {row[0] for row in (await db.execute(stmt)).all()}
+
+    # Abort-guard (defense in depth): vectors exist but ZERO live files
+    # visible is overwhelmingly a context/visibility bug, not truth — a
+    # real all-files-deleted tenant self-heals on a later cadence once
+    # the condition is trustworthy. Skipping costs one sweep; proceeding
+    # costs the corpus.
+    if not live_ids:
+        logger.error(
+            "vault_reconciler_vector_sweep_aborted_empty_live_set",
+            tenant_id=tenant_id,
+            vector_sources=len(vec_sources),
+        )
+        return 0
 
     orphan_sources = vec_sources - live_ids
     deleted = 0
@@ -219,6 +247,18 @@ async def run_reconciler(
         msg = f"sweep_expired_purge_locks failed: {e}"
         report.errors.append(msg)
         logger.warning("vault_reconciler_step_failed", step="locks", error=str(e))
+
+    # 2026-06-12 — re-fire ingestions the spawn pipeline lost (elapsed
+    # retry backoff / worker died mid-flight). Before this step a single
+    # provider outage parked every in-flight ingestion until app restart.
+    try:
+        from cyrenza.vault.ingestion_task import requeue_stuck_ingestions
+        report.ingestions_requeued = await requeue_stuck_ingestions()
+    # rationale: reconciler best-effort; partial reconciliation better than aborted sweep
+    except Exception as e:
+        msg = f"requeue_stuck_ingestions failed: {e}"
+        report.errors.append(msg)
+        logger.warning("vault_reconciler_step_failed", step="requeue", error=str(e))
 
     if sweep_vectors_for_tenants:
         for tenant_id in sweep_vectors_for_tenants:

@@ -12,7 +12,6 @@ the shutdown drain.
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -122,8 +121,8 @@ class TestCrashHandling:
     @pytest.mark.asyncio
     async def test_metric_counter_ticks_on_crash(self):
         from cyrenza.observability.metrics import (
-            BACKGROUND_TASK_FAILED_TOTAL,
             _METRICS_AVAILABLE,
+            BACKGROUND_TASK_FAILED_TOTAL,
         )
         if not _METRICS_AVAILABLE:
             pytest.skip("prometheus_client not installed")

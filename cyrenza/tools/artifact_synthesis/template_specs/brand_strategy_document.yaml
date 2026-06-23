@@ -5,6 +5,30 @@ guidance: >-
   visual/verbal systems. Brand Architecture section must include a
   visual (described) showing the relationship between master brand,
   sub-brands, and endorsed products.
+vertical: marketing
+sub_domain: Brand Strategy
+region: global
+aliases:
+  - "brand strategy document"
+  - "brand strategy"
+  - "brand strategy memo"
+  - "brand platform document"
+  - "brand strategy deck"
+document_dna: >-
+  Voice and conventions of a brand-strategy document: (1) Broader than a
+  positioning doc — covers purpose, architecture, and the visual / verbal
+  systems. (2) The Brand Architecture section includes a (described) visual
+  showing the relationship between master brand, sub-brands, and endorsed
+  brands. (3) A messaging framework ties positioning to expression. (4) Visual
+  and verbal identity principles are stated. (5) Brand measurement closes it;
+  strategic brand register.
+required_inputs:
+  - The brand purpose / vision
+  - The positioning
+  - Brand personality
+  - The architecture (master / sub-brands)
+  - Visual / verbal principles
+  - Measurement
 sections:
   - heading: Brand Purpose and Vision
     min_words: 280

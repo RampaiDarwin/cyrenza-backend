@@ -1,0 +1,59 @@
+# CRE Underwriting — Draft Rent Roll Summary
+workflow_id: commercial_real_estate.underwriting.draft-rent-roll-summary
+name: Draft Rent Roll Summary
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: underwriting
+  deliverable_type: extraction
+  jurisdictions: [us, uk]
+  description: |
+    Extracts and analyzes a property rent roll: top tenants by
+    revenue, lease expiration schedule (rollover by year),
+    weighted-average lease term (WALT), and mark-to-market analysis
+    against current market rents. Output is a clean XLSX with
+    standard underwriting tabs.
+  estimated_duration_seconds: 180
+  required_inputs:
+    - id: rent_roll
+      label: Current rent roll
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: market_rents
+      label: Current market rent benchmarks (optional)
+      type: vault_file
+      accepts: [pdf, xlsx, docx]
+      required: false
+
+spec:
+  agent_id: cre-underwriting
+  intent: |
+    Extract the rent roll and produce a standard underwriting
+    summary: top tenants, rollover schedule, WALT, and mark-to-
+    market analysis.
+  procedure: |
+    1. document_extract on the rent roll.
+    2. costar_query for market-rent benchmarks in the property's
+       submarket if no market_rents file provided.
+    3. Compute:
+       - Top 5 tenants by base rent (% of total)
+       - Top 10 tenants by base rent (% of total)
+       - Weighted-average lease term (WALT) in years
+       - Lease expiration schedule (% expiring per year, next 7yr)
+       - Mark-to-market: in-place rent vs. market rent per tenant
+    4. Generate an XLSX with these tabs:
+       - Summary (occupancy %, total base rent, WALT)
+       - Top tenants
+       - Rollover schedule
+       - Mark-to-market analysis (tenant, in-place, market, delta %)
+       - Source rent roll (full extraction, with row #s)
+  house_rules: |
+    - Numeric claims must carry [PROV:...] for rent-roll figures
+      and [COSTAR:...] for market benchmarks.
+    - Mark-to-market computed as (Market Rent - In-Place Rent) /
+      In-Place Rent. Positive = under-market. Negative = over-market.
+    - Flag tenants with > 30% over-market in-place rent as a
+      Major risk item ("Lease may not renew at current rent").
+    - WALT excludes month-to-month tenants; flag separately.
+  output_template_id: null

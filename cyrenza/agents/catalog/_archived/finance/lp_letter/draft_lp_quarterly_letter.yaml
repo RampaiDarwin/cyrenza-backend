@@ -1,0 +1,70 @@
+# Finance LP Letter — Draft LP Quarterly Letter
+workflow_id: finance.lp_letter.draft-lp-quarterly-letter
+name: Draft LP Quarterly Letter
+
+catalog:
+  vertical: finance
+  practice_area: lp_letter
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Drafts a quarterly letter to limited partners. Covers fund
+    performance (gross + net IRR/MOIC, vs. benchmark), portfolio
+    company updates (new investments, exits, marks), market
+    commentary, and outlook. Tone is institutional, restrained,
+    and consistent with prior letters.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: portfolio_summary
+      label: Portfolio summary (XLSX with deal-by-deal valuations)
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: prior_letter
+      label: Most recent prior LP letter (tone + structure precedent)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: market_commentary_inputs
+      label: Sector / macro research notes (optional)
+      type: vault_folder
+      required: false
+
+spec:
+  agent_id: finance-lp-letter
+  intent: |
+    Produce a quarterly LP letter consistent with the fund's prior
+    letters in tone and structure. Cover performance, portfolio
+    updates, market context, and outlook.
+  procedure: |
+    1. document_extract on the portfolio summary; identify gross
+       + net IRR / MOIC, total commitments, total invested,
+       distributions, NAV.
+    2. document_extract on the prior letter for tone, structure,
+       and recurring framing language.
+    3. firm_knowledge_check on "LP letter style guide quarterly
+       letter format" for fund-specific norms.
+    4. vault_analyze_folder on market_commentary_inputs if
+       provided.
+    5. Compose the letter with these sections:
+       - Salutation
+       - Performance summary (vs. benchmark, vs. prior quarter)
+       - Portfolio company updates (1 paragraph per material
+         development — new investments, exits, write-ups,
+         write-downs)
+       - Market commentary (1-2 paragraphs)
+       - Outlook (1 paragraph)
+       - Closing + signatures
+  house_rules: |
+    - Numeric claims must carry [PROV:...] citation markers.
+    - Tone matches the prior letter — not punchier, not less
+      restrained. LPs read for consistency.
+    - Performance: always present BOTH gross and net (LPs care
+      about net).
+    - Write-downs MUST be explained — never bury or omit.
+    - Outlook: never make specific market-direction calls
+      (e.g., "rates will fall"); use conditional framing.
+    - Forward-looking statements need a "subject to risks and
+      uncertainties" disclaimer at the bottom of the letter.
+  output_template_id: null
+  plan_mode_policy: always

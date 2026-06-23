@@ -1,0 +1,45 @@
+id: sla_document
+name: Service Level Agreement Document
+guidance: >-
+  Service-level agreement document between service-provider +
+  customer (or between internal teams). Defines service scope,
+  measurement, targets, credits / remedies for breach, exclusions,
+  and governance. Attached to or incorporated into MSA or
+  internal operating agreement.
+sections:
+  - heading: Parties + Scope
+    min_words: 250
+    required: true
+    guidance: Service provider, customer (or internal-team counterparties), effective date, service scope covered (production-service + support + maintenance), services excluded (beta, pre-release, out-of-support).
+  - heading: Service Description + Hours
+    min_words: 400
+    required: true
+    guidance: Specific services covered. Service-hours (business-hours 8x5, 24x7, follow-the-sun). Maintenance windows (scheduled + emergency). Geographic coverage. Language coverage.
+  - heading: Service Level Metrics + Targets
+    min_words: 500
+    required: true
+    guidance: Per service-metric — metric name, measurement method, target (e.g. 99.9% uptime monthly, <4 hour response for P1), measurement period (monthly / quarterly), calculation (time-available / total-time × 100). Common metrics — availability, response time, resolution time, throughput, error rate, recovery time (RTO), recovery point (RPO).
+  - heading: Incident Severity Definitions
+    min_words: 400
+    required: true
+    guidance: P1 / P2 / P3 / P4 incident definitions with examples. Response + resolution targets per severity. Escalation paths per severity. Notification requirements (customer-notification time, on-call procedures). Severity-upgrade / downgrade procedures.
+  - heading: Exclusions + Force Majeure
+    min_words: 350
+    required: true
+    guidance: SLA-breach exclusions — scheduled maintenance, force majeure (natural disaster, infrastructure outage beyond control), customer-caused (customer misconfiguration, denial-of-service from customer's side), third-party-caused, beta / non-production environment, out-of-scope services.
+  - heading: Service Credits + Remedies
+    min_words: 450
+    required: true
+    guidance: Service-credit formula per metric-breach severity. Credit calculated as % of monthly / quarterly fee. Maximum credit cap (typically 10-30% of monthly fee). Credit-request process (customer-initiated within X days of month-end). Credit as sole-and-exclusive remedy vs supplementary to contract remedies.
+  - heading: Reporting + Measurement
+    min_words: 400
+    required: true
+    guidance: Reporting cadence (monthly SLA report, quarterly business review, annual SLA review). Report contents — metrics vs targets, incident log, trend analysis. Measurement tooling + data source. Customer-access to real-time status (status page, monitoring portal).
+  - heading: Governance + Dispute Resolution
+    min_words: 350
+    required: true
+    guidance: SLA governance — monthly review meetings, quarterly business reviews, annual SLA review + potential adjustment. Dispute resolution — escalation-path, executive-level resolution, mediation, arbitration per MSA.
+  - heading: Continuous Improvement + SLA Review
+    min_words: 300
+    required: true
+    guidance: Annual SLA review process. SLA adjustment — raising targets after sustained performance, accommodating new services, responding to customer needs. Service-provider improvement commitments — infrastructure investment, process improvement, training.

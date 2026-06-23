@@ -14,8 +14,9 @@ that file's surface area. Everything here runs BEFORE the agentic loop:
 from __future__ import annotations
 
 import re
-import structlog
 from typing import Any
+
+import structlog
 
 from cyrenza.agents.registry import AgentRegistry, LoadedAgent
 from cyrenza.auth.middleware import AuthContext
@@ -118,11 +119,20 @@ def clean_conversation_title(raw: str, *, max_len: int = TITLE_MAX_LEN) -> str:
 
 
 _TITLE_SYSTEM_PROMPT = (
-    "Generate a concise 4-7 word title that captures the topic of "
-    "this conversation. Hard rules:\n"
-    "- Reply with ONLY the title text. No preamble, no quotes, no "
-    "trailing punctuation.\n"
-    "- Use plain text. NEVER include markdown \u2014 no **bold**, "
+    "You generate conversation titles. You are NOT a chat assistant for "
+    "this turn \u2014 do not answer, refuse, or comment on the user's "
+    "request; produce ONLY a topic title that names what the "
+    "conversation is about. Pre-2026-05-19 this prompt did not forbid "
+    "responding, and small models confabulated refusals ('I don't have "
+    "access to any attached vault file') as the title.\n"
+    "\n"
+    "Hard rules:\n"
+    "- Output 4-7 words. ONLY the title text. No preamble, no quotes, "
+    "no trailing punctuation.\n"
+    "- NEVER refuse, apologise, or describe your limitations. NEVER "
+    "start with 'I' or 'Sorry'. If the user message is ambiguous, "
+    "title it by its NOUN topic (e.g. 'Attached File Memo Request').\n"
+    "- Plain text. NEVER include markdown \u2014 no **bold**, "
     "*italic*, `backticks`, # heading marks, > blockquotes, "
     "underscores, or [bracket](link) syntax.\n"
     "- No 'Title:' or 'Conversation:' prefix.\n"
@@ -130,8 +140,37 @@ _TITLE_SYSTEM_PROMPT = (
     "Examples:\n"
     "  Q3 Earnings Review\n"
     "  Sea Point CMA Build\n"
-    "  Vendor Contract Risk Review"
+    "  Vendor Contract Risk Review\n"
+    "  Attached File Summary Request"
 )
+
+
+# 2026-05-19 \u2014 reject titles that read like a refusal/declination
+# rather than a topic name. Cheap background models sometimes treat
+# the message as a request to answer and produce a refusal-shaped
+# sentence in the title slot. Caller falls back to the deterministic
+# heuristic title when this fires.
+_TITLE_REFUSAL_PATTERN = re.compile(
+    r"\b(?:"
+    r"i\s+(?:don['\u2019]?t|do\s+not|can(?:no|')t|cannot|am\s+unable|"
+    r"don['\u2019]?t\s+have)"
+    r"|sorry"
+    r"|unable\s+to"
+    r"|no\s+(?:file|access|attachment)"
+    r"|haven['\u2019]?t\s+(?:been|received|seen)"
+    r"|there\s+(?:is|are)\s+no\s+(?:file|attachment)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_refusal_title(title: str) -> bool:
+    """True when a generated title reads as a refusal/declination
+    rather than a topic name \u2014 e.g. 'I don't have access to any
+    attached vault file'. Caller drops these and uses the deterministic
+    fallback so the conversation list never shows a refusal as a
+    title."""
+    return bool(title) and bool(_TITLE_REFUSAL_PATTERN.search(title))
 
 
 async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
@@ -142,8 +181,9 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
     returned title has been sanitised by :func:`clean_conversation_title`
     so callers can persist it directly.
     """
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model as _get_model, get_fallback_models
     from cyrenza.llm.providers import get_provider
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_fallback_models
+    from cyrenza.llm.registry import get_model as _get_model
 
     msgs = [{"role": "user", "content": user_message[:500]}]
 
@@ -168,6 +208,18 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
                     title_text += event.text
 
             title = clean_conversation_title(title_text)
+            if title and _looks_like_refusal_title(title):
+                # Cheap background model confabulated a refusal as the
+                # title (e.g. "I don't have access to any attached
+                # vault file"). Drop it; caller falls back to the
+                # deterministic heuristic so the user never sees a
+                # refusal-shaped title.
+                logger.warning(
+                    "title_rejected_refusal_shaped",
+                    candidate=title[:120],
+                    model=model.model_id,
+                )
+                continue
             if title:
                 logger.debug("title_generated", title=title, model=model.model_id)
                 return title
@@ -229,6 +281,7 @@ async def _fetch_attachment_industry_hint(
 
     try:
         from sqlalchemy import select
+
         from cyrenza.agents.routing_pre_and_post import (
             infer_industry_from_filenames,
         )
@@ -260,7 +313,7 @@ async def _build_tenant_context(
     *,
     stream_id: str | None = None,
     request_id: str | None = None,
-) -> "TenantContext":
+) -> TenantContext:
     """
     Assemble the TenantContext that the router needs for tenant-safe routing.
 
@@ -338,7 +391,7 @@ async def _resolve_agent(
     *,
     stream_id: str | None = None,
     request_id: str | None = None,
-) -> tuple[LoadedAgent, "RouteDecision"]:
+) -> tuple[LoadedAgent, RouteDecision]:
     """
     Resolve which agent handles this request.
 
@@ -352,7 +405,7 @@ async def _resolve_agent(
     Returns (agent, routing_decision) so the pipeline can stream routing
     metadata to the frontend and persist it to the audit table.
     """
-    from cyrenza.agents.router import RouteDecision, TenantContext, route_to_agent
+    from cyrenza.agents.router import RouteDecision, route_to_agent
 
     # Build the tenant context once -- the router will use it for filtering
     # and the decision handlers below use it for defense-in-depth validation.

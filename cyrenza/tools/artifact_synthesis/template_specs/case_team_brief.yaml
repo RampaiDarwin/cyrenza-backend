@@ -1,0 +1,75 @@
+id: case_team_brief
+name: Case Team Brief
+guidance: >-
+  The first deliverable of every consulting engagement —
+  distributed on Day 1 (or just before) to orient the case team
+  on the engagement, client context, working hypothesis tree,
+  workstreams, team allocations, and Week-1 deliverable. Built
+  for the engagement manager + partner, reviewed by the team
+  during the kickoff meeting. Pyramid-principle structure —
+  the engagement's central hypothesis + supporting workstreams
+  + first-week's evidence-gathering plan.
+vertical: consulting
+sub_domain: Engagement Management
+region: global
+aliases:
+  - "case team brief"
+  - "engagement brief"
+  - "case brief"
+  - "team brief (consulting)"
+  - "day-1 case brief"
+document_dna: >-
+  Voice and conventions of a case-team brief (the Day-1 deliverable of every
+  engagement): (1) Orients the team on the engagement and client context. (2)
+  States the central question and the working HYPOTHESIS TREE. (3) Lays out
+  workstreams and team allocations. (4) Includes the expert-interview plan and
+  the Week-1 deliverable. (5) Logistics, timeline, and watch items close it;
+  internal-team register.
+required_inputs:
+  - The engagement and central question
+  - The hypothesis tree
+  - The workstreams
+  - Team allocations
+  - Client access / logistics
+  - The Week-1 deliverable
+sections:
+  - heading: Engagement Overview
+    min_words: 200
+    required: true
+    guidance: Client name, industry, engagement type (strategy / ops / due diligence / transformation / post-merger integration), engagement duration, client sponsor + key stakeholders, team composition (partner / engagement manager / associates / specialists).
+  - heading: Central Question + Working Hypothesis
+    min_words: 300
+    required: true
+    guidance: The central question the engagement answers (e.g. "Should the client enter the South African mid-market banking segment in the next 18 months?"). The team's starting hypothesis (to be tested, not advocated). Three to five supporting sub-hypotheses that decompose the central question via MECE.
+  - heading: Hypothesis Tree
+    min_words: 400
+    required: true
+    guidance: Full hypothesis tree with Level-1 central question at top, Level-2 sub-hypotheses (MECE), Level-3 testable sub-sub-hypotheses with data requirements. Action bias — the tree is not exhaustive philosophy, it's the structured plan for evidence collection.
+  - heading: Workstreams
+    min_words: 400
+    required: true
+    guidance: Three to four workstreams (WS1, WS2, ...) each owned by an associate or engagement manager. For each WS — the sub-hypothesis it tests, key data sources (internal client data, industry reports, expert interviews, primary research), key deliverables. Workstreams are MECE to each other.
+  - heading: Client Access + Logistics
+    min_words: 250
+    required: true
+    guidance: Client-side day-to-day contacts, data-access process, data-room / collaboration tools, meeting cadence (weekly steering / daily team), escalation path for data / access blockers. Confidentiality + MNPI protocols if public client.
+  - heading: Expert-Interview Plan
+    min_words: 250
+    required: true
+    guidance: Named expert-network partners (GLG / AlphaSights / Third Bridge), target-expert profile list (by industry / geography / role), number of interviews targeted, interview-leader per WS, scheduling timeline (interviews typically scheduled Week 1-2, transcripts analysed Week 2-3).
+  - heading: Week-1 Deliverable
+    min_words: 250
+    required: true
+    guidance: Specific deliverable due at end of Week 1 — typically refined hypothesis tree + problem statement + Week-2 plan. Reviewed by the partner at the Friday team meeting. Not a client-facing deliverable; it's a team-level milestone proving the team has structured the problem.
+  - heading: Timeline + Milestones
+    min_words: 300
+    required: true
+    guidance: 8-to-12 week engagement timeline with weekly milestones. Major client checkpoints (interim update at Week 3, preliminary findings at Week 6, final presentation at Week 8-10). Buffer weeks built in.
+  - heading: Risks + Watch Items
+    min_words: 200
+    required: true
+    guidance: Engagement-level risks (data access, expert availability, client-team responsiveness, scope creep). Specific mitigation per risk. Watch items that need partner attention (client political sensitivity, scope dependencies on other engagements).
+  - heading: Appendix
+    min_words: 200
+    required: true
+    guidance: Team contact sheet, client-stakeholder map, data-access log, collaboration-tool quick-links, engagement-letter key excerpts (scope + deliverables + fee).

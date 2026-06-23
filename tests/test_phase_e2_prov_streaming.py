@@ -36,7 +36,6 @@ from cyrenza.tools.artifact_synthesis.provenance import (
     _stable_web_marker_id,
 )
 
-
 # ---------------------------------------------------------------
 # ProvStreamBuffer
 # ---------------------------------------------------------------

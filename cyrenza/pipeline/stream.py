@@ -15,11 +15,13 @@ Flow:
 from __future__ import annotations
 
 import asyncio
+import re
+import uuid
+from collections.abc import AsyncGenerator
+from datetime import UTC
+from typing import Any
 
 import structlog
-import uuid
-from typing import Any, AsyncGenerator
-
 from redis.asyncio import Redis
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,13 +33,13 @@ from cyrenza.billing.usage import record_usage
 from cyrenza.config import get_settings
 from cyrenza.exceptions import AllProvidersFailedError, ProviderError
 from cyrenza.llm.providers import (
-    BlockStart,
     BlockDelta,
+    BlockStart,
     BlockStop,
     MessageEnd,
     stream_with_fallback,
 )
-from cyrenza.llm.registry import resolve_model, get_model, ModelInfo
+from cyrenza.llm.registry import get_model, resolve_model
 from cyrenza.models import (
     ChatRequest,
     ChatResponse,
@@ -46,10 +48,10 @@ from cyrenza.models import (
     UsageInfo,
 )
 from cyrenza.pipeline.context import (
+    _estimate_tokens,
     compile_context,
     detect_continuation_intent,
     load_conversation_history,
-    _estimate_tokens,
 )
 from cyrenza.pipeline.events import (
     ContentBlockType,
@@ -62,11 +64,10 @@ from cyrenza.pipeline.events import (
     message_start,
     message_stop,
     ping,
-    safety_warning,
 )
 from cyrenza.pipeline.prompt import build_few_shot_messages, build_system_prompt
 from cyrenza.pipeline.prov_streaming import StreamCitationBuffer
-from cyrenza.tools.registry import ToolRegistry, get_tool_registry
+from cyrenza.tools.registry import get_tool_registry
 
 logger = structlog.get_logger(__name__)
 
@@ -77,6 +78,7 @@ MAX_CONSECUTIVE_TOOL_ERRORS = 3  # Break loop after N consecutive tool failures
 TOOL_RESULT_MAX_CHARS = 16_000  # ~4K tokens — cap individual tool results for LLM context
 COMPACTION_THRESHOLD = 0.75     # Compact messages when input > 75% of context window
 OLD_RESULT_TRUNCATE = 500       # Aggressive truncation for tool results from old rounds
+PROVIDER_THROTTLE_MAX_WAIT_SECONDS = 60  # cap one provider backoff at ~1 Azure 429 window
 # Tranche 7: thinking/visible contract — hard gate. Retry ONCE when
 # the final visible output is <= thinking tokens. The stream-layer
 # remediation prompt is below.
@@ -103,6 +105,28 @@ def _truncate_tool_result(content: str, max_chars: int = TOOL_RESULT_MAX_CHARS) 
     return content[:max_chars] + (
         f"\n\n[Truncated — {len(content):,} chars total, showing first {max_chars:,}]"
     )
+
+
+async def _sleep_with_keepalive(
+    stream_id: str, total_seconds: float, *, tick: float = 2.0,
+):
+    """Sleep through a provider backoff while emitting periodic ``ping``
+    keepalives, so a long Azure-throttle wait reads as a live "still
+    working" stream instead of a frozen spinner (the "demo looks hung"
+    failure the deep audit flagged). Yields SSE ping frames; the caller
+    re-yields them. The wait is capped at ~one Azure 429 window
+    (``PROVIDER_THROTTLE_MAX_WAIT_SECONDS``) so a second retry can no
+    longer stretch to 90s+. The real cure for the wait itself is flipping
+    off the rate-limited Azure deployment to Claude/Bedrock — this just
+    keeps the stream honest while it lasts.
+    """
+    remaining = max(
+        0.0, min(float(total_seconds), float(PROVIDER_THROTTLE_MAX_WAIT_SECONDS)),
+    )
+    while remaining > 0:
+        await asyncio.sleep(min(tick, remaining))
+        remaining -= tick
+        yield ping(stream_id).to_sse()
 
 
 # T12.P1 — turn-level compact projection. Given a successful tool
@@ -162,6 +186,69 @@ def _compact_tool_result_for_turn_log(
                 "published_at": data.get("published_at"),
                 "domain": data.get("domain") or "",
             })
+    # 2026-05-19 — vault projections. Pre-2026-05-19 only web tools
+    # projected to the turn log, so PROV citation orphan detection
+    # found ZERO vault chunk_ids and flagged every vault citation as
+    # orphan. The projections below give the orphan detector real
+    # chunk_ids and also carry the metadata (filename, page,
+    # section_path, preview) that the citation_delta enrichment
+    # step in pipeline/_finalization.py uses to render footnotes
+    # without an extra API call.
+    elif tool_name == "vault_search":
+        for hit in data.get("results") or []:
+            if not isinstance(hit, dict):
+                continue
+            chunk_id = hit.get("chunk_id") or ""
+            if not chunk_id:
+                continue
+            out.append({
+                "chunk_id": str(chunk_id),
+                "source_file_id": str(hit.get("file_id") or ""),
+                "filename": (hit.get("filename") or "")[:200],
+                "page": int(hit.get("page") or 0),
+                "section_path": (hit.get("section_path") or "")[:200],
+                "preview": (hit.get("snippet") or "")[:_SNIPPET_CAP],
+            })
+    elif tool_name == "vault_fetch_chunks":
+        file_id = data.get("file_id") or ""
+        filename = data.get("filename") or ""
+        for ch in data.get("chunks") or []:
+            if not isinstance(ch, dict):
+                continue
+            chunk_id = ch.get("chunk_id") or ""
+            if not chunk_id:
+                continue
+            out.append({
+                "chunk_id": str(chunk_id),
+                "source_file_id": str(file_id),
+                "filename": filename[:200],
+                "page": int(ch.get("page") or 0),
+                "section_path": (ch.get("section_path") or "")[:200],
+                "preview": (ch.get("content") or "")[:_SNIPPET_CAP],
+            })
+    elif tool_name == "vault_fetch_file":
+        # Two modes: ``single_file`` (no per-chunk granularity — synthetic
+        # whole-file entry; chunk_id == source_file_id, page 0) and
+        # ``indexed_chunks`` (per-chunk entries already embedded as
+        # [SRC:chunk_id:file_id:page] tags in the assembled content;
+        # we don't enumerate them here because vault_fetch_chunks /
+        # vault_search are the canonical chunk-level surfaces).
+        file_id = data.get("file_id") or ""
+        if file_id and data.get("mode") == "single_file":
+            content_preview = (data.get("content") or "")
+            # Strip the leading "[SRC:...]\nfilename: ...\n\n" header
+            # this tool prepends so the preview is real body text.
+            if content_preview.startswith("[SRC:"):
+                _, _, rest = content_preview.partition("\n\n")
+                content_preview = rest or content_preview
+            out.append({
+                "chunk_id": str(file_id),
+                "source_file_id": str(file_id),
+                "filename": (data.get("filename") or "")[:200],
+                "page": 0,
+                "section_path": "whole document",
+                "preview": content_preview[:_SNIPPET_CAP],
+            })
     return out
 
 
@@ -170,21 +257,35 @@ def _compact_tool_result_for_turn_log(
 # so the joined output reads cleanly. Conservative — every phrase in
 # this list is a clear "I'm restating that I'm continuing" signal,
 # not a real opening sentence.
+#
+# 2026-05 — the "Picking up where I left off" / "Resuming where I left
+# off" / "Let me pick up" variants were removed. They existed because
+# the prompt's memory section once embedded the literal example
+# "Picking up from where we left this" as a stock opening; the regex
+# was intended to clean that up but actually matched a different
+# phrase ("I left off" vs "we left this"), so it was ineffective AND
+# the prompt was generating filler the cleanup couldn't catch. Both
+# problems were resolved by fixing the prompt to forbid stock opening
+# phrases — see prompt.py RELEVANT MEMORIES section. The remaining
+# entries cover legitimate internal-continuation filler ("Sure, ..."
+# / "Continuing, ...") that the BE asks for via a continue-this-turn
+# system message.
 _CONTINUATION_PREAMBLE_RE = __import__("re").compile(
     r"^\s*(?:"
     # Polite acknowledgements
     r"Sure[!,\.]?\s+|Of course[!,\.]?\s+|Certainly[!,\.]?\s+"
     r"|Absolutely[!,\.]?\s+|Got it[!,\.]?\s+|No problem[!,\.]?\s+"
     # "Continuing …" variants
-    r"|Continuing[!,:\.\s]+(?:from\s+)?(?:where\s+I\s+left\s+off[,\.\s]+)?"
-    r"|To continue[!,:\.\s]+(?:from\s+)?(?:where\s+I\s+left\s+off[,\.\s]+)?"
-    r"|Picking up(?:\s+from\s+)?(?:\s+where\s+I\s+left\s+off)?[!,:\.\s]+"
-    r"|Resuming[!,:\.\s]+(?:from\s+)?(?:where\s+I\s+left\s+off[,\.\s]+)?"
-    r"|where\s+I\s+left\s+off[,\.\s]+"
+    r"|Continuing[!,:\.\s]+|To continue[!,:\.\s]+"
     # "Let me / I'll continue" variants
-    r"|Let me continue[!,:\.\s]+|Let me pick up[!,:\.\s]+"
-    r"|I'?ll continue[!,:\.\s]+|I'?ll pick up[!,:\.\s]+"
+    r"|Let me continue[!,:\.\s]+|I'?ll continue[!,:\.\s]+"
     r"|I will continue[!,:\.\s]+"
+    # "Picking up …" variants (the iteration loop chains these
+    # with the "where I left off" entry below)
+    r"|Picking up[!,:\.\s]+|Picking back up[!,:\.\s]+"
+    # "where I left off" trailing fragment — chains after
+    # "Continuing" / "Picking up" via the iteration loop
+    r"|where I left off[!,:\.\s]+|from where I left off[!,:\.\s]+"
     # Misc
     r"|As I was saying[!,:\.\s]+|As mentioned[!,:\.\s]+"
     r"|Apologies[!,:\.\s]+|Sorry[!,:\.\s]+"
@@ -334,7 +435,8 @@ async def _schedule_shadow_test_candidates(
 
     from cyrenza.db import _session_factory
     from cyrenza.learning.shadow_tester import (
-        get_active_tests, schedule_candidate_run,
+        get_active_tests,
+        schedule_candidate_run,
     )
 
     if _session_factory is None:
@@ -369,6 +471,8 @@ async def _schedule_shadow_test_candidates(
         ) -> tuple[str, list[str], int]:
             from cyrenza.llm.providers import (
                 BlockDelta as _BD,
+            )
+            from cyrenza.llm.providers import (
                 stream_with_fallback as _swf,
             )
             text_parts: list[str] = []
@@ -464,12 +568,17 @@ async def run_pipeline(
     (legacy call paths + tests).
     """
     import time as _time
+
     import structlog as _structlog
+
     from cyrenza.observability import metrics as _metrics
     settings = get_settings()
     if stream_id is None:
         stream_id = str(uuid.uuid4())
     message_id = str(uuid.uuid4())
+    # Bound when the conversation is created/loaded below; initialise up
+    # front so early best-effort blocks can test `conv` without UnboundLocalError.
+    conv: ConversationRow | None = None
     # HTTP-level request_id from the ASGI middleware. Threaded into
     # routing audit + MESSAGE_START so the debug-trace endpoint can
     # resolve from either id. Falls back to None in tests / non-HTTP
@@ -563,6 +672,137 @@ async def run_pipeline(
                     seen.add(ref_id)
             all_vault_file_ids = prepended + all_vault_file_ids
 
+        # Phase A3 — pre-turn intent classification. Runs ONCE before
+        # the agentic loop AND before plan-mode resolution so the
+        # `artifact_expected` signal can drive the "auto" plan-mode
+        # policy. Result also drives tool_choice on round 1 and the
+        # final round (see uses below).
+        # Fails open: on classifier outage the pipeline behaves
+        # exactly as before (tool_choice=None => provider auto).
+        try:
+            from cyrenza.pipeline.intent_classifier import classify_intent
+            _intent = await classify_intent(
+                user_message=request.message or "",
+                available_tools=[t.get("tool_id") for t in agent.tools if t.get("tool_id")],
+            )
+            logger.info(
+                "intent_classified",
+                intent=_intent.intent,
+                required_tools=_intent.required_tools,
+                artifact_expected=_intent.artifact_expected,
+                confidence=_intent.confidence,
+                source=_intent.source,
+            )
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+        except Exception as _intent_err:
+            logger.debug(
+                "intent_classifier_exception",
+                error=str(_intent_err)[:200],
+            )
+            from cyrenza.pipeline.intent_classifier import IntentClassification
+            _intent = IntentClassification()
+
+        # Phase G — Plan Mode resolution (active flag).
+        # Phase derivation needs conversation history; deferred until after
+        # history is loaded below. Active flag depends only on policies,
+        # workflow deliverable type, and the intent classifier signal,
+        # so it can be resolved here.
+        from cyrenza.pipeline.plan_mode import (
+            clamp_tools_for_phase as _clamp_tools_for_phase,
+        )
+        from cyrenza.pipeline.plan_mode import (
+            derive_plan_phase as _derive_plan_phase,
+        )
+        from cyrenza.pipeline.plan_mode import (
+            resolve_plan_mode as _resolve_plan_mode,
+        )
+        _wf_deliverable_type: str | None = None
+        _wf_plan_policy: str | None = None
+        if _wf_ctx is not None:
+            try:
+                # Look up the workflow row to get the catalog deliverable_type
+                # and the spec.plan_mode_policy override, both stable per
+                # revision so a single read is sufficient.
+                from cyrenza.models import WorkflowRow as _WfRow
+                _wf_row = await db.get(_WfRow, _wf_ctx.workflow_id)
+                if _wf_row is not None:
+                    _wf_deliverable_type = (
+                        _wf_row.catalog_deliverable_type or None
+                    )
+                    # WorkflowRevisionRow.spec carries plan_mode_policy if
+                    # the workflow YAML pinned one. We read it lazily off
+                    # the current revision id.
+                    if _wf_row.current_revision_id:
+                        from cyrenza.models import (
+                            WorkflowRevisionRow as _WfRev,
+                        )
+                        _rev = await db.get(_WfRev, _wf_row.current_revision_id)
+                        if _rev is not None and isinstance(_rev.spec, dict):
+                            _wf_plan_policy = (
+                                _rev.spec.get("plan_mode_policy") or None
+                            )
+            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+            except Exception as _wf_pm_err:
+                logger.debug(
+                    "plan_mode_workflow_lookup_failed",
+                    error=str(_wf_pm_err)[:200],
+                )
+
+        # Phase C (2026-05-15) — complexity signals for the auto
+        # trigger. Without these, ``auto`` fires on every artifact-
+        # expected turn including casual one-pagers. With them,
+        # planning only kicks in when there's also a misframing-risk
+        # signal: ≥2 attached files, message ≥200 chars, or routing
+        # confidence below the high-confidence tier.
+        # Inline files initialisation happens further down; read
+        # straight from the request here so the count is correct
+        # without coupling to that initialisation order.
+        _inline_file_count = (
+            len(request.inline_files or [])
+            if getattr(request, "inline_files", None)
+            else len((request.context or {}).get("inline_files", []) or [])
+        )
+        _attached_file_count = len(all_vault_file_ids) + _inline_file_count
+        _message_length_chars = len(
+            getattr(request, "message", "") or ""
+        )
+        _routing_below_high = (
+            (getattr(route_decision, "confidence_tier", "") or "").lower()
+            != "high"
+        )
+        _plan_mode_active = _resolve_plan_mode(
+            request_skip_planning=bool(
+                getattr(request, "skip_planning", False)
+            ),
+            user_pref_skip_planning=bool(
+                (getattr(auth, "preferences", None) or {}).get(
+                    "skip_planning_default", False,
+                )
+            ),
+            workflow_policy=_wf_plan_policy,
+            agent_policy=getattr(agent, "plan_mode_policy", "auto"),
+            intent_artifact_expected=bool(
+                getattr(_intent, "artifact_expected", False)
+            ),
+            workflow_deliverable_type=_wf_deliverable_type,
+            attached_file_count=_attached_file_count,
+            message_length_chars=_message_length_chars,
+            routing_confidence_below_high=_routing_below_high,
+        )
+        # Phase C (2026-05-15) — request "scope is clear" when the
+        # caller supplied ≥2 attached vault files AND a named catalog
+        # deliverable_type. Drives the slim planning prompt block so
+        # well-scoped requests skip the 80–200-word visible reading
+        # framing and jump straight to the structured plan. The
+        # planning prompt block still warns the model to fall back to
+        # the full Part 1 + Part 2 shape if reflection reveals the
+        # request isn't actually clear.
+        _planning_scope_clear = bool(
+            _attached_file_count >= 2 and _wf_deliverable_type
+        )
+        # Phase derived after history loads below; default "off" until then.
+        _plan_mode_phase: str = "off"
+
         # 2b. Collect inline files from request (top-level field + context dict fallback)
         inline_files: list[dict] = []
         if request.inline_files:
@@ -583,8 +823,9 @@ async def run_pipeline(
             # message via the DB quickly. If it's absent (new
             # conversation) we skip the detector for this turn.
             try:
-                from cyrenza.models import MessageRow as _MsgRow
                 from sqlalchemy import select as _sel
+
+                from cyrenza.models import MessageRow as _MsgRow
                 if request.conversation_id:
                     _last_stmt = (
                         _sel(_MsgRow.content)
@@ -607,6 +848,15 @@ async def run_pipeline(
                     assistant_previous=_last_assistant,
                 )
                 if _detection.is_correction:
+                    # Phase H.6 — when the chat is matter-anchored, tag
+                    # the correction with the matter's entity so future
+                    # recall on this matter preferentially surfaces it.
+                    _corr_ent_type = (
+                        getattr(request, "entity_type", None) or ""
+                    ).strip().lower() or None
+                    _corr_ent_id = (
+                        getattr(request, "entity_id", None) or ""
+                    ).strip() or None
                     await store_correction(
                         detection=_detection,
                         tenant_id=auth.tenant_id,
@@ -615,6 +865,8 @@ async def run_pipeline(
                         conversation_id=request.conversation_id,
                         agent_id=getattr(agent, "agent_id", None),
                         user_role=getattr(auth, "role", "member") or "member",
+                        entity_type=_corr_ent_type,
+                        entity_id=_corr_ent_id,
                         db=db,
                     )
         # rationale: agentic loop — optional feature failures must degrade, not crash the stream
@@ -628,10 +880,15 @@ async def run_pipeline(
         #   * firm_knowledge_enabled — Loop A directive block
         #   * prompt_overrides      — Loop B live override rows
         #   * memory_context        — Loop C proactive top-N memories
+        #   * firm_positions        — Capability 3 approved POVs
+        #     (Phase B, 2026-05-15) — the previously-write-only
+        #     FirmKnowledgePOVRow now feeds the FIRM CURRENT POSITIONS
+        #     system-prompt block.
         # All resolved once and passed to both build_system_prompt calls.
         _t8_firm_knowledge_enabled = False
         _t8_prompt_overrides: list[Any] = []
         _t8_memory_context: str | None = None
+        _t8_firm_positions: list[Any] = []
         try:
             from cyrenza.knowledge.policies import get_tenant_settings
             _fk = await get_tenant_settings(
@@ -678,6 +935,141 @@ async def run_pipeline(
                 "memory_recall_for_prompt_failed",
                 error=str(_mem_err)[:120],
             )
+        # Phase B (2026-05-15) — approved Capability 3 firm POVs for
+        # the agent's industry. Empty when the tenant has no approved
+        # POVs in this industry; build_system_prompt no-ops on empty.
+        try:
+            from cyrenza.knowledge.retrieval import firm_pov_retrieve
+            _t8_firm_positions = await firm_pov_retrieve(
+                tenant_id=auth.tenant_id,
+                industry=(
+                    getattr(agent, "industry", None) or ""
+                ),
+                db=db,
+            )
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+        except Exception as _fp_err:
+            logger.debug(
+                "firm_positions_load_failed",
+                error=str(_fp_err)[:120],
+            )
+
+        # 2026-05 Tier 2 / workstream 2: house-style fingerprint at the
+        # system-prompt layer. The same FirmHouseStyleRow consumed at
+        # synthesis time (boilerplate / section aliases / heading depth)
+        # also carries voice + drafting conventions + preferred_positions
+        # — those three shape every visible response, not just artifacts.
+        _t2_firm_house_style: dict | None = None
+        try:
+            from cyrenza.tools.artifact_synthesis.template_resolver import (
+                get_house_style,
+            )
+            _t2_firm_house_style = await get_house_style(
+                tenant_id=auth.tenant_id, db=db,
+            )
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+        except Exception as _hs_err:
+            logger.debug(
+                "house_style_load_failed",
+                error=str(_hs_err)[:120],
+            )
+
+        # Phase H Week 3 — matter state load.
+        #
+        # The matter is the SSoT for engagement identity. When the
+        # ChatRequest carries an entity context (entity_type +
+        # entity_id), we resolve the matter and load the full view
+        # (workplan + recent conversations + recent artifacts +
+        # delegated work in flight). The render function turns this
+        # into the ## MATTER STATE block the agent reads at the top of
+        # its system prompt.
+        #
+        # When no entity context is set, this whole branch is a no-op
+        # and `_phase_h_matter_state_block` stays empty — the prompt
+        # builder skips the section.
+        _phase_h_matter_state_block: str = ""
+        _phase_h_matter = None
+        try:
+            _ent_type = (
+                getattr(request, "entity_type", None) or ""
+            ).strip().lower()
+            _ent_id = (getattr(request, "entity_id", None) or "").strip()
+            if _ent_type and _ent_id:
+                from cyrenza.matters import (
+                    load_matter_view,
+                    load_pending_surfaces,
+                    render_matter_state_block,
+                    render_pending_surfaces_block,
+                    resolve_matter,
+                )
+                _phase_h_matter = await resolve_matter(
+                    tenant_id=auth.tenant_id,
+                    entity_type=_ent_type,
+                    entity_id=_ent_id,
+                    db=db,
+                    workspace_id=request.workspace_id,
+                    assigned_agent_id=getattr(agent, "agent_id", None),
+                )
+                _phase_h_view = await load_matter_view(
+                    matter=_phase_h_matter, db=db,
+                )
+                _phase_h_state_block = render_matter_state_block(
+                    _phase_h_view,
+                )
+
+                # Phase H Week 8 — drop-in: any unacked async surfaces
+                # for this matter render as a "while you were away"
+                # banner ABOVE the matter-state block. The agent reads
+                # them and acknowledges them at the top of its response
+                # before answering the user's prompt.
+                _pending_surfaces = await load_pending_surfaces(
+                    matter_id=_phase_h_matter.id,
+                    tenant_id=auth.tenant_id,
+                    db=db,
+                    limit=5,
+                )
+                _surfaces_block = render_pending_surfaces_block(
+                    _pending_surfaces,
+                )
+
+                if _surfaces_block:
+                    _phase_h_matter_state_block = (
+                        _surfaces_block + "\n" + _phase_h_state_block
+                    )
+                else:
+                    _phase_h_matter_state_block = _phase_h_state_block
+
+                # Phase H Week 3 — link this conversation to the matter
+                # (idempotent upsert of MatterConversationLinkRow). Lets
+                # the cross-conversation matter view answer "what
+                # conversations have touched Project Triton?" and "what
+                # matter is this conversation about?" without parsing
+                # message text.
+                if conv is not None:
+                    try:
+                        from cyrenza.matters.linking import (
+                            link_conversation_to_matter,
+                        )
+                        await link_conversation_to_matter(
+                            matter_id=_phase_h_matter.id,
+                            conversation_id=conv.id,
+                            tenant_id=auth.tenant_id,
+                            db=db,
+                        )
+                    # rationale: linking is best-effort; failure must not crash the turn
+                    except Exception as _link_err:
+                        logger.debug(
+                            "matter_conversation_link_failed",
+                            error=str(_link_err)[:200],
+                        )
+        # rationale: agentic loop — Phase H is additive; failures must degrade silently
+        except Exception as _matter_err:
+            logger.debug(
+                "matter_view_load_failed",
+                error=str(_matter_err)[:200],
+            )
+            _phase_h_matter_state_block = ""
+            _phase_h_matter = None
 
         # 2c. Compile context — parallel fetch, PII redaction, budget packing, deterministic ordering
         compiled = await compile_context(
@@ -693,6 +1085,11 @@ async def run_pipeline(
                 firm_knowledge_enabled=_t8_firm_knowledge_enabled,
                 prompt_overrides=_t8_prompt_overrides,
                 memory_context=_t8_memory_context,
+                firm_house_style=_t2_firm_house_style,
+                matter_state_block=_phase_h_matter_state_block,
+                audience=getattr(request, "preferred_audience", None),
+                firm_povs=_t8_firm_positions,
+                planning_scope_clear=_planning_scope_clear,
             ),
             db=db,
             inline_files=inline_files or None,
@@ -710,6 +1107,8 @@ async def run_pipeline(
         if compiled.degraded_reason:
             from cyrenza.pipeline.events import (
                 safety_warning as _safety_warning,
+            )
+            from cyrenza.pipeline.events import (
                 token_budget_warning as _token_budget_warning,
             )
             _degraded_detail = compiled.degraded_detail or {}
@@ -743,7 +1142,70 @@ async def run_pipeline(
                     ),
                 ).to_sse()
 
-        # 3. Build system prompt with compiled context injected
+        # Load conversation for persistence reference + build messages.
+        # Loaded BEFORE the final system_prompt assembly so plan-mode
+        # phase derivation can read prior assistant messages.
+        conv, history, last_incomplete = await load_conversation_history(
+            request.conversation_id, auth.tenant_id, db
+        )
+
+        # Phase G — Plan Mode phase derivation (now that history is loaded).
+        # The phase decides which prompt block (planning vs executing) is
+        # appended to the system prompt and whether write tools get clamped.
+        if _plan_mode_active:
+            _plan_mode_phase = _derive_plan_phase(
+                plan_mode_active=True,
+                conversation_messages=history or [],
+                current_user_message=request.message or "",
+            )
+
+        # Vault workspace overview — give the agent a discoverable roadmap of
+        # what's in the user's vault. Without this the agent often reports
+        # "I don't see any files" because the prompt only surfaces ATTACHED
+        # files (and a typical chat prompt has none). Top-level folders +
+        # file counts is enough to let the agent target vault_search /
+        # vault_fetch_folder intelligently.
+        _vault_overview: list[dict[str, Any]] = []
+        try:
+            from sqlalchemy import func as _vfunc
+            from sqlalchemy import select as _vsel
+
+            from cyrenza.models import (
+                VaultFileRow as _VFile,
+            )
+            from cyrenza.models import (
+                VaultFolderRow as _VF,
+            )
+            _folders_stmt = (
+                _vsel(_VF)
+                .where(
+                    _VF.workspace_id == request.workspace_id,
+                    _VF.tenant_id == auth.tenant_id,
+                    _VF.parent_id.is_(None),
+                    _VF.deleted_at.is_(None),
+                )
+                .limit(40)
+            )
+            _folders = (await db.execute(_folders_stmt)).scalars().all()
+            for _f in _folders:
+                _count_stmt = _vsel(_vfunc.count(_VFile.id)).where(
+                    _VFile.folder_id == _f.id,
+                    _VFile.deleted_at.is_(None),
+                )
+                _count = (await db.execute(_count_stmt)).scalar() or 0
+                _vault_overview.append({
+                    "id": _f.id,
+                    "name": _f.name,
+                    "file_count": int(_count),
+                })
+        # rationale: vault overview best-effort — agent can still vault_search if missing
+        except Exception as _vo_err:
+            logger.debug(
+                "vault_overview_fetch_failed",
+                error=str(_vo_err)[:200],
+            )
+
+        # 3. Build system prompt with compiled context + plan-mode block injected.
         # Workflow house_rules (if any) are injected by build_system_prompt.
         system_prompt = build_system_prompt(
             agent.spec, [], request.context,
@@ -751,14 +1213,22 @@ async def run_pipeline(
             firm_knowledge_enabled=_t8_firm_knowledge_enabled,
             prompt_overrides=_t8_prompt_overrides,
             memory_context=_t8_memory_context,
+            plan_mode_phase=_plan_mode_phase,
+            vault_overview=_vault_overview,
+            firm_house_style=_t2_firm_house_style,
+            matter_state_block=_phase_h_matter_state_block,
+            audience=getattr(request, "preferred_audience", None),
+            firm_povs=_t8_firm_positions,
+            planning_scope_clear=_planning_scope_clear,
         )
         if compiled.system_context:
-            system_prompt += "\n\n## CONTEXT\n" + compiled.system_context
-
-        # Load conversation for persistence reference + build messages
-        conv, history, last_incomplete = await load_conversation_history(
-            request.conversation_id, auth.tenant_id, db
-        )
+            # Delimiter shared with cache_control.cacheable_system_blocks
+            # so the Anthropic provider splits the cacheable agent prefix
+            # from this volatile per-turn context at exactly this boundary
+            # (north-star pillar 5 — prompt caching). CONTEXT_CACHE_DELIMITER
+            # is "\n\n## CONTEXT\n", preserving the prior wire format.
+            from cyrenza.llm.cache_control import CONTEXT_CACHE_DELIMITER
+            system_prompt += CONTEXT_CACHE_DELIMITER + compiled.system_context
 
         # Ensure conversation exists before agentic loop (artifacts need the FK)
         if not conv:
@@ -784,6 +1254,43 @@ async def run_pipeline(
         # to continue, replace their bare message with an explicit continuation
         # prompt so the LLM knows exactly where to resume.
         effective_message = request.message
+
+        # 2026-05-11 — structured-decision choice consumption. When the
+        # user clicked a ChoicePicker option in the prior turn, the FE
+        # sends ``choice_response`` on the next ChatRequest. Append a
+        # short structured block to the visible user message so the
+        # model has BOTH the human-readable answer (which the user
+        # typed/clicked) AND the structured (choice_id, option_id) so
+        # it can branch deterministically. Invisible to the user
+        # since this only affects the model-visible message, not the
+        # persisted MessageRow.content.
+        _choice = getattr(request, "choice_response", None)
+        if _choice is not None:
+            try:
+                _cr_choice_id = getattr(_choice, "choice_id", "") or ""
+                _cr_option_id = getattr(_choice, "option_id", "") or ""
+                _cr_free = getattr(_choice, "freeform_text", None) or ""
+                if _cr_choice_id and _cr_option_id:
+                    _structured_tail = (
+                        f"\n\n[STRUCTURED_CHOICE_RESPONSE choice_id="
+                        f"{_cr_choice_id} option_id={_cr_option_id}"
+                        + (f' freeform="{_cr_free[:200]}"' if _cr_free else "")
+                        + "]"
+                    )
+                    effective_message = (request.message or "") + _structured_tail
+                    logger.info(
+                        "choice_response_consumed",
+                        choice_id=_cr_choice_id,
+                        option_id=_cr_option_id,
+                        stream_id=stream_id,
+                    )
+            # rationale: structured-choice consumption is advisory; never break the stream
+            except Exception as _ce:
+                logger.debug(
+                    "choice_response_parse_failed",
+                    error=str(_ce)[:200],
+                )
+
         if last_incomplete and detect_continuation_intent(request.message):
             # Extract the tail of the interrupted response for context
             last_content = ""
@@ -818,6 +1325,58 @@ async def run_pipeline(
         tool_defs = tool_registry.get_anthropic_tools(
             [t["tool_id"] for t in agent.tools]
         )
+
+        # 2026-05-11 — fast-path single-turn. When the intent classifier
+        # is confident the turn is conversational (no deliverable, no
+        # required tools, plain chat) we suppress the entire toolkit AND
+        # cap the agentic loop at 1 round. The user gets a single-call
+        # streaming response, no thinking-dot-then-chip-then-thinking-
+        # dot cadence. The classifier already gates on a high confidence
+        # threshold, so misclassification is rare; on the rare miss the
+        # agent simply answers in prose without a tool, which is
+        # acceptable for conversational turns.
+        #
+        # Skips: agentic loop multi-round overhead, plan-mode entirely,
+        # tool-chip noise, narration_template work. The result IS the
+        # response — fastest viable path for "what is X?" style turns.
+        _is_fast_path = bool(
+            getattr(_intent, "intent", "") == "chat"
+            and not getattr(_intent, "artifact_expected", False)
+            and not getattr(_intent, "has_required_tools", False)
+            and float(getattr(_intent, "confidence", 0.0) or 0.0) >= 0.7
+            # Don't fast-path when the workflow context wants planning.
+            # Workflows are explicit deliverables; chat-classification
+            # would be a misread.
+            and _wf_ctx is None
+            # 2026-06-10 (live smoke P0, round 2): don't fast-path inside an
+            # active plan-mode arc. The EXECUTING turn's user message is
+            # typically just "Proceed." — the classifier reads that as chat
+            # and the fast path then strips every tool, caps the loop at one
+            # round, and forces plan mode off, downgrading the heaviest turn
+            # of the arc (the one that owes the deliverable) to a prose reply.
+            and not _plan_mode_active
+        )
+        _fast_path_max_rounds = 1 if _is_fast_path else MAX_TOOL_ROUNDS
+        if _is_fast_path:
+            tool_defs = []
+            # Plan mode is meaningless without tools; force it off so
+            # the prompt assembly skips the planning/executing blocks.
+            _plan_mode_active = False
+            _plan_mode_phase = "off"
+            logger.info(
+                "fast_path_enabled",
+                intent=_intent.intent,
+                confidence=_intent.confidence,
+                stream_id=stream_id,
+            )
+
+        # Phase G — Plan Mode tool clamp. During the PLANNING phase only
+        # read-only tools are exposed to the model, so the agent can't
+        # accidentally start synthesizing while it's supposed to be
+        # producing a plan. The full toolkit is restored automatically
+        # in the EXECUTING phase.
+        if _plan_mode_phase == "planning":
+            tool_defs = _clamp_tools_for_phase(tool_defs, "planning")
 
         # 5. Resolve model + thinking before emitting events
         # Resolve model: request override > agent capability tier > default
@@ -854,7 +1413,10 @@ async def run_pipeline(
                 _thinking_budget = min(_thinking_budget, settings.max_thinking_budget)
 
         # Emit routing decision — frontend can show which agent and why
-        from cyrenza.pipeline.events import agent_routed, routing_ambiguous
+        from cyrenza.pipeline.events import (
+            agent_routed,
+            routing_ambiguous,
+        )
         yield agent_routed(
             stream_id,
             agent_id=route_decision.agent_id,
@@ -868,12 +1430,21 @@ async def run_pipeline(
             routing_version=getattr(route_decision, "routing_version", ""),
         ).to_sse()
 
-        # If the router flagged this decision as ambiguous (noisy gate +
-        # no workspace default), surface a disambiguation event so the
-        # frontend can offer the user a choice between the top candidates.
-        # The agent_routed event above still fires with the deterministic
-        # fallback pick so the stream keeps working even if the user
-        # ignores the disambiguation prompt.
+        # 2026-05-11 — routing ambiguity is the router's problem, not
+        # the user's. The previous build emitted a ChoicePicker event
+        # asking the user to pick which specialist should handle the
+        # turn; that violates the "users never pick agents" rule.
+        # The router's deterministic fallback already fired on the
+        # ``agent_routed`` event above, the conversation continues
+        # without interrupting the user, and routing-confidence tuning
+        # is where genuinely ambiguous decisions get fixed — not at
+        # the per-turn UX surface.
+        #
+        # The legacy ``routing_ambiguous`` event is still emitted as
+        # telemetry only (no FE-facing choice) so admin dashboards
+        # can track low-confidence routing rate. Existing FE consumers
+        # of that event should treat it as an admin signal, not a
+        # user-facing affordance.
         if getattr(route_decision, "is_ambiguous", False):
             _candidates = getattr(route_decision, "candidates", None) or []
             yield routing_ambiguous(
@@ -890,6 +1461,9 @@ async def run_pipeline(
             conversation_id=conv.id,
             thinking_enabled=_thinking_active,
             request_id=request_id,
+            plan_mode=_plan_mode_active,
+            plan_phase=_plan_mode_phase,
+            agent_name=agent.name,
         ).to_sse()
 
         # Agentic loop — provider-agnostic via llm/providers.py
@@ -901,9 +1475,22 @@ async def run_pipeline(
         output_tokens_delivered = 0  # Only tokens actually sent to client (for billing)
         accumulated_text = ""
         accumulated_thinking = ""
+        # 2026-05 Tier 3 — "Show your work" gate. When False, thinking
+        # blocks are suppressed in the SSE stream (the agent still
+        # thinks; the FE doesn't render the monologue). Tracks whether
+        # the currently-open block is a thinking block so we can gate
+        # the matching content_block_stop too.
+        _show_thinking = bool(getattr(request, "show_thinking", True))
+        _in_thinking_block = False
+        # Phase G FE-recovery: incremental persistence to
+        # streaming_message_snapshots. Started lazily on first text
+        # emission. Best-effort throughout; never breaks the stream.
+        _snapshot_started = False
         thinking_blocks: list[str] = []  # Per-round thinking for metadata persistence
         all_tool_calls: list[dict[str, Any]] = []
         continuation_count = 0  # Tracks consecutive max_tokens continuations
+        _malformed_provider_rounds = 0  # Rounds retried for markup-in-text flakes
+        _provider_round_retries = 0  # Rounds retried after transient provider failure
         _continuations_exhausted = False  # True when max_tokens continuations ran out
         consecutive_tool_errors = 0  # Break loop after MAX_CONSECUTIVE_TOOL_ERRORS
         # Phase 5 — per-turn per-tool rolling failure window. Survives
@@ -917,6 +1504,35 @@ async def run_pipeline(
         # already issued this turn. One retry max before we log a
         # double-violation and ship what we have.
         _thinking_visible_retries_used = 0
+        # Discipline (2026-05): number of announce-without-tool retries
+        # already issued this turn. See ``_announce_without_tool.py``.
+        # Capped at MAX_ANNOUNCE_REMEDIATION_RETRIES (1) — a model
+        # that violates twice has demonstrated it isn't going to self-
+        # correct.
+        _announce_remediation_retries_used = 0
+        # 2026-05-11 — production-gate retries used this turn. Closes the
+        # gap where an agent that owes a deliverable (produces non-empty +
+        # artifact_expected) ends the turn without calling create_artifact.
+        # See cyrenza/pipeline/_production_gate.py.
+        _production_gate_retries_used = 0
+        # 2026-05-11 — past-tense fabrication retries used this turn.
+        # Catches "I searched the vault" / "I found three items" claims
+        # made in turns with zero tool calls. Mirror of the announce-
+        # without-tool gate but past-tense; gated whole-turn (not per
+        # round) so legitimate recap prose doesn't false-positive.
+        _past_tense_remediation_retries_used = 0
+        # #28 (2026-06-05) — Verification-Before-Denial retries used this
+        # turn. Catches a categorical denial of prior firm work made
+        # without a firm_knowledge_check this turn. See
+        # cyrenza/pipeline/_denial_verification_gate.py.
+        _denial_verification_retries_used = 0
+        # #45 (2026-06-05) — production-gate hard-force. When the gate fires
+        # it sets this one-shot flag; the NEXT round pins
+        # tool_choice=create_artifact (the prose nudge alone gets ignored —
+        # proven live: the model just narrates more). The seatbelt, not the
+        # motor — the real fix is prompt craft + the right model so the
+        # model produces the deliverable unforced.
+        _force_create_artifact_next_round = False
         import json as _json
 
         # Fire title generation in parallel for new conversations.
@@ -926,20 +1542,31 @@ async def run_pipeline(
         _title_task: asyncio.Task | None = None
         _title_emitted = False
         _title_task_start: float | None = None  # monotonic clock stamp for latency telemetry
+        # Title generation should fire ONLY when the conversation has no
+        # real title yet — either because (a) the conversation is brand
+        # new (message_count == 0 at the start of the turn) or (b) the
+        # existing title is the fallback "First-N-chars-of-message..."
+        # truncation form from a prior failed attempt. The earlier
+        # ``<= 2`` condition fired again on the SECOND turn (because
+        # message_count was 2 from turn 1's user+assistant pair),
+        # producing a fresh title-regeneration round on every other turn
+        # and giving the user the "title keeps changing" experience.
+        _existing_is_truncation_fallback = (
+            conv
+            and conv.title
+            and conv.title.endswith("...")
+            and len(conv.title) <= TITLE_MAX_LEN + 3
+        )
         _needs_title = (
             conv
             and (
-                conv.message_count <= 2
-                or (
-                    conv.title
-                    and conv.title.endswith("...")
-                    and len(conv.title) <= TITLE_MAX_LEN + 3
-                )
+                conv.message_count == 0
+                or _existing_is_truncation_fallback
             )
         )
         if _needs_title:
             _title_task_start = _time.monotonic()
-            # noqa: supervised — result awaited below; failure surfaces via _title_task.exception()
+            # supervised — result awaited below; failure surfaces via _title_task.exception()
             _title_task = asyncio.create_task(
                 _generate_title_inline(request.message, settings.anthropic_api_key)
             )
@@ -948,36 +1575,6 @@ async def run_pipeline(
         last_disconnect_check = _time.monotonic()
         last_heartbeat = _time.monotonic()
         _DISCONNECT_CHECK_INTERVAL = 0.1  # 100ms
-
-        # Phase A3 — pre-turn intent classification. Runs ONCE before
-        # the agentic loop starts. The result drives tool_choice on
-        # round 1 (force a tool when required_tools is non-empty) and
-        # on the final round (force create_artifact when
-        # artifact_expected and no artifact has been produced yet).
-        # Fails open: on classifier outage the pipeline behaves
-        # exactly as before (tool_choice=None => provider auto).
-        try:
-            from cyrenza.pipeline.intent_classifier import classify_intent
-            _intent = await classify_intent(
-                user_message=request.message or "",
-                available_tools=[t.get("tool_id") for t in agent.tools if t.get("tool_id")],
-            )
-            logger.info(
-                "intent_classified",
-                intent=_intent.intent,
-                required_tools=_intent.required_tools,
-                artifact_expected=_intent.artifact_expected,
-                confidence=_intent.confidence,
-                source=_intent.source,
-            )
-        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-        except Exception as _intent_err:
-            logger.debug(
-                "intent_classifier_exception",
-                error=str(_intent_err)[:200],
-            )
-            from cyrenza.pipeline.intent_classifier import IntentClassification
-            _intent = IntentClassification()
 
         # T12.P1 — turn-level tool-result log. Populated after every
         # tool execution with a COMPACT projection (url_hash, title,
@@ -1004,7 +1601,24 @@ async def run_pipeline(
         # whole turn — citations persist across multi-round tool use.
         citation_buffer = StreamCitationBuffer()
 
-        for _round in range(MAX_TOOL_ROUNDS):
+        # Per-text-block streaming guard. Suppresses duplicate
+        # ``Flags:`` lines BEFORE they leave the SSE wire so the FE
+        # never renders the duplication a violating model emits.
+        # See :class:`cyrenza.pipeline._visible_surgery.LiveTextGuard`.
+        # Reset on every text BlockStart (line ~1583).
+        from cyrenza.pipeline._visible_surgery import LiveTextGuard
+        live_text_guard: LiveTextGuard | None = None
+        # 2026-05-11 — cross-block Flags dedup state. Set True once
+        # any text block in this turn has emitted a Flags line; later
+        # blocks construct their guard with this flag so duplicate
+        # Flags lines across blocks get stripped instead of shipped.
+        _turn_emitted_flags: bool = False
+
+        # Fast-path turns cap the loop at 1 round (no tools available
+        # means no second round to handle tool results). See
+        # ``_is_fast_path`` above.
+        _effective_max_rounds = _fast_path_max_rounds
+        for _round in range(_effective_max_rounds):
             round_text = ""
             round_thinking = ""
             round_thinking_signature = ""
@@ -1046,7 +1660,7 @@ async def run_pipeline(
                                round=_round)
                 # Attempt to switch to a long-context model if available
                 try:
-                    from cyrenza.llm.registry import LONG_CONTEXT_MODEL, get_model
+                    from cyrenza.llm.registry import LONG_CONTEXT_MODEL
                     if active_model_info.model_id != LONG_CONTEXT_MODEL:
                         lc_model = get_model(LONG_CONTEXT_MODEL)
                         if lc_model and _est_input < lc_model.context_window * 0.85:
@@ -1065,7 +1679,19 @@ async def run_pipeline(
             # subsequent rounds the model handles follow-up reasoning
             # on the results it just got back, which should be free-form.
             _round_tool_choice = None
-            if _round == 0 and tool_defs and _intent.has_required_tools:
+            # Anthropic API rejects tool_choice forcing when thinking is
+            # enabled ("Thinking may not be enabled when tool_choice
+            # forces tool use"). Skip the forcing in that case — intent
+            # classifier hint is best-effort, not load-bearing.
+            _thinking_active_this_round = bool(
+                _round_thinking_budget or _round_thinking_effort
+            )
+            if (
+                _round == 0
+                and tool_defs
+                and _intent.has_required_tools
+                and not _thinking_active_this_round
+            ):
                 _round_tool_choice = "any"
                 try:
                     from cyrenza.observability.metrics import (
@@ -1076,18 +1702,144 @@ async def run_pipeline(
                 except Exception:
                     pass
 
-            # Stream with automatic retry + provider fallback
-            event_iter, active_model_info, active_provider = await stream_with_fallback(
-                model=active_model_info,
-                system_prompt=system_prompt,
-                messages=messages,
-                tools=tool_defs,
-                temperature=_llm_temp,
-                max_tokens=_llm_max,
-                thinking_budget=_round_thinking_budget,
-                thinking_effort=_round_thinking_effort,
-                tool_choice=_round_tool_choice,
-            )
+            # 2026-06-11 (XLSX live proof round 4): LAST-ROUND RESERVATION.
+            # Single-call-per-round models (Azure DeepSeek emits ONE
+            # calculator call per round) can burn the entire round budget
+            # on arithmetic and hit MAX_TOOL_ROUNDS without ever reaching
+            # create_artifact — and the cap exit bypasses the production
+            # gate entirely (the gate only guards the natural toolless
+            # exit). Reserve the FINAL round: when a deliverable is owed
+            # and create_artifact hasn't succeeded yet, pin it now via the
+            # existing #45 force path below.
+            if (
+                _round == _effective_max_rounds - 1
+                and not _force_create_artifact_next_round
+                and _plan_mode_phase != "planning"
+                and (
+                    bool(getattr(_intent, "artifact_expected", False))
+                    or _plan_mode_phase == "executing"
+                )
+                and getattr(agent, "produces", None)
+                and not any(
+                    t.get("name") == "create_artifact"
+                    and not t.get("result_is_error")
+                    for t in all_tool_calls
+                )
+            ):
+                logger.warning(
+                    "last_round_reserved_for_create_artifact",
+                    round=_round,
+                    agent_id=agent.agent_id,
+                )
+                _force_create_artifact_next_round = True
+                # Pinning the tool is not enough — without instruction the
+                # model emits a near-empty call (proven live: a 2-cell
+                # workbook). Tell it to pack the full computed analysis.
+                _primary_type = (getattr(agent, "produces", None) or ["report"])[0]
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "<system-reminder>FINAL ROUND — produce the deliverable "
+                        "NOW via create_artifact. Pack EVERYTHING you have "
+                        f"computed into a complete {_primary_type}: findings "
+                        "with key_metrics, tables carrying ALL rows you "
+                        "extracted (the full schedule, not a sample), risks, "
+                        "recommendations, data_sources, assumptions. For xlsx "
+                        "output also pass table_data with the full sheets. Do "
+                        "not reply in prose; do not call any other tool."
+                        "</system-reminder>"
+                    ),
+                })
+
+            # #45 — production-gate hard-force. The gate fired last round and
+            # the model ignored the prose nudge (proven live: it narrated
+            # more instead of producing). Compel create_artifact THIS round.
+            # Thinking must be off — providers reject forced tool_choice while
+            # extended thinking is enabled. One-shot: consumed here.
+            if _force_create_artifact_next_round:
+                _force_create_artifact_next_round = False
+                _has_create_artifact = any(
+                    (t.get("name") == "create_artifact") for t in (tool_defs or [])
+                )
+                if _has_create_artifact:
+                    _round_thinking_budget = None
+                    _round_thinking_effort = None
+                    _round_tool_choice = {"type": "tool", "name": "create_artifact"}
+                    try:
+                        from cyrenza.observability.metrics import (
+                            record_tool_choice_forced,
+                        )
+                        record_tool_choice_forced(reason="production_gate")
+                    # rationale: agentic loop — optional metric must not crash the stream
+                    except Exception:
+                        pass
+                    logger.info(
+                        "production_gate_force_create_artifact",
+                        agent_id=agent.agent_id,
+                        round=_round,
+                    )
+
+            # Stream with automatic retry + provider fallback.
+            # 2026-06-11 (XLSX live proof round 5): this await sits BEFORE
+            # the round's try-block — when the whole chain fails at call
+            # setup (AllProvidersFailedError), the exception used to sail
+            # past every loop guard straight to the top-level handler and
+            # kill the turn. Same bounded round-retry as the mid-stream
+            # path; nothing has streamed yet, so the replay is clean.
+            try:
+                event_iter, active_model_info, active_provider = await stream_with_fallback(
+                    model=active_model_info,
+                    system_prompt=system_prompt,
+                    messages=messages,
+                    tools=tool_defs,
+                    temperature=_llm_temp,
+                    max_tokens=_llm_max,
+                    thinking_budget=_round_thinking_budget,
+                    thinking_effort=_round_thinking_effort,
+                    tool_choice=_round_tool_choice,
+                )
+            # rationale: agentic loop — bounded same-round retry on transient provider failure; degrades to an error event when exhausted
+            except Exception as _swf_err:
+                # `continue` on the final allowed round would silently end
+                # the loop with no output and no error event — retry only
+                # while rounds remain.
+                if _provider_round_retries < 2 and _round < _effective_max_rounds - 1:
+                    _provider_round_retries += 1
+                    logger.warning(
+                        "provider_round_retry",
+                        round=_round,
+                        retry=_provider_round_retries,
+                        at="call_setup",
+                        error=str(_swf_err)[:120],
+                    )
+                    # Azure throttling needs a real pause: 429/RateLimit
+                    # windows run ~60s — 8s retries just burn the budget
+                    # inside the same window (live-observed 2026-06-11). But
+                    # a SILENT 45-90s sleep froze the demo; emit keepalive
+                    # pings through the wait (capped at one window) so the
+                    # stream stays visibly alive. Real cure = the Claude/
+                    # Bedrock flip off the rate-limited Azure deployment.
+                    _err_s = str(_swf_err)
+                    _is_429 = "429" in _err_s or "RateLimit" in _err_s
+                    async for _ka in _sleep_with_keepalive(
+                        stream_id,
+                        (45 if _is_429 else 8) * _provider_round_retries,
+                    ):
+                        yield _ka
+                    continue
+                logger.error(
+                    "provider_call_setup_failed",
+                    round=_round,
+                    error=str(_swf_err)[:200],
+                )
+                yield error_event(
+                    stream_id,
+                    "The AI provider is unavailable right now. Please retry shortly.",
+                    "all_providers_failed",
+                    recoverable=True,
+                    partial_content=bool(accumulated_text),
+                ).to_sse()
+                break
 
             current_tool_id: str | None = None
             current_tool_name: str | None = None
@@ -1099,7 +1851,41 @@ async def run_pipeline(
                 async for event in event_iter:
                     now = _time.monotonic()
 
-                    # Periodic disconnect check (~every 100ms wall time)
+                    # Periodic disconnect check (~every 100ms wall time).
+                    # In a background workflow run there is no http_request,
+                    # so this branch is skipped — cancellation for that path
+                    # is signaled via the Redis ``workflow_cancel:{stream_id}``
+                    # key (set by POST /v1/workflows/runs/{id}/cancel) and
+                    # checked on the same interval below.
+                    if (
+                        not http_request
+                        and (now - last_disconnect_check) >= _DISCONNECT_CHECK_INTERVAL
+                    ):
+                        last_disconnect_check = now
+                        cancel_flag = None
+                        try:
+                            # Two cancel keys: per-stream (set by routes that
+                            # know the stream_id) and per-conversation (set
+                            # by the cancel endpoint when only conv_id is on
+                            # the run row). Either fires the cancel.
+                            cancel_flag = await redis.get(
+                                f"workflow_cancel:{stream_id}"
+                            )
+                            if (not cancel_flag) and conv is not None:
+                                cancel_flag = await redis.get(
+                                    f"workflow_cancel:conv:{conv.id}"
+                                )
+                        # rationale: cancel polling best-effort; redis outage must not break stream
+                        except Exception:
+                            cancel_flag = None
+                        if cancel_flag:
+                            logger.info(
+                                "workflow_cancel_signal_received",
+                                stream_id=stream_id,
+                                round=_round,
+                            )
+                            _force_break_tool_loop = True
+                            break
                     if http_request and (now - last_disconnect_check) >= _DISCONNECT_CHECK_INTERVAL:
                         last_disconnect_check = now
                         if await http_request.is_disconnected():
@@ -1144,9 +1930,29 @@ async def run_pipeline(
                                         inline_citations=_d_citations or None,
                                         stop_reason="disconnect",
                                         redactions=compiled.redaction_report or None,
+                                        stream_id=stream_id,
                                     )
                                     await db.commit()
                                 # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+                                except Exception:
+                                    await db.rollback()
+                            # Phase G FE-recovery: mark snapshot interrupted
+                            # so the /state endpoint shows status='interrupted'
+                            # rather than 'streaming' (which would imply still
+                            # active). Best-effort.
+                            if _snapshot_started:
+                                try:
+                                    from cyrenza.pipeline.stream_persistence import (
+                                        mark_snapshot_interrupted as _ss_interrupt,
+                                    )
+                                    await _ss_interrupt(
+                                        session=db,
+                                        stream_id=stream_id,
+                                        final_content=_partial or None,
+                                        reason="client_disconnected",
+                                    )
+                                    await db.commit()
+                                # rationale: snapshot persistence is best-effort; never break the stream
                                 except Exception:
                                     await db.rollback()
                             return
@@ -1205,8 +2011,20 @@ async def run_pipeline(
                     # Process unified provider events
                     if isinstance(event, BlockStart):
                         if event.block_type == "thinking":
-                            yield content_block_start(stream_id, block_index, ContentBlockType.THINKING).to_sse()
+                            _in_thinking_block = True
+                            if _show_thinking:
+                                yield content_block_start(stream_id, block_index, ContentBlockType.THINKING).to_sse()
                         elif event.block_type == "text":
+                            _in_thinking_block = False
+                            # Fresh guard for this text block. The
+                            # cross-block flag tells the new guard
+                            # whether an earlier text block in THIS
+                            # turn already shipped a Flags line — if
+                            # so, this block strips its own Flags
+                            # entirely so the user doesn't see two.
+                            live_text_guard = LiveTextGuard(
+                                already_emitted_flags=_turn_emitted_flags,
+                            )
                             yield content_block_start(stream_id, block_index, ContentBlockType.TEXT).to_sse()
                         elif event.block_type == "tool_use":
                             # Phase 5 — overlap guard. If a prior tool_use
@@ -1233,13 +2051,13 @@ async def run_pipeline(
                                     "name": current_tool_name,
                                     "input": _prior_input,
                                 })
-                                yield content_block_stop(
-                                    stream_id, block_index,
-                                    metadata={
-                                        "tool_name": current_tool_name,
-                                        "synthetic_close": True,
-                                    },
-                                ).to_sse()
+                                # 2026-05 ordering fix: tool_use blocks defer
+                                # their content_block_stop to _tool_execution.py
+                                # (see normal-BlockStop branch for rationale).
+                                # The prior tool will be executed below and the
+                                # executor emits its single close with metadata.
+                                # The FE keeps both tool cards "preparing" until
+                                # the executor runs and stops them in sequence.
                                 block_index += 1
                                 logger.warning(
                                     "tool_block_overlap",
@@ -1256,15 +2074,67 @@ async def run_pipeline(
                             current_tool_id = event.block_id
                             current_tool_name = event.tool_name
                             current_tool_input = ""
-                            yield content_block_start(
-                                stream_id, block_index, ContentBlockType.TOOL_USE,
-                                id=event.block_id, name=event.tool_name,
-                            ).to_sse()
+                            _in_thinking_block = False
+                            # Phase H.8 follow-up — bake the
+                            # display_label onto content_block_start so
+                            # the FE has the agent-specific bullet the
+                            # MOMENT the tool block opens, not seconds
+                            # later when tool_executing fires (after
+                            # input_json_delta has finished streaming).
+                            # The label here is computed with empty args
+                            # because the input JSON hasn't streamed yet
+                            # — that still produces the correct
+                            # tool-name-only label ("Searching the web",
+                            # "Reading a vault file") and the agent's
+                            # narration_template for tool-name only
+                            # placeholders. ``tool_executing_event``
+                            # later refines the label with the actual
+                            # args.
+                            try:
+                                from cyrenza.pipeline.tool_display import (
+                                    make_tool_display_label as _mk_label_cb,
+                                )
+                                _agent_spec_cb = (
+                                    getattr(agent, "spec", None) or {}
+                                )
+                                _ntpl_cb = (
+                                    _agent_spec_cb.get(
+                                        "narration_templates"
+                                    ) or {}
+                                )
+                                _initial_label = _mk_label_cb(
+                                    event.tool_name, {}, _ntpl_cb,
+                                )
+                            # rationale: display label is advisory; failure must not break the stream
+                            except Exception:
+                                _initial_label = ""
+                            # Silent-tool gate (2026-05-11) — suppress
+                            # the user-facing chip SSE for internal
+                            # mechanisms (firm_knowledge_check,
+                            # remember, calculator, delegate_agent, etc.).
+                            # The tool still executes; only the chip
+                            # frame is skipped. block_index advances
+                            # so downstream blocks keep their indices.
+                            try:
+                                _registry_check = get_tool_registry()
+                                _tool_visible = _registry_check.is_user_visible(
+                                    event.tool_name,
+                                )
+                            # rationale: registry lookup advisory; default visible on failure
+                            except Exception:
+                                _tool_visible = True
+                            if _tool_visible:
+                                yield content_block_start(
+                                    stream_id, block_index, ContentBlockType.TOOL_USE,
+                                    id=event.block_id, name=event.tool_name,
+                                    display_label=_initial_label,
+                                ).to_sse()
 
                     elif isinstance(event, BlockDelta):
                         if event.delta_type == "thinking_delta":
                             round_thinking += event.thinking
-                            yield content_block_delta(stream_id, block_index, "thinking_delta", thinking=event.thinking).to_sse()
+                            if _show_thinking:
+                                yield content_block_delta(stream_id, block_index, "thinking_delta", thinking=event.thinking).to_sse()
                         elif event.delta_type == "signature_delta":
                             round_thinking_signature += event.signature
                         elif event.delta_type == "text_delta":
@@ -1280,13 +2150,89 @@ async def run_pipeline(
                             # and the remainder flows on the next chunk.
                             clean_text, new_citations = citation_buffer.feed(event.text)
                             if clean_text:
+                                # round_text is the SERVER-SIDE
+                                # accumulator (drives surgery,
+                                # persistence, audit). It captures
+                                # everything the model emitted, even
+                                # bytes the live guard suppresses
+                                # from the SSE wire.
                                 round_text += clean_text
                                 output_tokens_delivered += _estimate_tokens(clean_text)
-                                yield content_block_delta(stream_id, block_index, "text_delta", text=clean_text).to_sse()
+                                # Live-stream guard: yields only the
+                                # portion of clean_text that has not
+                                # crossed into the buffered post-Flags
+                                # tail. Suppressed bytes flush at
+                                # block close as a single deduped
+                                # text_delta.
+                                emit_text = (
+                                    live_text_guard.feed(clean_text)
+                                    if live_text_guard is not None
+                                    else clean_text
+                                )
+                                if emit_text:
+                                    yield content_block_delta(stream_id, block_index, "text_delta", text=emit_text).to_sse()
+                                # Phase G FE-recovery: incremental persistence.
+                                # Lazy-start the snapshot row on the first text
+                                # delta we ship, then throttled UPDATE on each
+                                # subsequent delta. Both are best-effort.
+                                if conv is not None:
+                                    try:
+                                        from cyrenza.pipeline.stream_persistence import (
+                                            start_snapshot as _ss_start,
+                                        )
+                                        from cyrenza.pipeline.stream_persistence import (
+                                            update_snapshot as _ss_update,
+                                        )
+                                        if not _snapshot_started:
+                                            await _ss_start(
+                                                session=db,
+                                                stream_id=stream_id,
+                                                tenant_id=auth.tenant_id,
+                                                conversation_id=conv.id,
+                                                message_id=message_id,
+                                                user_id=auth.user_id,
+                                                agent_id=agent.agent_id,
+                                                model=getattr(
+                                                    active_model_info,
+                                                    "model_id", None,
+                                                ),
+                                            )
+                                            _snapshot_started = True
+                                        await _ss_update(
+                                            session=db,
+                                            stream_id=stream_id,
+                                            content=accumulated_text + round_text,
+                                            tool_calls=all_tool_calls or None,
+                                            thinking_content=(
+                                                accumulated_thinking or None
+                                            ),
+                                        )
+                                    # rationale: snapshot persistence is best-effort; never break the stream
+                                    except Exception:
+                                        pass
                             for _cit in new_citations:
+                                # 2026-05-19 — enrich each citation
+                                # dict mid-stream so the FE drawer can
+                                # render filename / section_path /
+                                # preview as soon as the citation_delta
+                                # arrives (no follow-up REST lookup).
+                                # 2026-05-20 — also convert to the
+                                # opaque-handle wire shape so file_ids
+                                # never reach the FE.
+                                from cyrenza.pipeline._finalization import (
+                                    enrich_citation_dict as _enr,
+                                )
+                                from cyrenza.security.citation_handle import (
+                                    to_wire_citation as _twc,
+                                )
                                 yield content_block_delta(
                                     stream_id, block_index, "citation_delta",
-                                    citation=_cit.as_dict(),
+                                    citation=_twc(
+                                        _enr(
+                                            _cit.as_dict(), _turn_tool_results,
+                                        ),
+                                        tenant_id=auth.tenant_id,
+                                    ),
                                 ).to_sse()
                                 try:
                                     _metrics.record_stream_citation_emitted(kind=_cit.kind)
@@ -1295,10 +2241,24 @@ async def run_pipeline(
                                     pass
                         elif event.delta_type == "input_json_delta":
                             current_tool_input += event.partial_json
-                            yield content_block_delta(stream_id, block_index, "input_json_delta", partial_json=event.partial_json).to_sse()
+                            # Silent-tool gate — same logic as the
+                            # content_block_start for tool_use. The
+                            # JSON delta stream is part of the chip;
+                            # suppress it for silent tools.
+                            try:
+                                _registry_check = get_tool_registry()
+                                _tool_visible_delta = _registry_check.is_user_visible(
+                                    current_tool_name or "",
+                                )
+                            # rationale: streaming pipeline best-effort; partial output preferred over a thrown turn
+                            except Exception:
+                                _tool_visible_delta = True
+                            if _tool_visible_delta:
+                                yield content_block_delta(stream_id, block_index, "input_json_delta", partial_json=event.partial_json).to_sse()
 
                     elif isinstance(event, BlockStop):
-                        if current_tool_id and current_tool_name:
+                        _was_tool_block = bool(current_tool_id and current_tool_name)
+                        if _was_tool_block:
                             _parse_error: str | None = None
                             try:
                                 tool_input = _json.loads(current_tool_input) if current_tool_input else {}
@@ -1333,7 +2293,61 @@ async def run_pipeline(
                             current_tool_id = None
                             current_tool_name = None
                             current_tool_input = ""
-                        yield content_block_stop(stream_id, block_index).to_sse()
+                        if not _was_tool_block:
+                            # 2026-05 ordering fix: tool_use blocks defer
+                            # their content_block_stop to _tool_execution.py,
+                            # which emits a single close AFTER the tool runs
+                            # (with rich metadata: success, duration, error_code).
+                            # Emitting one here too produced a duplicate
+                            # content_block_stop for the same index — between
+                            # the two stops, tool_executing / tool_progress /
+                            # tool_result events arrived for an already-closed
+                            # block, scrambling the FE working log. Text and
+                            # thinking blocks still close here; tool blocks
+                            # close after their tool runs.
+                            #
+                            # 2026-05 Tier 3 — gate thinking blocks behind
+                            # the show_thinking flag so the FE never sees a
+                            # naked content_block_stop for an index it never
+                            # received the matching content_block_start for.
+                            _was_thinking_block = _in_thinking_block
+                            _in_thinking_block = False
+                            # Text block close — flush the live
+                            # guard and emit any deduped tail as a
+                            # final text_delta BEFORE the block stop.
+                            # Order is critical: a delta after stop
+                            # would be a protocol violation.
+                            if (
+                                not _was_thinking_block
+                                and live_text_guard is not None
+                            ):
+                                _tail, _suppressed = live_text_guard.flush()
+                                # 2026-05-11 — if this block emitted
+                                # a Flags line, flip the turn-level
+                                # flag so the NEXT text block's guard
+                                # treats any Flags line as duplicate.
+                                if live_text_guard.emitted_flags_this_block:
+                                    _turn_emitted_flags = True
+                                if _tail:
+                                    yield content_block_delta(
+                                        stream_id, block_index,
+                                        "text_delta", text=_tail,
+                                    ).to_sse()
+                                if _suppressed > 0:
+                                    try:
+                                        logger.info(
+                                            "live_text_guard_suppressed",
+                                            stream_id=stream_id,
+                                            suppressed_chars=_suppressed,
+                                            tail_chars=len(_tail),
+                                            agent_id=getattr(agent, "agent_id", None),
+                                        )
+                                    # rationale: best-effort log; never crash the stream
+                                    except Exception:
+                                        pass
+                                live_text_guard = None
+                            if _show_thinking or not _was_thinking_block:
+                                yield content_block_stop(stream_id, block_index).to_sse()
                         block_index += 1
 
                     elif isinstance(event, MessageEnd):
@@ -1379,10 +2393,52 @@ async def run_pipeline(
                             current_tool_id = None
                             current_tool_name = None
                             current_tool_input = ""
-                            yield content_block_stop(stream_id, block_index).to_sse()
+                            # 2026-05 ordering fix: tool_use blocks defer
+                            # their content_block_stop to _tool_execution.py
+                            # (see normal-BlockStop branch above for rationale).
+                            # MAX_TOKENS-cut-off path is no exception — the
+                            # executor will short-circuit on the _parse_error
+                            # flag and emit the single close with metadata.
                             block_index += 1
 
             except (ProviderError, Exception) as stream_err:
+                # 2026-06-11 (XLSX live proof rounds 2-3, P1): one transient
+                # Azure flake mid-loop killed the WHOLE turn — the fallback
+                # chain holds only credit-dead models, so AllProvidersFailed
+                # here is usually a blip, not an outage. Retry the round
+                # same-model (bounded, backoff). Mid-round partial text is
+                # handled exactly like the proven MAX_TOKENS continuation:
+                # capture the partial into the message list and let the
+                # model resume — the continuation join deduplicates the
+                # seam. Unexecuted tool calls from the dead round simply
+                # get re-decided by the model on the retry. Retry only while
+                # rounds remain — a `continue` on the final round would
+                # silently end the loop with no error event.
+                if _provider_round_retries < 2 and _round < _effective_max_rounds - 1:
+                    _provider_round_retries += 1
+                    logger.warning(
+                        "provider_round_retry",
+                        round=_round,
+                        retry=_provider_round_retries,
+                        had_text=bool(round_text),
+                        had_tool_calls=bool(round_tool_calls),
+                        error=str(stream_err)[:120],
+                    )
+                    if round_text:
+                        continuation_count += 1
+                        from cyrenza.pipeline._continuation import (
+                            build_continuation_messages as _build_cont_retry,
+                        )
+                        messages.extend(_build_cont_retry(
+                            round_thinking=round_thinking,
+                            round_thinking_signature=round_thinking_signature,
+                            round_text=round_text,
+                        ))
+                    async for _ka in _sleep_with_keepalive(
+                        stream_id, 4 * _provider_round_retries,
+                    ):
+                        yield _ka
+                    continue
                 # Close any open content block before emitting error
                 if round_text or round_thinking:
                     yield content_block_stop(stream_id, block_index).to_sse()
@@ -1459,6 +2515,32 @@ async def run_pipeline(
 
             # Decide whether to continue the agentic loop
             if not round_tool_calls:
+                # 2026-06-11 (XLSX live proof): Azure DeepSeek sometimes
+                # flakes its internal tool-call syntax into the TEXT channel
+                # (raw <｜DSML｜...> markup) instead of a structured call.
+                # Without this guard the loop reads "text, no tool calls",
+                # exits naturally, and raw markup ships as the final
+                # message. Treat it as a transient provider fault: strip
+                # the garbage from the accumulator and re-run the round.
+                from cyrenza.pipeline._retry_decision import (
+                    is_malformed_provider_markup as _is_malformed_markup,
+                )
+                if (
+                    round_text
+                    and _is_malformed_markup(round_text)
+                    and _malformed_provider_rounds < 2
+                ):
+                    _malformed_provider_rounds += 1
+                    if accumulated_text.endswith(round_text):
+                        accumulated_text = accumulated_text[: -len(round_text)]
+                    logger.warning(
+                        "malformed_provider_round_retried",
+                        round=_round,
+                        retry=_malformed_provider_rounds,
+                        text_head=round_text[:80],
+                    )
+                    continue
+
                 # MAX_TOKENS with partial text: model was cut off mid-response.
                 # Append what we have and ask the model to continue — up to
                 # MAX_CONTINUATIONS times to prevent infinite loops.
@@ -1559,6 +2641,266 @@ async def run_pipeline(
                         remediation_text=_THINKING_VISIBLE_REMEDIATION,
                     ))
                     continue  # Loop for the retry turn.
+
+                # Discipline gate (2026-05): announce-without-tool.
+                # If the round's visible text announced a tool call
+                # ("I'll search…" / "let me check…") but this round
+                # called no tools, fire one remediation retry. Catches
+                # the failure mode where the model writes a
+                # confident-sounding preamble that promises work it
+                # never does. Conservative regex — only forward-
+                # leaning intent phrases match; past-tense narration
+                # ("I searched…") doesn't trigger.
+                from cyrenza.pipeline._announce_without_tool import (
+                    MAX_ANNOUNCE_REMEDIATION_RETRIES,
+                )
+                from cyrenza.pipeline._announce_without_tool import (
+                    build_remediation_messages as _build_announce_retry,
+                )
+                from cyrenza.pipeline._announce_without_tool import (
+                    detect as _detect_announce,
+                )
+                _announce_check = _detect_announce(
+                    round_text=round_text,
+                    round_had_tool_calls=bool(round_tool_calls),
+                )
+                if (
+                    _announce_check.triggered
+                    and _announce_remediation_retries_used
+                    < MAX_ANNOUNCE_REMEDIATION_RETRIES
+                ):
+                    _announce_remediation_retries_used += 1
+                    logger.warning(
+                        "announce_without_tool_retry",
+                        agent_id=agent.agent_id,
+                        matched_phrase=_announce_check.matched_phrase,
+                        retry_num=_announce_remediation_retries_used,
+                    )
+                    try:
+                        _metrics.record_announce_without_tool_retry(
+                            agent_id=agent.agent_id,
+                        )
+                    # rationale: agentic loop — optional metric must not crash the stream
+                    except Exception:
+                        pass
+                    messages.extend(_build_announce_retry(
+                        round_thinking=round_thinking,
+                        round_thinking_signature=round_thinking_signature,
+                        round_text=round_text,
+                    ))
+                    continue
+
+                # 2026-05-11 — Production-gate retry.
+                # Agent declared ``produces`` AND user asked for a
+                # deliverable AND no successful create_artifact call
+                # appeared this turn — force one more round that names
+                # the artifact_type the model owes. Closes the gap
+                # where the never-fail-artifact contract only fires on
+                # synthesis failures, not on the model skipping the
+                # tool call entirely.
+                from cyrenza.pipeline._production_gate import (
+                    MAX_PRODUCTION_GATE_RETRIES,
+                )
+                from cyrenza.pipeline._production_gate import (
+                    DetectionResult as _ProdGateResult,
+                )
+                from cyrenza.pipeline._production_gate import (
+                    build_remediation_messages as _build_prod_retry,
+                )
+                from cyrenza.pipeline._production_gate import (
+                    detect as _detect_prod_gate,
+                )
+                # 2026-06-10 (live smoke, P0/P1): the gate must stand down
+                # during the PLANNING phase. A planning turn is REQUIRED to
+                # end without an artifact, and the clamp has removed
+                # create_artifact from tool_defs — firing the gate here
+                # pinned tool_choice to a tool the provider couldn't see,
+                # burning the forced round into all_providers_failed.
+                if _plan_mode_phase == "planning":
+                    _prod_check = _ProdGateResult(triggered=False)
+                else:
+                    _prod_check = _detect_prod_gate(
+                        agent=agent,
+                        # Arc-aware expectation (2026-06-10): on an EXECUTING
+                        # plan-mode turn the user message is just "Proceed."
+                        # — the intent classifier calls that chat, disarming
+                        # the gate on exactly the turn that owes the
+                        # deliverable. An executing arc on a produces-bearing
+                        # agent expects an artifact by construction.
+                        intent_artifact_expected=bool(
+                            getattr(_intent, "artifact_expected", False)
+                        ) or _plan_mode_phase == "executing",
+                        # 2026-06-10 (6b walk): pass the authoritative per-call
+                        # log. _turn_tool_results is a dict keyed by tool name
+                        # holding COMPACT projections (web tools only) — it can
+                        # never contain a create_artifact row, and iterating it
+                        # yielded string keys, crashing the gate mid-turn.
+                        turn_tool_results=all_tool_calls,
+                        round_had_tool_calls=bool(round_tool_calls),
+                    )
+                if (
+                    _prod_check.triggered
+                    and _production_gate_retries_used
+                    < MAX_PRODUCTION_GATE_RETRIES
+                ):
+                    _production_gate_retries_used += 1
+                    # #45 — the prose nudge alone gets ignored; pin
+                    # tool_choice=create_artifact on the retry round so the
+                    # deliverable actually ships.
+                    _force_create_artifact_next_round = True
+                    logger.warning(
+                        "production_gate_retry",
+                        agent_id=agent.agent_id,
+                        primary_produces=_prod_check.primary_produces,
+                        retry_num=_production_gate_retries_used,
+                    )
+                    try:
+                        _metrics.record_production_gate_retry(
+                            agent_id=agent.agent_id,
+                        )
+                    # rationale: agentic loop — optional metric must not crash the stream
+                    except Exception:
+                        pass
+                    messages.extend(_build_prod_retry(
+                        round_thinking=round_thinking,
+                        round_thinking_signature=round_thinking_signature,
+                        round_text=round_text,
+                        primary_produces=_prod_check.primary_produces,
+                    ))
+                    continue
+                elif _prod_check.triggered:
+                    # Retries exhausted: the forced tool_choice=create_artifact
+                    # round was ignored (a weak / free-tier model ships prose and
+                    # returns 0 output on the forced round — proven live with
+                    # gemini-2.5-flash-lite). Deterministic backstop — render the
+                    # prose the model DID produce into the owed deliverable so the
+                    # turn ships a document, not a chat dump. Fully guarded; never
+                    # breaks the turn.
+                    try:
+                        from cyrenza.pipeline._deliverable_backstop import (
+                            render_owed_deliverable,
+                        )
+                        _bs = await render_owed_deliverable(
+                            accumulated_text=accumulated_text,
+                            artifact_type=_prod_check.primary_produces,
+                            agent=agent,
+                            auth=auth,
+                            request=request,
+                            db=db,
+                            redis=redis,
+                            conv=conv,
+                            message_id=message_id,
+                            registry=registry,
+                        )
+                        if _bs and _bs.get("ok"):
+                            logger.warning(
+                                "deliverable_backstop_shipped",
+                                agent_id=agent.agent_id,
+                                artifact_id=_bs.get("artifact_id"),
+                            )
+                    # rationale: backstop is best-effort; never break the turn
+                    except Exception as _bs_err:
+                        logger.error(
+                            "deliverable_backstop_wire_failed",
+                            error=str(_bs_err)[:200],
+                        )
+
+                # 2026-05-11 — Past-tense fabrication retry.
+                # Mirrors the future-tense announce-without-tool gate
+                # above. Fires when the assistant text claims to have
+                # done tool work ("I searched the vault…", "I found
+                # three items…") AND the FULL turn had no tool calls.
+                # The conservative gate (whole-turn, not per-round)
+                # prevents false positives on legitimate recap prose.
+                from cyrenza.pipeline._announce_without_tool import (
+                    MAX_PAST_TENSE_REMEDIATION_RETRIES,
+                )
+                from cyrenza.pipeline._announce_without_tool import (
+                    build_past_tense_remediation_messages as _build_past_retry,
+                )
+                from cyrenza.pipeline._announce_without_tool import (
+                    detect_past_tense_fabrication as _detect_past_tense,
+                )
+                _past_check = _detect_past_tense(
+                    assistant_text=accumulated_text,
+                    turn_had_any_tool_calls=bool(_turn_tool_results),
+                )
+                if (
+                    _past_check.triggered
+                    and _past_tense_remediation_retries_used
+                    < MAX_PAST_TENSE_REMEDIATION_RETRIES
+                ):
+                    _past_tense_remediation_retries_used += 1
+                    logger.warning(
+                        "past_tense_fabrication_retry",
+                        agent_id=agent.agent_id,
+                        matched_phrase=_past_check.matched_phrase,
+                        retry_num=_past_tense_remediation_retries_used,
+                    )
+                    try:
+                        _metrics.record_past_tense_fabrication_retry(
+                            agent_id=agent.agent_id,
+                        )
+                    # rationale: optional metric — never crash the stream
+                    except Exception:
+                        pass
+                    messages.extend(_build_past_retry(
+                        round_thinking=round_thinking,
+                        round_thinking_signature=round_thinking_signature,
+                        round_text=round_text,
+                    ))
+                    continue
+
+                # #28 (2026-06-05) — Verification-Before-Denial gate.
+                # Fires when the visible text makes a categorical denial
+                # of prior firm work ("we have not previously advised on
+                # X", "the firm has no prior matters involving Y") AND no
+                # firm-knowledge verification tool fired this turn. One
+                # retry forces the model to run firm_knowledge_check (and
+                # ground/correct) or soften the categorical denial. The
+                # post-finalize chat reviewer remains the nuanced backstop.
+                from cyrenza.pipeline._denial_verification_gate import (
+                    MAX_DENIAL_VERIFICATION_RETRIES,
+                    VERIFICATION_TOOL_NAMES,
+                )
+                from cyrenza.pipeline._denial_verification_gate import (
+                    build_remediation_messages as _build_denial_retry,
+                )
+                from cyrenza.pipeline._denial_verification_gate import (
+                    detect as _detect_denial,
+                )
+                _denial_check = _detect_denial(
+                    assistant_text=accumulated_text,
+                    turn_called_verification_tool=any(
+                        name in _turn_tool_results
+                        for name in VERIFICATION_TOOL_NAMES
+                    ),
+                )
+                if (
+                    _denial_check.triggered
+                    and _denial_verification_retries_used
+                    < MAX_DENIAL_VERIFICATION_RETRIES
+                ):
+                    _denial_verification_retries_used += 1
+                    logger.warning(
+                        "denial_without_verification_retry",
+                        agent_id=agent.agent_id,
+                        matched_phrase=_denial_check.matched_phrase,
+                        retry_num=_denial_verification_retries_used,
+                    )
+                    try:
+                        _metrics.record_denial_verification_retry(
+                            agent_id=agent.agent_id,
+                        )
+                    # rationale: optional metric — never crash the stream
+                    except Exception:
+                        pass
+                    messages.extend(_build_denial_retry(
+                        round_thinking=round_thinking,
+                        round_thinking_signature=round_thinking_signature,
+                        round_text=round_text,
+                    ))
+                    continue
                 break
 
             # PR-S1: per-round tool execution lives in a sibling
@@ -1574,6 +2916,8 @@ async def run_pipeline(
             # block produced.
             from cyrenza.pipeline._tool_execution import (
                 ToolExecutionOutcome as _ToolExecutionOutcome,
+            )
+            from cyrenza.pipeline._tool_execution import (
                 execute_round_tool_calls as _execute_round_tool_calls,
             )
             _tool_outcome: _ToolExecutionOutcome | None = None
@@ -1609,6 +2953,15 @@ async def run_pipeline(
                 round_no=_round,
                 stop_reason=stop_reason,
                 stop_reason_max_tokens=StopReason.MAX_TOKENS,
+                phase_h_matter_id=(
+                    _phase_h_matter.id if _phase_h_matter else None
+                ),
+                phase_h_entity_type=(
+                    _phase_h_matter.entity_type if _phase_h_matter else None
+                ),
+                phase_h_entity_id=(
+                    _phase_h_matter.entity_id if _phase_h_matter else None
+                ),
             ):
                 if isinstance(_tool_ev, _ToolExecutionOutcome):
                     _tool_outcome = _tool_ev
@@ -1639,6 +2992,8 @@ async def run_pipeline(
             # token + block_index state.
             from cyrenza.pipeline._finalization import (
                 ForcedCompletionOutcome as _FCO,
+            )
+            from cyrenza.pipeline._finalization import (
                 run_forced_completion_round as _run_fc,
             )
             # Stash MAX_TOOL_ROUNDS on the agent object so the helper's
@@ -1664,6 +3019,8 @@ async def run_pipeline(
                 estimate_tokens=_estimate_tokens,
                 metrics=_metrics,
                 stream_with_fallback=stream_with_fallback,
+                tenant_id=auth.tenant_id,
+                turn_tool_results=_turn_tool_results,
             ):
                 if isinstance(_fc_ev, _FCO):
                     _fc_outcome = _fc_ev
@@ -1684,6 +3041,8 @@ async def run_pipeline(
         # citation dict + tick cyrenza_stream_citation_orphan_total.
         from cyrenza.pipeline._finalization import (
             CitationFlushOutcome as _CFO,
+        )
+        from cyrenza.pipeline._finalization import (
             flush_citation_buffer_with_orphan_detection as _flush_cit,
         )
         _cit_outcome: _CFO | None = None
@@ -1697,6 +3056,7 @@ async def run_pipeline(
             turn_tool_results=_turn_tool_results,
             estimate_tokens=_estimate_tokens,
             metrics=_metrics,
+            tenant_id=auth.tenant_id,
         ):
             if isinstance(_cit_ev, _CFO):
                 _cit_outcome = _cit_ev
@@ -1729,6 +3089,24 @@ async def run_pipeline(
             )
             _prov = None
 
+        # M3.4 — the memory-spine manifest: what the firm/individual/
+        # agent-learned/conversation layers actually recalled for this
+        # turn. Persisted to MessageRow.metadata so the transparency view
+        # reads the true record rather than recomputing it.
+        _ctx_manifest: dict | None = None
+        try:
+            if compiled and compiled.fragments:
+                from cyrenza.pipeline.context import build_context_manifest
+                _ctx_manifest = build_context_manifest(compiled)
+        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
+        except Exception as _manifest_err:
+            logger.warning(
+                "context_manifest_build_failed",
+                error=str(_manifest_err),
+                conversation_id=conv.id if conv else None,
+            )
+            _ctx_manifest = None
+
         _persist_start = _time.monotonic()
         try:
             await _persist(
@@ -1750,10 +3128,13 @@ async def run_pipeline(
                 thinking_content=accumulated_thinking or None,
                 thinking_tokens=total_thinking_tokens,
                 provenance_records=_prov,
+                context_manifest=_ctx_manifest,
                 inline_citations=_inline_citations or None,
                 thinking_blocks=thinking_blocks if thinking_blocks else None,
                 stop_reason="max_tokens" if _continuations_exhausted else "end_turn",
                 redactions=compiled.redaction_report or None if compiled else None,
+                stream_id=stream_id,
+                turn_tool_results=_turn_tool_results,
             )
             await db.commit()
             _persist_ok = True
@@ -1775,12 +3156,257 @@ async def run_pipeline(
             except Exception:
                 pass
 
-        # 6. Emit message_delta, title (if not yet emitted), and message_stop
+        # Gate 9 (2026-05-11) — chat-path reviewer. Inline haiku-tier
+        # judge inspects the finalized assistant text for discipline
+        # violations the artifact reviewer can't see: tool-result
+        # omission, categorical denials without firm_knowledge_check,
+        # unverified factual claims, prose tool announcements.
+        # Spawned as a background task via task_manager so the haiku
+        # call (~50-200ms) doesn't block the user's perceived
+        # completion. Fail-open inside the function — judge errors
+        # log + tick a metric but never crash the stream.
+        #
+        # Verdict signal — written by the background reviewer task,
+        # read between message_delta and message_stop. If the haiku
+        # call returns within the wait window, the verdict ships as
+        # an SSE event so the FE can render the badge in-flight; if
+        # it times out, the verdict still persists to
+        # MessageRow.metadata_ for the next conversation reload.
+        _chat_review_verdict_holder: dict[str, Any] = {}
+        _chat_review_event = asyncio.Event()
+        try:
+            if (
+                getattr(settings, "chat_reviewer_enabled", True)
+                and not _is_fast_path
+                and accumulated_text
+            ):
+                import random as _random
+                _sample_rate = float(
+                    getattr(settings, "chat_reviewer_sample_rate", 1.0)
+                )
+                if _sample_rate >= 1.0 or _random.random() < _sample_rate:
+                    from cyrenza.observability import task_manager as _tm
+                    from cyrenza.pipeline._chat_reviewer import (
+                        review_chat_response as _review_chat,
+                    )
+                    from cyrenza.pipeline._chat_reviewer import (
+                        should_skip_review as _should_skip_review,
+                    )
+                    _artifact_shipped = any(
+                        any(t.get("success") for t in lst)
+                        for name, lst in _turn_tool_results.items()
+                        if name == "create_artifact"
+                    )
+                    _skip, _skip_reason = _should_skip_review(
+                        assistant_text=accumulated_text,
+                        artifact_was_produced=_artifact_shipped,
+                        is_fast_path=_is_fast_path,
+                    )
+                    if _skip:
+                        try:
+                            _metrics.record_chat_reviewer_run(
+                                agent_id=agent.agent_id,
+                                verdict=f"skipped_{_skip_reason}",
+                            )
+                        # rationale: metric tick best-effort; never crash the stream
+                        except Exception:
+                            pass
+                    else:
+                        # Build the judge stream_fn — closes over the
+                        # provider chain so the haiku call goes through
+                        # the same fallback chain as everything else.
+                        _judge_model = str(getattr(
+                            settings, "chat_reviewer_model",
+                            "gpt-5.4-mini",
+                        ))
+
+                        async def _judge_stream_fn(
+                            *, messages: list[dict], system_prompt: str, model: str,
+                        ) -> str:
+                            """Run the judge through the provider fallback
+                            chain. Returns the raw response text."""
+                            from cyrenza.llm.providers import (
+                                BlockDelta,
+                            )
+                            from cyrenza.llm.providers import (
+                                stream_with_fallback as _swf,
+                            )
+                            from cyrenza.llm.registry import get_model
+                            _model_info = get_model(model)
+                            event_iter, _used_model, _used_provider = await _swf(
+                                model=_model_info,
+                                system_prompt=system_prompt,
+                                messages=messages,
+                                tools=None,
+                                temperature=0.0,
+                                max_tokens=2000,
+                                thinking_budget=None,
+                                thinking_effort=None,
+                            )
+                            chunks: list[str] = []
+                            async for ev in event_iter:
+                                if (
+                                    isinstance(ev, BlockDelta)
+                                    and ev.delta_type == "text_delta"
+                                ):
+                                    chunks.append(ev.text)
+                            return "".join(chunks)
+
+                        # Snapshot ids needed inside the background
+                        # task — the closure shouldn't capture
+                        # request-scoped objects (db session etc.) by
+                        # reference because they may close before the
+                        # task finishes. message_id + agent.agent_id
+                        # are immutable strings.
+                        _captured_message_id = message_id
+                        _captured_agent_id = agent.agent_id
+                        _captured_text = accumulated_text
+                        _captured_tools = list(_turn_tool_results.keys())
+
+                        async def _run_chat_reviewer() -> None:
+                            _t0 = _time.monotonic()
+                            try:
+                                verdict = await _review_chat(
+                                    assistant_text=_captured_text,
+                                    tools_called=_captured_tools,
+                                    agent_id=_captured_agent_id,
+                                    judge_model=_judge_model,
+                                    stream_fn=_judge_stream_fn,
+                                )
+                            # rationale: reviewer-coroutine top-level guard; logged + observable, never crash
+                            except Exception as _rerr:
+                                logger.warning(
+                                    "chat_reviewer_exception",
+                                    error=str(_rerr)[:200],
+                                    agent_id=_captured_agent_id,
+                                )
+                                # Signal completion even on failure so the
+                                # awaiter in the main path doesn't wait the
+                                # full timeout for nothing.
+                                _chat_review_event.set()
+                                return
+                            # Stash the verdict so the main path can read
+                            # it after the event fires. The holder is
+                            # written before set() to avoid a race where
+                            # the awaiter wakes and reads an empty dict.
+                            _chat_review_verdict_holder["verdict"] = verdict
+                            _chat_review_event.set()
+                            _dur = _time.monotonic() - _t0
+                            try:
+                                _metrics.record_chat_reviewer_duration(
+                                    agent_id=_captured_agent_id, seconds=_dur,
+                                )
+                                _metrics.record_chat_reviewer_run(
+                                    agent_id=_captured_agent_id,
+                                    verdict=verdict.review_status,
+                                )
+                                for _issue in verdict.issues:
+                                    _metrics.record_chat_reviewer_issue(
+                                        agent_id=_captured_agent_id,
+                                        issue_class=_issue.issue_class,
+                                        severity=_issue.severity,
+                                    )
+                            # rationale: metric tick best-effort
+                            except Exception:
+                                pass
+                            if not verdict.passed and verdict.issues:
+                                logger.warning(
+                                    "chat_reviewer_flagged",
+                                    agent_id=_captured_agent_id,
+                                    message_id=_captured_message_id,
+                                    issue_count=len(verdict.issues),
+                                    issue_classes=[
+                                        i.issue_class for i in verdict.issues
+                                    ],
+                                    has_major=verdict.has_major_issues,
+                                )
+                            # Persist the verdict to MessageRow.metadata_
+                            # so the admin endpoint and the FE badge
+                            # can read it on conversation reload.
+                            # Uses a fresh session — the request session
+                            # has already committed + may be closing.
+                            try:
+                                from sqlalchemy import select as _sel
+
+                                from cyrenza.db import get_session_factory
+                                from cyrenza.models import MessageRow
+                                _factory = get_session_factory()
+                                async with _factory() as _bg_session:
+                                    _row = (await _bg_session.execute(
+                                        _sel(MessageRow).where(
+                                            MessageRow.id == _captured_message_id,
+                                        )
+                                    )).scalar_one_or_none()
+                                    if _row is not None:
+                                        # Merge the verdict into the existing
+                                        # metadata blob rather than overwriting.
+                                        _new_meta = dict(_row.metadata_ or {})
+                                        _new_meta["chat_review"] = verdict.to_dict()
+                                        _row.metadata_ = _new_meta
+                                        await _bg_session.commit()
+                            # rationale: verdict persistence is best-effort;
+                            # the metric ticks above are the durable signal
+                            except Exception as _persist_err:
+                                logger.warning(
+                                    "chat_reviewer_persist_failed",
+                                    error=str(_persist_err)[:200],
+                                    message_id=_captured_message_id,
+                                )
+
+                        _tm.spawn(
+                            "chat_reviewer",
+                            _run_chat_reviewer(),
+                        )
+        # rationale: chat-reviewer is fail-open at every level — block
+        # only the chat-reviewer wiring itself, never the stream
+        except Exception as _cr_err:
+            logger.warning(
+                "chat_reviewer_wiring_failed",
+                error=str(_cr_err)[:200],
+            )
+
+        # Phase G — flag if the agent halted at a `## CHECKPOINT` marker
+        # mid-execution. The FE renders a confirm/redirect affordance so
+        # the user can resume the plan with one click.
+        from cyrenza.pipeline.plan_mode import (
+            has_pending_checkpoint as _has_pending_checkpoint,
+        )
+        _awaiting_checkpoint = bool(
+            _plan_mode_active
+            and _plan_mode_phase == "executing"
+            and _has_pending_checkpoint(accumulated_text)
+        )
+
+        # 6. Emit message_delta, title (if not yet emitted), and message_stop.
+        # 2026-05-20 — citations crossing the wire are converted to the
+        # opaque-handle shape. Raw chunk_id / source_file_id never leave
+        # the backend; the FE resolves preview URLs via the handle
+        # endpoint instead.
+        from cyrenza.security.citation_handle import to_wire_citation as _twc
+        _wire_citations = (
+            [_twc(c, tenant_id=auth.tenant_id) for c in _inline_citations]
+            if _inline_citations else None
+        )
         yield message_delta(
             stream_id, StopReason.END_TURN,
             input_tokens=total_input_tokens,
             output_tokens=total_output_tokens,
-            citations=_inline_citations or None,
+            citations=_wire_citations,
+            awaiting_checkpoint_confirmation=_awaiting_checkpoint,
+            # Real model + provider that served the turn (post-fallback).
+            # The FE rebinds the message header to this value so a
+            # GPT-5.4 fallback turn doesn't display as claude-opus-4-6.
+            model_used=(
+                active_model_info.model_id
+                if active_model_info else None
+            ),
+            provider_used=(
+                getattr(active_model_info, "provider", None)
+                if active_model_info else None
+            ),
+            # M3.4 — ride the spine manifest on the final frame so the
+            # "Memory used" card renders on the live turn, not just on reload.
+            context_manifest=locals().get("_ctx_manifest"),
         ).to_sse()
 
         # If the parallel title task hasn't completed yet, await it briefly.
@@ -1826,7 +3452,7 @@ async def run_pipeline(
                         ),
                         title_length=len(_fallback),
                     )
-            except (asyncio.TimeoutError, Exception) as _te:
+            except (TimeoutError, Exception) as _te:
                 logger.warning("title_generation_failed_using_fallback", error=str(_te))
                 if conv and not _title_emitted:
                     _fallback = _generate_title_fallback(request.message)
@@ -1847,6 +3473,42 @@ async def run_pipeline(
                         title_length=len(_fallback),
                         error=str(_te),
                     )
+
+        # Gate 9 (2026-05-11) — wait briefly for the chat-reviewer
+        # verdict so the FE can render the badge in-flight. If the
+        # haiku call lands within the window we emit a
+        # chat_review_verdict SSE event; if not, the verdict still
+        # persists to MessageRow.metadata_ for the next conversation
+        # reload. Window is short (1.5s) — past it we accept the
+        # background-only path rather than holding the stream open.
+        try:
+            _crv_wait = float(
+                getattr(settings, "chat_reviewer_inflight_wait_seconds", 1.5)
+            )
+            if _crv_wait > 0 and not _chat_review_event.is_set():
+                try:
+                    await asyncio.wait_for(
+                        _chat_review_event.wait(),
+                        timeout=_crv_wait,
+                    )
+                except TimeoutError:
+                    pass
+            _crv = _chat_review_verdict_holder.get("verdict")
+            if _crv is not None and _crv.issues:
+                from cyrenza.pipeline.events import chat_review_verdict
+                yield chat_review_verdict(
+                    stream_id,
+                    message_id=message_id,
+                    review_status=_crv.review_status,
+                    judge_model=_crv.judge_model,
+                    issues=[i.to_dict() for i in _crv.issues],
+                ).to_sse()
+        # rationale: in-flight badge delivery is best-effort; never block message_stop
+        except Exception as _crv_err:
+            logger.warning(
+                "chat_review_inflight_delivery_failed",
+                error=str(_crv_err)[:200],
+            )
 
         yield message_stop(stream_id).to_sse()
         _stream_completed = True
@@ -2097,10 +3759,13 @@ async def run_pipeline(
         # for partial output.
         _t_cb = locals().get("citation_buffer")
         _t_citations = _t_cb.citations_as_dicts() if _t_cb is not None else None
+        _t_active = locals().get("active_model_info")
         yield message_delta(
             stream_id, StopReason.ERROR,
             input_tokens=_in, output_tokens=_out,
             citations=_t_citations or None,
+            model_used=(_t_active.model_id if _t_active else None),
+            provider_used=(getattr(_t_active, "provider", None) if _t_active else None),
         ).to_sse()
         yield message_stop(stream_id).to_sse()
         _stream_completed = True
@@ -2119,6 +3784,7 @@ async def run_pipeline(
                     thinking_content=locals().get("accumulated_thinking") or None,
                     thinking_tokens=locals().get("total_thinking_tokens", 0),
                     provenance_records=locals().get("_prov"),
+                    context_manifest=locals().get("_ctx_manifest"),
                     inline_citations=_t_citations or None,
                     stop_reason="timeout",
                     redactions=(
@@ -2126,6 +3792,7 @@ async def run_pipeline(
                         if locals().get("compiled") is not None
                         else None
                     ) or None,
+                    stream_id=stream_id,
                 )
                 await db.commit()
             # rationale: agentic loop — optional feature failures must degrade, not crash the stream
@@ -2175,6 +3842,7 @@ async def run_pipeline(
                     thinking_content=locals().get("accumulated_thinking") or None,
                     thinking_tokens=locals().get("total_thinking_tokens", 0),
                     provenance_records=locals().get("_prov"),
+                    context_manifest=locals().get("_ctx_manifest"),
                     inline_citations=_e_citations or None,
                     stop_reason="error",
                     redactions=(
@@ -2182,6 +3850,7 @@ async def run_pipeline(
                         if locals().get("compiled") is not None
                         else None
                     ) or None,
+                    stream_id=stream_id,
                 )
                 await db.commit()
             # rationale: agentic loop — optional feature failures must degrade, not crash the stream
@@ -2225,6 +3894,7 @@ async def run_pipeline(
                             if locals().get("compiled") is not None
                             else None
                         ) or None,
+                        stream_id=stream_id,
                     )
                     await db.commit()
                 # rationale: agentic loop — optional feature failures must degrade, not crash the stream
@@ -2246,32 +3916,75 @@ async def run_pipeline_sync(
     """Non-streaming: collect full response and return as JSON."""
     text_parts: list[str] = []
     usage = UsageInfo()
+    # Capture the REAL ids the streaming pipeline assigns. The conversation may
+    # be created mid-stream (when the request carries no conversation_id) and
+    # the assistant message id + routed agent are both decided inside
+    # run_pipeline. Pre-remediation this returned ``request.conversation_id or
+    # ""`` + a random ``uuid4()`` message_id + ``request.agent_id or ""``, so
+    # non-streaming chat / workflow runs / scheduled runs / MCP all got back ids
+    # that referenced nothing real — breaking continuity and any follow-up that
+    # needs the message/conversation/agent. ``message_start`` carries all three.
+    conversation_id = request.conversation_id or ""
+    message_id = ""
+    agent_id = request.agent_id or ""
+    error_message = ""
+
+    import json as _json
 
     async for sse in run_pipeline(request, auth, registry, db, redis):
-        # Parse SSE to extract text deltas and usage
-        import json as _json
         sse_str = sse.decode("utf-8") if isinstance(sse, bytes) else sse
+        event_type = ""
         for line in sse_str.strip().split("\n"):
-            if line.startswith("data: "):
-                try:
-                    data = _json.loads(line[6:])
-                    delta = data.get("delta", {})
-                    if delta.get("type") == "text_delta":
-                        text_parts.append(delta.get("text", ""))
-                    if "usage" in data:
-                        u = data["usage"]
-                        usage.input_tokens = u.get("input_tokens", 0)
-                        usage.output_tokens = u.get("output_tokens", 0)
-                        usage.total_tokens = usage.input_tokens + usage.output_tokens
-                except _json.JSONDecodeError:
-                    pass
+            if line.startswith("event: "):
+                event_type = line[7:].strip()
+                continue
+            if not line.startswith("data: "):
+                continue
+            try:
+                data = _json.loads(line[6:])
+            except _json.JSONDecodeError:
+                continue
+            delta = data.get("delta")
+            if isinstance(delta, dict) and delta.get("type") == "text_delta":
+                text_parts.append(delta.get("text", ""))
+            if isinstance(data.get("usage"), dict):
+                u = data["usage"]
+                usage.input_tokens = u.get("input_tokens", 0)
+                usage.output_tokens = u.get("output_tokens", 0)
+                usage.total_tokens = usage.input_tokens + usage.output_tokens
+            if event_type == "message_start":
+                msg = data.get("message") or {}
+                conversation_id = msg.get("conversation_id") or conversation_id
+                message_id = msg.get("id") or message_id
+                agent_id = msg.get("agent_id") or agent_id
+            if event_type in ("stream_error", "error"):  # EventType.ERROR.value == "stream_error"
+                error_message = (
+                    data.get("error_message") or data.get("error_code") or "stream error"
+                )
 
+    content = "".join(text_parts)
+    # A fatal stream error with no content (e.g. all LLM providers failed / quota
+    # exhausted) used to return a silent empty 200. Surface it on response.error
+    # (mirroring the streaming `error` SSE) and log loudly so the sync path —
+    # chat, workflow runs, scheduled runs, MCP — never hides a total brain outage
+    # behind a blank success.
+    final_error = error_message if (error_message and not content.strip()) else None
+    if final_error:
+        logger.error(
+            "sync_pipeline_no_content",
+            error=final_error,
+            agent_id=agent_id,
+            conversation_id=conversation_id,
+        )
     return ChatResponse(
-        conversation_id=request.conversation_id or "",
-        message_id=str(uuid.uuid4()),
-        agent_id=request.agent_id or "",
-        content="".join(text_parts),
+        conversation_id=conversation_id,
+        # Belt-and-suspenders: the pipeline always emits message_start, so a
+        # synthetic id is only used if the stream produced none at all.
+        message_id=message_id or str(uuid.uuid4()),
+        agent_id=agent_id,
+        content=content,
         usage=usage,
+        error=final_error,
     )
 
 
@@ -2390,14 +4103,24 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
     returned title has been sanitised by :func:`clean_conversation_title`
     so callers can persist it directly.
     """
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model as _get_model, get_fallback_models
     from cyrenza.llm.providers import get_provider
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_fallback_models, live_equivalent_model
+    from cyrenza.llm.registry import get_model as _get_model
 
     msgs = [{"role": "user", "content": user_message[:500]}]
 
-    # Try background model first, then its fallback chain
+    # Background model + its fallback chain, each routed through
+    # live_equivalent_model and deduped. Without the redirect a gemini/local
+    # mode tries OpenAI ids (gpt-5.4-mini, gpt-4o) against the redirected
+    # endpoint and 404s — the title_generation_all_failed noise the walk showed.
     bg_model = _get_model(BACKGROUND_MODEL)
-    models_to_try = [bg_model] + get_fallback_models(bg_model.provider)
+    _seen: set[str] = set()
+    models_to_try = []
+    for _m in [bg_model, *get_fallback_models(bg_model.provider)]:
+        _lm = live_equivalent_model(_m)
+        if _lm.model_id not in _seen:
+            _seen.add(_lm.model_id)
+            models_to_try.append(_lm)
 
     for model in models_to_try:
         try:
@@ -2477,6 +4200,7 @@ async def _fetch_attachment_industry_hint(
 
     try:
         from sqlalchemy import select
+
         from cyrenza.agents.routing_pre_and_post import (
             infer_industry_from_filenames,
         )
@@ -2508,7 +4232,7 @@ async def _build_tenant_context(
     *,
     stream_id: str | None = None,
     request_id: str | None = None,
-) -> "TenantContext":
+) -> TenantContext:
     """
     Assemble the TenantContext that the router needs for tenant-safe routing.
 
@@ -2586,21 +4310,29 @@ async def _resolve_agent(
     *,
     stream_id: str | None = None,
     request_id: str | None = None,
-) -> tuple[LoadedAgent, "RouteDecision"]:
+) -> tuple[LoadedAgent, RouteDecision]:
     """
     Resolve which agent handles this request.
 
     Resolution priority (each step validates tenant membership):
-      1. Explicit `request.agent_id` — tenant-validated before return
+      1. Explicit ``request.agent_id`` — tenant-validated before return
       2. Conversation continuation lock — tenant re-validated on every turn;
-         bypassable via `request.override_routing=True`
-      3. Auto-route via route_to_agent — tenant filtering enforced in the
+         bypassable via ``request.override_routing=True``
+      3. **Matter-assigned ownership (Phase H.5)** — when the request carries
+         matter context (``entity_type`` + ``entity_id``) and the resolved
+         matter has ``assigned_agent_id`` set, route to that agent. This is
+         what makes a matter feel like a real engagement: one specialist
+         owns it across every turn, every async cycle, every surface.
+         Bypassable via ``request.override_routing=True`` so users can
+         explicitly pull in a different specialist when the work crosses
+         domain lines.
+      4. Auto-route via route_to_agent — tenant filtering enforced in the
          router itself (Phase 2 of the cascade)
 
     Returns (agent, routing_decision) so the pipeline can stream routing
     metadata to the frontend and persist it to the audit table.
     """
-    from cyrenza.agents.router import RouteDecision, TenantContext
+    from cyrenza.agents.router import RouteDecision
 
     # Build the tenant context once — the router will use it for filtering
     # and the decision handlers below use it for defense-in-depth validation.
@@ -2668,6 +4400,64 @@ async def _resolve_agent(
                     confidence_tier="high",
                 )
                 return existing_agent, decision
+
+    # 2.5. Matter-pinned ownership (Phase H.5).
+    # If the request is anchored to a matter (entity_type + entity_id) and
+    # the matter has an assigned agent, that agent owns the matter — every
+    # turn routes to it. The exception is `override_routing=True`, which is
+    # the per-turn escape hatch users hit when they want a different
+    # specialist's view ("get me the corporate take on this clause").
+    _ent_type = (getattr(request, "entity_type", None) or "").strip().lower()
+    _ent_id = (getattr(request, "entity_id", None) or "").strip()
+    if (
+        _ent_type and _ent_id and db
+        and not getattr(request, "override_routing", False)
+    ):
+        try:
+            from cyrenza.matters import resolve_matter as _resolve_matter
+            _pinned_matter = await _resolve_matter(
+                tenant_id=auth.tenant_id,
+                entity_type=_ent_type,
+                entity_id=_ent_id,
+                db=db,
+                workspace_id=request.workspace_id,
+                # Don't stamp an agent here — we're reading, not creating
+                # the relationship. First-touch creation downstream still
+                # writes assigned_agent_id when the field is null.
+                assigned_agent_id=None,
+            )
+        # rationale: agentic loop — matter-pin is best-effort; fall through
+        # to standard routing on any resolver hiccup
+        except Exception as exc:
+            logger.debug(
+                "phase_h_matter_pin_resolve_failed",
+                error=str(exc)[:200],
+                tenant_id=auth.tenant_id,
+                entity_type=_ent_type,
+                entity_id=_ent_id,
+            )
+            _pinned_matter = None
+
+        if (
+            _pinned_matter is not None
+            and _pinned_matter.assigned_agent_id
+            and _agent_in_allowed_set(_pinned_matter.assigned_agent_id)
+        ):
+            pinned_agent = registry.get(_pinned_matter.assigned_agent_id)
+            if pinned_agent is not None:
+                decision = RouteDecision(
+                    agent_id=pinned_agent.agent_id,
+                    agent_name=pinned_agent.name,
+                    industry=pinned_agent.industry,
+                    confidence=1.0,
+                    reason=(
+                        f"Matter {_pinned_matter.id} is assigned to "
+                        f"{pinned_agent.agent_id}"
+                    ),
+                    source="matter_pinned",
+                    confidence_tier="high",
+                )
+                return pinned_agent, decision
 
     # 3. Auto-route via the new router (tenant filter enforced inside)
     agent, decision = await route_to_agent(
@@ -2781,6 +4571,53 @@ def _compute_message_idempotency_key(
     return _hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32]
 
 
+_VAULT_UUID_RE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+    re.IGNORECASE,
+)
+
+
+async def _scrub_visible_file_ids(
+    text: str, tenant_id: str, db: AsyncSession,
+) -> str:
+    """Replace any file_id UUID that leaks into visible/persisted text
+    with the matching vault filename. Belt-and-suspenders for the
+    prompt-side discipline at ``pipeline/context.py``: even if a model
+    echoes a UUID from its TOOL_INPUTS block, the user-facing text and
+    the persisted MessageRow.content end up with the filename instead.
+
+    Unknown UUIDs (not owned by this tenant) are replaced with a
+    generic ``[file]`` placeholder rather than left raw, so a leaked
+    foreign-tenant UUID can never appear in user-visible output.
+    """
+    if not text:
+        return text
+    found = {m.lower() for m in _VAULT_UUID_RE.findall(text)}
+    if not found:
+        return text
+    name_by_id: dict[str, str] = {}
+    # rationale: scrubber best-effort — DB errors degrade to generic [file] rather than blocking the turn
+    try:
+        from sqlalchemy import select as _vsel
+
+        from cyrenza.models import VaultFileRow as _VFile
+        stmt = _vsel(_VFile.id, _VFile.filename).where(
+            _VFile.id.in_(list(found)),
+            _VFile.tenant_id == tenant_id,
+        )
+        rows = (await db.execute(stmt)).all()
+        for r in rows:
+            name_by_id[str(r[0]).lower()] = r[1]
+    # rationale: scrubber best-effort — DB errors degrade to generic [file] rather than blocking the turn
+    except Exception as _scrub_err:
+        logger.debug("scrub_file_ids_lookup_failed", error=str(_scrub_err)[:200])
+
+    def _sub(m: re.Match[str]) -> str:
+        return name_by_id.get(m.group(0).lower(), "[file]")
+
+    return _VAULT_UUID_RE.sub(_sub, text)
+
+
 async def _persist(
     db: AsyncSession,
     auth: AuthContext,
@@ -2800,10 +4637,19 @@ async def _persist(
     thinking_content: str | None = None,
     thinking_tokens: int = 0,
     provenance_records: list[dict] | None = None,
+    context_manifest: dict | None = None,
     inline_citations: list[dict] | None = None,
     thinking_blocks: list[str] | None = None,
     stop_reason: str = "end_turn",
     redactions: dict[str, int] | None = None,
+    stream_id: str | None = None,
+    # Tier-1 fix — turn-scoped tool results, including
+    # dynamic-response tool calls (declare_multi_stage_plan,
+    # declare_incomplete, emit_audience_variant). The persistence path
+    # reads these to queue follow-on jobs and persist audience
+    # variants. Callers that don't pass this default to the legacy
+    # marker parser only.
+    turn_tool_results: dict[str, list[dict[str, Any]]] | None = None,
 ) -> None:
     """Persist conversation and messages to Postgres.
 
@@ -2882,6 +4728,12 @@ async def _persist(
     }
     if provenance_records:
         asst_metadata["citations"] = provenance_records
+    # M3.4 — the memory-spine manifest (what each layer recalled for this
+    # turn). Distinct from ``citations``: citations is the provenance of
+    # what was cited; the manifest is the layered "what I drew on" view
+    # the transparency surface reads back.
+    if context_manifest:
+        asst_metadata["context_manifest"] = context_manifest
     # Phase 1 — inline PROV/WEB/FACT markers the assistant emitted in its
     # visible text. Stored alongside raw markers in ``content`` so the
     # client can re-render clickable superscripts on conversation reload.
@@ -2901,6 +4753,90 @@ async def _persist(
     if redactions:
         asst_metadata["redactions"] = redactions
 
+    # Phase H.6/H.7 — capture follow-up directives. Two sources, in
+    # priority order:
+    #   1. Tool calls (declare_multi_stage_plan, declare_incomplete,
+    #      emit_audience_variant) — schema-validated, the canonical
+    #      mechanism going forward.
+    #   2. Inline marker parser ([PLAN:...]/[INCOMPLETE:...]/
+    #      [AUDIENCE_VARIANT:...]) — legacy fallback for agents that
+    #      haven't picked up the tools yet. The parser also strips
+    #      stray markers from prose so the user-visible text is clean.
+    from types import SimpleNamespace as _SN
+
+    from cyrenza.pipeline._response_followups import parse_followup_intents
+
+    # 2026-05-11 — visible-text surgery. Strip the four known
+    # discipline-failure patterns BEFORE any other parsing runs, so
+    # the followup-intent parser + marker stripper see clean prose
+    # and the persisted message never contains them. Patterns
+    # stripped: inline tool-arg JSON fences, tool-narration
+    # preambles ("Reviewing the folder…"), duplicate Flags lines,
+    # continuity-opener phrases ("Picking up from where we left
+    # off…"). Empty-text and clean-text are no-ops.
+    from cyrenza.pipeline._visible_surgery import apply_visible_surgery
+    from cyrenza.tools.dynamic_response import get_captured_followups
+    _surgery_text, _surgery_report = apply_visible_surgery(assistant_text or "")
+    if _surgery_report.any_surgery_applied:
+        logger.info(
+            "visible_text_surgery_applied",
+            agent_id=getattr(agent, "agent_id", None),
+            model=model_id,
+            inline_args_fences_stripped=_surgery_report.inline_args_fences_stripped,
+            narration_lines_stripped=_surgery_report.narration_lines_stripped,
+            continuity_opener_stripped=_surgery_report.continuity_opener_stripped,
+            duplicate_flags_collapsed=_surgery_report.duplicate_flags_collapsed,
+        )
+        assistant_text = _surgery_text
+
+    _followup_intents = parse_followup_intents(assistant_text or "")
+    if _followup_intents.has_followups:
+        assistant_text = _followup_intents.cleaned_text
+
+    # Tool-call captures override / supplement marker output. When a
+    # tool fired, that's the authoritative source; markers if any
+    # stripped from prose still cleaned the visible text but their
+    # parsed entries are NOT used (avoids double-queueing).
+    _captured = None
+    if turn_tool_results is not None:
+        _captured = get_captured_followups(_SN(
+            tool_results_this_turn=turn_tool_results,
+        ))
+        if (
+            _captured.plan_stages
+            or _captured.incomplete_intents
+        ):
+            # Tool path is canonical — replace marker output entirely.
+            from cyrenza.pipeline._response_followups import (
+                FollowupIntents as _FI,
+            )
+            from cyrenza.pipeline._response_followups import (
+                IncompleteIntent as _II,
+            )
+            from cyrenza.pipeline._response_followups import (
+                PlanStage as _PS,
+            )
+            _followup_intents = _FI(
+                cleaned_text=assistant_text,
+                plan_stages=[
+                    _PS(
+                        stage_index=s.stage_index,
+                        eta_label=f"{s.eta_seconds}s",
+                        eta_seconds=s.eta_seconds,
+                        description=s.description,
+                    )
+                    for s in _captured.plan_stages
+                ],
+                incomplete_intents=[
+                    _II(
+                        waiting_on=i.waiting_on,
+                        eta_seconds=i.eta_seconds,
+                        promised_delivery=i.promised_delivery,
+                    )
+                    for i in _captured.incomplete_intents
+                ],
+            )
+
     _asst_key = _compute_message_idempotency_key(
         conversation_id=conv.id,
         role="assistant",
@@ -2908,6 +4844,71 @@ async def _persist(
         tenant_id=auth.tenant_id,
         content=assistant_text or "",
     )
+
+    # Phase H.6 — stamp matter_revision_at_write so the FE can later
+    # compute "may be stale" badges by comparing to the matter's current
+    # workplan revision. Best-effort read: if the request isn't matter-
+    # anchored or the matter doesn't exist yet, the column stays NULL
+    # and the staleness UI silently does nothing for this message.
+    #
+    # Tier-1 fix: this path uses a READ-ONLY matter lookup. The matter
+    # is created by the chat pipeline's earlier ``resolve_matter`` (the
+    # canonical create site) and by the routing override; if neither
+    # ran, we don't create one here. A typo'd entity_id in a chat
+    # request never pollutes the matters list with a permanent row.
+    _matter_revision_at_write: int | None = None
+    _ent_type_persist = (
+        getattr(request, "entity_type", None) or ""
+    ).strip().lower()
+    _ent_id_persist = (getattr(request, "entity_id", None) or "").strip()
+    if _ent_type_persist and _ent_id_persist:
+        try:
+            from cyrenza.matters import load_workplan as _lw
+            from cyrenza.matters.resolver import find_matter as _fm
+            _m = await _fm(
+                tenant_id=auth.tenant_id,
+                entity_type=_ent_type_persist,
+                entity_id=_ent_id_persist,
+                db=db,
+            )
+            if _m is not None:
+                _wp = await _lw(_m.id, db=db)
+                if _wp is not None:
+                    _matter_revision_at_write = int(_wp.revision)
+        # rationale: best-effort matter-revision stamp; missing stamp
+        # only disables the staleness UI for this message, never blocks
+        # persist
+        except Exception as _exc:
+            logger.debug(
+                "phase_h6_matter_revision_stamp_failed",
+                error=str(_exc)[:200],
+            )
+
+    # Phase H.6 — pick up the audience the request asked for so the
+    # FE can show the audience badge + drive the toggle path.
+    _audience: str | None = (
+        getattr(request, "preferred_audience", None) or None
+    )
+
+    # Phase H.6 — when the response declared follow-ups, mark the
+    # parent's followup_status='pending' so the FE renders the right
+    # status badge until the follow-on lands.
+    _followup_status: str | None = None
+    if _followup_intents.has_followups:
+        _followup_status = "pending"
+
+    # 2026-05-11 — audience_variants persistence removed along with
+    # the audience-variants feature (CLAUDE.md principle #1).
+
+    # 2026-05-19 — final UUID scrubber. The prompt is disciplined to
+    # keep file_ids out of visible text (see ``pipeline/context.py``'s
+    # TOOL_INPUTS block); this is the belt-and-suspenders pass so the
+    # persisted ``MessageRow.content`` cannot leak a UUID even if the
+    # model echoes one. Unknown UUIDs degrade to a generic ``[file]``.
+    assistant_text = await _scrub_visible_file_ids(
+        assistant_text, auth.tenant_id, db,
+    )
+
     assistant_msg = MessageRow(
         id=message_id,
         conversation_id=conv.id,
@@ -2917,6 +4918,12 @@ async def _persist(
         agent_id=agent.agent_id,
         model=model_id,
         tool_calls=tool_calls if tool_calls else None,
+        # 2026-05-20 — first-class citation persistence. Mirrors what
+        # ``metadata_["inline_citations"]`` carries today (kept for
+        # back-compat) but exposes the resolved list as a queryable
+        # top-level column so a conversation reload can paint the
+        # citation drawer without scanning the metadata grab-bag.
+        citations=inline_citations if inline_citations else None,
         thinking_content=thinking_content or None,
         thinking_tokens=thinking_tokens,
         stop_reason=stop_reason,
@@ -2924,8 +4931,101 @@ async def _persist(
         token_count=output_tokens,
         metadata_=asst_metadata if asst_metadata else {},
         idempotency_key=_asst_key,
+        matter_revision_at_write=_matter_revision_at_write,
+        audience=_audience,
+        followup_status=_followup_status,
     )
     db.add(assistant_msg)
+
+    # Phase H.6 — queue follow-on jobs. Stage 1 is delivered inline
+    # (this assistant_msg); stages 2..N + every incomplete intent
+    # become AsyncWorkQueueRow items. The matter must be linked for
+    # the queue's matter_id FK; non-matter-anchored chats can't queue
+    # follow-ons (the agent shouldn't be emitting them in that case
+    # but we silently drop rather than crash).
+    if (
+        _followup_intents.has_followups
+        and _ent_type_persist
+        and _ent_id_persist
+    ):
+        try:
+            from datetime import datetime as _dt
+            from datetime import timedelta as _td
+
+            from cyrenza.matters.resolver import find_matter as _fm_q
+            from cyrenza.models import AsyncWorkQueueRow as _AWQR
+            # Tier-1 fix: read-only matter lookup at the queue write
+            # site too. The matter must already exist (the chat
+            # pipeline's earlier resolve_matter is the canonical create
+            # site). If it doesn't exist here, the agent emitted a
+            # follow-up directive on a turn that wasn't matter-anchored
+            # — skip the queue write rather than create a row.
+            _matter_for_queue = await _fm_q(
+                tenant_id=auth.tenant_id,
+                entity_type=_ent_type_persist,
+                entity_id=_ent_id_persist,
+                db=db,
+            )
+            if _matter_for_queue is None:
+                raise RuntimeError(
+                    "matter not found for follow-up queue write"
+                )
+            _now_q = _dt.now(UTC)
+            # Multi-stage: stage 2..N (stage 1 was the inline response).
+            for stage in _followup_intents.plan_stages:
+                if stage.stage_index <= 1:
+                    continue
+                claim_after = (
+                    _now_q + _td(seconds=stage.eta_seconds)
+                    if stage.eta_seconds and stage.eta_seconds > 0
+                    else _now_q
+                )
+                db.add(_AWQR(
+                    tenant_id=auth.tenant_id,
+                    matter_id=_matter_for_queue.id,
+                    agent_id=agent.agent_id,
+                    trigger_kind="multi_stage_followup",
+                    trigger_payload={
+                        "parent_message_id": message_id,
+                        "conversation_id": conv.id,
+                        "stage_index": stage.stage_index,
+                        "stage_description": stage.description,
+                        "eta_label": stage.eta_label,
+                        "audience": _audience,
+                    },
+                    status="queued",
+                    claim_after_at=claim_after,
+                ))
+            # Incomplete: one queue entry per declared intent.
+            for intent in _followup_intents.incomplete_intents:
+                claim_after = (
+                    _now_q + _td(seconds=intent.eta_seconds)
+                    if intent.eta_seconds and intent.eta_seconds > 0
+                    else _now_q
+                )
+                db.add(_AWQR(
+                    tenant_id=auth.tenant_id,
+                    matter_id=_matter_for_queue.id,
+                    agent_id=agent.agent_id,
+                    trigger_kind="incomplete_followup",
+                    trigger_payload={
+                        "parent_message_id": message_id,
+                        "conversation_id": conv.id,
+                        "waiting_on": intent.waiting_on,
+                        "promised_delivery": intent.promised_delivery,
+                        "audience": _audience,
+                    },
+                    status="queued",
+                    claim_after_at=claim_after,
+                ))
+        # rationale: best-effort followup queue write; failure here only
+        # means the user doesn't get the promised follow-on, which is
+        # equivalent to the legacy behaviour — never block persist
+        except Exception as _exc:
+            logger.debug(
+                "phase_h6_followup_queue_failed",
+                error=str(_exc)[:200],
+            )
 
     # Update conversation
     conv.message_count = next_seq + 1
@@ -2944,6 +5044,7 @@ async def _persist(
         # by the first attempt.
         await db.rollback()
         try:
+            from cyrenza.observability import metrics as _metrics
             _metrics.record_stream_persist_idempotency_conflict()
         # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception:
@@ -2953,3 +5054,24 @@ async def _persist(
             conversation_id=conv.id,
             error=str(_ie)[:200],
         )
+
+    # Phase G FE-recovery: finalize the streaming-snapshot row so the
+    # /state endpoint serves status='completed' (vs. 'streaming' which
+    # would imply still-active). The canonical assistant message just
+    # landed above; the snapshot is now closing cohesion. Best-effort —
+    # snapshot persistence must never break finalization.
+    if stream_id:
+        try:
+            from cyrenza.pipeline.stream_persistence import (
+                finalize_snapshot as _ss_finalize,
+            )
+            await _ss_finalize(
+                session=db,
+                stream_id=stream_id,
+                final_content=assistant_text or "",
+                final_tool_calls=tool_calls if tool_calls else None,
+                final_thinking=thinking_content,
+            )
+        # rationale: snapshot persistence is best-effort; never block finalisation
+        except Exception:
+            pass

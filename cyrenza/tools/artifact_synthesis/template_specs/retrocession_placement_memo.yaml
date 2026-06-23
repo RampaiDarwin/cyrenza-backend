@@ -1,0 +1,70 @@
+id: retrocession_placement_memo
+name: Retrocession Placement Memo
+guidance: >-
+  Retrocession (reinsurance of reinsurance) placement memo.
+  Reinsurers cede portions of their book to retrocessionaires
+  for capital-relief, capacity-expansion, or peak-peril
+  protection. Distinct from primary reinsurance placement — retro
+  market is more specialised, shorter-tail, and often alternative-
+  capital-dependent (ILS / cat bonds / sidecars).
+vertical: insurance
+sub_domain: Retrocession
+region: global
+aliases:
+  - "retrocession placement memo"
+  - "retro placement memo"
+  - "retrocession memo"
+  - "retro memo"
+  - "retrocession structure memo"
+document_dna: >-
+  Voice and conventions of a retrocession (reinsurance of reinsurance)
+  placement memo: (1) Frames why the reinsurer is ceding — capital relief,
+  capacity, or peak-peril protection. (2) Distinct from primary reinsurance
+  placement — the retro market is more specialised. (3) Loss history and
+  modelling support the structure. (4) Candidate retrocessionaires and
+  collateral / counterparty risk are assessed. (5) An economic analysis and
+  structure recommendation close it; specialist register.
+required_inputs:
+  - The ceding entity and book
+  - The retro structure sought
+  - Loss history / modelling
+  - Retro-market conditions
+  - Candidate retrocessionaires
+  - Collateral / counterparty considerations
+sections:
+  - heading: Ceding Entity + Book Context
+    min_words: 300
+    required: true
+    guidance: Ceding reinsurer, book being retro'd (treaty book + fac book, lines, geographic exposure). Gross + ceded + net premium. Reinsurer's capital position + rating. Strategic rationale for retro (capital-relief, capacity-expansion, peak-peril limit-buying, earnings-smoothing).
+  - heading: Retrocession Structure Analysis
+    min_words: 450
+    required: true
+    guidance: Structure type — per-event XL, aggregate XL, quota-share, cat aggregate, reinstatement-gross-up. Attachment + limit + reinstatement structure. ILS / cat-bond / sidecar vs traditional-market considerations. Structure choice rationale.
+  - heading: Loss History + Modeling
+    min_words: 400
+    required: true
+    guidance: Historical gross + ceded + net losses. Large-loss analysis. Cat-modeling output for peak perils under current portfolio (AAL, OEP, AEP, TVaR). Run-rate vs peak-year analysis.
+  - heading: Retro-Market Conditions
+    min_words: 400
+    required: true
+    guidance: Current retro-market conditions — pricing (ILS-yield + traditional-market rate-on-line), capacity available, structure preferences (top-layer vs mid-layer vs full-limit), recent-loss-year impact on pricing, restriction-vs-broad-form trends, ESG considerations.
+  - heading: Candidate Retrocessionaires
+    min_words: 450
+    required: true
+    guidance: Traditional-market candidates — Munich Re, Swiss Re, Hannover Re, SCOR, Berkshire Re, RenRe, Odyssey, Everest. Alternative-capital candidates — major ILS funds (Nephila, Elementum, Credit Suisse ILS, AlphaCat, Mt Logan, DE Shaw, CATCo). Per-candidate — capacity, risk-appetite, preferred structure, prior-relationship. Diversification across counterparty types.
+  - heading: Economic Analysis
+    min_words: 400
+    required: true
+    guidance: Ceded-premium economics. Rate-on-line for structure. Expected loss + ROL-to-expected-loss multiple. Capital-relief benefit (quantified). PML reduction. Earnings-volatility reduction. Return-on-ceded-capital.
+  - heading: Collateral + Counterparty Risk
+    min_words: 300
+    required: true
+    guidance: Collateral requirements (fully-collateralised for ILS; rated-carrier for traditional). LOC + trust-account mechanics. Counterparty credit risk. Downgrade triggers + replacement mechanics.
+  - heading: Structure Recommendation
+    min_words: 300
+    required: true
+    guidance: Recommended structure + capacity + preferred retrocessionaires + traditional / ILS mix. Subject-to-market-feedback flexibility.
+  - heading: Execution + Timeline
+    min_words: 300
+    required: true
+    guidance: Broker selection (Guy Carpenter, Aon, WTW). Timeline (firm-order-terms submission, quote period, firm-order, binding). Regulatory approvals (state-filing for reinsurance-transaction-approval, Solvency II if applicable). Post-binding wrap-up (confirmations, collateral, accounting).

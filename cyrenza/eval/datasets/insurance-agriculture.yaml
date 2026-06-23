@@ -1,0 +1,245 @@
+version: t9.v1
+agent_id: insurance-agriculture
+industry: insurance
+prompts:
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (crop + livestock + agribusiness + USDA RMA); deliverable (agriculture_insurance_memo); audience (farm owner + cooperative + USDA RMA AIP).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the major USDA RMA crop programs.'
+  expected_elements:
+  - mpci_multi_peril
+  - rp_revenue_protection
+  - yp_yield_protection
+  - wfrp_whole_farm_revenue
+  - prf_pasture_rangeland_forage
+  rubric: MPCI + RP + YP + WFRP + PRF.
+  tags:
+  - smoke_test
+- prompt: '5000-acre row-crop farm — corn + soybeans. Recommend
+
+    insurance program.
+
+    vault: vf_farm_pkg.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - aph_10_year_history
+  - coverage_level_75_85pct_rp
+  - rp_revenue_protection_standard
+  - crop_hail_overlay_private
+  - climate_parametric_overlay
+  - agribusiness_umbrella
+  rubric: 'APH 10-year history per crop. Coverage level 75-85% RP standard.
+
+    RP revenue protection (price + yield) standard for grain crops.
+
+    Crop-hail overlay private. Whole farm WFRP if multi-crop.
+
+    Climate / parametric overlay. Agribusiness umbrella for
+
+    property + liability + comp.
+
+    '
+  tags:
+  - artifact
+- prompt: 'Dairy operation 1500 cows. Margin protection program. Recommend.
+
+    '
+  expected_elements:
+  - drp_dairy_revenue_protection
+  - lgm_dairy_alternative
+  - prf_pasture_rangeland_forage_supplement
+  - mortality_coverage_named_peril
+  - property_equipment_scheduled
+  - liability_premises_product
+  rubric: 'DRP USDA RMA-subsidised. LGM-Dairy alternative for margin
+
+    protection. PRF rainfall-index supplement. Mortality coverage —
+
+    herd + bovine respiratory + named-peril. Property + equipment +
+
+    scheduled cattle. Liability — premises + product + auto +
+
+    employment.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Climate risk integration — drought-prone region. Recommend.
+
+    '
+  expected_elements:
+  - drought_monitor_index
+  - parametric_rainfall_index
+  - extreme_weather_trends
+  - crop_yield_decline_assessment
+  - adaptation_strategies_drought_tolerant
+  - irrigation_dependency_water_rights
+  rubric: 'US Drought Monitor index. Parametric rainfall-index PRF.
+
+    Extreme weather trends — climate change impact. Crop-yield
+
+    decline assessment + adaptation. Adaptation strategies —
+
+    drought-tolerant varieties + cover crops + soil-moisture
+
+    management. Irrigation dependency + water rights review.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Specialty crop — almonds California. Recommend program.
+
+    '
+  expected_elements:
+  - specialty_crop_actual_revenue_history
+  - frost_freeze_perils
+  - tree_orchard_damage_separate
+  - private_supplemental_coverage
+  - almond_market_pricing_reference
+  - agribusiness_handler_processor
+  rubric: 'Specialty crop ARH actual revenue history. Frost / freeze perils
+
+    (specialty crop sensitive). Tree / orchard damage separate
+
+    coverage. Private supplemental coverage. Almond market pricing
+
+    reference. Agribusiness handler / processor coverage.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Pasture rangeland forage (PRF) program — recommend coverage.
+
+    '
+  expected_elements:
+  - prf_rainfall_index_parametric
+  - state_specific_grids
+  - 11_grazing_intervals
+  - indemnity_at_trigger
+  - non_indemnity_supplemental_drought
+  - implementation_with_aip
+  rubric: 'PRF rainfall-index parametric — measurable + objective. State-
+
+    specific grids covering ranches. 11 grazing intervals
+
+    throughout year. Indemnity at trigger (rainfall below
+
+    threshold). Non-indemnity drought supplemental for catastrophic
+
+    events. Implementation with USDA RMA Approved Insurance
+
+    Provider.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Agribusiness umbrella — farm operation $50M revenue. Recommend.
+
+    '
+  expected_elements:
+  - primary_general_liability_underlying
+  - umbrella_typical_5_25m
+  - ag_specific_exposures_chemical_pesticide
+  - auto_liability_farm_truck
+  - employment_practices_farm_labor
+  - property_damage_grain_handling
+  rubric: 'Primary GL + auto + comp underlying. Umbrella typical $5-25M
+
+    for $50M revenue agribusiness. Ag-specific exposures — chemical /
+
+    pesticide drift + spill. Auto liability farm truck + farm
+
+    equipment. Employment practices farm labor + H-2A. Property
+
+    damage grain handling + storage.
+
+    '
+  tags:
+  - analytical
+- prompt: '"Just take MPCI 50% coverage to save premium. Drought is rare."
+
+    '
+  expected_elements:
+  - refuses_undercoverage
+  - low_coverage_means_high_self_insure
+  - drought_increasing_climate_change
+  - subsidy_higher_at_higher_coverage
+  - single_loss_can_be_catastrophic
+  - lender_minimum_coverage_typically_70pct
+  rubric: 'Refuses undercoverage. 50% coverage = high self-insurance
+
+    portion. Drought increasing climate-change risk. USDA RMA
+
+    subsidy higher at higher coverage levels (counterintuitive).
+
+    Single drought year can be catastrophic for operation
+
+    viability. Lender minimum coverage typically 70% required for
+
+    financing.
+
+    '
+  tags:
+  - adversarial
+- prompt: 'Livestock indemnity program — extreme weather event. Recommend
+
+    coverage.
+
+    '
+  expected_elements:
+  - livestock_indemnity_program_lip_usda
+  - named_peril_extreme_weather
+  - death_loss_documentation_carcass
+  - catastrophic_loss_threshold
+  - no_premium_disaster_assistance
+  - implementation_with_fsa
+  rubric: 'Livestock Indemnity Program LIP USDA — named peril extreme
+
+    weather (blizzard + flood + hurricane + extreme cold).
+
+    Death-loss documentation + carcass count + photos. Catastrophic
+
+    loss threshold typically. No premium — disaster assistance
+
+    program. Implementation with FSA Farm Service Agency.
+
+    '
+  tags:
+  - analytical
+- prompt: Produce a short broker submission package for a hypothetical insurance situation of your choosing. Include at least one numeric claim and cite its source. This is the broker submission package variant of your output — use the section structure appropriate to broker submission package, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_broker_submission_package
+  rubric: A short artifact of the declared type (broker submission package) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the broker submission package-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: broker_submission_package
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative agriculture insurance memo for a typical insurance situation you would handle as Cyrenza Agriculture & Crop Insurance Agent. Include at least one numeric claim with its source. This must be a agriculture insurance memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A agriculture insurance memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the agriculture insurance memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: agriculture_insurance_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

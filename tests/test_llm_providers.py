@@ -4,21 +4,25 @@ LLM provider tests — model registry, tier resolution, provider events, fallbac
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
-from cyrenza.llm.registry import (
-    MODELS,
-    TIER_DEFAULTS,
-    FALLBACK_CHAINS,
-    ROUTING_MODEL,
-    BACKGROUND_MODEL,
-    ModelInfo,
-    resolve_model,
-    get_model,
-    get_fallback_models,
-    get_pricing,
+from cyrenza.llm.providers import (
+    _anthropic_to_gemini_contents,
+    _anthropic_to_openai_messages,
+    _gemini_contents_to_rest,
 )
-
+from cyrenza.llm.registry import (
+    BACKGROUND_MODEL,
+    MODELS,
+    ROUTING_MODEL,
+    TIER_DEFAULTS,
+    get_fallback_models,
+    get_model,
+    get_pricing,
+    resolve_model,
+)
 
 # =============================================================================
 # Model Registry
@@ -55,25 +59,24 @@ class TestTierResolution:
         assert model.provider == "openai"
         assert "nano" in model.model_id.lower() or "mini" in model.model_id.lower()
 
+    # 2026-06-06 — OpenAI-primary. Anthropic + Google are both out of
+    # credits/quota, so every tier resolves to OpenAI (the only live
+    # provider). Restore the Claude assertions when credits return.
     def test_standard_tier(self):
         model = resolve_model("standard")
-        assert model.provider == "anthropic"
-        assert "haiku" in model.model_id.lower()
+        assert model.provider == "openai"
 
     def test_advanced_tier(self):
         model = resolve_model("advanced")
-        assert model.provider == "anthropic"
-        assert "sonnet" in model.model_id.lower()
+        assert model.provider == "openai"
 
     def test_expert_tier(self):
         model = resolve_model("expert")
-        # Expert maps to same as advanced (Sonnet) — can be upgraded later
-        assert model.provider == "anthropic"
+        assert model.provider == "openai"
 
     def test_frontier_tier(self):
         model = resolve_model("frontier")
-        assert model.provider == "anthropic"
-        assert "opus" in model.model_id.lower()
+        assert model.provider == "openai"
 
     def test_unknown_tier_defaults_to_advanced(self):
         model = resolve_model("nonexistent_tier")
@@ -150,18 +153,32 @@ class TestFallbackChains:
         assert "openai" in providers or "google" in providers
 
     def test_openai_fallback_chain(self):
+        # 2026-06-06 — Anthropic + Google are down, so the OpenAI chain
+        # falls back WITHIN OpenAI rather than cross-provider.
         fallbacks = get_fallback_models("openai")
-        assert len(fallbacks) >= 2
+        assert len(fallbacks) >= 1
         providers = {m.provider for m in fallbacks}
-        assert "anthropic" in providers
+        assert providers == {"openai"}
 
     def test_google_fallback_chain(self):
         fallbacks = get_fallback_models("google")
         assert len(fallbacks) >= 2
 
     def test_unknown_provider_empty_chain(self):
-        fallbacks = get_fallback_models("nonexistent")
-        assert fallbacks == []
+        # 2026-06-11: in deployment-spread mode (LOCAL_MODEL +
+        # LOCAL_MODEL_FALLBACKS) the chain is endpoint-global and
+        # provider-agnostic by design — this test asserts the
+        # NON-spread contract, so clear the spread for its duration.
+        from cyrenza.config import get_settings
+        s = get_settings()
+        saved = (s.local_model, s.local_model_fallbacks)
+        s.local_model = ""
+        s.local_model_fallbacks = ""
+        try:
+            fallbacks = get_fallback_models("nonexistent")
+            assert fallbacks == []
+        finally:
+            s.local_model, s.local_model_fallbacks = saved
 
 
 # =============================================================================
@@ -170,8 +187,10 @@ class TestFallbackChains:
 
 class TestSpecialModels:
     def test_routing_model_is_fast_and_cheap(self):
+        # 2026-06-06 — Gemini is quota-dead; routing LLM-tier fallback
+        # repointed to OpenAI nano (routing is primarily embedding-based).
         model = get_model(ROUTING_MODEL)
-        assert model.provider == "google"
+        assert model.provider == "openai"
         assert model.input_price_per_m <= 0.5  # Very cheap
 
     def test_background_model_is_cheap(self):
@@ -237,14 +256,12 @@ class TestGeminiRestToolCalls:
     async def test_rest_functioncall_emits_blockstart_delta_stop(self, monkeypatch):
         """A single ``functionCall`` SSE frame → BlockStart/Delta/Stop/MessageEnd."""
         import json
+
         from cyrenza.llm.providers import (
-            GoogleProvider,
-            BlockStart,
             BlockDelta,
-            BlockStop,
+            BlockStart,
             MessageEnd,
         )
-        from cyrenza.llm.registry import get_model
 
         sse_lines = [
             'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"web_search","args":{"query":"fed rate"}}}]}}]}',
@@ -364,11 +381,6 @@ class TestGeminiRestToolCalls:
     @pytest.mark.asyncio
     async def test_rest_text_then_functioncall_closes_text_block(self, monkeypatch):
         """Text → functionCall must close the text block before opening tool_use."""
-        from cyrenza.llm.providers import (
-            BlockStart,
-            BlockDelta,
-            BlockStop,
-        )
 
         sse_lines = [
             'data: {"candidates":[{"content":{"parts":[{"text":"Sure, let me look that up."}]}}]}',
@@ -489,13 +501,11 @@ class TestOpenAIIncrementalDeltas:
     async def test_three_argument_chunks_emit_three_deltas(self, monkeypatch):
         """Arguments split across 3 chunks → 3 distinct BlockDelta frames."""
         from cyrenza.llm.providers import (
-            OpenAIProvider,
-            BlockStart,
             BlockDelta,
+            BlockStart,
             BlockStop,
             MessageEnd,
         )
-        from cyrenza.llm.registry import get_model
 
         # Each "chunk" mimics what the OpenAI async stream yields:
         # object with ``.choices[0].delta.tool_calls`` list and
@@ -530,7 +540,7 @@ class TestOpenAIIncrementalDeltas:
     @pytest.mark.asyncio
     async def test_arguments_arriving_before_name_are_flushed_after_open(self, monkeypatch):
         """If arguments precede name (legal per OpenAI docs), they flush after BlockStart."""
-        from cyrenza.llm.providers import BlockStart, BlockDelta
+        from cyrenza.llm.providers import BlockDelta, BlockStart
 
         chunks = [
             # Args arrive first, before name — buffered.
@@ -931,3 +941,105 @@ class TestSupportsPromptCacheFlag:
             assert info.supports_prompt_cache is False, (
                 f"{info.provider}/{info.model_id} wrongly claims prompt cache"
             )
+
+
+# =============================================================================
+# Cross-provider tool-protocol parity (2026-05-19)
+# =============================================================================
+
+# A representative agentic-loop transcript: user asks → assistant emits
+# text + a tool_use → user returns a tool_result (one ok, one error).
+_TOOL_TRANSCRIPT = [
+    {"role": "user", "content": "Search the vault for the lease."},
+    {
+        "role": "assistant",
+        "content": [
+            {"type": "thinking", "thinking": "internal", "signature": "sig"},
+            {"type": "text", "text": "Searching now."},
+            {
+                "type": "tool_use",
+                "id": "call_abc",
+                "name": "vault_search",
+                "input": {"query": "lease"},
+            },
+        ],
+    },
+    {
+        "role": "user",
+        "content": [
+            {
+                "type": "tool_result",
+                "tool_use_id": "call_abc",
+                "content": "Found lease.pdf",
+                "is_error": False,
+            },
+            {
+                "type": "tool_result",
+                "tool_use_id": "call_xyz",
+                "content": "boom",
+                "is_error": True,
+            },
+        ],
+    },
+]
+
+
+class TestOpenAIToolTranslation:
+    def test_native_tool_calls_and_tool_role(self):
+        out = _anthropic_to_openai_messages("SYS", _TOOL_TRANSCRIPT)
+        assert out[0] == {"role": "system", "content": "SYS"}
+        asst = next(m for m in out if m.get("role") == "assistant")
+        # Native tool_calls, not "[Tool call: ...]" prose.
+        assert "tool_calls" in asst
+        tc = asst["tool_calls"][0]
+        assert tc["id"] == "call_abc"
+        assert tc["type"] == "function"
+        assert tc["function"]["name"] == "vault_search"
+        # Arguments survive as a JSON string (not discarded).
+        assert json.loads(tc["function"]["arguments"]) == {"query": "lease"}
+        assert asst["content"] == "Searching now."
+        # thinking blocks skipped
+        assert "internal" not in (asst["content"] or "")
+
+    def test_tool_results_become_tool_role_messages(self):
+        out = _anthropic_to_openai_messages("SYS", _TOOL_TRANSCRIPT)
+        tool_msgs = [m for m in out if m.get("role") == "tool"]
+        assert len(tool_msgs) == 2
+        assert tool_msgs[0]["tool_call_id"] == "call_abc"
+        assert tool_msgs[0]["content"] == "Found lease.pdf"
+        # is_error has no OpenAI structural equivalent — surfaced in-band.
+        assert tool_msgs[1]["tool_call_id"] == "call_xyz"
+        assert tool_msgs[1]["content"].startswith("[tool error]")
+
+    def test_plain_strings_pass_through(self):
+        out = _anthropic_to_openai_messages("SYS", _TOOL_TRANSCRIPT)
+        assert {"role": "user", "content": "Search the vault for the lease."} in out
+
+
+class TestGeminiToolTranslation:
+    def test_native_function_call_and_response(self):
+        contents = _anthropic_to_gemini_contents(_TOOL_TRANSCRIPT)
+        model_turn = next(c for c in contents if c["role"] == "model")
+        fc_part = next(p for p in model_turn["parts"] if "function_call" in p)
+        assert fc_part["function_call"]["name"] == "vault_search"
+        assert fc_part["function_call"]["args"] == {"query": "lease"}
+        # tool_result resolved back to the tool NAME (Gemini has no call-id).
+        resp_turn = contents[-1]
+        fr_parts = [p for p in resp_turn["parts"] if "function_response" in p]
+        assert fr_parts[0]["function_response"]["name"] == "vault_search"
+        assert fr_parts[0]["function_response"]["response"] == {
+            "output": "Found lease.pdf"
+        }
+        # error path keyed distinctly
+        assert "error" in fr_parts[1]["function_response"]["response"]
+
+    def test_rest_rekey_camelcase(self):
+        rest = _gemini_contents_to_rest(
+            _anthropic_to_gemini_contents(_TOOL_TRANSCRIPT)
+        )
+        model_turn = next(c for c in rest if c["role"] == "model")
+        assert any("functionCall" in p for p in model_turn["parts"])
+        resp_turn = rest[-1]
+        assert any("functionResponse" in p for p in resp_turn["parts"])
+        # snake_case keys must be gone in the REST shape
+        assert not any("function_call" in p for p in model_turn["parts"])

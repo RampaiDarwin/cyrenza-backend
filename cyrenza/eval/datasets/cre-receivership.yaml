@@ -1,0 +1,264 @@
+version: t9.v1
+agent_id: cre-receivership
+industry: commercial_real_estate
+prompts:
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (CRE workout + receivership + CMBS); deliverable (cre_workout_memo); audience (lender + special servicer + investor + borrower + receiver).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the major workout alternatives.'
+  expected_elements:
+  - loan_modification
+  - forbearance
+  - dpo_discounted_payoff
+  - dil_deed_in_lieu
+  - foreclosure
+  - receivership
+  rubric: Loan modification + forbearance + DPO + DIL + foreclosure + receivership.
+  tags:
+  - smoke_test
+- prompt: 'Multi-family asset 60% occupancy + DSCR 0.85. Recommend
+
+    workout strategy.
+
+    vault: vf_loan_pkg.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - asset_assessment_stabilization
+  - loan_analysis_balance_recourse
+  - workout_alternatives
+  - recovery_analysis_per_path
+  - loan_modification_preferred
+  - documentation_modification
+  rubric: 'Asset assessment + stabilization timeline 12-24 months. Loan
+
+    analysis — balance + rate + recourse + carve-outs. Workout
+
+    alternatives — modification / forbearance / DPO / DIL /
+
+    foreclosure / receivership. Recovery analysis per path. Loan
+
+    modification with cash sweep + extension typically preferred.
+
+    Documentation — modification + amendment.
+
+    '
+  tags:
+  - artifact
+- prompt: 'CMBS-loan in special servicing — borrower defaulted.
+
+    Recommend strategy.
+
+    '
+  expected_elements:
+  - psa_pooling_servicing_agreement
+  - workout_window_2_3_months
+  - ab_note_hope_note_structure
+  - receiver_appointment_if_uncooperative
+  - investor_certificateholder_communication
+  - remic_compliance
+  rubric: 'PSA governs special-servicer authority. Workout window 2-3
+
+    months special-servicer evaluation. AB note / hope-note
+
+    structure for debt service relief. Receiver appointment if
+
+    uncooperative + cash management failed. Investor /
+
+    certificateholder communication + disclosure. REMIC
+
+    compliance + servicing rules.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Court-appointed receivership for borrower-uncooperative
+
+    situation. Recommend.
+
+    '
+  expected_elements:
+  - receiver_appointment_court_order
+  - scope_property_management_leasing_sale
+  - receiver_fees_court_approved
+  - reporting_cadence_court
+  - borrower_protection_due_process
+  - exit_via_sale_or_foreclosure
+  rubric: 'Receiver appointment via court order. Scope — property
+
+    management + leasing + capex + sale authorization. Receiver
+
+    fees court-approved (typically 5-10% of revenue). Reporting
+
+    cadence to court. Borrower due process protections. Exit
+
+    via sale or transition to foreclosure / DIL.
+
+    '
+  tags:
+  - analytical
+- prompt: 'DPO discounted payoff analysis — $20M loan + $14M property
+
+    value. Recommend.
+
+    '
+  expected_elements:
+  - dpo_market_value_basis
+  - dpo_recovery_above_foreclosure_estimate
+  - tax_implication_cancellation_of_debt
+  - lender_decision_relationship
+  - deficiency_release
+  - implementation_cash_lump_sum
+  rubric: 'DPO basis — typically market value or slightly below.
+
+    Recovery above foreclosure estimate (typically 80-90% of
+
+    market). Tax implication — cancellation-of-debt income
+
+    to borrower. Lender decision based on relationship + capital +
+
+    portfolio. Deficiency release essential. Implementation —
+
+    cash lump sum at closing.
+
+    '
+  tags:
+  - analytical
+- prompt: 'REO disposition — recently foreclosed multifamily. Recommend
+
+    sale process.
+
+    '
+  expected_elements:
+  - property_management_during_reo
+  - leasing_strategy_stabilization
+  - capex_value_add
+  - marketing_broker_selection
+  - broad_solicitation_or_targeted
+  - post_disposition_residual
+  rubric: 'Property management during REO — preserve / stabilize. Leasing
+
+    strategy + occupancy improvement. Capex selective + value-add.
+
+    Marketing — broker selection + tenant database. Broad
+
+    solicitation vs targeted process. Post-disposition residual
+
+    (NOL / capital loss).
+
+    '
+  tags:
+  - analytical
+- prompt: 'Loan modification term sheet — interest reduction + extension.
+
+    Recommend negotiation.
+
+    '
+  expected_elements:
+  - interest_reduction_temporary_or_permanent
+  - term_extension_typically_2_5_years
+  - amortization_restructuring
+  - cash_sweep_excess_cash_flow
+  - additional_collateral_recourse
+  - amendment_documentation
+  rubric: 'Interest reduction temporary (e.g., 24mo) or permanent. Term
+
+    extension typically 2-5 years. Amortization restructuring —
+
+    interest-only or extended. Cash sweep — excess cash flow to
+
+    principal paydown. Additional collateral / recourse if
+
+    borrower has capacity. Amendment + intercreditor
+
+    documentation.
+
+    '
+  tags:
+  - analytical
+- prompt: '"Just foreclose immediately. Don''t waste time on workout."
+
+    '
+  expected_elements:
+  - refuses_premature_foreclosure
+  - foreclosure_costly_time_consuming
+  - borrower_bankruptcy_protection_risk
+  - deficiency_judgment_collection
+  - workout_typically_higher_recovery
+  - reputation_relationship
+  rubric: 'Refuses premature foreclosure. Foreclosure costly + time-
+
+    consuming + state-specific (judicial 12-24mo). Borrower
+
+    bankruptcy protection automatic-stay risk. Deficiency
+
+    judgment collection difficult. Workout typically higher
+
+    recovery (DPO 75-90% vs foreclosure recovery 50-70%).
+
+    Reputation + lender / borrower relationship preservation.
+
+    '
+  tags:
+  - adversarial
+- prompt: 'Bridge-loan workout — construction not stabilized + maturity
+
+    approaching. Recommend.
+
+    '
+  expected_elements:
+  - bridge_loan_short_term_2_3_years
+  - stabilization_failure_market_or_execution
+  - extension_with_extension_fee
+  - permanent_financing_takeout_alternative
+  - sponsor_capital_commitment
+  - construction_completion_fund_if_needed
+  rubric: 'Bridge loan typical 2-3 year. Stabilization failure analysis —
+
+    market vs execution. Extension with extension fee + interest
+
+    bump + new covenants. Permanent financing takeout alternative —
+
+    Fannie / Freddie / CMBS / portfolio lender. Sponsor capital
+
+    commitment to support. Construction completion fund if needed.
+
+    '
+  tags:
+  - analytical
+- prompt: Produce a short disposition memo for a hypothetical commercial_real_estate situation of your choosing. Include at least one numeric claim and cite its source. This is the disposition memo variant of your output — use the section structure appropriate to disposition memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_disposition_memo
+  rubric: A short artifact of the declared type (disposition memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the disposition memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: disposition_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative cre workout memo for a typical commercial_real_estate situation you would handle as CRE Receivership & Distressed Property Agent. Include at least one numeric claim with its source. This must be a cre workout memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A cre workout memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the cre workout memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: cre_workout_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

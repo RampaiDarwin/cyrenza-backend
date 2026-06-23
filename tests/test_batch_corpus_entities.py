@@ -16,10 +16,10 @@ Covers:
 
 from __future__ import annotations
 
+from datetime import UTC
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
 
 # =============================================================================
 # top_entities_across_documents
@@ -350,11 +350,12 @@ class TestVaultCorpusClusterDetailsTool:
     async def test_cross_tenant_returns_not_found(self):
         """A batch_run_id owned by another tenant must 404-equivalent
         — don't leak existence."""
+        from datetime import datetime
+
         from cyrenza.models import BatchRunRow
         from cyrenza.tools.vault_corpus_cluster_details import (
             VaultCorpusClusterDetailsTool,
         )
-        from datetime import datetime, timezone
 
         ctx = self._mk_ctx()
         row = BatchRunRow(
@@ -364,8 +365,8 @@ class TestVaultCorpusClusterDetailsTool:
             attempts=1, max_attempts=3, payload={}, agent_context={},
             result_data={"total_processed": 5},
         )
-        row.created_at = datetime.now(timezone.utc)
-        row.updated_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
+        row.updated_at = datetime.now(UTC)
         ctx.db.get = AsyncMock(return_value=row)
 
         result = await VaultCorpusClusterDetailsTool().execute(
@@ -376,11 +377,12 @@ class TestVaultCorpusClusterDetailsTool:
 
     @pytest.mark.asyncio
     async def test_include_results_false_strips_heavy_payloads(self):
+        from datetime import datetime
+
         from cyrenza.models import BatchRunRow
         from cyrenza.tools.vault_corpus_cluster_details import (
             VaultCorpusClusterDetailsTool,
         )
-        from datetime import datetime, timezone
 
         ctx = self._mk_ctx()
         row = BatchRunRow(
@@ -398,8 +400,8 @@ class TestVaultCorpusClusterDetailsTool:
                 "errors": [],
             },
         )
-        row.created_at = datetime.now(timezone.utc)
-        row.updated_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
+        row.updated_at = datetime.now(UTC)
         ctx.db.get = AsyncMock(return_value=row)
 
         result = await VaultCorpusClusterDetailsTool().execute(
@@ -415,11 +417,12 @@ class TestVaultCorpusClusterDetailsTool:
 
     @pytest.mark.asyncio
     async def test_include_results_true_surfaces_per_doc_lists(self):
+        from datetime import datetime
+
         from cyrenza.models import BatchRunRow
         from cyrenza.tools.vault_corpus_cluster_details import (
             VaultCorpusClusterDetailsTool,
         )
-        from datetime import datetime, timezone
 
         ctx = self._mk_ctx()
         row = BatchRunRow(
@@ -435,8 +438,8 @@ class TestVaultCorpusClusterDetailsTool:
                 "errors": [],
             },
         )
-        row.created_at = datetime.now(timezone.utc)
-        row.updated_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
+        row.updated_at = datetime.now(UTC)
         ctx.db.get = AsyncMock(return_value=row)
 
         result = await VaultCorpusClusterDetailsTool().execute(
@@ -448,11 +451,12 @@ class TestVaultCorpusClusterDetailsTool:
 
     @pytest.mark.asyncio
     async def test_emits_drill_down_metric(self):
+        from datetime import datetime
+
         from cyrenza.models import BatchRunRow
         from cyrenza.tools.vault_corpus_cluster_details import (
             VaultCorpusClusterDetailsTool,
         )
-        from datetime import datetime, timezone
 
         ctx = self._mk_ctx()
         row = BatchRunRow(
@@ -462,8 +466,8 @@ class TestVaultCorpusClusterDetailsTool:
             attempts=1, max_attempts=3, payload={}, agent_context={},
             result_data={"total_processed": 1},
         )
-        row.created_at = datetime.now(timezone.utc)
-        row.updated_at = datetime.now(timezone.utc)
+        row.created_at = datetime.now(UTC)
+        row.updated_at = datetime.now(UTC)
         ctx.db.get = AsyncMock(return_value=row)
 
         with patch(
@@ -488,6 +492,7 @@ class TestRegistryAndAgentYamlWiring:
 
     def test_legal_yamls_reference_new_tools(self):
         from pathlib import Path
+
         import yaml
 
         root = (

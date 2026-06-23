@@ -21,10 +21,10 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
+from cyrenza.llm.registry import get_model
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline.stream import run_pipeline
-from cyrenza.llm.providers import BlockStart, BlockDelta, BlockStop, MessageEnd
-from cyrenza.llm.registry import get_model
 
 
 def _parse_sse_events(sse_strings):
@@ -204,8 +204,9 @@ async def test_persisted_message_carries_inline_citations(
     agent_registry, db_session, mock_redis, auth_context,
 ):
     """``MessageRow.metadata.inline_citations`` matches what the client saw."""
-    from cyrenza.models import MessageRow
     from sqlalchemy import select
+
+    from cyrenza.models import MessageRow
 
     request = ChatRequest(
         message="Summarise the risk factors.",

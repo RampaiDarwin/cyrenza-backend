@@ -1,0 +1,83 @@
+workflow_id: legal.privacy.draft-data-breach-response-plan
+name: Draft Data Breach Response Plan
+
+catalog:
+  vertical: legal
+  practice_area: privacy
+  deliverable_type: memo
+  jurisdictions: [us, eu, uk]
+  description: |
+    Produces a data-breach response plan for a confirmed or
+    suspected security incident. Covers facts assessment,
+    notification obligations across jurisdictions (GDPR 72-hour,
+    HIPAA, state breach laws), affected-party identification,
+    notification content + timing, regulator engagement, and
+    remediation tracking. Privileged-and-confidential.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: incident_facts
+      label: Incident facts (what happened, when discovered, scope)
+      type: text
+      required: true
+    - id: affected_data_categories
+      label: Affected data categories (PII, PHI, financial, biometric)
+      type: text
+      required: true
+    - id: affected_jurisdictions
+      label: Jurisdictions where affected individuals reside
+      type: text
+      required: true
+
+spec:
+  agent_id: legal-privacy-counsel
+  intent: |
+    Produce a data-breach response plan covering notification
+    obligations + remediation across the named jurisdictions.
+  procedure: |
+    1. firm_knowledge_check on "data breach response plan template
+       GDPR HIPAA state breach" for firm structure.
+    2. web_search (regulatory backend) for current breach-notification
+       statutes in each affected jurisdiction.
+    3. Identify per-jurisdiction notification obligations:
+       - GDPR Art. 33: 72-hour notification to supervisory authority
+         (without undue delay) if risk to data subjects
+       - GDPR Art. 34: data-subject notification if HIGH risk
+       - HIPAA Breach Notification Rule: 60-day notification to
+         affected individuals + HHS (+ media if 500+ residents in
+         a state)
+       - State breach laws (all 50 US states have one): vary on
+         trigger threshold + content + timing
+       - SEC: cybersecurity disclosure (Form 8-K Item 1.05) within
+         4 business days of materiality determination
+       - FTC Health Breach Notification Rule (if not HIPAA-covered)
+    4. Build response plan with these sections (privileged header):
+       - Privileged + confidential header
+       - Incident summary + facts as known
+       - Affected data + individual count
+       - Per-jurisdiction notification obligations table (jurisdiction,
+         trigger, deadline, recipient, content requirement)
+       - Notification draft templates (per recipient type)
+       - Regulator-engagement strategy
+       - Forensics + investigation status
+       - Remediation actions taken
+       - Open items + ownership
+       - Timeline (next 30 / 60 / 90 days)
+  house_rules: |
+    - PRIVILEGED + CONFIDENTIAL + WORK PRODUCT header is mandatory.
+    - Notification deadlines are HARD; missing them creates
+      regulatory exposure. Surface earliest deadline at top.
+    - GDPR 72-hour clock starts when the controller becomes AWARE
+      of the breach with reasonable certainty; document the
+      discovery time precisely.
+    - State breach laws: cite the specific statute per affected
+      state — they vary on encrypted-data carve-outs, harm-threshold
+      triggers, and AG/credit-bureau notification.
+    - Notification content: must include statutorily-required
+      elements per jurisdiction; over-disclosure is safer than
+      under-disclosure.
+    - Forensics: outside investigator engagement preserves
+      privilege; flag this if not already engaged.
+    - This plan is a working document; the actual notifications
+      go out under partner sign-off + privacy officer authority.
+  output_template_id: null
+  plan_mode_policy: always

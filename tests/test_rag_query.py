@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
-from unittest.mock import patch, AsyncMock, MagicMock
 
-from tests.conftest import _deterministic_vector, MockVectorStore
-
+from tests.conftest import MockVectorStore, _deterministic_vector
 
 # =============================================================================
 # Helpers

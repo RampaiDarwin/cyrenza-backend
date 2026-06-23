@@ -10,7 +10,7 @@ sources without writing a dedicated connector.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 import structlog
@@ -177,7 +177,7 @@ class MCPBridgeConnector(BaseConnector):
             )
 
         result = SyncResult()
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
 
         async with httpx.AsyncClient(timeout=30) as client:
             # Initialize session

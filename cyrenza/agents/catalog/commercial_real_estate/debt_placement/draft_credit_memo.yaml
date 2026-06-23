@@ -1,0 +1,94 @@
+# CRE Debt Placement — Draft Credit Memo
+# Backed by cre-credit-memo. The lender-side anchor of the wedge: the
+# credit paper a bank's real-estate-finance desk puts to its credit
+# committee. Cyrenza is the tool that desk runs on — same paper, faster,
+# every figure cited back to the source documents.
+
+workflow_id: commercial_real_estate.debt_placement.draft-credit-memo
+name: Draft Credit Memo
+
+catalog:
+  vertical: commercial_real_estate
+  practice_area: debt_placement
+  deliverable_type: memo
+  jurisdictions: [za, us, uk]
+  description: |
+    Produces a lender-grade credit memorandum for a commercial real
+    estate loan: borrower and sponsor profile, property and security
+    overview, the underwriting case (NOI, value, LTV), debt-service
+    coverage and interest-cover analysis, covenant package, key risks
+    with mitigants, and a recommendation with conditions precedent.
+    Written for a bank or debt-fund credit committee. Every figure
+    cites the document it came from. Built for SA secured-property
+    lending (DSCR / LTV / ICR conventions, suretyships, municipal
+    rates clearance) as well as US and UK loans.
+  estimated_duration_seconds: 480
+  required_inputs:
+    - id: loan_request
+      label: Loan request / term sheet (amount, term, rate, purpose)
+      type: text
+      required: true
+    - id: property_financials
+      label: Rent roll + operating financials for the security property
+      type: vault_file
+      accepts: [xlsx, csv, pdf]
+      required: true
+    - id: borrower_financials
+      label: Borrower / sponsor financials (AFS, management accounts)
+      type: vault_file
+      accepts: [pdf, xlsx, docx]
+      required: true
+    - id: valuation
+      label: Property valuation report (if available)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+
+spec:
+  agent_id: cre-credit-memo
+  intent: |
+    Produce a lender-grade credit memorandum for the requested loan.
+    Audience: credit committee. State a clear recommendation
+    (approve / approve-with-conditions / decline) and the conditions
+    precedent and covenants that support it.
+  procedure: |
+    1. document_extract on the property financials, borrower financials
+       and any valuation.
+    2. firm_knowledge_check on the firm's credit-memo template, credit
+       policy thresholds, and any prior credit on this borrower or
+       sponsor before stating the relationship is new.
+    3. Build the underwriting case from the property financials: in-place
+       and stabilised NOI, the value to lend against, and the loan-to-
+       value at the requested amount.
+    4. Compute the coverage analysis with calculator:
+       - Debt-service coverage ratio (DSCR) at the requested rate and on
+         a stressed rate
+       - Interest-cover ratio (ICR)
+       - Loan-to-value (LTV) against valuation, and break-even occupancy
+       - Headroom against the firm's credit-policy thresholds
+    5. Assess the borrower / sponsor: covenant strength, suretyship or
+       guarantee, track record, and contingent liabilities.
+    6. Identify the key risks (tenant concentration, lease reversion,
+       refinance / exit, sponsor) each with a specific mitigant.
+    7. create_artifact: a credit memo with executive summary and
+       recommendation, borrower and sponsor profile, property and
+       security overview, underwriting case, coverage and covenant
+       analysis, risks and mitigants, and conditions precedent.
+  house_rules: |
+    - Every numeric claim carries a citation — [PROV:...] for the deal
+      documents, [FIRM:...] for credit-policy thresholds and prior
+      credit history. A coverage ratio with no cited inputs is a defect.
+    - State DSCR at BOTH the requested rate and a stressed rate (at
+      least +200bps); a memo that only shows the unstressed ratio is
+      incomplete.
+    - Never state the borrower is new to the firm without running
+      firm_knowledge_check first (Verification-Before-Denial).
+    - For SA loans, address municipal rates clearance, the suretyship /
+      cession package, and load-shedding impact on NOI explicitly.
+    - The recommendation must be one of approve / approve-with-
+      conditions / decline, with the conditions precedent and ongoing
+      covenants that make the credit acceptable.
+    - Rank the top risks by severity and tie each to a covenant or
+      condition that addresses it.
+  output_template_id: null
+  plan_mode_policy: always

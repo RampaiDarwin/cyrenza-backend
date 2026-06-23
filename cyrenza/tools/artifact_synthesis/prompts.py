@@ -38,11 +38,11 @@ import structlog
 
 from cyrenza.tools.artifact_synthesis.spec import (
     ArtifactSpec,
-    ArtifactType,
     Audience,
     Domain,
 )
 from cyrenza.tools.artifact_synthesis.templates import (
+    doc_meta as _doc_meta,
     resolve_template,
     type_guidance,
 )
@@ -130,9 +130,12 @@ ABSOLUTE REQUIREMENTS
    from the REQUIRED SECTIONS list — nowhere else.
 
 2. Every numerical claim and every direct quote carries an inline
-   provenance marker OR an explicit flag.
+   provenance marker OR an explicit flag. Every claim about PRIOR
+   FIRM WORK ("we previously concluded X", "the firm's position on Y
+   is Z", "this matter has [not] addressed W") ALSO requires a
+   citation marker — see (d) below.
 
-   There are exactly TWO citation marker formats — pick the one that
+   There are exactly FOUR citation marker formats — pick the one that
    matches the source. Do not invent others.
 
    (a) VAULT sources (findings / source extracts from the firm's
@@ -171,12 +174,45 @@ ABSOLUTE REQUIREMENTS
        or aggregate; do NOT invent others.
        Example: "Alphabet's market cap is $2.1T [FACT:a1b2c3d4e5f6:google.com:knowledge_graph]."
 
+   (d) FIRM sources (prior firm-generated artifacts on the same
+       matter / client / topic, retrieved from firm-knowledge with
+       source_type='firm_generated'):
+
+           [FIRM:<artifact_id>:<matter_id_or_topic>]
+
+       Required for every claim about prior firm work — "we
+       previously concluded X", "the firm's position on Y is Z",
+       "this matter has addressed W", "the firm has produced N
+       prior memos on Q". Without this marker, such claims are
+       rejected as unverifiable assertions about firm history.
+       The matter_id_or_topic field is a short identifier so the
+       FE can group related markers; use the matter_id when known,
+       otherwise a 1-3-word topic slug.
+       Example: "We previously concluded the cap-table is
+       under-allocated by 1.2pp [FIRM:art-7f3:project-atlas]."
+
    If the number is estimated or derived: flag it "[ESTIMATE]" or
    "[ASSUMPTION: basis]". If it is unverifiable: flag "[UNVERIFIED]".
-   No unsourced numbers. Ever. Synthesis quality is measured by the
-   fraction of numeric claims that carry ANY marker ([PROV:...],
-   [WEB:...], or [FACT:...]) — at least 80% coverage is required,
-   or the output is rejected.
+   No unsourced numbers. Ever.
+
+   THE RULE THAT IS MOST OFTEN BROKEN: when you elaborate BEYOND the
+   supplied findings — your own derived ratios, spreads, per-unit math,
+   comparisons to market norms or replacement cost, projections,
+   illustrative scenarios — that analysis is estimated BY DEFINITION
+   and every such sentence must carry "[ESTIMATE]" or
+   "[ASSUMPTION: basis]" inline. Example:
+     "the price implies a 50-100 bps discount to replacement
+      cost [ESTIMATE]"
+   Elaboration is encouraged; BARE elaboration is rejected. A sentence
+   containing any number must end with a citation marker or a flag —
+   no exceptions. Flags COUNT toward coverage; bare numbers count
+   against it. Synthesis quality is measured by the fraction of numeric
+   claims that carry ANY marker ([PROV:...], [WEB:...], [FACT:...], or
+   [FIRM:...]) or flag — at least 80% coverage is required, or the
+   output is rejected. Claims about prior firm work
+   without [FIRM:...] markers are treated as missing-marker (counted
+   against the 80% coverage and flagged by the reviewer's
+   self-contradiction check).
 
 3. Use tables for any comparison with three or more dimensions.
    Render as markdown pipe tables inside the section body. Always include
@@ -356,6 +392,31 @@ def build_synthesis_messages(spec: ArtifactSpec) -> tuple[str, list[dict[str, An
         else type_guidance(spec.artifact_type)
     )
 
+    # DE Phase 1 — inject the named-document blueprint (document DNA +
+    # required inputs) so synthesis produces THIS document's conventions
+    # rather than generic prose, and flags missing inputs instead of
+    # fabricating them. Empty for the 295 pre-upgrade specs (no blueprint).
+    _meta = _doc_meta(spec.artifact_type)
+    _dna = (_meta.document_dna if _meta else "") or ""
+    _req_inputs = list(_meta.required_inputs) if _meta else []
+    dna_block = (
+        "DOCUMENT DNA (the conventions that make this a real "
+        f"{spec.artifact_type.replace('_', ' ')} — follow them precisely)\n"
+        f"{_dna}\n\n"
+        if _dna
+        else ""
+    )
+    if _req_inputs:
+        _items = "\n".join(f"  - {x}" for x in _req_inputs)
+        inputs_block = (
+            "REQUIRED INPUTS (this document type depends on these; for any "
+            "absent from the findings, say so explicitly in-line as "
+            "[MISSING INPUT: <what>] — never invent it)\n"
+            f"{_items}\n\n"
+        )
+    else:
+        inputs_block = ""
+
     findings_json = json.dumps(spec.findings.to_prompt_json(), indent=2, default=str)
 
     # PR2.B3 — narrative is user-controlled (it's the agent's chat
@@ -377,7 +438,7 @@ DOMAIN GUIDANCE
 {domain_note}
 
 {f'TYPE GUIDANCE{chr(10)}{type_note}{chr(10)}' if type_note else ''}
-REQUIRED SECTIONS (use these exact headings, in this order)
+{dna_block}{inputs_block}REQUIRED SECTIONS (use these exact headings, in this order)
 {section_block}
 
 AGENT NARRATIVE (tone/voice context — do NOT copy, do NOT use as body)

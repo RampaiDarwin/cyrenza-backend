@@ -5,6 +5,28 @@ guidance: >-
   GDPR / CCPA / similar. Data categories listed explicitly. Rights
   section enumerates specific rights available to users. Plain English
   — not legalese.
+vertical: legal
+sub_domain: Privacy
+region: global
+aliases:
+  - "privacy policy"
+  - "privacy notice"
+  - "privacy statement"
+  - "data privacy policy"
+  - "website privacy policy"
+document_dna: >-
+  Voice and conventions of a consumer-facing privacy policy: (1) Rigid
+  structure driven by GDPR / CCPA / similar. (2) Data categories are listed
+  EXPLICITLY. (3) The rights section ENUMERATES the specific rights available
+  to users. (4) Plain English — no legalese. (5) Accurate to the company's
+  actual practices, not aspirational; consumer-facing register.
+required_inputs:
+  - The data collected
+  - How it is used
+  - Sharing / disclosure
+  - The applicable laws (GDPR / CCPA)
+  - User rights
+  - Retention / transfer practices
 sections:
   - heading: Information We Collect
     min_words: 320

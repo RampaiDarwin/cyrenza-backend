@@ -1,0 +1,85 @@
+id: fund_formation_memo
+name: Fund Formation Memo (LPA + PPM + Side Letter)
+guidance: >-
+  Fund formation deliverable — LPA limited partnership agreement +
+  private placement memorandum PPM + side letters + key economic
+  terms + governance + LPAC + ILPA principles + AIFMD UCITS
+  jurisdictional considerations + capital commitment + close
+  mechanics. Audience is GP team + counsel + LP investors.
+vertical: finance
+sub_domain: Funds / Formation
+region: global
+aliases:
+  - "fund formation memo"
+  - "lpa memo"
+  - "ppm memo"
+  - "fund structuring memo"
+  - "fund formation document"
+document_dna: >-
+  Voice and conventions of a fund-formation memo (LPA + PPM + side letters):
+  (1) States the fund structure and jurisdictional framework. (2) Lays out key
+  economic terms (management fee, carry, hurdle) and the distribution
+  WATERFALL. (3) Covers governance, the LPAC, and ILPA principles alignment.
+  (4) Addresses the side-letter framework and AIFMD / UCITS considerations.
+  (5) Close mechanics and capital-call / distribution mechanics close it;
+  fund-formation register.
+required_inputs:
+  - The fund structure and jurisdiction
+  - Key economic terms (fee / carry / hurdle)
+  - The distribution waterfall
+  - Governance / LPAC
+  - The side-letter framework
+  - Tax / reporting
+sections:
+  - heading: Executive Summary + Fund Overview
+    min_words: 250
+    required: true
+    guidance: Fund strategy + size target + GP team + close timeline + key economic terms + jurisdictional structure.
+  - heading: Fund Structure + Jurisdictional Framework
+    min_words: 500
+    required: true
+    guidance: Entity structure (Delaware LP onshore + Cayman exempted offshore + Luxembourg AIF for EU) + master-feeder + parallel funds + AIFMD marketing-passport + UCITS rules + tax considerations.
+  - heading: Key Economic Terms
+    min_words: 500
+    required: true
+    guidance: Management fee (1.5-2% on committed during investment + 1.5% invested in harvest) + carried interest (20% above 8% pref + catch-up) + GP commitment 1-3% + recycling provisions + transaction fee offset.
+  - heading: Distribution Waterfall
+    min_words: 500
+    required: true
+    guidance: European (deal-by-deal carry only after total capital + pref returned) vs American (deal-by-deal carry with claw-back). Hurdle rate (8% pref) + catch-up (typically 100% to GP until 20% / 80%). Detailed waterfall mechanics.
+  - heading: Investment Period + Harvest
+    min_words: 350
+    required: true
+    guidance: Investment period 5-6 years + extension options + harvest period 5+5 + recycling + reinvestment provisions.
+  - heading: Governance Framework
+    min_words: 500
+    required: true
+    guidance: Investment committee composition + key-person trigger + LPAC formation + LP voting rights + GP removal for cause + no-fault divorce + GP commitment.
+  - heading: Side Letter Framework
+    min_words: 400
+    required: true
+    guidance: MFN + fee discount + co-invest priority + reporting transparency + most-favored-nation framework. LP equalization mechanics.
+  - heading: ILPA Principles Alignment
+    min_words: 350
+    required: true
+    guidance: Adoption of ILPA standards on fees + transparency + reporting + LPAC engagement + side letter MFN + ESG.
+  - heading: PPM Outline
+    min_words: 400
+    required: false
+    guidance: Fund strategy + GP team + track record + investment thesis + key risks + economic terms + governance + AIFMD / UCITS disclosure + tax disclosure + compliance / regulatory.
+  - heading: Close Mechanics
+    min_words: 350
+    required: true
+    guidance: First close + subsequent close + final close + LP equalization on subsequent closes + interest charge + close-date capital allocation.
+  - heading: Capital Call + Distribution Mechanics
+    min_words: 350
+    required: false
+    guidance: Capital call timing + LP defaulting LP framework + distribution sequencing + tax distributions + recycling.
+  - heading: Tax + Reporting Obligations
+    min_words: 250
+    required: true
+    guidance: Tax structure + tax-exempt / non-US LP UBTI + ECI + foreign-investor blocker + reporting deadlines + K-1 / K-3 + foreign reporting (8804 / 8805 / 8865 / FBAR / etc.).
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: LPA term-sheet detail + side letter framework + jurisdictional comparison + comparable fund terms + ILPA principles checklist.

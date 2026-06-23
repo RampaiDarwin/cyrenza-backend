@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 
 def test_verify_empty_output_rejected():
     from cyrenza.tools.artifact_integrity import verify_artifact_produced
@@ -67,40 +65,58 @@ def test_count_words_handles_none_and_empty():
 
 
 def test_stream_defensive_gate_missing_required_fields(monkeypatch):
-    """The stream-layer gate converts a 'successful' tool result with
+    """The pipeline-layer gate converts a 'successful' tool result with
     missing artifact fields into a safety warning rather than an SSE
-    artifact block."""
-    # This is an integration point — direct unit test would need the
-    # full SSE plumbing. Just verify the field-list contract is
-    # documented where it should be: in stream.py the `_required`
-    # tuple names the six fields. If that list changes without
-    # updating the FE, this test will remind us.
+    artifact block.
+
+    Phase 11 M9 fix: the per-round tool execution loop (including the
+    artifact field-validation gate) was extracted from `pipeline/stream.py`
+    into `pipeline/_tool_execution.py`. The contract still holds, just
+    in the new file. Test now searches both files so it survives further
+    refactors that may re-inline.
+    """
     from pathlib import Path
-    stream_src = Path("cyrenza/pipeline/stream.py").read_text()
-    assert '"artifact_id"' in stream_src
-    assert '"title"' in stream_src
-    assert '"format"' in stream_src
-    assert '"size_bytes"' in stream_src
-    assert '"download_url"' in stream_src
-    assert '"filename"' in stream_src
-    assert "artifact_event_skipped_incomplete_result" in stream_src
+    candidate_paths = [
+        Path("cyrenza/pipeline/_tool_execution.py"),
+        Path("cyrenza/pipeline/stream.py"),
+    ]
+    src_combined = ""
+    for p in candidate_paths:
+        if p.exists():
+            src_combined += p.read_text()
+
+    assert '"artifact_id"' in src_combined
+    assert '"title"' in src_combined
+    assert '"format"' in src_combined
+    assert '"size_bytes"' in src_combined
+    assert '"download_url"' in src_combined
+    assert '"filename"' in src_combined
+    assert "artifact_event_skipped_incomplete_result" in src_combined
 
 
-def test_prompt_narration_is_binding():
-    """Phase A narration contract rewrite must include the binding
-    keywords — not 'use as a guide'."""
+def test_prompt_narration_contract_is_no_prose():
+    """Phase H.8 narration contract — the model MUST NOT narrate tool
+    calls in prose. Server-rendered chips replace inline narration so
+    the visible response stays focused on the deliverable, not on
+    "I'm searching the vault…" status text."""
     from pathlib import Path
     prompt_src = Path("cyrenza/pipeline/prompt.py").read_text()
-    assert "MUST" in prompt_src
-    assert "IMMEDIATELY" in prompt_src
+    # Hard prohibition against prose narration.
+    assert "DO NOT narrate your tool calls in prose" in prompt_src
+    # Server-rendered chip contract documented in the source.
+    assert "SERVER-RENDERED" in prompt_src
+    # Old binding-narration heading must be gone.
+    assert "TOOL NARRATION (BINDING)" not in prompt_src
+    # Old "use as a guide" advisory phrasing must still be gone (was
+    # removed in Phase A; preserved here to lock the regression).
     assert "Use these templates as a guide" not in prompt_src
-    assert "BINDING" in prompt_src or "binding" in prompt_src.lower()
 
 
 def test_integrity_thresholds_stable():
     """Pin the thresholds so changing them is an explicit decision."""
     from cyrenza.tools.artifact_integrity import (
-        MIN_ARTIFACT_BYTES, MIN_SYNTHESIS_WORDS,
+        MIN_ARTIFACT_BYTES,
+        MIN_SYNTHESIS_WORDS,
     )
     assert MIN_ARTIFACT_BYTES == 500
     assert MIN_SYNTHESIS_WORDS == 100
@@ -134,18 +150,25 @@ def test_create_artifact_fail_loud_on_synthesis_error():
     assert "verify_artifact_produced" in src
 
 
-def test_narration_templates_binding_heading():
-    """The narration block's heading now reads 'BINDING' so the model
-    parses the contract as mandatory rather than advisory."""
+def test_narration_templates_server_rendered_heading():
+    """Phase H.8 — narration moved out of visible content. The block
+    is now informational ("server-rendered chip") not binding ("emit
+    a sentence"). The model must NOT narrate in prose; the system
+    surfaces the chip text via tool_executing_event.display_label."""
     from pathlib import Path
     src = Path("cyrenza/pipeline/prompt.py").read_text()
-    assert "TOOL NARRATION (BINDING)" in src
+    # New heading.
+    assert "TOOL PROGRESS CHIPS (SERVER-RENDERED, INFORMATIONAL)" in src
+    # New contract — model must NOT narrate.
+    assert "DO NOT narrate your tool calls in prose" in src
+    # Old binding heading must be gone.
+    assert "TOOL NARRATION (BINDING)" not in src
 
 
 def test_audit_summary_shape():
     """_audit_summary builds the replay blob used by tool_audit."""
-    from cyrenza.tools.create_artifact import CreateArtifactTool
     from cyrenza.tools.base import ToolResult
+    from cyrenza.tools.create_artifact import CreateArtifactTool
 
     result = ToolResult.success({
         "artifact_id": "a-1", "title": "T", "format": "docx",
@@ -165,8 +188,8 @@ def test_audit_summary_shape():
 
 
 def test_audit_summary_on_error():
-    from cyrenza.tools.create_artifact import CreateArtifactTool
     from cyrenza.tools.base import ToolResult
+    from cyrenza.tools.create_artifact import CreateArtifactTool
 
     err = ToolResult.error("synthesis blew up", code="synthesis_failed")
     summary = CreateArtifactTool._audit_summary(

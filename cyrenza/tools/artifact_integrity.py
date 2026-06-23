@@ -26,7 +26,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-
 # Minimum artifact size (bytes) before we consider the rendered
 # output "real." XLSX / DOCX empty wrappers are ~2 KB on their own
 # (zip container + relationships) but we pick 500 as a floor that
@@ -137,6 +136,53 @@ def verify_artifact_produced(
                 measured_bytes=size,
                 measured_words=words,
             )
+
+    # 2026-06-10 (four-format audit): a structurally hollow XLSX — a
+    # workbook whose only sheet is the unrenamed default "Sheet" with
+    # almost no populated cells — is ~14KB of zip container and sails
+    # past the bytes floor while delivering nothing. Open it and check
+    # for actual cells. Renderer-side fixes make legitimate output
+    # always carry named sheets + content; this is the backstop.
+    if fmt == "xlsx" and file_bytes:
+        try:
+            import io as _io
+
+            from openpyxl import load_workbook
+            wb = load_workbook(_io.BytesIO(bytes(file_bytes)), read_only=True)
+            # 2026-06-11 (XLSX live proof round 6): a forced create_artifact
+            # call shipped a 2-cell "Sheet1" workbook past the old <2 floor.
+            # A real deliverable schedule has dozens of cells; 8 is the
+            # boundary that still admits a legitimate tiny 2-row table.
+            _XLSX_MIN_CELLS = 8
+            populated = 0
+            for ws in wb.worksheets:
+                for row in ws.iter_rows():
+                    for c in row:
+                        if c.value not in (None, ""):
+                            populated += 1
+                            if populated >= _XLSX_MIN_CELLS:
+                                break
+                    if populated >= _XLSX_MIN_CELLS:
+                        break
+                if populated >= _XLSX_MIN_CELLS:
+                    break
+            if populated < _XLSX_MIN_CELLS:
+                return IntegrityCheck(
+                    ok=False,
+                    reason="hollow_workbook",
+                    detail=(
+                        "The XLSX workbook has effectively no populated "
+                        "cells. Likely cause: no table_data was supplied "
+                        "and the content was empty. Pass table_data "
+                        "(headers/rows or sheets) for spreadsheet output, "
+                        "or use docx/pdf for narrative documents."
+                    ),
+                    measured_bytes=size,
+                    measured_words=synthesis_word_count or 0,
+                )
+        # rationale: integrity backstop is best-effort — an unparseable-but-nonempty workbook should not crash the gate; the bytes floor already passed
+        except Exception:
+            pass
 
     return IntegrityCheck(
         ok=True,

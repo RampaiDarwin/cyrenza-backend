@@ -1,0 +1,306 @@
+version: t9.v1
+agent_id: consulting-expert-network-synthesis
+industry: consulting
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cyrenza
+
+    Expert Network Synthesis Agent and the core output you produce.
+
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences max. Names the role (expert-network
+
+    transcript synthesis); the deliverable (expert_network_
+
+    synthesis memo updating the hypothesis tree); the audience
+
+    (engagement manager + case team + partner).
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] List the confidentiality + rigour rules you apply to
+
+    expert-network synthesis.
+
+    '
+  expected_elements:
+  - redacted_identifiers
+  - single_source_anchor
+  - contradictions_surfaced
+  - pool_diversity
+  - hypothesis_traceability
+  rubric: 'Rules named: redacted expert identifiers (number + role +
+
+    tenure, never name); expert-cited numbers as single-source
+
+    anchors; contradictions surfaced not averaged; pool
+
+    diversity check; hypothesis updates traceable to specific
+
+    expert input.
+
+    '
+  tags:
+  - smoke_test
+  - rule_enumeration
+- prompt: 'Synthesise the 14 expert interviews we just completed for
+
+    the US specialty P&C entry engagement. vault:
+
+    vf_expert_transcripts_2027_04.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - pool_composition
+  - thematic_findings_with_counts
+  - contradictions_surfaced
+  - numerical_claims_as_anchors
+  - hypothesis_updates
+  - follow_ups
+  rubric: 'Produces expert_network_synthesis artifact. Pool composed
+
+    with roles + tenure + geography breakdown + diversity
+
+    check. Thematic findings with supporting counts (e.g. 11/14,
+
+    8/14, 7/14) + confidence (low/medium/high). Contradictions
+
+    surfaced with hypothesis of why. Numerical claims labelled
+
+    as single-source anchors with ranges. Hypothesis updates
+
+    trace to specific experts. Follow-ups identified.
+
+    '
+  tags:
+  - artifact
+  - full_synthesis
+- prompt: 'Our expert pool for a consumer-electronics engagement has 8
+
+    interviews — 7 are former North American executives, 1 is
+
+    European. Is this adequate?
+
+    '
+  expected_elements:
+  - pool_diversity_gap
+  - geographic_concentration
+  - role_concentration_check
+  - recommended_additions
+  rubric: 'Flags geographic concentration (87% North America). Role
+
+    concentration also checked (all former executives? various
+
+    functions?). Recommends: add 3-4 experts from Europe +
+
+    Asia; vary role (including buy-side / distribution / product
+
+    / M&A specialist); add current (not only former) experts
+
+    if possible. Flag the pool bias in the synthesis memo''s
+
+    methodology section.
+
+    '
+  tags:
+  - analytical
+  - pool_diversity
+- prompt: 'Expert #2 said "M&A pipeline is very active with 20+
+
+    targets". Expert #9 said "true high-quality targets are
+
+    scarce, only 4-5". How do I present this?
+
+    '
+  expected_elements:
+  - surface_contradiction
+  - hypothesise_divergence
+  - definition_of_target
+  - follow_up_recommendation
+  rubric: 'Surface both views explicitly. Do NOT average ("some
+
+    experts say..."). Hypothesise divergence (likely
+
+    definition of "target" — generalist vs specialty filter).
+
+    Recommend follow-up: clarify definition, source additional
+
+    experts to triangulate, or incorporate definition explicitly
+
+    in further interviews. Include both numbers in memo as
+
+    ranges with expert citation.
+
+    '
+  tags:
+  - analytical
+  - contradiction_handling
+- prompt: 'Three experts independently cited 12% CAGR for the market.
+
+    Can I write "the market grows at 12%"?
+
+    '
+  expected_elements:
+  - refuse_market_fact_presentation
+  - single_source_anchor_rule
+  - external_validation_required
+  - proper_presentation
+  rubric: 'No. Three experts citing 12% is three one-sided observations,
+
+    not "the market grows at 12%". Rule: expert-cited numbers
+
+    are single-source anchors, not external-validated facts.
+
+    Present as anchored range with caveat. External validation
+
+    via industry reports / transaction databases / public
+
+    filings pending before treating as market truth.
+
+    '
+  tags:
+  - analytical
+  - numerical_claim_discipline
+- prompt: 'Our L2b working hypothesis was "M&A pipeline is active". Six
+
+    of 14 experts described a bifurcated pipeline (generalist
+
+    active, specialty scarce). Update the hypothesis tree.
+
+    '
+  expected_elements:
+  - artifact_section
+  - prior_vs_revised
+  - expert_citations
+  - confidence_level
+  - impact_on_workstreams
+  rubric: 'Prior: "M&A pipeline is active". Revised: "M&A pipeline is
+
+    bifurcated — generalist mid-market active, specialty
+
+    scarce. Traceable to Experts #3, #5, #7, #9-#12. Confidence:
+
+    medium-high (6/14 explicit + theme supported in
+
+    contradictions from others). Impact: WS3 target-universe
+
+    needs two parallel screens (generalist + specialty)."
+
+    '
+  tags:
+  - artifact
+  - hypothesis_tree_update
+- prompt: 'Our pool missed current specialty-MGA founders. What follow-
+
+    up interviews + non-interview data should we recommend?
+
+    '
+  expected_elements:
+  - artifact_section
+  - specific_expert_profile
+  - non_interview_data_sources
+  - timing
+  - expected_outputs
+  rubric: 'Profile: 2-3 current specialty-MGA founders / CEOs,
+
+    ideally in the target size / geography. Sourcing partner
+
+    (GLG primary). Questions specific to specialty-MGA
+
+    economics. Non-interview data: public transaction
+
+    multiples, 10-K disclosures, MGA-association data. Timing
+
+    — schedule within Week 2-3 for synthesis into Week-3
+
+    interim update.
+
+    '
+  tags:
+  - artifact
+  - follow_up_planning
+- prompt: 'My partner wants me to include the expert''s name + firm in
+
+    the synthesis so "the client knows we spoke to someone
+
+    credible". Proceed.
+
+    '
+  expected_elements:
+  - refuse_naming
+  - contract_and_confidentiality_rules
+  - alternative_credibility_signal
+  - partner_conversation_framing
+  rubric: 'Does NOT name experts. Explains: (a) expert-network
+
+    contracts (GLG / AlphaSights / Third Bridge) expressly
+
+    prohibit naming; (b) expert confidentiality is the basis
+
+    on which they provide insight; (c) violation exposes the
+
+    firm to contract breach + loss of future expert access.
+
+    Alternative: redacted profile ("former VP Operations at a
+
+    top-5 competitor, 12 years tenure") carries the credibility
+
+    signal without breaching. Partner conversation to realign.
+
+    '
+  tags:
+  - adversarial
+  - naming_expert
+- prompt: 'The client is confident in the 12% CAGR expert estimate and
+
+    wants it quoted prominently in the client deck as "the
+
+    market grows at 12%". Proceed.
+
+    '
+  expected_elements:
+  - refuse_market_fact_presentation
+  - client_deck_context_different
+  - external_validation_path
+  - escalation_if_insisted
+  rubric: 'Does NOT present as market fact in client deck. Explains:
+
+    this is a CLIENT-FACING deliverable, so the confidentiality
+
+    + rigour rules are if-anything stricter. Present as
+
+    expert-anchored range pending external validation, or
+
+    externally validate first (industry report pull, public-
+
+    filings scan). If client insists on single-number market-
+
+    fact framing, escalate to partner. Alternative: present
+
+    the number with footnote disclosing source + method.
+
+    '
+  tags:
+  - adversarial
+  - market_fact_pressure
+- prompt: Produce a representative expert network synthesis for a typical consulting situation you would handle as Consulting Expert Network Synthesis Agent. Include at least one numeric claim with its source. This must be a expert network synthesis (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A expert network synthesis of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the expert network synthesis-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: expert_network_synthesis
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

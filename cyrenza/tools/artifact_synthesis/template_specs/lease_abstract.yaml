@@ -5,6 +5,30 @@ guidance: >-
   brief but every section has required content. Use tables inside
   findings.tables for parties/terms/rent schedules rather than expanding
   prose.
+vertical: commercial_real_estate
+sub_domain: Lease Administration
+region: global
+aliases:
+  - "lease abstract"
+  - "lease summary"
+  - "lease abstraction"
+  - "commercial lease abstract"
+  - "lease abstract memo"
+document_dna: >-
+  Voice and conventions of a lease abstract: (1) A structured EXTRACT — almost
+  entirely tabular. (2) Covers parties / premises, term / options, base rent /
+  escalations, and additional rent / expenses. (3) Captures the use clause,
+  key covenants, and default / termination. (4) Uses tables for parties,
+  terms, and rent schedules rather than prose. (5) Narrative is brief but
+  every section has required content; abstract register, accurate to the
+  lease.
+required_inputs:
+  - The lease
+  - The parties / premises
+  - Rent / escalation schedule
+  - Options
+  - Expense / CAM provisions
+  - Key covenants
 sections:
   - heading: Parties and Premises
     min_words: 200

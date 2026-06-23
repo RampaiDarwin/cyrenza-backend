@@ -21,9 +21,10 @@ import hashlib
 import re
 import unicodedata
 from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Iterable, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 import structlog
 
@@ -390,7 +391,7 @@ class RoutingHealth:
     last_error: str | None = None
     last_success_at: datetime | None = None
     last_attempt_at: datetime | None = None
-    retry_task: Optional[asyncio.Task] = field(default=None, repr=False)
+    retry_task: asyncio.Task | None = field(default=None, repr=False)
     consecutive_failures: int = 0
 
 
@@ -424,7 +425,7 @@ def mark_embeddings_ready() -> None:
     _health.mode = "embeddings"
     _health.ready = True
     _health.last_error = None
-    _health.last_success_at = datetime.now(timezone.utc)
+    _health.last_success_at = datetime.now(UTC)
     _health.last_attempt_at = _health.last_success_at
     _health.consecutive_failures = 0
     _metrics.set_routing_embeddings_ready(True)
@@ -436,7 +437,7 @@ def mark_embeddings_degraded(error: str) -> None:
     _health.mode = "degraded"
     _health.ready = False
     _health.last_error = error[:500]
-    _health.last_attempt_at = datetime.now(timezone.utc)
+    _health.last_attempt_at = datetime.now(UTC)
     _health.consecutive_failures += 1
     _metrics.set_routing_embeddings_ready(False)
     logger.warning(
@@ -533,7 +534,7 @@ def schedule_retry(
         )
         return
 
-    # noqa: supervised — held in _health.retry_task; lifecycle managed by routing health module
+    # supervised — held in _health.retry_task; lifecycle managed by routing health module
     _health.retry_task = loop.create_task(
         _retry_loop(initial_interval, max_interval, compute_fn),
         name="routing_embeddings_retry",

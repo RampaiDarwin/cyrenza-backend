@@ -5,9 +5,11 @@ Non-invasive: import and increment at call sites. No-op if disabled.
 
 from __future__ import annotations
 
-import structlog
+import asyncio
+import time as _time
+from dataclasses import dataclass
 
-from cyrenza.config import get_settings
+import structlog
 
 logger = structlog.get_logger(__name__)
 
@@ -16,7 +18,7 @@ logger = structlog.get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 try:
-    from prometheus_client import Counter, Histogram, Gauge, CollectorRegistry, REGISTRY
+    from prometheus_client import REGISTRY, CollectorRegistry, Counter, Gauge, Histogram
 
     _REGISTRY = REGISTRY
 
@@ -34,6 +36,20 @@ try:
         "End-to-end pipeline latency",
         ["agent_id"],
         buckets=[0.5, 1, 2, 5, 10, 30, 60, 120, 300],
+        registry=_REGISTRY,
+    )
+
+    # R8 — rounds-per-turn histogram. The agentic loop caps at
+    # MAX_TOOL_ROUNDS=25, but real traffic rarely needs more than
+    # a handful. Observing the natural exit point (no more tools
+    # called) gives the p99 we need before lowering the cap.
+    PIPELINE_ROUNDS = Histogram(
+        "cyrenza_pipeline_rounds",
+        "Number of agentic-loop rounds used per stream before the "
+        "model stopped calling tools (natural exit). Feeds the "
+        "R8 cap-lowering decision.",
+        ["agent_id"],
+        buckets=[1, 2, 3, 5, 8, 12, 16, 20, 25],
         registry=_REGISTRY,
     )
 
@@ -103,6 +119,36 @@ try:
         "artifact_synthesis_retries_total",
         "Artifact syntheses that required a second-pass retry to pass the gate",
         ["artifact_type"],
+        registry=_REGISTRY,
+    )
+
+    # DE Phase 1 — loud generic fallback. Ticks when a requested
+    # artifact_type resolves to NO named template and synthesis degrades to
+    # the generic 'report' skeleton. A non-zero rate means users are asking
+    # for documents the platform does not yet know as named types (the
+    # silent root cause of "generic deliverables"). No requested_type label
+    # — it's unbounded; the type goes to the structured log instead.
+    ARTIFACT_GENERIC_FALLBACK_TOTAL = Counter(
+        "cyrenza_artifact_generic_fallback_total",
+        "create_artifact requests that degraded to the generic 'report' "
+        "skeleton because the requested artifact_type matched no named "
+        "template",
+        registry=_REGISTRY,
+    )
+
+    # Product Rethink (reviewer demotion) — SHADOW rehearsal. The editorial
+    # reviewer still runs on every artifact; this records what the
+    # exception-trigger gate WOULD have decided alongside the reviewer's actual
+    # verdict. The cell to watch is would_skip=true & reviewer_flagged=true:
+    # artifacts the gate would have skipped but the reviewer actually caught —
+    # the false-skip rate that decides whether the demotion is safe. Bounded
+    # cardinality: 2 x 2 x 3 series.
+    REVIEWER_GATING_SHADOW_TOTAL = Counter(
+        "cyrenza_reviewer_gating_shadow_total",
+        "Shadow rehearsal of the reviewer demotion: would the exception-trigger "
+        "gate have skipped this reviewer call, and did the reviewer actually "
+        "flag a blocking/major issue",
+        ["would_skip", "reviewer_flagged", "reason"],
         registry=_REGISTRY,
     )
 
@@ -280,7 +326,7 @@ try:
     # --- Tranche 6 — tool observability + routing + artifact integrity ---
     TOOL_INVOCATIONS_TOTAL = Counter(
         "cyrenza_tool_invocations_total",
-        "Total tool invocations (create_artifact / vault_* / rag_query / batch_process / vault_analyze_folder)",
+        "Total tool invocations (create_artifact / vault_* / batch_process / vault_analyze_folder)",
         ["tool_name", "tenant_id", "outcome"],
         registry=_REGISTRY,
     )
@@ -330,6 +376,117 @@ try:
         "Batch admission rejections by reason "
         "(quota | spend | concurrency | invalid | timeout)",
         ["reason"],
+        registry=_REGISTRY,
+    )
+
+    # R7 — per-request cost preflight refusals. Distinct from the
+    # post-hoc 402 gate so alerting can track "caught by preflight"
+    # vs "caught after the fact". ``site`` ∈ {batch, delegate};
+    # ``tenant_id`` is passed through TENANT_LABEL_CAP so cardinality
+    # stays bounded.
+    PREFLIGHT_BLOCKED_TOTAL = Counter(
+        "cyrenza_preflight_blocked_total",
+        "Projected-spend preflight refusals. ``site`` identifies "
+        "the call-site (``batch`` or ``delegate``).",
+        ["tenant_id", "site"],
+        registry=_REGISTRY,
+    )
+
+    # R4 — escalate_tier ceiling hit counter. escalate_tier() returns
+    # the same tier when already at the top of the ladder, which
+    # makes the "unconditional escalation" contract (CLAUDE.md
+    # principle #8) silently dishonest at ceiling. Make the no-op
+    # observable so ops can decide whether frontier needs to become
+    # a real distinct tier.
+    ESCALATE_TIER_CEILING_HITS = Counter(
+        "cyrenza_escalate_tier_ceiling_hits_total",
+        "Count of escalate_tier() calls that resolved to the same "
+        "tier because the ladder had no higher rung. Emitted once "
+        "per ceiling hit; the tier label is the ceiling tier "
+        "(normally ``frontier``).",
+        ["tier"],
+        registry=_REGISTRY,
+    )
+
+    # R2 — per-artifact-type reviewer tier override. Tracks which
+    # tier actually ran per artifact type so dashboards show when the
+    # new cheap-by-default route is taking traffic (and whether any
+    # artifact type is still pinned at expert). ``artifact_type`` is
+    # free-form tenant input so cardinality is bounded via a length
+    # cap rather than a known enum — the pin-list keeps real traffic
+    # well under the cap.
+    REVIEWER_TIER_USED_TOTAL = Counter(
+        "cyrenza_reviewer_tier_used_total",
+        "Reviewer invocations by resolved tier + artifact_type. The "
+        "``tier`` label is the tier that actually ran (``advanced`` "
+        "/ ``expert``); shadow-sample runs don't tick this.",
+        ["artifact_type", "tier"],
+        registry=_REGISTRY,
+    )
+    # R2 — shadow-diff between the new cheap tier and the old expert
+    # tier. Sampled at reviewer_shadow_sample_rate in prod (bellwether
+    # at 100%). ``outcome`` ∈ {agree, new_missed_blocking,
+    # new_missed_major, new_caught_extra, parse_differ}.
+    # new_missed_* is the alarm — it says Sonnet missed something
+    # Opus caught. new_caught_extra is information-only (primary
+    # found something shadow didn't). agree is the desired path.
+    REVIEWER_SHADOW_DIFF_TOTAL = Counter(
+        "cyrenza_reviewer_shadow_diff_total",
+        "Per-sample shadow-diff outcomes between the primary "
+        "reviewer tier and the ``expert`` shadow. ``outcome`` ∈ "
+        "{agree, new_missed_blocking, new_missed_major, "
+        "new_caught_extra, parse_differ}.",
+        ["artifact_type", "outcome"],
+        registry=_REGISTRY,
+    )
+    # R2 — cumulative shadow-sample cost. An alert at 2% of reviewer
+    # total spend trips if sample rate is misconfigured; the counter
+    # gives the ops-side signal instead of relying on the percentage
+    # math staying correct.
+    REVIEWER_SHADOW_SAMPLE_COST_USD = Counter(
+        "cyrenza_reviewer_shadow_sample_cost_usd",
+        "Estimated USD spent on the shadow-diff sample pass at the "
+        "expert tier. Used to bound the shadow-diff overhead.",
+        ["artifact_type"],
+        registry=_REGISTRY,
+    )
+
+    # R3 — per-artifact-type synthesis tier override. Parallels the
+    # R2 reviewer surface. Tracks which tier actually ran per
+    # artifact type.
+    SYNTHESIS_TIER_USED_TOTAL = Counter(
+        "cyrenza_synthesis_tier_used_total",
+        "Synthesis invocations by resolved tier + artifact_type. "
+        "The ``tier`` label is the tier that actually ran; shadow "
+        "sample runs don't tick this.",
+        ["artifact_type", "tier"],
+        registry=_REGISTRY,
+    )
+    # R3 — shadow-diff between the new cheap tier and the old expert
+    # tier on synthesis. Sampled at synthesis_shadow_sample_rate in
+    # prod (bellwether at 100%). ``outcome`` ∈ {agree,
+    # section_count_differ, heading_set_differ,
+    # prov_marker_count_diverges_gt_10pct, quality_score_diff_gt_0_1}.
+    # ``quality_score_diff_gt_0_1`` is the alarm — shadow scored
+    # notably higher than primary. Structural diffs
+    # (heading/section) are the secondary signal.
+    SYNTHESIS_SHADOW_DIFF_TOTAL = Counter(
+        "cyrenza_synthesis_shadow_diff_total",
+        "Per-sample synthesis shadow-diff outcomes between the "
+        "primary tier and the ``expert`` shadow. ``outcome`` ∈ "
+        "{agree, section_count_differ, heading_set_differ, "
+        "prov_marker_count_diverges_gt_10pct, "
+        "quality_score_diff_gt_0_1}.",
+        ["artifact_type", "outcome"],
+        registry=_REGISTRY,
+    )
+    # R3 — cumulative shadow-sample cost on synthesis.
+    SYNTHESIS_SHADOW_SAMPLE_COST_USD = Counter(
+        "cyrenza_synthesis_shadow_sample_cost_usd",
+        "Estimated USD spent on the synthesis shadow-diff sample "
+        "pass at the expert tier. Used to bound shadow-diff "
+        "overhead.",
+        ["artifact_type"],
         registry=_REGISTRY,
     )
     BATCH_TIMEOUT_TOTAL = Counter(
@@ -500,6 +657,72 @@ try:
         ["agent_id"],
         registry=_REGISTRY,
     )
+    ANNOUNCE_WITHOUT_TOOL_RETRIES_TOTAL = Counter(
+        "cyrenza_announce_without_tool_retries_total",
+        "Number of times the stream layer re-invoked the LLM because "
+        "the first response announced a tool call (\"I'll search…\") "
+        "but no tool was actually called this round (discipline gate, "
+        "2026-05)",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+    PRODUCTION_GATE_RETRIES_TOTAL = Counter(
+        "cyrenza_production_gate_retries_total",
+        "Number of times the stream layer re-invoked the LLM because "
+        "the agent declared produces + intent_artifact_expected was "
+        "True but no create_artifact call succeeded this turn "
+        "(production gate, 2026-05-11)",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+    PAST_TENSE_FABRICATION_RETRIES_TOTAL = Counter(
+        "cyrenza_past_tense_fabrication_retries_total",
+        "Number of times the stream layer re-invoked the LLM because "
+        "the visible text claimed past tool work (\"I searched the "
+        "vault\", \"I found three items\") in a turn with zero tool "
+        "calls (discipline gate, 2026-05-11)",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+    DENIAL_VERIFICATION_RETRIES_TOTAL = Counter(
+        "cyrenza_denial_verification_retries_total",
+        "Number of times the stream layer re-invoked the LLM because "
+        "the visible text made a categorical denial of prior firm work "
+        "without a firm_knowledge_check / firm_knowledge_corpus_search "
+        "call this turn (Verification-Before-Denial gate, #28 2026-06-05)",
+        ["agent_id"],
+        registry=_REGISTRY,
+    )
+    # Gate 9 — chat-path reviewer (2026-05-11). The reviewer fires on
+    # every eligible turn (post-loop, after streaming). We track each
+    # issue class separately so dashboards can pivot by failure mode.
+    CHAT_REVIEWER_RUNS_TOTAL = Counter(
+        "cyrenza_chat_reviewer_runs_total",
+        "Total chat-path reviewer invocations, split by terminal "
+        "verdict (passed / failed / not_reviewed / skipped). "
+        "not_reviewed = fail-open path (judge error, parse failure). "
+        "skipped = pre-flight skip (short text, fast-path, "
+        "artifact-was-produced).",
+        ["agent_id", "verdict"],
+        registry=_REGISTRY,
+    )
+    CHAT_REVIEWER_ISSUES_TOTAL = Counter(
+        "cyrenza_chat_reviewer_issues_total",
+        "Discipline issues found by the chat-path reviewer, split by "
+        "issue class and severity. Useful for trending which failure "
+        "mode is most prevalent per agent.",
+        ["agent_id", "issue_class", "severity"],
+        registry=_REGISTRY,
+    )
+    CHAT_REVIEWER_DURATION_SECONDS = Histogram(
+        "cyrenza_chat_reviewer_duration_seconds",
+        "Wall-clock time for the chat-path reviewer haiku call. "
+        "Measured post-stream so it doesn't block the visible "
+        "response. Used to size the cost envelope.",
+        ["agent_id"],
+        registry=_REGISTRY,
+        buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+    )
     EMBEDDING_BUDGET_ACCOUNTING_SKIPPED_TOTAL = Counter(
         "cyrenza_embedding_budget_accounting_skipped_total",
         "Times the embedding-budget ledger write was skipped because "
@@ -574,6 +797,20 @@ try:
         ["agent_id"],
         registry=_REGISTRY,
     )
+    # R9 — judge resolution mode per dataset run. ``mode`` is:
+    #   * ``ensemble``      — fell through to settings.eval_judge_models list
+    #   * ``single``        — fell through to settings.eval_judge_model single string
+    #   * ``override_list`` — dataset YAML declared its own ``judges:``
+    #   * ``override_single`` — caller passed an explicit ``judge_model`` kwarg
+    # Lets ops see which datasets have opted into cheaper per-agent
+    # judge configs versus which are still running the default trio.
+    EVAL_JUDGE_MODE_TOTAL = Counter(
+        "cyrenza_eval_judge_mode_total",
+        "Eval judge resolution mode, ticked once per score_response call. "
+        "``mode ∈ {ensemble, single, override_list, override_single}``.",
+        ["dataset", "mode"],
+        registry=_REGISTRY,
+    )
     WATCHER_FIRED_TOTAL = Counter(
         "cyrenza_watcher_fired_total",
         "Watcher firings by type + severity.",
@@ -609,6 +846,45 @@ try:
         "Issues raised by the reviewer agent, broken down by "
         "severity (minor / major / blocking).",
         ["severity"],
+        registry=_REGISTRY,
+    )
+    # Code-keyed counter — added 2026-04 alongside the
+    # Verification-Before-Denial guardrail so we can detect drift on
+    # specific reviewer issue codes (especially ``prior_firm_work_contradiction``)
+    # without scanning the JSONB rollup. Cardinality is bounded by the
+    # finite issue-code vocabulary the reviewer prompts emit.
+    ARTIFACT_REVIEWER_ISSUE_CODE_TOTAL = Counter(
+        "cyrenza_artifact_reviewer_issue_code_total",
+        "Issues raised by the reviewer agent, broken down by issue "
+        "code (e.g. prior_firm_work_contradiction, "
+        "prov_marker_orphan_rendered, conviction_below_floor).",
+        ["code", "severity"],
+        registry=_REGISTRY,
+    )
+    # 2026-05-19 — generic-flag suppression. Ticks when a blocking/major
+    # reviewer issue is downgraded to minor because it lacks a specific
+    # location + evidence (empty / bare-label location, or a hedge
+    # description with no concrete anchor). Lets us watch how often
+    # reviewers emit non-actionable noise without scanning the rollup.
+    ARTIFACT_REVIEWER_GENERIC_REJECTED_TOTAL = Counter(
+        "cyrenza_artifact_reviewer_generic_rejected_total",
+        "Blocking/major reviewer issues downgraded to minor for lacking "
+        "a specific location + evidence, by original severity.",
+        ["original_severity"],
+        registry=_REGISTRY,
+    )
+    # Denial-class counter — added 2026-04 alongside the
+    # Verification-Before-Denial guardrail. Ticks when an agent runs
+    # firm_knowledge_check and gets zero hits ("absent_results") or the
+    # tool itself errors ("tool_error"). Forensic counter — used to
+    # spot-check whether agent denials match firm-knowledge state.
+    AGENT_DENIAL_CLASS_TOTAL = Counter(
+        "cyrenza_agent_denial_class_total",
+        "Denial-class outputs from agents — when firm_knowledge_check "
+        "returns no prior firm work for a topic the agent would have "
+        "had to deny knowledge of, or when the verification tool itself "
+        "errored.",
+        ["denial_class", "tool_name"],
         registry=_REGISTRY,
     )
     ARTIFACT_REVIEWER_RETRIES_TOTAL = Counter(
@@ -1121,6 +1397,37 @@ try:
         registry=_REGISTRY,
     )
 
+    # R10 — end-to-end cost of a single HTTP request, summed across
+    # every LLM call billed under that request_id. Buckets chosen so
+    # the cheap admin/auth routes land in [0.001, 0.01], the median
+    # chat turn sits around [0.05, 0.25], and a batch-driven
+    # delegation tail stretches into [1, 10]. Three labels:
+    # * ``tenant_id``: passed through TENANT_LABEL_CAP so an
+    #   unbounded tenant population cannot blow up cardinality.
+    # * ``agent_id``: the agent invoked (``_none_`` for non-agent
+    #   routes like /v1/auth/*).
+    # * ``outcome``: ``ok`` on 2xx/3xx, ``error`` on 4xx/5xx.
+    REQUEST_COST_USD = Histogram(
+        "cyrenza_request_cost_usd",
+        "Total billed LLM cost (USD) per HTTP request, summed across "
+        "every provider call made under the same request_id.",
+        ["tenant_id", "agent_id", "outcome"],
+        buckets=[0.001, 0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0],
+        registry=_REGISTRY,
+    )
+
+    # R10 — canary gauge on the in-memory accumulator. Healthy steady
+    # state is "number of in-flight requests" (low double digits). A
+    # rising trend without a matching rise in request concurrency
+    # means flush_request_cost is being missed and entries are
+    # leaking; the opportunistic janitor inside
+    # accumulate_request_cost is the backstop.
+    REQUEST_COST_ACCUMULATOR_SIZE = Gauge(
+        "cyrenza_request_cost_accumulator_size",
+        "Current entry count in the per-request cost accumulator.",
+        registry=_REGISTRY,
+    )
+
     # ---------------------------------------------------------------
     # Tranche 11 (Research Agent) — measurement floor for every T11
     # phase. Counters land first so every subsequent fix has a
@@ -1278,8 +1585,8 @@ try:
         ["tenant_id", "model_id", "token_type"],
         registry=_REGISTRY,
     )
-    RAG_QUERY_DURATION = Histogram(
-        "cyrenza_rag_query_duration_seconds",
+    VAULT_SEARCH_DURATION = Histogram(
+        "cyrenza_vault_search_duration_seconds",
         "Vector-store query latency (hybrid search + rerank)",
         ["tenant_id"],
         buckets=[0.05, 0.1, 0.25, 0.5, 1, 2, 5],
@@ -1296,6 +1603,43 @@ try:
         "Unhandled exception escaped a task_manager.spawn() task. "
         "A non-zero rate means a background job is silently crashing.",
         ["task_name"],
+        registry=_REGISTRY,
+    )
+
+    # --- LLM Routing v2 (Phase 0) ---
+    # One emission per ``executor.execute`` call — LLM provider/model
+    # selection, not agent routing (see ROUTING_DECISIONS_TOTAL above).
+    # Metric name is scoped to the ``llm`` namespace to keep the two
+    # routing surfaces disambiguated in Grafana.
+    #
+    # Label cardinality: primary * active * outcome * error_class.
+    # ``error_class`` narrows to the Phase 0 typed-exception enum
+    # (``none`` on success); ``outcome`` is the four-state fallback
+    # outcome. ``primary_provider`` and ``active_provider`` are bounded
+    # by the provider universe (anthropic / openai / google). No tenant
+    # label here — per-tenant series would blow cardinality; tenant
+    # attribution lives on the ``routing_decision`` structured log.
+    LLM_ROUTING_DECISIONS = Counter(
+        "cyrenza_llm_routing_decisions_total",
+        "LLM-routing-v2 executor emissions: one per model-stream attempt "
+        "chain. Labels capture the primary choice, the provider that "
+        "actually served the response, the outcome of the fallback walk, "
+        "and the typed error class on failure.",
+        ["primary_provider", "active_provider", "outcome", "error_class"],
+        registry=_REGISTRY,
+    )
+
+    # Histogram buckets are milliseconds, not seconds — routing latency
+    # includes the fallback walk, so a tail event can be 10s+ when three
+    # providers are tried; the top bucket must comfortably hold that.
+    LLM_ROUTING_LATENCY_MS = Histogram(
+        "cyrenza_llm_routing_latency_ms",
+        "Wall-clock milliseconds between executor.execute() entry and "
+        "the first yielded stream event (or the AllProvidersFailedError "
+        "raise). Sliced by outcome so p99 of ``fallback`` is visible "
+        "separately from p99 of ``primary_hit``.",
+        ["outcome"],
+        buckets=[50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000],
         registry=_REGISTRY,
     )
 
@@ -1318,6 +1662,15 @@ def record_request(method: str, endpoint: str, status: int) -> None:
 def record_pipeline_duration(agent_id: str, duration_seconds: float) -> None:
     if _METRICS_AVAILABLE:
         PIPELINE_DURATION.labels(agent_id=agent_id).observe(duration_seconds)
+
+
+def record_pipeline_rounds(agent_id: str, rounds: int) -> None:
+    """R8 — observe rounds used at the loop's natural exit point
+    (the model stopped calling tools). Forced-completion and
+    consecutive-error breakouts are *not* counted — those paths
+    don't represent the model's own stop-signal."""
+    if _METRICS_AVAILABLE:
+        PIPELINE_ROUNDS.labels(agent_id=agent_id).observe(rounds)
 
 
 def stream_started() -> None:
@@ -1394,6 +1747,37 @@ def record_tool_circuit_open(*, tool_name: str) -> None:
     """Phase 5 — per-turn per-tool rolling failure window saturated."""
     if _METRICS_AVAILABLE:
         TOOL_CIRCUIT_OPEN_TOTAL.labels(tool_name=tool_name[:64]).inc()
+
+
+def record_reviewer_gating_shadow(
+    *, would_skip: bool, reviewer_flagged: bool, reason: str
+) -> None:
+    """Shadow signal for the reviewer demotion (Product Rethink). The reviewer
+    still runs on every artifact; this records what the exception-trigger gate
+    would have decided next to the reviewer's actual verdict. Watch the
+    would_skip=true + reviewer_flagged=true cell — the false-skip rate that
+    decides whether demoting the always-on reviewer is safe."""
+    if _METRICS_AVAILABLE:
+        REVIEWER_GATING_SHADOW_TOTAL.labels(
+            would_skip=str(bool(would_skip)).lower(),
+            reviewer_flagged=str(bool(reviewer_flagged)).lower(),
+            reason=reason,
+        ).inc()
+    logger.info(
+        "reviewer_gating_shadow",
+        would_skip=bool(would_skip),
+        reviewer_flagged=bool(reviewer_flagged),
+        reason=reason,
+    )
+
+
+def record_artifact_generic_fallback(requested_type: str) -> None:
+    """DE Phase 1 — a create_artifact request resolved to no named template
+    and fell back to the generic 'report' skeleton. The requested type goes
+    to the log (not a metric label) to keep cardinality bounded."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_GENERIC_FALLBACK_TOTAL.inc()
+    logger.info("artifact_generic_fallback", requested_type=requested_type)
 
 
 def record_tool_round_parallelism_ratio(ratio: float) -> None:
@@ -1505,12 +1889,12 @@ def record_llm_tokens_by_tenant(
             ).inc(output_tokens)
 
 
-def record_rag_query_duration(
+def record_vault_search_duration(
     *, tenant_id: str, duration_seconds: float,
 ) -> None:
     if _METRICS_AVAILABLE:
         from cyrenza.observability.cardinality import tenant_label
-        RAG_QUERY_DURATION.labels(
+        VAULT_SEARCH_DURATION.labels(
             tenant_id=tenant_label(tenant_id),
         ).observe(duration_seconds)
 
@@ -1558,8 +1942,9 @@ def record_artifact_synthesis_result(
 
 def record_learning_edits_clustered(tenant_id: str, edit_type: str, count: int = 1) -> None:
     if _METRICS_AVAILABLE:
+        from cyrenza.observability.cardinality import tenant_label
         LEARNING_EDITS_CLUSTERED_TOTAL.labels(
-            tenant_id=tenant_id or "unknown",
+            tenant_id=tenant_label(tenant_id or "unknown"),
             edit_type=(edit_type or "unknown").lower(),
         ).inc(max(0, count))
 
@@ -1567,12 +1952,18 @@ def record_learning_edits_clustered(tenant_id: str, edit_type: str, count: int =
 # Phase 5 — memory consolidation helpers.
 def record_memory_consolidation(tenant_id: str) -> None:
     if _METRICS_AVAILABLE:
-        MEMORY_CONSOLIDATIONS_TOTAL.labels(tenant_id=tenant_id or "unknown").inc()
+        from cyrenza.observability.cardinality import tenant_label
+        MEMORY_CONSOLIDATIONS_TOTAL.labels(
+            tenant_id=tenant_label(tenant_id or "unknown"),
+        ).inc()
 
 
 def record_memory_consolidation_failure(tenant_id: str) -> None:
     if _METRICS_AVAILABLE:
-        MEMORY_CONSOLIDATION_FAILURES_TOTAL.labels(tenant_id=tenant_id or "unknown").inc()
+        from cyrenza.observability.cardinality import tenant_label
+        MEMORY_CONSOLIDATION_FAILURES_TOTAL.labels(
+            tenant_id=tenant_label(tenant_id or "unknown"),
+        ).inc()
 
 
 # Phase 4 — event-loop lag observability helpers.
@@ -1628,6 +2019,42 @@ def set_circuit_breaker_state(name: str, state: int) -> None:
         CIRCUIT_BREAKER_STATE.labels(name=name).set(state)
 
 
+# --- LLM Routing v2 (Phase 0) recorders --------------------------------------
+
+def record_llm_routing_decision(
+    primary_provider: str,
+    active_provider: str,
+    outcome: str,
+    error_class: str,
+) -> None:
+    """Record one LLM-Routing-v2 executor emission.
+
+    ``primary_provider`` — the provider the router initially selected.
+    ``active_provider`` — the provider that actually served the turn
+    (``"none"`` on total failure).
+    ``outcome`` — one of ``primary_hit | fallback | all_failed | rejected``.
+    ``error_class`` — the typed exception class name (e.g.
+    ``QuotaExhaustedError``) or ``"none"`` on success.
+    """
+    if _METRICS_AVAILABLE:
+        LLM_ROUTING_DECISIONS.labels(
+            primary_provider=primary_provider,
+            active_provider=active_provider,
+            outcome=outcome,
+            error_class=error_class,
+        ).inc()
+
+
+def observe_llm_routing_latency_ms(outcome: str, latency_ms: float) -> None:
+    """Observe the wall-clock latency of one executor.execute call.
+
+    ``outcome`` matches :func:`record_llm_routing_decision`. Buckets
+    are in milliseconds (see ``LLM_ROUTING_LATENCY_MS`` definition).
+    """
+    if _METRICS_AVAILABLE:
+        LLM_ROUTING_LATENCY_MS.labels(outcome=outcome).observe(latency_ms)
+
+
 # ---------------------------------------------------------------------------
 # Agent routing recorders
 # ---------------------------------------------------------------------------
@@ -1670,7 +2097,10 @@ def record_routing_fallback(reason: str) -> None:
 
 def record_routing_misconfig(tenant_id: str) -> None:
     if _METRICS_AVAILABLE:
-        ROUTING_MISCONFIG_TOTAL.labels(tenant_id=tenant_id).inc()
+        from cyrenza.observability.cardinality import tenant_label
+        ROUTING_MISCONFIG_TOTAL.labels(
+            tenant_id=tenant_label(tenant_id or "unknown"),
+        ).inc()
 
 
 def record_routing_embedding_cache(hit: bool) -> None:
@@ -1777,6 +2207,95 @@ def record_batch_admission_rejected(*, reason: str) -> None:
         BATCH_ADMISSION_REJECTED_TOTAL.labels(
             reason=(reason or "unknown")[:50],
         ).inc()
+
+
+def record_preflight_blocked(*, tenant_id: str, site: str) -> None:
+    """R7 — tick on projected-spend preflight refusal. ``site`` ∈
+    {batch, delegate}. ``tenant_id`` is cardinality-capped."""
+    if _METRICS_AVAILABLE:
+        from cyrenza.observability.cardinality import tenant_label
+        PREFLIGHT_BLOCKED_TOTAL.labels(
+            tenant_id=tenant_label(tenant_id),
+            site=(site or "unknown")[:32],
+        ).inc()
+
+
+def record_escalate_tier_ceiling_hit(*, tier: str) -> None:
+    """R4 — tick when ``escalate_tier()`` is called at the top of
+    the ladder and resolves to the same tier (silent no-op)."""
+    if _METRICS_AVAILABLE:
+        ESCALATE_TIER_CEILING_HITS.labels(
+            tier=(tier or "unknown")[:32],
+        ).inc()
+
+
+def record_reviewer_tier_used(*, artifact_type: str, tier: str) -> None:
+    """R2 — tick when the reviewer resolves to a concrete tier. Emits
+    once per reviewer call with the tier that actually ran (not the
+    shadow sample)."""
+    if _METRICS_AVAILABLE:
+        REVIEWER_TIER_USED_TOTAL.labels(
+            artifact_type=(artifact_type or "unknown")[:64],
+            tier=(tier or "unknown")[:32],
+        ).inc()
+
+
+def record_reviewer_shadow_diff(*, artifact_type: str, outcome: str) -> None:
+    """R2 — tick on shadow-diff outcome between the primary reviewer
+    tier and the expert-tier shadow. ``outcome`` is one of:
+    ``agree`` | ``new_missed_blocking`` | ``new_missed_major`` |
+    ``new_caught_extra`` | ``parse_differ``."""
+    if _METRICS_AVAILABLE:
+        REVIEWER_SHADOW_DIFF_TOTAL.labels(
+            artifact_type=(artifact_type or "unknown")[:64],
+            outcome=(outcome or "unknown")[:32],
+        ).inc()
+
+
+def record_reviewer_shadow_sample_cost(
+    *, artifact_type: str, cost_usd: float,
+) -> None:
+    """R2 — accumulate shadow-sample cost for the bound-check alert.
+    Incremented only on shadow-sampled calls."""
+    if _METRICS_AVAILABLE:
+        REVIEWER_SHADOW_SAMPLE_COST_USD.labels(
+            artifact_type=(artifact_type or "unknown")[:64],
+        ).inc(max(0.0, float(cost_usd)))
+
+
+def record_synthesis_tier_used(*, artifact_type: str, tier: str) -> None:
+    """R3 — tick when synthesis resolves to a concrete tier. Emits
+    once per synthesis call with the tier that actually ran (shadow
+    runs don't tick this)."""
+    if _METRICS_AVAILABLE:
+        SYNTHESIS_TIER_USED_TOTAL.labels(
+            artifact_type=(artifact_type or "unknown")[:64],
+            tier=(tier or "unknown")[:32],
+        ).inc()
+
+
+def record_synthesis_shadow_diff(
+    *, artifact_type: str, outcome: str,
+) -> None:
+    """R3 — tick on shadow-diff outcome between the primary synthesis
+    tier and the expert-tier shadow. ``outcome`` ∈ {agree,
+    section_count_differ, heading_set_differ,
+    prov_marker_count_diverges_gt_10pct, quality_score_diff_gt_0_1}."""
+    if _METRICS_AVAILABLE:
+        SYNTHESIS_SHADOW_DIFF_TOTAL.labels(
+            artifact_type=(artifact_type or "unknown")[:64],
+            outcome=(outcome or "unknown")[:48],
+        ).inc()
+
+
+def record_synthesis_shadow_sample_cost(
+    *, artifact_type: str, cost_usd: float,
+) -> None:
+    """R3 — accumulate synthesis shadow-sample cost."""
+    if _METRICS_AVAILABLE:
+        SYNTHESIS_SHADOW_SAMPLE_COST_USD.labels(
+            artifact_type=(artifact_type or "unknown")[:64],
+        ).inc(max(0.0, float(cost_usd)))
 
 
 def record_batch_timeout(*, agent_industry: str | None = None) -> None:
@@ -1986,6 +2505,80 @@ def record_thinking_visible_retry(*, agent_id: str) -> None:
         ).inc()
 
 
+def record_announce_without_tool_retry(*, agent_id: str) -> None:
+    """Discipline gate fires a retry when the agent announced a tool
+    call ("I'll search…") but ended the round without calling any
+    tool. See ``cyrenza/pipeline/_announce_without_tool.py``."""
+    if _METRICS_AVAILABLE:
+        ANNOUNCE_WITHOUT_TOOL_RETRIES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_production_gate_retry(*, agent_id: str) -> None:
+    """Production gate fires a retry when the agent declared
+    ``produces`` and the user asked for a deliverable but no
+    ``create_artifact`` call succeeded this turn. See
+    ``cyrenza/pipeline/_production_gate.py``."""
+    if _METRICS_AVAILABLE:
+        PRODUCTION_GATE_RETRIES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_past_tense_fabrication_retry(*, agent_id: str) -> None:
+    """Discipline gate fires a retry when the visible text claims
+    past tool work in a turn with zero tool calls. See
+    ``cyrenza/pipeline/_announce_without_tool.py``
+    (detect_past_tense_fabrication)."""
+    if _METRICS_AVAILABLE:
+        PAST_TENSE_FABRICATION_RETRIES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_denial_verification_retry(*, agent_id: str) -> None:
+    """Verification-Before-Denial gate fires a retry when the visible
+    text makes a categorical denial of prior firm work without a
+    firm-knowledge verification tool call this turn. See
+    ``cyrenza/pipeline/_denial_verification_gate.py`` (#28)."""
+    if _METRICS_AVAILABLE:
+        DENIAL_VERIFICATION_RETRIES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).inc()
+
+
+def record_chat_reviewer_run(*, agent_id: str, verdict: str) -> None:
+    """Chat-path reviewer invocation. ``verdict`` is one of
+    ``passed`` / ``failed`` / ``not_reviewed`` / ``skipped``. See
+    ``cyrenza/pipeline/_chat_reviewer.py``."""
+    if _METRICS_AVAILABLE:
+        CHAT_REVIEWER_RUNS_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+            verdict=(verdict or "unknown")[:30],
+        ).inc()
+
+
+def record_chat_reviewer_issue(
+    *, agent_id: str, issue_class: str, severity: str,
+) -> None:
+    """One discipline issue found by the chat-path reviewer."""
+    if _METRICS_AVAILABLE:
+        CHAT_REVIEWER_ISSUES_TOTAL.labels(
+            agent_id=(agent_id or "unknown")[:100],
+            issue_class=(issue_class or "unknown")[:60],
+            severity=(severity or "unknown")[:10],
+        ).inc()
+
+
+def record_chat_reviewer_duration(*, agent_id: str, seconds: float) -> None:
+    """Wall-clock duration of the chat-path reviewer haiku call."""
+    if _METRICS_AVAILABLE:
+        CHAT_REVIEWER_DURATION_SECONDS.labels(
+            agent_id=(agent_id or "unknown")[:100],
+        ).observe(seconds)
+
+
 def record_embedding_budget_accounting_skipped(*, tenant_id: str) -> None:
     """Ledger write was skipped because the DB was unavailable."""
     if _METRICS_AVAILABLE:
@@ -2021,7 +2614,7 @@ def record_firm_knowledge_artifact_indexed(
 def record_firm_knowledge_retrieval_hit(
     *, tenant_id: str, boost_applied: bool,
 ) -> None:
-    """Loop A — Tranche 8. Fired once per rag_query call that
+    """Loop A — Tranche 8. Fired once per firm-knowledge retrieval that
     surfaced at least one firm-generated hit."""
     if _METRICS_AVAILABLE:
         FIRM_KNOWLEDGE_RETRIEVAL_HITS_TOTAL.labels(
@@ -2086,6 +2679,17 @@ def record_agent_eval_regression(*, agent_id: str) -> None:
         ).inc()
 
 
+def record_eval_judge_mode(*, dataset: str, mode: str) -> None:
+    """R9 — tick once per :func:`score_response` call, labelled by how
+    the judge list resolved. ``mode`` is one of
+    ``{ensemble, single, override_list, override_single}``."""
+    if _METRICS_AVAILABLE:
+        EVAL_JUDGE_MODE_TOTAL.labels(
+            dataset=(dataset or "unknown")[:64],
+            mode=(mode or "unknown")[:24],
+        ).inc()
+
+
 def record_watcher_fired(
     *, tenant_id: str, watcher_type: str, severity: str,
 ) -> None:
@@ -2139,6 +2743,39 @@ def record_artifact_reviewer_issues(*, severity: str) -> None:
     if _METRICS_AVAILABLE:
         ARTIFACT_REVIEWER_ISSUES_TOTAL.labels(
             severity=(severity or "minor")[:16],
+        ).inc()
+
+
+def record_artifact_reviewer_generic_rejected(*, original_severity: str) -> None:
+    """One tick per blocking/major issue downgraded to minor for being
+    generic (no specific location + evidence)."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_REVIEWER_GENERIC_REJECTED_TOTAL.labels(
+            original_severity=(original_severity or "major")[:16],
+        ).inc()
+
+
+def record_artifact_reviewer_issue_code(*, code: str, severity: str) -> None:
+    """One tick per issue with a known code label. Cardinality is
+    bounded by the reviewer's finite issue-code vocabulary (e.g.
+    ``prior_firm_work_contradiction``, ``prov_marker_orphan_rendered``,
+    ``conviction_below_floor``). Used to detect drift on specific codes
+    without scanning the JSONB rollup ``failure_class_distribution``."""
+    if _METRICS_AVAILABLE and code:
+        ARTIFACT_REVIEWER_ISSUE_CODE_TOTAL.labels(
+            code=str(code)[:48],
+            severity=(severity or "minor")[:16],
+        ).inc()
+
+
+def record_agent_denial_class(*, denial_class: str, tool_name: str) -> None:
+    """One tick per denial-class event. Cardinality is bounded by the
+    finite ``denial_class`` vocabulary (``absent_results``,
+    ``tool_error``) and the small set of tools that produce them."""
+    if _METRICS_AVAILABLE and denial_class:
+        AGENT_DENIAL_CLASS_TOTAL.labels(
+            denial_class=str(denial_class)[:32],
+            tool_name=str(tool_name)[:48],
         ).inc()
 
 
@@ -2577,3 +3214,126 @@ def record_artifact_quality_gate_v2_rule_triggered(*, rule: str) -> None:
         ARTIFACT_QUALITY_GATE_V2_RULE_TRIGGERED_TOTAL.labels(
             rule=(rule or "unknown")[:32],
         ).inc()
+
+
+# ---------------------------------------------------------------------------
+# R10 — per-request LLM cost accumulator
+# ---------------------------------------------------------------------------
+#
+# Every billed LLM call hits ``accumulate_request_cost`` from inside
+# ``billing.usage.record_usage``. The accumulator keys by ``request_id``
+# (bound to structlog.contextvars by ``RequestLoggingMiddleware``) so
+# parallel tool calls roll into the same bucket. The middleware calls
+# ``flush_request_cost`` before emitting its ``http_request`` log line,
+# which pops the entry and observes the total on ``REQUEST_COST_USD``.
+#
+# An opportunistic janitor inside ``accumulate_request_cost`` purges
+# entries older than ``_ACCUMULATOR_STALE_SECONDS`` so a dropped
+# connection never leaks a row. ``REQUEST_COST_ACCUMULATOR_SIZE`` is
+# the canary gauge — a steady rise without matching request
+# concurrency means flush is being missed.
+
+
+@dataclass
+class _RequestCostState:
+    total_usd: float = 0.0
+    agent_id: str = "_none_"
+    tenant_id: str = "_unknown_"
+    first_seen: float = 0.0  # monotonic seconds
+
+
+_ACCUMULATOR_STALE_SECONDS: float = 60.0
+_request_cost_accumulator: dict[str, _RequestCostState] = {}
+_accumulator_lock: asyncio.Lock | None = None
+_last_janitor_ts: float = 0.0
+
+
+def _get_accumulator_lock() -> asyncio.Lock:
+    global _accumulator_lock
+    if _accumulator_lock is None:
+        _accumulator_lock = asyncio.Lock()
+    return _accumulator_lock
+
+
+def _current_request_id() -> str | None:
+    """Read ``request_id`` from structlog contextvars, if bound."""
+    try:
+        from structlog.contextvars import get_contextvars
+
+        return get_contextvars().get("request_id")
+    # rationale: contextvar lookup must never break the hot path
+    except Exception:
+        return None
+
+
+async def accumulate_request_cost(
+    cost_usd: float,
+    *,
+    agent_id: str | None = None,
+    tenant_id: str | None = None,
+) -> None:
+    """Fold a single LLM-call cost into the per-request accumulator.
+
+    Looks up ``request_id`` from structlog contextvars. If no request
+    is bound (e.g. background job outside a request context), silently
+    no-ops — the event is still billed in ``UsageEventRow``, it just
+    won't appear on the per-request histogram.
+
+    Each call also runs an opportunistic time-based janitor (~60s)
+    that purges stale entries in case ``flush_request_cost`` was never
+    reached (dropped connection, crashed middleware, etc.).
+    """
+    if not _METRICS_AVAILABLE:
+        return
+    request_id = _current_request_id()
+    if not request_id:
+        return
+
+    now = _time.monotonic()
+    async with _get_accumulator_lock():
+        state = _request_cost_accumulator.get(request_id)
+        if state is None:
+            state = _RequestCostState(first_seen=now)
+            _request_cost_accumulator[request_id] = state
+        state.total_usd += float(cost_usd or 0.0)
+        if agent_id:
+            state.agent_id = agent_id
+        if tenant_id:
+            state.tenant_id = tenant_id
+
+        global _last_janitor_ts
+        if now - _last_janitor_ts >= _ACCUMULATOR_STALE_SECONDS:
+            _last_janitor_ts = now
+            cutoff = now - _ACCUMULATOR_STALE_SECONDS
+            stale = [
+                k for k, s in _request_cost_accumulator.items()
+                if s.first_seen < cutoff and k != request_id
+            ]
+            for k in stale:
+                _request_cost_accumulator.pop(k, None)
+
+        REQUEST_COST_ACCUMULATOR_SIZE.set(len(_request_cost_accumulator))
+
+
+async def flush_request_cost(request_id: str, *, outcome: str) -> None:
+    """Observe the accumulated cost for ``request_id`` on the histogram
+    and drop the entry.
+
+    ``outcome`` is ``ok`` on 2xx/3xx, ``error`` on 4xx/5xx. Safe to
+    call for a request_id that was never accumulated (no-op) — for
+    example, routes that never triggered an LLM call.
+    """
+    if not _METRICS_AVAILABLE or not request_id:
+        return
+    async with _get_accumulator_lock():
+        state = _request_cost_accumulator.pop(request_id, None)
+        REQUEST_COST_ACCUMULATOR_SIZE.set(len(_request_cost_accumulator))
+    if state is None:
+        return
+    from cyrenza.observability.cardinality import tenant_label
+
+    REQUEST_COST_USD.labels(
+        tenant_id=tenant_label(state.tenant_id),
+        agent_id=(state.agent_id or "_none_")[:64],
+        outcome=(outcome or "unknown")[:16],
+    ).observe(state.total_usd)

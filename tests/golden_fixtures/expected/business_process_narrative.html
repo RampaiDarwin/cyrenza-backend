@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Order-to-Cash Process Improvement Memo</title>
+  <style>:root { --cyrenza-primary: #1a73e8; --cyrenza-text: #1f2937;
+        --cyrenza-muted: #6b7280; --cyrenza-line: #e5e7eb;
+        --cyrenza-aside-bg: #f9fafb; }
+html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+       Roboto, "Helvetica Neue", Arial, sans-serif; line-height: 1.6;
+       color: var(--cyrenza-text); }
+body { max-width: 880px; margin: 2rem auto; padding: 0 1.5rem; }
+main { font-size: 16px; }
+h1, h2, h3, h4 { color: var(--cyrenza-primary); line-height: 1.25;
+                 margin-top: 1.8em; margin-bottom: 0.4em; }
+h1 { font-size: 2rem; } h2 { font-size: 1.5rem; }
+h3 { font-size: 1.2rem; } h4 { font-size: 1.05rem; }
+p { margin: 0.6em 0; }
+code { background: #f3f4f6; padding: 0.1em 0.3em; border-radius: 3px;
+       font-size: 0.92em; }
+pre { background: #f3f4f6; padding: 0.9em; border-radius: 6px;
+      overflow-x: auto; }
+sup a { text-decoration: none; color: var(--cyrenza-primary); }
+sup a:hover { text-decoration: underline; }
+table { border-collapse: collapse; margin: 1em 0; }
+th, td { border: 1px solid var(--cyrenza-line); padding: 0.4em 0.7em;
+         text-align: left; }
+th { background: var(--cyrenza-primary); color: white; font-weight: 600; }
+tr:nth-child(even) td { background: #f9fafb; }
+aside { background: var(--cyrenza-aside-bg);
+        border-left: 3px solid var(--cyrenza-primary);
+        margin: 1.5rem 0; padding: 1rem 1.2rem; border-radius: 0 6px 6px 0; }
+aside h3 { margin-top: 0; color: var(--cyrenza-text); font-size: 1rem;
+           text-transform: uppercase; letter-spacing: 0.06em; }
+aside ol, aside ul { margin: 0; padding-left: 1.2em; }
+aside li { margin: 0.3em 0; font-size: 0.95em; }
+.cyrenza-doc-header { border-bottom: 2px solid var(--cyrenza-primary);
+                      padding-bottom: 0.8rem; margin-bottom: 1.4rem; }
+.cyrenza-doc-title { font-size: 1.8rem; font-weight: 700;
+                     color: var(--cyrenza-primary); margin: 0; }
+.cyrenza-doc-company { color: var(--cyrenza-muted); font-size: 0.95rem;
+                       margin: 0.2rem 0 0 0; }</style>
+</head>
+<body>
+  <header class="cyrenza-doc-header" role="banner">
+    <h1 class="cyrenza-doc-title">Order-to-Cash Process Improvement Memo</h1>
+    
+  </header>
+  <main role="main">
+# Process Improvement Memo — Order-to-Cash Cycle
+
+## Current State
+
+Order-to-cash cycle averages 47 days against industry benchmark
+of 32 days <sup class="web-ref"><a href="#web-W1" data-marker-id="01ef8c30d05c">[W1]</a></sup>. Root cause analysis
+across 240 sampled transactions <sup class="prov-ref"><a href="#prov-1" data-marker-id="f1dd242b4bc9">[1]</a></sup>
+identifies four bottlenecks: (1) credit-approval latency;
+(2) order-entry rework; (3) shipment-confirmation delay; (4) AR
+collections cycle.
+
+## Recommended Interventions
+
+Adopt Lean DMAIC for credit-approval workflow. Implement
+straight-through processing for orders meeting auto-approval
+criteria (estimated 68% of transactions). Deploy automated
+shipment-confirmation via EDI integration. Restructure AR
+collections cadence with risk-based segmentation
+<sup class="fact-ref"><a href="#fact-F1" data-marker-id="3899422353fe" data-fact-kind="knowledge_graph">[F1]</a></sup>.
+
+## Expected Impact
+
+Cycle-time reduction from 47 to 34 days within 9 months. NPV
+of working-capital release at $4.2M based on $480M annual revenue
+× 13-day reduction × 8% cost of capital. Risk-adjusted savings
+$3.4M after 20% leakage haircut.
+
+
+<aside id="provenance-drawer" class="prov-sources" role="complementary" aria-labelledby="prov-drawer-heading">
+  <h3 id="prov-drawer-heading">Sources</h3>
+  <ol>
+  <li id="prov-1" data-marker-id="f1dd242b4bc9">[1] source_file_id=<code>f-transaction-log</code>, chunk_id=<code>c-otc</code>, page=1</li>
+  </ol>
+</aside>
+
+<aside id="web-sources-drawer" class="web-sources" role="complementary" aria-labelledby="web-drawer-heading">
+  <h3 id="web-drawer-heading">Web Sources</h3>
+  <ol>
+  <li id="web-W1" data-marker-id="01ef8c30d05c" data-trust-tier="3" data-trust-label="unclassified">[W1] <span class="web-domain">apqc.org</span> <span class="web-title"><a href="https://www.apqc.org/benchmarks/order-to-cash-2026" target="_blank" rel="noopener noreferrer">APQC Open Standards Benchmarks — Order-to-Cash 2026</a></span> <span class="web-published">(2026-02-14)</span></li>
+  </ol>
+</aside>
+
+<aside id="key-facts-drawer" class="key-facts" role="complementary" aria-labelledby="fact-drawer-heading">
+  <h3 id="fact-drawer-heading">Key Facts</h3>
+  <ol>
+  <li id="fact-F1" data-marker-id="3899422353fe" data-fact-kind="knowledge_graph">[F1] <span class="fact-source">apqc.org</span> <span class="fact-kind">(knowledge graph)</span></li>
+  </ol>
+</aside>
+  </main>
+</body>
+</html>

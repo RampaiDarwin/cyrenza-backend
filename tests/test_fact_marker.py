@@ -17,11 +17,8 @@ Covers:
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.tools.artifact_synthesis.provenance import (
     FACT_RE,
-    FactProvenanceRecord,
     MARKER_REGISTRY,
     ORPHAN_SENTINEL,
     SOURCE_TYPE_FACT,

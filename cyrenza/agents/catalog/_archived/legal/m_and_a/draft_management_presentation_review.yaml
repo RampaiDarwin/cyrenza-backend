@@ -1,0 +1,57 @@
+workflow_id: legal.m_and_a.draft-management-presentation-review
+name: Draft Management Presentation Review
+
+catalog:
+  vertical: legal
+  practice_area: m_and_a
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Reviews a target's management presentation / CIM and produces
+    a structured legal-team analysis: representations made (vs.
+    diligence findings), red-flag claims requiring follow-up,
+    inconsistencies with the data room, and recommended diligence
+    questions to validate management's framing. Suitable for
+    deal-team alignment before negotiation.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: management_presentation
+      label: Management presentation / CIM
+      type: vault_file
+      accepts: [pdf, pptx, docx]
+      required: true
+    - id: data_room
+      label: Target data room (for cross-reference)
+      type: vault_folder
+      required: false
+
+spec:
+  agent_id: legal-ma-due-diligence
+  intent: |
+    Produce a legal review of the management presentation
+    surfacing representations, inconsistencies, and follow-up
+    questions for negotiation strategy.
+  procedure: |
+    1. document_extract on the management presentation.
+    2. vault_analyze_folder on the data room if provided.
+    3. firm_knowledge_check on "management presentation review
+       template legal diligence" for firm structure.
+    4. Identify per slide / section:
+       - Representations made (financial, operational, regulatory)
+       - Forward-looking claims and assumptions
+       - Inconsistencies with data-room evidence
+       - Items requiring rep-and-warranty coverage in the agreement
+    5. Generate DOCX with: executive summary, section-by-section
+       analysis, red-flag items, recommended diligence follow-ups,
+       suggested rep-and-warranty additions.
+  house_rules: |
+    - Representations called out: cite specific slide page + verbatim
+      claim — never paraphrase a representation.
+    - Inconsistencies: sourced — slide X says A, data-room doc Y
+      says B, page Z.
+    - Forward-looking claims: flag separately; standard rep-and-
+      warranty disclaimers cover these but management should
+      document the basis.
+    - Never opine on financial materiality without data-room
+      cross-reference.
+  output_template_id: null

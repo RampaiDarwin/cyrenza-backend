@@ -1,0 +1,82 @@
+id: lbo_analysis
+name: LBO Model Narrative
+guidance: >-
+  This is an LBO investment-committee or credit-committee narrative
+  accompanying a leveraged-buyout financial model. Every headline
+  metric ties to a specific model output (base-case and stressed
+  scenarios). Returns stated as both sponsor IRR and equity
+  multiple; leverage stated gross, net, and by-tranche; covenant
+  headroom stated against the covenant's own EBITDA definition
+  (NOT the analyst's adjusted view). Stress case MUST adjust both
+  growth and margin — a stress that only drops revenue is not a
+  real stress. Silent refinance window within the investment
+  horizon is a blocking issue.
+vertical: finance
+sub_domain: Leveraged Finance / Private Equity
+region: global
+aliases:
+  - "lbo analysis"
+  - "lbo model narrative"
+  - "leveraged buyout analysis"
+  - "lbo memo"
+  - "buyout returns analysis"
+document_dna: >-
+  Voice and conventions of an LBO investment / credit-committee narrative:
+  (1) Every headline metric ties to a SPECIFIC model output, stated for both
+  base case and stress case.
+  (2) Returns are stated as BOTH sponsor IRR and equity multiple (MOIC);
+  leverage is stated gross, net, and by-tranche.
+  (3) Covenant headroom is measured against the COVENANT's own EBITDA
+  definition, not the analyst's adjusted view.
+  (4) The stress case adjusts BOTH growth and margin — a revenue-only haircut
+  is not a real stress; any silent refinance window inside the hold is flagged.
+  (5) Sources and uses balance; every figure carries a source marker;
+  third-person investment-committee register.
+required_inputs:
+  - Target financials and projections
+  - Purchase price / entry multiple and sources & uses
+  - Debt structure by tranche (amount, pricing, terms, covenants)
+  - Exit assumptions (year, multiple)
+  - Sponsor equity contribution
+  - Management / sponsor value-creation plan
+sections:
+  - heading: Executive Summary
+    min_words: 200
+    required: true
+    guidance: Deal structure headline, base-case sponsor IRR + equity multiple, headline leverage, key risks, recommend / pass.
+  - heading: Transaction Structure
+    min_words: 350
+    required: true
+    guidance: Purchase price, sources and uses, sponsor equity, debt stack by tranche (first-lien, second-lien, mezz, seller financing), hold period, fees and expenses.
+  - heading: Capital Structure + Leverage
+    min_words: 400
+    required: true
+    guidance: Pro-forma gross leverage (Total Debt / LTM EBITDA), net leverage (minus cash), senior / total leverage split by tranche. Cite the model's EBITDA definition alongside any adjusted EBITDA — flag any "management adjustments" itemised.
+  - heading: Returns Analysis
+    min_words: 500
+    required: true
+    guidance: Base-case sponsor IRR and equity multiple, with build (EBITDA growth, margin expansion, multiple expansion / compression, debt paydown). Stress-case IRR and multiple with specific stress assumptions on growth AND margin (not just one). Entry and exit multiple assumptions stated and benchmarked to comps.
+  - heading: Covenant + Debt Service
+    min_words: 400
+    required: true
+    guidance: Covenant package (Total Net Leverage, Senior Leverage, FCCR, DSCR). Projected actual at each measurement date under base + stress. Headroom in percentage terms. EBITDA definition used in the covenant vs the analyst's view — gap explained.
+  - heading: Refinance + Exit Analysis
+    min_words: 350
+    required: true
+    guidance: Maturity tower. Interest-rate exposure (fixed vs floating; hedges). Projected leverage at refi date under base and stress. Silent refinance window = blocking issue. Exit route scenarios (sponsor sale, strategic sale, IPO, recap dividend).
+  - heading: Risk Factors
+    min_words: 400
+    required: true
+    guidance: Commercial, operational, management, market, financing, and ESG risks. Each with probability estimate (low/med/high) and impact on returns (IRR point estimate or range).
+  - heading: Sponsor Track Record
+    min_words: 250
+    required: true
+    guidance: Prior sponsor deals in comparable sector / size / vintage. Realised IRR and multiple on prior deals. Named investment partners responsible. Avoid "strong track record" without specifics.
+  - heading: Recommendation
+    min_words: 200
+    required: true
+    guidance: Approve / Approve with conditions / Decline — with specific conditions (e.g. 'approve subject to purchase-price cap of $X', 'approve subject to covenant headroom > 25%').
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Pro-forma opening balance sheet, sources-and-uses table, base-case operating model summary, stress-case summary, peer-comparable multiples, capital-structure waterfall.

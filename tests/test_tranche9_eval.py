@@ -12,24 +12,29 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
 
 import pytest
 
 from cyrenza.eval.judges import (
-    JUDGE_DIMENSIONS, JudgeScores, _parse_judge_output, composite_score,
+    JUDGE_DIMENSIONS,
+    _parse_judge_output,
+    composite_score,
     score_response,
 )
 from cyrenza.eval.reports import (
-    _industry_of, _trend, build_leaderboard, recent_regressions,
+    _industry_of,
+    _trend,
+    build_leaderboard,
+    recent_regressions,
 )
 from cyrenza.eval.runner import (
-    DATASET_SCHEMA_VERSION, DATASETS_DIR, EvalDatasetPrompt,
-    _compute_regression, load_dataset, run_one_prompt,
+    DATASET_SCHEMA_VERSION,
+    _compute_regression,
+    load_dataset,
 )
 from cyrenza.models import AgentEvalRunRow, TenantRow, UserRow
-
 
 TENANT = "t-eval"
 USER = "u-eval"
@@ -221,7 +226,7 @@ async def test_regression_needs_prior_runs(db_session):
 @pytest.mark.asyncio
 async def test_regression_flags_material_drop(db_session, monkeypatch):
     await _seed_tenant(db_session)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # Seed 4 prior runs around a mean of 8.0.
     for i, score in enumerate([7.8, 8.0, 8.1, 8.2]):
         db_session.add(AgentEvalRunRow(
@@ -246,7 +251,7 @@ async def test_regression_flags_material_drop(db_session, monkeypatch):
 @pytest.mark.asyncio
 async def test_regression_ignores_small_drop(db_session):
     await _seed_tenant(db_session)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for i, score in enumerate([7.8, 8.0, 8.1, 8.2]):
         db_session.add(AgentEvalRunRow(
             id=f"r-{i}", tenant_id=TENANT, agent_id="cy-x",
@@ -282,7 +287,7 @@ async def test_leaderboard_empty_window_returns_empty(db_session):
 @pytest.mark.asyncio
 async def test_leaderboard_groups_and_ranks(db_session):
     await _seed_tenant(db_session)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     rows = [
         ("cy-legal-x", 8.5),
         ("cy-legal-x", 8.2),
@@ -315,7 +320,7 @@ async def test_leaderboard_groups_and_ranks(db_session):
 @pytest.mark.asyncio
 async def test_recent_regressions_returns_flagged(db_session):
     await _seed_tenant(db_session)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     db_session.add(AgentEvalRunRow(
         id="reg-1", tenant_id=None, agent_id="cy-legal-x",
         dataset_version="t9.v1", prompt_hash="p1",

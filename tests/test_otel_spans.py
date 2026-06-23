@@ -57,8 +57,9 @@ def in_memory_tracer():
 @pytest.mark.asyncio
 async def test_tool_execute_emits_span_with_expected_attributes(in_memory_tracer):
     from unittest.mock import AsyncMock, MagicMock
-    from cyrenza.tools.registry import ToolRegistry
+
     from cyrenza.tools.base import ToolResult
+    from cyrenza.tools.registry import ToolRegistry
 
     registry = ToolRegistry()
 

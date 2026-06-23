@@ -1,0 +1,77 @@
+workflow_id: finance.financial_reporting.draft-revenue-recognition-memo
+name: Draft Revenue Recognition Memo
+
+catalog:
+  vertical: finance
+  practice_area: financial_reporting
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces an ASC 606 revenue recognition memo for a contract or
+    contract type. Walks the five-step model (identify contract,
+    identify performance obligations, determine transaction price,
+    allocate price, recognize revenue), evaluates principal-vs-agent,
+    variable-consideration treatment, contract modifications, and
+    output the recommended accounting. Suitable for technical-
+    accounting + audit-team review.
+  estimated_duration_seconds: 420
+  required_inputs:
+    - id: contract_or_contract_type
+      label: Specific contract OR contract-type description
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: revenue_question
+      label: Specific revenue-recognition question (1-3 sentences)
+      type: text
+      required: true
+
+spec:
+  agent_id: financial-reporting
+  intent: |
+    Produce an ASC 606 memo on the named revenue-recognition
+    question.
+  procedure: |
+    1. document_extract on the contract.
+    2. firm_knowledge_check on "ASC 606 revenue recognition memo
+       template five-step technical accounting" for firm structure.
+    3. web_search (regulatory backend) for FASB ASUs +
+       interpretive guidance on the issue.
+    4. Apply the ASC 606 five-step model:
+       - Step 1: Identify the contract (criteria for contract
+         existence)
+       - Step 2: Identify performance obligations (distinct
+         goods/services analysis)
+       - Step 3: Determine transaction price (variable consideration,
+         significant financing component, non-cash, consideration
+         payable to customer)
+       - Step 4: Allocate price (relative-stand-alone-selling-price
+         method or allocation exception)
+       - Step 5: Recognize revenue (point-in-time vs. over-time
+         indicators; output method vs. input method for over-time)
+    5. Evaluate special considerations (principal-vs-agent,
+       contract modifications, contract costs, licenses, warranties).
+    6. Generate DOCX memo with these sections:
+       - Background
+       - Question presented
+       - Brief answer
+       - Analysis (five-step + special considerations)
+       - Citations (ASC 606 paragraphs + relevant ASUs + EITF /
+         AICPA guidance as applicable)
+       - Conclusion + journal-entry illustration
+       - Internal-controls implications
+  house_rules: |
+    - Citations to ASC must be precise (e.g., "ASC 606-10-25-23").
+    - Five-step analysis: each step must be addressed even when
+      the answer is obvious; skipping steps creates audit issues.
+    - Principal-vs-agent: applies to ANY contract with a third-
+      party fulfillment element; surface explicitly.
+    - Variable consideration: estimation method (expected value
+      vs. most-likely-amount) plus constraint analysis.
+    - Conclusion: concrete journal entry illustration showing
+      timing + amount + accounts. Without journal entry, the memo
+      is incomplete for audit purposes.
+    - Internal controls: every revenue-recognition memo flags
+      controls implications; audit teams will ask.
+  output_template_id: null
+  plan_mode_policy: always

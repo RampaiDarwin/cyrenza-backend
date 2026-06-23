@@ -4,6 +4,29 @@ guidance: >-
   Multi-year change plan. Benefits realisation must be quantified —
   generic "improved customer experience" fails. Each phase has a
   go/no-go decision gate and investment envelope.
+vertical: consulting
+sub_domain: Transformation
+region: global
+aliases:
+  - "transformation roadmap"
+  - "transformation plan"
+  - "multi-year roadmap"
+  - "change roadmap"
+  - "transformation program roadmap"
+document_dna: >-
+  Voice and conventions of a transformation roadmap: (1) A multi-year change
+  plan with benefits realisation QUANTIFIED — generic 'improved customer
+  experience' fails. (2) Each phase has a go / no-go decision gate and an
+  investment envelope. (3) Workstreams are tabular. (4) The roadmap is phased
+  (0-6, 6-18, 18+ months). (5) Governance and operating model are stated;
+  transformation register.
+required_inputs:
+  - The ambition and current state
+  - The target state
+  - The workstreams
+  - The phasing
+  - The investment envelope
+  - Quantified benefits
 sections:
   - heading: Executive Summary and Ambition
     min_words: 280

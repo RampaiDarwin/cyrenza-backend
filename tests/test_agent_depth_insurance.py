@@ -17,7 +17,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-
 _INSURANCE_DIR = (
     Path(__file__).resolve().parent.parent
     / "cyrenza" / "agents" / "definitions" / "insurance"

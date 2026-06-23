@@ -6,11 +6,7 @@ invalidation path, and the admin endpoints (list / upsert / delete).
 
 from __future__ import annotations
 
-import uuid
-
 import pytest
-import pytest_asyncio
-from unittest.mock import patch
 
 from cyrenza import models as _models  # noqa: F401
 
@@ -19,7 +15,7 @@ class TestResolver:
     @pytest.mark.asyncio
     async def test_no_row_falls_back_to_global_default(self, db_session):
         """With no TenantFeatureFlagRow, resolver returns the global setting."""
-        from cyrenza.feature_flags import is_flag_enabled, invalidate_flag_cache
+        from cyrenza.feature_flags import invalidate_flag_cache, is_flag_enabled
         invalidate_flag_cache()
 
         # Settings default for artifact_synthesis_enabled is True.
@@ -33,7 +29,7 @@ class TestResolver:
     @pytest.mark.asyncio
     async def test_no_row_returns_false_when_global_default_false(self, db_session):
         """Global deadline_extraction_enabled defaults False."""
-        from cyrenza.feature_flags import is_flag_enabled, invalidate_flag_cache
+        from cyrenza.feature_flags import invalidate_flag_cache, is_flag_enabled
         invalidate_flag_cache()
 
         result = await is_flag_enabled(
@@ -46,7 +42,7 @@ class TestResolver:
     @pytest.mark.asyncio
     async def test_tenant_row_enabled_true_overrides_global_false(self, db_session):
         """Tenant opt-in flips a globally-off flag to on for that tenant."""
-        from cyrenza.feature_flags import is_flag_enabled, invalidate_flag_cache
+        from cyrenza.feature_flags import invalidate_flag_cache, is_flag_enabled
         from cyrenza.models import TenantFeatureFlagRow
         invalidate_flag_cache()
 
@@ -74,7 +70,7 @@ class TestResolver:
     @pytest.mark.asyncio
     async def test_tenant_row_enabled_false_overrides_global_true(self, db_session):
         """Tenant opt-OUT of a globally-on flag — kill switch per tenant."""
-        from cyrenza.feature_flags import is_flag_enabled, invalidate_flag_cache
+        from cyrenza.feature_flags import invalidate_flag_cache, is_flag_enabled
         from cyrenza.models import TenantFeatureFlagRow
         invalidate_flag_cache()
 
@@ -95,7 +91,7 @@ class TestResolver:
     @pytest.mark.asyncio
     async def test_scoped_agent_ids_gates_per_agent(self, db_session):
         """Scoped list: True only for listed agent_ids."""
-        from cyrenza.feature_flags import is_flag_enabled, invalidate_flag_cache
+        from cyrenza.feature_flags import invalidate_flag_cache, is_flag_enabled
         from cyrenza.models import TenantFeatureFlagRow
         invalidate_flag_cache()
 
@@ -129,7 +125,7 @@ class TestCache:
     @pytest.mark.asyncio
     async def test_cache_invalidation_on_write(self, db_session):
         """After invalidate_flag_cache, the next call re-reads the DB."""
-        from cyrenza.feature_flags import is_flag_enabled, invalidate_flag_cache
+        from cyrenza.feature_flags import invalidate_flag_cache, is_flag_enabled
         from cyrenza.models import TenantFeatureFlagRow
         invalidate_flag_cache()
 
@@ -169,9 +165,10 @@ class TestCache:
 class TestAdminEndpoints:
     @pytest.mark.asyncio
     async def test_non_admin_forbidden(self, db_session):
-        from cyrenza.routers.admin import list_tenant_flags
-        from cyrenza.app_deps import AuthContext
         from fastapi import HTTPException
+
+        from cyrenza.app_deps import AuthContext
+        from cyrenza.routers.admin import list_tenant_flags
 
         auth = AuthContext(user_id="u1", tenant_id="t1", role="member")
         with pytest.raises(HTTPException) as exc:
@@ -180,9 +177,10 @@ class TestAdminEndpoints:
 
     @pytest.mark.asyncio
     async def test_upsert_creates_new_row(self, db_session):
-        from cyrenza.routers.admin import upsert_tenant_flag
+        from unittest.mock import AsyncMock, MagicMock
+
         from cyrenza.app_deps import AuthContext
-        from unittest.mock import MagicMock, AsyncMock
+        from cyrenza.routers.admin import upsert_tenant_flag
 
         req = MagicMock()
         req.json = AsyncMock(return_value={
@@ -200,10 +198,11 @@ class TestAdminEndpoints:
 
     @pytest.mark.asyncio
     async def test_upsert_updates_existing_row(self, db_session):
-        from cyrenza.routers.admin import upsert_tenant_flag
+        from unittest.mock import AsyncMock, MagicMock
+
         from cyrenza.app_deps import AuthContext
         from cyrenza.models import TenantFeatureFlagRow
-        from unittest.mock import MagicMock, AsyncMock
+        from cyrenza.routers.admin import upsert_tenant_flag
 
         # Pre-seed a row.
         existing = TenantFeatureFlagRow(
@@ -230,10 +229,11 @@ class TestAdminEndpoints:
 
     @pytest.mark.asyncio
     async def test_delete_removes_override(self, db_session):
-        from cyrenza.routers.admin import delete_tenant_flag
+        from sqlalchemy import select
+
         from cyrenza.app_deps import AuthContext
         from cyrenza.models import TenantFeatureFlagRow
-        from sqlalchemy import select
+        from cyrenza.routers.admin import delete_tenant_flag
 
         row = TenantFeatureFlagRow(
             tenant_id="tenant-clear",
@@ -260,9 +260,10 @@ class TestAdminEndpoints:
 
     @pytest.mark.asyncio
     async def test_delete_404_when_missing(self, db_session):
-        from cyrenza.routers.admin import delete_tenant_flag
-        from cyrenza.app_deps import AuthContext
         from fastapi import HTTPException
+
+        from cyrenza.app_deps import AuthContext
+        from cyrenza.routers.admin import delete_tenant_flag
 
         auth = AuthContext(user_id="admin-1", tenant_id="tenant-empty", role="admin")
         with pytest.raises(HTTPException) as exc:
@@ -274,9 +275,9 @@ class TestAdminEndpoints:
 
     @pytest.mark.asyncio
     async def test_list_returns_tenant_scoped_rows(self, db_session):
-        from cyrenza.routers.admin import list_tenant_flags
         from cyrenza.app_deps import AuthContext
         from cyrenza.models import TenantFeatureFlagRow
+        from cyrenza.routers.admin import list_tenant_flags
 
         db_session.add_all([
             TenantFeatureFlagRow(

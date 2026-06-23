@@ -1,0 +1,76 @@
+id: sox_narrative
+name: SOX ICFR Process Narrative
+guidance: >-
+  SOX Section 404 Internal-Controls over Financial Reporting
+  (ICFR) process narrative. Documents a specific financial-
+  process cycle (order-to-cash / procure-to-pay / record-to-
+  report / financial-close / payroll) so that external auditor
+  + internal audit can test control design + operating
+  effectiveness. Every control cites the control owner +
+  frequency + evidence of execution + compensating control if
+  relevant. PCAOB + COSO framework references.
+vertical: business
+sub_domain: SOX / Controls
+region: US
+aliases:
+  - "sox narrative"
+  - "icfr narrative"
+  - "sox process narrative"
+  - "sox 404 narrative"
+  - "controls narrative"
+document_dna: >-
+  Voice and conventions of a SOX 404 ICFR process narrative: (1) Documents a
+  specific financial-process cycle (order-to-cash / procure-to-pay / record-
+  to-report / close / payroll) so external and internal audit can TEST
+  controls. (2) States the financial-statement risks. (3) Identifies KEY
+  CONTROLS (preventive / detective; who, what, when) and segregation of
+  duties. (4) Covers IT general controls and the testing approach. (5) Control
+  gaps / deficiencies and recent changes are flagged; SOX register, precise.
+required_inputs:
+  - The process cycle
+  - The financial-statement risks
+  - The key controls
+  - The segregation-of-duties matrix
+  - The ITGCs
+  - Recent process changes
+sections:
+  - heading: Executive Summary
+    min_words: 200
+    required: true
+    guidance: Process cycle covered, key financial-statement assertions addressed (existence / accuracy / completeness / valuation / presentation), control-count summary by frequency (continuous / daily / weekly / monthly / quarterly), framework reference (COSO 2013 / 2024).
+  - heading: Process Overview
+    min_words: 400
+    required: true
+    guidance: End-to-end process flow from initiating event through financial-statement impact. Key systems involved (GL, sub-ledger, source systems, interfaces). Key roles (initiator / approver / recorder / reviewer). Process-flow diagram referenced in appendix.
+  - heading: Financial Statement Risks
+    min_words: 400
+    required: true
+    guidance: Material financial-statement risks addressed by this process — revenue recognition / cash handling / inventory valuation / receivable aging / payable timing / accrual accuracy / consolidation / close completeness. Tie each risk to specific financial-statement accounts + assertions.
+  - heading: Key Controls
+    min_words: 600
+    required: true
+    guidance: Control-by-control documentation. For each control — control ID, description, type (preventive / detective / corrective), nature (manual / ITGC / IT-dependent manual / automated), frequency (continuous / daily / weekly / monthly / quarterly), owner (role, not named individual), evidence of execution (e.g. system report / signed review / email confirmation), compensating control if the primary control has a gap.
+  - heading: Segregation of Duties
+    min_words: 350
+    required: true
+    guidance: SoD matrix for the process cycle. Incompatible duty pairs identified (e.g. custody / authorisation / record-keeping separation). SoD implementation — which roles are separated, compensating controls where separation isn't feasible, monitoring controls for SoD conflicts.
+  - heading: IT General Controls (ITGCs)
+    min_words: 300
+    required: true
+    guidance: ITGCs supporting the process — logical access, change management, operations, data backup + recovery. Systems covered. Reliance on SOC 1 Type II reports for third-party-hosted systems (cite report + auditor + coverage period).
+  - heading: Testing Approach
+    min_words: 400
+    required: true
+    guidance: Control-testing methodology — design effectiveness testing vs operating effectiveness testing. Sample sizes per control frequency (e.g. 2 samples per quarterly control, 25 per monthly, 40 per weekly, daily + continuous per specific guidance). Test-of-one vs sample-testing rationale. Re-performance vs observation vs inspection methodology.
+  - heading: Control Gaps + Deficiencies
+    min_words: 400
+    required: true
+    guidance: Known control gaps, control deficiencies (prior-year), material weaknesses (if any — these trigger disclosure obligations), significant deficiencies (remediation-required but not material-weakness-level). Remediation-plan status for each. Auditor position on each.
+  - heading: Recent Changes + Risk Assessment
+    min_words: 300
+    required: true
+    guidance: Process changes in the reporting period — new system implementations, personnel changes, organisational restructuring affecting the process. Re-risk-assessment triggered by changes. Update to control-documentation reflecting the changes.
+  - heading: Appendix
+    min_words: 300
+    required: true
+    guidance: Process-flow diagrams, control matrix table, SoD matrix table, IT system inventory + SOC report list, prior-period remediation status log.

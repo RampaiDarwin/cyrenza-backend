@@ -14,9 +14,6 @@ author to consciously declare the change rather than let it slip.
 
 from __future__ import annotations
 
-import pytest
-
-
 EXPECTED_ROUTES: set[tuple[str, str]] = {
     # tenants.py
     ("GET", "/admin/tenants"),
@@ -104,8 +101,9 @@ def test_no_unexpected_routes_snuck_in():
 def test_public_import_path_preserved():
     """``from cyrenza.routers.admin import router`` must still work so
     callers that imported the monolith don't need to change."""
-    from cyrenza.routers.admin import router
     from fastapi import APIRouter
+
+    from cyrenza.routers.admin import router
     assert isinstance(router, APIRouter)
 
 

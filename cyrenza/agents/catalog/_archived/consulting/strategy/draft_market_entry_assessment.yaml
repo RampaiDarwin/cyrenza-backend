@@ -1,0 +1,66 @@
+workflow_id: consulting.strategy.draft-market-entry-assessment
+name: Draft Market Entry Assessment
+
+catalog:
+  vertical: consulting
+  practice_area: strategy
+  deliverable_type: memo
+  jurisdictions: [us, uk, eu]
+  description: |
+    Produces a market-entry assessment for a named target market.
+    Covers market size + growth, competitive landscape, regulatory
+    barriers, channel structure, capability fit, financial outlook
+    (3-5yr P&L), required investment, and go/no-go recommendation
+    with phasing.
+  estimated_duration_seconds: 480
+  required_inputs:
+    - id: target_market_definition
+      label: Target market (geography + segment + product scope)
+      type: text
+      required: true
+    - id: company_capabilities
+      label: Company's current capabilities + assets
+      type: vault_file
+      accepts: [pdf, docx, pptx]
+      required: true
+
+spec:
+  agent_id: market-research-ops
+  intent: |
+    Produce a market-entry assessment for the named target market
+    + company.
+  procedure: |
+    1. document_extract on company capabilities.
+    2. web_search for target market size + growth (TAM / SAM / SOM
+       triangulation across at least 3 sources).
+    3. web_search for competitor landscape + share dynamics.
+    4. web_search (regulatory backend) for entry barriers + licensing
+       requirements.
+    5. firm_knowledge_check on "market entry assessment template
+       go/no-go" for firm structure.
+    6. Synthesize a memo with:
+       - Executive summary + recommendation (Enter / Don't Enter /
+         Enter Phased)
+       - Market overview (size, growth, segments)
+       - Competitive landscape (top 5 players, share, positioning)
+       - Regulatory + structural barriers
+       - Channel structure (direct / indirect / hybrid)
+       - Capability fit assessment (what we have / what we need)
+       - Financial outlook (3-5yr P&L scenario)
+       - Required investment (capex + opex year 1-3)
+       - Risks (top 5 ranked)
+       - Recommended phasing (if Enter Phased)
+  house_rules: |
+    - Numeric claims must carry citation markers — [PROV:...] for
+      company docs, [WEB:...] for market research, [CAPIQ:...]
+      where applicable.
+    - Market sizing: triangulate from at least 3 sources; flag
+      single-source claims as low-confidence.
+    - Competitive shares: flag when sources disagree by > 20% on
+      market share.
+    - Recommendation requires either "Enter / Don't Enter / Enter
+      Phased" — never "consider" or "explore further" without
+      explicit rationale.
+    - Required investment: capex + opex separately; never pool.
+  output_template_id: null
+  plan_mode_policy: always

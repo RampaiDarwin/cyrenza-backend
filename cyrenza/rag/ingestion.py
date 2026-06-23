@@ -7,10 +7,9 @@ with contextual headers for improved retrieval.
 from __future__ import annotations
 
 import hashlib
-import re
+from typing import Any
 
 import structlog
-from typing import Any
 
 from cyrenza.config import get_settings
 from cyrenza.rag.embeddings import async_embed_batch
@@ -32,6 +31,9 @@ async def ingest_document(
     domain: str = "",
     use_hierarchical: bool | None = None,
     db: Any = None,
+    *,
+    provenance_source: str | None = None,
+    firm_knowledge_class: str | None = None,
 ) -> int:
     """
     Chunk a document, embed chunks, store in vector DB.
@@ -41,6 +43,19 @@ async def ingest_document(
     - Creates parent chunks (2048 tokens) and child chunks (256 tokens)
     - Prepends contextual headers to child chunks before embedding
     - Stores both parents and children; search matches children, expands to parents
+
+    Phase H (2026-05-16):
+        provenance_source — HOW the chunk reached the corpus (one of
+            ``cyrenza.knowledge.policies.PROVENANCE_SOURCES``). Defaults
+            to ``"user_upload"`` when not specified — the safest
+            assumption for a caller that hasn't been updated to thread
+            the kwarg yet (the vault upload path is the most common
+            ingestion source).
+        firm_knowledge_class — WHAT KIND of content (one of
+            ``cyrenza.knowledge.policies.FIRM_KNOWLEDGE_CLASSES``).
+            Defaults to ``"unclassified"`` so the auto-classifier
+            (H.2) can pick it up on next pass and the firm-work
+            denial check is conservative until classification runs.
     """
     settings = get_settings()
     if use_hierarchical is None:
@@ -67,6 +82,38 @@ async def ingest_document(
 
     if not chunks:
         return 0
+
+    # Phase H (2026-05-16) — stamp every chunk with the two-column
+    # classification before embed + store. We use sensible defaults
+    # for callers that haven't been updated to thread the kwargs:
+    #   * user_upload — the default ingestion path is "user dragged
+    #     a file into the vault". Connectors override to
+    #     connector_sync; Cyrenza-artifact auto-ingest overrides to
+    #     cyrenza_artifact via the knowledge/ingest.py path.
+    #   * unclassified — the auto-classifier (H.2) replaces this on
+    #     next pass; the firm-work denial check treats unclassified
+    #     as not-firm-work so the safety property holds even when
+    #     the classifier has not yet run.
+    from cyrenza.knowledge.policies import (
+        FIRM_KNOWLEDGE_CLASSES,
+        PROVENANCE_SOURCES,
+        FirmKnowledgeClass,
+        ProvenanceSource,
+    )
+    _resolved_prov = (
+        provenance_source if provenance_source in PROVENANCE_SOURCES
+        else ProvenanceSource.USER_UPLOAD.value
+    )
+    _resolved_class = (
+        firm_knowledge_class if firm_knowledge_class in FIRM_KNOWLEDGE_CLASSES
+        else FirmKnowledgeClass.UNCLASSIFIED.value
+    )
+    for chunk in chunks:
+        # Don't clobber a value the caller already set on the chunk
+        # itself (the knowledge/ingest.py path sets firm_knowledge_*
+        # directly so cyrenza_artifact chunks come in pre-tagged).
+        chunk.setdefault("provenance_source", _resolved_prov)
+        chunk.setdefault("firm_knowledge_class", _resolved_class)
 
     # 2. Embed all chunks
     # For children with contextual headers, embed the header+content (not stored in content field)

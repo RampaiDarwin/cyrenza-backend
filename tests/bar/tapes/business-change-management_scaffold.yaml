@@ -1,0 +1,38 @@
+# Auto-generated tape skeleton for business-change-management.
+# REPLACE BEFORE COMMITTING:
+#   * `events` placeholders with the actual recorded sequence.
+#   * `expected_outcome` thresholds tuned to the archetype.
+# Industry: business · Archetype: planning
+# Produces: change_management_orchestration_memo, change_management_plan, change_story_narrative
+
+agent_id: business-change-management
+user_message: We're a $4B financial-services firm executing a $40M Salesforce + Workday
+  + ServiceNow tri-platform transformation across 12,000 employees over 24 months.
+  CIO + CHRO + COO want a change-management strategy + stakeholder plan + communication
+  roadmap + training + sustainment program.
+events:
+- type: text_delta
+  text: 'Building the change-management strategy for the $4B financial-services firm
+    tri-platform transformation. DIAGNOSTIC + STRATEGY Scope: Salesforce (CRM; 6,200
+    users); Workday (HCM + payroll + procuremen'
+- type: tool_use
+  tool_name: create_artifact
+  tool_input:
+    artifact_type: change_management_orchestration_memo
+- type: tool_result
+  tool_name: create_artifact
+  output:
+    artifact_id: placeholder
+    success: true
+- type: text_block_end
+- type: text_delta
+  text: 'Flags: placeholder note; replace with an honest flag describing a real assumption
+    or limitation.'
+expected_outcome:
+  artifact_emitted: true
+  artifact_type: change_management_orchestration_memo
+  no_duplicate_flags: true
+  no_tool_status_narration: true
+  no_announce_without_tool: true
+  no_past_tense_fabrication: true
+  min_text_chars: 100

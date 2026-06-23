@@ -6,8 +6,9 @@ Multi-tenant via namespace isolation. Supports parent-child chunks.
 from __future__ import annotations
 
 import asyncio
-import structlog
 from typing import Any
+
+import structlog
 
 from cyrenza.config import get_settings
 
@@ -43,6 +44,18 @@ _DOC_PROPERTIES = [
     ("firm_knowledge_discoverable_by", "TEXT"),  # tenant_wide | workspace_only | creator_only
     ("firm_knowledge_creator_id", "TEXT"),
     ("firm_knowledge_workspace_id", "TEXT"),
+    # Phase H (2026-05-16) — two-column firm-knowledge classification.
+    # ``provenance_source`` — HOW the chunk reached the corpus.
+    # ``firm_knowledge_class`` — WHAT KIND of content it is from the
+    # firm's perspective. Both default to empty string for back-compat
+    # with chunks ingested pre-Phase-H; the firm_knowledge_search +
+    # firm_knowledge_check + denial-check pipelines treat empty +
+    # "unclassified" identically. See
+    # ``cyrenza.knowledge.policies.ProvenanceSource`` +
+    # ``cyrenza.knowledge.policies.FirmKnowledgeClass`` for the
+    # complete enumerations.
+    ("provenance_source", "TEXT"),
+    ("firm_knowledge_class", "TEXT"),
 ]
 
 _MEMORY_PROPERTIES = [
@@ -257,6 +270,7 @@ class VectorStore:
         # ``tenant_id:source_id:chunk_id`` — the tenant prefix keeps
         # cross-tenant UUIDs disjoint even if chunk_id collides.
         import uuid as _uuid
+
         from cyrenza.config import get_settings as _gs
         deterministic = getattr(
             _gs(), "vault_deterministic_chunk_uuids_enabled", True,
@@ -304,6 +318,16 @@ class VectorStore:
                         ),
                         "firm_knowledge_workspace_id": chunk.get(
                             "firm_knowledge_workspace_id", "",
+                        ),
+                        # Phase H — two-column classification. Empty
+                        # string default keeps back-compat with chunks
+                        # ingested pre-Phase-H; the auto-classifier +
+                        # connector / seeding paths populate these.
+                        "provenance_source": chunk.get(
+                            "provenance_source", "",
+                        ),
+                        "firm_knowledge_class": chunk.get(
+                            "firm_knowledge_class", "",
                         ),
                     }
                     kwargs: dict[str, Any] = {"properties": props, "vector": vector}
@@ -402,7 +426,20 @@ class VectorStore:
                 if query_text:
                     import weaviate.classes.query as wq_hybrid
                     fusion = getattr(wq_hybrid, "HybridFusion", None)
-                    fusion_type = fusion.RECIPROCAL_RANKED if fusion else None
+                    # RELATIVE_SCORE normalises the fused score to 0–1, which is
+                    # the scale every threshold in the pipeline assumes
+                    # (semantic_search min_score=0.3, the 1.0-distance near_vector
+                    # fallback). RANKED/RECIPROCAL_RANKED emit rank-fusion scores
+                    # (~1/(60+rank) ≈ 0.016) that silently fail those thresholds
+                    # and return zero results. Fall back to rank fusion only if
+                    # the client lacks RELATIVE_SCORE.
+                    fusion_type = None
+                    if fusion is not None:
+                        fusion_type = (
+                            getattr(fusion, "RELATIVE_SCORE", None)
+                            or getattr(fusion, "RANKED", None)
+                            or getattr(fusion, "RECIPROCAL_RANKED", None)
+                        )
 
                     hybrid_kwargs = dict(
                         query=query_text,
@@ -482,6 +519,18 @@ class VectorStore:
                         ),
                         "firm_knowledge_workspace_id": obj.properties.get(
                             "firm_knowledge_workspace_id", "",
+                        ),
+                        # Phase H — two-column classification. Empty
+                        # default for back-compat with pre-Phase-H
+                        # chunks. firm_knowledge_search +
+                        # firm_knowledge_check + the unified-corpus
+                        # aggregator read these to gate citation +
+                        # denial-check semantics.
+                        "provenance_source": obj.properties.get(
+                            "provenance_source", "",
+                        ),
+                        "firm_knowledge_class": obj.properties.get(
+                            "firm_knowledge_class", "",
                         ),
                     })
 
@@ -568,21 +617,28 @@ class VectorStore:
         self,
         chunk_ids: list[str],
         tenant_id: str,
-    ) -> dict[str, dict[str, Any]]:
+    ) -> dict[str, dict[str, Any]] | None:
         """Fetch chunks by Weaviate UUID for ANY chunk_type.
 
         Phase A4 — provenance resolution. Returns a dict keyed on the
         canonical chunk_id (UUID string) so the caller can detect missing
-        chunks via key absence. Empty dict when the vector store is
-        unavailable (fail-open); callers MUST treat absence as
-        "validation skipped", not as "chunk is fabricated".
+        chunks via key absence.
+
+        2026-06-11 tri-state contract: returns ``None`` when the store is
+        UNAVAILABLE (no client / query error — caller must SKIP
+        validation), and ``{}`` when the store answered and none of the
+        ids exist (legitimately means every queried id is fabricated —
+        caller should FAIL those markers). The old contract conflated the
+        two, so fabricated citations were skipped as "unavailable".
 
         Unlike :meth:`_fetch_by_chunk_ids` this does NOT filter by
         ``chunk_type`` — a PROV marker may point at a parent, child,
         or standard chunk and all are legitimate citation anchors.
         """
         _require_tenant_id(tenant_id, "get_chunks_by_ids")
-        if self._client is None or not chunk_ids:
+        if self._client is None:
+            return None
+        if not chunk_ids:
             return {}
 
         dedup_ids = list(dict.fromkeys(chunk_ids))  # preserve order, drop dupes
@@ -593,11 +649,37 @@ class VectorStore:
 
             results: dict[str, dict[str, Any]] = {}
             try:
-                filters = wq.Filter.by_property("tenant_id").equal(tenant_id)
+                # 2026-06-11 — the pre-fix query fetched the first N chunks
+                # of the WHOLE TENANT and intersected with the wanted ids:
+                # for any tenant with more chunks than the page size the
+                # queried ids almost never sat inside that arbitrary page,
+                # so PROV validation reported "weaviate_unavailable" while
+                # Weaviate was up and the chunks existed. Filter by the
+                # ids themselves — UUID-shaped ids via by_id(), anything
+                # else via the chunk_id_str property, arms OR'd together.
+                import uuid as _uuid
+
+                def _is_uuid(v: str) -> bool:
+                    try:
+                        _uuid.UUID(v)
+                        return True
+                    except (ValueError, AttributeError, TypeError):
+                        return False
+
+                # NOTE: chunk_id_str is NOT a schema property on
+                # CyrenzaDocuments (filtering on it hard-fails with a GRPC
+                # schema error — live-verified 2026-06-11); ids resolve by
+                # Weaviate UUID only. Non-UUID ids can't resolve — same
+                # outcome as pre-fix, now explicit.
+                uuid_ids = [i for i in dedup_ids if _is_uuid(i)]
+                if not uuid_ids:
+                    return {}
+                filters = (
+                    wq.Filter.by_property("tenant_id").equal(tenant_id)
+                    & wq.Filter.by_id().contains_any(uuid_ids)
+                )
                 response = collection.query.fetch_objects(
                     filters=filters,
-                    # Allow some headroom so a tenant's small result set
-                    # doesn't accidentally miss the queried ids.
                     limit=max(len(dedup_ids) * 2, 50),
                 )
                 wanted = set(dedup_ids)
@@ -619,13 +701,13 @@ class VectorStore:
                             obj.properties.get("content", "")[:200]
                         ),
                     }
-            # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
+            # rationale: vector store best-effort; tri-state contract — None signals "store unavailable, skip validation"
             except Exception as e:
                 logger.warning(
                     "get_chunks_by_ids_failed",
                     error=str(e)[:200], tenant_id=tenant_id,
                 )
-                return {}
+                return None
 
             return results
 
@@ -740,7 +822,6 @@ class VectorStore:
             return set()
 
         def _sync_list() -> set[str]:
-            import weaviate.classes.query as wq
             collection = self._client.collections.get(COLLECTION_NAME)
             seen: set[str] = set()
             # Weaviate returns up to ``limit`` per call; we page until
@@ -770,6 +851,123 @@ class VectorStore:
         except Exception as e:
             logger.warning(f"list_source_ids failed: {e}")
             return set()
+
+    async def firm_knowledge_corpus_audit(
+        self,
+        tenant_id: str,
+        *,
+        firm_knowledge_class: str | None = None,
+        provenance_source: str | None = None,
+        limit: int = 50,
+    ) -> dict[str, Any]:
+        """Admin transparency over the firm-knowledge corpus (M4 Phase 1).
+
+        Returns server-side aggregate counts grouped by
+        ``firm_knowledge_class`` and ``provenance_source`` (cheap +
+        accurate — the headline "what's indexed" numbers), plus a
+        document-level sample page (deduped by ``source_id``) honouring
+        the optional class / provenance filter. Read-only; never mutates
+        the index.
+        """
+        _require_tenant_id(tenant_id, "firm_knowledge_corpus_audit")
+        _empty = {
+            "counts_by_class": {}, "counts_by_provenance": {},
+            "total": 0, "items": [], "truncated": False,
+        }
+        if self._client is None:
+            await self.connect()
+            if self._client is None:
+                return dict(_empty)
+
+        def _sync() -> dict[str, Any]:
+            import weaviate.classes.aggregate as wa
+            import weaviate.classes.query as wq
+
+            collection = self._client.collections.get(COLLECTION_NAME)
+            base = wq.Filter.by_property("tenant_id").equal(tenant_id)
+
+            def _grouped(prop: str) -> dict[str, int]:
+                try:
+                    res = collection.aggregate.over_all(
+                        filters=base,
+                        group_by=wa.GroupByAggregate(prop=prop),
+                        total_count=True,
+                    )
+                    out: dict[str, int] = {}
+                    for g in res.groups:
+                        key = g.grouped_by.value if g.grouped_by else ""
+                        out[str(key) if key else "(unset)"] = int(
+                            g.total_count or 0
+                        )
+                    return out
+                # rationale: aggregate best-effort; an empty group map degrades the audit, not the request
+                except Exception as e:
+                    logger.warning(f"corpus_audit aggregate {prop} failed: {e}")
+                    return {}
+
+            counts_by_class = _grouped("firm_knowledge_class")
+            counts_by_provenance = _grouped("provenance_source")
+            total = sum(counts_by_class.values()) if counts_by_class else 0
+
+            # Document-level browse page. Apply optional filters, then
+            # dedup chunks → one row per source_id (over-fetch so the
+            # deduped page can still fill ``limit``).
+            filt = base
+            if firm_knowledge_class:
+                filt = filt & wq.Filter.by_property(
+                    "firm_knowledge_class"
+                ).equal(firm_knowledge_class)
+            if provenance_source:
+                filt = filt & wq.Filter.by_property(
+                    "provenance_source"
+                ).equal(provenance_source)
+
+            page = max(1, int(limit))
+            fetch_limit = page * 4
+            resp = collection.query.fetch_objects(
+                filters=filt,
+                limit=fetch_limit,
+                return_properties=[
+                    "source_id", "source_name", "firm_knowledge_class",
+                    "provenance_source", "domain", "content",
+                    "firm_knowledge_artifact_id",
+                ],
+            )
+            seen: dict[str, dict] = {}
+            for obj in resp.objects:
+                p = obj.properties or {}
+                sid = str(p.get("source_id") or "")
+                if not sid:
+                    continue
+                if sid in seen:
+                    seen[sid]["chunk_count"] += 1
+                    continue
+                content = p.get("content") or ""
+                seen[sid] = {
+                    "source_id": sid,
+                    "source_name": p.get("source_name") or "",
+                    "firm_knowledge_class": p.get("firm_knowledge_class") or "",
+                    "provenance_source": p.get("provenance_source") or "",
+                    "domain": p.get("domain") or "",
+                    "artifact_id": p.get("firm_knowledge_artifact_id") or "",
+                    "preview": content[:200],
+                    "chunk_count": 1,
+                }
+            items = list(seen.values())[:page]
+            return {
+                "counts_by_class": counts_by_class,
+                "counts_by_provenance": counts_by_provenance,
+                "total": total,
+                "items": items,
+                "truncated": len(resp.objects) >= fetch_limit,
+            }
+
+        try:
+            return await asyncio.to_thread(_sync)
+        # rationale: vector store best-effort; an empty audit is acceptable when Weaviate is degraded
+        except Exception as e:
+            logger.warning(f"firm_knowledge_corpus_audit failed: {e}")
+            return dict(_empty)
 
     # -----------------------------------------------------------------
     # Memory-specific operations (CyrenzaMemories collection)

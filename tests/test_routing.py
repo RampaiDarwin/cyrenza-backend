@@ -18,9 +18,8 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from cyrenza.agents.router import (
-    RouteDecision,
-    TenantContext,
     CandidateAgent,
+    TenantContext,
     route_to_agent,
 )
 
@@ -353,8 +352,69 @@ class TestRoutingCascadeMocked:
         mock_llm.assert_called_once()
 
     @pytest.mark.asyncio
-    async def test_noise_level_skips_llm_and_falls_back(self, agent_registry):
-        """top < noisy threshold → LLM won't help, deterministic fallback."""
+    async def test_low_signal_escalates_to_llm_tiebreak(self, agent_registry):
+        """top < noisy threshold → LLM tiebreak still runs (NEW CONTRACT).
+
+        The earlier shape was "below noise floor, skip LLM, deterministic
+        fallback" — but that produced bad routing decisions for
+        legitimate prompts whose embedding score was muddied by
+        numerical content (e.g. M&A fairness-opinion prompts loaded
+        with dollar figures). The new contract: every uncertain case
+        escalates to LLM tiebreak. Only the empty-candidates case
+        (embedding service down) returns the alphabetic fallback.
+        """
+        candidates = [
+            CandidateAgent(
+                agent_id="general-assistant",
+                score=0.15,
+                industry="business",
+            ),
+            CandidateAgent(
+                agent_id="test-analyst",
+                score=0.10,
+                industry="finance",
+            ),
+        ]
+        # When LLM tiebreak picks one of the candidates, that wins.
+        with (
+            patch(
+                "cyrenza.agents.router.is_embeddings_ready",
+                return_value=True,
+            ),
+            patch(
+                "cyrenza.agents.router._embedding_matrix",
+                new=object(),
+            ),
+            patch(
+                "cyrenza.agents.router._route_by_embedding",
+                return_value=(candidates, 5.0),
+            ),
+            patch(
+                "cyrenza.agents.router._route_by_llm",
+                new_callable=AsyncMock,
+                return_value=candidates[0],  # LLM picks general-assistant
+            ) as mock_llm,
+        ):
+            agent, decision = await route_to_agent(
+                "qwerty asdf zxcv",
+                agent_registry,
+                tenant_ctx=make_permissive_tenant_context(),
+            )
+
+        # New contract: LLM tiebreak ALWAYS runs for low-confidence cases.
+        mock_llm.assert_called_once()
+        assert decision.source == "llm"
+        assert decision.agent_id == "general-assistant"
+
+    @pytest.mark.asyncio
+    async def test_low_signal_llm_failure_falls_back(self, agent_registry):
+        """When LLM tiebreak fires AND fails, semantic fallback fires.
+
+        The fallback decision now picks the top-embedding-score candidate
+        (semantic guess) instead of the alphabetic-first agent. This
+        protects against the "actuarial-modeling always wins because it
+        sorts first" failure mode.
+        """
         candidates = [
             CandidateAgent(
                 agent_id="general-assistant",
@@ -383,7 +443,7 @@ class TestRoutingCascadeMocked:
             patch(
                 "cyrenza.agents.router._route_by_llm",
                 new_callable=AsyncMock,
-                return_value=None,
+                return_value=None,  # LLM picks nothing
             ) as mock_llm,
         ):
             agent, decision = await route_to_agent(
@@ -392,18 +452,30 @@ class TestRoutingCascadeMocked:
                 tenant_ctx=make_permissive_tenant_context(),
             )
 
-        # Noise path skips LLM entirely
-        mock_llm.assert_not_called()
+        # LLM was given the chance even at low signal
+        mock_llm.assert_called_once()
         assert decision.source == "fallback"
-        assert decision.confidence_tier == "low"
+        # Semantic fallback: picks the TOP embedding candidate, not alphabet
+        assert decision.agent_id == "general-assistant"
 
     @pytest.mark.asyncio
-    async def test_llm_returns_none_falls_back(self, agent_registry):
-        """LLM returned the 'none' escape hatch → deterministic fallback."""
+    async def test_llm_returns_none_degrades_to_top_embedding(self, agent_registry):
+        """LLM unavailable (None) but top embedding match is decent (>= medium)
+        → graceful degradation to source=embedding (flagged ambiguous), NOT
+        fallback.
+
+        This is the graceful-degradation contract: when the gate wants an LLM
+        tiebreak but the router LLM is down/timed-out/'none', a top1 at or above
+        the medium threshold is still a far better answer than the deterministic
+        fallback, so we accept it as source=embedding and set is_ambiguous so the
+        caller can optionally offer disambiguation. Contrast
+        test_low_signal_llm_failure_falls_back, where top1 is below the noise
+        floor and fallback IS the correct outcome.
+        """
         candidates = [
             CandidateAgent(
                 agent_id="test-analyst",
-                score=0.55,
+                score=0.55,  # >= medium threshold (0.45) → degrade, don't fall back
                 industry="finance",
             ),
             CandidateAgent(
@@ -437,7 +509,9 @@ class TestRoutingCascadeMocked:
                 tenant_ctx=make_permissive_tenant_context(),
             )
 
-        assert decision.source == "fallback"
+        assert decision.source == "embedding"
+        assert agent.agent_id == "test-analyst"  # the top embedding candidate
+        assert decision.is_ambiguous is True
 
     @pytest.mark.asyncio
     async def test_no_embeddings_no_candidates_falls_back(self, agent_registry):
@@ -494,3 +568,36 @@ class TestFallbackIsDeterministic:
 
         assert a1.agent_id == a2.agent_id
         assert d1.source == d2.source == "fallback"
+
+    @pytest.mark.asyncio
+    async def test_keyword_fallback_beats_alphabetic_when_embeddings_down(
+        self, agent_registry
+    ):
+        """Embeddings down + a real query: degrade to KEYWORD routing, not
+        alphabetic luck.
+
+        ``cre-valuation`` sorts first alphabetically, so the pre-fix path sent
+        every message there while embeddings were dead (the founder's "routing
+        always picks the same agent"). With finance keywords in the message,
+        the degraded path must still land on ``test-analyst``.
+        """
+        with (
+            patch(
+                "cyrenza.agents.router.is_embeddings_ready",
+                return_value=False,
+            ),
+            patch(
+                "cyrenza.agents.router._embedding_matrix",
+                new=None,
+            ),
+        ):
+            agent, decision = await route_to_agent(
+                "credit risk valuation portfolio assessment",
+                agent_registry,
+                tenant_ctx=make_permissive_tenant_context(),
+            )
+
+        assert agent.agent_id == "test-analyst"  # keyword winner, not alphabetic
+        assert decision.source == "fallback"
+        assert decision.confidence_tier == "low"
+        assert "keyword fallback" in decision.reason

@@ -18,7 +18,7 @@ produced in place of the baseline.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
@@ -114,7 +114,7 @@ async def run_edit_clustering(
     if min_cluster is None:
         min_cluster = int(getattr(settings, "learning_edit_cluster_min", 5) or 5)
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=max(1, window_days))
+    cutoff = datetime.now(UTC) - timedelta(days=max(1, window_days))
 
     stmt = (
         select(WorkflowOutputEditRow)

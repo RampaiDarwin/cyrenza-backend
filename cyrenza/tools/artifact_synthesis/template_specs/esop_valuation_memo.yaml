@@ -1,0 +1,78 @@
+id: esop_valuation_memo
+name: ESOP / 409A Valuation Memo
+guidance: >-
+  Independent-valuator memo for an Employee Stock Ownership Plan
+  or a § 409A valuation of a private company's common stock. ESOP
+  valuations for trustee use face ERISA fiduciary scrutiny;
+  § 409A valuations must meet presumption-of-reasonableness safe
+  harbour. Independence + methodology + marketability discount
+  critical.
+vertical: finance
+sub_domain: Valuation
+region: US
+aliases:
+  - "esop valuation memo"
+  - "409a valuation memo"
+  - "esop valuation"
+  - "409a valuation"
+  - "common stock valuation memo"
+document_dna: >-
+  Voice and conventions of an ESOP / 409A valuation memo: (1) Independent-
+  valuator voice — ESOP valuations face ERISA fiduciary scrutiny; 409A
+  valuations must meet the IRS safe-harbour. (2) Applies the income and market
+  approaches. (3) States discounts and adjustments (DLOM, minority) with
+  rationale. (4) The final value conclusion reconciles the approaches. (5)
+  Assumptions, limiting conditions, and appraiser independence close it;
+  defensible independent register.
+required_inputs:
+  - The engagement scope (ESOP / 409A)
+  - The company financials
+  - Industry / economic conditions
+  - The valuation approaches
+  - Discounts
+  - The as-of date
+sections:
+  - heading: Engagement + Scope
+    min_words: 250
+    required: true
+    guidance: Client (company or ESOP trustee), valuation purpose (ESOP transaction, ESOP annual, § 409A), valuation date, effective-date convention, independence statement per ERISA / § 409A rules.
+  - heading: Methodology Overview
+    min_words: 300
+    required: true
+    guidance: Three approaches considered — income approach (DCF), market approach (trading comps + precedent transactions), asset approach (for non-operating / holding companies). Weighting rationale. § 409A safe-harbour framework (private-company presumption).
+  - heading: Company Profile
+    min_words: 300
+    required: true
+    guidance: Company history, ownership structure, business model, products / services, geography, management, operating history, risk factors.
+  - heading: Industry + Economic Conditions
+    min_words: 250
+    required: true
+    guidance: Industry-specific factors, growth drivers, competitive dynamics, cyclicality, regulatory context, economic-cycle positioning at valuation date.
+  - heading: Financial Performance
+    min_words: 350
+    required: true
+    guidance: Historical performance (revenue, EBITDA, margins, cash generation). Normalisations for non-recurring items. Projections (management + independent review). Capital expenditures + working-capital cycles.
+  - heading: Income Approach
+    min_words: 400
+    required: true
+    guidance: DCF — projected FCF, WACC build (including specific-company-risk premium + size premium for smaller private companies), terminal value (Gordon growth). Output value indication.
+  - heading: Market Approach
+    min_words: 400
+    required: true
+    guidance: Trading-comparables methodology + multiples. Precedent-transactions methodology + multiples. Control-premium consideration. Size-discount application. Output value indications.
+  - heading: Discounts + Adjustments
+    min_words: 350
+    required: true
+    guidance: DLOM (discount for lack of marketability) — empirical-study ranges, restricted-stock studies, pre-IPO studies, option-pricing models. DLOC (discount for lack of control) where applicable. Subject-company-specific factors.
+  - heading: Final Value Conclusion
+    min_words: 300
+    required: true
+    guidance: Reconciliation of approaches. Weighted indication. Final per-share value. Sanity checks (per-share vs annual earnings, implied revenue multiple, implied EBITDA multiple, cross-check vs similar-stage private companies).
+  - heading: Assumptions + Limiting Conditions
+    min_words: 300
+    required: true
+    guidance: Standard assumptions + limitations. Sources of information relied upon. Representations from management. Reliance restrictions (valuation intended for ESOP / § 409A, no third-party reliance without consent). Effective-date-specific.
+  - heading: Appraiser Credentials + Independence
+    min_words: 250
+    required: true
+    guidance: Appraiser credentials (ASA / CFA / accreditations per ERISA), independence + no-contingent-fee statement, prior-engagement disclosures if any.

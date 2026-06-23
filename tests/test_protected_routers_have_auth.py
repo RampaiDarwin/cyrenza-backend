@@ -13,7 +13,6 @@ regression can land.
 
 from __future__ import annotations
 
-
 # Routes that legitimately don't require authentication.
 PUBLIC_ROUTES: set[str] = {
     "/health",
@@ -25,9 +24,23 @@ PUBLIC_ROUTES: set[str] = {
     "/v1/auth/login",
     "/v1/auth/signup",
     "/v1/auth/refresh",
+    # Deliberately tokenless (remediation Phase 0.1): possession of the
+    # refresh token authorizes its own revocation, and logout must work
+    # even after the access token expires. Same trust class as /refresh.
+    # (The endpoint shipped in 183dce7 without this allowlist entry.)
+    "/v1/auth/logout",
     "/v1/auth/accept-invite",
+    # Dev-only auto-login for admin + workspace dev preview routes.
+    # Returns 404 outside environment=development.
+    "/v1/auth/dev-token",
     # OAuth callback uses CSRF state token, not a session JWT.
     "/v1/connectors/oauth/callback",
+    # Phase I (2026-05-16) — MCP server discovery endpoint.
+    # Unauthenticated by design (returns server identity +
+    # capabilities + tool surface for service-discovery tools +
+    # marketplace listings + health checks). The authenticated
+    # surface is /v1/mcp/messages.
+    "/v1/mcp/manifest",
 }
 
 

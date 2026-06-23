@@ -21,8 +21,6 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-import pytest
-
 from cyrenza.tools.artifact_synthesis.prompts import (
     SYSTEM_PROMPT,
     _sanitize_narrative_for_prompt,

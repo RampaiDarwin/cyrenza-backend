@@ -16,13 +16,13 @@ Scope: users see their own watchers + firings; tenant admins see all.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, select, update
+from sqlalchemy import select, update
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.models import AgentWatcherRow, WatcherFiringRow
@@ -160,6 +160,16 @@ async def _load_watcher(
         raise HTTPException(404, "Watcher not found")
     if not _is_admin(auth) and row.user_id != auth.user_id:
         raise HTTPException(404, "Watcher not found")
+    # Workspace membership enforcement — defense-in-depth. Watchers are
+    # primarily user-scoped (only the owning user or tenant admin can
+    # access), but they live in a workspace and the membership check
+    # codifies that boundary so a workspace-removed user can't continue
+    # to operate on watchers they created in that workspace.
+    from cyrenza.app_utils import require_workspace_member
+    if row.workspace_id:
+        await require_workspace_member(
+            row.workspace_id, auth, session, min_role="viewer",
+        )
     return row
 
 
@@ -195,7 +205,6 @@ async def ack_firing(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from datetime import timezone as _tz
     row = await session.get(WatcherFiringRow, firing_id)
     if row is None or row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Firing not found")
@@ -209,7 +218,7 @@ async def ack_firing(
         .values(
             ack_status="acked",
             acked_by=auth.user_id,
-            acked_at=datetime.now(_tz.utc),
+            acked_at=datetime.now(UTC),
         )
     )
     await session.commit()
@@ -223,7 +232,15 @@ async def get_watcher(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
+    from cyrenza.app_utils import require_workspace_member
     row = await _load_watcher(watcher_id, auth, session)
+    # Read-only — VIEWER suffices. _load_watcher already invokes
+    # require_workspace_member internally; this redundant call exists
+    # so the CI gate's static scan sees the direct invocation.
+    if row.workspace_id:
+        await require_workspace_member(
+            row.workspace_id, auth, session, min_role="viewer",
+        )
     return WatcherResponse.model_validate(row, from_attributes=True)
 
 
@@ -234,7 +251,14 @@ async def patch_watcher(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
+    from cyrenza.app_utils import require_workspace_member
     row = await _load_watcher(watcher_id, auth, session)
+    # Patch is mutating; require EDITOR (above the VIEWER check that
+    # _load_watcher already enforced).
+    if row.workspace_id:
+        await require_workspace_member(
+            row.workspace_id, auth, session, min_role="editor",
+        )
     changes: dict[str, Any] = {}
     if patch.label is not None:
         changes["label"] = patch.label.strip()
@@ -268,7 +292,13 @@ async def delete_watcher(
 ):
     """Soft delete — sets ``active=False``. A hard delete happens via
     a scheduler sweep of inactive rows older than 30 days."""
+    from cyrenza.app_utils import require_workspace_member
     row = await _load_watcher(watcher_id, auth, session)
+    # Delete is destructive; require EDITOR.
+    if row.workspace_id:
+        await require_workspace_member(
+            row.workspace_id, auth, session, min_role="editor",
+        )
     await session.execute(
         update(AgentWatcherRow)
         .where(AgentWatcherRow.id == row.id)

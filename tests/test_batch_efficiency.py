@@ -24,16 +24,14 @@ from cyrenza.tools.batch.coercion import (
     coerce_date,
     coerce_extracted_fields,
     coerce_number,
-    coerce_value,
 )
 from cyrenza.tools.batch.models import (
+    EXTRACTED_META_FIELDS,
     DocumentCategory,
     DocumentRole,
-    EXTRACTED_META_FIELDS,
     ExtractionPlan,
 )
 from cyrenza.tools.batch.planner import _compute_dedup_groups
-
 
 # =============================================================================
 # coercion — date

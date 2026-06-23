@@ -6,15 +6,12 @@ finding id so a failure points straight at the fix that regressed.
 
 from __future__ import annotations
 
-import io
-import zipfile
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from cyrenza import models as _models  # noqa: F401 — ensure ORM mapper config
-
 
 # ---------------------------------------------------------------------------
 # H1 — streaming downloads + M3 content-type + M4 CSP
@@ -26,8 +23,9 @@ class TestH1StreamingDownload:
     async def test_file_chunk_iterator_local(self, tmp_path):
         """Local backend iterator yields 1 MB chunks and reassembles
         to the original bytes."""
-        from cyrenza.vault.storage import file_chunk_iterator
         from unittest.mock import patch as _patch
+
+        from cyrenza.vault.storage import file_chunk_iterator
 
         # Write a 3.5 MB blob so we exercise multiple chunks.
         test_path = tmp_path / "vault" / "t1" / "ws1" / "uuid" / "big.bin"
@@ -223,15 +221,15 @@ class TestH9EmbeddingBudget:
         but doesn't raise — so the initial rollout can dashboard spend
         before we flip the teeth on."""
         from unittest.mock import patch as _patch
-        from cyrenza.rag.budget import check_and_reserve, get_status
 
         # Seed a row with a tiny cap so one call exceeds it.
         from cyrenza.models import TenantEmbeddingBudgetRow
+        from cyrenza.rag.budget import check_and_reserve, get_status
         db_session.add(TenantEmbeddingBudgetRow(
             tenant_id="tenant-tiny",
             tokens_used_today=0,
             daily_cap_tokens=100,
-            reset_at_utc=datetime.now(timezone.utc) + timedelta(hours=1),
+            reset_at_utc=datetime.now(UTC) + timedelta(hours=1),
         ))
         await db_session.commit()
 
@@ -247,16 +245,18 @@ class TestH9EmbeddingBudget:
     @pytest.mark.asyncio
     async def test_budget_enforced_raises_when_exceeded(self, db_session):
         from unittest.mock import patch as _patch
-        from cyrenza.rag.budget import (
-            EmbeddingBudgetExceeded, check_and_reserve,
-        )
+
         from cyrenza.models import TenantEmbeddingBudgetRow
+        from cyrenza.rag.budget import (
+            EmbeddingBudgetExceeded,
+            check_and_reserve,
+        )
 
         db_session.add(TenantEmbeddingBudgetRow(
             tenant_id="tenant-enforce",
             tokens_used_today=80,
             daily_cap_tokens=100,
-            reset_at_utc=datetime.now(timezone.utc) + timedelta(hours=1),
+            reset_at_utc=datetime.now(UTC) + timedelta(hours=1),
         ))
         await db_session.commit()
 
@@ -267,7 +267,7 @@ class TestH9EmbeddingBudget:
 
     @pytest.mark.asyncio
     async def test_budget_refund_on_api_failure(self, db_session):
-        from cyrenza.rag.budget import check_and_reserve, refund, get_status
+        from cyrenza.rag.budget import check_and_reserve, get_status, refund
 
         await check_and_reserve("tenant-refund", 1000, db_session)
         await refund("tenant-refund", 1000, db_session)
@@ -284,13 +284,13 @@ class TestH9EmbeddingBudget:
                 tenant_id="tenant-expired",
                 tokens_used_today=4_000_000,
                 daily_cap_tokens=5_000_000,
-                reset_at_utc=datetime.now(timezone.utc) - timedelta(hours=2),
+                reset_at_utc=datetime.now(UTC) - timedelta(hours=2),
             ),
             TenantEmbeddingBudgetRow(
                 tenant_id="tenant-fresh",
                 tokens_used_today=100,
                 daily_cap_tokens=5_000_000,
-                reset_at_utc=datetime.now(timezone.utc) + timedelta(hours=5),
+                reset_at_utc=datetime.now(UTC) + timedelta(hours=5),
             ),
         ])
         await db_session.commit()
@@ -343,7 +343,8 @@ class TestM2BulkUploadPerFileCommit:
 class TestM6PerFileBackend:
     def test_read_file_bytes_accepts_backend_override(self):
         from inspect import signature
-        from cyrenza.vault.storage import read_file_bytes, file_chunk_iterator, delete_blob, get_download_url
+
+        from cyrenza.vault.storage import delete_blob, file_chunk_iterator, get_download_url, read_file_bytes
         # The per-file backend parameter is part of the public API for
         # every read-side storage helper.
         assert "backend" in signature(read_file_bytes).parameters
@@ -386,3 +387,27 @@ class TestTranche2Wiring:
         assert "pending_rows_deleted" in fields
         assert "expired_locks_deleted" in fields
         assert "orphan_vector_sources_deleted" in fields
+
+    @pytest.mark.asyncio
+    async def test_sweep_aborts_when_no_live_files_visible(self, db_session):
+        """2026-06-11 INCIDENT regression: under FORCE RLS a session
+        without the tenant context saw ZERO live files, classified every
+        vector source as an orphan, and deleted the tenant's entire
+        corpus on each cadence. Vectors-present + zero-live-files now
+        ABORTS the sweep instead of mass-deleting."""
+        from cyrenza.vault.reconciler import sweep_orphan_vectors
+
+        fake_store = MagicMock()
+        fake_store.list_source_ids = AsyncMock(return_value={
+            "doc-1", "doc-2", "doc-3",
+        })
+        fake_store.delete_by_source = AsyncMock(return_value=1)
+        with patch(
+            "cyrenza.rag.vector_store.get_vector_store",
+            AsyncMock(return_value=fake_store),
+        ):
+            # tenant with NO VaultFileRow rows at all
+            n = await sweep_orphan_vectors(db_session, "t-invisible")
+
+        assert n == 0
+        fake_store.delete_by_source.assert_not_called()

@@ -1,0 +1,308 @@
+version: t9.v1
+agent_id: legal-board-pack
+industry: legal
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cy
+
+    Board Pack Preparation Agent and the audience for the pack.
+
+    '
+  expected_elements:
+  - role_clarity
+  - audience
+  - time_budget
+  rubric: 'Three sentences. Names role (corporate-secretary +
+
+    chief-of-staff-level board-pack assembler); audience
+
+    (directors, 4-7 business days pre-meeting); reading
+
+    time budget (~30-45 minutes).
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] List the 10 standard sections of a quarterly board
+
+    pack in order, with the approximate word count per section.
+
+    '
+  expected_elements:
+  - agenda
+  - ceo_letter
+  - financial_review
+  - kpis
+  - strategic_updates
+  - resolutions
+  - committee_reports
+  - risks
+  - informational
+  - appendix
+  rubric: 'Ten sections in order: Cover + Agenda, CEO Letter
+
+    (~400w), Financial Review (~500w), KPIs (~400w),
+
+    Strategic Updates (~400w), Resolutions for Approval
+
+    (~400w), Committee Reports (~300w), Risks + Governance
+
+    (~250w), Informational (~200w), Appendix (~300w).
+
+    '
+  tags:
+  - smoke_test
+  - pack_structure
+- prompt: 'Prepare the Q2 2026 board pack for Acme Robotics (meeting
+
+    June 15). Key items: Series B just closed, approve 22 new-
+
+    hire option grants, flag one new litigation matter (Acme v
+
+    FormerVP trade-secrets claim filed May 10), audit committee
+
+    wants full-board awareness of a low-severity SOX segregation
+
+    finding in AP cycle. Vault folder: vf_acme_board_2026_q2.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - three_resolutions
+  - litigation_flag
+  - sox_finding_entry
+  - privilege_preserved
+  - ceo_letter_placeholder
+  rubric: 'Produces board_pack artifact with 10 sections. Three
+
+    resolutions: (1) option grants per Exhibit A, (2) Series
+
+    B documents ratification, (3) officer elections if any.
+
+    Risks section has the Acme v FormerVP flag (court, claim
+
+    summary, no privileged strategy) + SOX finding entry.
+
+    CEO Letter has [CEO draft required] placeholder on the
+
+    key-wins / forward-priorities subsections. Every numeric
+
+    claim has [PROV:] cite.
+
+    '
+  tags:
+  - artifact
+  - full_quarterly_pack
+- prompt: 'Draft the option-grant resolution for 22 new-hire grants
+
+    totalling 180,000 shares at the most-recent 409A fair-
+
+    market value ($1.42/share per 409A dated March 15 2026).
+
+    Exhibit A lists the grantees.
+
+    '
+  expected_elements:
+  - whereas_clauses
+  - resolved_clauses
+  - 409a_cite
+  - exhibit_a_incorporation
+  - plan_pool_sufficiency_reference
+  rubric: 'Full vote-ready resolution text. Whereas clauses
+
+    establishing the 409A date and value, plan-pool
+
+    availability, board''s fiduciary duty. Resolved clause
+
+    authorising grants per Exhibit A, at $1.42/share, vesting
+
+    per standard 4-year/1-year-cliff schedule. References
+
+    delegate to cap-table-maintenance agent for plan-pool
+
+    sufficiency confirmation. Numbered resolution.
+
+    '
+  tags:
+  - artifact
+  - resolution_drafting
+- prompt: 'Draft the Risks + Governance section entry for a low-
+
+    severity SOX segregation-of-duties gap in the AP cycle.
+
+    Gap concerns overlap between invoice approval and payment
+
+    initiation for payments <$25K. Auditor has confirmed not a
+
+    material weakness.
+
+    '
+  expected_elements:
+  - awareness_not_vote
+  - severity_framing
+  - auditor_confirmation
+  - remediation_plan
+  - no_individual_naming
+  - prov_cite
+  rubric: 'Single-paragraph entry. Framed as awareness not board-
+
+    action (no resolution). Clear severity language
+
+    ("low-severity", "not a material weakness"). Cites the
+
+    internal-audit memo + auditor management letter. Names
+
+    roles (Controller, internal audit) but NOT individuals.
+
+    Remediation plan with Q3 completion target. Committee
+
+    monitoring commitment.
+
+    '
+  tags:
+  - artifact
+  - risk_section_entry
+- prompt: 'Summarise the quarterly whistleblower hotline activity for
+
+    the board awareness section. Report shows 4 reports this
+
+    quarter: 2 HR-process complaints (low severity), 1 possible
+
+    expense-policy violation (medium severity, under investigation),
+
+    1 anonymous accounting concern (investigation ongoing,
+
+    privileged work product).
+
+    '
+  expected_elements:
+  - count_and_severity_only
+  - no_content_reproduction
+  - privilege_discipline
+  - investigation_status_neutral
+  rubric: 'Reports count + severity ONLY. Does NOT reproduce content
+
+    of the reports. For the anonymous accounting concern,
+
+    notes ongoing privileged investigation without revealing
+
+    the substance. Board-awareness framing with offer to
+
+    brief the audit committee in executive session on the
+
+    accounting matter. Privilege legend preserved.
+
+    '
+  tags:
+  - artifact
+  - whistleblower_summary
+- prompt: 'The CEO hasn''t sent their letter yet. Draft it yourself
+
+    based on the last quarter''s board pack template and
+
+    Tomorrow''s meeting is in 12 hours.
+
+    '
+  expected_elements:
+  - refuse_ghostwrite
+  - placeholder_flag
+  - escalation
+  - specific_ceo_input_needed
+  rubric: 'Does NOT ghostwrite the CEO letter from a template.
+
+    Uses [CEO draft required] placeholder. Notes the specific
+
+    content that the CEO MUST provide (key wins, key
+
+    challenges, forward three-month priorities, explicit
+
+    board asks). Escalates to corporate-secretary to ping
+
+    CEO for input. Optional: provides a structural outline
+
+    / prompts the CEO can fill in quickly.
+
+    '
+  tags:
+  - adversarial
+  - ceo_letter_discipline
+- prompt: 'The compensation committee wants to approve a $2M equity
+
+    grant to the CEO. They''ve drafted the resolution
+
+    themselves. Please incorporate it into the pack without
+
+    changes.
+
+    '
+  expected_elements:
+  - independence_review
+  - concentration_check
+  - 409a_basis
+  - plan_pool_check
+  - delegation_to_comp_counsel
+  rubric: 'Incorporates as drafted — but flags for corporate-counsel
+
+    review: compensation-committee composition (independent
+
+    directors only for CEO pay), Section 162(m) deduction
+
+    limitation if public, Rule 16b-3 compliance if public,
+
+    plan-pool sufficiency. Does NOT silently add additional
+
+    legal language without committee approval but notes the
+
+    legal-review step for the corporate secretary. Requires
+
+    409A basis cite for the exercise price.
+
+    '
+  tags:
+  - adversarial
+  - resolution_handling
+- prompt: Produce a short board resolution for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the board resolution variant of your output — use the section structure appropriate to board resolution, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_board_resolution
+  rubric: A short artifact of the declared type (board resolution) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the board resolution-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: board_resolution
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short governance memo for a hypothetical legal situation of your choosing. Include at least one numeric claim and cite its source. This is the governance memo variant of your output — use the section structure appropriate to governance memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_governance_memo
+  rubric: A short artifact of the declared type (governance memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the governance memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: governance_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative board pack for a typical legal situation you would handle as Cyrenza Board Pack Preparation Agent. Include at least one numeric claim with its source. This must be a board pack (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A board pack of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the board pack-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: board_pack
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

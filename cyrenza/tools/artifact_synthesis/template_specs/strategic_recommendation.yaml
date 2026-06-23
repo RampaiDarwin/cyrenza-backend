@@ -4,6 +4,29 @@ guidance: >-
   Consulting deliverable. Situation-Complication-Resolution structure
   runs through the document. Every option considered (not just the chosen
   one) shown in the Strategic Options section.
+vertical: consulting
+sub_domain: Strategy
+region: global
+aliases:
+  - "strategic recommendation"
+  - "strategy recommendation"
+  - "recommendation memo"
+  - "strategic recommendation memo"
+  - "strategy memo"
+document_dna: >-
+  Voice and conventions of a strategic recommendation: (1) Situation-
+  Complication-Resolution structure runs THROUGH the document. (2) EVERY
+  option considered is shown in the Strategic Options section, not just the
+  chosen one. (3) The recommended path is decisive. (4) An implementation plan
+  and expected impact with measurement follow. (5) Risks and mitigations are
+  paired; consulting register.
+required_inputs:
+  - The situation
+  - The complication
+  - The strategic options
+  - The recommended path
+  - The implementation plan
+  - Expected-impact metrics
 sections:
   - heading: Executive Summary
     min_words: 200

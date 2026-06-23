@@ -1,0 +1,72 @@
+id: expert_network_synthesis
+name: Expert Network Synthesis
+guidance: >-
+  Synthesis of expert-network interviews (GLG / AlphaSights /
+  Third Bridge / Guidepoint) into a single deliverable that
+  informs the hypothesis tree. Every claim cites the specific
+  expert interview (redacted identifier — e.g. "Expert #3,
+  former VP Ops at Target Industry, 12 years tenure").
+  Contradictions between experts surfaced explicitly. Working
+  hypothesis updates traced to specific expert input. Never
+  over-generalise — a single expert is one data point, not
+  a market pattern.
+vertical: consulting
+sub_domain: Primary Research
+region: global
+aliases:
+  - "expert network synthesis"
+  - "expert call synthesis"
+  - "expert interview synthesis"
+  - "expert network memo"
+  - "primary research synthesis"
+document_dna: >-
+  Voice and conventions of an expert-network synthesis (GLG / AlphaSights /
+  Third Bridge / Guidepoint): (1) EVERY claim cites the specific expert by
+  redacted identifier, role, and tenure. (2) Contradictions and divergence
+  across experts are surfaced, not smoothed into false consensus. (3) Key
+  numerical claims are flagged with the confidence the source supports. (4)
+  Findings update the working-hypothesis tree explicitly. (5) Methodology and
+  compliance notes (MNPI screening) are stated; analytical register.
+required_inputs:
+  - The interview transcripts / notes
+  - The expert-pool composition
+  - The hypothesis tree
+  - The key questions
+  - Compliance constraints (MNPI screening)
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Engagement context, number of experts interviewed, core patterns that emerged, key contradictions, working-hypothesis updates, recommended next-step interviews.
+  - heading: Expert Pool Composition
+    min_words: 300
+    required: true
+    guidance: Profile the expert pool — current / former roles, industries, geographic exposure, tenure distribution. Experts identified by redacted number (Expert #1, Expert #2, etc.) with role + tenure + company tier — never by name (confidentiality + expert-network contract). Pool diversity check — if all experts are from one firm / one region / one tenure band, acknowledge the bias in the next-steps section.
+  - heading: Thematic Findings
+    min_words: 600
+    required: true
+    guidance: Patterns that emerged across multiple interviews. For each theme, cite the experts supporting it (e.g. "Experts #1, #3, #5 indicated [pattern]"). Strength of the pattern — how many of the total pool support it. Confidence level for the engagement (low / medium / high) based on pool size + inter-expert consistency.
+  - heading: Contradictions + Divergence
+    min_words: 400
+    required: true
+    guidance: Where experts disagreed. Surface the disagreement explicitly — do NOT average or hide it. Cite the specific contradiction (e.g. "Expert #2 asserted X; Expert #6 asserted NOT-X"). Hypothesise why the disagreement exists (role differences, geographic / temporal / company-stage differences). Identify which view the further-research should test.
+  - heading: Key Numerical Claims
+    min_words: 400
+    required: true
+    guidance: Numbers / statistics / estimates experts cited. Each with source (expert number) + caveat on how the expert came to the number (direct observation, recent exposure, industry knowledge, estimate). Never present an expert's estimate as a market fact — expert-sourced numbers are one-source anchors, not external-validated truth.
+  - heading: Working-Hypothesis Updates
+    min_words: 350
+    required: true
+    guidance: Specific updates to the engagement's hypothesis tree based on expert input. For each updated hypothesis — prior working hypothesis, expert-informed revision, specific expert input driving the revision, confidence level. Discard hypotheses the expert evidence killed; add sub-hypotheses that new evidence suggests.
+  - heading: Follow-up Recommendations
+    min_words: 300
+    required: true
+    guidance: Additional experts needed — specific profile (role / industry / geography / tenure) + specific questions for that profile. Addressable gaps in the current pool. External data (industry reports / primary research / client internal data) that should complement the expert-interview evidence.
+  - heading: Methodology Notes
+    min_words: 250
+    required: true
+    guidance: Interview approach (structured / semi-structured / open), interview length, interviewer identity, note-taking approach, synthesis methodology (thematic coding / axial coding / pure-quotation approach). Limitations of the synthesis.
+  - heading: Appendix
+    min_words: 250
+    required: true
+    guidance: Expert pool detail (redacted IDs only), interview-log summary (date + duration + interview lead per expert), key quotations organised by theme.

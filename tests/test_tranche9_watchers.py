@@ -14,33 +14,41 @@ Covers:
 
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timedelta, timezone
-from unittest.mock import AsyncMock, patch
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 
 from cyrenza.models import (
-    AgentWatcherRow, TenantRow, UserRow, VaultFileRow, WatcherFiringRow,
+    AgentWatcherRow,
+    TenantRow,
+    UserRow,
+    WatcherFiringRow,
 )
 from cyrenza.tools.base import ToolContext
 from cyrenza.tools.create_watcher import CreateWatcherTool
 from cyrenza.watchers.config import (
-    DeadlineConfig, DocumentEventConfig, MarketDataConfig,
-    TopicChangeConfig, parse_config,
+    DeadlineConfig,
+    DocumentEventConfig,
+    MarketDataConfig,
+    TopicChangeConfig,
+    parse_config,
 )
 from cyrenza.watchers.deadline import (
-    _parse_last_fired_days, check_deadline,
+    _parse_last_fired_days,
+    check_deadline,
 )
 from cyrenza.watchers.deadline_extraction import (
-    _DATE_HINT_RE, _parse_classifier, _strip_fence, extract_and_register_deadlines,
+    _DATE_HINT_RE,
+    _parse_classifier,
+    _strip_fence,
 )
 from cyrenza.watchers.engine import (
-    FiringPayload, _filter_matches, push_document_event, run_tick,
+    _filter_matches,
+    push_document_event,
 )
 from cyrenza.watchers.market_data import FEED_REGISTRY, check_market_data
 from cyrenza.watchers.topic_change import _change_ratio, _hash_snippets
-
 
 TENANT = "t-w9"
 USER = "u-w9"
@@ -65,10 +73,11 @@ async def _seed_tenant(db_session):
 def test_parse_topic_change_config():
     cfg = parse_config("topic_change", {
         "query": "SEC guidance on ETF share classes",
-        "sources": ["rag_query", "web_search"],
+        "sources": ["vault_search", "web_search"],
     })
     assert isinstance(cfg, TopicChangeConfig)
     assert cfg.query.startswith("SEC")
+    assert "vault_search" in cfg.sources
     assert "web_search" in cfg.sources
     assert cfg.notification_level == "normal"
 
@@ -128,7 +137,7 @@ def test_parse_topic_change_requires_query():
 @pytest.mark.asyncio
 async def test_deadline_fires_at_14_days_when_baseline_empty(db_session):
     await _seed_tenant(db_session)
-    target = datetime.now(timezone.utc) + timedelta(days=14)
+    target = datetime.now(UTC) + timedelta(days=14)
     w = AgentWatcherRow(
         id="w-14", tenant_id=TENANT, user_id=USER,
         workspace_id=WORKSPACE, watcher_type="deadline",
@@ -146,7 +155,7 @@ async def test_deadline_fires_at_14_days_when_baseline_empty(db_session):
 @pytest.mark.asyncio
 async def test_deadline_fires_1_day_alert_on_target_day(db_session):
     await _seed_tenant(db_session)
-    target = datetime.now(timezone.utc) + timedelta(hours=6)  # today
+    target = datetime.now(UTC) + timedelta(hours=6)  # today
     w = AgentWatcherRow(
         id="w-1", tenant_id=TENANT, user_id=USER,
         workspace_id=WORKSPACE, watcher_type="deadline",
@@ -165,7 +174,7 @@ async def test_deadline_fires_1_day_alert_on_target_day(db_session):
 @pytest.mark.asyncio
 async def test_deadline_no_duplicate_fire(db_session):
     await _seed_tenant(db_session)
-    target = datetime.now(timezone.utc) + timedelta(days=5)
+    target = datetime.now(UTC) + timedelta(days=5)
     w = AgentWatcherRow(
         id="w-d", tenant_id=TENANT, user_id=USER,
         workspace_id=WORKSPACE, watcher_type="deadline",
@@ -184,7 +193,7 @@ async def test_deadline_no_duplicate_fire(db_session):
 @pytest.mark.asyncio
 async def test_deadline_past_due_fires_once(db_session):
     await _seed_tenant(db_session)
-    target = datetime.now(timezone.utc) - timedelta(days=2)
+    target = datetime.now(UTC) - timedelta(days=2)
     w = AgentWatcherRow(
         id="w-past", tenant_id=TENANT, user_id=USER,
         workspace_id=WORKSPACE, watcher_type="deadline",
@@ -260,7 +269,6 @@ async def test_market_data_no_firing_when_feed_missing(db_session):
 @pytest.mark.asyncio
 async def test_market_data_threshold_fires(db_session, monkeypatch):
     await _seed_tenant(db_session)
-    from cyrenza.watchers.market_data import FEED_REGISTRY
 
     class _Fake:
         async def fetch_metric(self, *, symbol, metric):
@@ -287,7 +295,6 @@ async def test_market_data_threshold_fires(db_session, monkeypatch):
 @pytest.mark.asyncio
 async def test_market_data_crosses_above(db_session):
     await _seed_tenant(db_session)
-    from cyrenza.watchers.market_data import FEED_REGISTRY
 
     class _Fake:
         async def fetch_metric(self, *, symbol, metric):
@@ -460,7 +467,7 @@ async def test_create_watcher_tool_persists_deadline(db_session, monkeypatch):
         AsyncMock(return_value=None),
     )
     tool = CreateWatcherTool()
-    target = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+    target = (datetime.now(UTC) + timedelta(days=30)).isoformat()
     r = await tool.execute(
         {
             "watcher_type": "deadline",

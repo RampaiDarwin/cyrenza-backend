@@ -5,6 +5,31 @@ guidance: >-
   process owner or designer. Must describe the process from end to end
   including inputs, outputs, roles, and controls. Pairs with
   standard_operating_procedure (which is the action-level guide).
+vertical: business
+sub_domain: Operations / Process
+region: global
+aliases:
+  - "process documentation"
+  - "process document"
+  - "business process documentation"
+  - "process description"
+  - "process map narrative"
+document_dna: >-
+  Voice and conventions of process documentation (a narrative description, NOT
+  an execution SOP):
+  (1) Written for a process owner / designer — describes the process END TO
+  END: inputs, outputs, roles, controls.
+  (2) Names the control points, handoffs, and where the process can fail.
+  (3) Covers exception handling, not just the happy path.
+  (4) States the metrics / KPIs that measure the process's health.
+  (5) Pairs with the action-level SOP; descriptive (not prescriptive) register.
+required_inputs:
+  - The process being documented
+  - The roles involved
+  - Inputs and outputs
+  - Control points and handoffs
+  - Exception cases
+  - KPIs / metrics
 sections:
   - heading: Process Purpose and Scope
     min_words: 220

@@ -4,10 +4,11 @@ Tests for RAG pipeline: chunking, embeddings, ingestion, vector search.
 
 from __future__ import annotations
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from cyrenza.rag.ingestion import chunk_text, chunk_hierarchical
+import pytest
+
+from cyrenza.rag.ingestion import chunk_hierarchical, chunk_text
 
 
 class TestChunkText:
@@ -117,7 +118,7 @@ class TestEmbedText:
 
     @patch("openai.OpenAI")
     def test_embed_text_uses_cache(self, mock_openai_cls):
-        from cyrenza.rag.embeddings import embed_text, _get_cache
+        from cyrenza.rag.embeddings import embed_text
 
         mock_response = MagicMock()
         mock_response.data = [MagicMock(embedding=[0.1, 0.2, 0.3])]

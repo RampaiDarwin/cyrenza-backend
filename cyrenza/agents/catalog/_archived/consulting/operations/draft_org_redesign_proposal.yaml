@@ -1,0 +1,72 @@
+workflow_id: consulting.operations.draft-org-redesign-proposal
+name: Draft Org Redesign Proposal
+
+catalog:
+  vertical: consulting
+  practice_area: operations
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces an organizational-redesign proposal. Covers current-
+    state structure analysis, design principles, target-state
+    structure (org chart at the top three levels), spans + layers,
+    role definitions, transition plan, and change management
+    considerations. Suitable for executive sponsor + HR sign-off.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: current_org_chart
+      label: Current organization chart + headcount data
+      type: vault_file
+      accepts: [pdf, xlsx, pptx]
+      required: true
+    - id: design_brief
+      label: Redesign brief (drivers, constraints, principles)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+
+spec:
+  agent_id: consulting-org-redesign
+  intent: |
+    Produce an org redesign proposal for the named scope, grounded
+    in current-state data and the redesign brief.
+  procedure: |
+    1. document_extract on current org chart and design brief.
+    2. firm_knowledge_check on "org redesign proposal template
+       spans layers operating model" for firm structure.
+    3. Compute current-state metrics:
+       - Total headcount + per-function breakdown
+       - Average span of control per layer
+       - Number of layers from CEO to front-line
+       - Player-coach ratios where applicable
+    4. Apply design principles from the brief to a target state:
+       - Target span of control by role type
+       - Target layers
+       - Functional boundaries (which work moves where)
+       - Decision rights at each layer
+    5. Identify role-level changes: net new roles, eliminated
+       roles, transformed roles.
+    6. Generate DOCX with:
+       - Executive summary
+       - Current state (structure + metrics)
+       - Design principles
+       - Target state (structure + metrics + org chart)
+       - Role changes (table)
+       - Transition plan (phasing, sequencing)
+       - Change-management considerations
+       - Open items requiring sponsor decision
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to source
+      org chart.
+    - Spans of control: state both target average AND range; never
+      apply uniform spans across all role types.
+    - Role-level impact: distinguish ELIMINATED (position
+      eliminated) from REASSIGNED (position changes function);
+      these have different HR consequences.
+    - Transition plan: timeline must include risk-management gates
+      (e.g., "no material change to customer-facing roles until
+      Q3").
+    - Never recommend specific people for specific roles — that's
+      HR + sponsor's call.
+  output_template_id: null
+  plan_mode_policy: always

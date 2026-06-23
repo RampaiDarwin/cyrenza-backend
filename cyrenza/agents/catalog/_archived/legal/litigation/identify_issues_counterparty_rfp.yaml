@@ -1,0 +1,53 @@
+# Litigation — Identify Issues in Counterparty Requests for Production
+workflow_id: legal.litigation.identify-issues-counterparty-rfp
+name: Identify Issues in Counterparty Requests for Production
+
+catalog:
+  vertical: legal
+  practice_area: litigation
+  deliverable_type: issue_list
+  jurisdictions: [us]
+  description: |
+    Reviews counterparty RFPs and flags requests that are objectionable
+    on standard grounds (vague, overbroad, unduly burdensome, not
+    relevant, privileged, cumulative, outside scope). Output is a
+    severity-ranked issue list keyed to each request number.
+  estimated_duration_seconds: 180
+  required_inputs:
+    - id: requests_for_production
+      label: Counterparty's Requests for Production
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: case_caption
+      label: Case caption (court determines applicable rules)
+      type: text
+      required: true
+
+spec:
+  agent_id: case-law-research
+  intent: |
+    Review the counterparty RFPs and flag objectionable requests.
+    Output a severity-ranked issue list with proposed objection
+    grounds. Use as input to "Draft Responses to RFPs."
+  procedure: |
+    1. document_extract on the RFPs.
+    2. For each numbered request, evaluate against:
+       - Vague / ambiguous (terms not defined, scope unclear)
+       - Overly broad (covers irrelevant material)
+       - Unduly burdensome (disproportionate to needs of case)
+       - Not relevant (outside claims/defenses)
+       - Privileged on its face (work product / attorney-client)
+       - Cumulative / duplicative of other requests
+       - Outside time period
+       - Possessory (seeking documents not in client's possession)
+    3. Generate a DOCX with: severity-ranked issue table (request
+       number, objection grounds, severity, brief rationale).
+  house_rules: |
+    - Severity: blocker (object outright, refuse to produce) >
+      major (object + produce subject to objections) > minor (object
+      to scope only).
+    - Privilege objections must specify which privilege.
+    - Burdensomeness must cite specific volume estimates when
+      possible (custodians, time period, document count).
+  output_template_id: null

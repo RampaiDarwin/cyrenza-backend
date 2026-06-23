@@ -6,7 +6,6 @@ import pytest
 
 from tests.quality_beats.conftest import assert_beat_quality
 
-
 BUSINESS_VOCAB = [
     "KPI", "OKR", "process", "escalation", "stakeholder",
     "RACI", "risk register", "service level",

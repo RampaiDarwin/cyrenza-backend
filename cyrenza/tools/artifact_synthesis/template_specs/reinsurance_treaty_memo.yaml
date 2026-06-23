@@ -4,6 +4,33 @@ guidance: >-
   Treaty documentation memo. Treaty type (QS / XL / Cat / Aggregate)
   drives downstream structure — must be named early. Special Clauses
   section enumerates each non-standard clause with rationale.
+vertical: insurance
+sub_domain: Reinsurance
+region: global
+aliases:
+  - "reinsurance treaty memo"
+  - "treaty memo"
+  - "reinsurance treaty"
+  - "treaty placement memo"
+  - "reinsurance structure memo"
+document_dna: >-
+  Voice and conventions of a reinsurance treaty memo:
+  (1) Names the treaty TYPE early (quota-share / surplus / excess-of-loss /
+  cat / aggregate) because it drives all downstream structure.
+  (2) States retentions and limits per layer; pricing as rate-on-line for XL or
+  ceding commission for proportional.
+  (3) Enumerates each special clause (commutation, sunset, reinstatement,
+  claims-control) with its rationale.
+  (4) Includes an exposure analysis and capacity-utilisation view.
+  (5) States whether the lens is cedent or reinsurer; every figure sourced;
+  treaty-underwriting register.
+required_inputs:
+  - The cedent and the ceded book of business
+  - Treaty type and structure
+  - Retentions, limits, and layers
+  - Pricing and commission terms
+  - Special clauses to include
+  - Exposure / capacity data
 sections:
   - heading: Treaty Summary
     min_words: 260

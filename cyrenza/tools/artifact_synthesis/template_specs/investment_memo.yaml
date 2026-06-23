@@ -5,6 +5,38 @@ guidance: >-
   capital allocation decision. Every section should help them reach that
   decision. Financial Analysis must include an explicit sensitivity table.
   Recommendation must be unambiguous — not 'consider' or 'explore'.
+vertical: finance
+sub_domain: Private Equity / Investment Committee
+region: global
+aliases:
+  - "investment committee memo"
+  - "IC memo"
+  - "deal memo"
+  - "investment recommendation"
+  - "deal screening memo"
+  - "IC paper"
+document_dna: >-
+  Voice and conventions of an investment-committee memo:
+  (1) Recommends an unambiguous action — Invest / Pass / Conditional — up
+  front; never 'consider' or 'explore'.
+  (2) Leads with the investment thesis, then underwrites it: returns modelled
+  as IRR + MOIC / equity multiple (and cash-on-cash where relevant) on an
+  explicit BASE case with a quantified DOWNSIDE and a sensitivity table.
+  (3) Concrete deal mechanics — entry valuation + multiple, sources & uses,
+  ownership / structure, value-creation levers, exit path + assumed exit
+  multiple and timing.
+  (4) Risks are named and EACH paired with a mitigant; no generic risk list.
+  (5) Every figure carries a source marker; multiples as 'x', returns on an
+  explicit basis; third-person investor register, no marketing language.
+required_inputs:
+  - Target financials (historical 3yr + management projections)
+  - Deal structure (purchase price, equity / debt, ownership)
+  - Entry valuation + comparable companies / transactions
+  - Return-model assumptions (hold period, exit multiple, leverage)
+  - Sources & uses of funds
+  - Market / industry context and growth
+  - Management-team assessment
+  - Key risks and mitigants
 sections:
   - heading: Executive Summary
     min_words: 180

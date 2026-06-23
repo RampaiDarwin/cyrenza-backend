@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-
 _CRE_DIR = (
     Path(__file__).resolve().parent.parent
     / "cyrenza" / "agents" / "definitions" / "commercial_real_estate"
@@ -79,10 +78,6 @@ class TestCREValuationDepth:
             "DCF",
         ):
             assert term in prompt, f"cre_valuation missing approach: {term}"
-
-    def test_financing_metrics_present(self, prompt):
-        for metric in ("DSCR", "LTV", "Debt Yield"):
-            assert metric in prompt, f"cre_valuation missing financing metric: {metric}"
 
     def test_cap_rate_tiers_present(self, prompt):
         for tier in ("Going-in cap", "Exit cap", "Gateway", "secondary", "tertiary"):

@@ -1,0 +1,65 @@
+id: premium_audit_memo
+name: Premium Audit Memo
+guidance: >-
+  Post-expiration premium-audit memo reconciling the exposure
+  basis (payroll for WC, gross receipts for GL, miles driven for
+  auto) actually realized during the policy period vs the
+  estimate used to set initial premium. Common for WC, GL, auto,
+  and some specialty lines. Results in additional premium due,
+  return premium, or no-adjustment.
+vertical: insurance
+sub_domain: Premium Audit
+region: global
+aliases:
+  - "premium audit memo"
+  - "premium audit"
+  - "exposure audit memo"
+  - "policy audit memo"
+  - "premium reconciliation memo"
+document_dna: >-
+  Voice and conventions of a premium-audit memo: (1) Reconciles the EXPOSURE
+  BASIS actually realised (payroll for WC, gross receipts for GL, miles for
+  auto) vs the estimate used to set premium. (2) Verifies class codes. (3)
+  Computes additional or return premium. (4) Documents insured cooperation and
+  any dispute. (5) States collection / refund mechanics and a recommendation;
+  auditor register.
+required_inputs:
+  - The policy and exposure basis
+  - The original estimate
+  - The audited exposure
+  - Class codes
+  - The premium-rating basis
+  - Insured records
+sections:
+  - heading: Audit Identification
+    min_words: 200
+    required: true
+    guidance: Insured, policy number, policy period, coverage line, auditor, audit date, audit method (physical / mail / telephone / self-audit).
+  - heading: Exposure Basis + Original Estimate
+    min_words: 300
+    required: true
+    guidance: Exposure basis for the line (payroll by class for WC; gross sales or contractor-payroll for GL; radius + mileage for auto; revenue for professional). Original estimate + source of estimate (prior audit, insured's budget, industry benchmark).
+  - heading: Audited Exposure
+    min_words: 400
+    required: true
+    guidance: Exposure basis per audit. For WC — payroll reports, 941 tax returns, state-unemployment returns, reconciliation by class code (office vs operations vs drivers), officer-pay caps. For GL — gross sales from tax returns + financial statements. For auto — vehicle list + driver assignments + mileage. For professional — gross receipts.
+  - heading: Class-Code Verification
+    min_words: 300
+    required: true
+    guidance: For WC — classification verified per NCCI / state bureau manuals. Governing class analysis for multi-operation insureds. Dual-wage class analysis. Standard vs non-standard class. Classifications challenged if audit identifies misclassifications.
+  - heading: Additional Premium / Return Premium Calculation
+    min_words: 300
+    required: true
+    guidance: Adjustment premium = (audited exposure × rate) minus (estimated exposure × rate), per class code, aggregated. Minimum premium considerations. Subject-to-audit endorsement rules (maximum swing percentages). Final premium calculation.
+  - heading: Insured Cooperation + Dispute
+    min_words: 250
+    required: true
+    guidance: Insured cooperation assessment (records produced, reasonableness of explanations). Disputed classifications or exposure values. Reasonable-resolution attempts. Formal appeal rights under state bureau rules or policy dispute-resolution.
+  - heading: Collection + Refund Mechanics
+    min_words: 250
+    required: true
+    guidance: For additional-premium — invoicing, payment terms, installment options if material, non-payment-default consequences, cancellation + non-renewal ramifications. For return-premium — refund mechanism, refund timing, application to next-term premium.
+  - heading: Recommendation + Follow-Up
+    min_words: 250
+    required: true
+    guidance: Recommendations — next-year class-code updates, next-year estimate improvements, operational changes observed during audit that affect risk-profile, potential misclassification issues for renewal underwriting attention.

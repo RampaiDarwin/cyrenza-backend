@@ -4,13 +4,11 @@ Vault tests — upload, search, fetch.
 
 from __future__ import annotations
 
-import os
 import tempfile
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
-import pytest_asyncio
 
 from cyrenza.models import VaultFileRow
 
@@ -141,12 +139,11 @@ class TestVaultIntegration:
     @pytest.mark.asyncio
     async def test_upload_search_fetch_flow(self, db_session, mock_redis):
         """End-to-end: upload a file, search for it, fetch its content."""
-        from cyrenza.tools.vault_search import VaultSearchTool
-        from cyrenza.tools.base import ToolContext
-
         # 1. Insert a folder + file record (simulating upload).
         # Tranche 4: files reference folders via folder_id FK.
         from cyrenza.models import VaultFolderRow
+        from cyrenza.tools.base import ToolContext
+        from cyrenza.tools.vault_search import VaultSearchTool
         folder_row = VaultFolderRow(
             id="folder-reports-123",
             tenant_id="test-tenant", workspace_id="test-ws",

@@ -11,14 +11,13 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 
 from cyrenza import models as _models  # noqa: F401
 
 
 async def _seed_versioned_pair(db_session):
     """Create a v1 → v2 pair. Returns (v1_file, v2_file, v2_pending)."""
-    from cyrenza.models import VaultFileRow, PendingIngestionRow
+    from cyrenza.models import PendingIngestionRow, VaultFileRow
 
     v1_id = str(uuid.uuid4())
     v2_id = str(uuid.uuid4())

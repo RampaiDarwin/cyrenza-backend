@@ -28,7 +28,6 @@ from cyrenza.tools.batch.hierarchical import (
     run_hierarchical_batch,
 )
 
-
 # =============================================================================
 # _kmeans
 # =============================================================================
@@ -407,8 +406,8 @@ class TestVaultAnalyzeCorpusTool:
     @pytest.mark.asyncio
     async def test_admission_rejection_surfaces_typed_error(self):
         from cyrenza.tools.base import ToolContext
-        from cyrenza.tools.vault_analyze_corpus import VaultAnalyzeCorpusTool
         from cyrenza.tools.batch.admission import REASON_CONCURRENCY
+        from cyrenza.tools.vault_analyze_corpus import VaultAnalyzeCorpusTool
 
         db_mock = MagicMock()
         db_mock.add = MagicMock()

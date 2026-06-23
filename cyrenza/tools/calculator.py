@@ -43,6 +43,11 @@ _MATH_FUNCS = {
 
 
 class CalculatorTool(BaseTool):
+    # Silent — internal computation. The user sees the numeric
+    # result in the agent's prose; announcing "Calculating…" is
+    # noise. Numbers in a senior memo should just be right.
+    user_visible: bool = False
+
     @property
     def name(self) -> str:
         return "calculator"

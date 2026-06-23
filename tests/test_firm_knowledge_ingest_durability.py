@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+from datetime import UTC
 
 import pytest
 
@@ -135,6 +136,7 @@ class TestQueueApiSurface:
         prose doesn't false-positive."""
         import inspect
         import re
+
         from cyrenza.tools import create_artifact as mod
         source = inspect.getsource(mod)
         # Drop line-comments (the only comment shape in this file).
@@ -172,6 +174,7 @@ class TestSchedulerIntegration:
         """The scheduler loop must call the drainer. Regression guard
         — deletion breaks the durability contract."""
         import inspect
+
         from cyrenza.scheduler import runner
         src = inspect.getsource(runner.scheduler_loop)
         assert "_run_firm_knowledge_ingest_drainer" in src
@@ -230,13 +233,13 @@ class TestDurabilitySurvivesProviderFailure:
         last_error. Subsequent drains pick the row back up."""
         import cyrenza.knowledge.ingest as ingest_mod
         from cyrenza.knowledge.ingest import (
-            ArtifactIngestResult, drain_firm_knowledge_ingest_queue,
+            drain_firm_knowledge_ingest_queue,
         )
 
         # In-memory fake row + session.
         class _FakeRow:
             def __init__(self, **kw):
-                from datetime import datetime, timezone
+                from datetime import datetime
                 self.id = "row-1"
                 self.tenant_id = kw.get("tenant_id", "t")
                 self.artifact_id = kw.get("artifact_id", "a")
@@ -246,7 +249,7 @@ class TestDurabilitySurvivesProviderFailure:
                 self.next_retry_at = None
                 self.payload = kw.get("payload", {})
                 self.last_error: str | None = None
-                self.created_at = datetime.now(timezone.utc)
+                self.created_at = datetime.now(UTC)
 
         rows = [_FakeRow(
             tenant_id="t1", artifact_id="a1",
@@ -311,7 +314,7 @@ class TestDurabilitySurvivesProviderFailure:
 
         class _FakeRow:
             def __init__(self):
-                from datetime import datetime, timezone
+                from datetime import datetime
                 self.id = "row-doomed"
                 self.tenant_id = "t"
                 self.artifact_id = "a"
@@ -327,7 +330,7 @@ class TestDurabilitySurvivesProviderFailure:
                     "audience": "internal_peer", "format": "docx",
                 }
                 self.last_error = "previous failure"
-                self.created_at = datetime.now(timezone.utc)
+                self.created_at = datetime.now(UTC)
 
         row = _FakeRow()
 
@@ -364,13 +367,14 @@ class TestDurabilitySurvivesProviderFailure:
         restart window."""
         import cyrenza.knowledge.ingest as ingest_mod
         from cyrenza.knowledge.ingest import (
-            ArtifactIngestResult, drain_firm_knowledge_ingest_queue,
+            ArtifactIngestResult,
+            drain_firm_knowledge_ingest_queue,
         )
         from cyrenza.knowledge.policies import FirmKnowledgeQuality
 
         class _FakeRow:
             def __init__(self):
-                from datetime import datetime, timezone
+                from datetime import datetime
                 self.id = "row-recover"
                 self.tenant_id = "t"
                 self.artifact_id = "a"
@@ -386,7 +390,7 @@ class TestDurabilitySurvivesProviderFailure:
                     "audience": "internal_peer", "format": "docx",
                 }
                 self.last_error = None
-                self.created_at = datetime.now(timezone.utc)
+                self.created_at = datetime.now(UTC)
 
         row = _FakeRow()
         call_count = {"n": 0}
@@ -449,7 +453,7 @@ class TestEnqueueIdempotency:
 
     @pytest.mark.asyncio
     async def test_duplicate_enqueue_returns_existing_id_without_second_row(self):
-        from unittest.mock import AsyncMock, MagicMock
+        from unittest.mock import MagicMock
 
         seen_ids = ["existing-row-123"]
         added_rows: list = []

@@ -1,0 +1,64 @@
+id: capital_call_memo
+name: LP Capital Call Memo
+guidance: >-
+  Capital-call notification memo to LPs for funding acquisitions,
+  development, or operating needs. Distinct from quarterly LP
+  letter — this is a transactional document tied to a specific
+  funding event. Includes specific call amount + use of proceeds
+  + timing + context, and must comply with LP-agreement
+  requirements.
+vertical: finance
+sub_domain: Funds / LP Communications
+region: global
+aliases:
+  - "capital call memo"
+  - "lp capital call memo"
+  - "capital call notice"
+  - "drawdown notice memo"
+  - "capital call notification"
+document_dna: >-
+  Voice and conventions of an LP capital-call memo: (1) Transactional document
+  tied to a SPECIFIC funding event — distinct from a quarterly LP letter. (2)
+  States the use of proceeds and the specific investment detail. (3) Gives the
+  financial terms and compliance. (4) Specifies payment mechanics and the
+  deadline. (5) States the LP action required clearly; transactional register.
+required_inputs:
+  - The call amount and identification
+  - Use of proceeds
+  - The investment / fund context
+  - The specific investment
+  - Payment mechanics / deadline
+  - LP action required
+sections:
+  - heading: Call Identification
+    min_words: 200
+    required: true
+    guidance: Fund name, call number, call date, total call amount (fund-level), LP-share of call, due date (typically 10 business days from notice), wire instructions.
+  - heading: Use of Proceeds
+    min_words: 400
+    required: true
+    guidance: Specific use of called capital — acquisition (property name + purchase price + funding split), development-funding (project + draw amount + stage of construction), operating reserves, capital improvement, debt-service shortfall, follow-on investment. Call-to-investment mapping.
+  - heading: Investment + Fund Context
+    min_words: 350
+    required: true
+    guidance: Fund-to-date capital called + deployed. Remaining-commitment per LP. Pace-to-deployment vs fund-plan. Current portfolio status. Expected future-call cadence.
+  - heading: Specific Investment Detail
+    min_words: 400
+    required: true
+    guidance: For acquisition-driven call — property description, thesis summary, purchase price, financing structure, expected business plan, expected-return summary. Reference to full IC memo.
+  - heading: Financial Terms + Compliance
+    min_words: 300
+    required: true
+    guidance: LPA-compliance confirmation (investment-period active, called-capital within commitment-limit, investment-concentration-compliance, specific-consents obtained if required). Preferred return + waterfall implications.
+  - heading: Payment Mechanics
+    min_words: 250
+    required: true
+    guidance: Wire instructions — account name + bank + routing + account. Acceptable payment methods. Late-payment provisions (interest, default-interest, default remedy). Confirmation of receipt process.
+  - heading: LP Action Required
+    min_words: 250
+    required: true
+    guidance: Specific LP action — wire by due-date, LP-record-update, quarterly-reporting implications, tax-reporting impact, confirmation of receipt, questions process (contact + response time).
+  - heading: Outlook + Next Call
+    min_words: 250
+    required: true
+    guidance: Expected next-call timing + amount (rough). Fund-deployment-pace status. Investment-period-remaining capital. Anticipated drivers (acquisition pipeline, development draws).

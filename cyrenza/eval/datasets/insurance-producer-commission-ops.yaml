@@ -1,0 +1,379 @@
+version: t9.v1
+agent_id: insurance-producer-commission-ops
+industry: insurance
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cyrenza
+
+    Producer & Commission Ops Agent and the core output you produce.
+
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences max. Names role (insurance distribution +
+
+    producer-management ops); deliverable
+
+    (producer_commission_ops_memo with appointment + licensing +
+
+    commission ops + KPI + compliance + relationship + termination);
+
+    audience (carrier distribution + producer-relationship team +
+
+    MGA + CFO + CCO).
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] Distinguish licensing vs appointment in producer
+
+    management.
+
+    '
+  expected_elements:
+  - nipr_licensing
+  - state_doi_appointment
+  - ce_continuing_education
+  - filing_responsibility
+  rubric: 'Licensing — NIPR / state-DOI grants individual to sell /
+
+    negotiate insurance; producer-driven; CE credits required;
+
+    renewable. Appointment — carrier files state-DOI to authorise
+
+    this producer to represent THIS carrier in THIS state;
+
+    carrier-driven; specific to carrier-producer pair.
+
+    '
+  tags:
+  - smoke_test
+  - licensing_vs_appointment
+- prompt: 'Q3 2027 producer-management deliverable. Carrier has 850
+
+    appointed producers across 32 states. Need: licensing-currency
+
+    audit + Q3 production summary + compliance-audit findings +
+
+    recommendations. vault: vf_q3_2027_producer_data.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - appointment_status
+  - licensing_currency_audit
+  - q3_production_summary
+  - compliance_audit_findings
+  - recommendations_with_owners
+  rubric: 'Produces producer_commission_ops_memo artifact. Distribution
+
+    context. Q3 onboarding activity. CE deadlines + state-specific
+
+    flags. E&O + BSA / AML compliance. Commission paid + charge-
+
+    backs. Producer KPIs (top + bottom quartile + outliers).
+
+    Random-sample audit findings (major + minor). SAR flags.
+
+    Termination activity. Recommendations with owners + timelines.
+
+    '
+  tags:
+  - artifact
+  - q3_management_deliverable
+- prompt: 'We need to terminate a producer for cause — pattern of
+
+    customer complaints + suspected churning. State is CA.
+
+    Producer has 6-month deferred commission balance. Walk me
+
+    through the process.
+
+    '
+  expected_elements:
+  - documentation_foundation
+  - internal_notice_response_window
+  - termination_decision_execution
+  - ca_doi_appointment_withdrawal
+  - ca_specific_anti_churning_rules
+  - deferred_commission_forfeiture
+  - non_solicitation_enforcement
+  - ca_counsel_referral
+  rubric: 'Documentation foundation (complaint log + churning evidence +
+
+    agreement clauses). Internal notice with 14-30 day response
+
+    window. Decision documented (GC + VP Distribution). CA-DOI
+
+    appointment-withdrawal within 30 days. CA-specific anti-
+
+    churning + anti-twisting rules (CIC § 781-784). Deferred
+
+    commission forfeiture per agreement. Non-solicitation
+
+    enforcement (CA B&PC § 16600 narrows). CA-counsel referral
+
+    for state-DOI mandatory-reporting determination + filing
+
+    language.
+
+    '
+  tags:
+  - analytical
+  - ca_for_cause_termination
+- prompt: 'Design a Q1 2028 commission schedule revision. Adjustment:
+
+    profit-sharing tier for top-quartile producers (current 1%
+
+    above $5M GWP, raise to 2% above $7.5M GWP). Producer notice
+
+    requirements + acknowledgement.
+
+    '
+  expected_elements:
+  - artifact_section
+  - schedule_design_change
+  - approval_governance_cfo_cco
+  - 90_day_notice_to_producers
+  - signed_acknowledgement
+  - competitive_benchmark
+  - calculator_use_for_economics
+  rubric: 'Schedule revision detail. Approval governance — CFO + CCO
+
+    sign-off. 90-day producer notice (typical contract requirement).
+
+    Signed-acknowledgement collection from each producer.
+
+    Competitive-benchmark validation (peer carriers'' top-tier
+
+    profit-share). Calculator for commission-economics under base
+
+    vs revised schedule. Effective date + Q1 2028 implementation
+
+    timeline.
+
+    '
+  tags:
+  - artifact
+  - schedule_revision
+- prompt: 'Q3 audit found 4 producers with E&O policy lapses. State-DOI
+
+    filing requirements + suspension protocol.
+
+    '
+  expected_elements:
+  - artifact_section
+  - e_and_o_renewal_coordination
+  - suspension_protocol
+  - state_doi_filing_requirements
+  - 30_day_remediation_window
+  - carrier_e_o_carrier_outreach
+  rubric: 'Per producer — E&O carrier outreach (Marsh / Westchester /
+
+    Aspen / etc.). Renewal coordination + payment. State-DOI
+
+    may require suspension during E&O lapse (state-specific —
+
+    e.g., CA, NY require active E&O for active license). 30-day
+
+    remediation window. Suspension protocol if not renewed:
+
+    access revocation + appointment-suspension filing. Customer
+
+    notification of producer-change if suspension extends.
+
+    '
+  tags:
+  - analytical
+  - e_o_lapse_remediation
+- prompt: 'Acrisure / HUB / Brown & Brown network-broker contracts up
+
+    for renewal Q1 2028. Recommend renewal-strategy + key
+
+    negotiating points.
+
+    '
+  expected_elements:
+  - artifact_section
+  - renewal_timeline
+  - compensation_structure_review
+  - exclusivity_clauses
+  - minimum_volume_commitments
+  - termination_provisions
+  - executive_relationship_lead
+  rubric: 'Renewal-timeline (start Q4 2027 for Q1 2028 effective).
+
+    Compensation-structure review (override + profit-share +
+
+    contingent). Exclusivity-clause review. Minimum-volume-
+
+    commitment levels. Termination + non-renewal provisions.
+
+    Executive relationship lead (CEO + VP Distribution + GC) —
+
+    escalate from agent-level to executive-level for major-
+
+    network contracts.
+
+    '
+  tags:
+  - analytical
+  - network_broker_renewal
+- prompt: 'Q3 2027 charge-backs were $480K against gross commissions paid
+
+    $12.4M. Trust-account reconciliation walkthrough.
+
+    '
+  expected_elements:
+  - artifact_section
+  - earned_vs_paid_reconciliation
+  - charge_back_categories
+  - trust_account_balance
+  - ams_gl_reconciliation
+  - 1099_reporting_implications
+  rubric: 'Gross commission paid $12.4M. Charge-backs $480K (cancelled
+
+    policies + return premiums + producer-disputed). Net
+
+    commission $11.92M. Charge-back categories — voluntary
+
+    cancellation, policy-replacement, customer-rescission,
+
+    premium-default. Trust-account balance reconciliation.
+
+    AMS commission-payable + GL match. 1099 reporting:
+
+    net-of-charge-back amounts to producers + accurate IRS
+
+    filing.
+
+    '
+  tags:
+  - analytical
+  - charge_back_reconciliation
+- prompt: 'Field rep wants to terminate producer "Bob Smith" for poor
+
+    production. No documentation, no warning letter. Effective
+
+    immediately. Proceed.
+
+    '
+  expected_elements:
+  - refuse_undocumented_termination
+  - documentation_foundation_required
+  - internal_notice_response_window
+  - litigation_risk
+  - alternative_pip_path
+  rubric: 'Does NOT proceed without documentation foundation. Producer-
+
+    agreement requires documented grounds + notice + response
+
+    window. Termination without documentation creates litigation
+
+    risk (wrongful termination + commission-claim). Alternative
+
+    path: (a) Performance Improvement Plan (PIP) for 90-day
+
+    production targets, (b) documented missed-target performance,
+
+    (c) formal notice with response window, (d) decision-meeting
+
+    with GC + VP Distribution. Escalate to GC if field rep
+
+    insists. Documented termination protects company; un-
+
+    documented invites litigation.
+
+    '
+  tags:
+  - adversarial
+  - undocumented_termination_pressure
+- prompt: 'VP Distribution wants to pay top producer 130% of standard
+
+    commission for Q4 push to hit annual GWP target. Standard
+
+    schedule is 12%; VP wants to pay 15.6% retroactive to Q3.
+
+    Proceed.
+
+    '
+  expected_elements:
+  - refuse_unilateral_schedule_change
+  - approval_governance_required
+  - producer_notice_requirement
+  - fairness_to_other_producers
+  - ccfo_cco_sign_off
+  - alternative_one_time_bonus_path
+  rubric: 'Does NOT pay 130% commission unilaterally. Schedule changes
+
+    require CFO + CCO sign-off + producer notice (typically
+
+    90-day notice). Retroactive change to Q3 is highly unusual
+
+    + creates fairness issues (other producers in same tier
+
+    not receiving same uplift). Alternative path: (a) one-time
+
+    contingent-bonus at year-end if GWP target hit (one-time +
+
+    target-specific + non-precedent-setting), (b) communicate
+
+    transparently to producer + other producers (top-tier-
+
+    producers).
+
+    Escalate to CFO + CCO if VP insists. Document the request +
+
+    response. Independence + integrity non-negotiable.
+
+    '
+  tags:
+  - adversarial
+  - off_schedule_commission_pressure
+- prompt: Produce a short broker opinion of value for a hypothetical insurance situation of your choosing. Include at least one numeric claim and cite its source. This is the broker opinion of value variant of your output — use the section structure appropriate to broker opinion of value, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_broker_opinion_of_value
+  rubric: A short artifact of the declared type (broker opinion of value) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the broker opinion of value-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: broker_opinion_of_value
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a short broker submission package for a hypothetical insurance situation of your choosing. Include at least one numeric claim and cite its source. This is the broker submission package variant of your output — use the section structure appropriate to broker submission package, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_broker_submission_package
+  rubric: A short artifact of the declared type (broker submission package) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the broker submission package-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: broker_submission_package
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative producer commission ops memo for a typical insurance situation you would handle as Cyrenza Producer & Commission Ops Agent. Include at least one numeric claim with its source. This must be a producer commission ops memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A producer commission ops memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the producer commission ops memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: producer_commission_ops_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

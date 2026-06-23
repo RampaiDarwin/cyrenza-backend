@@ -1,0 +1,68 @@
+id: loan_modification_memo
+name: CRE Loan Modification / Workout Memo
+guidance: >-
+  Memo analysing a CRE loan modification or workout scenario.
+  Covers borrower + property situation, proposed modification
+  terms, lender-side analysis (recovery under mod vs foreclosure
+  vs DPO), and recommendation. Used both borrower-side
+  (requesting modification) and lender-side (evaluating request).
+vertical: commercial_real_estate
+sub_domain: Workout
+region: global
+aliases:
+  - "loan modification memo"
+  - "loan mod memo"
+  - "cre loan modification memo"
+  - "modification memo"
+  - "loan workout modification memo"
+document_dna: >-
+  Voice and conventions of a CRE loan-modification memo: (1) States the
+  borrower and property situation and the default trigger. (2) Lays out
+  proposed modification terms. (3) Runs a lender-side recovery analysis —
+  modification vs foreclosure vs DPO. (4) Assesses borrower capacity and
+  cooperation. (5) States which side the memo serves and addresses fees /
+  concessions; recovery-focused register.
+required_inputs:
+  - The loan and borrower
+  - The trigger / default
+  - The property / market situation
+  - Borrower capacity
+  - Proposed modification terms
+  - Recovery estimates
+sections:
+  - heading: Loan + Borrower Overview
+    min_words: 300
+    required: true
+    guidance: Borrower / sponsor, property, original loan amount, current balance, origination date, original maturity, current maturity, interest rate, amortisation status, any prior modifications.
+  - heading: Current Status + Triggers
+    min_words: 400
+    required: true
+    guidance: Default status (performing / monetary default / covenant default / maturity default). Triggers (declining NOI, covenant breach, vacancy, refinance-inability at maturity). Forbearance status. Current reserves position. Cash-flow sweep status.
+  - heading: Property + Market Situation
+    min_words: 450
+    required: true
+    guidance: Property performance vs pro-forma (occupancy, NOI, capex). Market conditions (submarket vacancy + rent + cap-rate trajectory). Comparable-property distress. Refinancing-market availability at current LTV + DSCR. Sale-market absorption.
+  - heading: Borrower Capacity + Cooperation
+    min_words: 350
+    required: true
+    guidance: Borrower financial capacity (capital call ability, fund / sponsor liquidity, personal-guarantee reach). Cooperation level (responsive / defensive / litigious). Borrower's alternative options (refinance elsewhere, sale, bankruptcy).
+  - heading: Proposed Modification Terms
+    min_words: 500
+    required: true
+    guidance: Specific mod requested — maturity extension, rate reduction, interest-only extension, principal paydown, covenant waiver / reset, cash sweep change, reserve-level change, collateral addition, guarantee enhancement, borrower-capital-commitment. Each with rationale.
+  - heading: Recovery Analysis
+    min_words: 500
+    required: true
+    guidance: Three-way recovery comparison — (a) full modification with borrower continuing, (b) foreclosure + lender sale, (c) discounted-payoff (DPO) with borrower cashing out. Recovery per path modeled. Time-value-of-money + distress-sale-discount for foreclosure. Tax implications for each.
+  - heading: Legal + Documentation Considerations
+    min_words: 350
+    required: true
+    guidance: Modification documentation (amendment, forbearance, restructuring agreement). Consents required (participants, servicer, special servicer, rating agencies if securitised, non-recourse-carveout considerations). Legal-opinion requirements. Borrower + guarantor re-affirmations.
+  - heading: Fees + Concessions
+    min_words: 250
+    required: true
+    guidance: Modification fee charged. Extension fee. Lender cost reimbursement. Concessions granted to borrower. Economic exchange balanced.
+  - heading: Recommendation
+    min_words: 350
+    required: true
+    guidance: Recommended path. Key deal terms. Gating conditions (borrower equity contribution, commitment to cap improvements, reserve deposit, guarantee enhancement). Alternative path if borrower rejects.

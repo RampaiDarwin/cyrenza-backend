@@ -17,13 +17,9 @@ from __future__ import annotations
 import io
 import re
 from pathlib import Path
-from unittest.mock import patch, MagicMock
-
-import pytest
-import pytest_asyncio
+from unittest.mock import patch
 
 from cyrenza import models as _models  # noqa: F401 — register tables
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -80,8 +76,8 @@ class TestSynthesisNotesField:
 
     def test_renderer_bridge_emits_notes(self):
         from cyrenza.tools.artifact_synthesis import (
-            SynthesizedSection,
             SynthesisResult,
+            SynthesizedSection,
         )
 
         r = SynthesisResult(
@@ -99,6 +95,7 @@ class TestSynthesisNotesField:
 
     def test_synthesizer_parses_notes_from_json(self):
         import json as _json
+
         from cyrenza.tools.artifact_synthesis.synthesizer import (
             _parse_synthesis_json,
             _to_sections,
@@ -553,7 +550,6 @@ class TestTemplateEndpoint:
 
     def test_create_template_source_accepts_pptx(self):
         """Static: routers/templates.py's format whitelist includes pptx."""
-        from pathlib import Path
 
         src = Path("cyrenza/routers/templates.py").read_text()
         # Look for the tuple containing pptx in the format check.

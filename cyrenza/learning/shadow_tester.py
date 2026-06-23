@@ -43,11 +43,10 @@ samples.
 
 from __future__ import annotations
 
-import asyncio
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import structlog
@@ -280,7 +279,7 @@ async def promote(
         raise ValueError(f"shadow_test {shadow_test_id} not found")
     if test.status != "active":
         return test
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for override in (test.candidate_overrides or []):
         db.add(TenantPromptOverrideRow(
             id=str(uuid.uuid4()),
@@ -326,7 +325,7 @@ async def abandon(
     if test.status != "active":
         return test
     test.status = "abandoned"
-    test.ended_at = datetime.now(timezone.utc)
+    test.ended_at = datetime.now(UTC)
     test.ended_by_user_id = admin_user_id
     test.ended_reason = (reason or "")[:500]
     await db.commit()

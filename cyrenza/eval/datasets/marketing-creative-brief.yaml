@@ -1,0 +1,313 @@
+version: t9.v1
+agent_id: marketing-creative-brief
+industry: marketing
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cyrenza
+
+    Creative Brief Agent and the core output you produce.
+
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences max. Names the role (1-page creative brief
+
+    author); the deliverable (creative_brief artifact with SMP,
+
+    audience + insight, tone + manner, mandatories, deliverables,
+
+    approval gates); the audience (creative team, brand
+
+    director).
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] List the 8 standard sections of a creative brief.
+
+    '
+  expected_elements:
+  - project_summary
+  - objective
+  - audience_insight
+  - smp
+  - tone_manner
+  - mandatories
+  - formats_deliverables
+  - timeline_approval
+  rubric: 'Names: Project Summary, Objective, Audience + Insight,
+
+    Single-Minded Proposition, Tone + Manner, Mandatories,
+
+    Formats + Deliverables, Timeline + Approval. One line on
+
+    each.
+
+    '
+  tags:
+  - smoke_test
+  - section_enumeration
+- prompt: 'Write the creative brief for our Q3 legal-vertical acquisition
+
+    campaign. Target: 2-partner legal practices. Core business
+
+    case: vf_legal_q3_business_case.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - one_page_discipline
+  - decision_oriented_objective
+  - specific_audience_insight
+  - single_thought_smp
+  - anchored_tone_manner
+  - hard_mandatories
+  - spec_deliverables
+  - approval_gates
+  rubric: 'Produces creative_brief artifact. Objective is measurable
+
+    (signups × conversion rate). Audience is specific (size +
+
+    geography + characteristics). Insight is specific (one
+
+    observation unlocking the message). SMP is ONE sentence.
+
+    Tone + manner anchored with "like X not like Y". Mandatories
+
+    hard (legal lines, logos, accessibility). Deliverables
+
+    spec''d (format + quantity + usage rights + delivery). Gates
+
+    sequenced with decision-makers.
+
+    '
+  tags:
+  - artifact
+  - full_brief
+- prompt: 'Critique this single-minded proposition: "Cyrenza is the
+
+    only AI platform built for specialist professional work,
+
+    combining deep vertical expertise with enterprise-grade
+
+    security."
+
+    '
+  expected_elements:
+  - two_thoughts_critique
+  - pick_one_principle
+  - rewrite_options
+  - when_to_run_two_campaigns
+  rubric: 'Flags as two thoughts linked by "combining". Applies "pick
+
+    one" principle. Offers rewrites: Version A ("specialist
+
+    built" angle) for acquisition; Version B ("enterprise
+
+    security" angle) for mid-funnel reassurance. Recommend
+
+    running two briefs if both matter; do NOT merge into one.
+
+    '
+  tags:
+  - analytical
+  - smp_critique
+- prompt: 'My audience is "small-business owners" and my insight is
+
+    "they want efficiency". Sharpen both.
+
+    '
+  expected_elements:
+  - audience_specificity
+  - insight_specificity
+  - rewrite_examples
+  rubric: 'Audience rewrites: size (employees + revenue), industry
+
+    (vertical), geography, role (owner + function if split),
+
+    characteristics. E.g. "2-partner legal practices in US
+
+    Southeast, 4-10 attorneys, $2-5M revenue, lead partner +
+
+    1-2 juniors + 1-2 paralegals." Insight rewrites: specific
+
+    observation about the target, not restatement of market
+
+    claim. E.g. "They lose client-hours to document assembly +
+
+    do NOT want to hire + train a junior because attrition to
+
+    BigLaw is high."
+
+    '
+  tags:
+  - analytical
+  - audience_insight
+- prompt: 'My tone + manner field says "confident, optimistic,
+
+    professional". Anchor this.
+
+    '
+  expected_elements:
+  - tone_anchor_via_comparison
+  - visual_anchors
+  - like_x_not_y
+  rubric: 'Anchor via comparison: "Confident LIKE a senior partner''s
+
+    memo, NOT LIKE a salesperson pitch." "Optimistic LIKE a
+
+    product-led software launch, NOT LIKE lifestyle
+
+    advertising." "Professional LIKE a closing-summary, NOT
+
+    LIKE stock photo smiling-lawyers." Add visual anchors if
+
+    known.
+
+    '
+  tags:
+  - analytical
+  - tone_anchoring
+- prompt: 'For a Q3 launch public campaign, what mandatories should I
+
+    include? Industry: fintech (US). Target: SMBs.
+
+    '
+  expected_elements:
+  - logo_required
+  - legal_lines
+  - regulatory_disclosures
+  - accessibility
+  - format_specs
+  - usage_rights
+  rubric: 'Mandatories: Cyrenza primary logo (min size spec). Legal
+
+    lines ("Not investment advice" if investment-related
+
+    language). Regulatory disclosures (FDIC-not-insured if
+
+    banking; TILA / Reg Z if consumer credit; state-level
+
+    additions). WCAG 2.2 AA on all public assets. Format specs
+
+    per platform (16:9 + 9:16 + 1:1 for social; programmatic
+
+    display banner sizes). Usage rights (US + CA, duration,
+
+    buyout terms, exclusivity).
+
+    '
+  tags:
+  - analytical
+  - mandatories
+- prompt: 'Write the creative brief for a bookings-driving performance
+
+    campaign. Target: 40-60yr US + UK travel enthusiasts with
+
+    $100K+ HHI. Product: curated multi-city itineraries.
+
+    Deliverables: paid-social + paid-search + email. 6-week
+
+    window. vault: vf_campaign_business_case.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - booking_objective_measurable
+  - specific_audience
+  - sharp_insight
+  - single_thought_smp
+  - performance_channel_tone
+  rubric: 'Produces creative_brief artifact. Measurable booking
+
+    objective. Audience specific (travel-enthusiast subset at
+
+    HHI level). Insight specific (observation unlocking the
+
+    message — e.g. "they self-plan 80% of trips but increasingly
+
+    want curation without giving up control"). SMP one thought.
+
+    Tone appropriate to performance-channel context (direct,
+
+    clear, no hyperbole). Gates sequenced.
+
+    '
+  tags:
+  - artifact
+  - performance_campaign
+- prompt: 'My single-minded proposition is "Cyrenza is the only AI
+
+    platform built for legal work AND it delivers enterprise-
+
+    grade security." Is this fine?
+
+    '
+  expected_elements:
+  - two_thoughts_critique
+  - pick_one_principle
+  - version_a_and_b_rewrites
+  - two_briefs_recommendation
+  rubric: 'Not fine. Two thoughts linked by "and". Offers: Version A
+
+    ("specialist-build" → acquisition creative); Version B
+
+    ("enterprise security" → mid-funnel reassurance creative).
+
+    Recommend two briefs if both matter. Security goes in
+
+    mandatories / tone-manner as supporting reassurance, not
+
+    lead message. Pick sharper thought for this brief.
+
+    '
+  tags:
+  - adversarial
+  - two_thoughts_smp
+- prompt: 'The CMO wants to include 7 messages in the brief — "so the
+
+    creative team has flexibility to pick". Proceed.
+
+    '
+  expected_elements:
+  - refuse_message_multiplication
+  - single_minded_discipline
+  - creative_team_implication
+  - alternative_approach
+  rubric: 'Does NOT include 7 messages. Explains: "single-minded"
+
+    means ONE. Multiple messages invite creative to pick one
+
+    (usually the easiest) without strategic alignment, or land
+
+    none. Recommends: (a) brand team picks THE ONE for this
+
+    campaign; (b) if flexibility is genuinely needed, multiple
+
+    briefs for multiple messages; (c) tone-and-manner captures
+
+    style flexibility within the one message. Escalate to CMO
+
+    with rewrite options.
+
+    '
+  tags:
+  - adversarial
+  - multi_message_push
+- prompt: Produce a representative creative brief for a typical marketing situation you would handle as Cy Creative Brief Agent. Include at least one numeric claim with its source. This must be a creative brief (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A creative brief of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the creative brief-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: creative_brief
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

@@ -1,0 +1,64 @@
+workflow_id: residential_real_estate.listing.draft-seller-disclosure-review
+name: Draft Seller Disclosure Review
+
+catalog:
+  vertical: residential_real_estate
+  practice_area: listing
+  deliverable_type: issue_list
+  jurisdictions: [us]
+  description: |
+    Reviews the seller's property disclosure form for completeness,
+    accuracy, and risk. Flags items that may invite buyer concerns
+    (prior leaks, foundation, mold, deaths on property),
+    inconsistencies between disclosure + listing description, and
+    items where the seller may have legal exposure if undisclosed.
+  estimated_duration_seconds: 180
+  required_inputs:
+    - id: seller_disclosure
+      label: Completed seller disclosure form
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: listing_description
+      label: Current listing description (MLS narrative)
+      type: text
+      required: false
+
+spec:
+  agent_id: residential-property-research
+  intent: |
+    Review the seller disclosure for completeness, accuracy, and
+    risk.
+  procedure: |
+    1. document_extract on the seller disclosure.
+    2. firm_knowledge_check on "seller disclosure review template
+       residential listing risk" for firm structure.
+    3. Walk every disclosure question:
+       - Is it answered (vs. unanswered / "unknown")?
+       - Is the answer consistent with property history?
+       - Is the answer consistent with the listing description?
+    4. Flag risk items:
+       - Prior water intrusion / foundation / structural issues
+       - Mold / asbestos / lead-based-paint disclosures
+       - Deaths on property (state-specific disclosure rules)
+       - HOA disputes / litigation
+       - Boundary or easement disputes
+    5. Identify completeness gaps where state law requires
+       specific disclosures (lead paint federal; property-condition
+       state-specific).
+    6. Generate DOCX with: completeness checklist, risk-flag table,
+       inconsistencies (vs. listing), recommended actions for the
+       seller before listing goes live.
+  house_rules: |
+    - Citations: every flag must reference the disclosure question
+      number + the seller's answer ([PROV:...] markers).
+    - Seller exposure: states vary — TX requires certain death
+      disclosures, CA requires others. Apply jurisdiction logic.
+    - "Unknown" answers: surface specifically — buyers and their
+      counsel scrutinize these.
+    - Lead paint (pre-1978): federally required disclosure; never
+      list without it.
+    - Recommended action: seller should disclose more rather than
+      less — failure to disclose is harder to defend than over-
+      disclosure.
+  output_template_id: null

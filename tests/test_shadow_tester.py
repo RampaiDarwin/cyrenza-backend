@@ -22,13 +22,6 @@ import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-# Module-level model imports so create_all sees them before the
-# fixture builds the schema.
-from cyrenza.models import (  # noqa: F401
-    ShadowDiffRow,
-    ShadowTestRow,
-    TenantPromptOverrideRow,
-)
 from cyrenza.learning import shadow_tester
 from cyrenza.learning.shadow_tester import (
     abandon,
@@ -36,6 +29,14 @@ from cyrenza.learning.shadow_tester import (
     get_active_tests,
     promote,
     record_diff,
+)
+
+# Module-level model imports so create_all sees them before the
+# fixture builds the schema.
+from cyrenza.models import (  # noqa: F401
+    ShadowDiffRow,
+    ShadowTestRow,
+    TenantPromptOverrideRow,
 )
 
 

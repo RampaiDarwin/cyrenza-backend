@@ -1,0 +1,78 @@
+id: asset_management_report
+name: Asset Management Report
+guidance: >-
+  Quarterly or annual asset-management report for a single CRE
+  asset within a fund or separately-managed account. Covers
+  operating performance vs budget, leasing + occupancy, capex,
+  debt + refinancing, market conditions, and forward outlook.
+  Distinct from the acquisition-era investment memo — this
+  reports on ongoing ownership performance.
+vertical: commercial_real_estate
+sub_domain: Asset Management
+region: global
+aliases:
+  - "asset management report"
+  - "asset management review"
+  - "quarterly asset report"
+  - "portfolio asset report"
+  - "asset performance report"
+document_dna: >-
+  Voice and conventions of a CRE asset-management report:
+  (1) Reports ongoing-ownership performance vs BUDGET — variance is explained,
+  not just stated.
+  (2) Leasing and occupancy are shown with the rollover schedule; an NOI bridge
+  explains the period-over-period change.
+  (3) Capex is actual vs plan; debt maturity and refinance posture are stated
+  against current market rates.
+  (4) Closes with a hold / sell / refinance recommendation tied to the fund's
+  business plan, not a generic outlook.
+  (5) Distinct from the acquisition memo — this is operating reality;
+  asset-manager register, every figure sourced.
+required_inputs:
+  - The asset and reporting period
+  - Budget vs actual operating data (revenue, opex, NOI)
+  - Rent roll / leasing activity and rollover
+  - Capex plan and actuals
+  - Debt terms and maturity
+  - The fund's business plan / hold thesis
+sections:
+  - heading: Asset + Reporting Period
+    min_words: 250
+    required: true
+    guidance: Asset name, location, property type, acquisition date + price, total sqft + unit count, reporting period, sponsor / fund / SMA reference.
+  - heading: Executive Summary
+    min_words: 350
+    required: true
+    guidance: Headline period performance — NOI vs budget, occupancy vs budget, capex execution, debt service coverage, major tenant events, forward outlook change from prior report.
+  - heading: Operating Performance vs Budget
+    min_words: 500
+    required: true
+    guidance: Revenue lines (base rent, CAM / expense reimbursements, parking, other income) actual vs budget. Operating expenses (R&M, utilities, taxes, insurance, management, admin) actual vs budget. NOI variance analysis. YTD + trailing-12 trends.
+  - heading: Leasing + Occupancy
+    min_words: 450
+    required: true
+    guidance: Period leasing activity (new leases, renewals, expansions, terminations). Current occupancy + occupancy trend. Rent roll changes. Lease-expiration schedule (next 12 + 24 months). Leasing pipeline + prospects. Concession trend (free rent, TI).
+  - heading: Capital Projects + CapEx
+    min_words: 400
+    required: true
+    guidance: CapEx spent vs budget by category (tenant improvements, leasing commissions, building capital). Major projects status (lobby renovation, roof replacement, HVAC upgrade). Discretionary vs non-discretionary. Hold-period remaining CapEx outlook.
+  - heading: Financing + Debt Service
+    min_words: 400
+    required: true
+    guidance: Current debt (outstanding balance, rate, maturity, covenants, reserves). Interest expense vs budget. Debt-service coverage actual. Refinancing outlook + actions in period. Covenant-compliance certifications.
+  - heading: Market + Submarket Update
+    min_words: 350
+    required: true
+    guidance: Submarket vacancy + asking-rent + absorption trends. Competitive-set analysis. New supply + pipeline. Recent comparable transactions. Impact on asset valuation + business plan.
+  - heading: Business Plan Progress
+    min_words: 400
+    required: true
+    guidance: Original business-plan milestones vs actual execution. Value-creation initiatives status (repositioning, lease-up, asset-level improvements, refinancing, ground-lease restructuring). Timeline + investment updates.
+  - heading: Valuation + Hold/Sell Analysis
+    min_words: 350
+    required: true
+    guidance: Current valuation estimate (appraisal or internal mark). Implied unrealised IRR vs underwritten IRR. Hold-vs-sell analysis given current market + remaining business plan. Recommended action.
+  - heading: Risks + Watch Items
+    min_words: 300
+    required: true
+    guidance: Asset-level risks (key-tenant credit, rollover-exposure, deferred-maintenance, environmental). Market risks (supply, macro, submarket-specific). Risk-mitigation actions in progress.

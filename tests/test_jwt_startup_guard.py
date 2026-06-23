@@ -1,17 +1,20 @@
-"""Production startup guard for security-sensitive secrets.
+"""Startup guard for security-sensitive secrets.
 
 assert_production_secrets_configured() refuses to start the service in
-production if the JWT secret is a known placeholder, too short, or the
-connector encryption key is empty.
+ANY deployed environment if the JWT secret is a known placeholder, too
+short, or the connector encryption key is empty.
 
-In dev/test, the function is a no-op so existing workflows keep running
-against the default secrets.
+Only the explicit local environments (``development`` / ``test``) are
+exempt, so existing workflows keep running against the default secrets.
+2026-06-12: the exemption used to be "anything except the exact string
+'production'", which meant a deploy labelled staging / prod / pilot — or
+with ENVIRONMENT unset — booted on the publicly-known default JWT secret.
+Unrecognised environment strings now enforce (deny-by-default).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 import pytest
 
@@ -29,10 +32,27 @@ class _FakeSettings:
     connector_encryption_key: str = "valid-fernet-key-base64"
 
 
-class TestNoOpOutsideProduction:
-    @pytest.mark.parametrize("env", ["development", "test", "staging", ""])
+class TestNoOpInLocalEnvironments:
+    @pytest.mark.parametrize("env", ["development", "test"])
     def test_returns_silently(self, env):
         s = _FakeSettings(environment=env, jwt_secret="", connector_encryption_key="")
+        assert_production_secrets_configured(s)
+
+
+class TestDeployedEnvironmentsEnforce:
+    """Anything that is not explicitly local is treated as deployed —
+    a staging / pilot / typo'd / unset environment must never boot on
+    the public default JWT secret (audit CRITICAL #2)."""
+
+    @pytest.mark.parametrize("env", ["production", "staging", "prod", "pilot", ""])
+    def test_weak_secrets_refuse_boot(self, env):
+        s = _FakeSettings(environment=env, jwt_secret="", connector_encryption_key="")
+        with pytest.raises(RuntimeError):
+            assert_production_secrets_configured(s)
+
+    @pytest.mark.parametrize("env", ["staging", "pilot"])
+    def test_strong_secrets_pass(self, env):
+        s = _FakeSettings(environment=env)
         assert_production_secrets_configured(s)
 
 

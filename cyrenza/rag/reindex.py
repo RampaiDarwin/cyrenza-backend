@@ -16,9 +16,9 @@ Phase 7 Tranche 3 (M8 + M9):
 
 from __future__ import annotations
 
-import structlog
 from typing import Any
 
+import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 

@@ -5,8 +5,9 @@ Supports hybrid search (BM25 + vector), source filtering, and reranking.
 
 from __future__ import annotations
 
-import structlog
 from typing import Any
+
+import structlog
 
 from cyrenza.config import get_settings
 from cyrenza.rag.embeddings import async_embed_text

@@ -6,7 +6,6 @@ import pytest
 
 from tests.quality_beats.conftest import assert_beat_quality
 
-
 INSURANCE_VOCAB = [
     "loss ratio", "combined ratio", "reinsurance",
     "claims frequency", "severity", "reserve",

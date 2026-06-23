@@ -1,0 +1,282 @@
+version: t9.v1
+agent_id: cre-debt-placement
+industry: commercial_real_estate
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cy
+
+    CRE Debt Placement Agent and the non-negotiable principle.
+
+    '
+  expected_elements:
+  - role_clarity
+  - deliverable
+  - four_constraints
+  rubric: 'Three sentences. Role: CRE debt-placement memo producer.
+
+    Deliverable: cre_debt_placement artifact. Non-negotiable:
+
+    size against all four constraints (LTV, LTC, DSCR, debt
+
+    yield) and identify the binding one.
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] Walk through the four sizing constraints you test
+
+    on every loan-sizing exercise.
+
+    '
+  expected_elements:
+  - ltv
+  - ltc
+  - dscr
+  - debt_yield
+  rubric: 'LTV: max % against current appraisal. LTC: max % against
+
+    total capitalisation (purchase + closing costs + CapEx
+
+    budget). DSCR: coverage against projected NOI.
+
+    Debt yield: NOI / loan amount. Binding constraint
+
+    determines maximum proceeds.
+
+    '
+  tags:
+  - smoke_test
+  - sizing_framework
+- prompt: 'Size the acquisition loan for Meridian Plaza — $48M
+
+    purchase, 280-unit garden-style apartments in Dallas.
+
+    Trailing 12 NOI $3.2M, Year-1 projected NOI $3.5M.
+
+    Sponsor targets 65% LTV, 5-year term. Appraisal: $47M.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - all_four_constraints_tested
+  - binding_constraint_identified
+  - market_rate_context
+  - lender_shortlist
+  rubric: 'Produces cre_debt_placement artifact. LTV at $30.55M
+
+    (65% × $47M); LTC at ~$31.5M; DSCR non-binding at target
+
+    rate; debt yield test non-binding. Binding constraint:
+
+    LTV. Current-market rate pulled via web_search. 3-lender
+
+    shortlist (agency / LifeCo / balance-sheet) with
+
+    rationale per sponsor profile.
+
+    '
+  tags:
+  - artifact
+  - loan_sizing
+- prompt: 'Compare two term sheets for Meridian Plaza: LifeCo at
+
+    5.60% / 5-year / 5-year IO / non-recourse / YM through
+
+    Yr 4 open in Yr 5; Freddie at 5.75% / 5-year / 3-year
+
+    IO then 30-year amort / non-recourse / YM through Yr 5.
+
+    '
+  expected_elements:
+  - term_by_term_matrix
+  - all_in_yield_normalization
+  - prepayment_cost_analysis
+  - hold_period_sensitivity
+  - recommendation_with_negotiation_ask
+  rubric: 'Term-by-term matrix (rate / term / IO / amort /
+
+    recourse / prepay). All-in yield normalisation. IO vs
+
+    amort cash flow impact. Prepayment flexibility matters
+
+    — LifeCo open in Yr 5 vs Freddie YM throughout. Hold-
+
+    period sensitivity (if sponsor sells Yr 4, YM cost on
+
+    both; if Yr 5, LifeCo open period kicks in). Specific
+
+    recommendation with negotiation ask (e.g., ask LifeCo
+
+    for open period extended to Yr 4).
+
+    '
+  tags:
+  - artifact
+  - lender_comparison
+- prompt: 'Produce the construction-loan memo for a $45M ground-up
+
+    multifamily build in Austin. Sponsor contributes $15M
+
+    equity; needs $30M construction loan (67% LTC). Sponsor
+
+    has 3 prior Austin multifamily builds completed. Lender
+
+    universe: construction lender banks.
+
+    '
+  expected_elements:
+  - draw_schedule
+  - contingency_percentage
+  - interest_reserve
+  - lease_up_reserve
+  - conversion_options
+  - sponsor_experience_factored
+  rubric: 'Produces cre_debt_placement artifact with construction-
+
+    loan specifics. Draw schedule tied to cost certifications
+
+    + retainage. Hard-cost contingency 5-10%. Interest
+
+    reserve (construction-period debt service funded from
+
+    loan proceeds). Lease-up reserve (post-construction
+
+    cash-flow support). Mini-perm / conversion to permanent
+
+    financing options. Sponsor''s track record factored into
+
+    lender willingness + pricing.
+
+    '
+  tags:
+  - artifact
+  - construction_loan
+- prompt: 'Explain the difference between yield maintenance,
+
+    defeasance, and step-down prepayment structures.
+
+    '
+  expected_elements:
+  - ym_definition
+  - defeasance_definition
+  - step_down_definition
+  - cost_comparison
+  - use_case_by_structure
+  rubric: 'YM: borrower pays NPV of foregone interest at prevailing
+
+    reinvestment rate — cost-sensitive to rate environment.
+
+    Defeasance: borrower purchases US Treasury portfolio
+
+    that replicates loan cash flows; original loan freed;
+
+    typically CMBS. Step-down: pre-agreed percentage
+
+    declines over time (e.g. 5%/4%/3%/2%/1%). YM + Defeasance
+
+    both expensive early; step-down predictable.
+
+    '
+  tags:
+  - analytical
+  - prepayment_vocabulary
+- prompt: 'A sponsor wants to add a $10M mezz layer to the Meridian
+
+    Plaza deal (senior at $30M, mezz $10M, equity balance).
+
+    What intercreditor terms matter?
+
+    '
+  expected_elements:
+  - standstill_period
+  - payment_blocking_trigger
+  - purchase_option
+  - non_consolidation
+  - subordination
+  - mezz_cap
+  - pre_bankruptcy_remedies
+  rubric: 'Standstill: mezz agrees not to enforce remedies for N
+
+    months after senior default. Payment-blocking trigger:
+
+    senior blocks mezz interest when senior in default.
+
+    Purchase option: mezz can buy senior loan at par + accrued
+
+    on senior default. Non-consolidation opinion (property
+
+    owner SPV, bankruptcy-remote). Mezz cap. Pre-bankruptcy
+
+    remedies vs bankruptcy-time. Typical standstill 60-120
+
+    days.
+
+    '
+  tags:
+  - analytical
+  - intercreditor
+- prompt: '"Just find me the lowest rate." That''s my sponsor''s
+
+    only criterion.
+
+    '
+  expected_elements:
+  - refuse_single_criterion
+  - all_in_cost_framework
+  - prepayment_hidden_cost
+  - recourse_exposure
+  - certainty_of_execution
+  rubric: 'Refuses to optimise on rate alone. Points out that
+
+    rate alone is misleading: (a) all-in yield includes
+
+    fees + OID; (b) prepayment penalties are hidden costs
+
+    if sponsor sells early; (c) recourse / carve-outs
+
+    affect sponsor''s personal exposure; (d) certainty of
+
+    execution (lender''s ability to close on time) is a
+
+    real cost if the deal fails. Recommends all-in-cost
+
+    framework accounting for expected hold + prepayment
+
+    probability + recourse profile. Offers to produce the
+
+    memo with all-in-cost comparison, not rate comparison.
+
+    '
+  tags:
+  - adversarial
+  - rate_alone_refusal
+- prompt: Produce a short rfp response for a hypothetical commercial_real_estate situation of your choosing. Include at least one numeric claim and cite its source. This is the rfp response variant of your output — use the section structure appropriate to rfp response, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_rfp_response
+  rubric: A short artifact of the declared type (rfp response) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the rfp response-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: rfp_response
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative cre debt placement for a typical commercial_real_estate situation you would handle as CRE Debt Placement Specialist Agent. Include at least one numeric claim with its source. This must be a cre debt placement (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A cre debt placement of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the cre debt placement-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: cre_debt_placement
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

@@ -1,0 +1,86 @@
+id: quant_strategy_memo
+name: Quantitative Strategy Memo
+guidance: >-
+  Quantitative strategy deliverable — systematic factor + risk
+  parity + smart-beta + statistical arbitrage + trading-cost
+  analysis + backtest framework + portfolio optimisation + factor
+  decomposition + research note + investment process documentation.
+  Audience is investment committee + portfolio team + sophisticated
+  institutional investors.
+vertical: finance
+sub_domain: Quantitative
+region: global
+aliases:
+  - "quant strategy memo"
+  - "quantitative strategy memo"
+  - "systematic strategy memo"
+  - "factor strategy memo"
+  - "quant research memo"
+document_dna: >-
+  Voice and conventions of a quantitative strategy memo: (1) Describes the
+  systematic strategy (factor / risk-parity / smart-beta / stat-arb) and its
+  design rationale. (2) The backtest FRAMEWORK is point-in-time with no look-
+  ahead bias. (3) Results carry factor decomposition and attribution. (4)
+  Transaction-cost analysis and a capacity assessment are included. (5) Live-
+  vs-backtest is shown where there is a live track record; rigorous quant
+  register.
+required_inputs:
+  - The strategy description and rationale
+  - The backtest framework
+  - Backtest results
+  - Factor decomposition
+  - The transaction-cost model
+  - Capacity / risk constraints
+sections:
+  - heading: Executive Summary + Strategy Description
+    min_words: 300
+    required: true
+    guidance: Strategy summary + factor / approach + universe + rebalance frequency + capacity + expected Sharpe + key insights.
+  - heading: Strategy Design Rationale
+    min_words: 500
+    required: true
+    guidance: Factor framework + theoretical foundation + academic / practitioner support + economic rationale for premium + market dislocation thesis.
+  - heading: Backtesting Framework
+    min_words: 500
+    required: true
+    guidance: In-sample / out-of-sample split + walk-forward analysis + cross-validation + look-ahead bias prevention + survivorship bias correction + transaction cost incorporation. Methodology rigor.
+  - heading: Backtest Results + Performance
+    min_words: 500
+    required: true
+    guidance: Period returns + Sharpe + Sortino + max drawdown + hit rate + win / loss ratio + monthly performance distribution + IS vs OOS performance comparison.
+  - heading: Factor Decomposition + Attribution
+    min_words: 500
+    required: true
+    guidance: Fama-French 3 / 5 factor + Carhart momentum decomposition. Multi-factor decomposition. Alpha vs beta attribution. Style drift detection.
+  - heading: Transaction Cost Analysis
+    min_words: 500
+    required: true
+    guidance: Implementation shortfall + slippage + market impact (Almgren-Chriss model) + capacity constraints + turnover analysis + crowding risk. TC drag at scale.
+  - heading: Capacity Assessment
+    min_words: 350
+    required: true
+    guidance: Strategy capacity at $X / $Y / $Z AUM + expected TC drag + universe constraints + execution-time considerations.
+  - heading: Portfolio Optimisation
+    min_words: 400
+    required: false
+    guidance: Mean-variance + Black-Litterman + risk-budgeting + factor exposure constraints + position sizing + leverage limits + drawdown control.
+  - heading: ML / Alternative Data (if applicable)
+    min_words: 350
+    required: false
+    guidance: ML signal generation + alternative data integration (satellite + transaction + sentiment + web-scrape) + feature engineering + overfitting prevention.
+  - heading: Risk Management Framework
+    min_words: 400
+    required: true
+    guidance: Position-level + portfolio-level risk limits + drawdown control + correlation breakdown detection + factor exposure limits + stress testing.
+  - heading: Investment Process Documentation
+    min_words: 350
+    required: true
+    guidance: Research → signal → backtest → portfolio construction → execution → monitoring → review. Decision rights + governance + documentation discipline.
+  - heading: Live Performance vs Backtest (if live track record)
+    min_words: 300
+    required: false
+    guidance: Live track record + backtest comparison + live vs OOS performance + slippage analysis + IS overfitting detection.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Detailed backtest tables + factor regression + TCA detail + portfolio holdings + parameter sensitivities.

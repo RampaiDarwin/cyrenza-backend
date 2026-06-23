@@ -1,0 +1,75 @@
+workflow_id: consulting.operations.draft-workforce-planning-brief
+name: Draft Workforce Planning Brief
+
+catalog:
+  vertical: consulting
+  practice_area: operations
+  deliverable_type: comparative_analysis
+  jurisdictions: [us, uk]
+  description: |
+    Produces a strategic workforce-planning brief. Covers current-
+    state workforce composition, demand forecasting (3-5 years by
+    function + capability), supply-side analysis (attrition,
+    retirement, labor-market availability), gap analysis, and
+    sourcing strategy (build / buy / borrow / bot). Suitable for
+    HR + finance + business-leadership review.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: current_workforce
+      label: Current workforce data (headcount, function, location, skills)
+      type: vault_file
+      accepts: [pdf, xlsx, csv]
+      required: true
+    - id: business_strategy
+      label: Business strategy + growth assumptions (3-5 year)
+      type: text
+      required: true
+
+spec:
+  agent_id: organizational-planning
+  intent: |
+    Produce a strategic workforce-planning brief for the next 3-5
+    years.
+  procedure: |
+    1. document_extract on workforce data.
+    2. firm_knowledge_check on "workforce planning brief template
+       3-5 year horizon build buy borrow" for firm structure.
+    3. Current-state workforce mapping:
+       - Headcount by function + geography + level
+       - Skill / capability inventory
+       - Cost structure (compensation by function)
+       - Tenure + age distribution
+    4. Demand forecasting:
+       - Function-level headcount need driven by revenue projections
+       - Skill mix shift (e.g., AI/ML capability demand growing)
+       - Geographic shift (remote vs. concentrated, near-shore)
+    5. Supply-side analysis:
+       - Voluntary attrition (function-level)
+       - Retirement-eligible cohort
+       - Internal mobility patterns
+       - External labor-market availability (BLS data, industry
+         studies)
+    6. Gap analysis (demand - supply, by function + skill).
+    7. Sourcing strategy per gap:
+       - BUILD (internal training, role redesign)
+       - BUY (external hiring)
+       - BORROW (contractors, partnerships)
+       - BOT (automation, AI-enabled productivity)
+    8. Generate DOCX with: executive summary, current state,
+       3-5 year demand, supply analysis, gap quantification,
+       sourcing strategy per gap, budget impact, success metrics.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Demand forecasting: tied to revenue + productivity assumptions.
+      Generic "growth" doesn't drive headcount; specific revenue +
+      productivity does.
+    - Attrition: function-level matters more than aggregate.
+      Engineering attrition behaves differently from sales attrition.
+    - Build vs. buy: build is cheaper long-term but slower; buy is
+      faster but costlier. State the tradeoff per role.
+    - Bot (automation): explicit on the productivity uplift
+      assumption. AI-enabled productivity claims need backing.
+    - Budget impact: total compensation + facility + technology
+      cost over the planning horizon.
+  output_template_id: null
+  plan_mode_policy: always

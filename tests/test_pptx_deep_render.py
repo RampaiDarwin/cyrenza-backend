@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import io
 
-from cyrenza.tools.artifact_renderers import RENDERERS, RenderSpec
+from cyrenza.tools.artifact_renderers import RENDERERS
 from tests.golden_fixtures.specs import CMA_SEA_POINT, FINANCE_MEMO
 
 
@@ -81,34 +81,43 @@ class TestKeyFactsSlide:
 
 
 class TestSourcesSlide:
-    """Sources slide is emitted when vault or web markers are present.
-    Layout is two-column (vault / web), each column with the ``[Vn]``
-    / ``[Wn]`` ref + the domain-or-id + trust-tier badge for web."""
+    """Sources slide is emitted when vault PROV markers are present;
+    Web Sources slide is emitted when WEB markers are present.
+
+    Wave 2 / G5c renderer revision: each marker type now gets its own
+    appendix slide (Sources, Web Sources, Key Facts, Consulted
+    Specialists) — matching the appendix shape used by DOCX, PDF, HTML,
+    Markdown, and XLSX renderers. The original "two-column vault+web on
+    one Sources slide" pre-G5c design was inconsistent with the other
+    formats; the new split is uniform across the renderer fleet."""
 
     def test_cma_emits_sources_slide(self):
         raw = RENDERERS["pptx"].render(CMA_SEA_POINT)
         prs = _load(raw)
-        slide = _find_slide_by_title(prs, "Sources")
-        assert slide is not None
-        body = _slide_text(slide)
-        # CMA has 2 vault PROV markers + 2 web WEB markers; both
-        # column headers must be present.
-        assert "Vault" in body
-        assert "Web" in body
-        # Web lines must surface the domain for scanning.
-        assert "reuters.com" in body
-        assert "bloomberg.com" in body
+        # Sources slide carries vault entries
+        sources_slide = _find_slide_by_title(prs, "Sources")
+        assert sources_slide is not None
+        # Web Sources slide carries web entries (separate slide post-G5c)
+        web_slide = _find_slide_by_title(prs, "Web Sources")
+        assert web_slide is not None, (
+            "PPTX must emit a dedicated Web Sources slide when [WEB:...] "
+            "markers exist (G5c separated the appendices to match other formats)"
+        )
+        web_body = _slide_text(web_slide)
+        # Web Sources slide must surface the web domains for scanning
+        assert "reuters.com" in web_body
+        assert "bloomberg.com" in web_body
 
     def test_finance_memo_sources_slide_has_web_only(self):
         raw = RENDERERS["pptx"].render(FINANCE_MEMO)
         prs = _load(raw)
-        slide = _find_slide_by_title(prs, "Sources")
-        assert slide is not None
-        body = _slide_text(slide)
-        # Only [PROV:c-filer-1:f-q1-10k:8] is vault; 3 WEB markers.
-        assert "federalreserve.gov" in body
-        assert "bloomberg.com" in body
-        assert "cnbc.com" in body
+        # Web entries land on the dedicated Web Sources slide
+        web_slide = _find_slide_by_title(prs, "Web Sources")
+        assert web_slide is not None
+        web_body = _slide_text(web_slide)
+        assert "federalreserve.gov" in web_body
+        assert "bloomberg.com" in web_body
+        assert "cnbc.com" in web_body
 
 
 class TestInlineMarkerSubstitution:
@@ -153,20 +162,21 @@ class TestInlineMarkerSubstitution:
 
 class TestWebSourceMetadataJoin:
     """When RenderSpec.web_source_metadata has a title for a url_hash
-    referenced by a [WEB:...] marker, the Sources slide's Web column
-    must surface ``domain — title (date)`` instead of the
-    domain-only fallback. This is the T12.P1 thread carrying
-    through to PPTX."""
+    referenced by a [WEB:...] marker, the Web Sources slide must
+    surface ``domain — title (date)`` instead of the domain-only
+    fallback. This is the T12.P1 thread carrying through to PPTX,
+    now landing on the dedicated Web Sources slide post-G5c."""
 
     def test_cma_web_sources_show_title_when_metadata_present(self):
         raw = RENDERERS["pptx"].render(CMA_SEA_POINT)
         prs = _load(raw)
-        slide = _find_slide_by_title(prs, "Sources")
+        slide = _find_slide_by_title(prs, "Web Sources")
+        assert slide is not None
         body = _slide_text(slide)
         # Reuters fixture metadata carries a title.
         assert (
             "Cape Town luxury property holds firm in Q1" in body
-        ), "Sources slide must pick up web_source_metadata title"
+        ), "Web Sources slide must pick up web_source_metadata title"
 
 
 class TestDeckStructure:

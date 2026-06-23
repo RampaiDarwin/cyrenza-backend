@@ -1,0 +1,79 @@
+id: s1_section
+name: S-1 Registration Statement Section
+guidance: >-
+  This is a section of a Form S-1 registration statement (or F-1
+  for foreign private issuers). Output must comply with the SEC
+  Plain English Rule (17 CFR 230.421) — active voice, short
+  sentences, everyday words where reasonable. Every GAAP /
+  non-GAAP figure must reconcile to the audited financial
+  statements or the most recent quarterly filing; non-GAAP
+  measures MUST include GAAP reconciliation in the same section.
+  Forward-looking statements carry PSLRA safe-harbor language
+  with company-specific cautionary factors, NOT boilerplate.
+  Material omitted facts (pending litigation, known adverse
+  trends under Item 303) are blocking.
+vertical: finance
+sub_domain: Capital Markets / Securities
+region: US
+aliases:
+  - "s1 section"
+  - "s-1 section"
+  - "form s-1 section"
+  - "registration statement section"
+  - "f-1 section"
+document_dna: >-
+  Voice and conventions of a Form S-1 / F-1 registration statement section:
+  (1) Complies with the SEC Plain English Rule (17 CFR 230.421) — active voice,
+  short sentences, everyday words.
+  (2) Every GAAP / non-GAAP figure reconciles to the audited financials or the
+  most recent interim filing; non-GAAP measures carry the GAAP reconciliation.
+  (3) Risk factors are SPECIFIC to the issuer (not generic boilerplate) and
+  state the actual risk and its consequence.
+  (4) Forward-looking statements carry safe-harbour framing; MD&A-style trend
+  disclosure under Item 303 is provided where relevant.
+  (5) Cross-references to other S-1 items are precise; securities-counsel
+  register, disclosure-disciplined.
+required_inputs:
+  - The issuer's audited financials and latest interim
+  - The specific S-1 item / section being drafted
+  - The issuer's business and risk profile
+  - Non-GAAP measures and their reconciliations
+  - The offering structure
+  - Underwriter / counsel comments (if any)
+sections:
+  - heading: Overview
+    min_words: 300
+    required: true
+    guidance: Short company summary aligned to the prospectus cover-page description. Business model, key products / services, target markets, core differentiation. No marketing puffery — filing-register-grade language.
+  - heading: Section Purpose
+    min_words: 200
+    required: true
+    guidance: Which S-1 Item this section addresses (e.g. Item 1 Prospectus Summary, Item 2 Plan of Distribution, Item 3 Summary Information, Item 4 Use of Proceeds, Item 5 Determination of Offering Price, Item 6 Dilution, Item 7 Selling Security Holders, Item 8 Selling Stockholders, Item 9 MD&A, Item 10 Market for Registrant's Common Equity, Item 11 Executive Compensation, Item 12 Security Ownership, Item 13 Certain Relationships, Item 14 Legal Proceedings). Cross-reference related sections elsewhere in the filing.
+  - heading: Plain English Disclosure
+    min_words: 800
+    required: true
+    guidance: The substantive content the section is drafted to disclose. Active voice. Short sentences. Everyday words where reasonable. Headings and lists for complex information. No passive-voice / long-sentence legalese. When the section covers financial performance, include specific numbers with period context (fiscal year, quarter).
+  - heading: Risk Factors
+    min_words: 500
+    required: true
+    guidance: Company-specific material risks relevant to this section. Organised under descriptive subheadings. Each risk is concise (one paragraph) per Reg S-K Item 105. Cover company-specific (operating / financial / industry), securities-specific (liquidity / dilution / trading-market), and general (macro / regulatory / litigation) where applicable. NO boilerplate risk factors presented as company-specific.
+  - heading: Forward-Looking Statements
+    min_words: 350
+    required: true
+    guidance: PSLRA safe-harbor disclaimer identifying specific FLS language ("we expect", "we believe", "we anticipate"). Company-specific cautionary factors, NOT boilerplate. Explicit no-obligation-to-update statement.
+  - heading: GAAP / Non-GAAP Reconciliation
+    min_words: 400
+    required: true
+    guidance: Every non-GAAP measure (adjusted EBITDA, FCF, adjusted net income) reconciled to the most directly comparable GAAP measure IN THIS SECTION. GAAP measure must not be less prominent than non-GAAP (Reg G + Item 10(e) compliance). Management's rationale for using the non-GAAP measure is stated. Unreconciled non-GAAP is blocking.
+  - heading: Material Developments + Recent Events
+    min_words: 300
+    required: true
+    guidance: Any material development between the last reported period and the filing date. Silent on a known material development is blocking. Include any interim financial data if within the lookback window Reg S-X requires.
+  - heading: Cross-References
+    min_words: 200
+    required: true
+    guidance: Sections elsewhere in the filing that are material to this section (e.g. a Use of Proceeds section cross-references MD&A Liquidity + Capital Resources, Dilution section cross-references Capitalisation section). Enables the reader to follow the narrative thread.
+  - heading: Item-Specific Exhibits
+    min_words: 250
+    required: true
+    guidance: Exhibits referenced in this section that will appear in Part II of the filing (e.g. material contracts under Item 601, auditor consents, officer / director certifications).

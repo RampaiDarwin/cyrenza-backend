@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from cyrenza.app_deps import get_current_user, get_session, AuthContext
-from cyrenza.app_utils import log_activity
+from cyrenza.app_utils import log_activity, require_workspace_member
 from cyrenza.config import get_settings
 from cyrenza.models import ConnectorConfigRow, ConnectorSyncLogRow
 
@@ -80,6 +80,9 @@ async def list_configured_connectors(
     session=Depends(get_session),
 ):
     """List configured connectors for a workspace."""
+    # Workspace membership enforcement (read-only).
+    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
+
     stmt = (
         select(ConnectorConfigRow)
         .where(
@@ -119,6 +122,12 @@ async def connect_api_key(
 ):
     """Connect an external system via API key."""
     _require_admin_or_owner(auth)
+
+    # Workspace membership enforcement — connecting an external data
+    # source affects everyone in the workspace; require ADMIN role.
+    await require_workspace_member(
+        body.workspace_id, auth, session, min_role="admin",
+    )
 
     from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.connectors.crypto import encrypt_credentials
@@ -201,10 +210,27 @@ async def connect_api_key(
 async def oauth_authorize(
     connector_type: str,
     workspace_id: str = Query(...),
+    response: str | None = Query(
+        None,
+        description="Set to 'json' to receive the authorize URL as JSON "
+        "instead of a 302. The web client uses this because the endpoint "
+        "sits behind bearer auth — a raw browser navigation could not carry "
+        "the token, so the SPA fetches the URL (authenticated) and opens it.",
+    ),
     auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
 ):
-    """Start OAuth2 flow — redirects to provider authorization page."""
+    """Start OAuth2 flow.
+
+    Default: 302-redirects to the provider authorization page.
+    ``response=json``: returns ``{"authorize_url": ...}`` for the SPA to open
+    (popup), since the SPA can't attach its bearer token to a raw redirect.
+    """
     _require_admin_or_owner(auth)
+
+    # Workspace membership enforcement — connecting via OAuth affects
+    # everyone in the workspace; require ADMIN role.
+    await require_workspace_member(workspace_id, auth, session, min_role="admin")
 
     from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.connectors.oauth import generate_oauth_state
@@ -241,6 +267,8 @@ async def oauth_authorize(
     }
 
     authorize_url = f"{oauth_config['authorize_url']}?{urlencode(params)}"
+    if response == "json":
+        return {"authorize_url": authorize_url}
     return RedirectResponse(url=authorize_url)
 
 
@@ -331,6 +359,12 @@ async def trigger_sync(
     config_row = await session.get(ConnectorConfigRow, connector_id)
     if not config_row or config_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Connector not found")
+
+    # Workspace membership enforcement — sync is mutating; require EDITOR.
+    await require_workspace_member(
+        config_row.workspace_id, auth, session, min_role="editor",
+    )
+
     if not config_row.is_active:
         raise HTTPException(409, "Connector is disabled")
 
@@ -356,6 +390,12 @@ async def patch_connector(
     config_row = await session.get(ConnectorConfigRow, connector_id)
     if not config_row or config_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Connector not found")
+
+    # Workspace membership enforcement — connector config affects everyone
+    # in the workspace; require ADMIN role.
+    await require_workspace_member(
+        config_row.workspace_id, auth, session, min_role="admin",
+    )
 
     if body.sync_schedule is not None:
         config_row.sync_schedule = body.sync_schedule
@@ -392,6 +432,12 @@ async def disconnect(
     if not config_row or config_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Connector not found")
 
+    # Workspace membership enforcement — disconnect is destructive
+    # config; require ADMIN role.
+    await require_workspace_member(
+        config_row.workspace_id, auth, session, min_role="admin",
+    )
+
     config_row.is_active = False
     config_row.credentials_encrypted = None  # Clear credentials on disconnect
     await session.commit()
@@ -416,6 +462,11 @@ async def list_sync_logs(
     config_row = await session.get(ConnectorConfigRow, connector_id)
     if not config_row or config_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Connector not found")
+
+    # Workspace membership enforcement (read-only).
+    await require_workspace_member(
+        config_row.workspace_id, auth, session, min_role="viewer",
+    )
 
     stmt = (
         select(ConnectorSyncLogRow)
@@ -454,6 +505,12 @@ async def list_connector_resources(
     config_row = await session.get(ConnectorConfigRow, connector_id)
     if not config_row or config_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Connector not found")
+
+    # Workspace membership enforcement — derive workspace_id from the
+    # connector and gate at VIEWER (resource listing is read-only).
+    await require_workspace_member(
+        config_row.workspace_id, auth, session, min_role="viewer",
+    )
 
     from cyrenza.connectors.registry import get_connector_registry
     from cyrenza.connectors.base import ConnectorContext

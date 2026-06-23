@@ -72,6 +72,19 @@ Category = Literal["kill_switch", "env_dependency", "cost_gate", "env_control"]
 # ---------------------------------------------------------------------------
 
 _ALLOWLIST: dict[str, tuple[Category, str]] = {
+    # --- Security gates (False IS the feature: fail-closed authz) -----
+    "enable_impersonation": (
+        "env_control",
+        "Cross-tenant impersonation stays off unless an operator "
+        "deployment explicitly enables it — default-on would be the "
+        "account-takeover hole remediation Phase 0.1 closed.",
+    ),
+    "allow_dev_auth": (
+        "env_control",
+        "Header-based dev auth bypass; must be opt-in even in "
+        "development so a staging deploy can never inherit it.",
+    ),
+
     # --- Env control (not features) -----------------------------------
     "debug": (
         "env_control",
@@ -116,6 +129,13 @@ _ALLOWLIST: dict[str, tuple[Category, str]] = {
         "cost_gate",
         "Haiku classifier per ingested document for deadline "
         "extraction; tenants opt in (law firms, regulated ops).",
+    ),
+    "delegation_ab_eval_enabled": (
+        "cost_gate",
+        "T-AE P0.6 delegate_agent A/B eval — doubles the weekly "
+        "eval LLM spend by running each prompt in both delegation "
+        "modes. Opt-in so staging can validate the harness before "
+        "production absorbs the extra cost.",
     ),
 
     # --- Env dependency (requires external config) --------------------

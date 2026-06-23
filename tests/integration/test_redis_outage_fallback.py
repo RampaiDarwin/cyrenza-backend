@@ -20,7 +20,6 @@ Runs under ``real_redis``.
 
 from __future__ import annotations
 
-import asyncio
 import os
 
 import pytest
@@ -93,8 +92,8 @@ async def test_outage_mid_stream_does_not_5xx_the_caller(real_redis):
     """Kill the Redis client mid-stream. Subsequent rate-limit calls must
     succeed via in-memory fallback — never raise a non-429 exception to
     the caller (which would propagate to a 5xx in production)."""
-    from cyrenza.auth.middleware import _check_tenant_rate_limit
     import cyrenza.db as _db
+    from cyrenza.auth.middleware import _check_tenant_rate_limit
 
     # Pre-outage: 10 requests succeed via Redis.
     for _ in range(10):
@@ -117,8 +116,8 @@ async def test_outage_mid_stream_does_not_5xx_the_caller(real_redis):
 async def test_inmem_fallback_enforces_the_same_cap(real_redis):
     """With Redis offline, the in-memory fallback must still enforce
     60/min for a tenant — the safety net cannot be a blank cheque."""
-    from cyrenza.auth.middleware import _check_tenant_rate_limit
     import cyrenza.db as _db
+    from cyrenza.auth.middleware import _check_tenant_rate_limit
 
     # Break Redis from the start.
     dead = aioredis.from_url("redis://127.0.0.1:1/0")
@@ -146,8 +145,8 @@ async def test_inmem_fallback_enforces_the_same_cap(real_redis):
 async def test_recovery_resumes_redis_path(real_redis):
     """After Redis comes back, rate-limit calls should resume using Redis
     (not stay on the in-memory fallback)."""
-    from cyrenza.auth.middleware import _check_tenant_rate_limit
     import cyrenza.db as _db
+    from cyrenza.auth.middleware import _check_tenant_rate_limit
 
     tenant = "ten-recovery"
 
@@ -182,8 +181,8 @@ async def test_recovery_resumes_redis_path(real_redis):
 async def test_fallback_isolates_tenants(real_redis):
     """The in-memory fallback must still namespace by tenant — one
     tenant exhausting its cap mustn't evict another tenant's bucket."""
-    from cyrenza.auth.middleware import _check_tenant_rate_limit
     import cyrenza.db as _db
+    from cyrenza.auth.middleware import _check_tenant_rate_limit
 
     dead = aioredis.from_url("redis://127.0.0.1:1/0")
     await dead.aclose()

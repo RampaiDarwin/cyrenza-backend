@@ -1,0 +1,88 @@
+# Finance Credit — Draft Credit Memo
+# Backed by finance-credit-memo agent. Standard middle-market lender deliverable.
+
+workflow_id: finance.credit.draft-credit-memo
+name: Draft Credit Memo
+
+catalog:
+  vertical: finance
+  practice_area: credit
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a partner-grade credit memorandum for a middle-market
+    lending opportunity. Covers borrower overview, transaction
+    structure, sources & uses, financial summary (3-5yr historicals
+    + projections), industry analysis, key risks, mitigants, and
+    a recommended decision with structure conditions.
+  estimated_duration_seconds: 360
+  required_inputs:
+    - id: borrower_financials
+      label: Borrower historical financials (3-5 years)
+      type: vault_file
+      accepts: [pdf, xlsx, docx, csv]
+      required: true
+    - id: deal_term_sheet
+      label: Proposed deal term sheet
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: industry_research
+      label: Industry / sector research (optional)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+    - id: ddq_responses
+      label: Borrower DDQ responses (optional)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: false
+
+spec:
+  agent_id: finance-credit-memo
+  intent: |
+    Produce a complete credit memorandum suitable for credit
+    committee review, on the borrower described in the attached
+    materials. Include the standard middle-market sections;
+    flag any data gaps that would need follow-up.
+
+  procedure: |
+    1. document_extract on borrower financials and term sheet.
+    2. Run capiq_query for borrower comps + sector benchmarks (revenue
+       multiples, leverage levels, fixed-charge coverage).
+    3. firm_knowledge_check on "credit memo template middle-market
+       borrower presentation" for firm-standard structure.
+    4. firm_knowledge_check on "prior credit memos similar industry"
+       for precedent on risk framing.
+    5. Compute key credit metrics:
+       - Revenue + EBITDA + EBITDA margin (3-5yr trend)
+       - Leverage (Debt / EBITDA)
+       - Interest coverage (EBITDA / Interest)
+       - Fixed-charge coverage (EBITDAR / (Interest + Rent + Maintenance Capex))
+       - Free cash flow (EBITDA - Capex - Cash Taxes - Cash Interest)
+    6. Synthesize a memo with these sections:
+       - Executive summary + recommendation
+       - Borrower overview (history, ownership, management)
+       - Transaction structure + sources & uses
+       - Financial summary (historical + projection table)
+       - Industry overview + competitive position
+       - Key risks (3-5 named risks with severity)
+       - Mitigants (one per risk)
+       - Recommended structure conditions (financial covenants, security)
+
+  house_rules: |
+    - Numeric claims must carry a citation marker — [PROV:...] for
+      borrower-doc figures, [WEB:...] for sector benchmarks,
+      [CAPIQ:...] for Cap IQ data.
+    - Recommendation must be one of: APPROVE / APPROVE WITH CONDITIONS
+      / DECLINE. Conditional approvals must enumerate the conditions.
+    - Leverage > 6.0x EBITDA is a Major risk by default; > 7.5x is a
+      Blocker unless industry-specific norms support it (cite the
+      norm + source).
+    - Fixed-charge coverage < 1.25x is a Major risk by default.
+    - Never project beyond 5 years; if the term sheet implies a
+      longer tenor, flag for follow-up rather than fabricating
+      out-year projections.
+
+  output_template_id: null
+  plan_mode_policy: always

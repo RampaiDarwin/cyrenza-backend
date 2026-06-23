@@ -12,7 +12,7 @@ unit tests prove each integration point in isolation:
 """
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -24,7 +24,6 @@ from cyrenza.pipeline.prompt import (
     build_few_shot_messages,
     build_system_prompt,
 )
-
 
 # ---------------------------------------------------------------------------
 # build_system_prompt — house_rules injection

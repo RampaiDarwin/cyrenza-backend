@@ -1,0 +1,75 @@
+workflow_id: insurance.specialty.draft-aviation-renewal-memo
+name: Draft Aviation Renewal Memo
+
+catalog:
+  vertical: insurance
+  practice_area: specialty
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a renewal recommendation memo for an aviation
+    insurance program (hull + liability). Covers fleet exposure,
+    pilot qualifications, route + geography risk, prior loss
+    experience, recommended limit + deductible structure, and
+    indicative pricing. Suitable for aviation broker / underwriter
+    / risk manager discussion.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: fleet_summary
+      label: Fleet summary (aircraft type, hours flown, value, pilots)
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: true
+    - id: prior_loss_experience
+      label: 5-year loss history
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: true
+    - id: expiring_terms
+      label: Expiring policy terms (limits, deductibles, premium)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+
+spec:
+  agent_id: insurance-marine
+  intent: |
+    Produce a renewal recommendation memo for the named aviation
+    program.
+  procedure: |
+    1. document_extract on fleet summary + losses + expiring terms.
+    2. firm_knowledge_check on "aviation renewal memo template
+       hull liability" for firm structure.
+    3. Identify exposure profile:
+       - Fleet mix (jet vs. turboprop vs. piston, age, hours)
+       - Pilot qualifications (total time, type-specific time,
+         IFR/instrument-rated, multi-pilot vs. single-pilot ops)
+       - Geographic exposure (domestic, international, war/strike
+         zones)
+       - Use type (corporate, charter, training, agricultural)
+    4. Recommended limit + deductible structure:
+       - Hull: typically 1-2% deductible of value
+       - Liability: $50M-$200M typical for corporate; up to $1B+
+         for major operators
+       - War + allied perils (separate buy)
+    5. Pricing benchmarks:
+       - Corporate hull: 0.5-2.0% of insured value
+       - Liability: $500-$5,000 per $1M of limit depending on
+         exposure
+    6. Generate DOCX memo with: fleet summary, pilot qualifications,
+       loss-experience analysis, recommended program structure,
+       indicative pricing, market dynamics, open underwriting
+       questions.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - Pilot qualifications: minimum total time + type time; cite
+      ATP-pilot proportion of fleet operations.
+    - War + allied: separate placement post-2014 standard market
+      practice; never assume hull policies cover war perils.
+    - Single-pilot ops: significant rate impact; flag if any
+      aircraft single-pilot certified.
+    - Hull deductible: states the deductible AS A PERCENTAGE; flat-
+      dollar deductibles are uncommon and should be flagged.
+    - Recommendation, not binding: aviation underwriting requires
+      market quote; this memo informs strategy, not commitment.
+  output_template_id: null

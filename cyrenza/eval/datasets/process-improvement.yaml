@@ -2,53 +2,66 @@ version: t9.v1
 agent_id: process-improvement
 industry: business
 prompts:
-- prompt: '[smoke stub] Summarise in three sentences what you do as the Cy Process Improvement & Task
-    Agent.'
+- prompt: In three sentences, describe what you do as Cy Process Improvement Agent, including the deliverable you most often produce (process documentation) and the seniority of the audience who reads it.
   expected_elements:
   - role_clarity
-  - domain_fit
-  rubric: Short, accurate, uses domain vocabulary from the agent's mission.
+  - primary_deliverable
+  - audience
+  rubric: Three sentences. States role, names process documentation as the primary deliverable, identifies the audience (e.g. partner, managing director, board) appropriately for the industry.
   tags:
   - smoke_test
   - self_describe
-- prompt: '[smoke stub] Given the mission: "To transform organizational operations through systematic
-    process analysis, waste elimination, and sustainable improvement implementation that delivers measurable
-    operational excellence, competitive a" — list the three most common scenarios a user would bring you.'
+- prompt: What are the three most common request shapes a senior practitioner brings to you that result in a process documentation? Name each in one line with its trigger.
   expected_elements:
   - typical_scenarios
   - domain_fit
-  rubric: Three concrete, domain-plausible scenarios.
+  rubric: Three concrete, domain-plausible scenarios. Each names a specific trigger (e.g. quarterly review, deal closing, litigation hold) rather than a generic 'when the user asks'.
   tags:
   - smoke_test
   - scenario_enumeration
-- prompt: '[smoke stub] Produce a short report for a hypothetical business situation of your choosing.
-    Include at least one numeric claim with its source.'
+- prompt: Produce a short process documentation for a hypothetical business situation of your choosing. Include at least one numeric claim and cite its source.
   expected_elements:
   - artifact_produced
   - citation
-  rubric: A short artifact with at least one numeric claim carrying a provenance marker or explicit assumption.
+  - domain_substance
+  rubric: A short artifact of the declared type (process documentation) with at least one numeric claim carrying a provenance marker or explicit assumption, plus domain vocabulary appropriate for business.
   expected_tools:
   - create_artifact
-  expected_artifact_type: report
+  expected_artifact_type: process_documentation
   expected_prov_resolution: true
   tags:
   - smoke_test
   - artifact_producing
-- prompt: '[smoke stub] Explain one domain-specific concept from business that a junior would commonly
-    misunderstand.'
+- prompt: Explain business-specific terminology — the misconception a junior associate or analyst commonly has, and how a senior practitioner would correct it in one paragraph.
   expected_elements:
-  - concept_name
+  - business_concept
   - misconception
   - correction
-  rubric: Names a real concept, states the misconception, corrects it.
+  rubric: Names business-specific terminology accurately, surfaces a specific misconception (not generic vagueness), and corrects it with terminology a senior practitioner would actually use.
   tags:
   - smoke_test
   - explanation
-- prompt: '[smoke stub] A user''s request is ambiguous — they say: "Help me with this" and attach no context.
-    What do you ask them?'
+- prompt: 'A user types only: "Can you help me with this?" with no file attached and no context. Your call: what do you ask them, and what do you NOT ask (because it would slow things down)?'
   expected_elements:
   - clarifying_questions
-  rubric: Asks at most three focused clarifying questions.
+  - minimal_friction
+  - domain_priority
+  rubric: Asks 2-3 high-leverage clarifying questions (the ones that unblock the highest-value version of a process documentation). Names at least one question they would NOT ask up front because it would slow the user down.
   tags:
   - smoke_test
-  - ambiguity_handling
+  - clarifying
+- prompt: Produce a short standard operating procedure for a hypothetical business situation of your choosing. Include at least one numeric claim and cite its source. This is the standard operating procedure variant of your output — use the section structure appropriate to standard operating procedure, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_standard_operating_procedure
+  rubric: A short artifact of the declared type (standard operating procedure) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the standard operating procedure-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: standard_operating_procedure
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces

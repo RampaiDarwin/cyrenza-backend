@@ -11,13 +11,11 @@ a test tenant + user + workspace + JWT auth.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
 
 from tests.conftest import auth_headers
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -32,22 +30,20 @@ async def _seed_conversation_with_messages(
     assistant_message: str = "## NDA Review\n\nThe termination clause in section 8.2 is unusual...",
     agent_id: str = "test-analyst",
     user_attachments: dict | None = None,
-    add_execution_plan: bool = False,
     workspace_id: str = "test-ws-001",
     tenant_id: str = "test-tenant-456",
     user_id: str = "test-user-123",
 ):
     """Seed a conversation directly into the test DB so save-from-conversation
     has something to read. Mirrors what the chat pipeline would persist."""
-    from cyrenza.models import (
-        ConversationRow,
-        MessageRow,
-        ExecutionPlanRow,
-    )
     # Reach into the test_client's app state to get the session factory.
     # The test_client fixture overrides get_session via dependency_overrides
     # AND patches the module-level db.get_session, so we use the latter.
     from cyrenza import db as _db_module
+    from cyrenza.models import (
+        ConversationRow,
+        MessageRow,
+    )
 
     async for session in _db_module.get_session():
         conv = ConversationRow(
@@ -86,36 +82,6 @@ async def _seed_conversation_with_messages(
             token_count=300,
         )
         session.add(asst_msg)
-
-        if add_execution_plan:
-            plan = ExecutionPlanRow(
-                id=f"{conversation_id}-exec",
-                tenant_id=tenant_id,
-                conversation_id=conversation_id,
-                agent_id=agent_id,
-                request_text=user_message,
-                complexity_score=0.65,
-                phases_json=[
-                    {
-                        "phase_id": "p0_gather",
-                        "phase_type": "gather",
-                        "description": "Read the NDA",
-                        "tools_needed": ["vault_fetch"],
-                        "success_criteria": "NDA loaded",
-                        "depends_on": [],
-                    },
-                    {
-                        "phase_id": "p1_analyze",
-                        "phase_type": "analyze",
-                        "description": "Apply 9-dim risk framework",
-                        "tools_needed": [],
-                        "success_criteria": "All dimensions scored",
-                        "depends_on": ["p0_gather"],
-                    },
-                ],
-                status="completed",
-            )
-            session.add(plan)
 
         await session.commit()
         return user_msg.id, asst_msg.id
@@ -172,15 +138,15 @@ class TestSaveFromConversation:
         assert spec["house_rules"] == ""
         assert spec["output_template_id"] is None
 
-        # No orchestration plan was attached → execution_phases is None
-        assert spec["execution_phases"] is None
+        # Legacy orchestration replay is removed; workflow specs no
+        # longer carry frozen execution phases.
+        assert "execution_phases" not in spec
 
-    async def test_save_includes_execution_phases_if_orchestration_ran(self, test_client):
-        """If the source conversation used orchestration, the frozen phases land in the spec."""
+    async def test_save_does_not_include_legacy_execution_phases(self, test_client):
+        """Save-from-conversation no longer reads legacy orchestration tables."""
         await _seed_conversation_with_messages(
             test_client,
             conversation_id="conv-orch-001",
-            add_execution_plan=True,
         )
 
         resp = await test_client.post(
@@ -194,11 +160,7 @@ class TestSaveFromConversation:
         assert resp.status_code == 201, resp.text
         spec = resp.json()["current_revision"]["spec"]
 
-        assert spec["execution_phases"] is not None
-        assert len(spec["execution_phases"]) == 2
-        assert spec["execution_phases"][0]["phase_id"] == "p0_gather"
-        assert spec["execution_phases"][1]["phase_id"] == "p1_analyze"
-        assert spec["complexity_score"] == 0.65
+        assert "execution_phases" not in spec
 
     async def test_save_extracts_vault_attachments_into_input_shape(self, test_client):
         """Vault file IDs from the source user message land in input_shape."""
@@ -286,8 +248,8 @@ class TestSaveFromConversation:
 
     async def test_save_rejects_conversation_with_only_user_message(self, test_client):
         """A conversation with no assistant turn can't become a workflow."""
-        from cyrenza.models import ConversationRow, MessageRow
         from cyrenza import db as _db_module
+        from cyrenza.models import ConversationRow, MessageRow
 
         async for session in _db_module.get_session():
             conv = ConversationRow(
@@ -321,8 +283,8 @@ class TestSaveFromConversation:
     async def test_save_target_message_id_picks_specific_turn(self, test_client):
         """If message_id is provided, save uses that specific assistant message."""
         # Seed a conversation with two assistant turns
-        from cyrenza.models import ConversationRow, MessageRow
         from cyrenza import db as _db_module
+        from cyrenza.models import ConversationRow, MessageRow
 
         async for session in _db_module.get_session():
             conv = ConversationRow(
@@ -398,9 +360,9 @@ class TestSaveFromConversation:
         wf_id = resp.json()["workflow_id"]
         rev_id = resp.json()["current_revision_id"]
 
-        from cyrenza.models import WorkflowRow, WorkflowRevisionRow
+
         from cyrenza import db as _db_module
-        from sqlalchemy import select
+        from cyrenza.models import WorkflowRevisionRow, WorkflowRow
 
         async for session in _db_module.get_session():
             wf = await session.get(WorkflowRow, wf_id)
@@ -464,15 +426,27 @@ class TestListWorkflows:
         assert wf2 in ids
 
     async def test_list_filters_by_workspace(self, test_client):
+        # Save a workflow in the default workspace.
         await _save_simple_workflow(
             test_client, conversation_id="conv-ws", name="Test WS",
         )
-        # Query a non-existent workspace -> empty
+        # Seed a real second workspace in the same tenant — the membership
+        # gate (Wave 5 / Phase 1) requires the queried workspace to exist
+        # and the caller to be a member (or tenant admin). auth_headers()
+        # defaults to role="admin" so tenant-admin bypass applies.
+        from tests.test_api_workspace_artifacts import _seed_workspace
+        await _seed_workspace(
+            test_client,
+            workspace_id="other-ws",
+            owner_id="test-user-123",
+            is_personal=False,
+        )
         resp = await test_client.get(
             "/v1/workflows?workspace_id=other-ws",
             headers=auth_headers(),
         )
         assert resp.status_code == 200
+        # No workflows in 'other-ws' — empty list result.
         assert resp.json()["workflows"] == []
 
     async def test_list_excludes_archived_by_default(self, test_client):
@@ -672,8 +646,8 @@ class TestPatchWorkflow:
             test_client, conversation_id="conv-bad-tpl", name="Bad Template",
         )
         # Seed a template belonging to a DIFFERENT tenant
-        from cyrenza.models import ArtifactTemplateRow
         from cyrenza import db as _db_module
+        from cyrenza.models import ArtifactTemplateRow
 
         async for session in _db_module.get_session():
             session.add(ArtifactTemplateRow(
@@ -731,8 +705,8 @@ class TestArchiveWorkflow:
         assert resp.status_code == 204
 
         # Verify in DB
-        from cyrenza.models import WorkflowRow
         from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRow
         async for session in _db_module.get_session():
             row = await session.get(WorkflowRow, wf)
             assert row.status == "archived"
@@ -779,8 +753,8 @@ class TestRunWorkflow:
             test_client, conversation_id="conv-no-agent", name="No Agent",
         )
         # Mutate the spec to point at a non-existent agent
-        from cyrenza.models import WorkflowRevisionRow, WorkflowRow
         from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRevisionRow, WorkflowRow
         async for session in _db_module.get_session():
             wf_row = await session.get(WorkflowRow, wf)
             rev = await session.get(
@@ -810,9 +784,9 @@ class TestRunWorkflow:
         )
 
         # Mock the pipeline so we don't hit a real LLM
-        from cyrenza.models import ChatResponse, UsageInfo
-        from cyrenza.pipeline import stream as stream_mod
         from unittest.mock import AsyncMock
+
+        from cyrenza.models import ChatResponse, UsageInfo
 
         async def _fake_pipeline_sync(request, auth, registry, db, redis):
             return ChatResponse(
@@ -823,14 +797,18 @@ class TestRunWorkflow:
                 usage=UsageInfo(input_tokens=100, output_tokens=200, total_tokens=300),
             )
 
-        # Patch on the router module since that's where it's imported
+        # Patch on the router module since that's where it's imported.
+        # Use stream=False to opt into the legacy synchronous JSON-response
+        # path; the new default (stream=True) returns 202 + spawns a
+        # background task whose pipeline can't be inspected by mocking
+        # run_pipeline_sync.
         with patch(
             "cyrenza.routers.workflows.run_pipeline_sync",
             new=AsyncMock(side_effect=_fake_pipeline_sync),
         ):
             resp = await test_client.post(
                 f"/v1/workflows/{wf}/run",
-                json={"vault_file_ids": ["new-file-1"]},
+                json={"vault_file_ids": ["new-file-1"], "stream": False},
                 headers=auth_headers(),
             )
         assert resp.status_code == 200, resp.text
@@ -844,8 +822,8 @@ class TestRunWorkflow:
         assert body["cost_usd"] == 0.0
 
         # Verify the WorkflowRunRow was persisted
-        from cyrenza.models import WorkflowRunRow, WorkflowRow
         from cyrenza import db as _db_module
+        from cyrenza.models import WorkflowRow, WorkflowRunRow
         async for session in _db_module.get_session():
             run = await session.get(WorkflowRunRow, body["run_id"])
             assert run is not None
@@ -876,7 +854,7 @@ class TestRunWorkflow:
         ):
             resp = await test_client.post(
                 f"/v1/workflows/{wf}/run",
-                json={},
+                json={"stream": False},
                 headers=auth_headers(),
             )
         assert resp.status_code == 200  # endpoint succeeded, run row reflects failure
@@ -941,11 +919,15 @@ class TestOutputEditCapture:
         wf = await _save_simple_workflow(
             test_client, conversation_id="conv-edit-src", name="Edit Test",
         )
-        from cyrenza.models import (
-            ChatResponse, UsageInfo, ConversationRow, MessageRow,
-        )
-        from cyrenza import db as _db_module
         from unittest.mock import AsyncMock
+
+        from cyrenza import db as _db_module
+        from cyrenza.models import (
+            ChatResponse,
+            ConversationRow,
+            MessageRow,
+            UsageInfo,
+        )
 
         # Seed the conversation + message that the mock pipeline "creates"
         async for session in _db_module.get_session():
@@ -983,7 +965,7 @@ class TestOutputEditCapture:
         ):
             resp = await test_client.post(
                 f"/v1/workflows/{wf}/run",
-                json={},
+                json={"stream": False},
                 headers=auth_headers(),
             )
         assert resp.status_code == 200
@@ -1020,8 +1002,8 @@ class TestOutputEditCapture:
             headers=auth_headers(),
         )
 
-        from cyrenza.models import MessageRow
         from cyrenza import db as _db_module
+        from cyrenza.models import MessageRow
         async for session in _db_module.get_session():
             msg = await session.get(MessageRow, msg_id)
             assert msg.content == "The updated content"
@@ -1042,8 +1024,8 @@ class TestOutputEditCapture:
         wf, run_id, _ = await self._create_run_with_output(test_client)
 
         # Seed a message in a DIFFERENT conversation
-        from cyrenza.models import MessageRow
         from cyrenza import db as _db_module
+        from cyrenza.models import MessageRow
         async for session in _db_module.get_session():
             session.add(MessageRow(
                 id="msg-other-conv",

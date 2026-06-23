@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from pathlib import PurePath, PurePosixPath, PureWindowsPath
+from pathlib import PurePosixPath, PureWindowsPath
 
 
 class UnsafeFilenameError(ValueError):

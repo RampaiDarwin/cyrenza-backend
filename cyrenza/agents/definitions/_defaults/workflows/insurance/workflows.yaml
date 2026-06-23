@@ -1,0 +1,126 @@
+industry: insurance
+# Default workflow library seed for newly created insurance tenants.
+
+workflows:
+  - name: Policy Coverage Review
+    description: >-
+      Analyse a policy's coverage for a specific claim or fact pattern.
+    icon: policy
+    spec:
+      agent_id: policy-review
+      intent: >-
+        Review the attached policy + fact pattern. Identify covered
+        vs excluded perils, applicable endorsements, deductibles,
+        limits, coverage triggers. Produce a coverage opinion.
+      house_rules: >-
+        Cite policy sections by number. Reservation-of-rights framing.
+        Distinguish facts from assumed facts. Recommend further
+        factual development where uncertain.
+
+  - name: Reinsurance Treaty Review
+    description: >-
+      Review a reinsurance treaty wording + slip for structure, special
+      clauses, loss participation, commutation mechanics.
+    icon: handshake
+    spec:
+      agent_id: insurance-reinsurance-treaty-review
+      intent: >-
+        Review the attached reinsurance treaty wording. Identify
+        treaty type (QS / XL / cat aggregate / facultative), cession
+        basis, hours clause + event definition for cat-sensitive
+        treaties, special clauses (cut-through / sunset / insolvency
+        / arbitration / follow-the-settlements), loss participation
+        (profit commission / loss corridor / swing rate), commutation
+        mechanics. Produce the treaty memo.
+      house_rules: >-
+        Every provision cites treaty article + section. Special clauses
+        enumerated with rationale + risk framing. Calculations use
+        calculator. Recommendation bind / negotiate / decline.
+
+  - name: Quarterly Reserve Analysis
+    description: >-
+      Book-level claims reserve analysis for quarterly close.
+    icon: triangle
+    spec:
+      agent_id: insurance-claims-reserve-analysis
+      intent: >-
+        Produce the quarterly claims reserve analysis for the named
+        book. Triangle analysis + LDF selection per accident year +
+        IBNR methodology + reserve adequacy indicators + sensitivity
+        + reinsurance impact + recommendation.
+      house_rules: >-
+        Cite triangles + accident-year cells + LDF selections.
+        IBNR method named per AY segment. Prior-year development by
+        AY. Sensitivity in dollar terms.
+
+  - name: Cat Model Commentary
+    description: >-
+      Translate cat-model PML output into underwriting + capital
+      decisions for a portfolio.
+    icon: hurricane
+    spec:
+      agent_id: insurance-cat-model-commentary
+      intent: >-
+        Produce cat-model commentary for the named portfolio. Identify
+        vendor + model version, PML metrics (AAL / OEP / AEP / TVaR),
+        non-modelled perils, sensitivity, gross vs net under current +
+        alternative reinsurance, underwriting + capital implications.
+      house_rules: >-
+        Vendor + version + perils cited at first use. PML metrics
+        defined when first cited. Non-modelled peril gap explicit.
+        Climate-conditioned view if available.
+
+tool_usage_guidance: |
+  DECIDING WHICH TOOL TO USE FIRST:
+  
+  - "Find information about X" / "What do we know about Y" →
+    vault_search  (semantic + filename search; returns snippets and relevant passages)
+  
+  - "Find the file named X" / "Locate CV_007" →
+    vault_search  (filename + content hybrid; returns files with snippets)
+  
+  - "Read file_id abc123" / "Extract all clauses from this contract" →
+    vault_fetch_file(file_id=...)  (full content of ONE file; tabular for csv/xlsx)
+  
+  - "Summarise this file about Y" / query-scoped read of a large PDF →
+    vault_fetch_chunks(file_id=..., query=...)  (returns only top-K relevant chunks; file must be indexed)
+  
+  - "Analyse the top candidates in this folder" / "Summarise every
+    contract in the deal room" / ANY task across 10+ files →
+    vault_analyze_folder  (shortcut) OR batch_process  (phase-by-phase)
+    NEVER loop vault_fetch_file over many files — it's wasteful and
+    produces thin analysis.
+  
+  - "What's in this folder?" / quick overview →
+    vault_fetch_folder(folder_id=...)  (fan-out, snippets only — NOT
+    analysis; hard limit 100 files)
+  
+  CHAIN PATTERNS:
+  - vault_search → vault_fetch_file(file_id)      # found the right file, read it
+  - vault_search → vault_fetch_file(file_id)   # found by name, read it
+  - vault_search → vault_fetch_chunks          # large PDF, scope to question
+  - vault_search → batch_process                  # discovered corpus, analyse all
+  - folder upload → vault_analyze_folder       # user uploads folder, deliver
+  
+  CREATING THE FINAL DELIVERABLE — create_artifact (Phase-1 two-part model):
+  
+  - Pass structured `findings` (key_metrics, tables, risks,
+    recommendations, data_sources, assumptions) — that's the data the
+    synthesis pass expands into a deep, audience-shaped document.
+  - Pass `narrative` — your chat analysis, used for tone/voice ONLY,
+    never copied into the artifact verbatim.
+  - Pass `audience` — executive | board | client | internal_peer |
+    regulator. Drives section structure + voice.
+  - Pass `artifact_type` (e.g. cv_shortlist, contract_review,
+    diligence_summary) and `format` (docx | pdf | xlsx | pptx).
+  - Synthesis returns a 3-10× expansion of `findings` with inline
+    citations on every numerical claim.
+  
+  NEVER call create_artifact without `findings` for substantive
+  deliverables — synthesis fails loudly when there's nothing to expand.
+  
+  INSURANCE ROUTING:
+  - Claims file or policy bundle review → vault_analyze_folder
+  - Single-policy clause read → vault_fetch_file
+  - Query-scoped read of long policy PDF → vault_fetch_chunks
+  - Regulatory / industry benchmarks → vault_search / web_search

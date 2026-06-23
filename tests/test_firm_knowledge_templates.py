@@ -14,10 +14,9 @@ Covers:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
-import pytest_asyncio
 from sqlalchemy import select
 
 from cyrenza import models as _models  # noqa: F401
@@ -25,6 +24,7 @@ from cyrenza.models import (
     ArtifactRow,
     TenantTemplateOverrideRow,
 )
+from cyrenza.routers.artifacts import artifact_revisions_diff
 from cyrenza.routers.firm_knowledge import (
     ArtifactTemplateIn,
     approve_artifact_template,
@@ -32,8 +32,6 @@ from cyrenza.routers.firm_knowledge import (
     create_or_update_artifact_template,
     list_artifact_templates,
 )
-from cyrenza.routers.artifacts import artifact_revisions_diff
-
 
 pytestmark = pytest.mark.asyncio
 
@@ -228,7 +226,7 @@ class TestRevisionsDiff:
         self, db_session, *, tenant_id="t-p5",
     ) -> list[ArtifactRow]:
         """Chain: v1 → v2 → v3 with pass-fail state transitions."""
-        ts = datetime(2026, 4, 10, tzinfo=timezone.utc)
+        ts = datetime(2026, 4, 10, tzinfo=UTC)
         v1 = ArtifactRow(
             id="a-v1", tenant_id=tenant_id,
             conversation_id="c-1", title="CMA v1",
@@ -265,7 +263,7 @@ class TestRevisionsDiff:
     async def test_single_version_has_no_transitions(
         self, db_session,
     ):
-        ts = datetime(2026, 4, 10, tzinfo=timezone.utc)
+        ts = datetime(2026, 4, 10, tzinfo=UTC)
         solo = ArtifactRow(
             id="a-solo", tenant_id="t-p5",
             conversation_id="c-1", title="Solo", format="docx",

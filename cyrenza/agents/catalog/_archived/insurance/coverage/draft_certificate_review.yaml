@@ -1,0 +1,65 @@
+workflow_id: insurance.coverage.draft-certificate-review
+name: Draft Certificate of Insurance Review
+
+catalog:
+  vertical: insurance
+  practice_area: coverage
+  deliverable_type: comparative_analysis
+  jurisdictions: [us]
+  description: |
+    Reviews a vendor / contractor / tenant's Certificate of Insurance
+    (COI) against the contract's insurance requirements. Flags
+    deficiencies on coverage type, limits, additional insured
+    status, waiver of subrogation, primary / non-contributory
+    language, notice of cancellation, and form-edition issues.
+    Output is a structured deficiency table with cure recommendations.
+  estimated_duration_seconds: 120
+  required_inputs:
+    - id: certificate_of_insurance
+      label: Certificate of Insurance (ACORD 25 or equivalent)
+      type: vault_file
+      accepts: [pdf]
+      required: true
+    - id: contract_requirements
+      label: Underlying contract's insurance requirements section
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+
+spec:
+  agent_id: coverage-advisory
+  intent: |
+    Compare the COI to the contract's insurance requirements and
+    identify deficiencies.
+  procedure: |
+    1. document_extract on the COI; extract: insurance carrier,
+       policy form, policy effective dates, limits per coverage
+       (CGL, auto, workers comp, umbrella, professional, cyber),
+       additional insured status, waiver of subrogation, primary /
+       non-contributory.
+    2. document_extract on contract requirements section.
+    3. Compare line-by-line:
+       - Coverage type required vs. provided
+       - Limits required vs. provided
+       - Additional insured status (entity name, scope —
+         "ongoing operations" vs. "completed operations")
+       - Waiver of subrogation
+       - Primary / non-contributory language
+       - Notice of cancellation period (typically 30 days)
+       - Form-edition concerns (CG 20 10 vs. CG 20 37)
+    4. Generate DOCX with: deficiency table (requirement, provided,
+       gap, severity, cure recommendation).
+  house_rules: |
+    - Severity: blocker (no coverage) > major (limits or AI scope
+      gaps) > minor (form-edition / notice issues).
+    - Additional insured: "ongoing operations only" is a Major gap
+      when the contract requires "ongoing AND completed."
+    - CGL form CG 20 10 covers ongoing only (post-2004 editions);
+      CG 20 37 covers completed; CG 20 33 covers both. Flag
+      mismatched form requests.
+    - Notice of cancellation: COI's "endeavor to" language is
+      well-known to be unenforceable; recommend an actual policy-
+      level endorsement.
+    - Waiver of subrogation: must be policy-level (endorsement),
+      not just COI-level statement.
+  output_template_id: null

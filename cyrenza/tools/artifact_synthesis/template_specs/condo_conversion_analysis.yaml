@@ -1,0 +1,70 @@
+id: condo_conversion_analysis
+name: Condo Conversion Analysis
+guidance: >-
+  Feasibility analysis for converting a rental multifamily
+  property to condominium ownership. Covers legal + regulatory
+  (condo-statute compliance, tenant-notification, rent-board
+  approval), capital + renovation budget, absorption + pricing,
+  and return analysis. Distinct from acquisition IC — focused on
+  conversion-specific risk + return.
+vertical: commercial_real_estate
+sub_domain: Development
+region: US
+aliases:
+  - "condo conversion analysis"
+  - "condominium conversion analysis"
+  - "conversion feasibility"
+  - "condo conversion memo"
+  - "condo conversion feasibility"
+document_dna: >-
+  Voice and conventions of a condo conversion analysis (rental multifamily to
+  condominium): (1) Leads with the LEGAL / REGULATORY framework — condo-
+  statute compliance, tenant notification, rent-board approval. (2) States the
+  conversion and renovation budget. (3) Models pricing and absorption unit by
+  unit. (4) Addresses TENANT RELOCATION and right-of-first-refusal
+  obligations. (5) Covers financing, tax, and returns with sensitivity;
+  developer register.
+required_inputs:
+  - The property and conversion plan
+  - The legal / regulatory framework
+  - The renovation budget
+  - Pricing / absorption
+  - Tenant relocation obligations
+  - Financing and tax
+sections:
+  - heading: Property + Conversion Overview
+    min_words: 300
+    required: true
+    guidance: Property address, current owner, units, current occupancy + rent roll, property condition, acquisition basis, proposed conversion scope.
+  - heading: Legal + Regulatory Framework
+    min_words: 500
+    required: true
+    guidance: State + city condo-conversion statutes. Tenant-notice requirements (typical 60-180 days). Right-of-first-offer / right-of-first-refusal for existing tenants. Rent-stabilisation / rent-control implications. Condominium-documents preparation (declaration, bylaws, rules, public-offering statement).
+  - heading: Conversion + Renovation Budget
+    min_words: 400
+    required: true
+    guidance: Per-unit renovation budget (kitchen + bath refresh, flooring, paint, appliances). Common-area upgrades (lobby, gym, amenities, exterior). Code-compliance upgrades triggered by conversion (ADA, fire sprinklers, structural). Total budget + per-unit + PSF.
+  - heading: Pricing + Absorption
+    min_words: 450
+    required: true
+    guidance: Per-unit pricing by type (1BR, 2BR, 3BR) based on submarket comps. Premium / discount for floor level, view, amenities. Absorption curve (units per month). Concession package for pre-release + early buyers. Broker commission structure.
+  - heading: Tenant Relocation + Right-of-First
+    min_words: 350
+    required: true
+    guidance: Existing-tenant universe — discount for existing-tenant buyers, relocation assistance for non-buying tenants, lease-term-end exits, negotiation strategy for holdouts. Tenant-first-refusal window + pricing.
+  - heading: Financing Structure
+    min_words: 400
+    required: true
+    guidance: Conversion construction loan (renovation financing). Mini-perm to stabilisation. Retail-unit financing (per-unit end-loan availability). Retained-unit financing if rental portion retained. Equity requirements.
+  - heading: Tax Considerations
+    min_words: 350
+    required: true
+    guidance: Ordinary vs capital-gain treatment on conversion sales. Depreciation recapture. § 1031 exchange implications (if any). New-market-tax-credit / opportunity-zone synergies. Sales-tax on renovation + transaction.
+  - heading: Returns + Sensitivity
+    min_words: 400
+    required: true
+    guidance: Base-case absorption + pricing + returns (IRR, equity multiple, profit). Sensitivity — absorption pace (+/- 3 months), average pricing (+/- 5%), construction cost (+/- 10%), holding cost + carry. Break-even analysis.
+  - heading: Recommendation
+    min_words: 300
+    required: true
+    guidance: Recommended action — proceed / proceed with modified scope / defer / continue as rental. Go / no-go triggers. Next steps + timeline.

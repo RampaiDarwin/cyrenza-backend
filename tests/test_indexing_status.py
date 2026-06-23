@@ -9,17 +9,16 @@ tests to the full app lifespan.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, patch
 
 import pytest
-import pytest_asyncio
 
 from cyrenza import models as _models  # noqa: F401 — ensure tables register
 
 
 async def _seed_file(db_session, *, tenant="t1", ws="w1", user="u1"):
-    from cyrenza.models import VaultFileRow, PendingIngestionRow
+    from cyrenza.models import PendingIngestionRow, VaultFileRow
 
     file_id = str(uuid.uuid4())
     file_row = VaultFileRow(
@@ -154,8 +153,8 @@ class TestStatusTransitions:
         instead of leaving as ``pending`` — same net behaviour (row
         stays eligible for future execution) but the state is visible
         to operators via the new DLQ admin view."""
-        from cyrenza.vault.ingestion_task import ingest_vault_file
         from cyrenza.rag.vector_store import VectorStoreUnavailable
+        from cyrenza.vault.ingestion_task import ingest_vault_file
 
         _, pending = await _seed_file(db_session)
 
@@ -187,16 +186,16 @@ class TestStatusTransitions:
 
 class TestVaultFileInfoResponse:
     def test_response_model_includes_status_fields(self):
+
         from cyrenza.models import VaultFileInfo
-        from datetime import datetime, timezone
 
         info = VaultFileInfo(
             file_id="f1", filename="x.pdf", document_type="pdf",
             size_bytes=10,
             indexing_status="indexed",
-            indexed_at=datetime.now(timezone.utc),
+            indexed_at=datetime.now(UTC),
             error_message=None,
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         as_dict = info.model_dump()
         assert as_dict["indexing_status"] == "indexed"

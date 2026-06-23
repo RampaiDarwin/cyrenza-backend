@@ -5,6 +5,30 @@ guidance: >-
   with sign-off from the DPO. Necessity and Proportionality Assessment
   is not a formality — it must demonstrate less-intrusive alternatives
   were considered and rejected with reasons.
+vertical: legal
+sub_domain: Privacy
+region: global
+aliases:
+  - "dpia"
+  - "data protection impact assessment"
+  - "privacy impact assessment"
+  - "pia"
+  - "gdpr dpia"
+document_dna: >-
+  Voice and conventions of a Data Protection Impact Assessment (GDPR Article
+  35): (1) Follows the Article 35 structure — nature, scope, context, and
+  purposes of the processing. (2) The Necessity and Proportionality Assessment
+  is NOT a formality — it demonstrates that less-intrusive alternatives were
+  considered. (3) Risks to individuals are assessed. (4) Mitigations and
+  controls are mapped to risks. (5) Residual risks are listed explicitly with
+  DPO sign-off; privacy-counsel register.
+required_inputs:
+  - The processing (nature / scope / context / purpose)
+  - The data subjects
+  - The risks
+  - Less-intrusive alternatives
+  - Mitigations
+  - The DPO
 sections:
   - heading: Summary and Outcome
     min_words: 240

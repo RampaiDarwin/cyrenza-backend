@@ -1,0 +1,68 @@
+id: impairment_testing_memo
+name: Impairment Testing Memo
+guidance: >-
+  ASC 350 (goodwill) + ASC 360 (long-lived assets) + ASC 326 (CECL)
+  impairment testing memo. Identifies reporting unit (RU) or
+  asset-group, tests trigger events, performs the quantitative /
+  qualitative assessment, and concludes on impairment charge +
+  supporting disclosure. Paired with auditor workpaper.
+vertical: finance
+sub_domain: Accounting
+region: US
+aliases:
+  - "impairment testing memo"
+  - "goodwill impairment memo"
+  - "impairment memo"
+  - "asc 350 memo"
+  - "impairment analysis memo"
+document_dna: >-
+  Voice and conventions of an impairment-testing memo: (1) Identifies the
+  reporting unit or asset group and tests trigger events. (2) Applies ASC 350
+  (goodwill), ASC 360 (long-lived assets), and ASC 326 (CECL) as relevant. (3)
+  States KEY ASSUMPTIONS (discount rate, cash flows) with sensitivity. (4)
+  Reaches an impairment conclusion and computes the charge. (5) States
+  disclosure requirements and the audit-review status; auditor-grade register.
+required_inputs:
+  - The reporting unit / asset group
+  - Trigger events
+  - Carrying vs fair value
+  - Key assumptions (discount rate, cash flows)
+  - The testing standard
+  - Sensitivity
+sections:
+  - heading: Scope + Trigger Analysis
+    min_words: 300
+    required: true
+    guidance: Testing date, standards tested (ASC 350 goodwill / ASC 360 long-lived / ASC 326 expected-credit-loss). Trigger events identified (sustained decline, adverse regulatory, reorg, disposal group). Qualitative-vs-quantitative decision for ASC 350.
+  - heading: Reporting Unit + Asset Group Identification
+    min_words: 350
+    required: true
+    guidance: Reporting units per ASC 350 (operating segment or one level below). Asset groups per ASC 360 (lowest level of identifiable cash flows). Allocation of goodwill to RUs. Intersegment eliminations.
+  - heading: ASC 350 Goodwill Testing
+    min_words: 450
+    required: true
+    guidance: Step 0 qualitative (more-likely-than-not fair value < carrying value). Step 1 quantitative (fair value of RU vs carrying value including goodwill). Valuation methodology — income (DCF) + market (trading / transaction multiples) + weighting. Fair-value conclusion per RU.
+  - heading: ASC 360 Long-Lived Asset Testing
+    min_words: 400
+    required: true
+    guidance: Undiscounted cash flows test. If cash flows < carrying value, fair value measurement (Level 1 / 2 / 3 per ASC 820). Impairment = carrying value − fair value. Allocation to asset-group components.
+  - heading: ASC 326 CECL Testing
+    min_words: 300
+    required: true
+    guidance: If applicable — financial-instrument impairment. Historical loss experience + forward-looking adjustments. Quantitative model (DCF / loss-rate / PD-LGD-EAD / roll-rate). Segmentation by credit-risk. Documentation of assumptions.
+  - heading: Key Assumptions + Sensitivity
+    min_words: 400
+    required: true
+    guidance: Critical assumptions — discount rate, terminal growth, margin projection, synergy attribution, peer multiples. Sensitivity analysis (+/- 50 / 100 bps discount rate, +/- 50 bps terminal growth, +/- 0.5x exit multiple). Threshold analysis (how much change closes the gap vs triggers impairment).
+  - heading: Impairment Conclusion + Charge Calculation
+    min_words: 300
+    required: true
+    guidance: Conclusion — no impairment / impairment indicated. If indicated, charge calculation by RU / asset group. Tax treatment of the charge (deductibility, deferred-tax impact). P&L presentation.
+  - heading: Disclosure Requirements
+    min_words: 300
+    required: true
+    guidance: Required disclosures — RU description, fair-value approach, key assumptions, amount of impairment charge, P&L classification, any subsequent-events impact. Comparison to prior-year impairment.
+  - heading: Audit Review + Sign-Off
+    min_words: 250
+    required: true
+    guidance: Auditor testing approach, technical-accounting memo reference, significant-audit-matter inclusion in auditor report, any Internal-Audit involvement, SOX control over impairment process.

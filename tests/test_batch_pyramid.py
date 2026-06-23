@@ -24,7 +24,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-
 # =============================================================================
 # _should_recurse + threshold config
 # =============================================================================
@@ -241,7 +240,9 @@ class TestExtractorSyntheticContent:
         uses it directly and never calls read_file_content."""
         from cyrenza.tools.batch.extractor import extract_all_documents
         from cyrenza.tools.batch.models import (
-            DocumentCategory, DocumentRole, ExtractionPlan,
+            DocumentCategory,
+            DocumentRole,
+            ExtractionPlan,
         )
 
         plan = ExtractionPlan(
@@ -699,7 +700,8 @@ class TestCorpusAnalysisTemplate:
         the TEMPLATES registry and resolve_template picks it up
         instead of falling back to REPORT."""
         from cyrenza.tools.artifact_synthesis.templates import (
-            TEMPLATES, resolve_template,
+            TEMPLATES,
+            resolve_template,
         )
         assert "corpus_analysis" in TEMPLATES
         sections = resolve_template("corpus_analysis")

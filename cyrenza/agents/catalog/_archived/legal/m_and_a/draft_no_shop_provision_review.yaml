@@ -1,0 +1,93 @@
+workflow_id: legal.m_and_a.draft-no-shop-provision-review
+name: Draft No-Shop Provision Review
+
+catalog:
+  vertical: legal
+  practice_area: m_and_a
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a review memo on the no-shop / exclusivity provision in
+    a draft acquisition agreement. Covers scope of restrictions,
+    fiduciary-out exceptions, superior-proposal definition, match
+    rights, notice obligations, termination triggers, and
+    recommended changes for either buy-side or sell-side. Suitable
+    for deal counsel + special-committee review.
+  estimated_duration_seconds: 300
+  required_inputs:
+    - id: acquisition_agreement
+      label: Draft acquisition agreement (or no-shop section)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: representation_side
+      label: Representation side (buyer or seller / target board)
+      type: text
+      required: true
+    - id: deal_context
+      label: Deal context (public/private target, signing-to-closing risk, competing interest)
+      type: text
+      required: false
+
+spec:
+  agent_id: legal-ma-due-diligence
+  intent: |
+    Produce a no-shop / exclusivity review memo with recommended
+    changes appropriate to the representation side.
+  procedure: |
+    1. document_extract on acquisition agreement.
+    2. firm_knowledge_check on "no-shop provision review M&A template"
+       for firm structure + house positions.
+    3. Compose the memo with these sections:
+       - No-shop scope:
+         - Definition of "Acquisition Proposal"
+         - Restricted activities (solicit, initiate, encourage,
+           facilitate, discuss, negotiate)
+         - Restricted parties (target, subsidiaries, reps, advisors)
+         - Geographic + temporal scope
+       - Fiduciary-out (sell-side):
+         - Trigger: receipt of unsolicited bona fide proposal
+         - Determination standard: reasonably likely to lead to
+           Superior Proposal
+         - Permitted activities under fiduciary-out (information
+           sharing under NDA, negotiations)
+       - Superior Proposal definition:
+         - Higher value threshold (specify methodology)
+         - Reasonably likely to be consummated
+         - Financing-conditioned vs fully-financed
+       - Match rights (buy-side):
+         - Notice period (typical: 4-5 business days)
+         - Match opportunity (right to revise terms)
+         - Restart of period on each material modification
+       - Notice obligations:
+         - Notice to buyer of any Acquisition Proposal received
+         - Identity of bidder + material terms required
+         - Copies of written materials
+       - Termination + termination fees:
+         - Target board fiduciary-termination right
+         - Termination fee triggered on superior-proposal exit
+         - Tail provision (post-termination acceptance triggers fee)
+       - Side-specific recommended changes:
+         - Buy-side: maximize match-rights duration + restart
+           triggers; tighten Superior Proposal definition; widen
+           termination-fee triggers.
+         - Sell-side: shorten match-rights to 2-3 days; lower
+           Superior Proposal threshold; carve out customary
+           exceptions (window-shop period in Go-Shop deals).
+  house_rules: |
+    - Side-specific framing: every recommended change explicitly
+      identifies which side benefits. Mixed-up framing creates
+      malpractice risk.
+    - Termination-fee size: market is 2.5-4.0% of equity value.
+      Higher fees risk preliminary-injunction / fairness challenge.
+    - Match-rights duration: 4 business days is market for public
+      targets; private targets often have no match rights at all.
+    - Fiduciary-out: REQUIRED for public-target boards (Revlon
+      duties). Absence of a fiduciary-out is per-se rejected.
+    - Go-shop vs no-shop: clearly distinguish. A go-shop allows
+      active solicitation for a defined window (typically 30-50 days)
+      before flipping to no-shop.
+    - This is a DRAFT memo for deal-counsel + special-committee
+      review; final positions require client + board sign-off.
+  output_template_id: null
+  plan_mode_policy: always

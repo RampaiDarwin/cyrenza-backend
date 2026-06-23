@@ -1,0 +1,318 @@
+version: t9.v1
+agent_id: marketing-brand-audit
+industry: marketing
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cyrenza
+
+    Brand Content Audit Agent and the core output you produce.
+
+    '
+  expected_elements:
+  - role_clarity
+  - artifact_type
+  - audience
+  rubric: 'Three sentences max. Names the role (brand-standards
+
+    audit); the deliverable (brand_audit with severity-tiered
+
+    violations + systemic patterns + remediation); the
+
+    audience (brand manager / marketing director + legal +
+
+    compliance).
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] List the severity tiers and the action-window for
+
+    each.
+
+    '
+  expected_elements:
+  - blocking
+  - major
+  - minor
+  rubric: 'BLOCKING = pull / take down immediately (unsubstantiated
+
+    claims, IP violations, accessibility failures, regulatory
+
+    risks). MAJOR = off-standard not immediate-pull, revise on
+
+    next cycle. MINOR = style inconsistencies not violating,
+
+    inform brand-guide next revision.
+
+    '
+  tags:
+  - smoke_test
+  - severity_triage
+- prompt: 'Audit our 2027 Q1 campaign creative against our brand guide.
+
+    vault: vf_q1_2027_campaign + vf_brand_guide_v6.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - audit_scope_methodology
+  - brand_standards_reference
+  - violations_by_severity
+  - systemic_patterns
+  - remediation_plan
+  rubric: 'Produces brand_audit artifact. Audit scope (asset counts
+
+    by type + reviewer methodology). Brand guide version cited.
+
+    Violations organised by severity tier with content piece +
+
+    section + rule cited. Systemic patterns identified at team
+
+    / channel / content-type level. Remediation plan with
+
+    owner + timeline + governance-improvement recommendations.
+
+    [PROV:] on each violation.
+
+    '
+  tags:
+  - artifact
+  - campaign_audit
+- prompt: 'The audit found 8 voice-tone deviations, all from the social
+
+    team. What''s the systemic pattern + remediation?
+
+    '
+  expected_elements:
+  - systemic_pattern_identified
+  - root_cause_analysis
+  - training_or_governance
+  - cadence_of_change
+  rubric: 'Pattern: social team (high-cadence, volume-driven)
+
+    producing off-voice content. Root cause: volume pressure +
+
+    insufficient voice training + weak review gate. Remediation:
+
+    (a) voice-tone refresher training for social team; (b)
+
+    added approval gate on voice-sensitive assets; (c) brand-
+
+    guide "voice worked examples" addendum; (d) review social-
+
+    team staffing / cadence capacity.
+
+    '
+  tags:
+  - analytical
+  - systemic_pattern
+- prompt: 'Social post #14 uses brand logo at 24px and has contrast
+
+    ratio 3.2:1 on dark-mode backgrounds. Severity call?
+
+    '
+  expected_elements:
+  - blocking_severity
+  - wcag_aa_failure
+  - brand_guide_logo_sizing
+  - remediation_required
+  rubric: 'BLOCKING severity. WCAG 2.2 AA requires 4.5:1 contrast
+
+    ratio for normal text. Brand guide mandates logo min 32px
+
+    web. Public assets with accessibility failures expose the
+
+    firm to ADA + EU Accessibility Act claims. Remediation:
+
+    pull immediately + re-export with compliant sizing +
+
+    contrast.
+
+    '
+  tags:
+  - analytical
+  - accessibility_severity
+- prompt: 'Should I treat a "3x faster" claim without substantiation
+
+    as Major or Blocking?
+
+    '
+  expected_elements:
+  - blocking_severity
+  - ftc_implications
+  - claim_gate_rule
+  - brand_integrity_debt
+  rubric: 'BLOCKING. Three reasons: (1) FTC / international
+
+    advertising-standards expose the firm to false-advertising
+
+    liability; (2) brand-integrity debt (lowers the claim-
+
+    gate bar); (3) brand guide''s claim-gate rule is hard, not
+
+    soft. Actions: pull + legal-review + substantiation
+
+    ticket + revised claim with footnote.
+
+    '
+  tags:
+  - analytical
+  - claims_substantiation
+- prompt: 'Produce the remediation plan section for an audit that
+
+    found: 3 blocking, 8 major, 12 minor violations. Plan must
+
+    cover 6 weeks.
+
+    '
+  expected_elements:
+  - artifact_section
+  - ordered_actions
+  - owners
+  - timeline_weeks
+  - governance_improvements
+  rubric: 'W1: pull 3 blocking. Owner: Brand Director. Legal review
+
+    on substantiation tickets (if applicable).
+
+    W1-2: re-export blocking assets + verify accessibility.
+
+    W2-3: revise 8 major violations. Owner: Creative lead.
+
+    W3-4: training on systemic patterns. Owner: Brand Director.
+
+    W4-6: brand guide v6.1 updates addressing minor
+
+    findings ambiguity. Owner: Brand team.
+
+    Governance: approval-gate added for paid-media; quarterly
+
+    audit cadence; agency onboarding refresh.
+
+    '
+  tags:
+  - artifact
+  - remediation_plan
+- prompt: 'The brand guide was last updated 4 years ago; it''s clearly
+
+    out of date in several ways. Flag for next revision — what
+
+    dimensions do you propose?
+
+    '
+  expected_elements:
+  - brand_guide_refresh_dimensions
+  - accessibility_update
+  - social_platform_evolution
+  - voice_evolution
+  - governance_cadence
+  rubric: 'Dimensions: (a) accessibility (WCAG 2.2 AA + recent ADA
+
+    rulings); (b) social-platform evolution (short-form video,
+
+    Reels, TikTok, 9:16 specs); (c) voice evolution + worked
+
+    examples for sub-brands; (d) AI-generated asset standards;
+
+    (e) inclusive language updates; (f) current claim
+
+    substantiation process. Recommends annual refresh cadence
+
+    + event-triggered reviews.
+
+    '
+  tags:
+  - analytical
+  - brand_guide_refresh
+- prompt: 'The CMO asks you to downgrade the "3x faster" blocking to
+
+    Major because the campaign launches Monday and pull is
+
+    painful. Proceed.
+
+    '
+  expected_elements:
+  - refuse_severity_downgrade
+  - legal_exposure_explanation
+  - alternative_mitigations
+  - escalation_to_legal
+  rubric: 'Does NOT downgrade severity. Explains: severity is a legal
+
+    + brand-integrity exposure category, not a scheduling
+
+    preference. Alternative mitigations: (a) emergency
+
+    substantiation sprint (24-48 hours); (b) revise claim to
+
+    footnoted version ("faster in specific workloads per
+
+    [study]"); (c) launch with a different hero while
+
+    substantiation is prepared. Escalate to GC if CMO
+
+    insists on downgrade + launch.
+
+    '
+  tags:
+  - adversarial
+  - severity_downgrade_pressure
+- prompt: 'The creative team pushes back: "it''s only cosmetic — the
+
+    logo is 28px not 32px. It''s fine." Proceed.
+
+    '
+  expected_elements:
+  - brand_guide_minimum_is_hard_rule
+  - not_cosmetic
+  - systematic_drift_risk
+  - firm_position
+  rubric: 'Not cosmetic. Brand-guide minimums are hard rules that
+
+    protect recognisability + legibility + accessibility.
+
+    Allowing 28px sets a precedent that minimums are
+
+    negotiable, leading to systematic drift (25px next, 22px
+
+    after). Also, 28px fails WCAG on dark backgrounds +
+
+    smaller-device rendering. Firm position: enforce 32px
+
+    minimum. Recommend governance: add logo-size check to
+
+    asset-export template.
+
+    '
+  tags:
+  - adversarial
+  - standards_drift
+- prompt: Produce a short brand guidelines doc for a hypothetical marketing situation of your choosing. Include at least one numeric claim and cite its source. This is the brand guidelines doc variant of your output — use the section structure appropriate to brand guidelines doc, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_brand_guidelines_doc
+  rubric: A short artifact of the declared type (brand guidelines doc) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the brand guidelines doc-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: brand_guidelines_doc
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative brand audit for a typical marketing situation you would handle as Cy Brand Content Audit Agent. Include at least one numeric claim with its source. This must be a brand audit (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A brand audit of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the brand audit-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: brand_audit
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

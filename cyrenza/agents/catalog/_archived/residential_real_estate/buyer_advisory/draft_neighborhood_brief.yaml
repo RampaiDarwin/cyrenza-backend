@@ -1,0 +1,61 @@
+workflow_id: residential_real_estate.buyer_advisory.draft-neighborhood-brief
+name: Draft Neighborhood Brief
+
+catalog:
+  vertical: residential_real_estate
+  practice_area: buyer_advisory
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a neighborhood brief for a buyer considering a specific
+    area. Covers schools (district + ratings + boundaries), safety
+    (crime data + trends), commute (drive + transit times to named
+    destinations), amenities (parks, retail, healthcare), price
+    appreciation history, and HOA / community considerations.
+    Suitable for buyer education + offer-context grounding.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: target_neighborhood
+      label: Target neighborhood (city + neighborhood name + ZIP)
+      type: text
+      required: true
+    - id: buyer_priorities
+      label: Buyer priorities (e.g., "schools, commute to downtown, parks")
+      type: text
+      required: true
+
+spec:
+  agent_id: residential-housing-market
+  intent: |
+    Produce a neighborhood brief tailored to the buyer's priorities.
+  procedure: |
+    1. web_search for the named neighborhood: schools, crime,
+       amenities, commute patterns.
+    2. firm_knowledge_check on "neighborhood brief template buyer
+       advisory" for firm structure.
+    3. Compile per priority:
+       - Schools: assigned district + elementary, middle, high;
+         ratings; boundaries
+       - Safety: crime rates (violent + property) vs. metro;
+         3-year trend
+       - Commute: drive times + transit options to named
+         destinations
+       - Amenities: parks, retail, restaurants, healthcare
+       - Price appreciation: 1-year, 3-year, 5-year trends
+       - HOA: presence + dues + governing rules
+    4. Generate DOCX with: neighborhood overview, priority-mapped
+       sections, comparable neighborhood references, considerations
+       for the buyer's situation.
+  house_rules: |
+    - Numeric claims must carry [WEB:...] markers tied to public
+      data sources.
+    - Schools: ALWAYS state assignments are subject to district
+      boundary changes; never represent boundaries as permanent.
+    - Crime: state both rate AND trend. Snapshot rates without
+      trend mislead.
+    - Commute: state assumptions (rush-hour vs. midday).
+    - Fair housing: never include protected-class commentary
+      (steering is a federal violation). Stick to facts.
+    - This brief is information; the BUYER decides if the
+      neighborhood fits their needs.
+  output_template_id: null

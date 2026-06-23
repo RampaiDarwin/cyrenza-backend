@@ -25,7 +25,8 @@ from datetime import UTC, datetime, timedelta
 import jwt as pyjwt
 import pytest
 
-from tests.conftest import TEST_JWT_SECRET, auth_headers as _auth_headers
+from tests.conftest import TEST_JWT_SECRET
+from tests.conftest import auth_headers as _auth_headers
 from tests.test_protected_routers_have_auth import PUBLIC_ROUTES
 
 _PATH_PARAM_RE = re.compile(r"\{[^}]+\}")

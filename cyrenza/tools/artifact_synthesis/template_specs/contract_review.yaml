@@ -4,6 +4,33 @@ guidance: >-
   Organize the Risk Register as a table with columns: Clause / Issue /
   Severity / Business Impact / Suggested Redline / Fallback Position.
   Market Comparison anchors to realistic benchmarks for the deal type.
+vertical: legal
+sub_domain: Commercial Contracts / Transactional
+region: global
+aliases:
+  - "contract review"
+  - "contract review memo"
+  - "contract markup"
+  - "agreement review"
+  - "redline memo"
+  - "contract risk review"
+document_dna: >-
+  Voice and conventions of a contract-review memo:
+  (1) Risk is assessed CLAUSE BY CLAUSE — each issue has a severity, a
+  concrete business impact, a SPECIFIC suggested redline, and a fallback
+  position; no vague "review carefully".
+  (2) States which side the firm represents and whether each term is market
+  or off-market for the deal type, anchored to realistic benchmarks.
+  (3) Flags MISSING protections, not just problems in present clauses.
+  (4) Distinguishes legal risk from business risk; cites the clause / section
+  reference for every issue.
+  (5) Third-person counsel register; actionable, not academic.
+required_inputs:
+  - The contract under review
+  - Deal type and parties
+  - Which side the firm represents
+  - The firm's standard positions / playbook (if any)
+  - The counterparty's draft or markup
 sections:
   - heading: Executive Summary
     min_words: 180

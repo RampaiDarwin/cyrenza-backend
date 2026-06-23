@@ -1,0 +1,64 @@
+id: cam_reconciliation_narrative
+name: CAM Reconciliation Narrative
+guidance: >-
+  Common-area-maintenance + expense-reimbursement reconciliation
+  narrative for commercial leases. Annual or quarterly delivery
+  to tenants showing actual OpEx vs budgeted OpEx, each tenant's
+  pro-rata share, and any true-up payment or refund. Lease-
+  specific — CAM clauses vary materially across leases.
+vertical: commercial_real_estate
+sub_domain: Lease Administration
+region: global
+aliases:
+  - "cam reconciliation narrative"
+  - "cam reconciliation"
+  - "expense reconciliation narrative"
+  - "opex reconciliation"
+  - "cam true-up narrative"
+document_dna: >-
+  Voice and conventions of a CAM reconciliation narrative: (1) Reconciles
+  actual OpEx vs budgeted OpEx for the period. (2) Computes each tenant's PRO-
+  RATA share per the lease. (3) States the gross-up methodology explicitly.
+  (4) Produces the true-up payment or refund per tenant. (5) Addresses
+  disputed items and tenant inquiries; ties to the lease expense provisions;
+  lease-admin register.
+required_inputs:
+  - The property and reconciliation period
+  - The CAM pool definition
+  - Actual vs budget OpEx
+  - The lease pro-rata terms
+  - The gross-up basis
+  - Tenant inquiries
+sections:
+  - heading: Property + Reconciliation Period
+    min_words: 200
+    required: true
+    guidance: Property name + address, reconciliation year, preparation date, CAM-administrator contact, property-manager contact.
+  - heading: CAM Pool Definition
+    min_words: 400
+    required: true
+    guidance: Reimbursable-expense categories per leases (utilities, R&M, management, landscape, snow removal, insurance, real-estate-tax, security, supplies, cleaning, trash). Non-reimbursable carve-outs (capital repairs vs capital improvements, owner-level costs, specific tenant-use costs). Gross-up provisions for variable-occupancy buildings.
+  - heading: Actual vs Budget Analysis
+    min_words: 450
+    required: true
+    guidance: Actual expense by category vs budget. Variance analysis — volume (weather + activity), price (vendor contracts + market), one-time events (emergency repairs, insurance claims). Extraordinary items (if excluded per lease definition).
+  - heading: Gross-Up Methodology
+    min_words: 350
+    required: true
+    guidance: Variable-expense gross-up to 95% or 100% occupancy per lease language. Category-by-category gross-up (utilities yes, fixed contracts no). Methodology consistent across leases + prior years. Lease-specific variations noted.
+  - heading: Tenant Pro-Rata Calculation
+    min_words: 450
+    required: true
+    guidance: Each tenant's pro-rata share based on leased SF / building total SF. Adjustments for different CAM-pool definitions per lease. Calculation of tenant's total CAM charge for the year. Comparison to tenant's estimated payments during the year.
+  - heading: True-Up Summary
+    min_words: 400
+    required: true
+    guidance: Per-tenant true-up — tenant's total CAM-due vs CAM-paid during year. Additional-payment-due or refund. Large-variance tenants flagged for context. Payment / refund mechanics + timing.
+  - heading: Disputed Items + Tenant Inquiries
+    min_words: 300
+    required: true
+    guidance: Typical tenant questions + responses. Audit rights if any tenant exercises. Prior-year reconciliation disputes + resolutions. Tenant-communication strategy for difficult reconciliations.
+  - heading: Supporting Documentation
+    min_words: 250
+    required: true
+    guidance: Backup documentation — vendor invoices, tax bills, insurance binders, expense-category summary reports, audit-ready file organisation, tenant-inspection-on-request provisions.

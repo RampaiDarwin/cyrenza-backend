@@ -27,6 +27,7 @@ import hashlib
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC
 from typing import Any
 
 import structlog
@@ -252,10 +253,10 @@ async def run_one_smoke_prompt(
     persist: bool = True,
     dataset_version: str = DATASET_SCHEMA_VERSION,
 ) -> SmokeRunResult:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     started = time.monotonic()
-    window_start = datetime.now(timezone.utc)
+    window_start = datetime.now(UTC)
 
     try:
         response, agent_model = await _invoke_agent(

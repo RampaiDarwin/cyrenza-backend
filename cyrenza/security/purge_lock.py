@@ -28,7 +28,7 @@ callers.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import delete, select
@@ -40,7 +40,7 @@ logger = structlog.get_logger(__name__)
 
 
 def _now_utc() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _as_utc_aware(dt: datetime) -> datetime:
@@ -52,7 +52,7 @@ def _as_utc_aware(dt: datetime) -> datetime:
     """
     if dt is None:
         return dt
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 # Default lease: 1 hour. A real GDPR purge completes in seconds-to-minutes

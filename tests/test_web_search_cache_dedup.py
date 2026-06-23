@@ -14,17 +14,15 @@ Covers:
 
 from __future__ import annotations
 
-import pytest
-
+from cyrenza.tools._web_search_cache import (
+    _TTL_BY_BACKEND,
+    _cache_key,
+    _normalize_query,
+)
 from cyrenza.tools.web_search import (
     _canonicalize_url,
     _dedup_results,
     _title_tokens,
-)
-from cyrenza.tools._web_search_cache import (
-    _cache_key,
-    _normalize_query,
-    _TTL_BY_BACKEND,
 )
 
 

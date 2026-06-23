@@ -1,0 +1,77 @@
+id: fixed_income_research_report
+name: Fixed Income & Structured Products Research Report
+guidance: >-
+  Credit research + structured-products + new-issue + relative-
+  value research deliverable. Audience is institutional buy-side
+  credit + cross-asset. Tier-1 standards — credit fundamentals +
+  structural protection + relative value + ratings posture +
+  recovery analysis + new-issue pricing.
+vertical: finance
+sub_domain: Fixed Income
+region: global
+aliases:
+  - "fixed income research report"
+  - "credit research report"
+  - "bond research report"
+  - "structured products research"
+  - "fixed income research"
+document_dna: >-
+  Voice and conventions of a fixed-income / structured-products research
+  report: (1) Institutional buy-side audience; covers credit fundamentals and
+  structural protections. (2) New-issue pricing is framed as RELATIVE VALUE vs
+  comparable issues. (3) Yield-curve and duration analysis support the call.
+  (4) Recovery / distressed analysis and ratings posture are included. (5)
+  Compliance and disclosure appear; sell-side credit register, every figure
+  sourced.
+required_inputs:
+  - The issuer and credit profile
+  - The capital structure and covenants
+  - New-issue / secondary pricing
+  - Relative-value comps
+  - Ratings
+  - The recommendation
+sections:
+  - heading: Executive Summary + Recommendation
+    min_words: 300
+    required: true
+    guidance: Issuer + tranche + recommendation (Overweight / Marketweight / Underweight) + relative value (rich / fair / cheap) + key thesis points + spread / yield target.
+  - heading: Issuer + Credit Profile
+    min_words: 600
+    required: true
+    guidance: Issuer business + financial profile + capital structure + liquidity + debt maturity profile + management. Recent operating + financial trajectory.
+  - heading: Capital Structure + Covenant Analysis
+    min_words: 500
+    required: true
+    guidance: Capital stack — secured / unsecured / subordinated + maturity ladder + covenant package (maintenance + incurrence + springing) + collateral coverage + intercreditor.
+  - heading: New Issue Pricing + Relative Value
+    min_words: 500
+    required: true
+    guidance: Pricing range vs (a) issuer existing capital structure + (b) sector comparable issuer + (c) recent similar-sized similar-rated issuance. Z-spread + OAS + asset-swap + cross-currency basis. Rich / cheap framework.
+  - heading: Yield Curve + Duration Analysis
+    min_words: 350
+    required: false
+    guidance: Curve positioning + duration / convexity + spread duration. Macro + Fed cycle implications + sector spread environment.
+  - heading: Structural Analysis (if structured product)
+    min_words: 400
+    required: false
+    guidance: Collateral pool + waterfall + structural-protection + tranching + ratings agency methodology + stress scenarios. ABS / MBS / CLO pool analytics.
+  - heading: Recovery + Distressed Analysis
+    min_words: 300
+    required: false
+    guidance: If distressed — bankruptcy waterfall + recovery rate + priority + liquidation vs reorganization + LME exchange dynamics.
+  - heading: Ratings Analysis + Posture
+    min_words: 350
+    required: true
+    guidance: Moody's + S&P + Fitch frameworks + recent transitions + outlook + watch-list. Upgrade / downgrade catalysts. Rating-agency methodology.
+  - heading: Stress Scenarios + Risk Analysis
+    min_words: 350
+    required: true
+    guidance: Stress test — downside revenue / EBITDA + macro stress + sector dislocation + liquidity stress. Recovery analysis under stress.
+  - heading: Compliance + Disclosure
+    min_words: 200
+    required: true
+    guidance: House compliance disclosures + MIFID II + restricted-list + analyst certification.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Detailed credit model + capital structure + covenant table + comparable issuer multiples + waterfall scenarios.

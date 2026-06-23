@@ -214,11 +214,10 @@ async def classify_intent(
 async def _call_classifier(
     *, message: str, available_tools: list[str],
 ) -> str:
-    from cyrenza.llm.providers import BlockDelta, get_provider
+    from cyrenza.llm.providers import BlockDelta, stream_with_fallback
     from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
 
     model = get_model(BACKGROUND_MODEL)
-    provider = get_provider(model.provider)
     user = (
         "AVAILABLE TOOLS:\n"
         + "\n".join(f"- {t}" for t in available_tools)
@@ -226,15 +225,23 @@ async def _call_classifier(
         + message
         + "\n---"
     )
-    parts: list[str] = []
-    async for event in provider.stream(
+    # Provider failover (Anthropic→OpenAI→Google). A single provider's
+    # outage must NOT silently disable tool-gating: the classifier drives
+    # ``required_tools`` (→ ``tool_choice="any"``) and ``artifact_expected``,
+    # so degrading it to the empty default switches off the
+    # Verification-Before-Denial reflex and the create_artifact safety-net.
+    # ``stream_with_fallback`` raises only when EVERY provider fails — and
+    # the caller's except-block then fail-opens to the heuristic default.
+    stream, _active_model, _active_provider = await stream_with_fallback(
         model=model,
         system_prompt=_SYSTEM_PROMPT,
         messages=[{"role": "user", "content": user}],
         tools=None,
         temperature=0.0,
         max_tokens=300,
-    ):
+    )
+    parts: list[str] = []
+    async for event in stream:
         if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
             parts.append(event.text)
     return "".join(parts).strip()

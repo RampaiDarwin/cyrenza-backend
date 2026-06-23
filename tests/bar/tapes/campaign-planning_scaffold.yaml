@@ -1,0 +1,37 @@
+# Auto-generated tape skeleton for campaign-planning.
+# REPLACE BEFORE COMMITTING:
+#   * `events` placeholders with the actual recorded sequence.
+#   * `expected_outcome` thresholds tuned to the archetype.
+# Industry: marketing · Archetype: campaign
+# Produces: campaign_plan, launch_plan
+
+agent_id: campaign-planning
+user_message: "We're a $400M DTC apparel brand with declining ROAS (3.5x \u2192 1.8x\
+  \ over 18 months). CMO needs full-funnel campaign refresh. Build the 12-month plan\
+  \ with channel mix + attribution + measurement."
+events:
+- type: text_delta
+  text: "Building the 12-month full-funnel campaign refresh for the $400M DTC apparel\
+    \ brand with ROAS declining 3.5x \u2192 1.8x. DIAGNOSTIC Current state: $400M\
+    \ revenue (DTC + retail). Marketing spend $80M annual;"
+- type: tool_use
+  tool_name: create_artifact
+  tool_input:
+    artifact_type: campaign_plan
+- type: tool_result
+  tool_name: create_artifact
+  output:
+    artifact_id: placeholder
+    success: true
+- type: text_block_end
+- type: text_delta
+  text: 'Flags: placeholder note; replace with an honest flag describing a real assumption
+    or limitation.'
+expected_outcome:
+  artifact_emitted: true
+  artifact_type: campaign_plan
+  no_duplicate_flags: true
+  no_tool_status_narration: true
+  no_announce_without_tool: true
+  no_past_tense_fabrication: true
+  min_text_chars: 100

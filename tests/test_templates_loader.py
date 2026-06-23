@@ -13,15 +13,14 @@ import pytest
 
 from cyrenza.tools.artifact_synthesis.spec import ArtifactType
 from cyrenza.tools.artifact_synthesis.templates import (
-    SectionSpec,
     TEMPLATES,
+    SectionSpec,
     all_artifact_types,
     required_headings,
     resolve_template,
     template_min_words,
     type_guidance,
 )
-
 
 _SPECS_DIR = (
     Path(__file__).parent.parent
@@ -49,15 +48,21 @@ def test_registry_retains_all_seventeen_original_types():
     assert not missing, f"original templates dropped: {missing}"
 
 
-def test_registry_total_matches_catalog_plus_fallbacks():
-    """Catalog has 109 domain types; generic fallbacks add 6; total = 115."""
+def test_library_covers_catalog_and_fallbacks():
+    """The template library must contain every exposed catalog type plus the 6
+    generic fallbacks. Post-CRE-refocus (2026-06) the library is intentionally
+    a SUPERSET — it retains blueprints for shelved verticals as reversible
+    infrastructure and document-engine fixtures (e.g. form_10k) — so coverage,
+    not equality, is the invariant."""
     from cyrenza.tools.artifact_synthesis.catalog import load_catalog
 
     catalog = load_catalog()
-    expected_total = len(catalog) + 6  # 6 generic fallbacks outside the catalog
-    assert len(TEMPLATES) == expected_total, (
-        f"expected {expected_total} templates "
-        f"({len(catalog)} catalog + 6 generic), got {len(TEMPLATES)}"
+    fallbacks = {"report", "memo", "analysis", "brief", "plan", "proposal"}
+    required = set(catalog) | fallbacks
+    missing = required - set(TEMPLATES.keys())
+    assert not missing, f"library missing required templates: {sorted(missing)}"
+    assert len(TEMPLATES) >= len(required), (
+        f"library ({len(TEMPLATES)}) must cover catalog+fallbacks ({len(required)})"
     )
 
 
@@ -73,18 +78,26 @@ def test_every_catalog_entry_has_a_template():
     )
 
 
-def test_no_template_without_catalog_entry():
-    """Stage 2 invariant: every non-generic template must match a catalog id."""
+def test_library_may_exceed_catalog_by_design():
+    """Inverse of the renderability check: the library is ALLOWED to hold
+    templates with no catalog entry. Post-CRE-refocus (2026-06) those are the
+    shelved breadth-vertical blueprints + document-engine fixtures (form_10k
+    etc.), retained as reversible infrastructure. The renderability guarantee —
+    every EXPOSED catalog type has a template — is enforced by
+    test_every_catalog_entry_has_a_template above; this test documents and locks
+    the complementary fact that the library is a deliberate superset."""
     from cyrenza.tools.artifact_synthesis.catalog import load_catalog
 
     GENERIC_FALLBACKS = {"report", "memo", "analysis", "brief", "plan", "proposal"}
     catalog = load_catalog()
-    orphans = [
+    library_only = [
         t for t in TEMPLATES
         if t not in GENERIC_FALLBACKS and t not in catalog
     ]
-    assert not orphans, (
-        f"{len(orphans)} templates have no catalog entry: {orphans}"
+    assert library_only, (
+        "expected shelved-vertical blueprints to remain in the library as "
+        "reversible infrastructure, but found none — if the library was "
+        "intentionally pared to the catalog, remove this test + the model note"
     )
 
 

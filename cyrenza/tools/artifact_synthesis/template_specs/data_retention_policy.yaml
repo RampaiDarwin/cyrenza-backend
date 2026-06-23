@@ -1,0 +1,74 @@
+id: data_retention_policy
+name: Data Retention + Disposal Policy
+guidance: >-
+  Enterprise data-retention + disposal policy. Codifies retention
+  periods for each data category, secure-disposal methodologies,
+  legal-hold processes, + accountability. Required for compliance
+  with multiple regulatory frameworks (SOX, HIPAA, GDPR, state-
+  privacy-laws, industry-specific). Distinct from generic policy
+  draft — data-focused.
+vertical: business
+sub_domain: Records / Compliance
+region: global
+aliases:
+  - "data retention policy"
+  - "retention and disposal policy"
+  - "records retention policy"
+  - "data disposal policy"
+  - "information retention policy"
+document_dna: >-
+  Voice and conventions of a data-retention and disposal policy: (1) The
+  retention SCHEDULE is the core — retention periods per data category,
+  tabular. (2) Secure-disposal methodologies are specified per category. (3)
+  The legal-hold process suspends disposal and is defined explicitly. (4)
+  Legal / regulatory basis (SOX, HIPAA, GDPR, state privacy) is mapped to each
+  category. (5) Accountability and compliance / audit close it; records-
+  management register.
+required_inputs:
+  - The data categories and classification
+  - Legal / regulatory retention requirements
+  - Disposal methods
+  - The legal-hold process
+  - Systems / automation
+  - Accountability owners
+sections:
+  - heading: Policy Purpose + Scope
+    min_words: 300
+    required: true
+    guidance: Policy purpose. Scope — data categories covered, systems covered, legal-entities covered. Applicability — employees, contractors, third-party-processors. Effective date + review cadence.
+  - heading: Data Classification Reference
+    min_words: 400
+    required: true
+    guidance: Cross-reference to data-classification policy. Classifications — Public / Internal / Confidential / Restricted. Per-classification handling + retention implications. Personal-data (PII / PHI / financial) subcategories per applicable law.
+  - heading: Retention Schedule
+    min_words: 600
+    required: true
+    guidance: Detailed retention schedule per data category. Common categories — financial records (7 yrs per SOX), HR records (6-10 yrs, state-specific), customer records (varies), marketing data (consent-based), IT logs (1-7 yrs), contract + legal docs (contract term + statute-of-limitations), communications (email 5-7 yrs typical), backup data (shorter retention).
+  - heading: Legal + Regulatory Basis
+    min_words: 500
+    required: true
+    guidance: Per retention period — legal / regulatory basis cited. SOX (financial records), HIPAA (PHI), GDPR (purpose-limitation + storage-limitation), CCPA / CPRA (consumer-rights), state-tax (W-2s + 1099s typically 4-7 yrs), federal tax (3-7 yrs), Title VII + ADEA (personnel records), FLSA (payroll).
+  - heading: Legal Hold Process
+    min_words: 450
+    required: true
+    guidance: Legal-hold triggers (litigation filed or reasonably anticipated, regulatory investigation, subpoena). Preservation-notice process — identified custodians, affected data categories, freeze of normal-retention / disposal. Hold-release process post-matter-closure. Hold-management tooling + tracking.
+  - heading: Disposal Procedures
+    min_words: 450
+    required: true
+    guidance: Disposal methodologies by media / data type. Paper — cross-cut shred, certificate-of-destruction. Electronic files — secure delete (multi-pass overwrite), cryptographic erase for encrypted storage. Physical media — degauss + physical destruction for end-of-life drives. Third-party certified destruction services for high-sensitivity.
+  - heading: Systems + Automation
+    min_words: 350
+    required: true
+    guidance: Retention automation where possible — ERP + HRIS automated retention, email archive retention rules, backup-system retention, cloud-platform lifecycle rules. Manual retention review for unstructured data.
+  - heading: Roles + Accountability
+    min_words: 350
+    required: true
+    guidance: Roles — Records Officer (policy ownership), Data Owners per-data-category (accountability), Records Custodians (execution), Legal (hold-management), IT (systems + automation), HR (employee-data + audit). RACI matrix.
+  - heading: Compliance + Audit
+    min_words: 350
+    required: true
+    guidance: Internal-audit sampling of retention + disposal. External-audit reference. Regulator-audit-readiness. Periodic policy-review (annual). Training + awareness programs.
+  - heading: Exceptions + Deviations
+    min_words: 300
+    required: true
+    guidance: Exception-approval process — specific-matter deviation (requires legal + records-officer approval). Documented rationale. Time-limited exception. Escalation path.

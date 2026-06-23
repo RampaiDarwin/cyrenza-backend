@@ -1,0 +1,66 @@
+workflow_id: finance.credit.draft-credit-amendment-summary
+name: Draft Credit Amendment Summary
+
+catalog:
+  vertical: finance
+  practice_area: credit
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Produces a credit-agreement amendment summary memo. Walks the
+    proposed amendment vs. the existing credit agreement, identifies
+    every change, classifies impact (covenant relaxation / tightening /
+    pricing / structure / no-impact), quantifies pricing implications,
+    and recommends the lender position (consent / consent with
+    modification / decline). Suitable for credit-committee review.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: existing_credit_agreement
+      label: Existing credit agreement (current + prior amendments)
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+    - id: proposed_amendment
+      label: Proposed amendment text from borrower
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+
+spec:
+  agent_id: finance-credit-memo
+  intent: |
+    Produce a credit-amendment summary memo with lender-position
+    recommendation.
+  procedure: |
+    1. document_extract on the existing agreement and proposed
+       amendment.
+    2. firm_knowledge_check on "credit amendment summary template
+       lender position covenant" for firm structure.
+    3. For each proposed change, identify:
+       - Section affected
+       - Old language → new language (verbatim diff)
+       - Change classification (relaxation / tightening / pricing /
+         structure / definitional / no-impact)
+       - Quantified impact (basis-point change, dollar covenant
+         shift)
+    4. Identify second-order effects (a covenant change on EBITDA
+       definition cascades to leverage + interest coverage tests).
+    5. Recommend lender position per change: CONSENT / CONSENT WITH
+       MODIFICATION / DECLINE.
+    6. Build composite recommendation across all changes.
+    7. Generate DOCX with: executive summary, change-by-change
+       analysis table, second-order effects, composite
+       recommendation, suggested counter-positions if not consenting.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers tied to source
+      documents.
+    - Change classification: every change classified — never
+      "miscellaneous." Definitional changes can have huge cascading
+      effects; they are NOT no-impact.
+    - Pricing impact: state both basis-point change AND annual
+      dollar impact at borrower's current outstanding.
+    - Composite recommendation: clearly state how each individual
+      decline / modification feeds into the overall position.
+    - Counter-positions: SPECIFIC — proposed alternative covenant
+      level + rationale.
+  output_template_id: null

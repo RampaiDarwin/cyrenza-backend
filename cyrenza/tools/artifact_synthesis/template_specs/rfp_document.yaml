@@ -1,0 +1,74 @@
+id: rfp_document
+name: RFP Document
+guidance: >-
+  Request-for-Proposal document issued to potential vendors for
+  services, products, or systems. Distinct from rfp_response
+  (which is vendor's answer to an RFP); this is the buyer's
+  document inviting proposals. Covers requirements, evaluation
+  criteria, timeline, submission instructions, contractual
+  framework.
+vertical: business
+sub_domain: Procurement
+region: global
+aliases:
+  - "rfp document"
+  - "request for proposal"
+  - "rfp (buyer)"
+  - "rfp issuance"
+  - "request for proposal document"
+document_dna: >-
+  Voice and conventions of a buyer-issued RFP document (distinct from an
+  rfp_response): (1) The buyer's document inviting proposals — states the
+  scope of work and the functional / technical requirements. (2) Evaluation
+  criteria and SCORING are explicit so bids are comparable. (3) Pricing /
+  commercial terms and required vendor qualifications are specified. (4) The
+  response format, submission process, and timeline are unambiguous. (5) Legal
+  terms are stated; procurement register.
+required_inputs:
+  - The scope of work
+  - Functional / technical requirements
+  - Evaluation / scoring criteria
+  - The commercial terms
+  - Vendor qualifications
+  - The timeline / process
+sections:
+  - heading: RFP Overview + Instructions
+    min_words: 300
+    required: true
+    guidance: Issuing organisation, project name, RFP reference number, issue date, submission deadline, point-of-contact, single-point-of-contact rule (no other inquiries), confidentiality + non-disclosure.
+  - heading: Company Background + Context
+    min_words: 350
+    required: true
+    guidance: Issuing company overview — industry, scale, geography, mission. Project context — strategic driver, current state, desired future state, expected partnership model.
+  - heading: Scope of Work
+    min_words: 500
+    required: true
+    guidance: Detailed scope of work. Services / products required. Deliverables expected. Success-criteria. Geographic / temporal scope. Out-of-scope explicit. Integration with existing systems / processes.
+  - heading: Functional + Technical Requirements
+    min_words: 500
+    required: true
+    guidance: Functional requirements — capabilities the solution must provide. Technical requirements — infrastructure, security, integration, compliance, performance, scalability, accessibility. Must-haves + nice-to-haves distinguished.
+  - heading: Evaluation Criteria + Scoring
+    min_words: 450
+    required: true
+    guidance: Evaluation framework — per criterion weighting. Typical categories — functional fit, technical fit, pricing / TCO, vendor experience + references, implementation approach, support model, cultural / relationship fit, risk + sustainability. Scoring rubric (1-5 or similar).
+  - heading: Pricing + Commercial Terms
+    min_words: 400
+    required: true
+    guidance: Pricing format requested (fixed-fee, T&M, subscription, milestone-based, hybrid). Per-component pricing. Multi-year pricing + escalation. Volume discounts. TCO modeling. Payment terms. Non-price commercial terms (warranty, indemnity, IP, data ownership).
+  - heading: Vendor Qualifications Required
+    min_words: 400
+    required: true
+    guidance: Required qualifications — experience (years, similar-client base), certifications, financial stability, insurance coverage, security + compliance certifications, reference customers (required count + permission). Preferred qualifications beyond minimum.
+  - heading: Response Format + Submission
+    min_words: 350
+    required: true
+    guidance: Response format — page-count limits, sections required, executive summary format, pricing separate from technical (sealed-bid), electronic submission instructions, format (PDF / Word), late-submission policy.
+  - heading: Timeline + Process
+    min_words: 350
+    required: true
+    guidance: RFP process timeline — issue, Q&A window, clarification responses, submission deadline, short-list notification, vendor presentations, final-decision, contract-negotiation, vendor-start. Typical end-to-end 8-16 weeks.
+  - heading: Legal + Terms
+    min_words: 350
+    required: true
+    guidance: RFP-specific legal — issuer's right to cancel, modify, extend, not-award. No-obligation statements. IP in response. Proprietary information handling. Applicable-law + jurisdiction. Standard-contract template attached or referenced.

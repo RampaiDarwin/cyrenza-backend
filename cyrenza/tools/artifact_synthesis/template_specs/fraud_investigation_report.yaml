@@ -5,6 +5,30 @@ guidance: >-
   Findings section distinguishes evidence-supported facts from
   investigator inferences. Disposition must name specific authority
   (SIU, prosecutor, claims committee) where recommended.
+vertical: insurance
+sub_domain: SIU / Fraud
+region: global
+aliases:
+  - "fraud investigation report"
+  - "siu report"
+  - "fraud report"
+  - "claim fraud report"
+  - "fraud investigation memo"
+document_dna: >-
+  Voice and conventions of a fraud investigation report: (1) Sensitive
+  document — the chain of evidence is explicit. (2) The Findings section
+  distinguishes evidence-supported FACTS from investigator INFERENCES. (3) Red
+  flags and interview summaries are documented. (4) The recommended
+  Disposition NAMES the specific authority (SIU, prosecutor, claims committee)
+  where a referral is made. (5) Neutral investigator register, no conclusion
+  ahead of evidence.
+required_inputs:
+  - The allegation
+  - The claim background
+  - The red flags
+  - Investigation steps
+  - The evidence
+  - The recommended disposition / referral
 sections:
   - heading: Allegation Summary
     min_words: 220

@@ -26,7 +26,6 @@ import pytest
 
 from tests.fixtures.workload_prompts import WORKLOAD
 
-
 pytestmark = pytest.mark.skipif(
     not os.getenv("CYRENZA_RUN_WORKLOAD_TESTS"),
     reason=(
@@ -63,8 +62,8 @@ def _count_citation_markers(text: str) -> int:
 async def _run_one(spec_dict: dict[str, Any]) -> dict[str, Any]:
     """Run one workload spec end-to-end. Returns a metrics dict."""
     from cyrenza.tools.artifact_synthesis import ArtifactSpec, synthesize_artifact
-    from cyrenza.tools.artifact_synthesis.templates import required_headings
     from cyrenza.tools.artifact_synthesis.spec import Audience
+    from cyrenza.tools.artifact_synthesis.templates import required_headings
 
     spec = ArtifactSpec.from_tool_args(spec_dict)
     start = time.monotonic()

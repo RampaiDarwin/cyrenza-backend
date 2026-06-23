@@ -366,7 +366,7 @@ def _reorder_keys_for_readability(spec: dict[str, Any]) -> dict[str, Any]:
 def process_file(path: Path, dry_run: bool = False) -> bool:
     """Enrich a single YAML file. Returns True if the file was (or would be)
     modified."""
-    with open(path, "r") as f:
+    with open(path) as f:
         spec = yaml.safe_load(f) or {}
     if not isinstance(spec, dict) or "agent_id" not in spec:
         return False
@@ -417,16 +417,34 @@ PRIMARY_ARTIFACT_TYPE_BY_AGENT: dict[str, tuple[str, str]] = {
     "process-improvement":        ("process_documentation", "standard_operating_procedure"),
     "procurement-research":       ("procurement_analysis", "rfp_response"),
     "vendor-risk":                ("vendor_risk_assessment", "vendor_management_policy"),
-    # ── Commercial Real Estate (10) ──────────────────────────────────────
+    # ── Commercial Real Estate (12) ──────────────────────────────────────
     "cre-acquisition-pipeline":   ("acquisition_pipeline_summary", "cre_investment_memo"),
+    # 2026-06-11 — eight agents had no map entry (silent fallback to
+    # report/memo); primaries set from each agent's own produces list.
+    "cre-construction-draw-analysis": ("construction_draw_analysis", "report"),
+    "cre-debt-placement":         ("cre_debt_placement", "rfp_response"),
+    "cre-development-feasibility": ("development_feasibility_memo", "zoning_and_entitlements_memo"),
+    "cre-net-lease":              ("net_lease_memo", "tenant_credit_review"),
+    "cre-receivership":           ("cre_workout_memo", "disposition_memo"),
+    "cre-tax-abatement":          ("cre_tax_abatement", "memo"),
+    "cre-waterfall-promote":      ("cre_waterfall_promote", "memo"),
+    "finance-credit-memo":        ("credit_memo", "private_credit_memo"),
+    # Tier-1 wedge agents (2026-06-10, North Star §5):
+    "cre-credit-memo":            ("credit_memo", "credit_analysis"),
+    "cre-rent-roll":              ("rent_roll_analysis", "lease_abstract"),
     "cre-asset-intelligence":     ("asset_business_plan", "rent_roll_analysis"),
     "cre-capital-markets":        ("capital_markets_memo", "cre_investment_memo"),
     "cre-investment-memo":        ("cre_investment_memo", "due_diligence"),
     "cre-portfolio-management":   ("asset_business_plan", "rent_roll_analysis"),
     "cre-tenant-research":        ("tenant_credit_review", "rent_roll_analysis"),
-    "cre-underwriting":           ("cre_investment_memo", "credit_analysis"),
+    # 2026-06-11 — map corrected to the agent's ACTUAL deliverable: every
+    # few-shot calls CREATE_ARTIFACT underwriting_memo (cre_investment_memo
+    # belongs to the cre-investment-memo sibling).
+    "cre-underwriting":           ("underwriting_memo", "cre_investment_memo"),
     "cre-valuation":              ("cre_valuation", "argus_cash_flow_summary"),
-    "cre-zoning-compliance":      ("zoning_and_entitlements_memo", "compliance_memo"),
+    # 2026-06-11 — map corrected to the agent's ACTUAL deliverable
+    # (few-shots call CREATE_ARTIFACT compliance_memo).
+    "cre-zoning-compliance":      ("compliance_memo", "zoning_and_entitlements_memo"),
     "lease-review":               ("lease_abstract", "contract_review"),
     # ── Consulting (10) ──────────────────────────────────────────────────
     "advisory-research":          ("strategic_recommendation", "benchmark_study"),
@@ -711,7 +729,7 @@ def rewrite_tool_usage(spec: dict[str, Any]) -> bool:
 
 def process_file_rewrite_tool_usage(path: Path, dry_run: bool = False) -> bool:
     """Apply the --rewrite-tool-usage pass to a single YAML."""
-    with open(path, "r") as f:
+    with open(path) as f:
         spec = yaml.safe_load(f) or {}
     if not isinstance(spec, dict) or "agent_id" not in spec:
         return False

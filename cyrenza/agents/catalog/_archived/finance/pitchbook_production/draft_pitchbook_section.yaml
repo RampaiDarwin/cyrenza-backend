@@ -1,0 +1,78 @@
+# Finance Pitchbook — Draft Pitchbook Section
+workflow_id: finance.pitchbook_production.draft-pitchbook-section
+name: Draft Pitchbook Section
+
+catalog:
+  vertical: finance
+  practice_area: pitchbook_production
+  deliverable_type: memo
+  jurisdictions: [us, uk]
+  description: |
+    Drafts a single named section of an investment-banking pitchbook
+    (e.g., Industry Overview, Comparable Companies, Precedent
+    Transactions, Discounted Cash Flow, Sum-of-the-Parts). Pulls
+    Capital IQ data, sector research, and prior pitchbook structure
+    to produce slide-ready content with talking-point notes.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: section_topic
+      label: Section topic (e.g., "Comparable Companies", "Industry Overview")
+      type: text
+      required: true
+    - id: target_company
+      label: Target company name + ticker
+      type: text
+      required: true
+    - id: peer_set
+      label: Peer / comp set (comma-separated tickers)
+      type: text
+      required: false
+    - id: prior_pitchbook
+      label: Prior pitchbook (format precedent)
+      type: vault_file
+      accepts: [pptx, pdf, docx]
+      required: false
+      auto_detect: true
+      auto_detect_query: pitchbook precedent same banker same sector
+
+spec:
+  agent_id: finance-pitchbook-production
+  intent: |
+    Produce slide-ready content for the named pitchbook section
+    using current market data and the firm's precedent format.
+  procedure: |
+    1. Identify the section topic and the data needed:
+       - Industry Overview → web_search + capiq_query for sector
+         growth, competitive landscape
+       - Comparable Companies → capiq_query for peer trading multiples
+       - Precedent Transactions → capiq_query for sector M&A
+         transactions
+       - DCF → capiq_query for WACC inputs (beta, risk-free rate)
+       - SOTP → capiq_query for segment-level peer multiples
+    2. firm_knowledge_check on "pitchbook section template firm
+       precedent" for format conventions (slide layout, color,
+       typeface).
+    3. Generate slide content as DOCX (FE will render to PPTX):
+       - Section title slide
+       - 1-3 content slides (depending on section)
+       - Footnote / source citation slide
+    4. Each content slide must include:
+       - Headline (1-line)
+       - Body bullets (3-5 max)
+       - Talking-point notes (for the banker presenting)
+       - Source citations
+  house_rules: |
+    - Numeric claims must carry citation markers — [PROV:...] for
+      target docs, [CAPIQ:...] for trading data, [WEB:...] for
+      sector commentary.
+    - Bullets max 12 words; the slide is for a banker's eye, not
+      a reader's.
+    - Talking-point notes are ALWAYS included — pitch slides
+      without notes get presented poorly.
+    - Comparable Companies: minimum 5 peers; never present a peer
+      set of fewer than 5 (statistical noise).
+    - Precedent Transactions: filter to last 5 years; flag any
+      transaction older than 5 years that you include.
+    - DCF: must include WACC sensitivity AND terminal-growth
+      sensitivity in the section.
+  output_template_id: null

@@ -24,13 +24,13 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import select
 
+from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
+from cyrenza.llm.registry import get_model
 from cyrenza.models import ChatRequest, MessageRow
 from cyrenza.pipeline.stream import (
-    run_pipeline,
     _compute_message_idempotency_key,
+    run_pipeline,
 )
-from cyrenza.llm.providers import BlockStart, BlockDelta, BlockStop, MessageEnd
-from cyrenza.llm.registry import get_model
 
 
 async def _provider_events(text: str):

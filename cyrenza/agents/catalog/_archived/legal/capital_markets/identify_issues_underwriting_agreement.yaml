@@ -1,0 +1,51 @@
+# Capital Markets — Identify Issues in Underwriting Agreement
+workflow_id: legal.capital_markets.identify-issues-underwriting-agreement
+name: Identify Issues in Underwriting Agreement
+
+catalog:
+  vertical: legal
+  practice_area: capital_markets
+  deliverable_type: issue_list
+  jurisdictions: [us]
+  description: |
+    Issue-spotting pass on an underwriting agreement. Output is a
+    severity-ranked list (blocker / major / minor) with section
+    references and proposed revisions. Faster lighter-touch
+    alternative to a full markup when the deal team only needs
+    issues identified.
+  estimated_duration_seconds: 150
+  required_inputs:
+    - id: underwriting_agreement
+      label: Underwriting agreement draft
+      type: vault_file
+      accepts: [pdf, docx]
+      required: true
+
+spec:
+  agent_id: contract-review
+  intent: |
+    Identify every issue in the underwriting agreement against the
+    firm's issuer-side playbook. Severity-rank them and propose
+    revisions.
+  procedure: |
+    1. document_extract on the agreement.
+    2. firm_knowledge_check on "underwriting agreement playbook"
+       for firm positions.
+    3. Walk the agreement and identify issues across:
+       - Reps and warranties scope
+       - Indemnification scope and carve-outs
+       - Contribution mechanics
+       - Lock-up scope and duration
+       - Expense reimbursement
+       - Termination rights
+       - 10b-5 letter scope
+    4. Generate a DOCX with: severity-ranked issue table (blocker,
+       major, minor) including section reference and one-line
+       proposed revision per issue.
+  house_rules: |
+    - Severity scale: blocker > major > minor.
+    - Maximum 25 issues; surface only the ones worth negotiating.
+    - One-line revision per issue — do NOT propose redlines (use
+      Draft Markup of Underwriting Agreement for that).
+    - Cite the playbook position when calling something a blocker.
+  output_template_id: null

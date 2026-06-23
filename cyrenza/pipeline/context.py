@@ -42,17 +42,18 @@ def _mark_ctx_degraded(reason: str, **detail: Any) -> None:
     flags.setdefault("detail", {}).update(detail)
 
 import structlog
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.config import get_settings
 from cyrenza.models import (
-    ConversationRow,
-    MessageRow,
-    VaultFileRow,
     ArtifactRow,
-    WorkspaceRow,
+    ConversationRow,
+    MemoryRow,
+    MessageRow,
     UserRow,
+    VaultFileRow,
+    WorkspaceRow,
 )
 
 logger = structlog.get_logger(__name__)
@@ -62,39 +63,81 @@ logger = structlog.get_logger(__name__)
 # so ops can FLUSH this namespace if a schema change invalidates cached
 # shapes. 30s TTL trades freshness (pending vault uploads appear on
 # the next turn) for a material hit rate on retry / refresh patterns.
-_CTX_CACHE_KEY_PREFIX = "cyrenza:ctx_cache:"
+# v2 (2026-06-12): payloads are JSON, not pickle — `pickle.loads` on
+# Redis-sourced bytes is an RCE primitive if Redis is ever compromised
+# (audit finding). The version bump orphans old pickle entries; with a
+# 30s TTL they age out before they could ever be read.
+_CTX_CACHE_KEY_PREFIX = "cyrenza:ctx_cache:v2:"
 _CTX_CACHE_TTL_SECONDS = 30
 
 
-async def _try_read_ctx_cache(request_hash: str) -> "CompiledContext | None":
+def _compiled_to_json(compiled: "CompiledContext") -> str:
+    """Serialise for the cache. ``dataclasses.asdict`` recurses through
+    fragments + provenance; ``FragmentType`` is a str-Enum so it lands
+    as its plain value."""
+    import dataclasses
+    import json
+
+    return json.dumps(dataclasses.asdict(compiled))
+
+
+def _compiled_from_json(raw: bytes | str) -> "CompiledContext":
+    """Rebuild a CompiledContext from the cache payload. Raises on any
+    shape mismatch — the caller's fail-open catch turns that into a
+    cache miss."""
+    import json
+
+    data = json.loads(raw)
+    fragments = [
+        ContextFragment(
+            content=f["content"],
+            fragment_type=FragmentType(f["fragment_type"]),
+            provenance=Provenance(**f["provenance"]),
+            token_estimate=f.get("token_estimate", 0),
+            relevance_score=f.get("relevance_score", 0.5),
+            importance_score=f.get("importance_score", 0.5),
+            recency_score=f.get("recency_score", 0.5),
+            content_hash=f.get("content_hash", ""),
+        )
+        for f in data.pop("fragments", [])
+    ]
+    provenance_records = [
+        Provenance(**p) for p in data.pop("provenance_records", [])
+    ]
+    return CompiledContext(
+        fragments=fragments,
+        provenance_records=provenance_records,
+        **data,
+    )
+
+
+async def _try_read_ctx_cache(request_hash: str) -> CompiledContext | None:
     """Redis-backed read of a previously-compiled context. Returns None
     on miss or on any Redis/deserialization error — the caller proceeds
     with a full compile.
     """
     try:
-        import pickle
         from cyrenza.db import get_redis
         redis = get_redis()
         raw = await redis.get(_CTX_CACHE_KEY_PREFIX + request_hash)
         if not raw:
             return None
-        return pickle.loads(raw)
+        return _compiled_from_json(raw)
     # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
     except Exception:
-        # Redis unavailable, schema mismatch, or pickle error — fail
+        # Redis unavailable, schema mismatch, or JSON error — fail
         # open so a broken cache never blocks context compilation.
         return None
 
 
-async def _try_write_ctx_cache(request_hash: str, compiled: "CompiledContext") -> None:
+async def _try_write_ctx_cache(request_hash: str, compiled: CompiledContext) -> None:
     """Fire-and-forget cache write with 30s TTL. Any failure is swallowed;
     a cache that cannot be written is not a request-level error.
     """
     try:
-        import pickle
         from cyrenza.db import get_redis
         redis = get_redis()
-        payload = pickle.dumps(compiled)
+        payload = _compiled_to_json(compiled)
         await redis.set(
             _CTX_CACHE_KEY_PREFIX + request_hash,
             payload,
@@ -122,6 +165,77 @@ class FragmentType(str, Enum):
     INLINE = "inline"          # Inline files (base64-encoded, not in vault)
     ARTIFACT = "artifact"      # Previously generated artifacts
     CONVERSATION = "conversation"
+    # M3.3 — distilled agent-learned lesson (the firm's work-style learnings).
+    LESSON = "lesson"
+
+
+# ---------------------------------------------------------------------------
+# M3.1 — memory-spine layers.
+#
+# Every context fragment belongs to one of the firm's memory layers. The
+# composite score applies a per-layer weight so the unified context
+# deliberately *blends* the layers — firm work product and the user's own
+# profile/memory stay sticky under tight token budgets — rather than letting
+# raw relevance/recency decide the mix incidentally. Precise weight tuning
+# belongs to an eval pass (M3.1b); these are mild, defensible defaults. The
+# ``agent_learned`` layer is reserved for M3.3 (lessons-as-recallable-memory)
+# and has no fragment source yet.
+# ---------------------------------------------------------------------------
+MEMORY_LAYER_FIRM = "firm"
+MEMORY_LAYER_INDIVIDUAL = "individual"
+MEMORY_LAYER_AGENT_LEARNED = "agent_learned"
+MEMORY_LAYER_CONVERSATION = "conversation"
+
+_FRAGMENT_LAYER: dict[FragmentType, str] = {
+    FragmentType.USER_PROFILE: MEMORY_LAYER_INDIVIDUAL,
+    FragmentType.MEMORY: MEMORY_LAYER_INDIVIDUAL,
+    FragmentType.IDENTITY: MEMORY_LAYER_INDIVIDUAL,
+    FragmentType.SOURCE: MEMORY_LAYER_FIRM,
+    FragmentType.VAULT: MEMORY_LAYER_FIRM,
+    FragmentType.ARTIFACT: MEMORY_LAYER_FIRM,
+    FragmentType.INLINE: MEMORY_LAYER_FIRM,
+    FragmentType.WORKSPACE: MEMORY_LAYER_CONVERSATION,
+    FragmentType.CONVERSATION: MEMORY_LAYER_CONVERSATION,
+    FragmentType.LESSON: MEMORY_LAYER_AGENT_LEARNED,
+}
+
+# Governs firm-vs-individual-vs-conversation competition in the
+# CONTESTABLE budget tier (the current turn's own documents are seated
+# separately as a sacred tier — see pack_fragments_to_budget). 2026-06-13
+# (context north-star pillar 1): firm work product is the moat, so it now
+# out-weights personal memory in the contest — pre-fix individual (1.15)
+# sat ABOVE firm (1.10), so a stale user memory could beat a firm prior
+# memo / firm RAG chunk for a budget slot. These are defensible defaults;
+# pillar 8's context eval tunes them against real CRE turns.
+_LAYER_WEIGHT: dict[str, float] = {
+    MEMORY_LAYER_FIRM: 1.20,
+    MEMORY_LAYER_INDIVIDUAL: 1.10,
+    MEMORY_LAYER_AGENT_LEARNED: 1.15,
+    MEMORY_LAYER_CONVERSATION: 0.95,
+}
+
+# Context north-star pillar 2 — the SACRED tier. Fragments whose type is
+# in this set are the documents the CURRENT TURN is about: files the user
+# attached inline this turn (INLINE) and vault files referenced this turn
+# (VAULT, incl. their always-cheap metadata signposts). They are seated
+# in the budget BEFORE any scoring contest and are never silently
+# dropped — overflow truncates with a tool-fetch breadcrumb so the agent
+# knows to fetch the rest. Without this, a high-recency memory could win
+# a budget slot over the rent roll the memo is built from.
+_SACRED_FRAGMENT_TYPES: frozenset = frozenset({
+    FragmentType.INLINE,
+    FragmentType.VAULT,
+})
+# Sacred may consume at most this fraction of the available budget so a
+# giant inline upload can't starve all retrieval + memory; the rest of
+# the sacred content truncates (breadcrumbed) rather than dropping.
+_SACRED_BUDGET_FRACTION = 0.85
+# Even on the budget cliff (system prompt + message already fill the
+# budget), carve this fraction of the GROSS budget for sacred so the
+# task's own documents still reach the model. Eats into response reserve
+# by design — the documents the task is about matter more than slack.
+_SACRED_CLIFF_FLOOR = 0.10
+_SACRED_TRUNCATE_NOTE = "\n[...truncated — fetch full content with the vault tools]"
 
 
 class PIIType(str, Enum):
@@ -164,13 +278,22 @@ class ContextFragment:
             self.content_hash = hashlib.sha256(self.content.encode()).hexdigest()[:16]
 
     @property
+    def layer(self) -> str:
+        """Which firm memory layer this fragment belongs to (M3.1)."""
+        return _FRAGMENT_LAYER.get(self.fragment_type, MEMORY_LAYER_CONVERSATION)
+
+    @property
     def composite_score(self) -> float:
-        """Weighted score: relevance * 0.4 + importance * 0.35 + recency * 0.25"""
-        return (
+        """Weighted score: (relevance·0.4 + importance·0.35 + recency·0.25),
+        scaled by the fragment's memory-layer weight (M3.1) so the unified
+        context deliberately blends the firm / individual / agent-learned
+        layers in budget packing rather than blending them incidentally."""
+        base = (
             self.relevance_score * 0.4
             + self.importance_score * 0.35
             + self.recency_score * 0.25
         )
+        return base * _LAYER_WEIGHT.get(self.layer, 1.0)
 
 
 @dataclass
@@ -268,6 +391,37 @@ def _keyword_relevance(query: str, content: str) -> float:
 # 1. Multi-Source Parallel Fetch
 # =============================================================================
 
+async def _is_resumed_session(
+    conversation_id: str | None,
+    tenant_id: str,
+    db: AsyncSession,
+) -> bool:
+    """Returns True when the conversation has prior assistant messages —
+    i.e. the user is resuming an existing thread rather than starting a
+    new one. Used by :func:`fetch_context_parallel` to eagerly broaden
+    memory + artifact recall, so the agent picks up prior commitments
+    + decisions on turn 1 of the resumed session (Verification-Before-
+    Denial guardrail Item #7)."""
+    if not conversation_id:
+        return False
+    try:
+        stmt = (
+            select(MessageRow.id)
+            .where(
+                MessageRow.conversation_id == conversation_id,
+                MessageRow.tenant_id == tenant_id,
+                MessageRow.role == "assistant",
+            )
+            .limit(1)
+        )
+        result = await db.execute(stmt)
+        return result.scalar_one_or_none() is not None
+    # rationale: resumption detection best-effort; failure falls back to non-resumed
+    # behaviour, which is what the pipeline did before this helper existed
+    except Exception:
+        return False
+
+
 async def fetch_context_parallel(
     tenant_id: str,
     workspace_id: str,
@@ -285,9 +439,23 @@ async def fetch_context_parallel(
     Sources: identity, workspace, conversation, vault, RAG, artifacts.
     Each source runs independently — failure in one doesn't block others.
     Returns (fragments, source_counts).
+
+    Verification-Before-Denial Item #7: when the conversation is being
+    resumed (prior assistant messages exist), this function eagerly
+    broadens memory + artifact recall so the agent has access to prior
+    commitments + decisions on the first turn back. Without this,
+    agents resuming a saved session can confidently deny something the
+    firm previously committed to in the same conversation.
     """
     settings = get_settings()
-    budget = token_budget or int(settings.model_context_window * 0.5)
+    # North-star pillar 6 — budget is a tunable fraction of the live
+    # model window, not a hardcoded 0.5. Clamped to (0, 0.95] so a
+    # misconfig can't zero out context or starve the response reserve.
+    _frac = getattr(settings, "context_budget_fraction", 0.5) or 0.5
+    _frac = min(0.95, max(0.05, float(_frac)))
+    budget = token_budget or int(settings.model_context_window * _frac)
+
+    is_resumed = await _is_resumed_session(conversation_id, tenant_id, db)
 
     semaphore = asyncio.Semaphore(10)
 
@@ -296,7 +464,7 @@ async def fetch_context_parallel(
             try:
                 result = await asyncio.wait_for(coro, timeout=15.0)
                 return name, result
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 logger.warning("context_fetch_timeout", source=name)
                 return name, []
             # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
@@ -304,15 +472,25 @@ async def fetch_context_parallel(
                 logger.warning("context_fetch_error", source=name, error=str(e))
                 return name, []
 
-    # Launch ALL sources in parallel (7 core + 1 optional inline)
+    # Launch ALL sources in parallel (8 core + 1 optional inline).
+    # On resumed sessions we eagerly broaden memory + artifact recall —
+    # see :func:`_is_resumed_session` and the Item-#7 docstring above.
+    memory_limit = 20 if is_resumed else 10
+    artifact_limit = 25 if is_resumed else 10
     coros = [
         _bounded("identity", _fetch_identity(user_id, tenant_id, db)),
         _bounded("workspace", _fetch_workspace(workspace_id, tenant_id, db)),
-        _bounded("memory", _fetch_memory(user_id, tenant_id, query, db, agent_id=agent_id)),
+        _bounded("memory", _fetch_memory(
+            user_id, tenant_id, query, db, agent_id=agent_id,
+            limit=memory_limit,
+        )),
         _bounded("conversation", _fetch_conversation_history(conversation_id, tenant_id, query, db, workspace_id)),
         _bounded("vault", _fetch_vault_documents(vault_file_ids, tenant_id, db, query)),
-        _bounded("rag", _fetch_rag_context(query, tenant_id, workspace_id, db)),
-        _bounded("artifacts", _fetch_artifacts(conversation_id, tenant_id, db)),
+        _bounded("rag", _fetch_rag_context(query, tenant_id, workspace_id, db, agent_id=agent_id)),
+        _bounded("lessons", _fetch_agent_lessons(tenant_id, db, agent_id=agent_id)),
+        _bounded("artifacts", _fetch_artifacts(
+            conversation_id, tenant_id, db, limit=artifact_limit,
+        )),
     ]
     if inline_files:
         coros.append(_bounded("inline", _process_inline_files(inline_files, query)))
@@ -595,8 +773,24 @@ async def _fetch_vault_documents(
                 score = r.get("score", 0.5)
                 context_header = r.get("context_header", "")
                 content = r["content"]
+                # 2026-05-19 — emit the [SRC:chunk_id:source_file_id:page]
+                # citation seed that the system prompt's INLINE CITATIONS
+                # block tells the model to copy verbatim into a
+                # [PROV:...] marker. Pre-2026-05-19 NO code anywhere
+                # attached this tag, so the chat path produced unsourced
+                # quotes even though the prompt instructed citations.
+                _chunk_id = r.get("chunk_id") or ""
+                _src_file_id = r.get("source_id") or ""
+                _page = int(r.get("page") or 0)
+                src_tag = (
+                    f"[SRC:{_chunk_id}:{_src_file_id}:{_page}]"
+                    if _chunk_id and _src_file_id
+                    else ""
+                )
                 if context_header:
                     content = f"{context_header}\n{content}"
+                if src_tag:
+                    content = f"{src_tag}\n{content}"
 
                 fragments.append(ContextFragment(
                     content=content,
@@ -631,13 +825,36 @@ async def _fetch_vault_documents(
                 row for row in rows if row.id in indexed_ids
             )
 
-    # 2. For unindexed files: metadata + vault_fetch instruction
-    for row in unindexed_rows:
+    # 2. ALWAYS emit a per-attached-file metadata fragment (regardless
+    # of indexed status). Pre-2026-05-19 this only ran for unindexed
+    # rows, so an indexed file whose RAG chunks didn't make it in (low
+    # semantic match, RAG outage) produced ONLY a one-line summary —
+    # the model lost the filename context and was tempted to declare
+    # "I don't have access to any attached file". The metadata fragment
+    # carries filename + type + size + indexed status. The file_id
+    # itself lives ONLY in the TOOL_INPUTS block below; visible body
+    # text must reference files by FILENAME, not UUID.
+    indexed_id_set = set(indexed_ids)
+    for row in rows:
+        is_indexed = row.id in indexed_id_set
+        status = "indexed (searchable)" if is_indexed else "unindexed"
+        verb = (
+            "Use vault_fetch_chunks (query-scoped) or vault_fetch_file "
+            "(full content) — file_id is in your TOOL_INPUTS block under "
+            f"filename {row.filename!r}."
+            if is_indexed
+            else
+            "Call vault_fetch_file to read its full content — file_id "
+            f"is in your TOOL_INPUTS block under filename {row.filename!r}."
+        )
         fragments.append(ContextFragment(
             content=(
-                f"Attached file: **{row.filename}** (ID: `{row.id}`, "
-                f"type: {row.document_type}, {row.size_bytes:,} bytes, "
-                f"not yet indexed). Use vault_fetch with file_id='{row.id}' to read content."
+                f"Attached file: **{row.filename}** "
+                f"(type: {row.document_type}, {row.size_bytes:,} bytes, "
+                f"{status}). {verb} "
+                f"NEVER quote a file_id UUID in your visible reply — "
+                f"always reference this file by its filename "
+                f"({row.filename})."
             ),
             fragment_type=FragmentType.VAULT,
             provenance=Provenance(
@@ -652,7 +869,7 @@ async def _fetch_vault_documents(
             recency_score=0.8,
         ))
 
-    # 3. Always include a summary fragment listing all attached files
+    # 3. Summary fragment listing all attached files by FILENAME.
     file_list = ", ".join(f"{row.filename} ({row.document_type})" for row in rows)
     indexed_count = len(indexed_ids)
     total_count = len(rows)
@@ -662,6 +879,10 @@ async def _fetch_vault_documents(
     )
     if indexed_ids:
         summary += " Relevant chunks from indexed files are included in RELEVANT KNOWLEDGE above."
+    summary += (
+        " When you reference any of these files in your visible reply, "
+        "use the FILENAME (never the file_id UUID)."
+    )
 
     fragments.append(ContextFragment(
         content=summary,
@@ -677,6 +898,32 @@ async def _fetch_vault_documents(
         recency_score=1.0,
     ))
 
+    # 4. TOOL_INPUTS block — filename → file_id mapping the model uses
+    # to call vault_* tools. Separated from the visible-context blocks
+    # so the strict "never echo a UUID" rule above applies cleanly.
+    tool_inputs_lines = [
+        f"- filename: {row.filename!r} → file_id: {row.id}"
+        for row in rows
+    ]
+    tool_inputs = (
+        "TOOL_INPUTS (machine-readable; do NOT echo these UUIDs in "
+        "visible text — they are inputs to vault_* tool calls only):\n"
+        + "\n".join(tool_inputs_lines)
+    )
+    fragments.append(ContextFragment(
+        content=tool_inputs,
+        fragment_type=FragmentType.VAULT,
+        provenance=Provenance(
+            source_type="vault_tool_inputs",
+            source_id="attached_files_tool_inputs",
+            source_name="tool_inputs",
+            confidence=1.0,
+        ),
+        relevance_score=0.65,
+        importance_score=0.75,
+        recency_score=1.0,
+    ))
+
     return fragments
 
 
@@ -685,25 +932,46 @@ async def _fetch_rag_context(
     tenant_id: str,
     workspace_id: str,
     db: AsyncSession,
+    agent_id: str | None = None,
 ) -> list[ContextFragment]:
-    """Fetch relevant RAG chunks with workspace-industry boosting and optional HyDE."""
+    """Fetch relevant RAG chunks with industry-aware domain boosting + optional HyDE.
+
+    M3.2 — the domain boost prefers the RUNNING agent's industry over the
+    workspace's. A firm spans 8 verticals, so a legal specialist working in a
+    finance-default workspace should recall legal-boosted firm memory, not
+    finance. Falls back to the workspace industry when no agent is supplied or
+    it can't be resolved."""
     if not query:
         return []
 
     try:
         from cyrenza.rag.query import semantic_search
 
-        # Get workspace industry for domain-aware scoring
+        # Domain for industry-aware scoring: the running agent's vertical takes
+        # precedence over the workspace default (M3.2).
         workspace_industry = None
         ws = await db.get(WorkspaceRow, workspace_id)
         if ws:
             workspace_industry = ws.industry
 
+        agent_industry = None
+        if agent_id:
+            try:
+                from cyrenza.agents.registry import get_registry
+                loaded = get_registry().get(agent_id)
+                if loaded is not None:
+                    agent_industry = loaded.industry
+            # rationale: industry boost is best-effort; fall back to workspace industry
+            except Exception:
+                agent_industry = None
+
+        effective_industry = agent_industry or workspace_industry
+
         results = await semantic_search(
             query=query,
             tenant_id=tenant_id,
             top_k=15,
-            domain=workspace_industry,
+            domain=effective_industry,
             min_score=0.25,
             use_parent_expansion=True,
         )
@@ -712,9 +980,9 @@ async def _fetch_rag_context(
         for r in results:
             score = r.get("score", 0.5)
 
-            # Industry boost: if chunk's domain matches workspace industry, boost relevance
+            # Industry boost: chunk domain matches the effective (agent-first) industry.
             chunk_domain = r.get("domain", "")
-            if workspace_industry and chunk_domain == workspace_industry:
+            if effective_industry and chunk_domain == effective_industry:
                 score = min(1.0, score * 1.15)
 
             fragments.append(ContextFragment(
@@ -746,6 +1014,7 @@ async def _fetch_memory(
     query: str,
     db: AsyncSession,
     agent_id: str | None = None,
+    limit: int = 10,
 ) -> list[ContextFragment]:
     """Fetch relevant memories from prior conversations.
 
@@ -753,16 +1022,20 @@ async def _fetch_memory(
     boost so this agent's past memories rank above cross-agent ones.
     Other agents' memories are still recalled — cross-pollination of
     tenant-wide facts stays valuable.
+
+    Verification-Before-Denial Item #7: ``limit`` defaults to 10 for
+    fresh conversations; the pipeline bumps it to 20 on resumed sessions
+    so the agent has fuller recall of prior commitments + decisions.
     """
     try:
-        from cyrenza.memory.recall import recall_memories, format_memories_for_context
+        from cyrenza.memory.recall import format_memories_for_context, recall_memories
 
         memories = await recall_memories(
             tenant_id=tenant_id,
             user_id=user_id,
             query=query,
             db=db,
-            limit=10,
+            limit=max(1, int(limit)),
             agent_scope=agent_id,
         )
 
@@ -773,12 +1046,111 @@ async def _fetch_memory(
         return []
 
 
+async def _fetch_agent_lessons(
+    tenant_id: str,
+    db: AsyncSession,
+    agent_id: str | None = None,
+    limit: int = 6,
+) -> list[ContextFragment]:
+    """Fetch distilled agent-learned lessons (M3.3).
+
+    Lessons are the firm's "how we like our work done" — distilled from
+    mature ``learning/`` edit-clusters into ``memory_type='lesson'`` rows
+    (see :func:`cyrenza.learning.lesson_distiller.distill_lessons_for_tenant`).
+    They belong to the ``agent_learned`` memory layer (M3.1) and render
+    under their own ``## FIRM LESSONS`` section so the agent reads the
+    firm's standing preferences before producing work.
+
+    Scoping mirrors the firm-RAG recall (M3.2): the running agent's
+    vertical takes precedence. A lesson is in-scope when it is either
+    unscoped (``entity_type IS NULL`` — applies firm-wide) or scoped to
+    the running agent's industry (``entity_type='industry'`` AND
+    ``entity_id`` == the agent's industry). Cross-industry lessons are
+    deliberately excluded — a litigation house-style shouldn't bleed into
+    a credit memo.
+    """
+    try:
+        agent_industry = None
+        if agent_id:
+            try:
+                from cyrenza.agents.registry import get_registry
+                loaded = get_registry().get(agent_id)
+                if loaded is not None:
+                    agent_industry = loaded.industry
+            # rationale: industry scoping is best-effort; fall back to firm-wide lessons only
+            except Exception:
+                agent_industry = None
+
+        # In-scope = firm-wide (unscoped) OR matches the agent's industry.
+        from datetime import UTC, datetime
+        now = datetime.now(UTC)
+
+        scope_clause = MemoryRow.entity_type.is_(None)
+        if agent_industry:
+            scope_clause = or_(
+                MemoryRow.entity_type.is_(None),
+                and_(
+                    MemoryRow.entity_type == "industry",
+                    MemoryRow.entity_id == agent_industry,
+                ),
+            )
+
+        stmt = (
+            select(MemoryRow)
+            .where(
+                MemoryRow.tenant_id == tenant_id,
+                MemoryRow.memory_type == "lesson",
+                scope_clause,
+                or_(
+                    MemoryRow.expires_at.is_(None),
+                    MemoryRow.expires_at > now,
+                ),
+            )
+            .order_by(MemoryRow.importance.desc(), MemoryRow.created_at.desc())
+            .limit(max(1, int(limit)))
+        )
+        result = await db.execute(stmt)
+        rows = result.scalars().all()
+
+        fragments: list[ContextFragment] = []
+        for row in rows:
+            fragments.append(ContextFragment(
+                content=row.content,
+                fragment_type=FragmentType.LESSON,
+                provenance=Provenance(
+                    source_type="lesson",
+                    source_id=row.id,
+                    source_name=(
+                        f"firm lesson ({row.entity_id})"
+                        if row.entity_type == "industry" and row.entity_id
+                        else "firm lesson"
+                    ),
+                    confidence=row.importance,
+                ),
+                relevance_score=0.7,
+                importance_score=row.importance,
+                recency_score=0.5,
+            ))
+        return fragments
+    # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
+    except Exception as e:
+        logger.debug("agent_lessons_unavailable", error=str(e))
+        return []
+
+
 async def _fetch_artifacts(
     conversation_id: str | None,
     tenant_id: str,
     db: AsyncSession,
+    limit: int = 10,
 ) -> list[ContextFragment]:
-    """Fetch previously generated artifacts in this conversation."""
+    """Fetch previously generated artifacts in this conversation.
+
+    Verification-Before-Denial Item #7: ``limit`` defaults to 10 for
+    fresh conversations; the pipeline bumps it to 25 on resumed
+    sessions so the agent sees the full set of artifacts the firm has
+    already produced in this thread before responding.
+    """
     if not conversation_id:
         return []
 
@@ -789,7 +1161,7 @@ async def _fetch_artifacts(
             ArtifactRow.tenant_id == tenant_id,
         )
         .order_by(ArtifactRow.created_at.desc())
-        .limit(10)
+        .limit(max(1, int(limit)))
     )
     result = await db.execute(stmt)
     rows = result.scalars().all()
@@ -873,6 +1245,7 @@ async def _process_inline_files(
     Enforces per-file (10MB) and total (50MB) size limits.
     """
     import base64
+
     from cyrenza.vault.reader import _extract_content_from_bytes
 
     if not inline_files:
@@ -1022,93 +1395,146 @@ async def _process_inline_files(
 # 2. Token Budget Packing
 # =============================================================================
 
+def _truncate_fragment(
+    f: ContextFragment, max_tokens: int, note: str = "\n[...truncated]",
+) -> ContextFragment:
+    """Copy a fragment trimmed to ~max_tokens, appending a breadcrumb."""
+    return ContextFragment(
+        content=f.content[: max_tokens * 4] + note,
+        fragment_type=f.fragment_type,
+        provenance=f.provenance,
+        token_estimate=max_tokens,
+        relevance_score=f.relevance_score,
+        importance_score=f.importance_score,
+        recency_score=f.recency_score,
+        content_hash=f.content_hash,
+    )
+
+
+def _greedy_pack(
+    ordered: list[ContextFragment],
+    budget: int,
+    seen_hashes: set[str],
+    *,
+    truncate_note: str = "\n[...truncated]",
+) -> tuple[list[ContextFragment], int]:
+    """Greedily pack ``ordered`` (caller pre-sorts) into ``budget``.
+    Dedups against ``seen_hashes`` (mutated). The first fragment that
+    doesn't fit is truncated when >=100 tokens remain, then packing
+    stops. Returns (packed, tokens_used)."""
+    packed: list[ContextFragment] = []
+    used = 0
+    for f in ordered:
+        if f.content_hash in seen_hashes:
+            continue
+        remaining = budget - used
+        if remaining <= 0:
+            break
+        if f.token_estimate <= remaining:
+            seen_hashes.add(f.content_hash)
+            packed.append(f)
+            used += f.token_estimate
+        elif remaining >= 100:
+            seen_hashes.add(f.content_hash)
+            packed.append(_truncate_fragment(f, remaining, truncate_note))
+            used += remaining
+            break
+    return packed, used
+
+
 def pack_fragments_to_budget(
     fragments: list[ContextFragment],
     token_budget: int,
     system_prompt_tokens: int = 0,
     new_message_tokens: int = 0,
 ) -> list[ContextFragment]:
-    """
-    Score fragments, sort descending, greedily pack until budget full.
-    Deduplicates by content hash. Truncates oversized fragments rather
-    than discarding them.
+    """Seat the sacred tier (current-turn documents), then run the scored
+    greedy contest on everything else.
+
+    North-star pillars 1–2: the documents THIS turn is about
+    (``_SACRED_FRAGMENT_TYPES``) are seated BEFORE the contest and never
+    silently dropped — overflow truncates with a tool-fetch breadcrumb.
+    Everything else (RAG, memory, lessons, artifacts, other-user convos)
+    competes on ``composite_score`` for the remaining budget exactly as
+    before. Dedup-by-hash is shared across both tiers.
     """
     if not fragments:
         return []
 
-    # Reserve space for system prompt + new message + response
+    # Reserve space for system prompt + new message + response.
     response_reserve = int(token_budget * 0.15)
     available = token_budget - system_prompt_tokens - new_message_tokens - response_reserve
 
-    if available <= 0:
+    sacred = [f for f in fragments if f.fragment_type in _SACRED_FRAGMENT_TYPES]
+    contestable = [f for f in fragments if f.fragment_type not in _SACRED_FRAGMENT_TYPES]
+
+    seen_hashes: set[str] = set()
+    packed: list[ContextFragment] = []
+    used_total = 0
+
+    # --- Sacred tier ---------------------------------------------------
+    # Seat current-turn documents first. Smallest-first so the cheap
+    # metadata signposts always survive and only large content straddles
+    # the boundary (truncated, breadcrumbed — the agent tool-fetches the
+    # rest).
+    if sacred:
+        if available > 0:
+            sacred_budget = max(1, int(available * _SACRED_BUDGET_FRACTION))
+        else:
+            # Cliff: system prompt + message already fill the budget.
+            # Carve a floor from the GROSS budget so the task's own
+            # files still reach the model (eats response reserve by
+            # design). The stream layer still raises its banner.
+            sacred_budget = max(1, int(token_budget * _SACRED_CLIFF_FLOOR))
+            _mark_ctx_degraded(
+                "budget_exhausted_sacred_floor",
+                budget=token_budget,
+                system_prompt_tokens=system_prompt_tokens,
+                new_message_tokens=new_message_tokens,
+                used_tokens=system_prompt_tokens + new_message_tokens,
+            )
+        sacred_sorted = sorted(sacred, key=lambda f: f.token_estimate)
+        sacred_packed, used_total = _greedy_pack(
+            sacred_sorted, sacred_budget, seen_hashes,
+            truncate_note=_SACRED_TRUNCATE_NOTE,
+        )
+        packed.extend(sacred_packed)
+    elif available <= 0:
+        # Original cliff, no sacred fragments to rescue — nothing to seat.
         logger.warning("context_budget_exhausted",
                        budget=token_budget,
                        system_prompt=system_prompt_tokens,
                        new_message=new_message_tokens)
-        # Phase 6 — the user sent a request so large (or picked a
-        # system prompt so heavy) that there is no room for any
-        # context fragments. Previously we silently returned an empty
-        # list and the agent ran with just system-prompt+message; now
-        # the stream layer shows a token_budget_warning banner.
         _mark_ctx_degraded(
             "budget_exhausted",
             budget=token_budget,
             system_prompt_tokens=system_prompt_tokens,
             new_message_tokens=new_message_tokens,
-            # Alias used by stream.py:token_budget_warning — saves the
-            # reader an extra add when it just wants "how much did we
-            # blow through the budget by."
             used_tokens=system_prompt_tokens + new_message_tokens,
         )
         return []
 
-    # Score and sort descending
-    scored = sorted(fragments, key=lambda f: f.composite_score, reverse=True)
+    # --- Contestable tier ----------------------------------------------
+    # Whatever budget the sacred tier didn't use, awarded by score.
+    remaining = max(0, available - used_total)
+    if remaining > 0 and contestable:
+        contest_sorted = sorted(
+            contestable, key=lambda f: f.composite_score, reverse=True,
+        )
+        contest_packed, used_contest = _greedy_pack(
+            contest_sorted, remaining, seen_hashes,
+        )
+        packed.extend(contest_packed)
+        used_total += used_contest
 
-    # Deduplicate by content hash
-    seen_hashes: set[str] = set()
-    unique: list[ContextFragment] = []
-    for f in scored:
-        if f.content_hash not in seen_hashes:
-            seen_hashes.add(f.content_hash)
-            unique.append(f)
-
-    # Greedily pack — truncate oversized fragments rather than skipping
-    packed: list[ContextFragment] = []
-    used_tokens = 0
-
-    for f in unique:
-        remaining = available - used_tokens
-        if remaining <= 0:
-            break
-
-        if f.token_estimate <= remaining:
-            # Fits entirely
-            packed.append(f)
-            used_tokens += f.token_estimate
-        elif remaining >= 100:
-            # Truncate to fit — keep the first `remaining` tokens worth of content
-            truncated_chars = remaining * 4  # Approximate chars for remaining tokens
-            truncated_content = f.content[:truncated_chars] + "\n[...truncated]"
-            packed.append(ContextFragment(
-                content=truncated_content,
-                fragment_type=f.fragment_type,
-                provenance=f.provenance,
-                token_estimate=remaining,
-                relevance_score=f.relevance_score,
-                importance_score=f.importance_score,
-                recency_score=f.recency_score,
-                content_hash=f.content_hash,
-            ))
-            used_tokens += remaining
-            break  # Budget full after truncation
-
-    if len(packed) < len(unique):
+    total_unique = len({f.content_hash for f in fragments})
+    if len(packed) < total_unique:
         logger.info("context_budget_packed",
-                    total_fragments=len(unique),
+                    total_fragments=total_unique,
                     packed_fragments=len(packed),
+                    sacred_fragments=len(sacred),
                     budget_tokens=available,
-                    used_tokens=used_tokens)
+                    used_tokens=used_total)
 
     return packed
 
@@ -1242,6 +1668,75 @@ def collect_provenance(fragments: list[ContextFragment]) -> list[Provenance]:
     return [f.provenance for f in fragments]
 
 
+# Stable order the four memory-spine layers render in (firm → individual →
+# agent-learned → conversation). M3.4 transparency view groups recalled
+# fragments under these.
+MEMORY_LAYER_ORDER: tuple[str, ...] = (
+    MEMORY_LAYER_FIRM,
+    MEMORY_LAYER_INDIVIDUAL,
+    MEMORY_LAYER_AGENT_LEARNED,
+    MEMORY_LAYER_CONVERSATION,
+)
+
+
+def build_context_manifest(compiled: "CompiledContext") -> dict[str, Any]:
+    """M3.4 — derive a compact, persistable *spine manifest* from a
+    compiled context: exactly what the memory spine recalled for this
+    turn, grouped by the four memory layers (M3.1).
+
+    This is the honest record of what actually entered the prompt budget
+    (``compiled.fragments`` is the ordered + budgeted set), NOT a
+    reconstruction. It is written to ``MessageRow.metadata`` at persist
+    time and read back by the transparency view — no recompute, so the
+    user always sees what the agent truly drew on for that answer.
+
+    Shape::
+
+        {
+          "items": [
+            {"layer", "fragment_type", "source_type",
+             "source_name", "score", "tokens"},
+            ...
+          ],
+          "by_layer": {"firm": n, "individual": n,
+                       "agent_learned": n, "conversation": n},
+          "total_tokens": int,
+          "token_budget": int,
+          "degraded_reason": str | None,
+        }
+
+    Deliberately carries NO raw file/chunk ids: the manifest is a
+    "what I drew on" lens (layer + human-readable name + score), not a
+    click-through surface — inline citations already provide opaque-handle
+    file access. Keeping ids out means the manifest can ride
+    ``MessageRow.metadata`` to the client without leaking file_ids,
+    honouring the same discipline the typed citation wire shape enforces.
+    """
+    items: list[dict[str, Any]] = []
+    by_layer: dict[str, int] = {layer: 0 for layer in MEMORY_LAYER_ORDER}
+
+    for f in compiled.fragments:
+        layer = f.layer
+        by_layer[layer] = by_layer.get(layer, 0) + 1
+        prov = f.provenance
+        items.append({
+            "layer": layer,
+            "fragment_type": f.fragment_type.value,
+            "source_type": prov.source_type if prov else "",
+            "source_name": (prov.source_name if prov else "") or "",
+            "score": round(f.composite_score, 4),
+            "tokens": int(f.token_estimate or 0),
+        })
+
+    return {
+        "items": items,
+        "by_layer": by_layer,
+        "total_tokens": int(compiled.total_tokens or 0),
+        "token_budget": int(compiled.token_budget or 0),
+        "degraded_reason": compiled.degraded_reason,
+    }
+
+
 # =============================================================================
 # 5. Deterministic Ordering + Structured Formatting
 # =============================================================================
@@ -1256,6 +1751,7 @@ TYPE_ORDER: list[FragmentType] = [
     FragmentType.INLINE,
     FragmentType.VAULT,
     FragmentType.SOURCE,
+    FragmentType.LESSON,
     FragmentType.CONVERSATION,
     FragmentType.MEMORY,
 ]
@@ -1269,6 +1765,7 @@ TYPE_HEADERS: dict[FragmentType, str] = {
     FragmentType.INLINE: "## INLINE ATTACHMENTS",
     FragmentType.VAULT: "## ATTACHED FILES",
     FragmentType.SOURCE: "## RELEVANT KNOWLEDGE",
+    FragmentType.LESSON: "## FIRM LESSONS",
     FragmentType.CONVERSATION: "## CONVERSATION HISTORY",
     FragmentType.MEMORY: "## MEMORY",
 }
@@ -1294,7 +1791,7 @@ _CITABLE_SOURCE_TYPES = {"rag", "vault_rag"}
 _ID_SAFE_RE = re.compile(r"^[A-Za-z0-9._\-]+$")
 
 
-def _src_tag(provenance: "Provenance") -> str:
+def _src_tag(provenance: Provenance) -> str:
     """Return a ``[SRC:chunk_id:source_file_id:page]`` tag for citable
     fragments, or ``""`` when the fragment can't be cited (e.g. identity,
     workspace, raw conversation history).
@@ -1358,12 +1855,23 @@ def compute_request_hash(
     query: str,
     vault_file_ids: list[str],
     token_budget: int,
+    conversation_id: str | None = None,
+    agent_id: str | None = None,
 ) -> str:
-    """Deterministic hash of request parameters — same request = same hash."""
+    """Deterministic hash of request parameters — same request = same hash.
+
+    ``conversation_id`` + ``agent_id`` are part of the identity
+    (2026-06-12): compiled context includes conversation-sourced
+    fragments, so omitting them let the same query in two different
+    conversations (or to two different agents) within the 30s TTL share
+    a cache entry — cross-conversation context bleed (audit finding).
+    """
     key_parts = [
         tenant_id,
         workspace_id,
         user_id,
+        conversation_id or "",
+        agent_id or "",
         query,
         str(token_budget),
         ",".join(sorted(vault_file_ids)),
@@ -1408,6 +1916,7 @@ async def compile_context(
     # turn, not a cached earlier result.
     _req_hash = compute_request_hash(
         tenant_id, workspace_id, user_id, query, vault_file_ids, budget,
+        conversation_id=conversation_id, agent_id=agent_id,
     )
     _cached = await _try_read_ctx_cache(_req_hash)
     if _cached is not None:
@@ -1529,6 +2038,27 @@ async def compile_context(
 # Conversation History — needed by stream.py for persistence + LLM message format
 # =============================================================================
 
+_HISTORY_TOOL_RESULT_MAX_CHARS = 16_000  # mirror stream.TOOL_RESULT_MAX_CHARS
+
+
+def _truncate_history_tool_result(content: Any) -> Any:
+    """Cap a persisted tool_result re-injected on history reload.
+
+    Tool results are persisted at up to 256 KB each; replaying them at
+    full size on the next turn's first provider call overflowed the
+    request and cascaded to "all providers unavailable" (the "streaming
+    fails on the next prompt" failure). Mirror the in-loop per-result cap
+    so a heavy first turn can't poison turn N+1. Non-str payloads pass
+    through unchanged.
+    """
+    if isinstance(content, str) and len(content) > _HISTORY_TOOL_RESULT_MAX_CHARS:
+        return (
+            content[:_HISTORY_TOOL_RESULT_MAX_CHARS]
+            + "\n…[truncated on history reload]"
+        )
+    return content
+
+
 async def load_conversation_history(
     conversation_id: str | None,
     tenant_id: str,
@@ -1568,14 +2098,62 @@ async def load_conversation_history(
             if row.content:
                 content_blocks.append({"type": "text", "text": row.content})
             for tc in row.tool_calls:
+                # Skip a partial-persisted tool_call that lost its id
+                # (crash/timeout mid-execution): an unmatched tool_use 400s
+                # the provider on reload. The tool_result loop below skips
+                # the same tcs, so the two sets stay balanced.
+                if not tc.get("id"):
+                    continue
                 content_blocks.append({
                     "type": "tool_use",
                     "id": tc["id"],
-                    "name": tc["name"],
+                    "name": tc.get("name", "tool"),
                     "input": tc.get("input", {}),
                 })
-            msg["content"] = content_blocks
+            msg["content"] = content_blocks or (row.content or "")
+            messages.append(msg)
+            # 2026-05-21 — Anthropic (and OpenAI's tool protocol)
+            # require every assistant ``tool_use`` block to be
+            # IMMEDIATELY followed by a user message carrying the
+            # matching ``tool_result`` blocks. Pre-2026-05-21 this
+            # loader emitted only the ``tool_use`` side on history
+            # reload — so on any follow-up turn after a tool-using
+            # assistant message, Anthropic returned a 400
+            # ``tool_use ids were found without tool_result blocks``
+            # and the fallback chain cascaded to "All LLM providers
+            # unavailable" on the FE. The tool results were never
+            # missing from persistence — they live on each tc dict
+            # as ``result_content`` / ``result_is_error`` — they
+            # just weren't being projected back to the LLM message
+            # shape on reload.
+            # 2026-06-16 — cap each replayed result. Tool results persist at
+            # up to 256 KB each; replaying them full-size on turn N+1's first
+            # provider call overflowed the request and cascaded to "all
+            # providers unavailable" (the "streaming fails on the next prompt"
+            # report). Mirror the in-loop per-result cap on reload.
+            tool_result_blocks: list[dict[str, Any]] = []
+            for tc in row.tool_calls:
+                tc_id = tc.get("id")
+                if not tc_id:
+                    continue
+                tool_result_blocks.append({
+                    "type": "tool_result",
+                    "tool_use_id": tc_id,
+                    "content": _truncate_history_tool_result(tc.get(
+                        "result_content",
+                        "[tool result unavailable on history reload]",
+                    )),
+                    "is_error": bool(tc.get("result_is_error", False)),
+                })
+            if tool_result_blocks:
+                messages.append({"role": "user", "content": tool_result_blocks})
+            continue
         elif row.role == "tool" and row.tool_results:
+            # Dead branch in production (no row is ever persisted
+            # with role="tool" today). Kept defensively in case a
+            # future migration starts persisting separate tool rows
+            # — the projection still produces a valid Anthropic
+            # message shape.
             tool_result_blocks = []
             for tr in row.tool_results:
                 tool_result_blocks.append({

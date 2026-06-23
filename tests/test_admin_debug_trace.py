@@ -13,7 +13,7 @@ suite remains fast and doesn't need live auth — the same pattern
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -48,7 +48,7 @@ async def trace_fixture(db_session):
     asst_message_id = "m-asst-trace"
     artifact_id = "a-trace"
 
-    t0 = datetime.now(timezone.utc) - timedelta(minutes=2)
+    t0 = datetime.now(UTC) - timedelta(minutes=2)
 
     db_session.add(TenantRow(
         id=tenant_id, name="Trace Test Tenant", slug="trace-test",
@@ -162,8 +162,8 @@ async def trace_fixture(db_session):
 
 @pytest.mark.asyncio
 async def test_trace_by_stream_id_returns_full_timeline(trace_fixture, db_session):
-    from cyrenza.routers.admin import admin_debug_trace_by_stream
     from cyrenza.app_deps import AuthContext
+    from cyrenza.routers.admin import admin_debug_trace_by_stream
 
     auth = AuthContext(
         user_id=trace_fixture["user_id"],
@@ -211,11 +211,11 @@ async def test_trace_by_stream_id_returns_full_timeline(trace_fixture, db_sessio
 
 @pytest.mark.asyncio
 async def test_trace_by_request_id_resolves_same_timeline(trace_fixture, db_session):
+    from cyrenza.app_deps import AuthContext
     from cyrenza.routers.admin import (
         admin_debug_trace_by_request,
         admin_debug_trace_by_stream,
     )
-    from cyrenza.app_deps import AuthContext
 
     auth = AuthContext(
         user_id=trace_fixture["user_id"],
@@ -237,11 +237,11 @@ async def test_trace_by_request_id_resolves_same_timeline(trace_fixture, db_sess
 
 @pytest.mark.asyncio
 async def test_trace_by_message_id_resolves_same_timeline(trace_fixture, db_session):
+    from cyrenza.app_deps import AuthContext
     from cyrenza.routers.admin import (
         admin_debug_trace_by_message,
         admin_debug_trace_by_stream,
     )
-    from cyrenza.app_deps import AuthContext
 
     auth = AuthContext(
         user_id=trace_fixture["user_id"],
@@ -261,9 +261,10 @@ async def test_trace_by_message_id_resolves_same_timeline(trace_fixture, db_sess
 
 @pytest.mark.asyncio
 async def test_trace_non_admin_forbidden(trace_fixture, db_session):
-    from cyrenza.routers.admin import admin_debug_trace_by_stream
-    from cyrenza.app_deps import AuthContext
     from fastapi import HTTPException
+
+    from cyrenza.app_deps import AuthContext
+    from cyrenza.routers.admin import admin_debug_trace_by_stream
 
     auth = AuthContext(
         user_id=trace_fixture["user_id"],
@@ -280,9 +281,10 @@ async def test_trace_non_admin_forbidden(trace_fixture, db_session):
 
 @pytest.mark.asyncio
 async def test_trace_404_on_unknown_stream_id(trace_fixture, db_session):
-    from cyrenza.routers.admin import admin_debug_trace_by_stream
-    from cyrenza.app_deps import AuthContext
     from fastapi import HTTPException
+
+    from cyrenza.app_deps import AuthContext
+    from cyrenza.routers.admin import admin_debug_trace_by_stream
 
     auth = AuthContext(
         user_id=trace_fixture["user_id"],
@@ -300,9 +302,10 @@ async def test_trace_404_on_unknown_stream_id(trace_fixture, db_session):
 @pytest.mark.asyncio
 async def test_trace_is_tenant_scoped(trace_fixture, db_session):
     """An admin from a different tenant cannot read this tenant's trace."""
-    from cyrenza.routers.admin import admin_debug_trace_by_stream
-    from cyrenza.app_deps import AuthContext
     from fastapi import HTTPException
+
+    from cyrenza.app_deps import AuthContext
+    from cyrenza.routers.admin import admin_debug_trace_by_stream
 
     auth = AuthContext(
         user_id="other-user", tenant_id="other-tenant", role="admin",
@@ -318,9 +321,10 @@ async def test_trace_is_tenant_scoped(trace_fixture, db_session):
 
 @pytest.mark.asyncio
 async def test_trace_by_message_404_when_message_missing(db_session):
-    from cyrenza.routers.admin import admin_debug_trace_by_message
-    from cyrenza.app_deps import AuthContext
     from fastapi import HTTPException
+
+    from cyrenza.app_deps import AuthContext
+    from cyrenza.routers.admin import admin_debug_trace_by_message
 
     auth = AuthContext(user_id="u1", tenant_id="t1", role="admin")
     with pytest.raises(HTTPException) as exc:

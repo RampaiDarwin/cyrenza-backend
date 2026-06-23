@@ -1,0 +1,53 @@
+id: teaser_document
+name: Teaser Document
+guidance: >-
+  1-2 page anonymised profile distributed to potential buyers /
+  investors in the first-round stage of a sell-side or capital-raise
+  process. Identifies the company at anonymised level (industry,
+  size, geography, headline financials) + the opportunity without
+  revealing the company's identity. Recipients who express interest
+  execute an NDA before receiving the full CIM.
+vertical: finance
+sub_domain: M&A
+region: global
+aliases:
+  - "teaser document"
+  - "deal teaser"
+  - "investment teaser"
+  - "blind teaser"
+  - "m&a teaser"
+document_dna: >-
+  Voice and conventions of a teaser document: (1) A 1-2 page ANONYMISED
+  profile for the first round. (2) Identifies the company only at an
+  anonymised level (industry, size, geography) — protects identity. (3) Leads
+  with headline financials and investment highlights. (4) States the process
+  and contact. (5) Tight and intriguing without revealing identity; teaser
+  register.
+required_inputs:
+  - The anonymised company profile
+  - Headline financials
+  - Investment highlights
+  - The process
+  - The contact
+  - Confidentiality constraints
+sections:
+  - heading: Opportunity Headline
+    min_words: 200
+    required: true
+    guidance: One-paragraph opportunity pitch — what the opportunity is, why now, what kind of investor is the right fit. Hooks the reader without revealing identity.
+  - heading: Anonymised Company Profile
+    min_words: 300
+    required: true
+    guidance: Industry (specific enough to attract right buyers), sub-sector, geography, customer base description (enterprise / SMB / consumer), headcount range, years in operation, ownership situation (founder-led / PE-backed / corporate carve-out).
+  - heading: Headline Financials
+    min_words: 250
+    required: true
+    guidance: Latest-year revenue + growth rate, EBITDA + margin, cash generation. Typically ranged (e.g. "$35-50M revenue") to maintain anonymity. Historical CAGR + forward guidance if available.
+  - heading: Investment Highlights
+    min_words: 300
+    required: true
+    guidance: 3-5 bullet highlights — scale + quality of recurring revenue, profitable growth, customer stickiness, competitive moat, management quality, optionality, market tailwinds.
+  - heading: Process + Contact
+    min_words: 200
+    required: true
+    guidance: Process structure (2-round, management presentations, IOI dates, LOI dates, final-bid timing), banker contact + e-mail, NDA execution path, data-room access post-NDA.

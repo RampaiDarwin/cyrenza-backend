@@ -3,7 +3,7 @@
 
 Writes a standard decision matrix to every agent's
 ``tool_usage_guidance`` block so every agent speaks the same routing
-language: rag_query for discovery, vault_search for filename lookup,
+language: vault_search for discovery + filename lookup,
 vault_fetch_file for single-file read, vault_fetch_chunks for
 query-scoped reads, vault_fetch_folder for quick overviews,
 batch_process / vault_analyze_folder for ≥ 10 files.
@@ -37,7 +37,7 @@ STANDARD_TEMPLATE = """\
 DECIDING WHICH TOOL TO USE FIRST:
 
 - "Find information about X" / "What do we know about Y" →
-  rag_query  (semantic search; returns passages, NOT just filenames)
+  vault_search  (semantic + filename search; returns snippets and relevant passages)
 
 - "Find the file named X" / "Locate CV_007" →
   vault_search  (filename + content hybrid; returns files with snippets)
@@ -59,10 +59,10 @@ DECIDING WHICH TOOL TO USE FIRST:
   analysis; hard limit 100 files)
 
 CHAIN PATTERNS:
-- rag_query → vault_fetch_file(file_id)      # found the right file, read it
+- vault_search → vault_fetch_file(file_id)      # found the right file, read it
 - vault_search → vault_fetch_file(file_id)   # found by name, read it
 - vault_search → vault_fetch_chunks          # large PDF, scope to question
-- rag_query → batch_process                  # discovered corpus, analyse all
+- vault_search → batch_process                  # discovered corpus, analyse all
 - folder upload → vault_analyze_folder       # user uploads folder, deliver
 
 CREATING THE FINAL DELIVERABLE — create_artifact (Phase-1 two-part model):
@@ -91,21 +91,21 @@ INDUSTRY_ADDONS = {
         "  (target_artifact_type: 'contract_risk_matrix')\n"
         "- Single-contract read for clause extraction → vault_fetch_file\n"
         "- Query-scoped read of one long contract → vault_fetch_chunks\n"
-        "- Precedent / prior filings discovery → rag_query\n"
+        "- Precedent / prior filings discovery → vault_search\n"
     ),
     "finance": (
         "FINANCE ROUTING:\n"
         "- Due diligence pack across many files → vault_analyze_folder\n"
         "  (target_artifact_type: 'diligence_summary')\n"
         "- Financial statement extraction → vault_fetch_file (auto-tabular for csv/xlsx)\n"
-        "- Benchmarks / methodology lookups → rag_query\n"
+        "- Benchmarks / methodology lookups → vault_search\n"
     ),
     "insurance": (
         "INSURANCE ROUTING:\n"
         "- Claims file or policy bundle review → vault_analyze_folder\n"
         "- Single-policy clause read → vault_fetch_file\n"
         "- Query-scoped read of long policy PDF → vault_fetch_chunks\n"
-        "- Regulatory / industry benchmarks → rag_query / web_search\n"
+        "- Regulatory / industry benchmarks → vault_search / web_search\n"
     ),
     "consulting": (
         "CONSULTING ROUTING:\n"
@@ -118,7 +118,7 @@ INDUSTRY_ADDONS = {
         "- CV shortlist across a folder of candidates →\n"
         "  vault_analyze_folder(target_artifact_type='cv_shortlist')\n"
         "- Policy / handbook read → vault_fetch_file\n"
-        "- Benchmark / best-practice discovery → rag_query\n"
+        "- Benchmark / best-practice discovery → vault_search\n"
     ),
     "marketing": (
         "MARKETING ROUTING:\n"
@@ -136,7 +136,7 @@ INDUSTRY_ADDONS = {
         "CRE ROUTING:\n"
         "- Deal-room diligence across many docs → vault_analyze_folder\n"
         "- Single-lease / OM read → vault_fetch_file\n"
-        "- Market / comp research → rag_query + web_search\n"
+        "- Market / comp research → vault_search + web_search\n"
     ),
 }
 
@@ -209,7 +209,14 @@ def _rewrite(content: str, industry: str) -> str:
 
 
 def _collect_agent_files() -> list[Path]:
-    return sorted(p for p in AGENT_ROOT.rglob("*.yaml") if p.is_file())
+    # Match the registry's scope: never touch archived / authoring-only
+    # YAMLs. Regenerating those rewrites stale history and dirties the
+    # working tree during test runs.
+    skip = {"_archive_history", "_archetype_references", "_defaults", "_archived"}
+    return sorted(
+        p for p in AGENT_ROOT.rglob("*.yaml")
+        if p.is_file() and not (skip & set(p.parts))
+    )
 
 
 def main() -> int:

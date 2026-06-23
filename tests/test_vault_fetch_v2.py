@@ -158,7 +158,14 @@ async def test_file_truncates_at_max_chars(db_session, monkeypatch):
     )
     assert not result.is_error
     assert result.data["truncated"] is True
-    assert len(result.data["content"]) == 50_000
+    # 2026-05-19 — content is now prefixed with a
+    # ``[SRC:file_id:file_id:0]\nfilename: <name>\n\n`` citation
+    # seed so the agent can copy it verbatim into a [PROV:...]
+    # marker. max_chars governs the BODY only; total length =
+    # prefix + max_chars.
+    assert "[SRC:" in result.data["content"]
+    body = result.data["content"].split("\n\n", 1)[1]
+    assert len(body) == 50_000
 
 
 # ---------------------------------------------------------------

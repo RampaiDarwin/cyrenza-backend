@@ -36,7 +36,6 @@ from pathlib import Path
 
 import pytest
 
-
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _CYRENZA_ROOT = _REPO_ROOT / "cyrenza"
 _DOCS_ROOT = _REPO_ROOT / "docs"
@@ -45,15 +44,15 @@ _DOCS_ROOT = _REPO_ROOT / "docs"
 # Known-false-positive tokens. Every entry needs a justification —
 # "we removed it in Dxx" keeps the allowlist pruneable.
 _REF_ALLOWLIST: set[str] = {
-    # Historical references to removed engines that docs still
-    # narrate (and legitimately should, because the doc explains
-    # why something was dropped).
-    "ExecutionPlanRow",
-    "ExecutionPhaseLogRow",
     # Historical flag references preserved in changelog-style docs.
     "memory_correction_detection",
     # Commonly named example paths in tutorials.
     "cyrenza/agents/definitions/my_industry/my_agent.yaml",
+    # Phase A (2026-05-15) dropped these orchestration-replay tables via
+    # migration 080. Docs cite them in history notes so readers
+    # understand what was retired.
+    "ExecutionPlanRow",
+    "ExecutionPhaseLogRow",
 }
 
 

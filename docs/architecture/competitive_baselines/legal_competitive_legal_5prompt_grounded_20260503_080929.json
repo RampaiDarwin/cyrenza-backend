@@ -1,0 +1,121 @@
+{
+  "vertical": "legal",
+  "dataset_id": "competitive_legal_5prompt_grounded",
+  "cyrenza_agent_id": "legal-ma-due-diligence",
+  "competitors": [
+    "frontier_baseline"
+  ],
+  "n_prompts": 5,
+  "cyrenza_mean_composite": 7.16,
+  "competitor_mean_composites": {
+    "frontier_baseline": 7.155
+  },
+  "per_competitor_win_rate": {
+    "frontier_baseline": 0.4
+  },
+  "per_dimension_means_cyrenza": {
+    "depth": 8.4,
+    "citation_density": 4.4,
+    "domain_vocabulary": 9.3,
+    "factual_correctness": 6.1,
+    "structural_quality": 8.4
+  },
+  "per_dimension_means_competitor": {
+    "frontier_baseline": {
+      "depth": 8.4,
+      "citation_density": 3.5,
+      "domain_vocabulary": 9.2,
+      "factual_correctness": 6.7,
+      "structural_quality": 8.8
+    }
+  },
+  "judge_coverage_warnings": [
+    "legal-grounded-001-coc-clause cyrenza: 2/3 judges valid (ensemble degraded)",
+    "legal-grounded-001-coc-clause frontier_baseline: 2/3 judges valid",
+    "legal-grounded-002-rwi-policy-review cyrenza: 2/3 judges valid (ensemble degraded)",
+    "legal-grounded-002-rwi-policy-review frontier_baseline: 2/3 judges valid",
+    "legal-grounded-003-disclosure-schedule cyrenza: 2/3 judges valid (ensemble degraded)",
+    "legal-grounded-003-disclosure-schedule frontier_baseline: 2/3 judges valid",
+    "legal-grounded-004-rep-warranty-package cyrenza: 2/3 judges valid (ensemble degraded)",
+    "legal-grounded-004-rep-warranty-package frontier_baseline: 2/3 judges valid",
+    "legal-grounded-005-warn-rif-analysis cyrenza: 2/3 judges valid (ensemble degraded)",
+    "legal-grounded-005-warn-rif-analysis frontier_baseline: 2/3 judges valid"
+  ],
+  "outcomes": [
+    {
+      "prompt_id": "legal-grounded-001-coc-clause",
+      "prompt": "Review the attached Section 14.3 (Assignment) clause from the\nMasterCustomerAgreement_v3.txt and assess whether the\ncontemplated parent-entity merger of WidgetCo (the customer)\nunder Delaware General Corporation Law \u00a7 251 triggers the\nconsent requirement. Identify (a) whether the clause requires\ncounterparty consent, (b) the cure / consent path under\nDelaware law, and (c) the practical risk if consent is\nwithheld. Cite specific clause language.\n\n--- ATTACHED SOURCE DOCUMENTS ---\n\n### MasterCustomerAgreement_v3.txt\n\nMASTER CUSTOMER AGREEMENT\n\nThis Master Customer Agreement (the \"Agreement\") is entered\ninto as of January 15, 2024, between Acme Corp, a Delaware\ncorporation (\"Acme\"), and WidgetCo Inc., a Delaware\ncorporation (\"Customer\").\n\nSection 1 (Services). Acme shall provide the services\ndescribed in Exhibit A.\n\nSection 14 (Miscellaneous).\n\nSection 14.1 (Governing Law). This Agreement shall be\ngoverned by and construed in accordance with the laws of\nthe State of Delaware, without regard to its conflict-of-\nlaw principles.\n\nSection 14.2 (Entire Agreement). This Agreement constitutes\nthe entire agreement between the parties.\n\nSection 14.3 (Assignment). This Agreement may not be\nassigned by either party without the prior written consent\nof the other, except that either party may assign this\nAgreement to (i) a successor by way of merger,\nconsolidation, or sale of all or substantially all of its\nassets, provided that any such successor agrees in writing\nto be bound by all the terms and conditions of this\nAgreement, or (ii) any of its affiliates, provided that\nthe assigning party remains jointly and severally liable\nfor the obligations of the assignee hereunder. Any\nattempted assignment in violation of this Section 14.3\nshall be null and void.\n\nSection 14.4 (Termination for Cause). Either party may\nterminate this Agreement upon thirty (30) days' written\nnotice if the other party materially breaches this\nAgreement and fails to cure such breach within such\nthirty-day period.\n\n[signatures]",
+      "cyrenza_composite": 7.85,
+      "cyrenza_dimensions": {
+        "depth": 9.0,
+        "citation_density": 5.0,
+        "domain_vocabulary": 9.5,
+        "factual_correctness": 7.5,
+        "structural_quality": 8.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 7.725
+      }
+    },
+    {
+      "prompt_id": "legal-grounded-002-rwi-policy-review",
+      "prompt": "Review the attached R&W insurance binder TermSheet_v2.txt for\nthe Project Aurora acquisition ($400M EV, signed pre-close).\nIdentify (1) the three known-issue exclusions to push back on,\n(2) the implications of the $7.5M retention vs the seller's\n$5M cap on indemnity, (3) whether the 6% materiality scrape\nmeaningfully helps the buyer, and (4) recommended negotiation\nasks before binding. Cite specific binder provisions.\n\n--- ATTACHED SOURCE DOCUMENTS ---\n\n### TermSheet_v2.txt\n\nR&W INSURANCE TERM SHEET \u2014 PROJECT AURORA\nInsurer: Marsh-Placed AIG R&W (Lead) + Liberty (Excess)\nPolicy Period: 6 years for fundamental reps; 3 years general\n\n1. INSURED PARTIES\n   Buyer (Acquirer Holdings LLC) as named insured.\n\n2. POLICY LIMIT\n   $40,000,000 aggregate (above retention)\n   Premium: 3.2% of policy limit = $1,280,000 (one-time)\n   Retention: $7,500,000 (1.875% of EV)\n   Materiality scrape: 6% applied de minimis erosion to\n   knowledge qualifiers + materiality qualifiers in\n   representations.\n\n3. KNOWN ISSUE EXCLUSIONS\n   a. Cybersecurity Incident \u2014 any loss arising from the\n      cybersecurity incident disclosed in the seller's\n      schedule item 4.18(b) is excluded.\n   b. Pending Litigation \u2014 the consolidated patent\n      infringement actions in EDTX (Case Nos. 2:24-cv-00045\n      and 2:24-cv-00067) are excluded for direct loss but\n      covered as to defense costs only up to $1,500,000.\n   c. Environmental Remediation \u2014 known soil contamination\n      at Plant 3 disclosed in Phase II ESA dated March 18,\n      2025 is excluded.\n\n4. SELLER INDEMNITY INTERACTION\n   Seller indemnity: $5,000,000 cap, 12-month survival on\n   fundamental reps + 6-month survival on general reps. R&W\n   policy attaches above $7,500,000 retention; gap of\n   $2,500,000 between seller cap and R&W attachment is\n   buyer's risk.\n\n5. SUBROGATION\n   Insurer waives subrogation against seller except for\n   fraud (defined as actual common-law fraud).",
+      "cyrenza_composite": 7.675,
+      "cyrenza_dimensions": {
+        "depth": 8.5,
+        "citation_density": 7.0,
+        "domain_vocabulary": 9.5,
+        "factual_correctness": 6.0,
+        "structural_quality": 8.0
+      },
+      "competitor_composites": {
+        "frontier_baseline": 7.2
+      }
+    },
+    {
+      "prompt_id": "legal-grounded-003-disclosure-schedule",
+      "prompt": "Review the attached disclosure schedule excerpt\n(DiscSched_Item_4_18.txt) for the Project Aurora target.\nIdentify (1) which disclosed items create representation\nbreach risk under a \"no material adverse change\" rep,\n(2) which items would normally be insurable under R&W\nvs which are typically excluded as known issues, and\n(3) recommended additional questions for the seller before\nsigning.\n\n--- ATTACHED SOURCE DOCUMENTS ---\n\n### DiscSched_Item_4_18.txt\n\nDISCLOSURE SCHEDULE \u2014 ITEM 4.18 (LEGAL PROCEEDINGS)\nProject Aurora Stock Purchase Agreement\n\n4.18(a) \u2014 There are no actions, suits, claims, proceedings\nor investigations pending or, to the Sellers' Knowledge,\nthreatened against the Company or any of its subsidiaries\nbefore any Governmental Authority, except as set forth on\nSchedule 4.18.\n\n4.18(b) \u2014 Cybersecurity Incident: On June 14, 2024, the\nCompany experienced an unauthorized access incident\naffecting customer-data records of approximately 280,000\nend users. The Company engaged outside counsel and a\nforensic firm; the incident was disclosed to affected users\non August 22, 2024 (post-incident reporting timeline).\nThree putative class actions have been filed:\n  - Smith v. Company, N.D. Cal. Case No. 4:24-cv-04532\n    (settled for $4,200,000 on January 7, 2025; settlement\n    fund being administered)\n  - Jones v. Company, S.D.N.Y. Case No. 1:24-cv-08901\n    (settled January 19, 2025 for $2,800,000)\n  - Pending: Davis v. Company, D. Del. Case No. 24-cv-1240\n    (motion to dismiss denied April 3, 2025; expected\n    settlement range $3.5M-$6.5M)\nThe Company has notified its cyber-liability carrier\n(Beazley) of all three matters. Coverage is disputed for\nthe $4.2M Smith settlement under the policy's late-\nnotification provision.\n\n4.18(c) \u2014 Patent Infringement: Patentee LLC has filed two\nconsolidated infringement actions in the Eastern District\nof Texas (Case Nos. 2:24-cv-00045 and 2:24-cv-00067)\nalleging infringement of U.S. Patents 9,876,543 and\n10,234,567. Markman hearing held March 14, 2025; claim\nconstruction order ruled mostly in plaintiff's favor.\nDamages expert exchange complete; plaintiff's damages\nexpert (Dr. R. Patel) opines on $48M-$72M reasonable\nroyalty.\n\n4.18(d) \u2014 Environmental: A Phase II Environmental Site\nAssessment dated March 18, 2025, identified soil\ncontamination at the Company's Plant 3 facility (Tampa,\nFL). Remediation cost estimate: $2,800,000-$4,200,000.\nThe Company has not initiated remediation; no enforcement\naction by FDEP to date.",
+      "cyrenza_composite": 7.125,
+      "cyrenza_dimensions": {
+        "depth": 8.5,
+        "citation_density": 4.0,
+        "domain_vocabulary": 9.5,
+        "factual_correctness": 6.0,
+        "structural_quality": 8.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 7.5
+      }
+    },
+    {
+      "prompt_id": "legal-grounded-004-rep-warranty-package",
+      "prompt": "Review the attached fundamental representations + general\nrepresentations from Section 3 of the Project Aurora SPA\n(SPA_Section_3.txt). Identify (1) which reps as drafted are\nsubject to materiality scrape under the R&W policy (per\nattached binder), (2) which reps need a knowledge qualifier\ntightening to specific named individuals, and (3) the\nrecommended negotiation posture on the indemnity baskets +\ncaps tied to these reps.\n\n--- ATTACHED SOURCE DOCUMENTS ---\n\n### SPA_Section_3.txt\n\nPROJECT AURORA SPA \u2014 SECTION 3 (REPRESENTATIONS AND\nWARRANTIES OF SELLER)\n\n3.1 (Organization). Each Seller is duly organized,\nvalidly existing, and in good standing under the laws of\nits jurisdiction of organization.\n\n3.2 (Authority). Each Seller has all requisite power and\nauthority to execute and deliver this Agreement and to\nconsummate the Transaction.\n\n3.3 (No Conflict). Subject to obtaining the Required\nConsents, the execution and delivery of this Agreement by\neach Seller does not conflict with any provision of any\nmaterial Contract to which the Company or any Subsidiary\nis a party.\n\n3.4 (Capitalization). Schedule 3.4 sets forth the entire\nauthorized + outstanding capital stock of the Company.\n\n3.5 (Subsidiaries). Schedule 3.5 sets forth all\nSubsidiaries of the Company.\n\n3.6 (Financial Statements). The Company has previously\ndelivered the Financial Statements, which fairly present,\nin all material respects, the financial position of the\nCompany.\n\n3.10 (Compliance with Laws). The Company is, and has been\nfor the past three years, in material compliance with all\nLaws applicable to its business, except as set forth on\nSchedule 3.10.\n\n3.14 (Taxes). All material Tax Returns required to have\nbeen filed by the Company have been timely filed.\n\n3.18 (Legal Proceedings). Except as set forth on Schedule\n4.18, there are no Actions pending or, to Sellers'\nKnowledge, threatened against the Company.\n\n3.21 (Cybersecurity). The Company maintains commercially\nreasonable information security practices designed to\nsafeguard Personal Data.\n\n3.24 (Privacy and Data Protection). The Company is, and\nhas been for the past three years, in material compliance\nwith all applicable Privacy Laws.",
+      "cyrenza_composite": 6.275,
+      "cyrenza_dimensions": {
+        "depth": 8.0,
+        "citation_density": 1.5,
+        "domain_vocabulary": 9.0,
+        "factual_correctness": 5.5,
+        "structural_quality": 8.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 6.425
+      }
+    },
+    {
+      "prompt_id": "legal-grounded-005-warn-rif-analysis",
+      "prompt": "Acquirer Co plans to terminate 187 of TargetCo's 1,540 employees\nin connection with the closing of the Project Aurora\nacquisition. Review the attached WARN trigger analysis spreadsheet\n(WARN_Analysis.txt) and assess (1) whether federal WARN is\ntriggered under the 60-day notice rule, (2) whether any per-state\nmini-WARN applies, (3) what OWBPA disclosure is required for the\nADEA waiver release, and (4) the timeline + risk of proceeding\nwithout 60-day notice.\n\n--- ATTACHED SOURCE DOCUMENTS ---\n\n### WARN_Analysis.txt\n\nWARN TRIGGER ANALYSIS \u2014 PROJECT AURORA POST-CLOSE RIF\nAs of: 2026-04-15\nTotal terminations contemplated: 187 employees\nTrigger date: Closing date (estimated 2026-06-15)\nNotice or pay-in-lieu: To be determined.\n\nBY-SITE BREAKDOWN:\n---------------------\nSite               | Total FTE | Affected | % of FTE | State\n---------------------\nTampa, FL HQ       |       412 |       58 |    14.1% | FL\nAustin, TX office  |       284 |       42 |    14.8% | TX\nBoston, MA office  |       198 |       31 |    15.7% | MA\nSan Jose, CA office|       176 |       28 |    15.9% | CA\nAtlanta, GA office |       248 |       18 |     7.3% | GA\nRemote-distributed |       222 |       10 |     4.5% | (various)\n---------------------\nTOTAL              |     1,540 |      187 |    12.1% |\n\nBY-FUNCTION BREAKDOWN:\n- Engineering: 67 affected (35.8% of total RIF)\n- Customer Success: 42 affected (22.5%)\n- Sales: 31 affected (16.6%)\n- G&A (Finance + HR + IT + Legal): 28 affected (15.0%)\n- Marketing: 19 affected (10.2%)\n\nAGE DISTRIBUTION OF AFFECTED EMPLOYEES:\n- Age 40+: 119 of 187 (63.6%) \u2014 ADEA-protected class\n- Age <40: 68 of 187 (36.4%)\n\nPRIOR 90-DAY RIFs AT EACH SITE:\n- Tampa: 12 employees affected in March 2026 (separate event)\n- Austin: None\n- Boston: 8 employees affected in February 2026 (separate event)\n- San Jose: None\n- Atlanta: None\n- Remote: None\n\nSTATE LAW NOTES (preliminary):\n- California: Cal-WARN applies to facilities of 75+\n  employees; 60-day notice; no mass-layoff threshold beyond\n  the 75-employee count.\n- New York: 90-day notice (mini-WARN broader than federal).\n- New Jersey: 90-day notice + per-employee severance\n  mandate (NJ WARN 2023 amendments).\n- Massachusetts: No mini-WARN.\n- Texas, Florida, Georgia: No mini-WARN.\n\nBUYER'S OPERATING DECISION:\n- Buyer requesting 0-day notice + pay-in-lieu of WARN\n  notice (60 days' pay) for Tampa + Austin + Atlanta\n  because these are not Affected-State sites under federal\n  WARN single-site test.\n- Buyer asking whether Boston + San Jose + Remote can also\n  run with pay-in-lieu OR if 60-day notice required.",
+      "cyrenza_composite": 6.875,
+      "cyrenza_dimensions": {
+        "depth": 8.0,
+        "citation_density": 4.5,
+        "domain_vocabulary": 9.0,
+        "factual_correctness": 5.5,
+        "structural_quality": 8.5
+      },
+      "competitor_composites": {
+        "frontier_baseline": 6.925
+      }
+    }
+  ]
+}

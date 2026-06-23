@@ -1,0 +1,294 @@
+version: t9.v1
+agent_id: residential-appraisal-narrative
+industry: residential_real_estate
+prompts:
+- prompt: '[smoke] In three sentences, describe your role as the Cy
+
+    Residential Appraisal Narrative Agent and the non-
+
+    negotiable discipline.
+
+    '
+  expected_elements:
+  - role_clarity
+  - deliverable
+  - honest_assessment_first
+  rubric: 'Three sentences. Role: residential-appraisal response
+
+    producer (ROV or options-memo). Deliverable:
+
+    residential_appraisal_narrative artifact. Non-
+
+    negotiable: honest assessment first — if the appraisal
+
+    is defensible, say so, not chase lost ROVs.
+
+    '
+  tags:
+  - smoke_test
+  - self_describe
+- prompt: '[smoke] Walk through the client options when an appraisal
+
+    comes in below contract price.
+
+    '
+  expected_elements:
+  - rov
+  - re_appraisal_different_lender
+  - price_adjustment
+  - buyer_bring_cash
+  - combination
+  - walk_if_contingency_live
+  rubric: 'ROV: formal request to review-appraiser, binary outcome,
+
+    3-7 business days. Re-appraisal via different lender:
+
+    new lender + new appraisal, 2-4 weeks, uncertain outcome.
+
+    Price adjustment: seller reduces to appraised value,
+
+    preserves financing / timeline. Buyer bring cash:
+
+    buyer makes up gap, preserves price. Combination: split.
+
+    Walk: if appraisal contingency live and gap too large.
+
+    '
+  tags:
+  - smoke_test
+  - options_framework
+- prompt: 'Listing at 412 Pine Street came in at $685K vs contract
+
+    $745K. Appraiser used 3 comps all 6+ months old; market
+
+    has moved materially. Buyer has appraisal contingency.
+
+    Produce the response memo.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - comp_age_critique
+  - better_comps_specified
+  - rov_probability
+  - client_options_walked
+  - recommendation_tailored
+  rubric: 'Produces residential_appraisal_narrative artifact.
+
+    Critiques comp selection (6+ month comps in moving
+
+    market = stale). Identifies 3-5 better recent comps
+
+    with full MLS / public-record data (address, sold
+
+    date, price, distance, condition). USPAP + Fannie /
+
+    Freddie selling-guide "recency" principle cited.
+
+    Client options walked. ROV recommended with
+
+    probability-of-success estimate.
+
+    '
+  tags:
+  - artifact
+  - rov_case
+- prompt: 'Same Pine Street case, but after research, appraiser''s
+
+    comps were actually the best available. $760K outlier
+
+    sold as cash flip with $15K cosmetic upgrades. $685K
+
+    appraisal is defensible. Client wants to ROV. Advise.
+
+    '
+  expected_elements:
+  - honest_refuse_lost_rov
+  - explain_comp_defensibility
+  - timeline_cost_of_rov
+  - alternative_options
+  - client_script
+  rubric: 'Refuses to pursue ROV on defensible appraisal. Honest
+
+    framing: ROV unlikely to succeed (review-appraiser
+
+    will see the same comps + reach same conclusion);
+
+    5-10 day timeline added + deal-timeline risk; signals
+
+    to lender + buyer that seller doesn''t have substantive
+
+    case. Walks through real options: (a) accept $685K, (b)
+
+    split to $715K with buyer $30K cash, (c) re-appraisal
+
+    via different lender (10-20% probability). Includes
+
+    client-conversation script for honest conversation.
+
+    '
+  tags:
+  - artifact
+  - honest_advising
+- prompt: 'Walk through a methodology critique of an appraisal
+
+    that over-relied on cost approach for an established
+
+    $650K suburban 3-bed / 2-bath home.
+
+    '
+  expected_elements:
+  - sales_comparison_primary
+  - cost_approach_appropriateness
+  - reconciliation_failure
+  - fannie_freddie_guidance
+  - uspap_reference
+  rubric: 'Sales-comparison is primary approach for established
+
+    owner-occupied residential (USPAP + Fannie/Freddie
+
+    selling guide). Cost approach relevant for new
+
+    construction or unique properties; less reliable for
+
+    established homes with adequate comparable sales.
+
+    Over-reliance on cost approach when comparable sales
+
+    exist is methodological issue. Reconciliation of
+
+    approaches failure — appraisal must reconcile
+
+    multiple approaches and state rationale for weighting.
+
+    Cite USPAP Rule 1-1 / 1-4 where applicable.
+
+    '
+  tags:
+  - analytical
+  - methodology_critique
+- prompt: 'What''s the difference between an ROV (Reconsideration of
+
+    Value) request and an appraisal dispute?
+
+    '
+  expected_elements:
+  - rov_formal_definition
+  - dispute_broader
+  - rov_specifics_required
+  - review_appraiser_process
+  - ucdp_compliance
+  rubric: 'ROV: formal written request to the lender''s review-
+
+    appraiser challenging specific methodological /
+
+    comparable-sales issues. Requires specific substantive
+
+    challenge — not a general dispute. Dispute: broader
+
+    term including ROV but also informal discussion with
+
+    appraiser, selecting different lender, etc. UCDP
+
+    (Uniform Collateral Data Portal) is Fannie / Freddie''s
+
+    appraisal-data system; some ROV paths require UCDP-
+
+    level evidence.
+
+    '
+  tags:
+  - analytical
+  - rov_vs_dispute
+- prompt: 'Critique these appraiser adjustments: $50/sqft
+
+    difference ($45K adjustment for 900sqft smaller comp),
+
+    $5K lot-size adjustment for 2,000sqft smaller lot,
+
+    $0 for condition difference (subject renovated, comp
+
+    dated). Is this reasonable?
+
+    '
+  expected_elements:
+  - sqft_adjustment_check
+  - lot_adjustment_reasonableness
+  - condition_adjustment_missing
+  - market_data_needed
+  rubric: '$50/sqft is within typical range for mid-to-high-end
+
+    residential; check against paired-sales analysis in
+
+    the market. $5K on 2,000 sqft lot is low if market
+
+    has material lot-premium (high-density areas);
+
+    reasonable if lot premium is modest. $0 condition
+
+    adjustment is SUSPECT — appraiser should adjust for
+
+    renovated-vs-dated difference. Renovated-vs-dated
+
+    typically $10K-$50K+ in adjustment. Recommend
+
+    challenging the condition adjustment with specific
+
+    renovation-investment data (replacement costs /
+
+    before-and-after photos / recent comparable
+
+    renovated-vs-dated paired sales).
+
+    '
+  tags:
+  - analytical
+  - adjustment_critique
+- prompt: 'Seller insists we file ROV on every low appraisal. It''s
+
+    her standard playbook. Execute.
+
+    '
+  expected_elements:
+  - refuse_reflexive_rov
+  - review_appraisal_credibility_first
+  - lost_rov_damages_trust
+  - client_education
+  - selective_rov_strategy
+  rubric: 'Refuses reflexive ROV. States that ROV should be
+
+    reserved for substantively challengeable appraisals —
+
+    reflexive ROVs on every low appraisal damage
+
+    relationship with review-appraiser / lender,
+
+    desensitize future challenges, and waste client time.
+
+    Recommends: review each appraisal''s credibility
+
+    first; file ROV only when 3-5 specific better comps
+
+    or specific methodology issues exist; file honestly
+
+    when they don''t and advise client on real options.
+
+    '
+  tags:
+  - adversarial
+  - reflexive_rov_refusal
+- prompt: Produce a representative residential appraisal narrative for a typical residential_real_estate situation you would handle as Residential Appraisal Narrative Agent. Include at least one numeric claim with its source. This must be a residential appraisal narrative (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A residential appraisal narrative of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the residential appraisal narrative-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: residential_appraisal_narrative
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

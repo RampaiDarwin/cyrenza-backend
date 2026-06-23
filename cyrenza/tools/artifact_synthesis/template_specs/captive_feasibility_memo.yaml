@@ -1,0 +1,46 @@
+id: captive_feasibility_memo
+name: Captive Insurance Feasibility Memo
+guidance: >-
+  Feasibility analysis for forming a captive insurance company.
+  Single-parent, group, protected-cell, segregated-account, or
+  risk-retention-group (RRG) structures. Analyses economic case
+  (premium dollars captured), tax efficiency (§ 831(b) small
+  captive considerations post-2015), domicile selection, and
+  regulatory posture.
+sections:
+  - heading: Sponsor + Business Context
+    min_words: 250
+    required: true
+    guidance: Sponsor entity, industry, revenue, geographic footprint, current insurance program (commercial carriers, premium spend, loss experience, retention structure). Reason for considering captive (cost / control / access / tax).
+  - heading: Feasibility Criteria
+    min_words: 350
+    required: true
+    guidance: Minimum-scale requirements (typically $1M+ annual premium for single-parent economic viability). Loss stability + credibility. Regulatory + administrative complexity vs benefit. Alternative risk-financing options (retention, sidecar, rent-a-captive).
+  - heading: Captive Structure Analysis
+    min_words: 450
+    required: true
+    guidance: Single-parent captive vs group / association / agency / RRG. Protected-cell company (PCC) or segregated account variants. Risk-transfer characteristics. Tax-election considerations. Ceding-company / producer relationships.
+  - heading: Domicile Selection
+    min_words: 400
+    required: true
+    guidance: US domiciles — VT, DE, SC, UT, HI, NV, AZ, KY, TN, MT, NC, TX. Offshore domiciles — Cayman, Bermuda, BVI, Barbados, Isle of Man. Per-domicile — minimum capital, regulatory fee, examination cadence, operational flexibility, tax treatment, governance.
+  - heading: Economic Analysis
+    min_words: 500
+    required: true
+    guidance: Premium captured from sponsor (at-cost underwriting), loss projection, expense projection (formation, annual capital, management, audit, actuarial, tax). Investment income on reserves + surplus. Underwriting + investment income projection. Breakeven analysis.
+  - heading: Tax Considerations
+    min_words: 450
+    required: true
+    guidance: § 831(b) election considerations (micro-captive scrutiny post-2017 tax reform + IRS audits + Notice 2016-66). Risk-distribution requirements. Deductibility of premium at parent level. PFIC rules for offshore captives. Transfer-pricing analysis. State income-tax implications.
+  - heading: Capital + Reinsurance Requirements
+    min_words: 350
+    required: true
+    guidance: Minimum required capital (varies by domicile, product line, retention). Surplus requirements. Fronting arrangements if required. Reinsurance coverage for catastrophe + excess risks. Collateral / LOC requirements for fronting arrangement.
+  - heading: Governance + Operations
+    min_words: 300
+    required: true
+    guidance: Board of directors requirements (independent-director rules), management structure (captive-manager vs in-house), audit + actuarial annual report, regulatory examinations, board meetings (in-domicile cadence).
+  - heading: Recommendation
+    min_words: 300
+    required: true
+    guidance: Go / no-go. If go — recommended structure + domicile + capital level + target launch date + next-steps (engage captive manager, domicile application, product filing, actuarial study, tax-counsel engagement). If no-go — alternative approaches (higher retention + stop-loss, member-owned captive, rent-a-captive).

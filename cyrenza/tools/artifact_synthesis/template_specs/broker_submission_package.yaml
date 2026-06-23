@@ -1,0 +1,74 @@
+id: broker_submission_package
+name: Broker Submission Package
+guidance: >-
+  Submission package from broker to underwriters — used for new-
+  business or renewal placements. Includes application,
+  supporting financials, loss runs, risk-management narrative,
+  and the broker's advocacy for the insured. Quality of
+  submission materially affects underwriter appetite + pricing.
+vertical: insurance
+sub_domain: Brokerage / Placement
+region: global
+aliases:
+  - "broker submission package"
+  - "submission package"
+  - "underwriting submission"
+  - "placement submission"
+  - "broker submission"
+document_dna: >-
+  Voice and conventions of a broker-to-underwriter submission package:
+  (1) Presents the insured in the best HONEST light — advocacy without
+  misrepresentation, because the submission's quality drives appetite and
+  pricing.
+  (2) Loss runs (typically 5 years) are complete, with each large loss
+  analysed and the remediation since stated.
+  (3) The risk-management narrative shows concrete controls, not generalities;
+  requested terms are specific (limits, retentions, coverage).
+  (4) Anticipates the underwriter's questions and answers them pre-emptively;
+  never omits a material adverse fact (rescission risk).
+  (5) Broker advocacy is reasoned, not promotional; producer register, precise
+  and submission-ready.
+required_inputs:
+  - Insured profile and operations
+  - Application data
+  - Loss runs (5+ years)
+  - Financial condition
+  - Current / expiring program and requested coverage + limits
+  - Risk-management controls
+sections:
+  - heading: Submission Summary
+    min_words: 250
+    required: true
+    guidance: Insured, effective date, renewal vs new business, coverage lines requested, limits + retentions desired, target premium, broker contact.
+  - heading: Insured Overview
+    min_words: 400
+    required: true
+    guidance: Business description, ownership structure, geographic footprint, revenue, headcount, industries served, key customers / projects. History + milestones.
+  - heading: Risk Profile + Exposures
+    min_words: 500
+    required: true
+    guidance: Coverage-specific exposure units — payroll by class (WC), gross receipts (GL), property values + locations + occupancy (property), vehicle list + drivers (auto), technology + data holdings (cyber), directors + officers + fiduciary (D&O). Material exposures highlighted.
+  - heading: Loss History + Analysis
+    min_words: 450
+    required: true
+    guidance: 5-year loss runs per coverage (paid, incurred, IBNR, claim count). Major-claim narratives. Loss-development trends. Lessons-learned + remediation from major events. Presentation that favourably contextualises unfavourable data.
+  - heading: Risk Management Narrative
+    min_words: 450
+    required: true
+    guidance: Insured's risk-management program — dedicated risk manager, safety programs + training, property-loss-control (sprinklers, security, disaster plans), compliance programs, vendor management, cyber-security controls (SOC 2 / ISO), incident response.
+  - heading: Financial Condition
+    min_words: 350
+    required: true
+    guidance: Audited financial statements (3-5 years). Key ratios. Credit rating (if applicable). Material financial events (acquisitions, divestitures, restructuring). Forward outlook.
+  - heading: Requested Coverage Terms
+    min_words: 350
+    required: true
+    guidance: Coverage lines + desired limits + retentions + sublimit requests. Desired coverage enhancements (e.g. cyber-on-auto, umbrella above underlying). Specific endorsement requests. Claims-made vs occurrence preference.
+  - heading: Market + Placement Strategy
+    min_words: 300
+    required: true
+    guidance: Target-market segments (standard / specialty / London). Primary carriers approached. Reinsurance considerations for limits above carrier capacity. Captive participation if applicable. Subjectivity-resolution timeline.
+  - heading: Broker Advocacy
+    min_words: 300
+    required: true
+    guidance: Broker's positive framing of the account — why it's attractive, differentiators vs competitors in same industry, long-term relationship value, broker commitment to quality-of-information, broker's loss-control + claims-advocacy.

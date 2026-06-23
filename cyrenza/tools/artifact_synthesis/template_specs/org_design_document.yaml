@@ -4,6 +4,30 @@ guidance: >-
   Design-principles-first document. Structure Options section must show
   at least two distinct org-structure options with explicit trade-offs —
   recommending one as default. Role Definitions are tabular.
+vertical: consulting
+sub_domain: Organisation
+region: global
+aliases:
+  - "org design document"
+  - "organisational design document"
+  - "organizational design document"
+  - "org structure document"
+  - "operating model document"
+document_dna: >-
+  Voice and conventions of an organisational design document: (1) Design-
+  principles first — the principles drive the structure, not the reverse. (2)
+  The Structure Options section shows at least TWO distinct org-structure
+  options with explicit trade-offs, recommending one as default. (3) Role
+  definitions are tabular and unambiguous. (4) Spans and layers are analysed
+  against the principles. (5) Transition plan, talent implications, and change
+  risks are stated; design-document register.
+required_inputs:
+  - The design principles
+  - Current structure
+  - The strategy the org must serve
+  - Role inventory
+  - Span / layer data
+  - Constraints
 sections:
   - heading: Executive Summary
     min_words: 280

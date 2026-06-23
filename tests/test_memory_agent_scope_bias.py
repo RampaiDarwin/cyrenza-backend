@@ -8,11 +8,9 @@ is preserved; only ranking is nudged.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
-import pytest_asyncio
 
 from cyrenza import models as _models  # noqa: F401
 
@@ -43,6 +41,7 @@ async def _seed_memory(
 class TestAgentScopeSignature:
     def test_recall_accepts_agent_scope_param(self):
         import inspect
+
         from cyrenza.memory.recall import recall_memories
 
         sig = inspect.signature(recall_memories)
@@ -65,7 +64,7 @@ class TestAgentScopeSignature:
         assert len(results) == 2
         for m in results:
             # Pre-phase-5 baseline: no boost annotation present.
-            assert not hasattr(m, "_agent_boost") or getattr(m, "_agent_boost") == 1.0
+            assert not hasattr(m, "_agent_boost") or m._agent_boost == 1.0
 
     @pytest.mark.asyncio
     async def test_same_agent_gets_boost(self, db_session):
@@ -83,8 +82,8 @@ class TestAgentScopeSignature:
         by_id = {m.id: m for m in results}
 
         # finance memory boosted, legal not.
-        assert getattr(by_id[fin.id], "_agent_boost") > 1.0
-        assert getattr(by_id[leg.id], "_agent_boost") == 1.0
+        assert by_id[fin.id]._agent_boost > 1.0
+        assert by_id[leg.id]._agent_boost == 1.0
 
     @pytest.mark.asyncio
     async def test_other_agent_not_penalized(self, db_session):
@@ -112,7 +111,7 @@ class TestAgentScopeSignature:
         )
         assert len(results) == 1
         # Null-agent memories get boost=1.0 (no penalty, no boost).
-        assert getattr(results[0], "_agent_boost") == 1.0
+        assert results[0]._agent_boost == 1.0
 
 
 class TestCompositeScore:
@@ -120,9 +119,8 @@ class TestCompositeScore:
     async def test_boost_folds_into_importance(self, db_session):
         """`format_memories_for_context` should multiply importance by the boost."""
         from cyrenza.memory.recall import (
-            recall_memories,
-            format_memories_for_context,
             _AGENT_BOOST_ATTR,
+            format_memories_for_context,
         )
 
         fin = await _seed_memory(
@@ -158,7 +156,7 @@ class TestCompositeScore:
             )
 
         assert len(results) == 1
-        assert getattr(results[0], "_agent_boost") == 2.0
+        assert results[0]._agent_boost == 2.0
 
 
 class TestFetchMemoryThreading:
@@ -183,6 +181,7 @@ class TestFetchMemoryThreading:
 
     def test_compile_context_accepts_agent_id(self):
         import inspect
+
         from cyrenza.pipeline.context import compile_context
 
         sig = inspect.signature(compile_context)

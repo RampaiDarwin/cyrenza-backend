@@ -1,0 +1,73 @@
+id: crisis_communications_plan
+name: Crisis Communications Plan
+guidance: >-
+  Crisis communications playbook — planning-doc for how to respond
+  to a reputation + brand crisis (product recall, data breach,
+  executive scandal, social-media controversy, safety incident,
+  regulatory action). Defines team, audiences, messages,
+  channels, decision-triggers, and escalation before a crisis
+  occurs. Then used during a crisis as the operating reference.
+vertical: marketing
+sub_domain: PR / Crisis
+region: global
+aliases:
+  - "crisis communications plan"
+  - "crisis comms plan"
+  - "crisis communication plan"
+  - "crisis playbook"
+  - "crisis response plan"
+document_dna: >-
+  Voice and conventions of a crisis communications plan (a planning playbook):
+  (1) Names the crisis response team and roles. (2) Defines SEVERITY
+  classification and triggers. (3) Maps audiences and a core message
+  framework. (4) Sets channel / distribution and monitoring strategy with
+  legal / regulatory coordination. (5) Includes a recovery / learning step and
+  a quick-reference contact directory; calm, prepared register.
+required_inputs:
+  - The crisis scenarios
+  - The response team
+  - Severity tiers / triggers
+  - Audiences
+  - The message framework
+  - Legal / regulatory contacts
+sections:
+  - heading: Purpose + Scope
+    min_words: 300
+    required: true
+    guidance: Purpose of the plan. Crisis categories covered (product + operational + ethical + legal + safety + digital). Organisations covered (parent + subsidiaries). Plan-review cadence (annual minimum, post-crisis refresh).
+  - heading: Crisis Response Team
+    min_words: 400
+    required: true
+    guidance: Core team — CEO, CCO / CMO (lead), GC, CISO (if cyber), CFO, head of affected function, VP communications. Extended team — CHRO, operations, regulatory affairs, external PR firm. Decision-rights matrix (who decides + who approves messaging).
+  - heading: Severity Classification + Triggers
+    min_words: 450
+    required: true
+    guidance: Severity tiers — tier-1 (existential, CEO-led response), tier-2 (major impact, CCO-led), tier-3 (moderate, function-lead), tier-4 (minor, monitoring only). Specific trigger examples per tier. Activation process + escalation.
+  - heading: Audience Mapping
+    min_words: 400
+    required: true
+    guidance: Stakeholder audiences — employees (internal-first priority), customers (affected + broad), investors + analysts, regulators, media (trade + mainstream), partners, communities / local officials. Per-audience priorities + preferred channels.
+  - heading: Core Message Framework
+    min_words: 450
+    required: true
+    guidance: Pre-approved message frameworks per crisis-type. Holding-statement template. Initial-response template. Ongoing-update cadence. Message pillars — (a) what happened, (b) what we know / don't know, (c) actions taken + planned, (d) empathy + accountability, (e) commitment to transparency.
+  - heading: Channel + Distribution Strategy
+    min_words: 400
+    required: true
+    guidance: Primary channels per audience — employees (all-hands + Slack + email), customers (email + in-app + support), investors (press release + 8-K if material), media (press release + media-relations), social (owned channels + monitoring). Distribution coordination.
+  - heading: Monitoring + Intelligence
+    min_words: 350
+    required: true
+    guidance: Social listening tools activated. Media monitoring. Employee-pulse monitoring. Customer-feedback monitoring. Key-sentiment indicators + thresholds. Sentiment-shift triggering response-escalation.
+  - heading: Legal + Regulatory Coordination
+    min_words: 350
+    required: true
+    guidance: Legal review on all external statements. Regulatory reporting obligations (SEC 8-K for material events, FTC for data breach, state AG + affected-state regulators, international). Privilege considerations on internal investigation.
+  - heading: Recovery + Learning
+    min_words: 350
+    required: true
+    guidance: Post-crisis recovery — long-tail communications, customer-retention, employee-reengagement, investor-reassurance, regulatory-follow-through. Post-mortem process (timing, scope, output, action-items). Plan refresh based on learnings.
+  - heading: Contact Directory + Quick Reference
+    min_words: 300
+    required: true
+    guidance: Contact directory — team members (phone + email + home), external PR firm, outside counsel, key regulators, major-media contacts. Quick-reference cards (laminated / on phone). Backup contacts + succession.

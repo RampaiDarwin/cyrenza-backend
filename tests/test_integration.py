@@ -8,10 +8,7 @@ Skip in CI with: pytest tests/ -v -m "not integration"
 
 from __future__ import annotations
 
-import asyncio
 import json
-import os
-import uuid
 from unittest.mock import AsyncMock
 
 import pytest
@@ -45,7 +42,8 @@ def _parse_sse(sse_strings: list[str]) -> list[dict]:
 @pytest_asyncio.fixture
 async def live_db_session():
     """Real SQLite session for integration tests."""
-    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
     from cyrenza.db import Base
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
@@ -55,8 +53,9 @@ async def live_db_session():
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     async with session_factory() as session:
         # Seed dev tenant + user
-        from cyrenza.models import TenantRow, UserRow, WorkspaceRow
         import bcrypt
+
+        from cyrenza.models import TenantRow, UserRow, WorkspaceRow
 
         tenant = TenantRow(
             id="test-tenant", name="Test Org", slug="test-org", plan="enterprise",
@@ -103,8 +102,8 @@ class TestLiveChat:
     @pytest.mark.asyncio
     async def test_live_chat_produces_response(self, live_db_session, auth_context, agent_registry):
         """Send a real message to Claude, verify SSE stream + response quality."""
-        from cyrenza.pipeline.stream import run_pipeline
         from cyrenza.models import ChatRequest
+        from cyrenza.pipeline.stream import run_pipeline
 
         request = ChatRequest(
             message="What is a healthy current ratio for a manufacturing company? Answer in 2-3 sentences.",
@@ -158,8 +157,8 @@ class TestLiveChat:
     @pytest.mark.asyncio
     async def test_live_auto_routing(self, live_db_session, auth_context, agent_registry):
         """Send a message without agent_id — verify it routes to the right agent."""
-        from cyrenza.pipeline.stream import run_pipeline
         from cyrenza.models import ChatRequest
+        from cyrenza.pipeline.stream import run_pipeline
 
         request = ChatRequest(
             message="Review this NDA for any unusual termination clauses",
@@ -196,8 +195,8 @@ class TestLiveToolUse:
     @pytest.mark.asyncio
     async def test_calculator_tool_invoked(self, live_db_session, auth_context, agent_registry):
         """Send a calculation request — verify calculator tool is called."""
-        from cyrenza.pipeline.stream import run_pipeline
         from cyrenza.models import ChatRequest
+        from cyrenza.pipeline.stream import run_pipeline
 
         request = ChatRequest(
             message="Calculate the NPV of these cash flows: -1000, 300, 400, 500 at a 10% discount rate. Use the calculator tool.",
@@ -246,8 +245,8 @@ class TestEventFormat:
     @pytest.mark.asyncio
     async def test_event_ids_are_full_uuids(self, live_db_session, auth_context, agent_registry):
         """All SSE event IDs should be full UUIDs (36 chars), not truncated."""
-        from cyrenza.pipeline.stream import run_pipeline
         from cyrenza.models import ChatRequest
+        from cyrenza.pipeline.stream import run_pipeline
 
         request = ChatRequest(
             message="Say hello in one sentence.",

@@ -13,17 +13,16 @@ Covers:
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
-
-import pytest
-
 from cyrenza.tools.artifact_synthesis.provenance import (
-    NUMERIC_CLAIM_RE, PROV_RE, ProvenanceMap,
-    ProvenanceRecord, _stable_marker_id, _strip_markers,
-    numeric_claims, parse_provenance, provenance_coverage,
+    PROV_RE,
+    ProvenanceMap,
+    _stable_marker_id,
+    _strip_markers,
+    numeric_claims,
+    parse_provenance,
+    provenance_coverage,
     replace_markers,
 )
-
 
 SAMPLE = (
     "Revenue grew 24% YoY [PROV:abc123:f-9:7]. EBITDA margin "
@@ -189,7 +188,8 @@ def test_orphan_marker_emits_sentinel_and_populates_pmap_orphans():
     and appends the marker_id to ``pmap.orphans`` so the reviewer can
     pick it up as a major review issue."""
     from cyrenza.tools.artifact_synthesis.provenance import (
-        ORPHAN_SENTINEL, _stable_marker_id,
+        ORPHAN_SENTINEL,
+        _stable_marker_id,
     )
 
     # Build a pmap from text A, then render text B which contains an
@@ -323,7 +323,8 @@ def test_synthesis_system_prompt_describes_prov_format():
 def test_synthesis_messages_always_includes_prov_instruction():
     from cyrenza.tools.artifact_synthesis.prompts import build_synthesis_messages
     from cyrenza.tools.artifact_synthesis.spec import (
-        ArtifactSpec, Findings,
+        ArtifactSpec,
+        Findings,
     )
     spec = ArtifactSpec(
         title="X",
@@ -351,7 +352,10 @@ def test_quality_gate_flags_low_provenance_coverage(monkeypatch):
     from cyrenza.config import get_settings
     from cyrenza.tools.artifact_synthesis.quality_gate import evaluate
     from cyrenza.tools.artifact_synthesis.spec import (
-        ArtifactSpec, Findings, SynthesisResult, SynthesizedSection,
+        ArtifactSpec,
+        Findings,
+        SynthesisResult,
+        SynthesizedSection,
     )
 
     monkeypatch.setattr(
@@ -390,7 +394,10 @@ def test_quality_gate_passes_with_full_provenance(monkeypatch):
     from cyrenza.config import get_settings
     from cyrenza.tools.artifact_synthesis.quality_gate import evaluate
     from cyrenza.tools.artifact_synthesis.spec import (
-        ArtifactSpec, Findings, SynthesisResult, SynthesizedSection,
+        ArtifactSpec,
+        Findings,
+        SynthesisResult,
+        SynthesizedSection,
     )
 
     monkeypatch.setattr(

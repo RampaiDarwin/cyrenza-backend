@@ -4,6 +4,33 @@ guidance: >-
   Strategic planning for prosecuting or defending a case. Theory of the
   Case is the organising argument. Cost estimates must be ranged
   (best / expected / worst) with explicit assumption drivers.
+vertical: legal
+sub_domain: Litigation
+region: global
+aliases:
+  - "litigation strategy memo"
+  - "litigation strategy"
+  - "case strategy memo"
+  - "litigation plan"
+  - "dispute strategy memo"
+document_dna: >-
+  Voice and conventions of a litigation strategy memo:
+  (1) The Theory of the Case is the organising argument every section serves.
+  (2) Assesses BOTH sides candidly — strengths and weaknesses — rather than
+  advocacy; names the opponent's best case.
+  (3) Cost and duration are RANGED (best / expected / worst) with the explicit
+  assumption drivers behind each.
+  (4) Risk assessment quantifies exposure and probability; ADR options are
+  weighed against trial on the merits.
+  (5) The recommended path is decisive with a milestone schedule; privileged
+  attorney work-product register.
+required_inputs:
+  - The case facts and procedural posture
+  - The claims and defenses
+  - The parties and forum
+  - The client's objectives and risk tolerance
+  - Cost / budget parameters
+  - Known evidence and discovery status
 sections:
   - heading: Executive Summary
     min_words: 280

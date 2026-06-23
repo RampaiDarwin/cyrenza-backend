@@ -43,7 +43,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import structlog
 from sqlalchemy import func, select
@@ -138,7 +138,7 @@ async def aggregate_audits(
     ``window_days`` days. ``correction_rate`` is computed from the
     ``RoutingDecisionRow.was_overridden`` flag the post-turn handler
     sets when the user routes to a different agent on the next turn."""
-    cutoff = datetime.now(timezone.utc) - timedelta(days=window_days)
+    cutoff = datetime.now(UTC) - timedelta(days=window_days)
 
     stmt = (
         select(
@@ -332,12 +332,12 @@ async def apply_proposal(
         existing.medium_threshold = final_values["medium_threshold"]
         existing.noisy_threshold = final_values["noisy_threshold"]
         existing.relative_margin = final_values["relative_margin"]
-        existing.updated_at = datetime.now(timezone.utc)
+        existing.updated_at = datetime.now(UTC)
         existing.updated_by_user_id = admin_user_id
 
     proposal.status = "approved"
     proposal.decided_by = admin_user_id
-    proposal.decided_at = datetime.now(timezone.utc)
+    proposal.decided_at = datetime.now(UTC)
     proposal.decision_reason = (decision_reason or "")[:500]
     await db.commit()
     logger.info(
@@ -360,7 +360,7 @@ async def reject_proposal(
         return proposal
     proposal.status = "rejected"
     proposal.decided_by = admin_user_id
-    proposal.decided_at = datetime.now(timezone.utc)
+    proposal.decided_at = datetime.now(UTC)
     proposal.decision_reason = (decision_reason or "")[:500]
     await db.commit()
     return proposal

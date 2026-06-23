@@ -1,0 +1,86 @@
+id: org_redesign_memo
+name: Organisational Redesign Memo
+guidance: >-
+  End-to-end organisational redesign deliverable. Distinct
+  from generic organizational_planning agent — this is the
+  consulting-firm engagement memo for executing org-redesign
+  for a client (typically post-M&A, post-leadership-change,
+  post-strategic-pivot, or in response to material
+  organisational dysfunction). Covers diagnostic, target
+  operating model, structural design, role + level + span
+  framework, transition plan, change management, and
+  measurement.
+vertical: consulting
+sub_domain: Organisation
+region: global
+aliases:
+  - "org redesign memo"
+  - "organisational redesign memo"
+  - "organizational redesign memo"
+  - "reorg memo"
+  - "operating model redesign memo"
+document_dna: >-
+  Voice and conventions of a consulting org-redesign engagement memo (post-M&A
+  / leadership-change / pivot): (1) Opens with the engagement mandate and the
+  trigger. (2) Runs a current-state diagnostic before proposing a target
+  operating model. (3) Specifies the role / level / span framework and the
+  decision-rights / governance model. (4) Carries a transition plan with
+  change-management, communications, and candid talent / workforce
+  implications (including reductions). (5) States measurement and success
+  criteria; engagement register, distinct from generic org planning.
+required_inputs:
+  - The engagement mandate and trigger
+  - Current-state org data
+  - Strategic imperatives
+  - Target operating-model intent
+  - Talent / workforce data
+  - Change-readiness assessment
+sections:
+  - heading: Engagement Context + Mandate
+    min_words: 250
+    required: true
+    guidance: Client + industry + size + revenue. Trigger event for redesign (M&A integration / leadership change / strategic pivot / scale-up / cost-takeout / dysfunction-response). Senior sponsor (CEO / COO / specific business-unit-lead). Engagement scope + duration. Confidentiality + change-management considerations.
+  - heading: Current-State Diagnostic
+    min_words: 500
+    required: true
+    guidance: Current-organisation analysis — structure (functional / divisional / matrix / hybrid), size + headcount-by-function, span-of-control, role-clarity assessment, decision-rights mapping, performance-management cadence, talent-density-by-level, cultural-norms. Symptoms of dysfunction (slow decisions, role-overlap, accountability-gaps, talent-attrition, mis-aligned incentives).
+  - heading: Strategic Imperatives + Design Principles
+    min_words: 400
+    required: true
+    guidance: Strategic imperatives that the org-design must serve (growth / scale / margin / quality / speed / talent-attraction). Design principles — single-point-accountability, customer-orientation, decision-rights-clarity, span-of-control discipline, cost-efficiency, diversity-inclusion, talent-development. Design-principle priority-ranking when trade-offs.
+  - heading: Target Operating Model
+    min_words: 500
+    required: true
+    guidance: Future-state operating model. Structural-archetype recommendation (functional / business-unit / matrix / network). Top-of-the-house structure (CEO direct reports). Functional + business-unit organisation with reporting-lines. Span + layers framework (typical 5-7 layers with 5-7 direct reports per manager). Capability-clusters (centralised vs distributed). Shared services scope. Geographic + business-unit dimensions.
+  - heading: Role + Level + Span Framework
+    min_words: 450
+    required: true
+    guidance: Job-architecture framework — career-bands (e.g., individual contributor + manager + senior manager + director + VP + SVP + CXO), role-descriptions, evaluation criteria. Span-of-control benchmarks by function + level. Compensation-philosophy alignment (pay-band design tied to role + level). Talent-density goals by level.
+  - heading: Decision-Rights + Governance
+    min_words: 400
+    required: true
+    guidance: Decision-rights mapping (RACI or DACI per major-decision-category). Governance forums (executive committee, business-unit-level, functional-level). Meeting cadence + decision-velocity. Escalation-paths + conflict-resolution. Board + executive-committee alignment.
+  - heading: Transition Plan
+    min_words: 500
+    required: true
+    guidance: Phased transition (typically 6-18 months). Phase 1 (announcement + leadership confirmation + Day-1 structure). Phase 2 (key-leader-appointments + level-2 cascade + role-clarification). Phase 3 (full-cascade + accountability-go-live). Phase 4 (stabilisation + measurement). Specific milestone-list with owner + timeline + dependencies. Critical-path identification.
+  - heading: Change Management + Communications
+    min_words: 400
+    required: true
+    guidance: Change-management approach — leadership alignment (executive team), middle-manager-engagement, employee-engagement, customer + stakeholder communications. Communication plan — internal-announcements, all-hands, manager-cascades, FAQ, individual-conversations. Change-resistance anticipation + mitigation.
+  - heading: Talent + Workforce Implications
+    min_words: 400
+    required: true
+    guidance: Headcount-impact analysis (additions / reductions / re-deployments). Severance + outplacement-support if reductions. Key-talent retention strategy (retention bonuses, role-clarity, development paths). High-potential identification + accelerated development. Diversity + inclusion impact. WARN-Act + state-equivalent compliance for material reductions.
+  - heading: Risk + Mitigants
+    min_words: 350
+    required: true
+    guidance: Major risks — leadership-resistance, talent-flight, customer-disruption, productivity-decline, legal-exposure (employment / discrimination / WARN), financial-control-gap (during transition), execution-burnout. Each with mitigation. Communication-leak management.
+  - heading: Measurement + Success Criteria
+    min_words: 300
+    required: true
+    guidance: Success metrics — decision-velocity, employee-engagement (eNPS), talent-retention rate, time-to-fill open roles, span-of-control compliance, cost-of-organisation, customer-satisfaction. Baseline + target + cadence. Quarterly business-review cadence post-implementation.
+  - heading: Recommendation + Next Steps
+    min_words: 250
+    required: true
+    guidance: Specific go-no-go recommendation. Phase-1 launch dates. Top-3 decisions for sponsor approval (executive-committee composition, BU-leader appointments, span-discipline). 90-day priority milestones.

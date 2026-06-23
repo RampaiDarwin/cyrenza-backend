@@ -14,13 +14,11 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-import pytest_asyncio
 
 # Importing cyrenza.models has the side-effect of registering every table on
 # Base.metadata. Without this, the db_session fixture's create_all misses
 # tables like pending_ingestions that are only referenced at runtime.
 from cyrenza import models as _models  # noqa: F401
-
 
 # ---------------------------------------------------------------------------
 # Test 0.1 — Bulk upload passes PendingIngestionRow.id, not VaultFileRow.id
@@ -37,7 +35,6 @@ class TestBulkUploadPendingId:
         PendingIngestionRow.id. Passing a VaultFileRow.id (the old bug) finds
         nothing and silently no-ops. This test pins the contract."""
         from cyrenza.models import PendingIngestionRow
-        from cyrenza.app import _ingest_vault_file
 
         pending = PendingIngestionRow(
             file_id="vault-file-uuid-AAAA",
@@ -241,7 +238,7 @@ class TestToolExecutingEvent:
         assert EventType.TOOL_EXECUTING.value == "tool_executing"
 
     def test_event_helper_shape(self):
-        from cyrenza.pipeline.events import tool_executing_event, EventType
+        from cyrenza.pipeline.events import EventType, tool_executing_event
 
         evt = tool_executing_event(
             stream_id="stream-1",
@@ -252,7 +249,11 @@ class TestToolExecutingEvent:
         assert evt.event_type == EventType.TOOL_EXECUTING
         assert evt.data["tool_use_id"] == "tu-1"
         assert evt.data["tool_name"] == "web_search"
-        assert evt.data["input"] == {"query": "SOFR rate today"}
+        # 2026-05 wire change — `input` is no longer in the payload
+        # (FEs were rendering it as raw JSON below the bullet). The
+        # display_label carries the human-readable form instead.
+        assert "input" not in evt.data
+        assert evt.data["display_label"] == 'Searching the web for “SOFR rate today”'
         # started_at is an RFC3339-ish UTC timestamp
         assert evt.data["started_at"].endswith("Z")
 
@@ -277,21 +278,39 @@ class TestToolExecutingEvent:
         assert payload["stream_id"] == "stream-1"
 
     def test_stream_emits_tool_executing_before_execute(self):
-        """Static check: the stream dispatch path emits tool_executing_event
-        immediately before tool_registry.execute(...)."""
-        source = Path(
-            "/Users/tumelorampai/Cyrenza-Backend-v4/cyrenza/pipeline/stream.py"
-        ).read_text()
-        # The emit must appear before the `result = await tool_registry.execute(` call.
-        match = re.search(
-            r"_tool_executing_event\(.*?\)\.to_sse\(\).*?"
-            r"result = await tool_registry\.execute\(",
-            source,
+        """Static check: the tool dispatch path emits tool_executing_event
+        immediately before tool_registry.execute(...).
+
+        Phase 11 M12 fix: the per-round tool execution loop was extracted
+        from `pipeline/stream.py` into `pipeline/_tool_execution.py`. The
+        SSE-ordering invariant is preserved in the new location; this test
+        was scanning the wrong file (the old location now only contains
+        the agentic loop scaffolding, not the tool dispatch itself).
+        """
+        from pathlib import Path as _P
+
+        sources: list[tuple[str, str]] = []
+        for fname in ("_tool_execution.py", "stream.py"):
+            p = _P(__file__).resolve().parents[1] / "cyrenza" / "pipeline" / fname
+            if p.exists():
+                sources.append((fname, p.read_text()))
+
+        # 2026-05 — the tool runs as a task now (asyncio.create_task) so
+        # progress events can flush LIVE during execution. The ordering
+        # invariant is unchanged: yield tool_executing_event(...) before
+        # the task that wraps tool_registry.execute(...). The regex
+        # accepts either the legacy direct-await or the current
+        # create_task wrapper.
+        pat = re.compile(
+            r"yield\s+_tool_executing_event(?:_pe)?\(.*?\)\.to_sse\(\).*?"
+            r"(?:result\s*=\s*await\s+tool_registry\.execute\("
+            r"|_exec_task\s*=\s*asyncio\.create_task\s*\(\s*tool_registry\.execute\()",
             flags=re.DOTALL,
         )
-        assert match is not None, (
-            "stream.py must yield tool_executing_event(...).to_sse() before "
-            "awaiting tool_registry.execute(...)"
+        found_in: list[str] = [name for name, src in sources if pat.search(src)]
+        assert found_in, (
+            "Pipeline must yield tool_executing_event(...).to_sse() before "
+            f"invoking tool_registry.execute(...). Scanned: {[n for n,_ in sources]}"
         )
 
     def test_heartbeat_interval_reduced(self):

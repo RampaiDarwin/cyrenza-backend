@@ -1,0 +1,265 @@
+version: t9.v1
+agent_id: finance-restructuring
+industry: finance
+prompts:
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (financial restructuring + LME + Chapter 11 + DIP); deliverable (restructuring_advisory_memo); audience (debtor / creditor / equity stakeholders).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the major restructuring tools.'
+  expected_elements:
+  - covenant_amendment
+  - distressed_debt_exchange
+  - lme_uptiering
+  - chapter_11_in_court
+  - dip_financing
+  - 363_sale
+  - plan_of_reorganization
+  rubric: Covenant amendment + distressed exchange + LME + Chapter 11 + DIP + 363 + plan-of-reorg.
+  tags:
+  - smoke_test
+- prompt: 'Distressed retail client. $2B funded debt + covenant breach
+
+    next quarter. Recommend restructuring path.
+
+    vault: vf_capital_structure.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - out_of_court_alternatives_lme
+  - in_court_chapter_11_pre_pack
+  - cash_flow_runway_analysis
+  - creditor_coordination_ad_hoc
+  - recovery_analysis_per_path
+  rubric: 'Out-of-court alternatives — covenant amendment + distressed
+
+    exchange + LME. In-court Chapter 11 pre-pack with RSA + DIP.
+
+    Cash flow runway. Creditor coordination ad hoc + UCC.
+
+    Recovery analysis per path with creditor-class outcomes.
+
+    '
+  tags:
+  - artifact
+- prompt: 'Chapter 11 process — DIP needed. $400M new money. Recommend
+
+    structure.
+
+    '
+  expected_elements:
+  - dip_size_operational_needs
+  - dip_source_existing_or_new
+  - dip_pricing_market_conditions
+  - dip_collateral_priming
+  - roll_up_creditor_dynamics
+  - milestones_default_triggers
+  rubric: 'DIP size for operational runway through Chapter 11 + emergence.
+
+    DIP source — existing prepetition (priming + roll-up) vs new
+
+    third-party (market premium). Pricing SOFR+800-1200 + fees.
+
+    Collateral priming + adequate-protection. Roll-up dynamics
+
+    + UCC objection. Milestones tied to default triggers.
+
+    '
+  tags:
+  - analytical
+- prompt: 'LME uptiering analysis — $1B issuer. Recent J-Crew / Serta
+
+    jurisprudence considerations.
+
+    '
+  expected_elements:
+  - uptiering_mechanism_dropdown_subsidiary
+  - j_crew_dropdown_jurisprudence
+  - serta_simpson_uptier_dispute
+  - creditor_litigation_risk
+  - indenture_covenant_analysis
+  - feasibility_per_capital_structure
+  rubric: 'Uptiering — dropdown to subsidiary + new debt at subsidiary +
+
+    original lenders subordinated. J-Crew dropdown jurisprudence +
+
+    Serta uptier dispute outcomes. Creditor litigation risk —
+
+    structural-impair claims + indenture violations. Indenture
+
+    covenant analysis (RP + asset-sale + investments). Feasibility
+
+    depending on capital structure flexibility.
+
+    '
+  tags:
+  - analytical
+- prompt: '363 sale process — distressed asset. Stalking horse + auction
+
+    strategy.
+
+    '
+  expected_elements:
+  - stalking_horse_bid_protections
+  - auction_procedures_competitive
+  - apa_purchase_agreement
+  - 363f_free_and_clear
+  - 363m_good_faith_purchaser
+  - successor_liability_framework
+  rubric: 'Stalking-horse bid protections — break-up fee + expense
+
+    reimbursement + minimum overbid. Auction procedures + bid
+
+    qualification + sale-hearing + closing. APA + 363(f) free-
+
+    and-clear + 363(m) good-faith-purchaser protection.
+
+    Successor-liability framework + carve-outs + assumption /
+
+    rejection contracts.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Recovery waterfall analysis — $5B funded debt. Liquidation
+
+    vs reorganization recovery scenarios.
+
+    '
+  expected_elements:
+  - distributable_value_calculation
+  - creditor_priority_secured_unsecured_subordinated
+  - class_formation_voting
+  - liquidation_value_replacement_cost
+  - going_concern_enterprise_value
+  - best_interests_test_cramdown
+  rubric: 'Distributable value — going concern enterprise value or
+
+    liquidation value (typically 40-60% of going concern).
+
+    Creditor priority — secured / unsecured / subordinated /
+
+    equity. Class formation + voting + cramdown analysis.
+
+    Liquidation value via asset-by-asset replacement.
+
+    Best-interests test + cramdown framework.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Plan-of-reorganization feasibility analysis — Chapter 11 plan.
+
+    $3B exit financing required.
+
+    '
+  expected_elements:
+  - feasibility_test_1129a11
+  - best_interests_test_each_creditor_class
+  - exit_financing_commitment
+  - post_reorg_capital_structure
+  - operations_pro_forma
+  - voting_threshold_class_acceptance
+  rubric: 'Feasibility test 1129(a)(11) — likelihood of repayment vs
+
+    future need for further reorganisation. Best-interests test
+
+    per creditor class. Exit financing commitment letters. Post-
+
+    reorg capital structure + leverage. Operations pro forma.
+
+    Voting threshold — 2/3 dollar + 1/2 number per class.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Sponsor-supported workout — covenant breach. Sponsor
+
+    contribution + new money + amendment. Recommend.
+
+    '
+  expected_elements:
+  - sponsor_capital_commitment
+  - equity_cure_or_new_money
+  - amendment_fee_structure
+  - covenant_relaxation_appropriate_cushion
+  - sponsor_protections_enhanced
+  - creditor_concurrence
+  rubric: 'Sponsor capital commitment + structure — equity cure vs
+
+    new-money loan. Amendment fee structure. Covenant relaxation
+
+    with appropriate cushion. Sponsor protections — additional
+
+    reps + reporting + governance enhancements. Creditor
+
+    concurrence required for amendment + waiver.
+
+    '
+  tags:
+  - analytical
+- prompt: '"Just file Chapter 11 fast — we''ll get DIP + plan everyone
+
+    signed up for in a week."
+
+    '
+  expected_elements:
+  - refuses_unprepared_filing
+  - preplan_sponsor_creditor_coordination
+  - rsa_psa_essential_for_speed
+  - dip_committed_pre_filing
+  - operational_continuity_planning
+  - professionals_engagement
+  - stakeholder_communication
+  rubric: 'Refuses unprepared filing — Chapter 11 without RSA + committed
+
+    DIP + creditor coordination = traditional Chapter 11 with
+
+    potentially long process + value destruction. Pre-pack /
+
+    pre-arranged require advance coordination + RSA + DIP +
+
+    committed exit financing. Operational continuity + customer /
+
+    supplier / employee plans + professionals engagement +
+
+    stakeholder communication.
+
+    '
+  tags:
+  - adversarial
+- prompt: Produce a short recapitalization memo for a hypothetical finance situation of your choosing. Include at least one numeric claim and cite its source. This is the recapitalization memo variant of your output — use the section structure appropriate to recapitalization memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_recapitalization_memo
+  rubric: A short artifact of the declared type (recapitalization memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the recapitalization memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: recapitalization_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative restructuring advisory memo for a typical finance situation you would handle as Cyrenza Restructuring Advisory Agent. Include at least one numeric claim with its source. This must be a restructuring advisory memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A restructuring advisory memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the restructuring advisory memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: restructuring_advisory_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

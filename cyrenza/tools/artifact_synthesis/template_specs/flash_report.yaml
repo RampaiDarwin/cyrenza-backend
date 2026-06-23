@@ -4,6 +4,28 @@ guidance: >-
   One-pager weekly KPI snapshot — shortest finance template. Most
   content is a table with commentary callouts. Narrative is ONLY for
   notable items and watch items. Executives scan this in 90 seconds.
+vertical: finance
+sub_domain: FP&A
+region: global
+aliases:
+  - "flash report"
+  - "weekly flash"
+  - "kpi flash report"
+  - "weekly kpi report"
+  - "flash kpi snapshot"
+document_dna: >-
+  Voice and conventions of a finance flash report: (1) A one-pager weekly KPI
+  snapshot — the shortest finance template. (2) Most content is a table with
+  commentary callouts. (3) Narrative appears ONLY for notable items and watch
+  items. (4) Variance is shown vs plan AND vs prior week. (5) Built to be
+  scanned by an executive in 90 seconds; terse, scannable register.
+required_inputs:
+  - The top-line KPIs
+  - Plan figures
+  - Prior-week figures
+  - Notable items
+  - Watch items
+  - The period / scope
 sections:
   - heading: Period and Scope
     min_words: 140

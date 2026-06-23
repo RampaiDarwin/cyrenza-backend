@@ -17,7 +17,10 @@ from __future__ import annotations
 
 from cyrenza.tools.artifact_renderers import RenderSpec, register
 from cyrenza.tools.artifact_synthesis.provenance import (
+    ConsultationProvenanceRecord,
+    DomainNativeProvenanceRecord,
     FactProvenanceRecord,
+    FirmPriorProvenanceRecord,
     ProvenanceRecord,
     WebProvenanceRecord,
     parse_provenance,
@@ -37,6 +40,11 @@ class MarkdownRenderer:
             not pmap.records
             and not pmap.web_records
             and not pmap.fact_records
+            and not pmap.consultation_records
+            and not pmap.firm_records
+            and not pmap.capiq_records
+            and not pmap.westlaw_records
+            and not pmap.costar_records
         ):
             return text.encode("utf-8")
 
@@ -53,11 +61,19 @@ class MarkdownRenderer:
             # space alongside [^p1] and [^w1].
             return f"[^f{rec.ordinal + 1}]"
 
+        def _md_ref_consult(rec: ConsultationProvenanceRecord) -> str:
+            return f"[^c{rec.ordinal + 1}]"
+
+        def _md_ref_firm(rec: FirmPriorProvenanceRecord) -> str:
+            return f"[^fp{rec.ordinal + 1}]"
+
         body = replace_markers(
             text, pmap,
             formatter=_md_ref_vault,
             web_formatter=_md_ref_web,
             fact_formatter=_md_ref_fact,
+            consultation_formatter=_md_ref_consult,
+            firm_formatter=_md_ref_firm,
             render_format="markdown",
         )
         parts: list[str] = [body]
@@ -133,6 +149,62 @@ class MarkdownRenderer:
                 f"[^f{rec.ordinal + 1}]: {rec.source_id} "
                 f"({rec.kind.replace('_', ' ')})"
                 for rec in pmap.fact_records
+            ))
+        # Phase B — Firm Prior Work / Consultations / per-provider
+        # Domain Sources footnote sections. Each footnote namespace
+        # is distinct so the markdown renderer can be re-parsed
+        # unambiguously.
+        if pmap.firm_records:
+            parts.append("\n\n## Firm Prior Work\n\n")
+            parts.append("\n".join(
+                f"[^fp{rec.ordinal + 1}]: artifact_id={rec.artifact_id}, "
+                f"matter_or_topic={rec.matter_id_or_topic}"
+                for rec in pmap.firm_records
+            ))
+        if pmap.consultation_records:
+            parts.append("\n\n## Consulted Specialists\n\n")
+            _consult_meta = spec.consultation_metadata or {}
+            _consult_lines: list[str] = []
+            for rec in pmap.consultation_records:
+                _hit = _consult_meta.get(rec.consultation_id) or {}
+                _sub_q = (_hit.get("sub_question") or "").strip()
+                _conf = _hit.get("confidence")
+                _dur = _hit.get("duration_ms")
+                _caveats = _hit.get("caveats") or []
+                # Footnote body — primary attribution line + tag chips.
+                line = (
+                    f"[^c{rec.ordinal + 1}]: {rec.to_agent} "
+                    f"(requested by {rec.from_agent})"
+                )
+                extras: list[str] = []
+                if _sub_q:
+                    extras.append(_sub_q)
+                if isinstance(_dur, (int, float)):
+                    extras.append(f"{int(_dur)}ms")
+                if isinstance(_conf, (int, float)):
+                    extras.append(f"confidence {_conf:.2f}")
+                if _caveats:
+                    count = len(_caveats)
+                    extras.append(
+                        f"{count} caveat" + ("s" if count != 1 else "")
+                    )
+                if extras:
+                    line += " — " + ", ".join(extras)
+                _consult_lines.append(line)
+            parts.append("\n".join(_consult_lines))
+        _domain_sections: list[tuple[str, str, list[DomainNativeProvenanceRecord]]] = [
+            ("Capital IQ Sources", "cap", pmap.capiq_records),
+            ("Westlaw Sources", "wl", pmap.westlaw_records),
+            ("CoStar Sources", "cs", pmap.costar_records),
+        ]
+        for heading, footnote_prefix, records in _domain_sections:
+            if not records:
+                continue
+            parts.append(f"\n\n## {heading}\n\n")
+            parts.append("\n".join(
+                f"[^{footnote_prefix}{rec.ordinal + 1}]: "
+                f"resource_id={rec.resource_id}, qualifier={rec.qualifier}"
+                for rec in records
             ))
         return "".join(parts).encode("utf-8")
 

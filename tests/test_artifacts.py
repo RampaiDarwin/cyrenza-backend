@@ -87,7 +87,9 @@ class TestXlsxGeneration:
     async def test_create_xlsx_reads_back(self):
         """Verify XLSX can be read back and data is correct."""
         import io
+
         import openpyxl
+
         from cyrenza.tools.create_artifact import _create_xlsx
 
         content = _create_xlsx(
@@ -319,8 +321,22 @@ class TestPdfGeneration:
 
 class TestArtifactValidation:
     @pytest.mark.asyncio
-    async def test_reject_empty_docx(self, db_session, mock_redis):
-        """DOCX with no content and no sections should fail validation."""
+    async def test_empty_docx_emits_placeholder_never_fails(self, db_session, mock_redis):
+        """2026-05-11 contract change: artifact generation MUST NEVER
+        fail. If the model calls create_artifact with no content + no
+        sections + no recoverable conversation history, the tool emits
+        a placeholder DOCX rather than returning an error. The reviewer
+        + integrity gate downstream flag the thin output, but the chat
+        UX never sees a "tool failed" recap.
+
+        Previously this returned ToolResult.error and the agent would
+        narrate the failure in chat ("The DOCX failed because the
+        export call was made without passing the package text…"). That
+        was the half-talking pattern users complained about — a tool
+        failure surfaced as user-visible prose. Now: the artifact slot
+        is always filled, the user sees a chip + downloadable shell,
+        and the model retries with proper content on the next turn.
+        """
         from cyrenza.tools.create_artifact import CreateArtifactTool
 
         tool = CreateArtifactTool()
@@ -330,11 +346,20 @@ class TestArtifactValidation:
             {"title": "Empty", "format": "docx"},
             ctx,
         )
-        assert result.is_error
+        # Must NOT error out
+        assert not result.is_error, (
+            f"Artifact generation must never fail. Got: {result.error_message}"
+        )
+        # Must produce a real artifact slot (id + bytes)
+        assert result.data.get("artifact_id")
+        assert (result.data.get("size_bytes") or 0) > 0
 
     @pytest.mark.asyncio
-    async def test_reject_xlsx_without_table_data(self, db_session, mock_redis):
-        """XLSX with no table_data and no content should fail validation."""
+    async def test_empty_xlsx_emits_placeholder_never_fails(self, db_session, mock_redis):
+        """2026-05-11 contract: spreadsheet artifacts also follow the
+        must-never-fail rule. Empty XLSX produces a single-cell
+        placeholder, not an error.
+        """
         from cyrenza.tools.create_artifact import CreateArtifactTool
 
         tool = CreateArtifactTool()
@@ -343,4 +368,101 @@ class TestArtifactValidation:
         result = await tool.execute(
             {"title": "Empty Spreadsheet", "format": "xlsx"},
             ctx,
+        )
+        assert not result.is_error
+        assert result.data.get("artifact_id")
+        assert (result.data.get("size_bytes") or 0) > 0
+
+    @pytest.mark.asyncio
+    async def test_reconstitutes_content_from_prior_assistant_turns(
+        self, db_session, mock_redis,
+    ):
+        """The Aurora MSA bug repro. The model drafted substantive
+        content across multiple turns (assistant_6 had the MSA,
+        assistant_8 had the riders). When the user said "Generate
+        the DOCX now" the model called create_artifact with no
+        content because the drafting only lives in chat history.
+
+        Pre-fix: ToolResult.error("Cannot create an empty document").
+        Post-fix: server walks back through MessageRow.content for
+        prior assistant turns of this conversation, stitches the
+        substantive bodies, and renders a real DOCX.
+        """
+        import uuid
+
+        from cyrenza.models import (
+            ConversationRow,
+            MessageRow,
+            TenantRow,
+            UserRow,
+        )
+        from cyrenza.tools.create_artifact import CreateArtifactTool
+
+        # Seed a conversation with prior substantive assistant turns
+        tenant_id = "test-tenant"
+        user_id = "test-user"
+        conv_id = "test-conv-recon-001"
+        ws_id = "test-ws"
+
+        # Minimal tenant + user for FK
+        db_session.add(TenantRow(id=tenant_id, name="T", slug="t"))
+        db_session.add(UserRow(
+            id=user_id, tenant_id=tenant_id,
+            email="t@t.com", password_hash="x", role="admin",
+        ))
+        db_session.add(ConversationRow(
+            id=conv_id, tenant_id=tenant_id, user_id=user_id,
+            workspace_id=ws_id, title="Aurora MSA",
+        ))
+        # Substantive assistant turn 1 — drafted MSA body
+        msa_body = (
+            "AURORA MASTER SERVICES AGREEMENT\n\n"
+            "1. Framework; Statements of Work. " + "X " * 400 + "\n\n"
+            "2. Services. " + "Y " * 400
+        )
+        db_session.add(MessageRow(
+            id=str(uuid.uuid4()), conversation_id=conv_id,
+            tenant_id=tenant_id, role="assistant",
+            content=msa_body, sequence=1, agent_id="contract-review",
+        ))
+        # Substantive assistant turn 2 — drafted riders
+        riders_body = (
+            "COLD-CHAIN LOGISTICS RIDER\n\n"
+            "1. Scope of Cold-Chain Services. " + "A " * 400 + "\n\n"
+            "STANDARD DISTRIBUTION RIDER\n\n"
+            "1. Scope of Distribution Services. " + "B " * 400
+        )
+        db_session.add(MessageRow(
+            id=str(uuid.uuid4()), conversation_id=conv_id,
+            tenant_id=tenant_id, role="assistant",
+            content=riders_body, sequence=2, agent_id="contract-review",
+        ))
+        await db_session.commit()
+
+        from cyrenza.tools.base import ToolContext
+        ctx = ToolContext(
+            tenant_id=tenant_id, user_id=user_id, workspace_id=ws_id,
+            db=db_session, redis=mock_redis, conversation_id=conv_id,
+        )
+
+        tool = CreateArtifactTool()
+        # Model calls create_artifact with NO content (the bug case)
+        result = await tool.execute(
+            {
+                "title": "Aurora MSA Form Package",
+                "format": "docx",
+                "artifact_type": "draft_agreement",
+            },
+            ctx,
+        )
+
+        assert not result.is_error, (
+            f"Reconstitution path must succeed. Got: {result.error_message}"
+        )
+        assert result.data.get("artifact_id")
+        # The artifact must be substantial — not a 1-cell placeholder.
+        # Reconstitution should have pulled in ~3K+ chars of body.
+        assert (result.data.get("size_bytes") or 0) > 5000, (
+            "Reconstituted DOCX too small; content waterfall didn't pull "
+            "prior turns"
         )

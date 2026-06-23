@@ -1,0 +1,64 @@
+id: listing_agent_brief
+name: Listing Agent Brief
+guidance: >-
+  Listing-agent's working brief on a new listing — seller
+  situation, pricing thesis, marketing plan, showing strategy,
+  and timeline expectations. Distinct from ``listing_presentation``
+  which is delivered to seller; this is agent's internal working
+  document.
+vertical: residential_real_estate
+sub_domain: Listing
+region: global
+aliases:
+  - "listing agent brief"
+  - "listing brief"
+  - "listing strategy brief"
+  - "agent listing brief"
+  - "listing working brief"
+document_dna: >-
+  Voice and conventions of a listing-agent's internal brief (distinct from the
+  seller-facing listing_presentation): (1) Captures the seller situation and
+  motivation candidly. (2) States the pricing thesis. (3) Lays out the
+  marketing plan and pre-listing prep. (4) Sets the showing / open-house and
+  multiple-offer strategy. (5) States timeline and milestones; agent strategy
+  register.
+required_inputs:
+  - The seller profile and motivation
+  - The property and condition
+  - The pricing thesis
+  - The marketing plan
+  - The showing strategy
+  - The timeline
+sections:
+  - heading: Seller Profile + Motivation
+    min_words: 300
+    required: true
+    guidance: Seller names, motivation (move-up, downsize, relocation, divorce, estate, investor-exit), timeline urgency, emotional attachment level, expected seller-cooperation level, prior-sale history.
+  - heading: Property Profile + Condition
+    min_words: 350
+    required: true
+    guidance: Property address, key features, room count, square footage, lot, condition summary, known defects, updates + improvements, deferred maintenance. Pre-listing inspection if done.
+  - heading: Pricing Thesis
+    min_words: 400
+    required: true
+    guidance: Comparable-sales-driven price range. Market-adjusted pricing (appreciating / flat / declining). Positioning strategy (price-to-maximize, price-to-negotiate, price-to-expedite). Seller's price expectation vs market-realistic price. Initial-list-price recommendation + rationale.
+  - heading: Marketing Plan
+    min_words: 400
+    required: true
+    guidance: Professional photography, drone / 3D tour, virtual staging, print collateral, MLS description strategy, social-media campaign, email-blast to agent network, open-house strategy (broker open + public opens), digital-advertising, premium-property syndication.
+  - heading: Pre-Listing Prep
+    min_words: 350
+    required: true
+    guidance: Pre-listing checklist — staging recommendations, repair-priorities, curb-appeal, professional cleaning, photography-ready, decluttering, seller personal-items removal. Timeline + budget.
+  - heading: Showing + Open House Strategy
+    min_words: 300
+    required: true
+    guidance: Showing-availability (weekdays, evenings, weekends). Broker-open timing. Public-open schedule. Showing-instructions (lockbox, appointment-required, seller-present). Feedback-collection process. Showing-metrics tracking.
+  - heading: Negotiation + Multiple-Offer Strategy
+    min_words: 350
+    required: true
+    guidance: Expected-offer volume. Multiple-offer protocol (deadline-ask-for-highest-and-best, no-deadline-negotiate-as-they-come). Counter-offer philosophy. Non-price-factor weighting (financing, contingencies, closing date, as-is, escalation). Best-and-final strategy.
+  - heading: Timeline + Milestones
+    min_words: 300
+    required: true
+    guidance: Target list date, expected DOM, price-reduction triggers + thresholds, expected-offer-by date, target-close date. Seller-communication cadence. Regular seller-update cadence.

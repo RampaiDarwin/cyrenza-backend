@@ -7,13 +7,12 @@ point directly at the fix they regress.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
 
 from cyrenza import models as _models  # noqa: F401 — ensure mapper config
-
 
 # ---------------------------------------------------------------------------
 # B2 — two-phase commit + reconciler
@@ -25,6 +24,7 @@ class TestB2Atomicity:
     async def test_happy_path_ends_at_ready_status(self, db_session, tmp_path):
         """A successful upload leaves the row at status='ready'."""
         from unittest.mock import patch
+
         from cyrenza.vault.storage import store_file
 
         with patch("cyrenza.vault.storage.get_settings") as mock_settings:
@@ -59,6 +59,7 @@ class TestB2Atomicity:
         """If storage write raises, the row ends at status='failed'
         instead of leaking as an always-pending orphan."""
         from unittest.mock import patch
+
         from cyrenza.vault.storage import store_file
 
         with patch("cyrenza.vault.storage.get_settings") as mock_settings, \
@@ -80,6 +81,7 @@ class TestB2Atomicity:
 
         # Row exists with status='failed'.
         from sqlalchemy import select
+
         from cyrenza.models import VaultFileRow
         rows = (await db_session.execute(
             select(VaultFileRow).where(VaultFileRow.filename == "boom.pdf")
@@ -108,7 +110,7 @@ class TestB2Atomicity:
         assert is_row_user_visible(row) is True
 
         # Soft-deleted still hidden even with status='ready'.
-        row.deleted_at = datetime.now(timezone.utc)
+        row.deleted_at = datetime.now(UTC)
         assert is_row_user_visible(row) is False
 
     @pytest.mark.asyncio
@@ -126,7 +128,7 @@ class TestB2Atomicity:
         db_session.add(old_row)
         await db_session.flush()
         # Force created_at to look old.
-        old_row.created_at = datetime.now(timezone.utc) - timedelta(hours=2)
+        old_row.created_at = datetime.now(UTC) - timedelta(hours=2)
 
         new_row = VaultFileRow(
             id="vf-new", tenant_id="t1", workspace_id="ws1",
@@ -157,8 +159,10 @@ class TestH5ContentValidation:
     async def test_fake_pdf_rejected(self, db_session, tmp_path):
         """A file claimed as .pdf but without the %PDF magic-byte
         prefix is rejected with 400."""
-        from fastapi import HTTPException
         from unittest.mock import patch
+
+        from fastapi import HTTPException
+
         from cyrenza.vault.storage import store_file
 
         with patch("cyrenza.vault.storage.get_settings") as mock_settings:
@@ -185,8 +189,9 @@ class TestH5ContentValidation:
         """Uploading a real PDF stores content_type='application/pdf' on
         the row (not inferred from extension alone)."""
         from unittest.mock import patch
-        from cyrenza.vault.storage import store_file
+
         from cyrenza.models import VaultFileRow
+        from cyrenza.vault.storage import store_file
 
         with patch("cyrenza.vault.storage.get_settings") as mock_settings:
             mock_settings.return_value.storage_backend = "local"
@@ -261,7 +266,7 @@ class TestB3VaultSearchACL:
             filename="deleted_report.pdf", document_type="pdf",
             size_bytes=1, storage_path="x",
             owner_id="alice", status="ready",
-            deleted_at=datetime.now(timezone.utc),
+            deleted_at=datetime.now(UTC),
         ))
         await db_session.commit()
 
@@ -324,7 +329,8 @@ class TestB4PurgeLock:
     @pytest.mark.asyncio
     async def test_release_unblocks_next_acquire(self, db_session):
         from cyrenza.security.purge_lock import (
-            acquire_purge_lock, release_purge_lock,
+            acquire_purge_lock,
+            release_purge_lock,
         )
         assert await acquire_purge_lock(db_session, "user-3") is True
         await release_purge_lock(db_session, "user-3")
@@ -339,7 +345,7 @@ class TestB4PurgeLock:
 
         stale = GdprPurgeLockRow(
             user_id="user-stale",
-            lease_expires_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+            lease_expires_at=datetime.now(UTC) - timedelta(minutes=5),
         )
         db_session.add(stale)
         await db_session.commit()
@@ -350,7 +356,9 @@ class TestB4PurgeLock:
     @pytest.mark.asyncio
     async def test_is_purge_in_progress_reflects_lock(self, db_session):
         from cyrenza.security.purge_lock import (
-            acquire_purge_lock, is_purge_in_progress, release_purge_lock,
+            acquire_purge_lock,
+            is_purge_in_progress,
+            release_purge_lock,
         )
         assert await is_purge_in_progress(db_session, "user-4") is False
         await acquire_purge_lock(db_session, "user-4")
@@ -361,7 +369,8 @@ class TestB4PurgeLock:
     @pytest.mark.asyncio
     async def test_execute_data_purge_rejects_when_locked(self, db_session):
         from cyrenza.security.data_purge import (
-            execute_data_purge, PurgeLockHeldError,
+            PurgeLockHeldError,
+            execute_data_purge,
         )
         from cyrenza.security.purge_lock import acquire_purge_lock
 
@@ -379,11 +388,11 @@ class TestB4PurgeLock:
         db_session.add_all([
             GdprPurgeLockRow(
                 user_id="stale-A",
-                lease_expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
+                lease_expires_at=datetime.now(UTC) - timedelta(hours=1),
             ),
             GdprPurgeLockRow(
                 user_id="fresh-B",
-                lease_expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
+                lease_expires_at=datetime.now(UTC) + timedelta(hours=1),
             ),
         ])
         await db_session.commit()

@@ -35,6 +35,13 @@ logger = structlog.get_logger(__name__)
 # decide whether to attempt caching.
 _MIN_CACHEABLE_PREFIX_CHARS = 4_096
 
+# The marker the pipeline inserts between the STABLE agent system prompt
+# and the per-turn ``## CONTEXT`` block. Shared here so the Anthropic
+# provider can split the cacheable prefix from the volatile suffix at
+# exactly the boundary the pipeline wrote (see
+# cyrenza.pipeline.stream + cyrenza.llm.cache_control.cacheable_system_blocks).
+CONTEXT_CACHE_DELIMITER = "\n\n## CONTEXT\n"
+
 
 def build_cacheable_system_prompt(
     *,
@@ -76,6 +83,65 @@ def build_cacheable_system_prompt(
     ]
     if suffix:
         blocks.append({"type": "text", "text": suffix})
+    return blocks
+
+
+def cacheable_system_blocks(
+    system_prompt: str | list[dict[str, Any]] | None,
+) -> str | list[dict[str, Any]]:
+    """Turn a pipeline-assembled system prompt into an Anthropic system
+    value with ephemeral-cache breakpoints, so repeated calls reuse the
+    expensive stable portion instead of re-billing it every round.
+
+    The pipeline assembles ``<agent base prompt>`` + ``CONTEXT_CACHE_DELIMITER``
+    + ``## CONTEXT\\n<per-turn context>``. We place up to two cache
+    breakpoints:
+
+      1. The agent base prompt — identical across EVERY turn / user /
+         round for that agent → a long-lived cross-turn cache.
+      2. The ``## CONTEXT`` block — identical across the rounds of one
+         turn's agentic loop (the 12-round, 553k-token loops we measured)
+         → a within-turn cache.
+
+    Each block only gets ``cache_control`` if it clears the length floor
+    (Anthropic rejects caching a too-short block). If nothing qualifies
+    the plain string is returned unchanged — no list overhead, no risk
+    for short prompts (tests, trivial turns). A non-str input (caller
+    already built blocks) is returned untouched.
+
+    Caching is Anthropic-only; OpenAI / Google never reach this — their
+    providers flatten via :func:`coerce_system_prompt_to_text`.
+    """
+    if not isinstance(system_prompt, str) or not system_prompt.strip():
+        return system_prompt
+
+    def _block(text: str, cache: bool) -> dict[str, Any]:
+        b: dict[str, Any] = {"type": "text", "text": text}
+        if cache:
+            b["cache_control"] = {"type": "ephemeral"}
+        return b
+
+    if CONTEXT_CACHE_DELIMITER not in system_prompt:
+        # No per-turn context appended — cache the whole prompt if long
+        # enough (delegates to the single-breakpoint helper).
+        return build_cacheable_system_prompt(cached_prefix=system_prompt)
+
+    prefix, _, ctx = system_prompt.partition(CONTEXT_CACHE_DELIMITER)
+    prefix = prefix.rstrip()
+    ctx_block = ("## CONTEXT\n" + ctx).rstrip() if ctx.strip() else ""
+
+    blocks: list[dict[str, Any]] = [
+        _block(prefix, len(prefix) >= _MIN_CACHEABLE_PREFIX_CHARS),
+    ]
+    if ctx_block:
+        blocks.append(
+            _block(ctx_block, len(ctx_block) >= _MIN_CACHEABLE_PREFIX_CHARS)
+        )
+
+    # If neither block qualified for caching, the block-list buys
+    # nothing — return the original string to keep the request simple.
+    if not any("cache_control" in b for b in blocks):
+        return system_prompt
     return blocks
 
 
@@ -125,6 +191,8 @@ def coerce_system_prompt_to_text(
 
 
 __all__ = [
+    "CONTEXT_CACHE_DELIMITER",
     "build_cacheable_system_prompt",
+    "cacheable_system_blocks",
     "coerce_system_prompt_to_text",
 ]

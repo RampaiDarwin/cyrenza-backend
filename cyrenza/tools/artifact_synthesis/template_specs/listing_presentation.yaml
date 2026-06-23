@@ -5,6 +5,29 @@ guidance: >-
   concrete — specific channels, cadence, budget. Pricing recommendation
   must land before service commitment (lead with the number that matters
   to the seller).
+vertical: residential_real_estate
+sub_domain: Listing
+region: global
+aliases:
+  - "listing presentation"
+  - "listing pitch"
+  - "seller presentation"
+  - "listing appointment presentation"
+  - "win-the-listing presentation"
+document_dna: >-
+  Voice and conventions of a listing presentation (the pitch to win a
+  mandate): (1) The marketing plan is CONCRETE — specific channels, cadence,
+  and budget. (2) The pricing recommendation lands BEFORE the service
+  commitment — lead with the number that matters to the seller. (3) Comparable
+  sales support the price. (4) The service commitment is specific. (5)
+  Persuasive but credible; presented to the seller.
+required_inputs:
+  - The agent and credentials
+  - The local market
+  - The subject property
+  - The comps
+  - The recommended price
+  - The marketing plan
 sections:
   - heading: Agent Introduction and Credentials
     min_words: 240

@@ -1,0 +1,63 @@
+id: disposition_memo
+name: CRE Disposition Memo
+guidance: >-
+  Disposition (sale) memo for a CRE asset. Analyses readiness,
+  market conditions, buyer universe, expected pricing, process
+  design, and recommended execution path. Distinct from
+  acquisition memo — focused on maximising exit value given the
+  completed hold-period business plan.
+vertical: commercial_real_estate
+sub_domain: Dispositions
+region: global
+aliases:
+  - "disposition memo"
+  - "cre disposition memo"
+  - "sale memo"
+  - "asset disposition memo"
+  - "exit memo"
+document_dna: >-
+  Voice and conventions of a CRE disposition memo: (1) Assesses sale readiness
+  honestly. (2) Analyses market conditions, the buyer universe, and expected
+  pricing. (3) Designs the sale process. (4) Focuses on MAXIMISING EXIT VALUE
+  given the hold context — distinct from an acquisition memo. (5) Addresses
+  tax structuring and states a recommended execution path; fund register.
+required_inputs:
+  - The asset and fund context
+  - Sale readiness
+  - Market / pricing analysis
+  - The buyer universe
+  - Expected returns
+  - The process / tax structure
+sections:
+  - heading: Asset + Fund Context
+    min_words: 250
+    required: true
+    guidance: Asset description, location, acquisition date + basis, hold period to date, original business plan vs execution, current NOI, current occupancy.
+  - heading: Sale Readiness Assessment
+    min_words: 400
+    required: true
+    guidance: Business plan execution status (fully stabilised / substantially stabilised / lease-up incomplete). Remaining business-plan steps vs completion at sale. Market-condition fit (hard / soft cycle). Expected buyer appetite.
+  - heading: Market + Pricing Analysis
+    min_words: 500
+    required: true
+    guidance: Submarket + comparable-sales analysis. Applicable cap rates (going-in + stabilised). Recent-transaction cap rates for comparable properties. Cap-rate trend in submarket. Buyer-pool size + depth. Expected pricing range (low / central / high).
+  - heading: Buyer Universe
+    min_words: 400
+    required: true
+    guidance: Institutional buyers (pension, sovereign, open-end fund, non-traded REIT, public REIT). Private equity + syndicators. International capital + 1031 investors. Strategic operators. Per-segment — tier-1 / tier-2 candidates, expected posture, recent-transaction activity, specific prospect list.
+  - heading: Expected Pricing + Returns
+    min_words: 400
+    required: true
+    guidance: Expected gross sale price (low / central / high). Net proceeds after transaction costs + debt payoff + prepayment premium + deferred-maintenance credits. LP returns at each price — hold-period IRR, multiple, profit share. Comparison to underwritten IRR.
+  - heading: Process Design
+    min_words: 450
+    required: true
+    guidance: Process design — fully-marketed (broker-led 2-stage), limited-marketing (pre-selected buyer list, 1-round), bilateral / negotiated (known buyer). Broker selection rationale. Timeline (teaser, CA + data room, IOIs, management presentations, LOIs, exclusivity, close). Process-risk assessment (marketing-leak, employee / tenant disruption).
+  - heading: Tax Structuring
+    min_words: 350
+    required: true
+    guidance: Structure considerations — asset sale vs entity sale (for fee title). § 1031 exchange potential. Installment treatment. State + federal capital-gain + depreciation-recapture impact. Foreign-investor FIRPTA considerations. Partnership-level allocation + buyout implications.
+  - heading: Recommendation
+    min_words: 300
+    required: true
+    guidance: Recommended path (pursue now / delay for execution milestones / recap rather than sell). Expected timing + close-date. Expected proceeds range. Alternative paths if lead-buyer strategy fails.

@@ -12,7 +12,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import pytest_asyncio
 
 
 class TestVaultReadErrorType:
@@ -32,8 +31,9 @@ class TestReaderRaises:
     @pytest.mark.asyncio
     async def test_file_not_found_raises(self):
         """Line-48 placeholder replacement: FileNotFoundError → VaultReadError."""
-        from cyrenza.vault.reader import read_file_content, VaultReadError
         from unittest.mock import AsyncMock, patch
+
+        from cyrenza.vault.reader import VaultReadError, read_file_content
 
         with patch(
             "cyrenza.vault.storage.read_file_bytes",
@@ -46,8 +46,9 @@ class TestReaderRaises:
     @pytest.mark.asyncio
     async def test_storage_io_error_raises(self):
         """Line-51 placeholder replacement: general storage failure."""
-        from cyrenza.vault.reader import read_file_content, VaultReadError
         from unittest.mock import AsyncMock, patch
+
+        from cyrenza.vault.reader import VaultReadError, read_file_content
 
         with patch(
             "cyrenza.vault.storage.read_file_bytes",
@@ -61,7 +62,7 @@ class TestReaderRaises:
     @pytest.mark.asyncio
     async def test_corrupt_bytes_raise(self):
         """Line-92 placeholder replacement: parse failure → VaultReadError."""
-        from cyrenza.vault.reader import _extract_content_from_bytes, VaultReadError
+        from cyrenza.vault.reader import VaultReadError, _extract_content_from_bytes
 
         # Random non-PDF bytes with `pdf` doc type — PyMuPDF will throw.
         bad = b"not a real PDF at all, just random bytes"

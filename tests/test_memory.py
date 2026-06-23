@@ -5,7 +5,7 @@ deduplication, decay scoring, keyword recall with real DB.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -31,7 +31,7 @@ class TestFormatMemoriesForContext:
         mem.memory_type = "preference"
         mem.importance = 0.8
         mem.entities = ["contract", "review"]
-        mem.created_at = datetime.now(timezone.utc)
+        mem.created_at = datetime.now(UTC)
 
         fragments = format_memories_for_context([mem], query="contract review")
         assert len(fragments) == 1
@@ -47,7 +47,7 @@ class TestFormatMemoriesForContext:
         recent.memory_type = "preference"
         recent.importance = 0.5
         recent.entities = []
-        recent.created_at = datetime.now(timezone.utc)
+        recent.created_at = datetime.now(UTC)
 
         # Old memory
         old = MagicMock()
@@ -56,7 +56,7 @@ class TestFormatMemoriesForContext:
         old.memory_type = "preference"
         old.importance = 0.5
         old.entities = []
-        old.created_at = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        old.created_at = datetime(2024, 1, 1, tzinfo=UTC)
 
         fragments = format_memories_for_context([recent, old], query="preference")
         assert len(fragments) == 2
@@ -398,7 +398,7 @@ class TestDecayScoring:
     def test_entity_decays_slower_than_task(self):
         from cyrenza.memory.recall import format_memories_for_context
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         entity_mem = MemoryRow(
             id="e1", tenant_id="t1", user_id="u1", workspace_id="ws1",
             content="John is CTO", memory_type="entity", importance=0.8,
@@ -419,7 +419,7 @@ class TestDecayScoring:
         mem = MemoryRow(
             id="r1", tenant_id="t1", user_id="u1", workspace_id="ws1",
             content="Fresh fact", memory_type="fact", importance=0.5,
-            entities=[], created_at=datetime.now(timezone.utc) - timedelta(hours=1),
+            entities=[], created_at=datetime.now(UTC) - timedelta(hours=1),
         )
         fragments = format_memories_for_context([mem])
         assert fragments[0].recency_score > 0.9
@@ -430,7 +430,7 @@ class TestDecayScoring:
         mem = MemoryRow(
             id="o1", tenant_id="t1", user_id="u1", workspace_id="ws1",
             content="Old preference", memory_type="preference", importance=0.5,
-            entities=[], created_at=datetime.now(timezone.utc) - timedelta(days=365),
+            entities=[], created_at=datetime.now(UTC) - timedelta(days=365),
         )
         fragments = format_memories_for_context([mem])
         assert fragments[0].recency_score < 0.2
@@ -441,7 +441,7 @@ class TestDecayScoring:
         mem = MemoryRow(
             id="f1", tenant_id="t1", user_id="u1", workspace_id="ws1",
             content="Important decision", memory_type="decision", importance=0.9,
-            entities=["Board"], created_at=datetime.now(timezone.utc),
+            entities=["Board"], created_at=datetime.now(UTC),
         )
         fragments = format_memories_for_context([mem])
         assert "[decision]" in fragments[0].content
@@ -457,7 +457,7 @@ class TestMergeResults:
     def test_deduplicates_by_id(self):
         from cyrenza.memory.recall import _merge_results
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         shared = MemoryRow(
             id="shared", tenant_id="t1", user_id="u1", workspace_id="ws1",
             content="Shared", memory_type="fact", importance=0.5,

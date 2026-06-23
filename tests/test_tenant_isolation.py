@@ -11,6 +11,7 @@ to convention.
 from __future__ import annotations
 
 import inspect
+
 import pytest
 
 from cyrenza.rag.vector_store import (

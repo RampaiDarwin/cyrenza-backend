@@ -9,10 +9,11 @@ through UTF-8.
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.tools.artifact_renderers import (
-    RENDERERS, Renderer, RenderSpec, supported_formats,
+    RENDERERS,
+    Renderer,
+    RenderSpec,
+    supported_formats,
 )
 
 
@@ -68,9 +69,16 @@ def test_markdown_renderer_round_trip():
 
 
 def test_html_renderer_round_trip():
+    """Phase G.5 — HTML renderer wraps the fragment in a full
+    HTML5 document. The original body content must reach the
+    rendered output unchanged inside <main>."""
     spec = _spec(content="<p>Hello</p>")
-    out = RENDERERS["html"].render(spec)
-    assert out.decode("utf-8") == "<p>Hello</p>"
+    out = RENDERERS["html"].render(spec).decode("utf-8")
+    assert out.startswith("<!doctype html>")
+    assert '<html lang="' in out
+    assert "<main" in out
+    assert "<p>Hello</p>" in out
+    assert out.rstrip().endswith("</html>")
 
 
 def test_txt_renderer_round_trip():

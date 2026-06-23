@@ -19,7 +19,6 @@ import hmac
 
 import bcrypt
 
-
 ALGO_BCRYPT = "bcrypt"
 ALGO_SHA256 = "sha256"
 

@@ -25,14 +25,11 @@ import pytest
 
 from cyrenza.tools.artifact_synthesis.engine import (
     EngineResult,
-    SynthesisEngineError,
     synthesize_and_review,
-    synthesize_artifact,
 )
 from cyrenza.tools.artifact_synthesis.prompts import (
     build_retry_messages,
     build_reviewer_retry_messages,
-    build_synthesis_messages,
 )
 from cyrenza.tools.artifact_synthesis.reviewer import (
     ReviewerVerdict,
@@ -270,7 +267,8 @@ class TestReviewerChaosMatrix:
         error (was a silent flip in Phase 1). Must raise
         :class:`ReviewerContractError`."""
         from cyrenza.tools.artifact_synthesis.reviewer import (
-            ReviewerContractError, _parse_reviewer_output,
+            ReviewerContractError,
+            _parse_reviewer_output,
         )
         with pytest.raises(ReviewerContractError):
             _parse_reviewer_output(
@@ -282,7 +280,8 @@ class TestReviewerChaosMatrix:
         """Severity 'minor' is not blocking/major; same contradiction
         shape, must raise."""
         from cyrenza.tools.artifact_synthesis.reviewer import (
-            ReviewerContractError, _parse_reviewer_output,
+            ReviewerContractError,
+            _parse_reviewer_output,
         )
         with pytest.raises(ReviewerContractError):
             _parse_reviewer_output(
@@ -351,7 +350,8 @@ class TestReviewerChaosMatrix:
         delivery. Separate code path from generic outage."""
         import cyrenza.tools.artifact_synthesis.reviewer as rev_mod
         from cyrenza.tools.artifact_synthesis.reviewer import (
-            ReviewerSetupError, review_artifact,
+            ReviewerSetupError,
+            review_artifact,
         )
 
         async def _setup_err(**kw):

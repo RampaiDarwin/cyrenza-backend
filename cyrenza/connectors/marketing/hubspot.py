@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 import structlog
@@ -147,7 +147,7 @@ class HubSpotConnector(BaseConnector):
     ) -> SyncResult:
         creds = self._get_creds(ctx)
         result = SyncResult()
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today = datetime.now(UTC).strftime("%Y-%m-%d")
 
         object_types = options.resource_ids or list(_CRM_OBJECTS.keys())
 

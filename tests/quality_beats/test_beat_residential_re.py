@@ -6,7 +6,6 @@ import pytest
 
 from tests.quality_beats.conftest import assert_beat_quality
 
-
 RES_RE_VOCAB = [
     "CMA", "comparable", "adjusted price", "sqm", "listing price",
     "levy", "transfer duty", "agent commission",

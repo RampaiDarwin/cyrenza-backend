@@ -1,0 +1,78 @@
+workflow_id: insurance.specialty.draft-employment-practices-memo
+name: Draft Employment Practices Liability Memo
+
+catalog:
+  vertical: insurance
+  practice_area: specialty
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces an Employment Practices Liability (EPL) renewal
+    recommendation. Covers workforce profile, prior EPL claims,
+    HR-controls assessment, regulatory exposure (federal + state
+    employment law), recommended limit + retention structure, and
+    indicative pricing. Suitable for HR + risk manager + broker
+    discussion.
+  estimated_duration_seconds: 240
+  required_inputs:
+    - id: workforce_data
+      label: Workforce data (headcount, geography, turnover)
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: true
+    - id: claims_history
+      label: 5-year EPL claims + harassment/discrimination/wage-hour matters
+      type: vault_file
+      accepts: [pdf, xlsx]
+      required: false
+    - id: hr_controls_summary
+      label: HR controls (training cadence, EEO policies, complaint procedures)
+      type: text
+      required: true
+
+spec:
+  agent_id: insurance-directors-officers
+  intent: |
+    Produce an EPL (Employment Practices Liability) renewal
+    recommendation memo with limit and deductible analysis.
+  procedure: |
+    1. document_extract on workforce data + claims history.
+    2. firm_knowledge_check on "EPL renewal memo template
+       harassment discrimination wage-hour" for firm structure.
+    3. Identify workforce-driven exposure:
+       - Headcount + geographic distribution (state employment
+         laws vary widely; CA + NY drive higher exposure)
+       - Industry (healthcare + retail + financial services elevated)
+       - Turnover rate (>20% annually elevates exposure)
+       - Recent organizational changes (RIFs, M&A)
+    4. Assess HR controls:
+       - Anti-harassment training cadence (annual minimum standard)
+       - Complaint procedure + non-retaliation policy
+       - EEO policies + pay-equity audits
+       - Background checks + reference processes
+       - Wage-and-hour compliance (FLSA classification)
+    5. Recommend limit + structure:
+       - Limit typically $5M-$25M for mid-market
+       - Self-insured retention $25K-$250K depending on size
+       - Defense-within-limits vs. defense-outside-limits
+       - Wage-hour sublimit (frequently sublimited; surface
+         expressly)
+    6. Generate DOCX memo with: workforce risk assessment, claims
+       history analysis, HR-controls posture, recommended program
+       structure, pricing benchmark, recommended risk-mitigation
+       actions.
+  house_rules: |
+    - Numeric claims must carry [PROV:...] markers.
+    - State-specific exposure: CA + NY + IL + NJ drive elevated
+      premium. State the proportion of workforce in high-exposure
+      states.
+    - Wage-hour: typically sublimited or excluded. Many EPL
+      programs offer sublimits ($1M-$5M) — surface this gap
+      explicitly. Class-action wage-hour exposure can dwarf
+      individual claims.
+    - Defense costs: defense-within-limits erodes available limits;
+      defense-outside-limits is firm-preferred for adequate
+      protection.
+    - Recommended HR controls: training cadence + complaint
+      procedure are foundational. If absent, EPL is a band-aid.
+  output_template_id: null

@@ -21,7 +21,6 @@ from pathlib import Path
 
 import pytest
 
-
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _CYRENZA_ROOT = _REPO_ROOT / "cyrenza"
 
@@ -121,8 +120,11 @@ class TestModelTierDiscipline:
 
     def test_registry_is_the_source_of_truth(self):
         from cyrenza.llm.registry import (
-            BACKGROUND_MODEL, LONG_CONTEXT_MODEL, MODELS,
-            ROUTING_MODEL, TIER_DEFAULTS,
+            BACKGROUND_MODEL,
+            LONG_CONTEXT_MODEL,
+            MODELS,
+            ROUTING_MODEL,
+            TIER_DEFAULTS,
         )
         assert len(MODELS) >= 10
         assert set(TIER_DEFAULTS.keys()) >= {

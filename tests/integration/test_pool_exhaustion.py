@@ -15,10 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import os
-from contextlib import asynccontextmanager
 
 import pytest
-import pytest_asyncio
 import redis.asyncio as aioredis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -165,5 +163,5 @@ async def test_redis_outage_midstream_is_observable():
         # After explicit close, subsequent commands must raise, not hang.
         with pytest.raises(Exception):
             await asyncio.wait_for(client.get("alive-check"), timeout=2.0)
-    except asyncio.TimeoutError:
+    except TimeoutError:
         pytest.fail("Redis client hung after close instead of raising")

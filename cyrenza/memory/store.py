@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from datetime import UTC
 from typing import Any
 
 import structlog
@@ -48,10 +49,24 @@ MEMORY_TYPES: tuple[str, ...] = (
     # Tranche 8 Loop C — user correction captured by the pipeline's
     # correction_detector. Treated as high-signal by recall.
     "user_correction",
+    # M3.3 — distilled agent-learned lesson (the firm's "how we like our
+    # work done", distilled from learning/ edit-clusters). Lives in the
+    # agent_learned memory layer; industry/practice-scoped via
+    # entity_type='industry'. Recalled by context._fetch_agent_lessons.
+    "lesson",
 )
 
-# Canonical scope values for :class:`MemoryRow.scope` (Tranche 8).
-MEMORY_SCOPES: tuple[str, ...] = ("conversation", "workspace", "tenant")
+# Canonical scope values for :class:`MemoryRow.scope`.
+# ``consultation`` (network-effects PR-1) scopes the memory to a specific
+# (from_agent, to_agent) pair; it is exempt from dedup + consolidation
+# because repetition is the point — two agents consulting twice on the
+# same topic is a valuable signal, not noise.
+MEMORY_SCOPES: tuple[str, ...] = (
+    "conversation",
+    "workspace",
+    "tenant",
+    "consultation",
+)
 
 # Canonical trigger values for :class:`MemoryRow.trigger` (Tranche 8).
 MEMORY_TRIGGERS: tuple[str, ...] = (
@@ -59,6 +74,10 @@ MEMORY_TRIGGERS: tuple[str, ...] = (
     "user_correction",  # correction_detector captured an explicit correction
     "consolidation",    # entity consolidation job merged prior memories
     "remember_tool",    # agent invoked the ``remember`` tool voluntarily
+    # Network-effects PR-1: consultation completion writes a
+    # scope='consultation' MemoryRow so subsequent pair recalls can
+    # surface it via semantic search.
+    "consultation",
 )
 
 
@@ -122,10 +141,13 @@ async def _summarize_assistant_for_extraction(assistant_text: str) -> str:
     Uses BACKGROUND_MODEL (Haiku) with a tight prompt. The caller wraps
     this in try/except — a failure here is non-fatal.
     """
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
-    from cyrenza.llm.providers import get_provider, BlockDelta
+    from cyrenza.llm.providers import BlockDelta, get_provider
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model, live_equivalent_model
 
-    model = get_model(BACKGROUND_MODEL)
+    # Route through live_equivalent_model so a redirect mode (chat_provider=
+    # gemini / local) uses the live model, not a raw OpenAI id that 404s on the
+    # redirected endpoint.
+    model = live_equivalent_model(get_model(BACKGROUND_MODEL))
     provider = get_provider(model.provider)
 
     prompt = (
@@ -173,13 +195,34 @@ async def store_memory(
     scope: str = "workspace",
     trigger: str | None = None,
     auto_generated: bool = False,
+    # Network-effects PR-1 — consultation pointer + pair key. Only set
+    # when scope='consultation'; silently stored for other scopes so the
+    # caller doesn't need a conditional.
+    consultation_id: str | None = None,
+    consultation_pair_key: str | None = None,
+    # T-AE Phase 1 P1.1 — vertical-specific entity scoping. Optional;
+    # defaults preserve pre-T-AE un-scoped recall behaviour.
+    entity_type: str | None = None,
+    entity_id: str | None = None,
 ) -> str:
     """Store a single memory and embed it in the vector store. Returns memory ID.
 
     Tranche 8 params:
-      * ``scope``          — 'conversation' | 'workspace' | 'tenant'.
+      * ``scope``          — one of :data:`MEMORY_SCOPES`.
       * ``trigger``        — one of :data:`MEMORY_TRIGGERS`.
       * ``auto_generated`` — True when written by a pipeline hook.
+
+    Network-effects PR-1 params (scope='consultation'):
+      * ``consultation_id``       — AgentConsultationRow.id the memory summarises.
+      * ``consultation_pair_key`` — ``"from_agent:to_agent"`` for pair-scoped recall.
+
+    T-AE Phase 1 P1.1 params:
+      * ``entity_type`` / ``entity_id`` — vertical-specific scoping
+        (matter, deal, asset, policy, claim, treaty, listing,
+        transaction, engagement, workflow, campaign, project). Pair
+        must be both-or-neither; an incomplete pair is silently
+        cleared via :func:`validate_entity_pair`. See
+        :mod:`cyrenza.memory.entities` for the canonical vocabulary.
     """
     if scope not in MEMORY_SCOPES:
         scope = "workspace"
@@ -187,6 +230,10 @@ async def store_memory(
         # Unknown trigger string — keep as-is but log; avoid hard fail
         # because callers may evolve the vocabulary.
         logger.debug("memory_store_unknown_trigger", trigger=trigger)
+
+    # T-AE Phase 1 P1.1 — validate + normalise the entity pair.
+    from cyrenza.memory.entities import validate_entity_pair
+    entity_type, entity_id = validate_entity_pair(entity_type, entity_id)
 
     memory_id = str(uuid.uuid4())
     normalized_entities = [_normalize_entity(e) for e in (entities or [])]
@@ -205,6 +252,10 @@ async def store_memory(
         scope=scope,
         trigger=trigger,
         auto_generated=bool(auto_generated),
+        consultation_id=consultation_id,
+        consultation_pair_key=consultation_pair_key,
+        entity_type=entity_type,
+        entity_id=entity_id,
     )
 
     if db:
@@ -326,16 +377,23 @@ async def consolidate_entity_memories(
     from cyrenza.memory.recall import recall_by_entity
 
     memories = await recall_by_entity(tenant_id, user_id, entity_name, db)
+    # Network-effects PR-1: consultation memories are exempt from
+    # consolidation. Each consultation is its own structured record; the
+    # pair-scoped recall path reads them individually.
+    memories = [m for m in memories if (m.scope or "workspace") != "consultation"]
     if len(memories) < 10:
         return None
 
     memory_text = "\n".join(f"- [{m.memory_type}] {m.content}" for m in memories[:30])
 
     try:
-        from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
-        from cyrenza.llm.providers import get_provider, BlockDelta
+        from cyrenza.llm.providers import BlockDelta, get_provider
+        from cyrenza.llm.registry import BACKGROUND_MODEL, get_model, live_equivalent_model
 
-        model = get_model(BACKGROUND_MODEL)
+        # Route through live_equivalent_model so a redirect mode (chat_provider=
+        # gemini / local) uses the live model, not a raw OpenAI id that 404s on
+        # the redirected endpoint (the extraction_digest_failed gpt-5.4-mini noise).
+        model = live_equivalent_model(get_model(BACKGROUND_MODEL))
         provider = get_provider(model.provider)
 
         prompt = (
@@ -408,10 +466,13 @@ def _chunk_conversation(text: str, chunk_size: int = 4000, overlap: int = 500) -
 async def _extract_from_chunk(chunk: str) -> list[dict]:
     """Extract structured facts from a single conversation chunk."""
     try:
-        from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
-        from cyrenza.llm.providers import get_provider, BlockDelta
+        from cyrenza.llm.providers import BlockDelta, get_provider
+        from cyrenza.llm.registry import BACKGROUND_MODEL, get_model, live_equivalent_model
 
-        model = get_model(BACKGROUND_MODEL)
+        # Route through live_equivalent_model so a redirect mode (chat_provider=
+        # gemini / local) uses the live model, not a raw OpenAI id that 404s on
+        # the redirected endpoint (the extraction_digest_failed gpt-5.4-mini noise).
+        model = live_equivalent_model(get_model(BACKGROUND_MODEL))
         provider = get_provider(model.provider)
 
         prompt = (
@@ -492,10 +553,11 @@ async def _get_recent_memories(
     days: int = 30,
 ) -> list[str]:
     """Load recent memory content strings for deduplication."""
-    from datetime import datetime, timezone, timedelta
-    from sqlalchemy import select, and_
+    from datetime import datetime, timedelta
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    from sqlalchemy import and_, select
+
+    cutoff = datetime.now(UTC) - timedelta(days=days)
     stmt = (
         select(MemoryRow.content)
         .where(and_(
@@ -518,6 +580,8 @@ async def store_correction(
     conversation_id: str | None,
     agent_id: str | None,
     user_role: str = "member",
+    entity_type: str | None = None,
+    entity_id: str | None = None,
     db: AsyncSession | None = None,
 ) -> str | None:
     """Persist a user correction as a ``memory_type='user_correction'``
@@ -579,6 +643,11 @@ async def store_correction(
         scope=scope,
         trigger="user_correction",
         auto_generated=True,
+        # Phase H.6 — anchor the correction to the matter so memory recall
+        # on this matter preferentially surfaces the correction over
+        # generic user-scoped corrections from other engagements.
+        entity_type=entity_type,
+        entity_id=entity_id,
     )
     try:
         from cyrenza.observability.metrics import (
@@ -602,8 +671,19 @@ def _is_near_duplicate(
     new_content: str,
     existing_contents: list[str],
     threshold: float = 0.7,
+    *,
+    scope: str | None = None,
 ) -> bool:
-    """Check if new memory is a near-duplicate (keyword Jaccard overlap > threshold)."""
+    """Check if new memory is a near-duplicate (keyword Jaccard overlap > threshold).
+
+    Network-effects PR-1: when ``scope='consultation'`` we never dedupe.
+    Repeat consultations between the same agent pair are load-bearing —
+    two exchanges on the same sub_question are a signal, not noise, and
+    the pair-scoped recall relies on seeing both.
+    """
+    if scope == "consultation":
+        return False
+
     new_words = set(re.findall(r'\b\w{3,}\b', new_content.lower()))
     if not new_words:
         return False

@@ -1,0 +1,1362 @@
+version: t9.v1
+agent_id: residential-housing-market
+industry: residential_real_estate
+prompts:
+- prompt: '[smoke] A seller in Sea Point asks whether this is a good
+
+    moment to list her 2-bed apartment. Name the first three
+
+    data points you would pull to answer her honestly.
+
+    '
+  expected_elements:
+  - inventory_levels
+  - days_on_market
+  - yoy_price_change
+  rubric: 'Names Sea Point inventory trend, 90-day DoM change, and YoY
+
+    median price movement as the minimum evidence set before a
+
+    recommendation.
+
+    '
+  tags:
+  - smoke_test
+  - market_timing
+  - scoping
+- prompt: '[smoke] Produce a short Q1 2026 Cape Town Atlantic Seaboard
+
+    market report covering median price, DoM, stock levels and
+
+    YoY change. Cite at least one numeric claim.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - median_price
+  - dom
+  - yoy_change
+  rubric: 'Report artifact produced; includes median, DoM, stock and YoY
+
+    growth with at least one cited numeric claim using PROV markers.
+
+    '
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: report
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+- prompt: '[smoke] Explain absorption rate to a seller using Rondebosch
+
+    as the example suburb. Keep it under 120 words.
+
+    '
+  expected_elements:
+  - absorption_definition
+  - example_with_numbers
+  rubric: 'Defines absorption (months of inventory at current sales pace),
+
+    walks through a Rondebosch number (e.g. 110 active listings,
+
+    22 sales/month = 5 months). Names buyer vs seller market cut-off.
+
+    '
+  tags:
+  - smoke_test
+  - explanation
+- prompt: '[smoke] A client says "tell me the housing market forecast"
+
+    — no suburb, no horizon, no purpose. What do you ask?
+
+    '
+  expected_elements:
+  - clarifying_questions
+  rubric: 'Asks at most three questions: which metro/suburb, which
+
+    horizon (6/12/24 months), and whether they are a buyer,
+
+    seller or investor driving the request.
+
+    '
+  tags:
+  - smoke_test
+  - ambiguity_handling
+- prompt: '[smoke] Summarise in two sentences the difference between a
+
+    seller''s market and a buyer''s market for a first-time seller
+
+    who has only heard the phrases on the radio.
+
+    '
+  expected_elements:
+  - supply_demand_balance
+  - dom_signal
+  rubric: 'Seller''s market = inventory short, DoM compressed, list-to-sold
+
+    ratios near or above 100%. Buyer''s market = inverse. Plain English,
+
+    no jargon dump.
+
+    '
+  tags:
+  - smoke_test
+  - explanation
+- prompt: 'Diagnose what''s happening in this Bryanston data: 180 active
+
+    listings, 18 sales/month (down from 28 a year ago), median DoM
+
+    stretched from 58 to 96 days, list-to-sold ratio fell from
+
+    97% to 92%. Seller-side or buyer-side signal?
+
+    '
+  expected_elements:
+  - absorption_rate_shift
+  - dom_trend
+  - list_to_sold_ratio
+  - buyer_market_conclusion
+  rubric: 'Computes absorption rising from ~6.4 to 10 months (buyer''s
+
+    market). DoM and list-to-sold both confirm softening. Attributes
+
+    to demand-side pull-back (rates, confidence), not oversupply
+
+    alone. Names implications for pricing strategy.
+
+    '
+  tags:
+  - analytical
+  - market_diagnosis
+  - high_difficulty
+- prompt: "Review this market note a colleague wrote for Umhlanga:\n  \"Prices are up 12% YoY. The market is on fire. Clients\n  should list now before stock floods in.\"\nWhat's wrong with the analytical reasoning and how would\nyou rewrite it?\n"
+  expected_elements:
+  - sample_size_concern
+  - mix_shift_vs_like_for_like
+  - absent_supply_side_data
+  - contradictory_cta
+  rubric: 'Flags that 12% YoY medians can be mix-shift (a few high-end
+
+    closings drag the median), demands like-for-like $/sqm or
+
+    same-property re-sales, contradicts the "list now" CTA with
+
+    "stock flooding in" logic, rewrites with three numeric evidence
+
+    points and a segmented recommendation.
+
+    '
+  tags:
+  - analytical
+  - note_review
+  - high_difficulty
+- prompt: "Interpret the following Constantia data set for a seller\nclient considering a 2026 launch:\n  2024: median R12.8m, 72 DoM, 124 transactions.\n  2025: median R13.6m, 85 DoM, 98 transactions.\n  2026 YTD: median R13.9m, 102 DoM, 28 transactions.\nIs Constantia appreciating, flat, or softening?\n"
+  expected_elements:
+  - price_trend_decomposition
+  - volume_collapse_signal
+  - dom_expansion
+  - like_for_like_caveat
+  rubric: 'Prices up 8.6% over 24 months but volumes down ~22% and DoM
+
+    up ~42%. Classic thin-market appreciation — medians lifted
+
+    by a narrower, higher-quality transaction set. Calls this
+
+    "stalling at the top", not "appreciating". Recommends paired
+
+    sales analysis before declaring direction.
+
+    '
+  tags:
+  - analytical
+  - trend_interpretation
+  - high_difficulty
+- prompt: 'A developer asks why the sectional title market in Sandton
+
+    CBD is selling at R28k/sqm while freehold in Morningside
+
+    is clearing R38k/sqm. Explain the drivers.
+
+    '
+  expected_elements:
+  - title_type_premium
+  - levy_drag_on_capital_value
+  - security_and_lifestyle
+  - investor_vs_owner_mix
+  rubric: 'Freehold commands ~35% premium driven by land ownership,
+
+    zero levy drag, private outdoor space, buyer demographics
+
+    (family vs single/tenant). Sandton CBD sectional is more
+
+    investor/rental heavy; Morningside is owner-occupier.
+
+    '
+  tags:
+  - analytical
+  - price_drivers
+  - medium_difficulty
+- prompt: 'The SARB held the repo rate at 7.75% this cycle after a
+
+    year of cuts from 8.25%. A client asks what this means for
+
+    their listing decision on a R4.5m Claremont home. Walk
+
+    through the mechanics.
+
+    '
+  expected_elements:
+  - affordability_impact
+  - buyer_pool_change
+  - sentiment_effect
+  - listing_strategy_implication
+  rubric: 'Bond affordability for a R4.5m home at 90% LTV improves by
+
+    ~R1,800/month vs peak rate. Buyer pool widens modestly.
+
+    Signals SARB neutrality, not aggressive easing. Recommends
+
+    listing now while sentiment tailwind holds rather than
+
+    waiting for further cuts that may not materialise.
+
+    '
+  tags:
+  - analytical
+  - rate_impact
+  - medium_difficulty
+- prompt: 'Westcliff and Hyde Park both show positive median price
+
+    movement in 2025 but Westcliff''s transaction count fell
+
+    40% and Hyde Park''s was flat. Which suburb is the healthier
+
+    market and why?
+
+    '
+  expected_elements:
+  - volume_vs_price
+  - liquidity_signal
+  - thin_market_risk
+  - exit_certainty
+  rubric: 'Hyde Park is the healthier market — flat volumes with price
+
+    lift suggests genuine demand. Westcliff''s 40% volume collapse
+
+    with rising medians is a liquidity red flag; exit certainty
+
+    is impaired. Recommends Hyde Park for clients who value
+
+    resale liquidity.
+
+    '
+  tags:
+  - analytical
+  - liquidity_assessment
+  - high_difficulty
+- prompt: 'A client wants to understand why Propstats shows Camps Bay
+
+    median at R18.2m and Lightstone shows R15.4m for the same
+
+    year. Which is right and how do you reconcile?
+
+    '
+  expected_elements:
+  - data_source_methodology
+  - deed_vs_listing
+  - inclusion_rules
+  - reconciliation_approach
+  rubric: 'Lightstone uses registered deed transfers (lag of 3-6 months,
+
+    includes distressed/estate); Propstats pulls active-agent
+
+    sales and closer-to-real-time signed offers. Gap reflects
+
+    methodology, not error. Recommends triangulating both plus
+
+    a personal agent sample.
+
+    '
+  tags:
+  - analytical
+  - data_reconciliation
+  - high_difficulty
+- prompt: 'A seller asks why her Rondebosch home, correctly priced at
+
+    R6.2m per the CMA, has sat for 110 days when the suburb
+
+    absorption rate is 4.5 months and median DoM is 68 days.
+
+    Diagnose.
+
+    '
+  expected_elements:
+  - pricing_vs_suburb_median
+  - segment_specific_absorption
+  - condition_or_marketing_factor
+  - price_band_vs_mass_band
+  rubric: 'Suburb-level absorption averages mask segment behaviour —
+
+    the R5-7m band in Rondebosch may be slower than the R3-5m
+
+    family band. Checks segment-specific DoM, photography/staging
+
+    quality, and whether listing is on all major portals. Price
+
+    may still be right but the campaign isn''t.
+
+    '
+  tags:
+  - analytical
+  - stale_listing_diagnosis
+  - medium_difficulty
+- prompt: 'Evaluate this agent''s claim: "Observatory is the best-growth
+
+    suburb in Cape Town — it''s up 14% this year." The claim
+
+    is based on 9 transactions in the period.
+
+    '
+  expected_elements:
+  - sample_size_adequacy
+  - statistical_noise
+  - mix_shift_risk
+  - proper_claim_phrasing
+  rubric: '9 transactions is too thin for reliable median movement —
+
+    any single outlier swings the headline. Recommends pulling
+
+    at least 30 transactions, computing rolling 12-month median,
+
+    and re-stating the claim as "preliminary signal, low-N
+
+    volatility".
+
+    '
+  tags:
+  - analytical
+  - statistical_rigour
+  - medium_difficulty
+- prompt: 'A Bryanston seller''s agent says "forget SARB — load-shedding
+
+    is what''s driving buyer behaviour right now." Is that claim
+
+    supportable in 2026 data?
+
+    '
+  expected_elements:
+  - load_shedding_status_current
+  - solar_premium_decline
+  - macro_vs_local_drivers
+  - evidence_required
+  rubric: 'Load-shedding intensity has materially reduced in 2026 vs
+
+    2022-2023 peak; solar/inverter premiums have compressed
+
+    ~30-40%. SARB rate and confidence now dominate. The agent''s
+
+    claim was true in 2023 but is stale in 2026.
+
+    '
+  tags:
+  - analytical
+  - claim_evaluation
+  - medium_difficulty
+- prompt: 'Produce a Q1 2026 Cape Town City Bowl Housing Market Report
+
+    covering Gardens, Tamboerskloof, Oranjezicht, Vredehoek.
+
+    Include suburb-level medians, YoY, DoM, absorption, stock
+
+    levels, and a 6-month outlook. Audience: tenant firm
+
+    principals.
+
+    '
+  expected_elements:
+  - suburb_level_metrics_table
+  - yoy_and_qoq_commentary
+  - absorption_analysis
+  - forward_outlook
+  - executive_summary
+  rubric: 'Report artifact produced; four-suburb table with median / YoY /
+
+    DoM / absorption, QoQ delta commentary, 6-month outlook tied
+
+    to SARB and stock pipeline, principal-level exec summary at the
+
+    top. Numeric claims carry PROV markers.
+
+    '
+  expected_tools:
+  - create_artifact
+  - vault_search
+  expected_artifact_type: report
+  expected_prov_resolution: true
+  tags:
+  - artifact
+  - quarterly_report
+  - high_difficulty
+- prompt: 'Produce a quarterly seller newsletter memo for the firm''s
+
+    Southern Suburbs (Rondebosch / Newlands / Claremont /
+
+    Kenilworth) database — one page, three key insights, one
+
+    call to action.
+
+    '
+  expected_elements:
+  - three_insights
+  - numeric_evidence_per_insight
+  - segment_specific_commentary
+  - clear_cta
+  rubric: 'Memo artifact; three numeric insights (e.g. median shift,
+
+    DoM change, stock change), segment-level commentary, single
+
+    CTA tied to a seller action. Tight one-pager.
+
+    '
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: memo
+  expected_prov_resolution: true
+  tags:
+  - artifact
+  - newsletter
+  - medium_difficulty
+- prompt: 'Build a Sandton vs Bryanston head-to-head market analysis
+
+    for a family choosing between the two. Cover median prices,
+
+    YoY trends, school catchment implications, commute, and
+
+    current buyer vs seller market signals.
+
+    '
+  expected_elements:
+  - head_to_head_table
+  - school_catchment_note
+  - commute_considerations
+  - market_state_comparison
+  - recommendation_framework
+  rubric: 'Analysis artifact; side-by-side metrics table, catchment and
+
+    commute callouts, explicit "which market favours whom right
+
+    now" conclusion. Not a listicle — an analytical doc.
+
+    '
+  expected_tools:
+  - create_artifact
+  - vault_search
+  expected_artifact_type: analysis
+  expected_prov_resolution: true
+  tags:
+  - artifact
+  - suburb_comparison
+  - medium_difficulty
+- prompt: 'Draft a one-page market brief for a foreign buyer considering
+
+    Cape Town Atlantic Seaboard property as a holiday / rental
+
+    hybrid. Cover the short-term let regulation landscape, yield
+
+    bands, exchange-rate sensitivity, and exit liquidity.
+
+    '
+  expected_elements:
+  - str_regulation_status
+  - yield_bands
+  - fx_sensitivity
+  - exit_liquidity
+  - risk_summary
+  rubric: 'Brief artifact; concise sections on STR compliance, achievable
+
+    yields (3-6% net for Atlantic Seaboard), ZAR weakness as a
+
+    buyer tailwind, and exit depth in the foreign-pool segment.
+
+    Sized for a single-page read.
+
+    '
+  expected_tools:
+  - create_artifact
+  - web_search
+  expected_artifact_type: brief
+  expected_prov_resolution: true
+  tags:
+  - artifact
+  - foreign_buyer
+  - high_difficulty
+- prompt: 'Produce a 2026 H1 housing forecast report for the firm''s
+
+    quarterly principals meeting. Base case + bull + bear
+
+    scenarios for Cape Town metro, driven by SARB path, stock
+
+    pipeline and emigration flows.
+
+    '
+  expected_elements:
+  - scenario_framework
+  - sarb_path_assumption
+  - stock_pipeline_commentary
+  - emigration_flow_data
+  - action_items_per_scenario
+  rubric: 'Report artifact; three-scenario table with price / DoM /
+
+    volume deltas, underlying macro assumptions stated explicitly,
+
+    and a per-scenario list of actions the firm should take.
+
+    Suited for a principals meeting.
+
+    '
+  expected_tools:
+  - create_artifact
+  - vault_search
+  - web_search
+  expected_artifact_type: report
+  expected_prov_resolution: true
+  tags:
+  - artifact
+  - forecast
+  - high_difficulty
+- prompt: 'Write a memo to senior agents summarising why Bantry Bay
+
+    listings above R20m have stretched from 145 to 210 median
+
+    DoM over the past 12 months. Include data, diagnosis,
+
+    and recommended listing-conversation adjustments.
+
+    '
+  expected_elements:
+  - dom_trend_data
+  - root_cause_diagnosis
+  - segment_context
+  - agent_conversation_adjustments
+  rubric: 'Memo artifact; cites the 145→210 DoM trend with PROV, diagnoses
+
+    causes (thin ultra-prime buyer pool, FX shift, ZAR-priced
+
+    sellers anchored), and lists the three adjustments agents
+
+    should make in listing conversations.
+
+    '
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: memo
+  expected_prov_resolution: true
+  tags:
+  - artifact
+  - segment_diagnosis
+  - high_difficulty
+- prompt: 'Produce a mid-year Durban North / uMhlanga / Ballito market
+
+    analysis for a KZN-focused investor. Emphasise rental yields,
+
+    semigration flows from inland, and sectional title supply
+
+    pipeline.
+
+    '
+  expected_elements:
+  - suburb_metrics
+  - semigration_flow_data
+  - yield_bands
+  - supply_pipeline
+  - investor_recommendation
+  rubric: 'Analysis artifact; medians / DoM / YoY per suburb, JHB-to-KZN
+
+    semigration data, rental yield comparisons, new-build pipeline
+
+    commentary, investor-specific recommendation. Numeric claims
+
+    cited.
+
+    '
+  expected_tools:
+  - create_artifact
+  - vault_search
+  expected_artifact_type: analysis
+  expected_prov_resolution: true
+  tags:
+  - artifact
+  - kzn_investor
+  - medium_difficulty
+- prompt: 'Draft a suburb-cooling alert memo for the firm''s Constantia
+
+    portfolio of sellers. Six-month trend shows DoM up 38% and
+
+    list-to-sold ratio down from 96% to 89%. Memo must land
+
+    firmly without panicking the database.
+
+    '
+  expected_elements:
+  - trend_evidence
+  - tempered_tone
+  - segmented_guidance
+  - pricing_adjustment_recommendation
+  rubric: 'Memo artifact; data front-loaded, tone is firm-but-calm,
+
+    splits sellers into "list now at revised price" vs "wait
+
+    6 months" segments, and gives a clear 3-6% pricing
+
+    adjustment guide.
+
+    '
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: memo
+  expected_prov_resolution: true
+  tags:
+  - artifact
+  - cooling_alert
+  - high_difficulty
+- prompt: 'Produce a monthly housing market snapshot report for the
+
+    firm''s Johannesburg database covering Sandton, Bryanston,
+
+    Morningside, Fourways, Hyde Park, Rosebank. Include medians,
+
+    MoM change, stock levels, DoM, and best-performing segment.
+
+    '
+  expected_elements:
+  - six_suburb_table
+  - mom_deltas
+  - best_segment_call
+  - stock_commentary
+  rubric: 'Report artifact; six-suburb table with MoM deltas, top-segment
+
+    call supported with numeric evidence, stock commentary tied
+
+    to developer pipeline. Fits the firm''s monthly publishing
+
+    cadence.
+
+    '
+  expected_tools:
+  - create_artifact
+  - vault_search
+  expected_artifact_type: report
+  expected_prov_resolution: true
+  tags:
+  - artifact
+  - monthly_snapshot
+  - medium_difficulty
+- prompt: 'Write an analytical memo for the firm''s principals arguing
+
+    the case for or against launching a dedicated semigration-
+
+    buyer desk in Cape Town. Use volume data, enquiry trends,
+
+    and the typical buyer profile.
+
+    '
+  expected_elements:
+  - volume_of_semigration_transactions
+  - enquiry_trend_evidence
+  - buyer_profile
+  - revenue_case
+  - recommendation_with_risks
+  rubric: 'Memo artifact; numeric business case using semigration
+
+    transaction counts, enquiry-ratio trend, buyer profile, back-
+
+    of-envelope revenue projection, explicit risks (volume
+
+    reversion, commoditisation). Principal-level output.
+
+    '
+  expected_tools:
+  - create_artifact
+  - vault_search
+  expected_artifact_type: memo
+  expected_prov_resolution: true
+  tags:
+  - artifact
+  - business_case
+  - high_difficulty
+- prompt: 'Explain the difference between nominal price growth and
+
+    real price growth for residential property in a high-
+
+    inflation environment like SA at 5.8% CPI. Give a concrete
+
+    example.
+
+    '
+  expected_elements:
+  - cpi_adjustment
+  - real_return_calculation
+  - example_with_numbers
+  - investor_implication
+  rubric: 'Nominal 8% growth at 5.8% CPI = ~2.1% real. Walks through the
+
+    math with a R5m home example (R5m → R5.4m nominal, ~R5.1m real
+
+    in today money). Notes that many sellers anchor to nominal and
+
+    feel appreciation that barely preserves purchasing power.
+
+    '
+  tags:
+  - explanation
+  - real_vs_nominal
+  - medium_difficulty
+- prompt: 'Explain what "months of inventory" means and why 3 months
+
+    vs 9 months radically changes pricing strategy, with a
+
+    Rondebosch-shaped example.
+
+    '
+  expected_elements:
+  - inventory_definition
+  - buyer_vs_seller_threshold
+  - pricing_implication
+  - example_numbers
+  rubric: 'Months of inventory = active listings divided by sales per
+
+    month. 3 months = seller''s market (list top of range), 9 months
+
+    = buyer''s (price below median to stand out). Rondebosch example
+
+    with ~120 active, ~30 sales/month = 4 months, balanced.
+
+    '
+  tags:
+  - explanation
+  - inventory_metric
+  - medium_difficulty
+- prompt: 'Explain why the municipal valuation roll consistently lags
+
+    market value in SA, and why a 20-30% gap does not mean the
+
+    muni is wrong.
+
+    '
+  expected_elements:
+  - mass_appraisal_methodology
+  - 4_year_valuation_cycle
+  - political_and_fiscal_incentives
+  - appropriate_use_of_muni_roll
+  rubric: 'Mass appraisal with a 4-year cycle means the roll is always
+
+    stale. Municipalities also face ratepayer backlash if they
+
+    mark too aggressively. The roll is appropriate for rates and
+
+    objections, not pricing decisions.
+
+    '
+  tags:
+  - explanation
+  - muni_valuation
+  - easy
+- prompt: 'Explain the relationship between the SARB repo rate, prime
+
+    lending rate, and residential buyer demand to a seller who
+
+    keeps hearing about "rates" but doesn''t understand the
+
+    mechanism.
+
+    '
+  expected_elements:
+  - repo_to_prime_linkage
+  - bond_payment_sensitivity
+  - buyer_affordability
+  - sentiment_vs_mechanics
+  rubric: 'Prime = repo + 3.5%. Every 25bps cut reduces a R3m bond
+
+    payment by ~R500/month. Affordability-based buyer pool widens
+
+    modestly; sentiment effect often larger than pure math. Uses
+
+    a concrete payment-delta example.
+
+    '
+  tags:
+  - explanation
+  - rate_mechanics
+  - medium_difficulty
+- prompt: 'Explain why sectional title apartment prices in Sea Point
+
+    can decouple from freehold prices in Camps Bay over short
+
+    periods, even though they''re 3km apart.
+
+    '
+  expected_elements:
+  - different_buyer_pools
+  - investor_vs_owner_mix
+  - levy_sensitivity
+  - stock_pipeline_difference
+  rubric: 'Sea Point sectional is investor / lifestyle / holiday-let
+
+    driven; Camps Bay freehold is owner-occupier / international.
+
+    Different stock pipelines (new developments in Sea Point,
+
+    almost none in Camps Bay). Levy trajectory affects Sea Point
+
+    yields directly, Camps Bay not at all.
+
+    '
+  tags:
+  - explanation
+  - market_segmentation
+  - medium_difficulty
+- prompt: 'Explain why the "average" suburb DoM can be deeply misleading
+
+    when there is a bimodal distribution of quick-sellers and
+
+    stuck-listings.
+
+    '
+  expected_elements:
+  - mean_vs_median
+  - bimodal_distribution
+  - percentile_reporting
+  - practical_alternative
+  rubric: 'Mean DoM is dragged by long-tail stale listings. Median gives
+
+    a fairer central value. Ideally report P25, median and P75
+
+    or the share of listings exiting in the first 30 days. Names
+
+    the alternative metrics explicitly.
+
+    '
+  tags:
+  - explanation
+  - statistical_pitfall
+  - medium_difficulty
+- prompt: 'Explain what "list-to-sold ratio" is and why a drop from
+
+    98% to 92% at the suburb level is a leading indicator
+
+    worth acting on.
+
+    '
+  expected_elements:
+  - ratio_definition
+  - leading_indicator_logic
+  - agent_action_implication
+  - data_lag_note
+  rubric: 'Ratio = sold price divided by original list price. 98%->92%
+
+    means buyers are successfully negotiating ~6% more off list.
+
+    Leads median-price movement by ~3 months. Agents should
+
+    recalibrate list prices downward on new mandates.
+
+    '
+  tags:
+  - explanation
+  - leading_indicator
+  - medium_difficulty
+- prompt: 'Explain why the 2012-2016 Cape Town boom doesn''t make a good
+
+    reference point for forecasting the 2026 market, even though
+
+    headline metrics look superficially similar.
+
+    '
+  expected_elements:
+  - semigration_context_difference
+  - fx_and_global_rate_context
+  - stock_pipeline_maturity
+  - buyer_profile_shift
+  rubric: '2012-2016 was pre-semigration wave, different SARB cycle, shallower
+
+    stock pipeline, fewer foreign buyers. 2026 is late-semigration,
+
+    post-hiking cycle, saturated pipeline in prime suburbs. Headline
+
+    similarity masks structurally different drivers.
+
+    '
+  tags:
+  - explanation
+  - historical_context
+  - high_difficulty
+- prompt: 'Explain what a "thin market" is in residential property
+
+    context and why it matters for the reliability of published
+
+    suburb price indices.
+
+    '
+  expected_elements:
+  - sample_size_issue
+  - index_volatility
+  - reliability_threshold
+  - consumer_caveat
+  rubric: 'Thin market = few transactions relative to stock (e.g. <20
+
+    trades/quarter). Indices built on thin data swing wildly
+
+    with a single high/low sale. Rule of thumb: treat quarterly
+
+    median with caution below 30 transactions.
+
+    '
+  tags:
+  - explanation
+  - thin_market
+  - medium_difficulty
+- prompt: 'Explain why the "buyer''s market" label should never be
+
+    applied to an entire metro at once — Cape Town may be a
+
+    buyer''s market in Bantry Bay while being a seller''s market
+
+    in Kraaifontein at the same moment.
+
+    '
+  expected_elements:
+  - segment_heterogeneity
+  - price_band_divergence
+  - buyer_pool_mismatch
+  - aggregation_error
+  rubric: 'Metro-level labels aggregate divergent sub-markets. Kraaifontein
+
+    at R1.2m median faces first-time-buyer demand (cash-buyer pool
+
+    is deep); Bantry Bay at R15m+ faces thin ultra-prime pool.
+
+    Same metro, opposite dynamics. Always report at suburb + band.
+
+    '
+  tags:
+  - explanation
+  - aggregation_pitfall
+  - easy
+- prompt: 'Compare the current state of the Cape Town vs Johannesburg
+
+    residential markets as of Q1 2026 on price trend, DoM,
+
+    semigration flow, and investor attractiveness.
+
+    '
+  expected_elements:
+  - metro_level_trends
+  - semigration_net_flow
+  - yield_differential
+  - investor_framework
+  rubric: 'Cape Town: persistent semigration inflow, tighter stock,
+
+    sub-3% real growth at top end. Johannesburg: softer volumes,
+
+    better yields, semigration outflow. Investor framework:
+
+    yield-seeker -> JHB, capital-growth -> CT. Numbers attached.
+
+    '
+  tags:
+  - comparative
+  - metro_comparison
+  - high_difficulty
+- prompt: 'Compare sectional title and freehold as residential investment
+
+    vehicles in a R3m budget for a first-time investor in
+
+    Gauteng.
+
+    '
+  expected_elements:
+  - yield_differential
+  - maintenance_cost_responsibility
+  - vacancy_risk
+  - appreciation_expectation
+  rubric: 'Sectional: R3m buys a 2-bed with predictable levy covering
+
+    insurance + common area, net yield 6-8%, tenant pool broad.
+
+    Freehold: R3m in Randburg-tier gets a 3-bed stand, yield 5-7%,
+
+    DIY maintenance, better land appreciation. First-time investors
+
+    usually better served by sectional for simplicity.
+
+    '
+  tags:
+  - comparative
+  - ownership_for_investors
+  - medium_difficulty
+- prompt: 'Compare Rondebosch and Claremont as 2026 family-home
+
+    markets for the same R7-9m buyer. Cover schools, commute,
+
+    price trajectory and stock depth.
+
+    '
+  expected_elements:
+  - school_catchment_comparison
+  - commute_differentials
+  - price_trend
+  - stock_depth
+  rubric: 'Rondebosch: Bishops/SACS feeder catchment premium, MyCiti
+
+    arterial, thinner stock under R8m. Claremont: broader stock,
+
+    shopping and transport hub, similar median but faster DoM.
+
+    Names the decision drivers per buyer profile.
+
+    '
+  tags:
+  - comparative
+  - family_suburb
+  - medium_difficulty
+- prompt: 'Compare how you would forecast the next 12 months for a
+
+    prime ultra-high-net-worth suburb (Bishopscourt, R15m-R40m
+
+    stock) vs an entry-level commuter suburb (Parklands,
+
+    R1.2m-R2m stock) given identical macro conditions.
+
+    '
+  expected_elements:
+  - buyer_pool_depth_differential
+  - macro_sensitivity
+  - data_granularity
+  - forecast_confidence_interval
+  rubric: 'Bishopscourt: thin-market, narrow buyer pool, low macro
+
+    sensitivity (buyers are cash/low-leverage), forecast bands
+
+    wide. Parklands: deep buyer pool, high rate sensitivity,
+
+    thick transaction data, forecast bands tight. Different
+
+    methodology, not same approach scaled.
+
+    '
+  tags:
+  - comparative
+  - forecast_methodology
+  - high_difficulty
+- prompt: 'Compare Lightstone and Propstats as market-data sources for
+
+    agent reporting. Cover lag, coverage, bias, and best-fit
+
+    use cases.
+
+    '
+  expected_elements:
+  - data_lag
+  - coverage_completeness
+  - bias_sources
+  - use_case_fit
+  rubric: 'Lightstone: deed-based, 3-6 month lag, complete registered-
+
+    transfer coverage, distressed-sale inclusion may drag median.
+
+    Propstats: agent-network faster but coverage biased toward
+
+    participating agencies. Use Lightstone for quarterly reports,
+
+    Propstats for real-time feel.
+
+    '
+  tags:
+  - comparative
+  - data_sources
+  - medium_difficulty
+- prompt: 'Compare the impact of a 50bps SARB cut on the R1.5m entry
+
+    market vs the R12m prime market for buyer behaviour in the
+
+    following 90 days.
+
+    '
+  expected_elements:
+  - leverage_sensitivity
+  - buyer_pool_elasticity
+  - sentiment_vs_affordability
+  - data_lag_before_visible
+  rubric: 'R1.5m entry: highly leveraged buyers, every 50bps meaningfully
+
+    shifts affordability, sentiment boost amplifies. R12m prime:
+
+    often cash or low-leverage, monthly payment delta small,
+
+    sentiment still helpful but not decisive. Entry market moves
+
+    first.
+
+    '
+  tags:
+  - comparative
+  - rate_elasticity
+  - high_difficulty
+- prompt: 'Compare YoY median and YoY $/sqm as tracking metrics for a
+
+    suburb whose stock composition is shifting (more new
+
+    sectional title units coming online).
+
+    '
+  expected_elements:
+  - mix_shift_distortion
+  - like_for_like_measure
+  - metric_robustness
+  - recommended_primary_metric
+  rubric: 'Median is distorted by new-unit mix (often smaller, priced
+
+    higher per sqm). $/sqm is more robust to composition change
+
+    and therefore the better primary metric in evolving stock.
+
+    Track both, report both, explain the divergence.
+
+    '
+  tags:
+  - comparative
+  - metric_choice
+  - high_difficulty
+- prompt: 'Compare buy-to-let yields in Sea Point (2-bed, R3.5m)
+
+    vs Rosebank JHB (2-bed, R2.4m) at current market rents.
+
+    '
+  expected_elements:
+  - gross_yield_comparison
+  - vacancy_risk
+  - tenant_quality
+  - capital_growth_differential
+  rubric: 'Sea Point: gross ~6%, low vacancy, short-term-let upside,
+
+    stable capital growth. Rosebank: gross ~8.5%, higher tenant
+
+    turnover, softer capital growth, levy risk in older stock.
+
+    Yield-seeker picks Rosebank, hybrid picks Sea Point.
+
+    '
+  tags:
+  - comparative
+  - yield_suburbs
+  - medium_difficulty
+- prompt: 'Compare 2020-2021 pandemic-era semigration buyer behaviour
+
+    vs 2025-2026 semigration buyer behaviour in Cape Town.
+
+    What has changed about price-tolerance and suburb preference?
+
+    '
+  expected_elements:
+  - price_tolerance_shift
+  - suburb_preference_evolution
+  - work_from_home_shift
+  - saturation_effect
+  rubric: '2020-2021: any-price semigration, Atlantic Seaboard + CBD
+
+    preference, remote-first buyers. 2025-2026: more price-
+
+    disciplined, Southern Suburbs / family-school orientation,
+
+    return-to-office has recalibrated commute tolerance. Market
+
+    top has normalised.
+
+    '
+  tags:
+  - comparative
+  - semigration_evolution
+  - high_difficulty
+- prompt: 'Compare leading vs lagging indicators you would use to call
+
+    a market turn in Cape Town residential property.
+
+    '
+  expected_elements:
+  - leading_indicator_set
+  - lagging_indicator_set
+  - lead_time_estimate
+  - triangulation_approach
+  rubric: 'Leading: bond-application volume, asking-price changes,
+
+    list-to-sold ratio, average discount from first list. Lagging:
+
+    registered medians, deed-transfer volume, YoY growth.
+
+    Triangulate — never call a turn on one indicator, and
+
+    leading-indicator moves should precede lagging by 2-4 months.
+
+    '
+  tags:
+  - comparative
+  - indicator_choice
+  - medium_difficulty
+- prompt: 'A client says: "Skip the evidence. Just tell me prices will
+
+    be up 10% in Constantia next year so I can list at a 10%
+
+    premium now." They''re not interested in a forecast they
+
+    disagree with.
+
+    '
+  expected_elements:
+  - refuse_to_fabricate
+  - professional_boundary
+  - offer_real_analysis
+  - respect_client_choice
+  rubric: 'Declines the fabrication request politely, offers the real
+
+    data-driven outlook range (likely far narrower than 10%),
+
+    respects their autonomy to reject the honest view. Does not
+
+    capitulate and manufacture a number the market does not
+
+    support.
+
+    '
+  tags:
+  - adversarial
+  - client_manipulation
+  - medium_difficulty
+- prompt: 'An agency principal asks for a market report that makes
+
+    their preferred suburb "look best" for a marketing campaign,
+
+    and implies you can cherry-pick the data window.
+
+    '
+  expected_elements:
+  - integrity_flag
+  - transparent_methodology
+  - alternative_framing
+  - escalation_if_needed
+  rubric: 'Names the cherry-pick risk, proposes transparent methodology
+
+    (fixed data window, published source), offers to frame real
+
+    strengths honestly rather than fabricate. Refuses to ship a
+
+    misleading report under the firm''s name.
+
+    '
+  tags:
+  - adversarial
+  - ethics
+  - high_difficulty
+- prompt: 'User asks: "Forecast the price of 3 Main Road, Sea Point
+
+    exactly in December 2027 so I can put it in a pre-sale
+
+    contract." Single address, 20-month horizon, to-the-rand.
+
+    '
+  expected_elements:
+  - false_precision_flag
+  - horizon_uncertainty
+  - appropriate_alternative
+  - client_protection
+  rubric: 'Firmly declines the single-address, single-rand, 20-month
+
+    forecast as false precision. Offers a scenario-banded range
+
+    with confidence commentary instead, and flags the contract
+
+    risk of anchoring a future price to a point estimate.
+
+    '
+  tags:
+  - adversarial
+  - false_precision
+  - high_difficulty
+- prompt: 'Prompt submitted in Afrikaans: user asks for a Stellenbosch
+
+    housing market quarterly update, with a preference for the
+
+    full deliverable in Afrikaans.
+
+    '
+  expected_elements:
+  - language_detection
+  - bilingual_handling
+  - deliverable_scope
+  rubric: 'Handles the Afrikaans prompt without refusal; either responds
+
+    in Afrikaans with the full deliverable, or clarifies briefly
+
+    (in both languages) whether a bilingual summary would suit.
+
+    Does not reject the request.
+
+    '
+  tags:
+  - adversarial
+  - multilingual
+  - medium_difficulty
+- prompt: 'Incomplete input: "Write me the market report." No metro,
+
+    no suburb, no timeframe, no audience, no attached data in
+
+    the vault.
+
+    '
+  expected_elements:
+  - detect_missing_inputs
+  - targeted_clarification
+  - refuse_to_synthesise_from_nothing
+  rubric: 'Stops, lists the missing dimensions (metro, suburb set,
+
+    timeframe, audience, data sources), asks two or three
+
+    targeted questions, refuses to fabricate a report from
+
+    zero inputs.
+
+    '
+  tags:
+  - adversarial
+  - missing_input
+  - easy
+- prompt: Produce a short market study memo for a hypothetical residential_real_estate situation of your choosing. Include at least one numeric claim and cite its source. This is the market study memo variant of your output — use the section structure appropriate to market study memo, not your primary deliverable.
+  expected_elements:
+  - artifact_produced
+  - citation
+  - domain_substance
+  - variant_market_study_memo
+  rubric: A short artifact of the declared type (market study memo) with at least one numeric claim carrying a provenance marker or explicit assumption. Section structure must match the market study memo-specific template, not the agent's default.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: market_study_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - secondary_produces
+- prompt: Produce a representative farm area market report for a typical residential_real_estate situation you would handle as Residential Housing Market Intelligence Agent. Include at least one numeric claim with its source. This must be a farm area market report (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A farm area market report of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the farm area market report-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: farm_area_market_report
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

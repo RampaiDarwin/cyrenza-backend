@@ -4,14 +4,11 @@ Load agent YAML definitions at startup. Lookup by ID, industry, archetype.
 
 from __future__ import annotations
 
-import logging
-
-import structlog
-import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import structlog
 import yaml
 
 logger = structlog.get_logger(__name__)
@@ -67,6 +64,37 @@ class LoadedAgent:
             return model["max_tokens"]
         return ARCHETYPE_DEFAULTS.get(self.archetype, {}).get("max_tokens", 16000)
 
+    @property
+    def plan_mode_policy(self) -> str:
+        """Phase G — per-agent Plan Mode policy: auto / always / never.
+
+        "auto" defers to the intent classifier and workflow deliverable_type;
+        "always" forces every plan-worthy turn through clarification +
+        planning + checkpointed execution; "never" disables plan-mode.
+        """
+        raw = (self.spec.get("plan_mode_policy") or "auto").strip().lower()
+        if raw not in ("auto", "always", "never"):
+            return "auto"
+        return raw
+
+    @property
+    def produces(self) -> list[str]:
+        """The artifact_type values this agent ships (from the YAML).
+
+        CRITICAL (2026-06-05): the production gate
+        (:mod:`cyrenza.pipeline._production_gate`) reads ``agent.produces``
+        to decide whether to force a deliverable when the model narrates
+        instead of calling ``create_artifact``. ``produces`` lives in the
+        spec dict but was never promoted to a ``LoadedAgent`` attribute,
+        so ``getattr(agent, "produces", None)`` always returned None and
+        the gate NEVER fired for any agent — the fleet-wide "sometimes
+        there isn't even a deliverable" failure. This property closes it.
+        """
+        raw = self.spec.get("produces") or []
+        if not isinstance(raw, list):
+            return []
+        return [str(x) for x in raw if x]
+
 
 class AgentRegistry:
     """Thread-safe agent registry. Loaded once at startup."""
@@ -77,17 +105,38 @@ class AgentRegistry:
         self._by_industry: dict[str, list[LoadedAgent]] = {}
 
     def load(self) -> None:
-        """Scan definitions directory for YAML files and load them."""
+        """Scan definitions directory for YAML files and load them.
+
+        Skips authoring-only directories that hold reference / archived /
+        defaults YAMLs not meant for runtime registration:
+          - `_archetype_references/` — Phase 8 authoring exemplars
+          - `_archive_history/` — pre-rewrite versions retained for rollback
+          - `_defaults/` — house-style + workflow library starters
+        Internal-system YAMLs under `_system/` ARE loaded (the reviewer
+        agents live there) but are filtered from tenant-routing via the
+        ``_`` industry-prefix rule (see ``get_for_tenant``).
+        """
         base = Path(self._path)
         if not base.exists():
             logger.warning(f"Agent definitions path does not exist: {base}")
             return
 
+        SKIP_DIRS = {
+            "_archetype_references",
+            "_archive_history",
+            "_archived",
+            "_defaults",
+        }
+
         yaml_files: list[Path] = []
 
         # Support both flat and industry-nested structures
         for ext in ("*.yaml", "*.yml"):
-            yaml_files.extend(base.rglob(ext))
+            for path in base.rglob(ext):
+                # Exclude authoring-only directories
+                if any(part in SKIP_DIRS for part in path.parts):
+                    continue
+                yaml_files.append(path)
 
         loaded = 0
         errors = 0
@@ -189,9 +238,20 @@ class AgentRegistry:
             logger.warning(f"Agent definitions path does not exist: {base}")
             return (0, 0)
 
+        # Skip authoring-only directories (see load() for rationale)
+        SKIP_DIRS = {
+            "_archetype_references",
+            "_archive_history",
+            "_archived",
+            "_defaults",
+        }
+
         yaml_files: list[Path] = []
         for ext in ("*.yaml", "*.yml"):
-            yaml_files.extend(base.rglob(ext))
+            for path in base.rglob(ext):
+                if any(part in SKIP_DIRS for part in path.parts):
+                    continue
+                yaml_files.append(path)
 
         loaded = 0
         errors = 0
@@ -233,8 +293,22 @@ class AgentRegistry:
 
 def _load_agent_file(filepath: Path) -> LoadedAgent | None:
     """Parse a single agent YAML file and validate against AgentSpec."""
-    with open(filepath, "r") as f:
-        spec = yaml.safe_load(f)
+    raw_content = ""
+    try:
+        with open(filepath) as f:
+            raw_content = f.read()
+        spec = yaml.safe_load(raw_content)
+    # rationale: YAML syntax errors used to fall through to the outer load()
+    # handler with a truncated error; capture the raw tail so ops can
+    # diagnose from logs alone.
+    except yaml.YAMLError as e:
+        logger.error(
+            "agent_yaml_parse_failed",
+            filepath=str(filepath),
+            error=str(e)[:500],
+            raw_preview=raw_content[:500],
+        )
+        return None
 
     if not spec or not isinstance(spec, dict):
         return None
@@ -249,7 +323,12 @@ def _load_agent_file(filepath: Path) -> LoadedAgent | None:
         AgentSpec(**spec)
     # rationale: registry lookup guard; falls back to empty result on load error
     except Exception as e:
-        logger.error(f"Agent '{agent_id}' REJECTED — failed validation: {e}")
+        logger.error(
+            "agent_spec_validation_failed",
+            agent_id=agent_id,
+            filepath=str(filepath),
+            error=str(e)[:500],
+        )
         return None
 
     # Normalize tools list

@@ -19,7 +19,6 @@ import numpy as np
 import pytest
 import pytest_asyncio
 
-
 # Deterministic text → 1536-dim unit vector. The router's cosine
 # similarity is content-driven, and because industries share
 # topic-specific vocabulary across agents, the bag-of-character-

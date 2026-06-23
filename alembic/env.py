@@ -5,24 +5,24 @@ Alembic environment — async migrations against Postgres.
 import asyncio
 from logging.config import fileConfig
 
-from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from alembic import context
 from cyrenza.config import get_settings
 from cyrenza.db import Base
 
 # Import all models so they register with Base.metadata
 from cyrenza.models import (  # noqa: F401
-    TenantRow,
-    UserRow,
-    WorkspaceRow,
-    WorkspaceMemberRow,
+    ArtifactRow,
     ConversationRow,
     MessageRow,
-    VaultFileRow,
-    ArtifactRow,
+    TenantRow,
     UsageEventRow,
+    UserRow,
+    VaultFileRow,
+    WorkspaceMemberRow,
+    WorkspaceRow,
 )
 
 config = context.config

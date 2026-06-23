@@ -1,6 +1,6 @@
 """Topic-change watcher handler (Tranche 9 9B).
 
-Runs the configured query against rag_query and/or web_search, hashes
+Runs the configured query against vault_search and/or web_search, hashes
 the combined top-N snippets, and fires when the hash differs from
 the watcher's ``last_state_hash``. Also applies a min-change-ratio
 gate so noise-level diffs don't spam.
@@ -9,7 +9,6 @@ gate so noise-level diffs don't spam.
 from __future__ import annotations
 
 import hashlib
-from typing import Any
 
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,12 +26,12 @@ async def check_topic_change(
     query = str(cfg.get("query") or "").strip()
     if not query:
         return []
-    sources = cfg.get("sources") or ["rag_query"]
+    sources = cfg.get("sources") or ["vault_search"]
     snippet_max_chars = int(cfg.get("snippet_max_chars") or 2000)
     min_change_ratio = float(cfg.get("min_change_ratio") or 0.20)
 
     snippets: list[str] = []
-    if "rag_query" in sources:
+    if "vault_search" in sources:
         snippets.extend(await _poll_rag(query, watcher.tenant_id, db, snippet_max_chars))
     if "web_search" in sources:
         snippets.extend(await _poll_web(query, snippet_max_chars))
@@ -122,8 +121,8 @@ async def _poll_rag(
 
 async def _poll_web(query: str, max_chars: int) -> list[str]:
     try:
-        from cyrenza.tools.web_search import _search_parallel
         from cyrenza.config import get_settings
+        from cyrenza.tools.web_search import _search_parallel
         s = get_settings()
         if not s.parallel_api_key:
             return []

@@ -22,7 +22,6 @@ from cyrenza.tools.artifact_synthesis.reviewer import (
     INDUSTRY_REVIEWER_AGENT_IDS,
 )
 
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SYSTEM_AGENT_DIR = REPO_ROOT / "cyrenza" / "agents" / "definitions" / "_system"
 

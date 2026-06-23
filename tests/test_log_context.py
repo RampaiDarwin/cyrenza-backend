@@ -84,6 +84,7 @@ class TestMiddlewareWiring:
 
     def test_dev_user_path_binds_context(self):
         from unittest.mock import MagicMock
+
         from cyrenza.auth.middleware import _dev_user
 
         # Fresh context for the test

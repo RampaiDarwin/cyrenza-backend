@@ -1,0 +1,69 @@
+id: operating_model_design
+name: Operating Model Design
+guidance: >-
+  Operating-model design deliverable — structure + processes +
+  roles + governance + systems that translate strategy into
+  execution. Typical deliverable from reorganisation, post-M&A
+  integration, or major-business-model-shift engagement. More
+  detailed than org_design_document — operating model includes
+  end-to-end processes not just organisation chart.
+vertical: consulting
+sub_domain: Operations
+region: global
+aliases:
+  - "operating model design"
+  - "operating model"
+  - "target operating model design"
+  - "tom design"
+  - "operating model blueprint"
+document_dna: >-
+  Voice and conventions of an operating-model design: (1) Starts from
+  strategic context and design principles. (2) Maps the value chain. (3)
+  Translates strategy into structure, process architecture, governance, and
+  decision rights. (4) Specifies systems / data architecture and talent /
+  capabilities. (5) Closes with performance management and a transition plan;
+  design register.
+required_inputs:
+  - The strategic context and design principles
+  - The value chain
+  - The org structure
+  - The process architecture
+  - Governance
+  - Systems / talent
+sections:
+  - heading: Strategic Context + Design Principles
+    min_words: 400
+    required: true
+    guidance: Strategic context driving operating-model refresh. Design principles (typically 5-8) governing choices — customer-centricity, speed-to-market, scalability, functional-expertise, accountability, control + risk management. Principles as evaluation-filter for design-alternatives.
+  - heading: Value-Chain Mapping
+    min_words: 450
+    required: true
+    guidance: End-to-end value chain. Primary activities (inbound-logistics, operations, outbound-logistics, marketing + sales, service). Support activities (infrastructure, HR, technology, procurement). Key handoffs + interfaces. Sources of value + inefficiency.
+  - heading: Organisation Structure
+    min_words: 500
+    required: true
+    guidance: High-level organisation structure — BU / function / region / customer-segment. Matrix considerations (reporting-to-one-or-more). Centralised vs decentralised functions (typical centralisation — finance, legal, IT, HR, strategy; typical decentralisation — sales, operations, product). Headcount + cost implications.
+  - heading: Process Architecture
+    min_words: 500
+    required: true
+    guidance: End-to-end processes — sales-to-cash, plan-to-produce, procure-to-pay, hire-to-retire, idea-to-launch, issue-to-resolution. Per process — owner, key-steps, decision-rights, handoffs, cycle-time targets, service-level.
+  - heading: Governance + Decision Rights
+    min_words: 450
+    required: true
+    guidance: Governance framework — governance forums (boards, committees), cadence, decision-rights (who decides + who recommends + who consults + who executes — RACI). Escalation paths + exception-management. Policy framework anchoring governance.
+  - heading: Systems + Data Architecture
+    min_words: 450
+    required: true
+    guidance: Enabling systems — ERP / CRM / HRIS / data-warehouse / BI / specialty-systems. Data architecture — master-data management, data ownership, data-flow between systems, reporting + analytics. Systems investment + roadmap.
+  - heading: Talent + Capabilities
+    min_words: 400
+    required: true
+    guidance: Critical capabilities required. Role definitions + competency models for key roles. Leadership spans + levels. Talent-pipeline + succession needs. Organisational-learning + development framework.
+  - heading: Performance Management
+    min_words: 350
+    required: true
+    guidance: KPI framework — outcomes metrics (revenue, margin, customer-satisfaction, employee-engagement) + activity metrics (cycle-time, quality, cost). Performance-review cadence. Incentive-compensation alignment.
+  - heading: Transition Plan + Milestones
+    min_words: 400
+    required: true
+    guidance: Transition from current to target state. Phasing (typically 18-24 months). Quick-wins + foundation + transformation phases. Dependencies. Risks + mitigations. Investment + ROI per phase.

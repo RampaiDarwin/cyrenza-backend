@@ -1,0 +1,49 @@
+id: influencer_strategy_memo
+name: Influencer Strategy Memo
+guidance: >-
+  Influencer marketing strategy memo — creator-economy campaign
+  design. Tiered creator strategy (mega / macro / mid / micro
+  influencers + UGC creators), platform mix, content formats,
+  compensation structures, disclosure + FTC compliance, + ROI
+  measurement.
+sections:
+  - heading: Strategy Overview + Objectives
+    min_words: 300
+    required: true
+    guidance: Campaign objectives (awareness, consideration, conversion, community-building), target audience, platform priority (Instagram, TikTok, YouTube, LinkedIn, Twitter-X, podcast), timeline, budget.
+  - heading: Influencer Tier Strategy
+    min_words: 450
+    required: true
+    guidance: Tiered creator mix — mega (1M+ followers, broad-reach), macro (100K-1M, broad-niche authority), mid (10K-100K, niche-expertise), micro (1K-10K, engaged-community), nano (<1K, hyper-local). Mix-rationale. Typical CPM + engagement rate per tier.
+  - heading: Creator Selection Criteria
+    min_words: 450
+    required: true
+    guidance: Selection criteria — audience-fit (demographic + psychographic alignment), engagement-quality (vs bot-inflated followers), authenticity + brand-fit, content-quality, platform-performance history, past-brand-collaboration performance, values + controversy-risk, exclusivity availability.
+  - heading: Platform + Content Format Mix
+    min_words: 500
+    required: true
+    guidance: Platform strategy — Instagram (feed + Reels + Stories), TikTok (short-form video), YouTube (long-form video + Shorts), LinkedIn (professional content), Twitter-X (conversational + thought-leadership), podcast (hosted-reads), Twitch (streaming), Pinterest (inspiration), Substack (long-form). Per platform — content-format preferences, engagement patterns, measurement.
+  - heading: Creative + Messaging Direction
+    min_words: 400
+    required: true
+    guidance: Creative guardrails — required brand elements, messaging must-haves, creative constraints vs creator-freedom balance, approval process. Creator-voice vs brand-voice tension. Storytelling + authentic-integration approach.
+  - heading: Compensation + Partnership Structure
+    min_words: 450
+    required: true
+    guidance: Compensation models — flat-fee (per-post / per-deliverable), performance-based (CPA / CPM / revenue-share), hybrid. Typical ranges by tier + platform. Exclusivity + usage rights. Affiliate-program structure. Long-term ambassador vs one-off campaign.
+  - heading: FTC + Disclosure Compliance
+    min_words: 400
+    required: true
+    guidance: FTC endorsement-guide compliance — clear disclosure (#ad, Paid partnership label), conspicuous placement, format-specific requirements (image + video + Stories). International (UK ASA, EU similar rules). Platform-specific features (IG Paid Partnership tag, TikTok Sponsored). Compliance-training for creators.
+  - heading: Rights + Legal Terms
+    min_words: 350
+    required: true
+    guidance: Content usage rights (brand reuse on brand channels), usage term + geography, exclusivity terms, approval workflows, content-removal rights, indemnification, morals-clause, termination.
+  - heading: Measurement + ROI
+    min_words: 400
+    required: true
+    guidance: Measurement framework — reach, engagement (likes + comments + shares + saves), click-through, conversions (UTM tracking, promo-code, unique-landing-page), sentiment analysis, brand-lift measurement. ROI calculation. Comparison to owned-media + paid-media ROI.
+  - heading: Risk Management + Brand Safety
+    min_words: 350
+    required: true
+    guidance: Risk management — creator vetting, past-controversy screening, active-monitoring during campaign, crisis-response plan if creator becomes problematic, brand-safety on platform. Contingency for creator-relationship-termination.

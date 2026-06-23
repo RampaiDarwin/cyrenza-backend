@@ -1,0 +1,71 @@
+id: pr_plan
+name: PR Plan
+guidance: >-
+  Public relations plan — earned-media strategy for a launch,
+  announcement, or campaign. Covers target media list, pitch
+  strategy, press-release + supporting assets, executive-profile
+  opportunities, event + conference strategy, analyst relations,
+  and measurement.
+vertical: marketing
+sub_domain: Public Relations
+region: global
+aliases:
+  - "pr plan"
+  - "public relations plan"
+  - "earned media plan"
+  - "media relations plan"
+  - "pr strategy plan"
+document_dna: >-
+  Voice and conventions of a PR plan (earned-media strategy): (1) Includes a
+  target MEDIA LIST — named outlets and journalists, not 'the press'. (2) Sets
+  pitch strategy and storylines. (3) Covers executive-profile / thought-
+  leadership and event / conference strategy. (4) Includes analyst relations
+  for B2B. (5) Measurement and KPIs close it; PR register.
+required_inputs:
+  - The PR objective
+  - Audiences and key messages
+  - The target media list
+  - Pitch storylines
+  - Executive-profile opportunities
+  - The timeline
+sections:
+  - heading: PR Objectives + Strategic Context
+    min_words: 350
+    required: true
+    guidance: PR objectives (awareness, credibility, thought-leadership, competitive-positioning, crisis-mitigation, recruiting). Strategic context (product launch, funding, M&A, customer-win, executive change). Success metrics.
+  - heading: Target Audiences + Key Messages
+    min_words: 400
+    required: true
+    guidance: Target audiences — customers, partners, investors, industry influencers, recruits. Key messages per audience. Proof points + evidence. Message discipline across channels + spokespeople.
+  - heading: Target Media List
+    min_words: 500
+    required: true
+    guidance: Tier-1 business media (WSJ, NYT, Bloomberg, FT, Forbes, Fortune, Reuters). Tier-2 trade publications (industry-specific). Tier-3 online + emerging (TechCrunch, The Information, Axios, Business Insider, Substacks). Podcast + streaming. Per outlet — target journalist + relationship status + pitch approach.
+  - heading: Pitch Strategy + Storylines
+    min_words: 450
+    required: true
+    guidance: Story angles — data-driven (new research, unique data), trend-riding (tie to industry narrative), exclusive (offer a journalist exclusivity), access (executive interview, customer access), visual (demo, infographic, compelling visual). Customised per outlet.
+  - heading: Executive Profile + Thought Leadership
+    min_words: 400
+    required: true
+    guidance: Executive-profile opportunities — CEO profile, CTO profile, CFO profile. Thought-leadership platforms — contributed articles (HBR, Fortune, Forbes contributor), conference keynotes, podcast appearances, LinkedIn + Twitter-X presence. Media-training status.
+  - heading: Event + Conference Strategy
+    min_words: 400
+    required: true
+    guidance: Key industry conferences for attendance + speaking. Product-launch events. Executive fireside + customer-event participation. Media-briefings at events. Budget + ROI per event.
+  - heading: Analyst Relations (B2B)
+    min_words: 400
+    required: true
+    guidance: Key analysts — Gartner, Forrester, IDC, Moor Insights, industry-specialist analysts. Analyst-briefing cadence. Inclusion in Magic Quadrant / Wave / Forrester evaluation. Analyst-relationship-manager ownership.
+  - heading: Supporting Assets + Content
+    min_words: 400
+    required: true
+    guidance: Press-release. Executive bios + headshots. Product imagery + video. Customer quotes + case studies. Data-pack + research. Fact-sheet. Boilerplate. Media-kit website / press-page.
+  - heading: Timeline + Coordination
+    min_words: 350
+    required: true
+    guidance: PR timeline — pre-announce (briefings under embargo), announce (go-live), post-announce (amplification + follow-up). Coordination with marketing + sales + investor-relations + legal. Approval-chain for any external quote.
+  - heading: Measurement + KPIs
+    min_words: 400
+    required: true
+    guidance: Coverage metrics — story-count, tier-1 placements, share-of-voice, sentiment, message-penetration. Reach metrics — impressions, UVM, circulation. Quality — outlet-authority, journalist-relationship-building. Business-impact — brand-lift, demand-gen influenced, recruiting-lift, executive-profile.

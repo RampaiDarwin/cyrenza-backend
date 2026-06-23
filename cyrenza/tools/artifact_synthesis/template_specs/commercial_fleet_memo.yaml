@@ -1,0 +1,76 @@
+id: commercial_fleet_memo
+name: Commercial Fleet & Auto Memo
+guidance: >-
+  Commercial auto fleet underwriting + telematics + driver scoring +
+  loss control + DOT compliance + MVR review + safety programs +
+  large fleet management + per-vehicle vs per-driver basis +
+  trucking specialty. Audience is fleet manager + CFO + risk-
+  management team.
+vertical: insurance
+sub_domain: Commercial Auto
+region: US
+aliases:
+  - "commercial fleet memo"
+  - "commercial auto memo"
+  - "fleet insurance memo"
+  - "trucking insurance memo"
+  - "fleet underwriting memo"
+document_dna: >-
+  Voice and conventions of a commercial fleet / auto memo: (1) Underwrites the
+  fleet with telematics and driver scoring. (2) Reviews the driver roster, DOT
+  compliance, and MVRs. (3) Analyses loss experience and loss-control / safety
+  programs. (4) Decides per-vehicle vs per-driver basis and addresses
+  specialty trucking coverage. (5) States coverage recommendations and claims
+  management; fleet-underwriting register.
+required_inputs:
+  - The fleet profile
+  - The driver roster + DOT / MVR
+  - Loss experience
+  - Telematics data
+  - Safety programs
+  - The coverage sought
+sections:
+  - heading: Executive Summary
+    min_words: 250
+    required: true
+    guidance: Fleet summary + recommended program + key economic terms + critical risks.
+  - heading: Fleet Profile
+    min_words: 500
+    required: true
+    guidance: Vehicle inventory + age + maintenance + telematics deployment + classification (long haul + short haul + intermodal + logging + hazmat).
+  - heading: Driver Roster + DOT Compliance
+    min_words: 500
+    required: true
+    guidance: MVRs (3-year history) + CDL maintenance + drug-and-alcohol-test compliance + hours-of-service ELD + training records + CSA scores.
+  - heading: Loss Experience
+    min_words: 400
+    required: true
+    guidance: 5-year history + frequency + severity + cause-of-loss + per million miles + nuclear-verdict exposure + reservation-of-rights + early-settlement framework.
+  - heading: Telematics + Driver Scoring
+    min_words: 400
+    required: false
+    guidance: Speed + braking + acceleration + idle time + harsh-cornering + fatigue indicators. Behavioral-based safety + UBI usage-based insurance + driver-by-driver scoring.
+  - heading: Safety + Loss-Prevention Programs
+    min_words: 400
+    required: true
+    guidance: Driver-training + accident-investigation + post-accident testing + RTW + telematics + safety committees + safety-incentive programs.
+  - heading: Specialty Trucking Coverage
+    min_words: 400
+    required: false
+    guidance: Hazmat (49 CFR HM-181) + intermodal + auto-haulers + reefers + flatbed + tankers. Cargo insurance + MCS-90 financial-responsibility endorsement.
+  - heading: Coverage Recommendations
+    min_words: 400
+    required: true
+    guidance: Primary $1M MEL + umbrella for nuclear verdict protection (typically $5-10M minimum) + cargo + physical damage + non-owned + hired auto.
+  - heading: Claims Management
+    min_words: 350
+    required: false
+    guidance: Liability + cargo + physical damage + reservation-of-rights + early-settlement + nuclear-verdict mitigation + claim-by-claim review.
+  - heading: Implementation Plan
+    min_words: 250
+    required: true
+    guidance: Implementation timeline + carrier selection + telematics deployment + driver training + ongoing program management.
+  - heading: Appendix
+    min_words: 200
+    required: false
+    guidance: Fleet schedule + MVR detail + telematics dashboard + carrier comparison + DOT records.

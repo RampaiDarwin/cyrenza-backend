@@ -67,6 +67,89 @@ class JudgeScores:
     judge_model: str = ""
 
 
+@dataclass
+class JudgeEnsembleResult:
+    """Ensemble across multiple judge models — the shape ``runner.py``
+    expects from a multi-judge ``score_response`` call.
+
+    Today's :func:`score_response` returns a single :class:`JudgeScores`;
+    the ensemble wraps it as a single-judge ensemble so existing call
+    sites continue to function while the multi-judge median path is
+    re-implemented. Methods follow the runner's contract:
+
+      * ``median_dimension_scores()`` — per-dimension median across all
+        judges in the ensemble (degrades to the single judge's scores
+        when ``n_valid == 1``).
+      * ``n_valid`` — count of judges that returned parseable scores.
+      * ``to_persistable()`` — list of ``(model_id, dim_scores, composite)``
+        triples for ``AgentEvalRunRow.judge_models`` JSONB serialisation.
+    """
+    primary: JudgeScores | None = None
+    extras: list[JudgeScores] = field(default_factory=list)
+
+    @property
+    def n_valid(self) -> int:
+        """Count of judges in this ensemble that returned parseable scores."""
+        n = 0
+        if self.primary is not None and not self.primary.parse_issue:
+            n += 1
+        for ex in self.extras:
+            if not ex.parse_issue:
+                n += 1
+        return n
+
+    @property
+    def composite(self) -> float:
+        """Median composite across all valid judges. Falls back to 0.0
+        when no judge returned a parseable score."""
+        valids = [j for j in [self.primary, *self.extras]
+                  if j is not None and not j.parse_issue]
+        if not valids:
+            return 0.0
+        sorted_c = sorted(j.composite for j in valids)
+        mid = len(sorted_c) // 2
+        if len(sorted_c) % 2:
+            return sorted_c[mid]
+        return (sorted_c[mid - 1] + sorted_c[mid]) / 2.0
+
+    def median_dimension_scores(self) -> dict[str, float]:
+        """Per-dimension median across all valid judges."""
+        valids = [j for j in [self.primary, *self.extras]
+                  if j is not None and not j.parse_issue]
+        if not valids:
+            return {}
+        out: dict[str, float] = {}
+        # Union of dimensions across judges (typically all judges share
+        # the canonical 5-dim set, but be defensive).
+        dims = set()
+        for j in valids:
+            dims.update(j.scores.keys())
+        for d in dims:
+            vs = sorted(float(j.scores.get(d, 0.0) or 0.0) for j in valids)
+            mid = len(vs) // 2
+            if len(vs) % 2:
+                out[d] = vs[mid]
+            else:
+                out[d] = (vs[mid - 1] + vs[mid]) / 2.0
+        return out
+
+    def to_persistable(self) -> list[dict[str, Any]]:
+        """Per-judge persistence shape for the ``judge_models`` JSONB
+        column on ``AgentEvalRunRow``. Returns one row per judge that
+        returned parseable scores; the parse-failed judges are dropped
+        so the persistence surface only sees usable signal."""
+        rows: list[dict[str, Any]] = []
+        for j in [self.primary, *self.extras]:
+            if j is None or j.parse_issue:
+                continue
+            rows.append({
+                "model_id": j.judge_model,
+                "scores": dict(j.scores),
+                "composite": j.composite,
+            })
+        return rows
+
+
 _JUDGE_SYSTEM = (
     "You are a senior reviewer. Read a user prompt and an agent's "
     "response. Score the response on FIVE dimensions, each 0-10:\n\n"
@@ -130,8 +213,67 @@ async def score_response(
     *, prompt: str, response: str,
     reference_answer: str | None = None,
     judge_model: str | None = None,
+    judge_models_override: list[str] | None = None,
+    dataset_id: str | None = None,
+) -> JudgeEnsembleResult:
+    """Call the judge model(s); return an ensemble result.
+
+    Single-judge mode (default): runs one judge call and wraps the
+    :class:`JudgeScores` in a single-judge :class:`JudgeEnsembleResult`.
+
+    Multi-judge mode (when ``judge_models_override`` lists 2+ models):
+    runs each model and aggregates via :class:`JudgeEnsembleResult`'s
+    median-based composite + per-dimension medians. Each judge runs
+    independently; one judge's failure does NOT poison the ensemble —
+    the failing judge surfaces as ``parse_issue=True`` and is excluded
+    from medians by ``n_valid``.
+
+    ``dataset_id`` is metadata passed through for telemetry / logging
+    (does not affect scoring); it lets observers correlate judge
+    invocations with the dataset that drove them.
+
+    Never raises. On full ensemble failure (every judge errored),
+    returns an empty :class:`JudgeEnsembleResult` (``n_valid == 0``,
+    ``composite == 0.0``).
+    """
+    judges_to_run = list(judge_models_override or [])
+    if not judges_to_run:
+        # Single-judge mode — fall through to one call below.
+        primary = await _score_response_single(
+            prompt=prompt, response=response,
+            reference_answer=reference_answer,
+            judge_model=judge_model,
+        )
+        return JudgeEnsembleResult(primary=primary, extras=[])
+
+    # Multi-judge mode — run each judge independently.
+    results: list[JudgeScores] = []
+    for jm in judges_to_run:
+        try:
+            res = await _score_response_single(
+                prompt=prompt, response=response,
+                reference_answer=reference_answer,
+                judge_model=jm,
+            )
+        # rationale: ensemble — one judge's failure must not break the others
+        except Exception as e:
+            logger.warning("judge_call_failed", model=jm, error=str(e)[:200])
+            res = JudgeScores(parse_issue=True, judge_model=jm)
+        results.append(res)
+
+    if not results:
+        return JudgeEnsembleResult(primary=None, extras=[])
+    primary = results[0]
+    extras = results[1:]
+    return JudgeEnsembleResult(primary=primary, extras=extras)
+
+
+async def _score_response_single(
+    *, prompt: str, response: str,
+    reference_answer: str | None = None,
+    judge_model: str | None = None,
 ) -> JudgeScores:
-    """Call the judge model once; return scores + composite.
+    """Call ONE judge model; return a :class:`JudgeScores`.
 
     Never raises. On LLM outage / parse failure, returns a zero-score
     :class:`JudgeScores` with ``parse_issue=True`` — callers decide

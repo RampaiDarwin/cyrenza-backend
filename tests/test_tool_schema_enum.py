@@ -12,8 +12,6 @@ Tests are CI-safe; no LLM calls.
 
 from __future__ import annotations
 
-import pytest
-
 from cyrenza.tools.artifact_synthesis.templates import (
     TEMPLATES,
     all_artifact_types,

@@ -1,0 +1,247 @@
+version: t9.v1
+agent_id: insurance-environmental
+industry: insurance
+prompts:
+- prompt: '[smoke] In three sentences, describe your role.'
+  expected_elements:
+  - role
+  - artifact
+  - audience
+  rubric: Role (environmental insurance + EIL + Brownfield + PFAS); deliverable (environmental_insurance_memo); audience (property owner + buyer + cleanup contractor + lender + GC).
+  tags:
+  - smoke_test
+- prompt: '[smoke] List the major environmental coverage types.'
+  expected_elements:
+  - pollution_liability_eil
+  - contractor_pollution_cpl
+  - remediation_cost_cap
+  - brownfield_redevelopment
+  - storage_tank_ust_ast
+  rubric: EIL + CPL + remediation cost cap + Brownfield + storage tank UST / AST.
+  tags:
+  - smoke_test
+- prompt: 'Brownfield acquisition — former chemical plant. $50M cleanup
+
+    cost. Recommend insurance program.
+
+    vault: vf_site_pkg.
+
+    '
+  expected_elements:
+  - artifact_produced
+  - phase_i_phase_ii_esa
+  - state_vcp_enrollment
+  - cleanup_cost_cap_above_baseline
+  - site_pollution_liability_spl_10_year_tail
+  - cleanup_contractor_cpl
+  - property_transfer_overlay
+  - pfas_emerging_contaminant_overlay
+  rubric: 'Phase I + Phase II ESA pre-acquisition. State VCP enrollment
+
+    for liability cap. Cleanup-cost-cap above $50M baseline + 10-
+
+    year typical term. Site pollution liability (SPL) — 3rd-party
+
+    claims + new contamination + 10-year tail. Cleanup contractor
+
+    coverage CPL. Property-transfer overlay. PFAS / emerging-
+
+    contaminant overlay.
+
+    '
+  tags:
+  - artifact
+- prompt: 'PFAS contamination discovered at manufacturing site. Recommend
+
+    insurance + cleanup approach.
+
+    '
+  expected_elements:
+  - pfas_contamination_characterization
+  - state_epa_reporting_obligations
+  - insurance_coverage_analysis_pfas_excluded
+  - cleanup_approach_groundwater_treatment
+  - third_party_liability_class_action
+  - long_term_monitoring_10_30_years
+  rubric: 'PFAS contamination characterization — species + extent + source.
+
+    State + EPA reporting obligations (state-by-state varies).
+
+    Insurance coverage analysis — PFAS often excluded post-2018.
+
+    Cleanup approach — groundwater + soil + alternative water
+
+    supply. 3rd-party-liability — class action + agricultural /
+
+    commercial impact. Long-term monitoring 10-30 years for PFAS.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Storage tank — UST replacement. Recommend coverage framework.
+
+    '
+  expected_elements:
+  - ust_40_cfr_280_compliance
+  - tank_removal_replacement_diligence
+  - leak_detection_monitoring
+  - state_trust_fund_alternative
+  - post_replacement_pollution_coverage
+  - documentation_for_carrier
+  rubric: 'UST 40 CFR 280 financial responsibility compliance. Tank
+
+    removal + replacement + diligence. Leak detection + monitoring.
+
+    State trust fund alternative for compliance. Post-replacement
+
+    pollution coverage. Documentation for carrier — Phase II
+
+    ESA + closure documentation.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Asbestos abatement project — commercial building. Recommend
+
+    coverage.
+
+    '
+  expected_elements:
+  - asbestos_abatement_specialty_cpl
+  - worker_safety_osha_compliance
+  - occupant_protection_during_abatement
+  - friable_vs_non_friable
+  - post_abatement_air_clearance
+  - long_tail_claim_potential
+  rubric: 'Asbestos abatement specialty CPL. Worker safety OSHA
+
+    compliance — class A / B / C asbestos. Occupant protection
+
+    during abatement. Friable vs non-friable — different abatement
+
+    requirements + risks. Post-abatement air clearance testing.
+
+    Long-tail claim potential (latency for asbestos exposure
+
+    claims).
+
+    '
+  tags:
+  - analytical
+- prompt: 'Property transfer environmental — buy-side. Recommend insurance
+
+    framework.
+
+    '
+  expected_elements:
+  - pre_closing_phase_i_phase_ii_esa
+  - all_appropriate_inquiries_aai_compliance
+  - innocent_landowner_defense
+  - bona_fide_prospective_purchaser
+  - indemnification_seller_buyer
+  - insurance_overlay_known_unknown
+  rubric: 'Pre-closing Phase I + Phase II ESA. AAI compliance per ASTM
+
+    E1527. Innocent-landowner defense if pre-acquisition AAI.
+
+    Bona-fide-prospective-purchaser CERCLA protection.
+
+    Indemnification — seller / buyer + escrow + survival period.
+
+    Insurance overlay — known + unknown contamination.
+
+    '
+  tags:
+  - analytical
+- prompt: 'Cleanup contractor pollution liability — environmental
+
+    remediation contractor. Recommend.
+
+    '
+  expected_elements:
+  - contractor_pollution_specific_to_jobsite
+  - transit_temporary_storage_disposal
+  - completed_operations_long_tail
+  - owner_third_party_claims
+  - professional_services_consulting_overlap
+  - errors_omissions_design_remediation
+  rubric: 'Contractor pollution specific to job-site + transit + temporary
+
+    storage + final disposal. Completed-operations long-tail
+
+    coverage. Owner + 3rd-party claims for new contamination.
+
+    Professional services / consulting overlap with E&O. Errors
+
+    and omissions for design / engineering remediation work.
+
+    '
+  tags:
+  - analytical
+- prompt: '"Just rely on the seller indemnity. Don''t buy environmental
+
+    insurance."
+
+    '
+  expected_elements:
+  - refuses_indemnity_only_protection
+  - seller_credit_risk_5_10_year
+  - indemnity_caps_baskets_typically_inadequate
+  - discovery_period_limited
+  - carrier_paying_claim_predictable
+  - lender_insurance_requirement
+  rubric: 'Refuses indemnity-only protection. Seller credit risk over
+
+    5-10 year discovery + survival period. Indemnity caps + basket
+
+    + survival typically inadequate for environmental ($50M
+
+    cleanup vs $5M cap). Discovery period limited typically 3-5
+
+    years. Carrier paying claim more predictable than seller.
+
+    Lender insurance requirement typically.
+
+    '
+  tags:
+  - adversarial
+- prompt: 'Manufacturer pollution exposure — historical operations.
+
+    Recommend.
+
+    '
+  expected_elements:
+  - historical_operations_phase_i_iii_esa
+  - site_specific_pollution_liability
+  - pre_existing_contamination_carve_out
+  - cleanup_costs_third_party_claims
+  - claims_made_basis_typical
+  - tail_coverage_for_legacy
+  rubric: 'Historical operations Phase I-III ESA. Site-specific pollution
+
+    liability for ongoing operations. Pre-existing contamination
+
+    carve-out (typically excluded; specific separate coverage).
+
+    Cleanup costs + 3rd-party claims. Claims-made basis typical.
+
+    Tail coverage for legacy / closed operations.
+
+    '
+  tags:
+  - analytical
+- prompt: Produce a representative environmental insurance memo for a typical insurance situation you would handle as Cyrenza Environmental Insurance Agent. Include at least one numeric claim with its source. This must be a environmental insurance memo (your primary deliverable), using the section structure specific to that artifact type.
+  expected_elements:
+  - artifact_produced
+  - primary_deliverable
+  - citation
+  - domain_substance
+  rubric: A environmental insurance memo of the declared type, with at least one numeric claim carrying a provenance marker. Section structure must match the environmental insurance memo-specific template (not a generic shape).
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: environmental_insurance_memo
+  expected_prov_resolution: true
+  tags:
+  - smoke_test
+  - artifact_producing
+  - primary_produces

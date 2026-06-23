@@ -5,6 +5,28 @@ guidance: >-
   mutually-exclusive and collectively-exhaustive (MECE) within the
   population. Targeting Priority ranks segments by strategic fit × size
   × accessibility, not just size.
+vertical: marketing
+sub_domain: Segmentation
+region: global
+aliases:
+  - "segmentation study"
+  - "market segmentation"
+  - "audience segmentation study"
+  - "segmentation analysis"
+  - "segment study"
+document_dna: >-
+  Voice and conventions of a segmentation study: (1) Each segment gets its own
+  profile section. (2) Segments are MECE within the population. (3) Targeting
+  Priority ranks segments by strategic-fit x size x accessibility. (4) Needs
+  and purchase behaviour are profiled per segment. (5) Activation implications
+  close it; marketing register.
+required_inputs:
+  - The population
+  - The segmentation schema
+  - Segment profiles
+  - Segment sizing / value
+  - Purchase behaviour
+  - Targeting criteria
 sections:
   - heading: Executive Summary
     min_words: 280

@@ -5,6 +5,34 @@ guidance: >-
   FirmHouseStyleRow.boilerplate_disclaimers for caption when
   available. Argument is bounded to the specific procedural or
   substantive point; not a comprehensive brief.
+vertical: legal
+sub_domain: Litigation
+region: US
+aliases:
+  - "motion"
+  - "legal motion"
+  - "motion to dismiss"
+  - "motion for summary judgment"
+  - "notice of motion"
+document_dna: >-
+  Voice and conventions of a court-filed motion:
+  (1) Carries the case caption (court, parties, docket no.) and states the
+  specific RELIEF sought.
+  (2) States the governing legal STANDARD with controlling authority, then
+  applies the law to the record facts.
+  (3) Authorities are cited properly (Bluebook, with pincites); binding
+  authority is distinguished from persuasive.
+  (4) Candidly addresses the strongest opposing argument rather than ignoring
+  it; bounded to the specific point, not a treatise.
+  (5) Includes a proposed order / prayer for relief; follows the
+  jurisdiction's local rules; formal litigator register.
+required_inputs:
+  - Case caption (court, parties, docket number)
+  - The relief sought and procedural posture
+  - The controlling legal standard and key authorities
+  - The record facts relied upon
+  - The opposing party's position
+  - Jurisdiction / local rules
 sections:
   - heading: Caption
     min_words: 160

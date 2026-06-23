@@ -5,6 +5,29 @@ guidance: >-
   Must include a quantified Settlement Range — dollar amounts or
   specific terms framework, not "reasonable range". Recommended
   Strategy takes a clear position.
+vertical: legal
+sub_domain: Litigation
+region: global
+aliases:
+  - "settlement memo"
+  - "settlement analysis memo"
+  - "settlement recommendation memo"
+  - "settlement evaluation memo"
+  - "settle vs litigate memo"
+document_dna: >-
+  Voice and conventions of a settlement memo (client-facing): (1) Weighs
+  continued litigation vs settlement. (2) Includes a QUANTIFIED Settlement
+  Range — dollar amounts or a specific terms framework, not 'a reasonable
+  range'. (3) States the strengths and the weaknesses / risks of our position.
+  (4) Reads the opposing position. (5) The Recommended Strategy is decisive;
+  decision-oriented register.
+required_inputs:
+  - The case posture
+  - Strengths of our position
+  - Weaknesses / risks
+  - The opposing position
+  - The quantified settlement range
+  - The client's objectives
 sections:
   - heading: Executive Summary and Recommendation
     min_words: 280

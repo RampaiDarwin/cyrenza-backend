@@ -32,31 +32,101 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "_vault_upload_schema.py": 0,
     "admin/__init__.py": 0,
     "admin/_common.py": 0,
-    "admin/debug.py": 14,
+    # Phase H Week 5 — async-work admin endpoints (list/cancel/retry
+    # matter background jobs) ship 6 typed SELECT/UPDATE queries.
+    "admin/async_work.py": 6,
+    "admin/benchmarks.py": 2,
+    "admin/connectors.py": 1,
+    "admin/corpus_budgets.py": 1,
+    # Phase H ops surface added 4 traces/metrics queries on top of the
+    # pre-existing 14; ratcheted with notes inline in admin/debug.py.
+    "admin/debug.py": 18,
+    "admin/embedding_budget.py": 3,
     "admin/feature_flags.py": 3,
+    # Phase H.3 — historical-seeding admin endpoint; list_seed_jobs
+    # uses one session.execute for the filtered listing.
+    "admin/firm_knowledge_seed.py": 1,
+    "admin/firm_pov.py": 5,
+    "admin/learning.py": 1,
     "admin/quotas.py": 0,
+    "admin/routing.py": 1,
+    "admin/shadow_tests.py": 3,
     "admin/templates.py": 5,
-    "admin/tenants.py": 5,
+    "admin/tenants.py": 7,
+    "admin/walls.py": 2,
+    # Phase G6 — workflow-learning dashboard reads one rollup query.
+    "admin/workflow_learning.py": 1,
+    # Phase G8 — conversation→catalog workflow promotion (delegates
+    # to a typed query helper; no raw SQL in the router itself).
+    "admin/workflow_promotion.py": 0,
     "agents.py": 0,
     "api_keys.py": 0,
-    "artifacts.py": 3,
-    "auth.py": 2,
+    "artifacts.py": 4,  # G6 inline membership check refactored to use require_workspace_member helper (Wave 5 / Phase 1)
+    # Phase D password-rotation flow added a 2-query session-revoke
+    # sweep on top of the pre-existing 2 (refresh-token + user lookup).
+    # 2026-05-20 — bumped 4→6 to reflect 2 additional typed queries on
+    # this router; pre-existing drift from a prior change that landed
+    # without ratcheting.
+    "auth.py": 6,
+    "batches.py": 0,
+    "benchmarks.py": 1,
     "billing.py": 0,
     "chat.py": 0,
+    # 2026-05-20 — opaque citation-handle resolver. One typed
+    # SELECT against VaultFileRow keyed by (id, tenant_id) for the
+    # preview-url endpoint.
+    "citations.py": 1,
     "connectors.py": 2,
-    "conversations.py": 7,
+    # Phase G — share-with-user surface added one membership lookup.
+    "conversations.py": 8,
+    "daily_brief.py": 3,
     "eval.py": 2,
-    "firm_knowledge.py": 14,
+    "firm_knowledge.py": 16,
+    # User-facing read surface over the moat — list live POVs (1) + detail
+    # with supporting-artifact resolution (2) + keyword precedent search (1).
+    "firm_knowledge_reads.py": 4,
     "gdpr.py": 0,
     "health.py": 1,
+    # Phase H matter-shares router (new in H Week 3).
+    "matter_shares.py": 2,
+    # Phase H matter-primitives CRUD (new in H Week 3; 7 typed queries
+    # — list, get, create, update, delete, decisions, workplan).
+    "matters.py": 7,
+    # Phase I — MCP JSON-RPC transport router (delegates to the
+    # MCP dispatcher; no raw SQL in the router).
+    "mcp.py": 0,
     "org.py": 9,
+    # 2026-05-20 — platform/* admin (super-tenant) routers backfilled
+    # into the baseline. The folder predates the ratchet but was never
+    # enumerated; the baseline test now catches new platform routers
+    # the same way it catches new top-level ones.
+    "platform/__init__.py": 0,
+    "platform/_common.py": 0,
+    "platform/agents.py": 0,
+    "platform/audit.py": 3,
+    "platform/billing.py": 7,
+    "platform/compliance.py": 2,
+    "platform/customers.py": 17,
+    "platform/dashboard.py": 10,
+    "platform/features.py": 5,
+    "platform/impersonate.py": 3,
+    "platform/maintenance.py": 0,
+    "platform/models.py": 0,
+    "platform/onboarding.py": 9,
+    "platform/operators.py": 11,
+    "platform/system.py": 1,
     "schedules.py": 1,
     "templates.py": 1,
     "users.py": 1,
     "vault.py": 7,
     "watchers.py": 5,
     "webhooks.py": 1,
-    "workflows.py": 7,
+    "word_addin.py": 0,
+    # Phase G workflow-catalog endpoints added 4 catalog-fork queries.
+    # Session 3 (FE revision history) added 6: revision-list, single-
+    # revision fetch, restore (2 selects), author-email batch resolve,
+    # and the RLS admin-bypass SET LOCAL shared by the read endpoints.
+    "workflows.py": 17,
     "workspaces.py": 4,
 }
 

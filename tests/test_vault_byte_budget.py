@@ -20,10 +20,11 @@ Coverage:
 from __future__ import annotations
 
 import io
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
+
 from tests.conftest import auth_headers
 
 
@@ -107,7 +108,8 @@ async def test_check_and_reserve_blocks_when_over_user_cap(db_session, monkeypat
     )
     _force_db_only_byte_budget(monkeypatch)
     from cyrenza.vault.byte_budget import (
-        ByteBudgetExceeded, check_and_reserve,
+        ByteBudgetExceeded,
+        check_and_reserve,
     )
 
     with pytest.raises(ByteBudgetExceeded) as excinfo:
@@ -128,7 +130,8 @@ async def test_check_and_reserve_blocks_when_over_tenant_cap(db_session, monkeyp
     )
     _force_db_only_byte_budget(monkeypatch)
     from cyrenza.vault.byte_budget import (
-        ByteBudgetExceeded, check_and_reserve,
+        ByteBudgetExceeded,
+        check_and_reserve,
     )
 
     with pytest.raises(ByteBudgetExceeded) as excinfo:
@@ -141,10 +144,11 @@ async def test_check_and_reserve_blocks_when_over_tenant_cap(db_session, monkeyp
 
 @pytest.mark.asyncio
 async def test_refund_marks_ledger_refunded(db_session):
-    from cyrenza.vault.byte_budget import (
-        check_and_reserve, refund_reservation,
-    )
     from cyrenza.models import UploadByteLedgerRow
+    from cyrenza.vault.byte_budget import (
+        check_and_reserve,
+        refund_reservation,
+    )
 
     grant = await check_and_reserve(
         user_id="u-refund", tenant_id="t-refund",
@@ -158,10 +162,11 @@ async def test_refund_marks_ledger_refunded(db_session):
 
 @pytest.mark.asyncio
 async def test_commit_marks_ledger_committed(db_session):
-    from cyrenza.vault.byte_budget import (
-        check_and_reserve, commit_reservation,
-    )
     from cyrenza.models import UploadByteLedgerRow
+    from cyrenza.vault.byte_budget import (
+        check_and_reserve,
+        commit_reservation,
+    )
 
     grant = await check_and_reserve(
         user_id="u-commit", tenant_id="t-commit",
@@ -184,16 +189,16 @@ async def test_sliding_window_old_rows_dont_count(db_session, monkeypatch):
         upload_bytes_per_min_user=100 * 1024,
         upload_bytes_per_min_tenant=100 * 1024 * 1024,
     )
-    from cyrenza.vault.byte_budget import check_and_reserve
     from cyrenza.models import UploadByteLedgerRow
+    from cyrenza.vault.byte_budget import check_and_reserve
 
     user, tenant = "u-window", "t-window"
     # Plant a 90 KB reservation 2 minutes ago — outside the 60s window.
     db_session.add(UploadByteLedgerRow(
         id="old-1", tenant_id=tenant, user_id=user,
         bytes_reserved=90 * 1024, status="committed",
-        reserved_at=datetime.now(timezone.utc) - timedelta(minutes=2),
-        settled_at=datetime.now(timezone.utc) - timedelta(minutes=2),
+        reserved_at=datetime.now(UTC) - timedelta(minutes=2),
+        settled_at=datetime.now(UTC) - timedelta(minutes=2),
     ))
     await db_session.commit()
 
@@ -211,8 +216,8 @@ async def test_per_tenant_override_raises_cap(db_session, monkeypatch):
         upload_bytes_per_min_user=1024,
         upload_bytes_per_min_tenant=4096,
     )
-    from cyrenza.vault.byte_budget import check_and_reserve
     from cyrenza.models import TenantQuotaRow
+    from cyrenza.vault.byte_budget import check_and_reserve
 
     db_session.add(TenantQuotaRow(
         tenant_id="t-override-bb",
@@ -241,13 +246,13 @@ async def test_zero_bytes_request_no_op(db_session):
 
 @pytest.mark.asyncio
 async def test_sweep_marks_orphan_pending_expired(db_session):
-    from cyrenza.vault.byte_budget import sweep_orphan_reservations
     from cyrenza.models import UploadByteLedgerRow
+    from cyrenza.vault.byte_budget import sweep_orphan_reservations
 
     db_session.add(UploadByteLedgerRow(
         id="orphan-1", tenant_id="t-sweep", user_id="u-sweep",
         bytes_reserved=1024, status="pending",
-        reserved_at=datetime.now(timezone.utc) - timedelta(minutes=10),
+        reserved_at=datetime.now(UTC) - timedelta(minutes=10),
     ))
     await db_session.commit()
 

@@ -18,7 +18,7 @@ dependencies = [
     "redis[hiredis]>=5.2.0",
 
     # LLM
-    "anthropic>=0.40.0",
+    "anthropic[bedrock]>=0.40.0",
     "openai>=1.55.0",
 
     # Auth
@@ -39,6 +39,7 @@ dependencies = [
 
     # Document generation
     "python-docx>=1.1.2",
+    "python-pptx>=1.0.2",
     "openpyxl>=3.1.5",
     "reportlab>=4.2.0",
 
@@ -68,6 +69,12 @@ dev = [
     "aiosqlite>=0.20.0",
     "pytest-cov>=6.0.0",
     "ruff>=0.8.0",
+    # 2026-05 — property-based testing for SSE wire invariants.
+    # Locks the lifecycle contract (one stop per block, ordering,
+    # tool_use_id correlation) under random fuzz so future regressions
+    # cannot slip the kind of "tool blocks duplicate-close" bug that
+    # shipped in the agentic-loop refactor.
+    "hypothesis>=6.150.0",
 ]
 
 [tool.setuptools.packages.find]
@@ -89,6 +96,7 @@ markers = [
     "chaos: Phase B5 fault-injection tests (provider killed, tool timeout, malformed output, breaker open, DB disconnect). Weekly via chaos-weekly.yml + workflow_dispatch.",
     "real_db: tests that need a real PostgreSQL instance (RLS enforcement, schema drift detector). Run via the rls-integration CI job; require CYRENZA_TEST_DB_URL or default to postgresql://postgres:postgres@localhost:5432/cyrenza_test.",
     "real_redis: tests that need a real Redis instance (rate-limit atomicity, pool exhaustion, outage fallback). Run via the rate-limit-integration CI job; require CYRENZA_TEST_REDIS_URL or default to redis://localhost:6379/15.",
+    "e2e: full-stack end-to-end proof against a RUNNING app on real infra + a real model (Phase 2). Requires CYRENZA_E2E_BASE_URL; skips otherwise. Runs nightly / on demand, not on every PR.",
 ]
 
 [tool.ruff]
@@ -98,3 +106,13 @@ line-length = 120
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B"]
 ignore = ["E501"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependency-injection callables are idiomatic in argument
+# defaults (Depends/Query/Body/etc.); exempt them from B008 while still
+# catching genuine mutable-default-argument bugs elsewhere.
+extend-immutable-calls = [
+    "fastapi.Depends", "fastapi.Query", "fastapi.Body", "fastapi.Path",
+    "fastapi.Header", "fastapi.Cookie", "fastapi.Form", "fastapi.File",
+    "fastapi.Security",
+]

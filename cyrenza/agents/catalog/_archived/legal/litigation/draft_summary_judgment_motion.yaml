@@ -1,0 +1,84 @@
+workflow_id: legal.litigation.draft-summary-judgment-motion
+name: Draft Summary Judgment Motion
+
+catalog:
+  vertical: legal
+  practice_area: litigation
+  deliverable_type: memo
+  jurisdictions: [us]
+  description: |
+    Produces a draft summary judgment motion (or motion for partial
+    summary judgment). Covers undisputed material facts statement,
+    legal standard, argument sections per claim/defense, citation
+    to record evidence, opposing-evidence treatment, and proposed
+    order. Aligned with FRCP 56 + applicable local rules. Suitable
+    for litigation-partner review.
+  estimated_duration_seconds: 480
+  required_inputs:
+    - id: case_record
+      label: Case record (pleadings, depositions, document discovery, expert reports)
+      type: vault_folder
+      required: true
+    - id: motion_scope
+      label: Motion scope (full SJ or specific claims/defenses)
+      type: text
+      required: true
+    - id: governing_jurisdiction
+      label: Court + governing law (federal/state, circuit, jurisdiction)
+      type: text
+      required: true
+
+spec:
+  agent_id: legal-trial-prep
+  intent: |
+    Produce a draft summary judgment motion with undisputed-facts
+    statement and per-claim legal argument.
+  procedure: |
+    1. vault_analyze_folder on case record (pleadings + discovery +
+       deposition transcripts + expert reports).
+    2. firm_knowledge_check on "summary judgment motion template
+       FRCP 56" for firm structure + format requirements.
+    3. web_search (regulatory backend) for controlling authority on
+       the legal standard in the governing jurisdiction.
+    4. Compose the motion with these sections:
+       - Caption + introduction
+       - Relief requested (full SJ or partial; specific claims)
+       - Legal standard:
+         - FRCP 56 standard (no genuine dispute as to material fact;
+           movant entitled to judgment as matter of law)
+         - Burden-shifting framework
+         - Local-rule citations
+       - Statement of undisputed material facts:
+         - Numbered paragraphs
+         - Each fact tied to specific record citation (deposition
+           page:line, document Bates, declaration paragraph)
+         - Strategic ordering for argument
+       - Argument:
+         - Per claim or defense:
+           - Elements of the claim
+           - Material facts establishing or negating each element
+           - Application of law to undisputed facts
+           - Treatment of any opposing evidence (insufficient,
+             inadmissible, immaterial)
+       - Conclusion + proposed order
+    5. Generate DOCX with caption, body sections, signature block,
+       and a separate proposed order.
+  house_rules: |
+    - Record citations: REQUIRED for every factual assertion. Format
+      per local rules (deposition: "Smith Dep. 45:3-12"; document:
+      "Ex. 7 [SMITH00045]"; declaration: "Jones Decl. ¶ 5").
+    - Undisputed: must be GENUINELY undisputed. If opposing party
+      has evidence, address it explicitly (insufficient under Rule
+      56(c), inadmissible hearsay, immaterial to the element).
+    - Legal authority: cite controlling cases first (Supreme Court
+      → governing circuit / state high court → district court).
+      Out-of-circuit cases marked as persuasive only.
+    - Element-by-element analysis: each claim's elements must be
+      addressed. Skipping an element fails the motion.
+    - Concurrent declarations: this motion typically requires
+      supporting declarations + exhibit binders. Flag what's
+      needed; don't draft them inline.
+    - This is a DRAFT for partner review; final filing requires
+      partner sign-off + client authorization.
+  output_template_id: null
+  plan_mode_policy: always

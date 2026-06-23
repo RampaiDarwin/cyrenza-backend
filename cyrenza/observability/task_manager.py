@@ -18,7 +18,8 @@ branch to cancel every in-flight task and wait for them to exit.
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 import structlog
 
@@ -105,8 +106,8 @@ def _record_failure(name: str) -> None:
     """Tick the Prometheus counter if available; no-op otherwise."""
     try:
         from cyrenza.observability.metrics import (
-            BACKGROUND_TASK_FAILED_TOTAL,
             _METRICS_AVAILABLE,
+            BACKGROUND_TASK_FAILED_TOTAL,
         )
         if _METRICS_AVAILABLE:
             BACKGROUND_TASK_FAILED_TOTAL.labels(

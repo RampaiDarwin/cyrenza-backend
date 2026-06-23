@@ -25,7 +25,7 @@ def _minimal_spec(**overrides):
 
 class TestGlobalPreamble:
     def test_preamble_is_first(self):
-        from cyrenza.pipeline.prompt import build_system_prompt, GLOBAL_PREAMBLE
+        from cyrenza.pipeline.prompt import GLOBAL_PREAMBLE, build_system_prompt
 
         out = build_system_prompt(_minimal_spec())
         assert out.startswith(GLOBAL_PREAMBLE)
@@ -34,8 +34,13 @@ class TestGlobalPreamble:
         from cyrenza.pipeline.prompt import build_system_prompt
 
         out = build_system_prompt(_minimal_spec())
+        # Stable preamble landmarks — these remain across preamble
+        # rewrites. The earlier "Narrate your process" assertion was
+        # tied to a now-removed bullet (the global preamble was
+        # rewritten when the no-decoration-markers wave shipped, and
+        # narration moved to server-rendered chips in Phase H.8).
         assert "OPERATING PRINCIPLES" in out
-        assert "Narrate your process" in out
+        assert "Lead with expertise" in out
         assert "[SPECIALIST REVIEW]" in out
 
     def test_artifact_creation_block_still_ships(self):
@@ -92,7 +97,7 @@ class TestNarrationBlock:
             },
         )
         out = build_system_prompt(spec)
-        assert "## TOOL NARRATION" in out
+        assert "## TOOL PROGRESS CHIPS" in out
         assert "vault_search" in out
         assert "calculator" in out
         assert "Let me pull" in out
@@ -116,7 +121,7 @@ class TestNarrationBlock:
         from cyrenza.pipeline.prompt import build_system_prompt
 
         out = build_system_prompt(_minimal_spec())
-        assert "## TOOL NARRATION" not in out
+        assert "## TOOL PROGRESS CHIPS" not in out
 
 
 class TestCollaborationRules:
@@ -162,4 +167,4 @@ class TestOrderingInvariants:
             narration_templates={"vault_search": "Let me pull…"},
         )
         out = build_system_prompt(spec)
-        assert out.index("UNIQUE_TUG_TOKEN") < out.index("## TOOL NARRATION")
+        assert out.index("UNIQUE_TUG_TOKEN") < out.index("## TOOL PROGRESS CHIPS")

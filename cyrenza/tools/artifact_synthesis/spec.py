@@ -24,7 +24,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-
 # ---------------------------------------------------------------------------
 # Enums (as string sets — permissive, extensible)
 # ---------------------------------------------------------------------------
@@ -43,7 +42,12 @@ class ArtifactType:
     PLAN = "plan"
     PROPOSAL = "proposal"
 
-    # Domain-specific (prefixed with domain for unambiguous routing)
+    # Domain-specific (prefixed with domain for unambiguous routing).
+    # NOTE: this is the shared template/blueprint library, intentionally broader
+    # than the CRE-scoped catalog (cyrenza/tools/artifact_synthesis/catalog/):
+    # blueprints for shelved verticals are retained as reversible infrastructure
+    # and document-engine fixtures. artifact_type is an open string; unknown
+    # values still fall back to the generic REPORT template.
     INVESTMENT_MEMO = "investment_memo"
     DUE_DILIGENCE = "due_diligence"
     CREDIT_ANALYSIS = "credit_analysis"
@@ -329,6 +333,12 @@ class SynthesisResult:
     quality_score: float                # 0.0 - 1.0
     quality_notes: list[str] = field(default_factory=list)
     retried: bool = False
+    # True when synthesis exhausted its quality-gate retries but the engine
+    # shipped the best-scoring draft anyway (never-fail-artifact, 2026-06-06):
+    # a deliverable with quality caveats beats no deliverable. Downstream
+    # surfaces this as a quality banner; the integrity gate still rejects
+    # genuinely empty/tiny output.
+    quality_gate_failed: bool = False
 
     def total_words(self) -> int:
         return sum(s.word_count() for s in self.sections)
