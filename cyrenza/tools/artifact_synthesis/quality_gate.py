@@ -743,6 +743,25 @@ def evaluate(
         except Exception:
             pass
 
+        # Phase 8 Extension Wave 6.4 — informational locale-resolved
+        # issue. Non-English content now runs the SAME hedge / filler /
+        # coverage / conclusion checks as English, against the detected
+        # locale's dictionary. We surface which locale resolved so the
+        # dashboard + reviewer review_notes show which vocabulary
+        # enforced quality. severity="info" so it NEVER poisons
+        # ``passed`` (only "error"-severity issues block). This replaces
+        # the legacy advisory ``quality_gate_locale_unsupported`` code
+        # — that skip-checks path is gone; non-English is fully enforced.
+        issues.append(QualityIssue(
+            code="quality_gate_locale_resolved",
+            message=(
+                f"Detected locale '{locale_tag}'; quality checks "
+                f"(hedge-verb, filler, conclusion-hedge) ran against the "
+                f"'{locale_tag}' dictionary rather than English."
+            ),
+            severity="info",
+        ))
+
     _locale_hedge_verbs = getattr(
         locale_mod, "HEDGE_VERBS", _HEDGE_VERBS,
     )
