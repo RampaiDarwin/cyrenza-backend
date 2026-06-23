@@ -119,7 +119,7 @@ class TestIndustryMapCompleteness:
         cre_archetypes = {
             "system-reviewer-commercial-re-underwriting",
             "system-reviewer-commercial-re-debt",
-            "system-reviewer-commercial-re-asset_mgmt",
+            "system-reviewer-commercial-re-asset-mgmt",
         }
         orphans = yaml_agent_ids - mapped - cre_archetypes
         assert not orphans, f"orphan reviewer YAMLs not wired: {orphans}"

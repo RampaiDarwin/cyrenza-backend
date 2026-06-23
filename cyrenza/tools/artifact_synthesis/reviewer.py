@@ -682,8 +682,11 @@ def _pick_reviewer_agent_id(
             "system-reviewer-", "", 1,
         )
         if vertical_slug:
+            # agent_ids are hyphens-only (naming convention); hyphenate the
+            # archetype slug so archetype "asset_mgmt" -> "...-asset-mgmt".
+            archetype_slug = archetype.replace("_", "-")
             archetype_agent_id = (
-                f"system-reviewer-{vertical_slug}-{archetype}"
+                f"system-reviewer-{vertical_slug}-{archetype_slug}"
             )
             if registry.get(archetype_agent_id):
                 return archetype_agent_id

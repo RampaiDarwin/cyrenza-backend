@@ -65,7 +65,7 @@ _ARCHETYPE_YAMLS = [
     ("reviewer_commercial_real_estate_debt.yaml",
      "system-reviewer-commercial-re-debt"),
     ("reviewer_commercial_real_estate_asset_mgmt.yaml",
-     "system-reviewer-commercial-re-asset_mgmt"),
+     "system-reviewer-commercial-re-asset-mgmt"),
 ]
 
 
@@ -394,4 +394,4 @@ class TestArchetypeRegistryIntegration:
             got = _pick_reviewer_agent_id(
                 "commercial_real_estate", artifact_type="asset_business_plan",
             )
-        assert got == "system-reviewer-commercial-re-asset_mgmt"
+        assert got == "system-reviewer-commercial-re-asset-mgmt"
