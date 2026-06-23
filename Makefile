@@ -27,7 +27,8 @@ SCRIPTS = scripts/website
         agent-produces-derive agent-produces-write \
         agent-produces-curate-dry agent-produces-curate \
         catalog-rename-dry catalog-rename \
-        stack-up stack-down stack-logs migrate slice1-app walk
+        stack-up stack-down stack-logs migrate slice1-app walk \
+        ci ci-fast ci-list ci-install-hooks
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) \
@@ -90,3 +91,23 @@ slice1-app: ## Run the app for the Slice-1 walk (cheap boot: skips agent-embeddi
 
 walk: ## Walk Slice 1 end-to-end (signup->login->credit memo->persist->re-login) vs a running app
 	$(VENV_PY) -m scripts.slice1_walk
+
+# ---------------------------------------------------------------------------
+# Local CI stopgap — mirrors the PR-tier jobs in .github/workflows/ci.yml.
+#   GitHub Actions has never run on this repo (account-level block; the fix is
+#   in GitHub billing/verification settings, not code). Until Actions works,
+#   these targets enforce the same gates locally.
+#   Runbook: docs/runbooks/local_ci.md
+# ---------------------------------------------------------------------------
+ci: ## Run all PR-tier CI gates locally (lint, unit, replay-smoke, bellwether, gates)
+	$(PYTHON) scripts/run_ci.py --full
+
+ci-fast: ## Run the sub-30s pre-push subset (lint + dormant-flag + agent-produces)
+	$(PYTHON) scripts/run_ci.py --fast
+
+ci-list: ## Print the local-CI gate table (what runs, what is skipped + why)
+	$(PYTHON) scripts/run_ci.py --list
+
+ci-install-hooks: ## Install the git pre-push hook that runs `make ci-fast`
+	git config core.hooksPath scripts/githooks
+	@echo "pre-push hook installed (core.hooksPath = scripts/githooks)"
