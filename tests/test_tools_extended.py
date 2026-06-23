@@ -293,42 +293,76 @@ class TestDelegateAgentTool:
         assert "depth limit" in result.error_message.lower()
 
     async def test_delegate_happy_path(self, agent_registry):
+        # The delegate_to_agent execute() path now (a) requires the
+        # structured `sub_question` param, (b) drives the receiver's
+        # mini-loop through `cyrenza.llm.providers.stream_with_fallback`
+        # (async, returns a (event_iterator, active_model,
+        # active_provider) 3-tuple — NOT the old get_provider/
+        # resolve_model seam), and (c) returns the receiver's answer on
+        # data["answer"] (not data["response"]). The receiver streams
+        # plain prose with no trailing JSON envelope, so
+        # _parse_structured_return falls back to answer=full_text — that
+        # full text is what must surface on data["answer"].
         from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
         from cyrenza.tools.delegate_agent import DelegateAgentTool
 
         tool = DelegateAgentTool()
+        # AsyncMock db (from _make_ctx) lets the best-effort
+        # _persist_consultation (ctx.db.add + await ctx.db.flush) and the
+        # cold-start consultation-context recall both complete without a
+        # real Postgres.
         ctx = _make_ctx(agent_registry=agent_registry, delegation_depth=0)
 
-        # Mock the LLM provider to return a simple text response
-        async def mock_provider_stream(**kwargs):
-            yield BlockStart(block_type="text", block_id="b0")
-            yield BlockDelta(delta_type="text_delta", text="The credit risk assessment shows ")
-            yield BlockDelta(delta_type="text_delta", text="moderate exposure with BBB rating.")
-            yield BlockStop()
-            yield MessageEnd(stop_reason="end_turn", input_tokens=50, output_tokens=20)
+        # The receiver's streamed text — a text block, two text deltas,
+        # block stop, then the message-end token tally. Mirrors the event
+        # shape _run_delegated_loop consumes in test_followup_items.py.
+        receiver_events = [
+            BlockStart(block_type="text", block_id="b0"),
+            BlockDelta("text_delta", text="The credit risk assessment shows "),
+            BlockDelta("text_delta", text="moderate exposure with a BBB rating."),
+            BlockStop(),
+            MessageEnd(stop_reason="end_turn", input_tokens=50, output_tokens=20),
+        ]
 
-        mock_provider = MagicMock()
-        mock_provider.stream = MagicMock(return_value=mock_provider_stream())
+        async def _fake_stream():
+            for ev in receiver_events:
+                yield ev
+
+        class _FakeModel:
+            provider = "anthropic"
+            model_id = "claude-haiku-4-5"
+
+        # stream_with_fallback is async and returns the 3-tuple.
+        async def _fake_stream_with_fallback(**kwargs):
+            return _fake_stream(), _FakeModel(), "anthropic"
 
         with (
-            patch("cyrenza.llm.registry.resolve_model") as mock_resolve,
-            patch("cyrenza.llm.providers.get_provider", return_value=mock_provider),
-            patch("cyrenza.pipeline.prompt.build_system_prompt", return_value="You are an analyst."),
+            patch(
+                "cyrenza.llm.providers.stream_with_fallback",
+                new=_fake_stream_with_fallback,
+            ),
+            patch(
+                "cyrenza.llm.registry.resolve_model",
+                return_value=_FakeModel(),
+            ),
         ):
-            mock_resolve.return_value = MagicMock(
-                model_id="claude-haiku-4.5",
-                provider="anthropic",
-                temperature=0.2,
-                max_tokens=4096,
-            )
             result = await tool.execute(
-                {"agent_id": "test-analyst", "task": "Assess credit risk for Acme Corp"},
+                {
+                    "agent_id": "test-analyst",
+                    "sub_question": "Assess credit risk for Acme Corp",
+                },
                 ctx,
             )
 
-        assert not result.is_error
-        assert "credit risk" in result.data["response"].lower()
+        assert not result.is_error, result.error_message
+        # The delegated answer must surface verbatim on data["answer"].
+        answer = result.data["answer"]
+        assert "credit risk assessment" in answer.lower()
+        assert "bbb rating" in answer.lower()
         assert result.data["agent_id"] == "test-analyst"
+        # A completed consultation carries its CONSULT marker + status.
+        assert result.data["status"] == "completed"
+        assert result.data["marker"].startswith("[CONSULT:")
 
 
 # ---------------------------------------------------------------------------
