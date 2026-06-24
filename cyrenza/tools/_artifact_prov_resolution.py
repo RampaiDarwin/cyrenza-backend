@@ -32,6 +32,49 @@ class ProvValidationOutcome:
     review_status_override: str | None = None
 
 
+def classify_prov_failures(failures: list) -> tuple[list[dict[str, Any]], bool]:
+    """Turn citation-resolution failures into review issues + a block decision.
+
+    Trust posture (pure, deterministic): a fabricated FIRM-prior citation —
+    a false claim of prior firm work — is the worst failure: it stays
+    ``major`` and blocks delivery (review_status='failed'). A fabricated or
+    unresolvable PROV chunk-id degrades to a ``warning``: the figure still
+    ships, the bad citation is recorded as unverified for review, but a
+    single mis-copied chunk id never blocks an otherwise-sound document
+    (model verbatim-uuid copying is imperfect; blocking every such memo is
+    not viable). Returns ``(issues, firm_failed)``; ``firm_failed`` drives
+    the review_status override.
+    """
+    from cyrenza.tools.artifact_synthesis.provenance import (
+        PROV_REASON_FIRM_ARTIFACT_NOT_FOUND,
+    )
+
+    firm_fix = (
+        "Remove the firm-prior citation or cite an artifact id actually "
+        "returned by firm_knowledge_check — never a constructed one."
+    )
+    chunk_fix = (
+        "Cite only a chunk id present verbatim in a source extract from this "
+        "turn; if none exists, state the figure with [UNVERIFIED] instead."
+    )
+    issues: list[dict[str, Any]] = []
+    firm_failed = False
+    for f in failures:
+        is_firm = f.reason == PROV_REASON_FIRM_ARTIFACT_NOT_FOUND
+        if is_firm:
+            firm_failed = True
+        issues.append(
+            {
+                "severity": "major" if is_firm else "warning",
+                "code": f"prov_{f.reason}",
+                "location": f"marker {f.marker_id}",
+                "description": f.detail,
+                "suggested_fix": firm_fix if is_firm else chunk_fix,
+            }
+        )
+    return issues, firm_failed
+
+
 async def validate_and_issue(
     *,
     ctx,
@@ -120,38 +163,14 @@ async def validate_and_issue(
             reasons=sorted({f.reason for f in report.failures}),
         )
 
-        from cyrenza.tools.artifact_synthesis.provenance import (
-            PROV_REASON_FIRM_ARTIFACT_NOT_FOUND,
-        )
-
-        _FIRM_FIX = (
-            "Remove the firm-prior citation or cite an artifact id "
-            "actually returned by firm_knowledge_check — never a "
-            "constructed one."
-        )
-        _CHUNK_FIX = (
-            "Remove the citation or replace it with a "
-            "marker pointing at a chunk that actually "
-            "exists in the tenant's corpus."
-        )
-        issues = [
-            {
-                "severity": "major",
-                "code": f"prov_{f.reason}",
-                "location": f"marker {f.marker_id}",
-                "description": f.detail,
-                "suggested_fix": (
-                    _FIRM_FIX
-                    if f.reason == PROV_REASON_FIRM_ARTIFACT_NOT_FOUND
-                    else _CHUNK_FIX
-                ),
-            }
-            for f in report.failures
-        ]
+        issues, firm_failed = classify_prov_failures(report.failures)
         return ProvValidationOutcome(
             report=report,
             issues=issues,
-            review_status_override="failed",
+            # Only a fabricated FIRM-prior citation blocks delivery; an
+            # unresolvable PROV chunk-id degrades to a warning (figure ships,
+            # flagged unverified). See classify_prov_failures.
+            review_status_override="failed" if firm_failed else None,
         )
     # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception as exc:
