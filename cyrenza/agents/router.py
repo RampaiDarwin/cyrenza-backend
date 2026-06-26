@@ -583,13 +583,21 @@ async def _route_by_llm(
 
     try:
         from cyrenza.llm.providers import BlockDelta, get_provider
-        from cyrenza.llm.registry import ROUTING_MODEL, get_model
+        from cyrenza.llm.registry import (
+            ROUTING_MODEL,
+            get_model,
+            live_equivalent_model,
+        )
 
         if not settings_obj.google_api_key:
             _metrics.record_routing_llm_outcome("circuit_open")
             return None
 
-        model = get_model(ROUTING_MODEL)
+        # Redirect the billing-dead model id to the live equivalent so the
+        # direct provider.stream() call below never hits a dead provider
+        # (the all-Bedrock config maps the OpenAI ROUTING_MODEL to Claude on
+        # Bedrock). stream_with_fallback does this for the main loop.
+        model = live_equivalent_model(get_model(ROUTING_MODEL))
         provider = get_provider(model.provider)
 
         prompt = _build_llm_prompt(

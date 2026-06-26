@@ -439,10 +439,14 @@ async def create_extraction_plan(
             pass
 
     from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import resolve_model
+    from cyrenza.llm.registry import live_equivalent_model, resolve_model
 
     # Standard tier (claude-haiku-4.5) — reliable JSON output, still cheap.
-    model = resolve_model("standard")
+    # Redirect the billing-dead model id to the live equivalent so the direct
+    # provider.stream() call never hits a dead provider (the all-Bedrock
+    # config maps the OpenAI standard-tier model to Claude on Bedrock).
+    # stream_with_fallback does this for the main loop.
+    model = live_equivalent_model(resolve_model("standard"))
     provider = get_provider(model.provider)
 
     _system = PLANNING_SYSTEM_PROMPT

@@ -182,7 +182,11 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
     so callers can persist it directly.
     """
     from cyrenza.llm.providers import get_provider
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_fallback_models
+    from cyrenza.llm.registry import (
+        BACKGROUND_MODEL,
+        get_fallback_models,
+        live_equivalent_model,
+    )
     from cyrenza.llm.registry import get_model as _get_model
 
     msgs = [{"role": "user", "content": user_message[:500]}]
@@ -193,6 +197,11 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
 
     for model in models_to_try:
         try:
+            # Redirect the billing-dead model id to the live equivalent so the
+            # direct provider.stream() call never hits a dead provider (the
+            # all-Bedrock config maps OpenAI tier models to Claude on Bedrock).
+            # stream_with_fallback does this for the main loop.
+            model = live_equivalent_model(model)
             provider = get_provider(model.provider)
             title_text = ""
             event_iter = provider.stream(

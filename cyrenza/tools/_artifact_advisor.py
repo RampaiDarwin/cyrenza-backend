@@ -294,7 +294,11 @@ async def _llm_pick_headings(
     import time
 
     from cyrenza.llm.providers import BlockDelta, MessageEnd, get_provider
-    from cyrenza.llm.registry import get_fallback_models, resolve_model
+    from cyrenza.llm.registry import (
+        get_fallback_models,
+        live_equivalent_model,
+        resolve_model,
+    )
 
     opt_payload = [
         {
@@ -326,6 +330,11 @@ async def _llm_pick_headings(
     raw_text: str | None = None
     for model in models_to_try:
         try:
+            # Redirect the billing-dead model id to the live equivalent so the
+            # direct provider.stream() call never hits a dead provider (the
+            # all-Bedrock config maps OpenAI tier models to Claude on Bedrock).
+            # stream_with_fallback does this for the main loop.
+            model = live_equivalent_model(model)
             provider = get_provider(model.provider)
             text_parts: list[str] = []
             started = time.monotonic()

@@ -367,9 +367,13 @@ async def _llm_synthesize(
     failure via the structured log.
     """
     from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import resolve_model
+    from cyrenza.llm.registry import live_equivalent_model, resolve_model
 
-    model = resolve_model("expert")
+    # Redirect the billing-dead model id to the live equivalent so the direct
+    # provider.stream() call never hits a dead provider (the all-Bedrock
+    # config maps the OpenAI expert-tier model to Claude on Bedrock).
+    # stream_with_fallback does this for the main loop.
+    model = live_equivalent_model(resolve_model("expert"))
     provider = get_provider(model.provider)
     digest_text = "\n".join(f"- {d.artifact_id} | {d.title} | type={d.excerpt}" for d in digest)
     user = (
