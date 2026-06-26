@@ -511,8 +511,13 @@ class Settings(BaseSettings):
     # model_id in llm.registry.MODELS.
     artifact_synthesis_model: str = "gpt-5.4"
     # Max output tokens for the synthesis call. Capped by the model's own
-    # max_output_tokens at dispatch time.
-    artifact_synthesis_max_tokens: int = 16000
+    # max_output_tokens at dispatch time. 2026-06-26: raised 16000 -> 32000 —
+    # 16k was sized for a 4k-capped GPT and was truncating big multi-section
+    # artifacts (credit_analysis / investment_memo) on Bedrock Claude (Sonnet
+    # 64k / Opus 128k), forcing the slow salvage + section-completion recovery
+    # (the 11-min credit-memo synthesis). 32k clears any real artifact in one
+    # pass; the model's own cap still bounds it at dispatch.
+    artifact_synthesis_max_tokens: int = 32000
     # How many quality-gate retries to allow before giving up (0 = no retries,
     # fail fast; 1 = one retry with escalation prompt, the default).
     artifact_synthesis_max_retries: int = 1
