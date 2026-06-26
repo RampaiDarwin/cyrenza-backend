@@ -206,10 +206,67 @@ class CalculatorTool(BaseTool):
             return ToolResult.error(f"Calculation error: {e}")
 
 
+_ALLOWED_NAMES = {"sqrt", "abs", "round", "min", "max", "pow"}
+
+
+def _normalise_expr(expr: str) -> str:
+    """Turn the annotated, spreadsheet-style arithmetic models actually send
+    into clean Python arithmetic.
+
+    Models routinely write ``// 12 x 2BR @ $829 + 13 x 3BR @ $949`` or
+    ``$1,545,365 - $92,964`` — currency symbols, thousands commas, an 'x' for
+    multiply, unit labels, en/em dashes, and ``//``/``#`` comments. Pure
+    ``ast.parse`` chokes on every one of those, which silently breaks every
+    NOI / DSCR / variance computation in the product. Strip the annotations and
+    recover the intended math.
+    """
+    import re
+
+    # 1. models prefix BOTH labels and (carelessly) the math itself with '//'
+    #    or '#', so treat those as annotation noise, not Python comments. Keep
+    #    only the lines that actually carry arithmetic (a digit); drop prose.
+    decommented = expr.replace("//", " ").replace("#", " ")
+    lines = decommented.splitlines() or [decommented]
+    math_lines = [ln for ln in lines if re.search(r"\d", ln)]
+    s = " ".join(math_lines) if math_lines else " ".join(lines)
+    # 2. unicode operators + caret-power
+    s = (s.replace("×", "*").replace("·", "*").replace("÷", "/")
+          .replace("^", "**"))
+    # 3. dashes -> minus; 'x' between numbers -> multiply
+    s = s.replace("—", "-").replace("–", "-").replace("−", "-")
+    s = re.sub(r"(?<=\d)\s*[xX]\s*(?=\d)", " * ", s)
+    # 4. drop currency symbols + thousands separators (1,545,365 -> 1545365)
+    s = re.sub(r"[\$£€]", "", s)
+    s = re.sub(r"\bR(?=\d)", "", s)  # ZAR prefix, e.g. R4,200
+    s = re.sub(r"(?<=\d),(?=\d{3}(\D|$))", "", s)
+    # 5. '@' / unit annotations aren't arithmetic
+    s = s.replace("@", " ")
+    # 6. strip residual alpha-labels (2BR, units, NOI, sqm...) keeping math fns
+    s = re.sub(
+        r"\b\w*[A-Za-z]\w*\b",
+        lambda m: m.group(0) if m.group(0).lower() in _ALLOWED_NAMES else " ",
+        s,
+    )
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def _safe_eval(expr: str) -> float:
-    """Safely evaluate a math expression using AST parsing."""
-    expr = expr.replace("^", "**")
-    tree = ast.parse(expr, mode="eval")
+    """Safely evaluate a math expression using AST parsing, after normalising
+    the annotated arithmetic models actually emit (see _normalise_expr)."""
+    cleaned = _normalise_expr(expr)
+    if not cleaned:
+        raise ValueError(
+            "No arithmetic left after stripping labels/comments. Send PURE "
+            "arithmetic only: digits and + - * / ( ) . — e.g. 12*829+13*949."
+        )
+    try:
+        tree = ast.parse(cleaned, mode="eval")
+    except SyntaxError as e:
+        raise ValueError(
+            f"Could not parse '{cleaned}'. Send PURE arithmetic only — digits "
+            f"and + - * / ( ) . with no $, commas, units, labels, 'x', or "
+            f"comments. Example: 12*829+13*949. ({e.msg})"
+        ) from e
     return _eval_node(tree.body)
 
 
