@@ -208,8 +208,12 @@ async def insight_synthesis(
 
     try:
         from cyrenza.llm.providers import BlockDelta, get_provider
-        from cyrenza.llm.registry import resolve_model
-        model = resolve_model("standard")
+        from cyrenza.llm.registry import live_equivalent_model, resolve_model
+        # Redirect the billing-dead model id to the live equivalent so the
+        # direct provider.stream() call never hits a dead provider (the
+        # all-Bedrock config maps the OpenAI standard-tier model to Claude on
+        # Bedrock). stream_with_fallback does this for the main loop.
+        model = live_equivalent_model(resolve_model("standard"))
         provider = get_provider(model.provider)
         # Tier F1 — cache the insight-synthesis system prompt. In the
         # pyramid reduce (E2) this runs once per cluster, so every

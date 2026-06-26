@@ -536,9 +536,14 @@ async def _vision_llm_extract(image_bytes: bytes) -> str:
     """Extract text from an image using a vision LLM (Claude Haiku 4.5)."""
     try:
         from cyrenza.llm.providers import BlockDelta, get_provider
-        from cyrenza.llm.registry import resolve_model
+        from cyrenza.llm.registry import live_equivalent_model, resolve_model
 
         model = resolve_model("standard")  # Haiku 4.5 — cheap, vision-capable
+        # Redirect the billing-dead model id to the live equivalent so the
+        # direct provider.stream() call never hits a dead provider (the
+        # all-Bedrock config maps the OpenAI standard-tier model to Claude on
+        # Bedrock). stream_with_fallback does this for the main loop.
+        model = live_equivalent_model(model)
         provider = get_provider(model.provider)
 
         b64 = base64.b64encode(image_bytes).decode()

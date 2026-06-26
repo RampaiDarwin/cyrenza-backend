@@ -52,7 +52,11 @@ async def synthesize_user_profile(
     skipped (not enough source memories, LLM unavailable, etc).
     """
     from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
+    from cyrenza.llm.registry import (
+        BACKGROUND_MODEL,
+        get_model,
+        live_equivalent_model,
+    )
     from cyrenza.memory.store import store_memory
 
     # --- 1. Pull qualifying source memories ----------------------------
@@ -127,7 +131,11 @@ async def synthesize_user_profile(
 
     # --- 4. LLM call ---------------------------------------------------
     try:
-        model = get_model(BACKGROUND_MODEL)
+        # Redirect the billing-dead model id to the live equivalent so the
+        # direct provider.stream() call never hits a dead provider (the
+        # all-Bedrock config maps the OpenAI BACKGROUND_MODEL to Claude on
+        # Bedrock). stream_with_fallback does this for the main loop.
+        model = live_equivalent_model(get_model(BACKGROUND_MODEL))
         provider = get_provider(model.provider)
         parts: list[str] = []
         event_iter = provider.stream(

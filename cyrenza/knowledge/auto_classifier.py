@@ -139,9 +139,19 @@ async def classify_document(
 
 async def _call_classifier(*, snippet: str, source_name: str) -> str:
     from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
+    from cyrenza.llm.registry import (
+        BACKGROUND_MODEL,
+        get_model,
+        live_equivalent_model,
+    )
 
-    model = get_model(BACKGROUND_MODEL)
+    # Resolve the billing-dead -> live equivalent (e.g. the all-Bedrock
+    # config maps the OpenAI BACKGROUND_MODEL to claude-sonnet-4-6 on
+    # Bedrock). Without this the classifier calls a dead provider and
+    # fails open on EVERY ingest, silently killing firm-knowledge
+    # classification. stream_with_fallback does this for the main loop;
+    # direct provider.stream() call sites must do it themselves.
+    model = live_equivalent_model(get_model(BACKGROUND_MODEL))
     provider = get_provider(model.provider)
     user = (
         f"Filename: {source_name[:200]}\n\n"

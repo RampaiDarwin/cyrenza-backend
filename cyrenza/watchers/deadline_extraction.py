@@ -209,9 +209,17 @@ _CLASSIFIER_SYSTEM = (
 
 async def _classify_deadlines(content: str) -> list[ExtractedDeadline]:
     from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
+    from cyrenza.llm.registry import (
+        BACKGROUND_MODEL,
+        get_model,
+        live_equivalent_model,
+    )
 
-    model = get_model(BACKGROUND_MODEL)
+    # Redirect the billing-dead model id to the live equivalent so a direct
+    # provider.stream() call never hits a dead provider (the all-Bedrock
+    # config maps the OpenAI BACKGROUND_MODEL to Claude on Bedrock).
+    # stream_with_fallback does this for the main loop.
+    model = live_equivalent_model(get_model(BACKGROUND_MODEL))
     provider = get_provider(model.provider)
     # Keep the prompt bounded; long contracts get truncated. We re-run
     # on paginated sections as a follow-up if this misses too many.

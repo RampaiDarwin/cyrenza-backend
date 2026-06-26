@@ -274,12 +274,19 @@ async def extract_all_documents(
                 # Select model tier
                 from cyrenza.llm.capacity import get_capacity_limiter
                 from cyrenza.llm.providers import BlockDelta, get_provider
-                from cyrenza.llm.registry import resolve_model
+                from cyrenza.llm.registry import (
+                    live_equivalent_model,
+                    resolve_model,
+                )
 
                 tier = tier_override or _model_tier_for_size(
                     row.size_bytes or 0, has_agent_prompt=bool(agent_prompt),
                 )
-                model = resolve_model(tier)
+                # Redirect the billing-dead model id to the live equivalent so
+                # the direct provider.stream() call never hits a dead provider
+                # (the all-Bedrock config maps the OpenAI tier model to Claude
+                # on Bedrock). stream_with_fallback does this for the main loop.
+                model = live_equivalent_model(resolve_model(tier))
                 provider = get_provider(model.provider)
 
                 # Tier F1 — Anthropic prompt-prefix caching. When the

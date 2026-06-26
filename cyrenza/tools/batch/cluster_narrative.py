@@ -142,9 +142,13 @@ async def summarise_cluster(
     try:
         from cyrenza.llm.capacity import get_capacity_limiter
         from cyrenza.llm.providers import BlockDelta, get_provider
-        from cyrenza.llm.registry import resolve_model
+        from cyrenza.llm.registry import live_equivalent_model, resolve_model
 
-        model = resolve_model(_NARRATIVE_TIER)
+        # Redirect the billing-dead model id to the live equivalent so the
+        # direct provider.stream() call never hits a dead provider (the
+        # all-Bedrock config maps the OpenAI tier model to Claude on Bedrock).
+        # stream_with_fallback does this for the main loop.
+        model = live_equivalent_model(resolve_model(_NARRATIVE_TIER))
         provider = get_provider(model.provider)
         limiter = get_capacity_limiter(model.provider, _NARRATIVE_TIER)
 
