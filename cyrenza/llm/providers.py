@@ -167,7 +167,17 @@ class AnthropicProvider(LLMProvider):
             (settings.anthropic_transport or "api").strip().lower() == "bedrock"
             and settings.bedrock_model_id
         ):
-            model_id = settings.bedrock_model_id
+            # Tier-aware (2026-06-26): live_equivalent_model already mapped this
+            # call to a haiku / sonnet / opus FAMILY; pick the matching Bedrock
+            # wire inference-profile so background runs on Haiku, advanced on
+            # Sonnet, expert on Opus. Falls back to bedrock_model_id (Sonnet).
+            _fam = (model.model_id or "").lower()
+            if "haiku" in _fam:
+                model_id = settings.bedrock_model_id_background or settings.bedrock_model_id
+            elif "opus" in _fam:
+                model_id = settings.bedrock_model_id_expert or settings.bedrock_model_id
+            else:
+                model_id = settings.bedrock_model_id
 
         # Tier F1 — system_prompt may be a block-list with
         # ``cache_control`` tags. Anthropic accepts both shapes on

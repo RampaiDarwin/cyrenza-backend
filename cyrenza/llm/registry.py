@@ -217,20 +217,22 @@ MODELS: dict[str, ModelInfo] = {
 # Capability tiers — agents reference these, not model IDs
 # =============================================================================
 
-# 2026-06-06 — OpenAI-primary. Anthropic (no credits) AND Google
-# (429 quota-exhausted) are both unavailable, so every Claude/Gemini
-# primary was burning a failed request before falling over to OpenAI —
-# the source of the 8-15s first-token latency, the dead Opus synthesis,
-# and most of the "everything falls apart" instability. OpenAI is the
-# only live provider, so the tiers, fallbacks, and special-model slots
-# all point at it. FULLY REVERSIBLE: restore the Claude/Gemini IDs below
-# when credits are topped up.
+# 2026-06-06 / 2026-06-26 — heavy tiers restored to Claude (live via Bedrock).
+# The credit-dead window pointed every tier at OpenAI; that collapsed
+# advanced/expert/frontier ALL onto gpt-5.4 and ERASED the tier distinction —
+# expert could never reach Opus, so synthesis tier-escalation was a no-op. With
+# Bedrock live, the heavy tiers point back at their real Claude ids and
+# live_equivalent_model maps each to the matching Bedrock inference profile
+# (Sonnet / Opus). basic + standard stay gpt-5.4 nano/mini stand-ins —
+# live_equivalent_model maps BOTH to Haiku on Bedrock (the cheap classify /
+# background lane). FULLY REVERSIBLE: on a non-Bedrock/non-Gemini config the
+# _DEAD_PROVIDER_REDIRECT below carries the claude ids back to a live OpenAI model.
 TIER_DEFAULTS: dict[str, str] = {
     "basic":    "gpt-5.4-nano",
     "standard": "gpt-5.4-mini",
-    "advanced": "gpt-5.4",
-    "expert":   "gpt-5.4",
-    "frontier": "gpt-5.4",
+    "advanced": "claude-sonnet-4-6",
+    "expert":   "claude-opus-4-6",
+    "frontier": "claude-opus-4-6",
 }
 
 # Fallback chain: if primary fails, try these in order. Cross-provider
@@ -377,25 +379,27 @@ def live_equivalent_model(model: ModelInfo) -> ModelInfo:
             if background and model.model_id in _BACKGROUND_CLASS_IDS:
                 return _local_deployment_info(background)
             return _local_deployment_info(local)
-        # 2026-06-13 — Bedrock branch: Claude via Amazon Bedrock (AWS
-        # Activate credits). One model (settings.bedrock_model_id)
-        # serves every tier, so route ALL calls to AnthropicProvider —
-        # it applies bedrock_model_id at call time. Without this, tiers
-        # resolve to gpt-5.4 (TIER_DEFAULTS) and the dead-provider
-        # redirect keeps them on a credit-dead OpenAI; the synthesis
-        # engine never reaches Claude. Reached only when neither
-        # chat_provider=gemini NOR local_model is set, so the DeepSeek
-        # path above is wholly unaffected. The ModelInfo is chosen by
-        # the bedrock id's family so pricing / tokenizer / telemetry
-        # keep an honest identity even though the wire id is overridden.
+        # 2026-06-26 — Bedrock branch, TIER-AWARE: map the REQUESTED model's
+        # family/role (haiku / sonnet / opus) to the matching Claude-on-Bedrock
+        # identity so tiers stay REAL on Bedrock instead of collapsing to one
+        # model. Background/basic OpenAI tiers (gpt-5.4-nano routing, gpt-5.4-mini
+        # background) → Haiku; advanced/long-context (gpt-5.4), sonnet, gemini,
+        # and anything unknown → the Sonnet workhorse; opus/expert → Opus. The
+        # per-family wire inference-profile id is applied at call time in
+        # AnthropicProvider.stream. Reached only when neither chat_provider=gemini
+        # NOR local_model is set, so the DeepSeek/Gemini paths above are
+        # unaffected. The family ModelInfo preserves an honest identity for
+        # pricing / tokenizer / telemetry. (Pre-2026-06-26 this collapsed EVERY
+        # tier to bedrock_model_id, which made synthesis tier-escalation a no-op
+        # and ran every background classifier on Sonnet.)
         if (getattr(s, "anthropic_transport", "") or "").strip().lower() == "bedrock":
-            bid = (getattr(s, "bedrock_model_id", "") or "").lower()
-            if "haiku" in bid:
+            mid = (model.model_id or "").lower()
+            if "haiku" in mid or "nano" in mid or "mini" in mid:
                 fam = "claude-haiku-4-5-20251001"
-            elif "sonnet" in bid:
-                fam = "claude-sonnet-4-6"
+            elif "opus" in mid:
+                fam = "claude-opus-4-6"
             else:
-                fam = "claude-opus-4-6"  # opus / unknown → expert-tier identity
+                fam = "claude-sonnet-4-6"  # sonnet / gpt-5.4 / gemini / unknown
             return MODELS.get(fam, model)
     target = _DEAD_PROVIDER_REDIRECT.get(model.model_id)
     return MODELS.get(target, model) if target else model

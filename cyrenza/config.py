@@ -157,6 +157,14 @@ class Settings(BaseSettings):
     anthropic_transport: str = "api"
     aws_region: str = "us-east-1"
     bedrock_model_id: str = ""
+    # Per-tier Bedrock inference-profile ids (2026-06-26) so tiers stay REAL on
+    # Bedrock instead of collapsing to one model: background/standard -> Haiku,
+    # advanced -> bedrock_model_id (Sonnet), expert/frontier -> Opus. Defaults
+    # are the account-verified us-* inference profiles; override per deployment.
+    # Only read when anthropic_transport=="bedrock"; AnthropicProvider.stream
+    # picks the matching wire id from the call's resolved model family.
+    bedrock_model_id_background: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    bedrock_model_id_expert: str = "us.anthropic.claude-opus-4-6-v1"
     openai_api_key: str = ""
     google_api_key: str = ""
 

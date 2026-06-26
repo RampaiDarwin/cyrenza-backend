@@ -59,24 +59,29 @@ class TestTierResolution:
         assert model.provider == "openai"
         assert "nano" in model.model_id.lower() or "mini" in model.model_id.lower()
 
-    # 2026-06-06 — OpenAI-primary. Anthropic + Google are both out of
-    # credits/quota, so every tier resolves to OpenAI (the only live
-    # provider). Restore the Claude assertions when credits return.
+    # 2026-06-26 — Bedrock restore: the heavy tiers (advanced/expert/frontier)
+    # point back at their real Claude ids now that Claude is live via Bedrock;
+    # basic + standard stay gpt-5.4 nano/mini stand-ins that live_equivalent_model
+    # maps to Haiku on Bedrock. resolve_model is a pure lookup, so it returns the
+    # raw TIER_DEFAULTS identity (the provider before any call-time redirect).
     def test_standard_tier(self):
         model = resolve_model("standard")
-        assert model.provider == "openai"
+        assert model.provider == "openai"  # gpt-5.4-mini stand-in -> Haiku on Bedrock
 
     def test_advanced_tier(self):
         model = resolve_model("advanced")
-        assert model.provider == "openai"
+        assert model.provider == "anthropic"
+        assert "sonnet" in model.model_id
 
     def test_expert_tier(self):
         model = resolve_model("expert")
-        assert model.provider == "openai"
+        assert model.provider == "anthropic"
+        assert "opus" in model.model_id
 
     def test_frontier_tier(self):
         model = resolve_model("frontier")
-        assert model.provider == "openai"
+        assert model.provider == "anthropic"
+        assert "opus" in model.model_id
 
     def test_unknown_tier_defaults_to_advanced(self):
         model = resolve_model("nonexistent_tier")
