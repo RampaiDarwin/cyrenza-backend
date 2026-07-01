@@ -62,7 +62,14 @@ class CalculatorTool(BaseTool):
             "Do NOT call this for simple arithmetic (e.g. 45 * 1.35, 100 / 3) — "
             "compute those inline. Batch related calculations into single "
             "expressions where possible (e.g. '(revenue * margin - revenue * 0.035) * 0.75' "
-            "instead of separate calls for each step)."
+            "instead of separate calls for each step). "
+            "CRE UNDERWRITING: for commercial-real-estate deal math you MUST use the "
+            "deterministic cre_* operations instead of computing in prose or via "
+            "'evaluate' — cre_noi (EGI/NOI/expense-ratio), cre_tax_reassessment "
+            "(post-sale basis), cre_loan_sizing (LTV+DSCR+debt-yield tests, names the "
+            "binding constraint), cre_walt, cre_loss_to_lease, cre_value (cap<->value, "
+            "exit check), cre_returns (cash-on-cash/equity-multiple/IRR), cre_waterfall "
+            "(LP pref + GP promote). Pass inputs via 'values'."
         )
 
     @property
@@ -83,6 +90,14 @@ class CalculatorTool(BaseTool):
                         "percentage_change",
                         "compound_interest",
                         "loan_payment",
+                        "cre_noi",
+                        "cre_tax_reassessment",
+                        "cre_loan_sizing",
+                        "cre_walt",
+                        "cre_loss_to_lease",
+                        "cre_value",
+                        "cre_returns",
+                        "cre_waterfall",
                     ],
                 },
                 "expression": {
@@ -198,6 +213,13 @@ class CalculatorTool(BaseTool):
                     "total_paid": round(payment * months, 2),
                     "total_interest": round(payment * months - principal, 2),
                 })
+
+            elif op.startswith("cre_"):
+                # Deterministic CRE underwriting math — thin adapters over
+                # cyrenza.finance.cre_underwriting (the capability-diagnosis #1
+                # fix: DSCR / NOI / WALT / loan sizing computed by tested
+                # functions, never by the model in prose).
+                return ToolResult.success({"operation": op, **_execute_cre(op, values)})
 
             else:
                 return ToolResult.error(f"Unknown operation: {op}")
@@ -319,3 +341,171 @@ def _compute_irr(cash_flows: list[float], max_iterations: int = 1000, tolerance:
         rate = new_rate
 
     return rate
+
+
+def _execute_cre(op: str, values: dict[str, Any]) -> dict[str, Any]:
+    """CRE underwriting operations — thin adapters over the deterministic
+    library in :mod:`cyrenza.finance.cre_underwriting` (the sanctioned shared
+    finance-helper package, same pattern as fx_rates).
+
+    Raises ValueError on missing/invalid inputs; the caller's except turns
+    that into a guiding ToolResult.error so the model self-corrects.
+    """
+    from cyrenza.finance import cre_underwriting as cre
+
+    def need(*keys: str) -> None:
+        missing = [k for k in keys if values.get(k) is None]
+        if missing:
+            raise ValueError(f"Missing {missing} for {op}")
+
+    if op == "cre_noi":
+        need("gross_potential_rent", "operating_expenses")
+        egi = cre.effective_gross_income(
+            float(values["gross_potential_rent"]),
+            float(values.get("other_income", 0.0)),
+            float(values.get("vacancy_credit_loss", 0.0)),
+        )
+        opex = float(values["operating_expenses"])
+        out: dict[str, Any] = {
+            "egi": round(egi, 2),
+            "noi": round(cre.net_operating_income(egi, opex), 2),
+            "note": "NOI excludes debt service, CapEx, and depreciation.",
+        }
+        if egi:
+            ratio = cre.expense_ratio(opex, egi)
+            out["expense_ratio"] = round(ratio, 4)
+            flag = cre.expense_ratio_flag(ratio)
+            if flag:
+                out["warning"] = flag
+        if values.get("asset_type"):
+            out["reserves_treatment"] = cre.reserves_treatment(str(values["asset_type"]))
+        return out
+
+    if op == "cre_tax_reassessment":
+        need("purchase_price", "effective_tax_rate")
+        fwd = cre.reassessed_property_tax(
+            float(values["purchase_price"]), float(values["effective_tax_rate"])
+        )
+        out = {
+            "post_sale_tax": round(fwd, 2),
+            "note": "Underwrite the buyer's forward tax, never the seller's stale basis.",
+        }
+        if values.get("seller_stated_tax") is not None:
+            seller = float(values["seller_stated_tax"])
+            out["seller_stated_tax"] = seller
+            out["annual_noi_impact"] = round(seller - fwd, 2)
+        return out
+
+    if op == "cre_loan_sizing":
+        need("value", "noi", "max_ltv", "min_dscr", "min_debt_yield",
+             "annual_rate", "amort_years")
+        noi = float(values["noi"])
+        rate = float(values["annual_rate"])
+        amort = int(values["amort_years"])
+        io = bool(values.get("interest_only", False))
+        s = cre.size_loan(
+            value=float(values["value"]), noi=noi,
+            max_ltv=float(values["max_ltv"]), min_dscr=float(values["min_dscr"]),
+            min_debt_yield=float(values["min_debt_yield"]),
+            annual_rate=rate, amort_years=amort, interest_only=io,
+        )
+        ads = cre.annual_debt_service(s.max_loan, rate, amort, io)
+        return {
+            "ltv_test_loan": round(s.ltv_loan, 2),
+            "dscr_test_loan": round(s.dscr_loan, 2),
+            "debt_yield_test_loan": round(s.debt_yield_loan, 2),
+            "max_loan": round(s.max_loan, 2),
+            "binding_constraint": s.binding_constraint,
+            "annual_debt_service_at_max": round(ads, 2),
+            "dscr_at_max": round(cre.dscr(noi, ads), 3),
+            "debt_yield_at_max": round(cre.debt_yield(noi, s.max_loan), 4),
+        }
+
+    if op == "cre_walt":
+        need("leases")
+        rows = values["leases"]
+        if not isinstance(rows, list) or not rows:
+            raise ValueError("'leases' must be a non-empty list of objects")
+        leases = []
+        for i, row in enumerate(rows):
+            if not isinstance(row, dict):
+                raise ValueError("each lease must be an object with annual_rent + remaining_years")
+            leases.append(cre.LeaseLine(
+                unit=str(row.get("unit", i)),
+                annual_rent=float(row.get("annual_rent", 0.0)),
+                remaining_years=float(row.get("remaining_years", 0.0)),
+                rsf=float(row.get("rsf", 0.0)),
+            ))
+        by = str(values.get("by", "rent"))
+        return {"walt_years": round(cre.walt(leases, by=by), 2), "weighting": by}
+
+    if op == "cre_loss_to_lease":
+        need("in_place_monthly", "market_monthly")
+        ltl = cre.loss_to_lease(
+            float(values["in_place_monthly"]), float(values["market_monthly"]),
+            int(values.get("units", 1)),
+        )
+        return {
+            "annual_loss_to_lease": round(ltl, 2),
+            "note": "negative = gain-to-lease (in-place above market).",
+        }
+
+    if op == "cre_value":
+        need("noi")
+        noi = float(values["noi"])
+        out = {}
+        if values.get("cap_rate") is not None:
+            out["value"] = round(cre.value_from_cap(noi, float(values["cap_rate"])), 2)
+        if values.get("price") is not None:
+            out["cap_rate"] = round(cre.cap_rate(noi, float(values["price"])), 4)
+        if values.get("exit_cap") is not None:
+            going_in = (
+                float(values["going_in_cap"])
+                if values.get("going_in_cap") is not None else None
+            )
+            v, warn = cre.exit_value(
+                float(values.get("exit_noi", noi)), float(values["exit_cap"]), going_in
+            )
+            out["exit_value"] = round(v, 2)
+            if warn:
+                out["warning"] = warn
+        if not out:
+            raise ValueError(
+                "cre_value needs 'cap_rate' (-> value), 'price' (-> cap rate), "
+                "or 'exit_cap' (-> exit value)"
+            )
+        return out
+
+    if op == "cre_returns":
+        out = {}
+        if all(values.get(k) is not None for k in ("noi", "annual_debt_service", "equity")):
+            out["cash_on_cash"] = round(cre.cash_on_cash(
+                float(values["noi"]), float(values["annual_debt_service"]),
+                float(values["equity"]),
+            ), 4)
+        if all(values.get(k) is not None for k in ("total_distributions", "equity_invested")):
+            out["equity_multiple"] = round(cre.equity_multiple(
+                float(values["total_distributions"]), float(values["equity_invested"]),
+            ), 2)
+        if values.get("cash_flows"):
+            out["irr"] = round(cre.irr([float(c) for c in values["cash_flows"]]), 4)
+        if not out:
+            raise ValueError(
+                "cre_returns needs (noi + annual_debt_service + equity) and/or "
+                "(total_distributions + equity_invested) and/or cash_flows "
+                "(t0 negative equity outflow first)"
+            )
+        return out
+
+    if op == "cre_waterfall":
+        need("lp_equity", "total_profit_distributable")
+        r = cre.waterfall_single_hurdle(
+            lp_equity=float(values["lp_equity"]),
+            total_profit_distributable=float(values["total_profit_distributable"]),
+            pref_rate=float(values.get("pref_rate", 0.08)),
+            promote=float(values.get("promote", 0.20)),
+            years=float(values.get("years", 1.0)),
+        )
+        return {k: round(v, 2) for k, v in r.items()}
+
+    raise ValueError(f"Unknown CRE operation: {op}")
