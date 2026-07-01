@@ -623,7 +623,12 @@ class Settings(BaseSettings):
 
     # --- Document Extraction ---
     ocr_enabled: bool = True               # Enable Tesseract OCR for scanned documents
-    ocr_vision_llm_fallback: bool = False   # Use vision LLM when Tesseract unavailable
+    # 2026-07-02 (capability-diagnosis fix): default ON. With this off, a
+    # scanned rent roll on a box without Tesseract silently ingested as
+    # empty/garbage — the worst failure mode for a verification product. The
+    # vision path (Haiku-tier, token-capped by ocr_vision_max_tokens) is the
+    # honest fallback; per-tenant opt-out remains possible via the flag.
+    ocr_vision_llm_fallback: bool = True    # Use vision LLM when Tesseract unavailable
     # Phase 4 — hard cap on vision-LLM OCR to prevent bill shock on huge
     # scanned PDFs. Accumulated using a rough `len(text) // 4` token
     # estimate. On breach we stop processing remaining pages and return

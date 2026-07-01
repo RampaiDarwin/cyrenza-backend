@@ -35,6 +35,13 @@ SYNTHESIS_TIER_BY_TYPE: Final[dict[str, str]] = {
     "due_diligence": "expert",
     "financial_analysis": "expert",
     "legal_memo": "expert",
+    # 2026-07-02 (capability-diagnosis quick win): the lender-facing credit
+    # memo synthesized at the default advanced tier — the ONE deliverable a
+    # bank committee signs must get expert-tier synthesis. Same for the CRE
+    # deal-desk flagship types.
+    "credit_memo": "expert",
+    "cre_investment_memo": "expert",
+    "credit_analysis": "expert",
 }
 
 DEFAULT_SYNTHESIS_TIER: Final[str] = "advanced"

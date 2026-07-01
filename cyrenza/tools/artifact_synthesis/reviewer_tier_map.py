@@ -36,6 +36,12 @@ REVIEWER_TIER_BY_TYPE: Final[dict[str, str]] = {
     "due_diligence": "expert",
     "financial_analysis": "expert",
     "legal_memo": "expert",
+    # 2026-07-02 — in lockstep with the R3 synthesis pins (the symmetry gate
+    # enforces it): the deliverables a bank committee / IC signs get expert
+    # review as well as expert synthesis.
+    "credit_memo": "expert",
+    "cre_investment_memo": "expert",
+    "credit_analysis": "expert",
 }
 
 DEFAULT_REVIEWER_TIER: Final[str] = "advanced"
