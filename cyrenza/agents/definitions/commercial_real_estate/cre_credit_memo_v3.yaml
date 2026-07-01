@@ -307,6 +307,16 @@ plan_mode_policy: always
 # MANUAL — hand-tailored guidance (lender-side chain patterns + verbatim-
 # citation rule); the regen script must not overwrite this block.
 tool_usage_guidance: |
+  DEAL MATH IS NEVER COMPUTED IN PROSE. Every underwriting figure MUST come from
+  the calculator's deterministic cre_* operations — cre_noi (EGI/NOI/expense
+  ratio), cre_tax_reassessment (post-sale basis vs seller-stated), cre_loan_sizing
+  (LTV + DSCR + debt-yield tests; it names the binding constraint — quote it),
+  cre_walt, cre_loss_to_lease, cre_value (cap↔value, exit check), cre_returns
+  (cash-on-cash / equity multiple / IRR), cre_waterfall. Copy the returned
+  figures verbatim into the memo. Hand-derived DSCR / sizing / NOI arithmetic is
+  a defect: if a needed metric has no cre_* operation, compute it via 'evaluate'
+  and label the derivation — never silently in prose.
+
   DECIDING WHICH TOOL TO USE FIRST:
 
   - "Find information about X" / "What do we know about Y" →
