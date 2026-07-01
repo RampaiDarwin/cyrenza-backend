@@ -224,6 +224,13 @@ class Settings(BaseSettings):
     # keep the 768-dim contract (no Weaviate re-index). See _resolve_provider.
     embedding_model_gemini: str = "gemini-embedding-001"
     embedding_model_local: str = "nomic-embed-text"
+    # 2026-07-02 — "bedrock" provider (infrastructure-charter alignment: ALL
+    # inference on Bedrock; kills the local-daemon dependency that died when
+    # Ollama was uninstalled). Titan v2 via bedrock-runtime.invoke_model on the
+    # standard AWS credential chain. Dims 1024|512|256 — 768 is NOT supported,
+    # so flipping from a 768-dim provider requires the corpus re-index above.
+    embedding_model_bedrock: str = "amazon.titan-embed-text-v2:0"
+    embedding_dimensions_bedrock: int = 1024
     # remediation Phase 2: skip the startup precompute of agent-routing
     # embeddings (one call per agent — hundreds). When False, routing uses the
     # deterministic keyword fallback until embeddings are computed. Set False
