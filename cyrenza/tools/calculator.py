@@ -69,7 +69,10 @@ class CalculatorTool(BaseTool):
             "(post-sale basis), cre_loan_sizing (LTV+DSCR+debt-yield tests, names the "
             "binding constraint), cre_walt, cre_loss_to_lease, cre_value (cap<->value, "
             "exit check), cre_returns (cash-on-cash/equity-multiple/IRR), cre_waterfall "
-            "(LP pref + GP promote). Pass inputs via 'values'."
+            "(LP pref + GP promote), and cre_variance_register — THE tie-out: pass every "
+            "figure that appears in 2+ sources (rent_roll/lease/t12/om/memo) and it "
+            "returns the structured variance register (severity, the-lease-wins "
+            "authoritative value, dollar + value-at-cap impact). Pass inputs via 'values'."
         )
 
     @property
@@ -98,6 +101,7 @@ class CalculatorTool(BaseTool):
                         "cre_value",
                         "cre_returns",
                         "cre_waterfall",
+                        "cre_variance_register",
                     ],
                 },
                 "expression": {
@@ -496,6 +500,17 @@ def _execute_cre(op: str, values: dict[str, Any]) -> dict[str, Any]:
                 "(t0 negative equity outflow first)"
             )
         return out
+
+    if op == "cre_variance_register":
+        need("figures")
+        from cyrenza.finance.variance_register import build_register
+
+        cap = values.get("cap_rate")
+        reg = build_register(
+            values["figures"],
+            cap_rate=float(cap) if cap is not None else None,
+        )
+        return {"summary": reg.summary(), "register": reg.to_rows()}
 
     if op == "cre_waterfall":
         need("lp_equity", "total_profit_distributable")
