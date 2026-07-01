@@ -229,6 +229,14 @@ plan_mode_policy: auto
 # MANUAL — hand-tailored guidance (reconciliation chain patterns + verbatim-
 # citation rule); the regen script must not overwrite this block.
 tool_usage_guidance: |
+  ROLL-UP MATH IS NEVER COMPUTED IN PROSE. WALT, loss-to-lease, occupancy, EGI/
+  NOI, and expense ratios MUST come from the calculator's deterministic cre_*
+  operations — cre_walt (pass the lease lines), cre_loss_to_lease, cre_noi
+  (flags too-good-to-be-true expense ratios), cre_tax_reassessment (post-sale
+  basis). Copy the returned figures verbatim into the schedule and variance
+  register. Hand-summed totals are a defect — a mis-added roll is exactly the
+  error this desk exists to catch.
+
   DECIDING WHICH TOOL TO USE FIRST:
 
   - "Find the rent roll / the leases / the operating statement" →
