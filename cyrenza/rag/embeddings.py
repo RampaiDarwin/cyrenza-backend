@@ -7,9 +7,17 @@ absent. All three supported providers expose an OpenAI-compatible /embeddings
 endpoint, so ONE code path serves them, parameterised by (base_url, api_key,
 model):
 
-  openai -> api.openai.com               text-embedding-3-small (1536d)
-  gemini -> Google AI Studio OAI-compat  text-embedding-004     (768d)
-  ollama -> settings.openai_base_url      nomic-embed-text       (768d)
+  openai  -> api.openai.com               text-embedding-3-small     (1536d)
+  gemini  -> Google AI Studio OAI-compat  text-embedding-004         (768d)
+  ollama  -> settings.embedding_base_url  nomic-embed-text           (768d)
+  bedrock -> AWS bedrock-runtime          amazon.titan-embed-text-v2 (1024d)
+
+The bedrock provider (2026-07-02, infrastructure-charter alignment: ALL inference
+on Bedrock) does not speak the OpenAI protocol — it calls
+``bedrock-runtime.invoke_model`` via the standard AWS credential chain (same as
+the chat transport), one text per request, batched with a small thread pool on
+the async path. Titan v2 embeds at 1024/512/256 dims (768 unsupported) — flipping
+from a 768-dim provider REQUIRES the corpus re-index the note below describes.
 
 Pick with ``settings.embedding_provider``. Failure is LOUD: a missing
 key/endpoint raises ``EmbeddingsUnavailableError`` (a RuntimeError subclass, so
@@ -81,6 +89,16 @@ def _resolve_provider() -> _EmbedProvider:
             s.embedding_model_local or "nomic-embed-text",
             768,
         )
+    if provider == "bedrock":
+        # AWS credential chain (env / profile), same as the chat transport;
+        # no api_key concept — the sentinel keeps the missing-key guard happy.
+        return _EmbedProvider(
+            "bedrock",
+            None,
+            "aws-credential-chain",
+            s.embedding_model_bedrock or "amazon.titan-embed-text-v2:0",
+            int(s.embedding_dimensions_bedrock or 1024),
+        )
     # default: openai
     return _EmbedProvider(
         "openai",
@@ -108,11 +126,64 @@ def embeddings_configured() -> bool:
 
 
 def _missing_key_error(p: _EmbedProvider) -> EmbeddingsUnavailableError:
-    env = {"gemini": "GOOGLE_API_KEY", "openai": "OPENAI_API_KEY"}.get(p.name, "")
+    env = {
+        "gemini": "GOOGLE_API_KEY",
+        "openai": "OPENAI_API_KEY",
+        "bedrock": "AWS credentials (standard chain)",
+    }.get(p.name, "")
     return EmbeddingsUnavailableError(
         f"Embeddings provider '{p.name}' is not configured"
         + (f" — set {env} or change EMBEDDING_PROVIDER." if env else ".")
     )
+
+
+# --- Bedrock (Titan) path — invoke_model, one text per call -----------------
+_bedrock_client: Any = None
+
+
+def _get_bedrock_client():
+    global _bedrock_client
+    if _bedrock_client is None:
+        import boto3
+
+        _bedrock_client = boto3.client(
+            "bedrock-runtime",
+            region_name=get_settings().aws_region or "us-east-1",
+        )
+    return _bedrock_client
+
+
+def _bedrock_embed_one(p: _EmbedProvider, text: str) -> list[float]:
+    import json as _json
+
+    body = {"inputText": text, "dimensions": p.dimensions, "normalize": True}
+    resp = _get_bedrock_client().invoke_model(
+        modelId=p.model,
+        contentType="application/json",
+        accept="application/json",
+        body=_json.dumps(body),
+    )
+    return _json.loads(resp["body"].read())["embedding"]
+
+
+def _bedrock_embed_batch(p: _EmbedProvider, texts: list[str]) -> list[list[float]]:
+    return [_bedrock_embed_one(p, t) for t in texts]
+
+
+async def _bedrock_embed_batch_async(
+    p: _EmbedProvider, texts: list[str], concurrency: int = 8
+) -> list[list[float]]:
+    """boto3 is sync — fan the per-text calls across a small thread pool so bulk
+    indexing isn't serialised on network latency."""
+    import asyncio
+
+    sem = asyncio.Semaphore(concurrency)
+
+    async def one(t: str) -> list[float]:
+        async with sem:
+            return await asyncio.to_thread(_bedrock_embed_one, p, t)
+
+    return list(await asyncio.gather(*(one(t) for t in texts)))
 
 
 def _client(p: _EmbedProvider, *, is_async: bool):
@@ -151,6 +222,8 @@ def embed_batch(texts: list[str]) -> list[list[float]]:
     p = _resolve_provider()
     if not p.api_key:
         raise _missing_key_error(p)
+    if p.name == "bedrock":
+        return _bedrock_embed_batch(p, texts)
     client = _client(p, is_async=False)
     out: list[list[float]] = []
     for i in range(0, len(texts), _BATCH_SIZE):
@@ -166,6 +239,8 @@ async def async_embed_batch(texts: list[str]) -> list[list[float]]:
     p = _resolve_provider()
     if not p.api_key:
         raise _missing_key_error(p)
+    if p.name == "bedrock":
+        return await _bedrock_embed_batch_async(p, texts)
     client = _client(p, is_async=True)
     out: list[list[float]] = []
     for i in range(0, len(texts), _BATCH_SIZE):
