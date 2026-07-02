@@ -509,6 +509,14 @@ def escalate_tier(current: str) -> str:
         return "frontier"
     if idx + 1 < len(_TIER_LADDER):
         return _TIER_LADDER[idx + 1]
+    # Ceiling — already at the top tier. Return the same tier (principle #8:
+    # never downgrade) but make the ceiling hit observable (R4). Best-effort:
+    # a metrics failure must never break the synthesis hot path.
+    try:
+        from cyrenza.observability.metrics import record_escalate_tier_ceiling_hit
+        record_escalate_tier_ceiling_hit(tier=current)
+    except Exception:  # rationale: observability is best-effort; never break escalate
+        pass
     return current
 
 

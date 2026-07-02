@@ -1,10 +1,12 @@
 """GDPR compliance endpoints — data deletion, data export."""
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 
+logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["gdpr"])
 
 
@@ -120,9 +122,13 @@ async def export_user_data(
 
     try:
         zip_bytes = await generate_user_export(auth.user_id, auth.tenant_id, session)
-    # rationale: router-level guard; degrade to typed error response rather than 500
+    # rationale: router-level guard; log the cause server-side, return a generic
+    # message. 2026-07-02: stopped leaking the raw exception (storage paths / IO
+    # detail / potential PII) to the client — info-disclosure regression.
     except Exception as e:
-        raise HTTPException(500, f"Export failed: {str(e)[:200]}")
+        logger.error("gdpr_export_failed", user_id=auth.user_id,
+                     tenant_id=auth.tenant_id, error=str(e)[:200])
+        raise HTTPException(500, "Export failed. Please try again or contact support.") from e
 
     return Response(
         content=zip_bytes,

@@ -2901,6 +2901,14 @@ async def run_pipeline(
                         round_text=round_text,
                     ))
                     continue
+                # R8 — observe rounds used at the loop's NATURAL exit (the model
+                # stopped calling tools). Forced-completion + error breakouts are
+                # excluded on purpose — they aren't the model's own stop-signal.
+                try:
+                    _metrics.record_pipeline_rounds(agent.agent_id, _round + 1)
+                # rationale: optional metric — never crash the stream
+                except Exception:
+                    pass
                 break
 
             # PR-S1: per-round tool execution lives in a sibling

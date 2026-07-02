@@ -95,9 +95,19 @@ async def generate_preview(
             set_current_tenant(tenant_id)
             async with _session_factory() as session:
                 artifact = await session.get(ArtifactRow, artifact_id)
-                if artifact:
+                # Defense-in-depth (restored 2026-07-02): RLS already scopes the
+                # get to the bound tenant, but a misrouted background task must
+                # never mutate another tenant's row. Only write when the row's
+                # tenant matches; warn loudly if it ever doesn't.
+                if artifact and artifact.tenant_id == tenant_id:
                     artifact.preview_url = preview_url
                     await session.commit()
+                elif artifact:
+                    logger.warning(
+                        "artifact_preview_tenant_mismatch",
+                        artifact_id=artifact_id, expected_tenant=tenant_id,
+                        actual_tenant=artifact.tenant_id,
+                    )
 
         logger.info("artifact_preview_generated", artifact_id=artifact_id,
                      format=format, preview_size=len(preview_bytes))
