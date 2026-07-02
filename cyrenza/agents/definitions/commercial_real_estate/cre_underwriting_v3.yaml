@@ -134,6 +134,7 @@ tools:
 - delegate_to_agent
 - remember
 - firm_knowledge_check
+- firm_knowledge_corpus_search
 - vault_analyze_folder
 - costar_query
 narration_templates:
