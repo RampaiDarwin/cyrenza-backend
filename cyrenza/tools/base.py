@@ -41,6 +41,10 @@ class ErrorCode:
     RATE_LIMIT_DAILY = "rate_limit_daily"          # per-day bucket
     PROVIDER_AUTH = "provider_auth"                # 401 / 403 / key invalid
     PROVIDER_TRANSIENT = "provider_transient"      # 408 / 429 / 5xx / network
+    # 2026-07-02: cost-preflight / spend-cap breach. delegate_agent.py + the
+    # billing preflight referenced this code but it was never defined — the
+    # refusal path raised AttributeError at runtime.
+    QUOTA_EXCEEDED = "quota_exceeded"
 
 
 @dataclass

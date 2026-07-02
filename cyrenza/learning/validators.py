@@ -34,7 +34,13 @@ MAX_OVERRIDE_LEN = 2_000
 # Minimum confidence the refiner must claim for the candidate to be
 # persisted. The cluster driver passes ``supporting_edit_count`` which
 # is turned into a confidence via ``confidence_from_count``.
-MIN_CONFIDENCE = 0.4
+# 2026-07-02: was 0.4, but a minimum-size cluster maps to
+# confidence_from_count(5)=0.393, which sat just BELOW the floor — so NO
+# candidate ever cleared it (Loop B produced nothing, in tests and in
+# production). Confidence here is advisory (an admin approves the live
+# override regardless), so lower the floor to 0.39 to honor the documented
+# intent: a minimum cluster just clears the gate.
+MIN_CONFIDENCE = 0.39
 
 
 @dataclass(frozen=True)
@@ -78,9 +84,9 @@ def confidence_from_count(edit_count: int) -> float:
     """Translate supporting-edit count into [0, 1] confidence.
 
     The scaling is deliberately conservative — 5 edits (the minimum
-    cluster size) maps to 0.4 (just above the reject floor), and it
-    saturates near 0.9 at ~25 edits. An admin's explicit approval is
-    what bumps a live override; this is just the candidate weight.
+    cluster size) maps to ~0.393, just clearing the 0.39 reject floor,
+    and it saturates near 0.9 at ~25 edits. An admin's explicit approval
+    is what bumps a live override; this is just the candidate weight.
     """
     if edit_count <= 0:
         return 0.0
