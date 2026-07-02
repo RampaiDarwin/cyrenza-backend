@@ -137,9 +137,17 @@ def test_mixed_history_counts_only_single_file_target():
 def test_nudge_injected_in_prompt_copy():
     """The Phase C stream plumbing injects the nudge as a text block
     into the next user message — grep-level verification that the
-    stream module still references the nudge variable."""
+    pipeline still references the nudge variable.
+
+    STALE (fixed): the per-round tool-execution plumbing (including the
+    routing-nudge injection) was extracted from ``stream.py`` into the
+    sibling ``_tool_execution.py`` module (PR-S1), and the internal
+    variable lost its leading underscore (``_pending_routing_nudge`` ->
+    ``pending_routing_nudge``). Grep the module that now owns the
+    plumbing with the current symbol names.
+    """
     from pathlib import Path
-    src = Path("cyrenza/pipeline/stream.py").read_text()
-    assert "_pending_routing_nudge" in src
+    src = Path("cyrenza/pipeline/_tool_execution.py").read_text()
+    assert "pending_routing_nudge" in src
     assert "tool_loop_nudge_injected" in src
     assert "tool_loop_hard_refuse" in src

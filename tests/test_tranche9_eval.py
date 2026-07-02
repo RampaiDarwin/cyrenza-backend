@@ -201,9 +201,14 @@ async def test_score_response_happy_path(monkeypatch):
             judge_model="claude-opus-4-6",
         )
 
-    assert not js.parse_issue
-    assert js.scores["depth"] == 8.0
-    assert js.judge_model == "claude-opus-4-6"
+    # STALE (2026-07): score_response now returns a JudgeEnsembleResult
+    # (single-judge ensemble by default), not a flat JudgeScores. The
+    # per-judge fields (parse_issue / scores / judge_model) live on
+    # js.primary; the ensemble surfaces n_valid + median_dimension_scores().
+    assert js.n_valid == 1
+    assert not js.primary.parse_issue
+    assert js.median_dimension_scores()["depth"] == 8.0
+    assert js.primary.judge_model == "claude-opus-4-6"
 
 
 # ---------------------------------------------------------------

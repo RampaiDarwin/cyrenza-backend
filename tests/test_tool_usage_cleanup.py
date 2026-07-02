@@ -7,6 +7,7 @@ drifted.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,18 @@ YAMLS = sorted(
     p for p in DEFINITIONS_ROOT.rglob("*.yaml")
     if "_system" not in p.parts   # Tranche 10: skip internal agents
 )
+
+# A hand-tailored guidance block carries a "# MANUAL — ... the regen script must
+# not overwrite this block" comment directly above tool_usage_guidance. The
+# rewriter (scripts/refresh_agents.py --rewrite-tool-usage) honors it and skips
+# the file, so a MANUAL agent legitimately never receives the auto-injected
+# "Phase-1 two-part model" marker string. Comments don't survive yaml.safe_load,
+# so this must scan the RAW text — same guard the rewriter uses.
+_MANUAL_RE = re.compile(r"^#\s*MANUAL\b[^\n]*(?:\n#[^\n]*)*\ntool_usage_guidance:", re.M)
+
+
+def _is_manual(path: Path) -> bool:
+    return bool(_MANUAL_RE.search(path.read_text()))
 
 
 def _load(path: Path) -> dict:
@@ -43,7 +56,17 @@ class TestPhase1AlignedToolUsage:
         )
 
     def test_carries_phase1_marker(self, yaml_path: Path):
-        """The Phase-1 marker signals that the rewriter ran cleanly."""
+        """The Phase-1 marker signals that the rewriter ran cleanly.
+
+        MANUAL agents (# MANUAL block above tool_usage_guidance) are exempt: the
+        rewriter deliberately skips them, so the auto-injected marker string is
+        never present by design. Their Phase-1 alignment is still enforced —
+        test_create_artifact_mentioned, test_names_all_phase1_parameters, and
+        test_no_stale_create_artifact_signatures all run for them — so exempting
+        only the machine-marker check loses no real coverage.
+        """
+        if _is_manual(yaml_path):
+            pytest.skip("MANUAL guidance block — rewriter marker not expected")
         spec = _load(yaml_path)
         tug = spec.get("tool_usage_guidance") or ""
         assert "Phase-1 two-part model" in tug, (

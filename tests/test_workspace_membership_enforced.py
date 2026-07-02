@@ -92,11 +92,11 @@ _WORKSPACE_MEMBERSHIP_EXEMPT: dict[str, str] = {
     # admins inspect any message in their tenant for support.
     ("admin/debug.py", "admin_debug_trace_by_message"):
         "tenant-admin debug; gated by require_admin_role at function entry",
-    # Tenant-admin benchmark detail endpoint — gated by require_admin
-    # at function entry. Benchmarks are tenant-wide telemetry, not
-    # workspace-scoped.
-    ("admin/benchmarks.py", "get_benchmark_run"):
-        "tenant-admin benchmark detail; gated by require_admin at function entry",
+    # NOTE: the ("admin/benchmarks.py", "get_benchmark_run") exemption was
+    # removed 2026-07-02 — both cyrenza/routers/admin/benchmarks.py and
+    # cyrenza/routers/benchmarks.py no longer exist (only stale .pyc remain),
+    # so the exempt entry pointed at a deleted (file, function) pair and
+    # tripped test_exempt_list_entries_actually_exist. Nothing to gate.
 }
 
 

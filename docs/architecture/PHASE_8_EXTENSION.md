@@ -91,14 +91,14 @@ When firing a scheduled run, resolve the cron expression in the tenant's (or use
 Effort: 3 days.
 
 ### W6.7 — FX-rate connector + as-of-date footnote
-Files: new `cyrenza/connectors/finance/fx_rates.py`
+Files: a new fx_rates connector under `cyrenza/connectors/finance/` (this connector was never shipped)
 
 Daily FX rate fetch (FRED for USD-base, ECB for EUR-base, BoE for GBP-base) cached in Redis. Synthesis pipeline appends an "FX as of YYYY-MM-DD" footnote when an artifact contains cross-currency conversions.
 
 Effort: 1 week.
 
 ### W6.8 — Per-jurisdiction retention configuration
-File: `cyrenza/security/data_purge.py` + new `cyrenza/security/jurisdiction_retention.py`
+File: `cyrenza/security/data_purge.py` + a new jurisdiction-retention module under `cyrenza/security/` (never shipped)
 
 Per-jurisdiction retention maps (GDPR: data minimisation; LGPD: consent-based; PIPL: localisation requirements; POPIA: lawful purpose). Tenant `data_residency_zone` selects the applicable retention map.
 
@@ -135,7 +135,7 @@ Routed via an extended `search_backend` enum: `regulatory_us` (existing) | `regu
 Effort: 1 week.
 
 ### W7.2 — English-law contract reviewer YAML
-File: new `cyrenza/agents/definitions/_system/reviewer_legal_uk_transactional.yaml`
+File: a new reviewer_legal_uk_transactional reviewer YAML under `cyrenza/agents/definitions/_system/` (never shipped)
 
 Sister to `reviewer_legal_transactional.yaml` but Delaware swapped for English-law equivalents:
 
@@ -169,7 +169,7 @@ US REIT → UK REIT (different listing rules). Long-leasehold structures (common
 Effort: 2 weeks.
 
 ### W7.6 — UK finance reviewer + ECM agent fork
-Files: new `cyrenza/agents/definitions/_system/reviewer_finance_uk_ecm.yaml`, new `cyrenza/agents/definitions/finance/uk/ecm_lse_aim_v3.yaml`
+Files (never shipped): a new reviewer_finance_uk_ecm reviewer YAML under `cyrenza/agents/definitions/_system/` plus a new UK ECM agent YAML under a `cyrenza/agents/definitions/finance/uk/` directory
 
 SEC Plain English Rule → FCA Listing Rules. S-1 → FCA Prospectus Rules + UK Listing Rules. FINRA Rule 2210 → FCA COBS 4. AIM-specific listing requirements.
 
@@ -183,7 +183,7 @@ NAIC → Solvency II + PRA + FCA. State DOI → PRA conduct supervision. US titl
 Effort: 2-3 weeks.
 
 ### W7.8 — UK compliance pack
-File: new `docs/compliance/uk_legal.md`, `uk_finance.md`, `uk_insurance.md`, `uk_residential.md`
+File: new UK compliance-pack docs (uk_legal / uk_finance / uk_insurance / uk_residential) under `docs/compliance/` — never created
 
 Compliance narrative documents per UK regulator + outside-counsel review. Mirrors the US compliance-pack pattern from Phase 5 (in original plan).
 
@@ -334,7 +334,7 @@ Tracked-change manipulation surface:
 Effort: 4-6 weeks engineering.
 
 ### W11.3 — Backend new endpoint
-File: new `cyrenza/routers/word_addin.py`
+File: new word-addin router under `cyrenza/routers/` (never shipped — the Office add-in was deferred to a separate frontend project)
 
 `POST /v1/word-addin/review` — accepts document XML or text + agent_id + playbook_id, returns structured edit-suggestions list. Reuses existing `synthesize_and_review` for the per-edit reviewer pass.
 

@@ -287,7 +287,37 @@ async def test_batch_process_emits_phase_progress_in_order() -> None:
     async def _fake_cross(*_: Any, **__: Any) -> CrossDocumentIntelligence:
         return fake_cross_intel
 
-    with patch("cyrenza.tools.batch.planner.create_extraction_plan", _fake_plan), \
+    # MOCK ROT (fixed): batch_process grew a pre-flight admission gate
+    # (Tier A1) that calls check_tenant_quota + compute_daily_spend_status,
+    # which invoke scalar_one_or_none()/scalar() on the db.execute result.
+    # The minimal _FakeScalarsResult above only supports .scalars().all()
+    # (the file-fetch query), so the gate blocked with an admission_quota
+    # error before any phase ran. This test only exercises phase-progress
+    # ordering, so stub the admission gate to admit and make slot release
+    # a no-op. Import the AdmissionResult type from the admission module.
+    from cyrenza.tools.batch.admission import AdmissionResult
+
+    async def _fake_admission(**_: Any) -> AdmissionResult:
+        return AdmissionResult(ok=True, slot_ttl_seconds=60)
+
+    # MOCK ROT (fixed): the 4-phase body was extracted from
+    # batch_process.execute into orchestrator.run_batch_pipeline, which
+    # runs a resume-after-crash checkpoint load (_load_existing_checkpoints)
+    # that reads ``.file_id`` off BatchExtractionRow objects. The single
+    # shared mock_db.execute return can't distinguish that query from the
+    # VaultFileRow fetch (which reads ``.id`` off _FakeRow), so the
+    # checkpoint load blew up on the _FakeRow.file_id access. This test is
+    # a fresh run with no prior checkpoints, so stub the loader to {}.
+    async def _fake_checkpoints(*_: Any, **__: Any) -> dict:
+        return {}
+
+    with patch("cyrenza.tools.batch.batch_process.check_batch_admission",
+               _fake_admission), \
+         patch("cyrenza.tools.batch.batch_process.release_batch_slot",
+               new=AsyncMock()), \
+         patch("cyrenza.tools.batch.orchestrator._load_existing_checkpoints",
+               _fake_checkpoints), \
+         patch("cyrenza.tools.batch.planner.create_extraction_plan", _fake_plan), \
          patch("cyrenza.tools.batch.extractor.extract_all_documents", _fake_extract), \
          patch("cyrenza.tools.batch.synthesizer.generate_xlsx", _fake_xlsx), \
          patch("cyrenza.tools.batch.cross_intel.run_cross_document_intelligence",

@@ -9,19 +9,43 @@ Skip in CI with: pytest tests/ -v -m "not integration"
 from __future__ import annotations
 
 import json
+import os
 from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 
-# Mark all tests in this file as integration
-pytestmark = pytest.mark.integration
+# Mark all tests in this file as integration AND gate them behind an explicit
+# opt-in env var, mirroring the CYRENZA_RUN_WORKLOAD_TESTS convention in
+# tests/test_artifact_e2e_workload.py. These tests hit live LLM APIs and
+# assert on real model output ("current ratio", "npv", industry routing),
+# so without a real ANTHROPIC_API_KEY they can only fail — they SKIP CLEAN
+# instead. CI runs them via a dedicated job that sets the gate + real keys;
+# the default matrix already deselects them with `-m "not integration"`.
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        not os.getenv("CYRENZA_RUN_INTEGRATION_TESTS"),
+        reason=(
+            "live-LLM integration suite is gated — set "
+            "CYRENZA_RUN_INTEGRATION_TESTS=1 with a real ANTHROPIC_API_KEY "
+            "to run. Skipping clean (assertions on live model output cannot "
+            "pass with a placeholder key)."
+        ),
+    ),
+]
 
 
-def _parse_sse(sse_strings: list[str]) -> list[dict]:
-    """Parse SSE strings into event dicts."""
+def _parse_sse(sse_strings: list[bytes | str]) -> list[dict]:
+    """Parse SSE frames into event dicts.
+
+    ``StreamEvent.to_sse()`` returns UTF-8 ``bytes`` (2026-05, for reliable
+    ASGI flush), so decode bytes frames before splitting.
+    """
     events = []
     for sse in sse_strings:
+        if isinstance(sse, bytes):
+            sse = sse.decode("utf-8")
         for block in sse.strip().split("\n\n"):
             event = {}
             for line in block.strip().split("\n"):
@@ -108,7 +132,7 @@ class TestLiveChat:
         request = ChatRequest(
             message="What is a healthy current ratio for a manufacturing company? Answer in 2-3 sentences.",
             workspace_id="test-ws",
-            agent_id="credit-risk",
+            agent_id="finance-credit-memo",
         )
 
         mock_redis = AsyncMock()
@@ -137,7 +161,7 @@ class TestLiveChat:
 
         # Verify agent attribution
         msg_start = next(e for e in parsed if e["event"] == "message_start")
-        assert msg_start["data"]["message"]["agent_id"] == "credit-risk"
+        assert msg_start["data"]["message"]["agent_id"] == "finance-credit-memo"
 
         # Verify actual content was generated
         text_deltas = [
@@ -201,7 +225,7 @@ class TestLiveToolUse:
         request = ChatRequest(
             message="Calculate the NPV of these cash flows: -1000, 300, 400, 500 at a 10% discount rate. Use the calculator tool.",
             workspace_id="test-ws",
-            agent_id="credit-risk",
+            agent_id="finance-credit-memo",
         )
 
         mock_redis = AsyncMock()
@@ -251,7 +275,7 @@ class TestEventFormat:
         request = ChatRequest(
             message="Say hello in one sentence.",
             workspace_id="test-ws",
-            agent_id="credit-risk",
+            agent_id="finance-credit-memo",
         )
 
         mock_redis = AsyncMock()

@@ -49,6 +49,12 @@ async def test_refine_returns_no_override_on_provider_failure():
             yield  # pragma: no cover — generator marker
 
     class _Model:
+        # 2026-07: prompt_refiner now runs get_model() through
+        # live_equivalent_model() (registry.py) before the provider call, and
+        # that mapper reads .model_id on the fall-through path
+        # (_DEAD_PROVIDER_REDIRECT.get(model.model_id)). The mock must carry a
+        # model_id or it AttributeErrors before the provider is ever exercised.
+        model_id = "gpt-5.4-mini"
         provider = "anthropic"
 
     with patch(
@@ -71,6 +77,8 @@ async def test_refine_returns_no_override_on_empty_text():
             yield BlockDelta(delta_type="text_delta", text="   ")
 
     class _Model:
+        # See sibling test: live_equivalent_model() reads .model_id.
+        model_id = "gpt-5.4-mini"
         provider = "anthropic"
 
     with patch(

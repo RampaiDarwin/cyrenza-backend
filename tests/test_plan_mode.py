@@ -712,17 +712,25 @@ class TestYAMLCoverage:
             )
 
     def test_summary_judgment_motion_has_always_policy(self):
+        # 2026-06 CRE-only pivot: the legal catalog was shelved under
+        # catalog/_archived/ (see CLAUDE.md North Star). The deliverable still
+        # exists and must retain plan_mode_policy: always so that if legal is
+        # earned back the heavy-deliverable planning guard is intact — assert
+        # against its current archived location.
         path = (
-            REPO / "cyrenza" / "agents" / "catalog" / "legal" / "litigation"
-            / "draft_summary_judgment_motion.yaml"
+            REPO / "cyrenza" / "agents" / "catalog" / "_archived" / "legal"
+            / "litigation" / "draft_summary_judgment_motion.yaml"
         )
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert (doc.get("spec") or {}).get("plan_mode_policy") == "always"
 
     def test_no_shop_review_has_always_policy(self):
+        # See sibling test: legal catalog shelved to _archived/ in the
+        # CRE-only pivot; the always-policy contract on this deliverable
+        # is still locked in at its archived path.
         path = (
-            REPO / "cyrenza" / "agents" / "catalog" / "legal" / "m_and_a"
-            / "draft_no_shop_provision_review.yaml"
+            REPO / "cyrenza" / "agents" / "catalog" / "_archived" / "legal"
+            / "m_and_a" / "draft_no_shop_provision_review.yaml"
         )
         doc = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert (doc.get("spec") or {}).get("plan_mode_policy") == "always"

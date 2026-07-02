@@ -84,6 +84,15 @@ def test_every_endpoint_router_is_mounted() -> None:
     """
     app_src = _app_py_source()
     admin_init = (CYRENZA / "routers" / "admin" / "__init__.py").read_text()
+    # The platform/ package mounts its sub-routers exactly like admin/:
+    # each ``cyrenza/routers/platform/<name>.py`` exposes a ``router``
+    # that ``platform/__init__.py`` aggregates via ``include_router``,
+    # and app.py mounts that single aggregated ``platform.router``. The
+    # aggregator is the authoritative mount evidence for these modules
+    # (the substring-in-app.py heuristic passes some of them only by
+    # coincidence — e.g. "billing"/"agents" appear in app.py for
+    # unrelated reasons — and misses the rest). Consult it explicitly.
+    platform_init = (CYRENZA / "routers" / "platform" / "__init__.py").read_text()
 
     failures: list[str] = []
     for router_path in _all_router_modules():
@@ -92,9 +101,14 @@ def test_every_endpoint_router_is_mounted() -> None:
             continue
         rel = router_path.relative_to(REPO_ROOT)
         module_name = router_path.stem
-        # Admin sub-routers are mounted via the admin/__init__.py
-        # aggregator — check both files.
-        if module_name in app_src or module_name in admin_init:
+        # Admin + platform sub-routers are mounted via their package
+        # __init__.py aggregators, not directly in app.py — check all
+        # three files.
+        if (
+            module_name in app_src
+            or module_name in admin_init
+            or module_name in platform_init
+        ):
             continue
         failures.append(
             f"{rel} defines endpoints but is not referenced in app.py or admin/__init__.py. "

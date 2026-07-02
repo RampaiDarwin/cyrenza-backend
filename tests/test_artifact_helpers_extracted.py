@@ -172,7 +172,16 @@ class TestValidateAndIssue:
         assert out.report is None
         assert out.issues == []
 
-    async def test_failures_promote_to_major_issues(self):
+    async def test_chunk_not_found_degrades_to_warning_non_blocking(self):
+        # STALE-EXPECTATION FIX (2026-07-02): this test previously asserted a
+        # `chunk_not_found` PROV failure became severity "major" and flipped
+        # review_status to "failed". The trust posture in
+        # `classify_prov_failures` was deliberately changed (see its docstring):
+        # a fabricated/unresolvable PROV *chunk id* now degrades to a WARNING —
+        # the figure still ships, the citation is recorded unverified, but a
+        # single mis-copied chunk id never blocks an otherwise-sound document
+        # (verbatim-UUID copying by the model is imperfect). Only a fabricated
+        # FIRM-prior citation stays "major" + blocks (covered below).
         failure = MagicMock()
         failure.marker_id = "c1:f1:1"
         failure.reason = "chunk_not_found"
@@ -201,9 +210,33 @@ class TestValidateAndIssue:
 
         assert len(out.issues) == 1
         iss = out.issues[0]
-        assert iss["severity"] == "major"
+        assert iss["severity"] == "warning"
         assert iss["code"] == "prov_chunk_not_found"
-        assert out.review_status_override == "failed"
+        # Chunk-id failures are non-blocking — no review_status override.
+        assert out.review_status_override is None
+
+    async def test_fabricated_firm_citation_promotes_to_major_and_blocks(self):
+        # The "promote to major" contract this test class is about still holds —
+        # but ONLY for a fabricated FIRM-prior citation (a false claim of prior
+        # firm work), which is the worst trust failure. Assert it against the
+        # pure classifier so we don't need to stand up the firm-markers +
+        # artifacts-table resolution path end to end.
+        from cyrenza.tools._artifact_prov_resolution import classify_prov_failures
+        from cyrenza.tools.artifact_synthesis.provenance import (
+            PROV_REASON_FIRM_ARTIFACT_NOT_FOUND,
+        )
+
+        firm_failure = MagicMock()
+        firm_failure.marker_id = "art-999:matter-7"
+        firm_failure.reason = PROV_REASON_FIRM_ARTIFACT_NOT_FOUND
+        firm_failure.detail = "Firm artifact art-999 not found"
+
+        issues, firm_failed = classify_prov_failures([firm_failure])
+
+        assert firm_failed is True
+        assert len(issues) == 1
+        assert issues[0]["severity"] == "major"
+        assert issues[0]["code"] == "prov_firm_artifact_not_found"
 
 
 # ---------------------------------------------------------------------

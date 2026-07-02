@@ -123,9 +123,22 @@ async def test_prov_marker_is_replaced_with_superscript_in_text_deltas(
     cit = citation_deltas[0]["citation"]
     assert cit["kind"] == "prov"
     assert cit["ordinal"] == 1
-    assert cit["chunk_id"] == "chunk-abc123"
-    assert cit["source_file_id"] == "file-xyz789"
     assert cit["page"] == 12
+    # STALE (2026-05-20 opaque citation handles): the wire citation_delta no
+    # longer carries the raw chunk_id / source_file_id (a vault UUID) — those
+    # are replaced by an opaque, tenant-scoped HMAC ``handle`` the FE redeems
+    # via the authenticated preview endpoint. See
+    # cyrenza/security/citation_handle.py::to_wire_citation. The raw ids must
+    # NOT appear on the wire; the handle must.
+    assert "chunk_id" not in cit
+    assert "source_file_id" not in cit
+    assert cit.get("handle"), "wire citation must carry an opaque handle"
+    # The handle round-trips back to the raw ids server-side (tenant-bound).
+    from cyrenza.security.citation_handle import verify_citation_handle
+    _payload = verify_citation_handle(cit["handle"], expected_tenant=auth_context.tenant_id)
+    assert _payload is not None
+    assert _payload["c"] == "chunk-abc123"
+    assert _payload["f"] == "file-xyz789"
 
     # message_delta must carry the aggregated citation list.
     msg_delta = next(e for e in parsed if e["event"] == "message_delta")
@@ -247,11 +260,25 @@ async def test_persisted_message_carries_inline_citations(
     meta = persisted.metadata_ or {}
     persisted_cits = meta.get("inline_citations") or []
     assert len(persisted_cits) == len(delta_citations)
-    # Ordinal + chunk_id round-trip intact.
-    persisted_by_ordinal = {c["ordinal"]: c for c in persisted_cits}
-    delta_by_ordinal = {c["ordinal"]: c for c in delta_citations}
-    for ord_ in (1, 2):
-        assert persisted_by_ordinal[ord_]["chunk_id"] == delta_by_ordinal[ord_]["chunk_id"]
+    # STALE (2026-05-20 opaque citation handles): the delta (wire) citations
+    # are opaquified by to_wire_citation — the raw chunk_id is stripped and an
+    # HMAC ``handle`` substituted — so a chunk_id round-trip against the delta
+    # side no longer applies. The persisted MessageRow.metadata retains the raw
+    # chunk_id (server-side, never sent to the FE). Correlate the two sides by
+    # marker_id (stable on both), and pin the invariant: persisted keeps raw
+    # ids, the wire carries only the opaque handle.
+    persisted_by_marker = {c["marker_id"]: c for c in persisted_cits}
+    delta_by_marker = {c["marker_id"]: c for c in delta_citations}
+    assert set(persisted_by_marker) == set(delta_by_marker)
+    for _mid, _delta in delta_by_marker.items():
+        _persisted = persisted_by_marker[_mid]
+        # ordinal survives on both sides.
+        assert _persisted["ordinal"] == _delta["ordinal"]
+        # Server-side record keeps the raw chunk_id …
+        assert _persisted["chunk_id"] in ("chunk-risk01", "chunk-risk02")
+        # … while the wire side is opaquified.
+        assert "chunk_id" not in _delta
+        assert _delta.get("handle")
 
 
 @pytest.mark.asyncio

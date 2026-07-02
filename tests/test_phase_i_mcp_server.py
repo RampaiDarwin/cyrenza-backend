@@ -355,12 +355,16 @@ async def test_invoke_specialist_tool_runs_full_pipeline_and_returns_content():
             ),
         )
 
+    # STALE (fixed): specialist_id "contract-review" (legal) was archived
+    # in the CRE refocus — the registry is now CRE-only. Use a live CRE
+    # specialist so the registry lookup succeeds and dispatch runs the
+    # pipeline instead of short-circuiting on "unknown specialist_id".
     req = MCPRequest(
         jsonrpc="2.0", method=METHOD_TOOLS_CALL,
         params={
             "name": "cyrenza.invoke_specialist",
             "arguments": {
-                "specialist_id": "contract-review",
+                "specialist_id": "cre-underwriting",
                 "prompt": "Review this NDA",
             },
         },
@@ -376,13 +380,13 @@ async def test_invoke_specialist_tool_runs_full_pipeline_and_returns_content():
     result = payload["result"]
     assert result["isError"] is False
     inner = json.loads(result["content"][0]["text"])
-    assert inner["specialist_id"] == "contract-review"
+    assert inner["specialist_id"] == "cre-underwriting"
     assert inner["status"] == "completed"
     assert "Reviewed the NDA" in inner["content"]
     assert inner["message_id"] == "m-mcp-1"
     assert inner["usage"]["total_tokens"] == 470
     # And the wiring: pipeline got the right specialist + prompt.
-    assert captured["agent_id"] == "contract-review"
+    assert captured["agent_id"] == "cre-underwriting"
     assert captured["message"] == "Review this NDA"
     assert captured["tenant_id"] == "t"
     assert captured["stream"] is False, (

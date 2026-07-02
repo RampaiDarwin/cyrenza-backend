@@ -1,7 +1,15 @@
 # Multi-Region Deployment Playbook
 
-**Phase 8 Extension Wave 10** — closes the "your data stays in the EU"
-architectural gap.
+> **STATUS: NEVER SHIPPED / RETIRED (historical).** This was a Phase 8 Extension
+> Wave 10 aspiration on the old GCP stack. The data-residency / data-sovereignty
+> modules it depends on (the Wave 6.2 `data_residency_zone` schema, the
+> region-routing middleware, the region env vars below) were removed or never
+> built, and Cyrenza's infrastructure has since moved to AWS. Nothing in this
+> document describes a live capability — keep it only as a record of the retired
+> design.
+
+**Phase 8 Extension Wave 10** — closed the "your data stays in the EU"
+architectural gap (proposed, never shipped).
 
 This playbook covers standing up a regional Cyrenza deployment (EU,
 APAC, etc.) so that a tenant pinned to that region's
@@ -150,9 +158,9 @@ gcloud run deploy cyrenza-worker-${REGION} \
 
 | Env var | Purpose |
 |---|---|
-| `CYRENZA_REGION` | This deployment's region (e.g. `eu-west-1`). Drives `RegionRoutingMiddleware` rejection / redirect of cross-region requests. |
-| `CYRENZA_REGION_ROUTING_MODE` | `redirect` (default — 307 to correct URL) or `reject` (421 + JSON body). Federal / strict-residency: use `reject`. |
-| `CYRENZA_REGION_URL_PATTERN` | URL pattern with `{region_short}` substitution. Default `https://{region_short}.api.cyrenza.com` resolves to `us` / `eu` / `apac` etc. via the `_region_short` mapper. |
+| CYRENZA_REGION (proposed, not implemented) | This deployment's region (e.g. `eu-west-1`). Would drive a region-routing middleware's rejection / redirect of cross-region requests. |
+| CYRENZA_REGION_ROUTING_MODE (proposed, not implemented) | `redirect` (307 to correct URL) or `reject` (421 + JSON body). Federal / strict-residency: use `reject`. |
+| CYRENZA_REGION_URL_PATTERN (proposed, not implemented) | URL pattern with `{region_short}` substitution, e.g. `https://{region_short}.api.cyrenza.com` resolving to `us` / `eu` / `apac`. |
 | `DATABASE_URL` | Region-pinned Postgres |
 | `WEAVIATE_URL` | Region-pinned Weaviate |
 | `GCS_BUCKET` | Region-pinned bucket |

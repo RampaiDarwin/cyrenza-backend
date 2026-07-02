@@ -121,6 +121,15 @@ class TestVectorStoreAssertions:
                 vectors=[[0.1] * 384], tenant_id=bad_tid,
             )
 
+    @pytest.mark.parametrize("bad_tid", [None, "", "   "])
+    @pytest.mark.asyncio
+    async def test_firm_knowledge_corpus_audit_rejects(self, store, bad_tid):
+        # M4 Phase 1 admin transparency read — it calls _require_tenant_id
+        # BEFORE building any Weaviate filter, so a bad tenant_id must raise
+        # rather than aggregate across the whole corpus.
+        with pytest.raises(TenantIsolationError):
+            await store.firm_knowledge_corpus_audit(tenant_id=bad_tid)
+
 
 _EXEMPT_METHODS = {"__init__", "connect", "close", "_ensure_collections", "_migrate_collection"}
 

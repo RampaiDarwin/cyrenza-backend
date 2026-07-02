@@ -22,21 +22,37 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from cyrenza.llm.providers import BlockDelta
 from cyrenza.tools.artifact_synthesis.reviewer import _call_reviewer
 
 
 def _capture_stream_kwargs() -> dict:
-    """Async-iterator factory that records the kwargs it was called with."""
+    """Async-generator factory that records the arguments it was called with.
+
+    MOCK-ROT FIX (2026-07-02): the provider stream is invoked by
+    ``_validated_stream`` (llm/providers.py) with SIX POSITIONAL args —
+    ``stream(model, system_prompt, messages, tools, temperature, max_tokens,
+    **kwargs)`` — then its first event is consumed to validate connectivity.
+    The old mock (``def stream(**kwargs)`` returning an empty async gen)
+    matched neither contract: it raised ``TypeError: stream() takes 0
+    positional arguments but 6 were given`` on the primary call, and even
+    with the signature fixed an empty stream would fail first-event
+    validation and cascade to ``AllProvidersFailedError``. This mock accepts
+    the real positional signature, records ``system_prompt`` (2nd positional,
+    the value the cache decision produces), and yields one text event so the
+    reviewer loop returns cleanly.
+    """
     captured: dict = {}
 
-    async def _empty():
-        if False:
-            yield
-        return
-
-    def stream(**kwargs):
+    def stream(model, system_prompt, messages, tools, temperature,
+               max_tokens, **kwargs):
+        captured["system_prompt"] = system_prompt
         captured.update(kwargs)
-        return _empty()
+
+        async def _one_event():
+            yield BlockDelta("text_delta", text='{"passed": true, "issues": []}')
+
+        return _one_event()
 
     return captured, stream
 

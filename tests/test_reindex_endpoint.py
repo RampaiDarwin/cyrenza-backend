@@ -35,8 +35,22 @@ class TestReindexEndpointBehavior:
     @pytest.mark.asyncio
     async def test_reindex_resets_status_and_schedules(self, db_session):
         from cyrenza.app_deps import AuthContext
-        from cyrenza.models import PendingIngestionRow, VaultFileRow
+        from cyrenza.models import PendingIngestionRow, VaultFileRow, WorkspaceRow
         from cyrenza.routers.vault import reindex_vault_file
+
+        # The reindex handler now enforces workspace membership
+        # (require_workspace_member, min_role=editor). The caller below is a
+        # tenant admin — which bypasses the member check — but the workspace
+        # must still EXIST and belong to the tenant, else the gate 404s
+        # ("Workspace not found") before the bypass applies. Seed it.
+        workspace = WorkspaceRow(
+            id="w1",
+            tenant_id="t1",
+            name="ws",
+            slug="ws",
+            owner_id="u1",
+        )
+        db_session.add(workspace)
 
         # Seed a failed file.
         file_id = str(uuid.uuid4())
@@ -64,12 +78,21 @@ class TestReindexEndpointBehavior:
 
         # Patch the background ingestion task so we can observe the schedule
         # without actually running it.
+        #
+        # The reindex handler schedules ingestion via
+        #   from cyrenza.vault.ingestion_task import ingest_vault_file
+        #   _spawn_task("vault_ingest_file", ingest_vault_file(pending_id=...))
+        # (local import at call time). The old patch target
+        # ``cyrenza.app._ingest_vault_file`` no longer exists — the function
+        # was renamed ``_ingest_vault_file`` -> ``ingest_vault_file`` and
+        # lives in ``cyrenza.vault.ingestion_task``. Patch it there so the
+        # call-time ``from ... import`` resolves to the fake.
         scheduled: list[str] = []
 
         async def _fake_ingest(pending_id: str):
             scheduled.append(pending_id)
 
-        with patch("cyrenza.app._ingest_vault_file", new=_fake_ingest), \
+        with patch("cyrenza.vault.ingestion_task.ingest_vault_file", new=_fake_ingest), \
              patch("cyrenza.rag.vector_store.get_vector_store",
                    new=AsyncMock(return_value=MagicMock(
                        delete_by_source=AsyncMock(return_value=0),

@@ -477,7 +477,7 @@ A small query layer that gives any agent working on a matter the full state acro
 
 ### 7.1 New helper
 
-`cyrenza/memory/matter_view.py`:
+A proposed `matter_view` helper under `cyrenza/memory/` (not yet created):
 
 ```python
 async def load_matter_view(
@@ -602,7 +602,7 @@ Eight-week phased rollout. Default-on for new tenants from day one; opt-in for e
 * Migrations 074–078 ship: `matters`, `matter_workplans`, `agent_initiative_decisions`, `async_work_queue`, `matter_conversation_links`. RLS on all five.
 * `cyrenza/matters/` new module: `matter_resolver` (entity_type+entity_id → matter row, idempotent create), `workplan_loader`, `workplan_writer` (with optimistic locking).
 * Backfill: scan existing memory rows + vault folders + entity-scoped artifacts; upsert matter rows for every distinct (tenant, entity_type, entity_id) tuple.
-* CI: `tests/test_matter_workplan_consistency.py` — pre-existing entities must all map to matter rows after backfill.
+* CI: a proposed matter-workplan-consistency test (not yet created) — pre-existing entities must all map to matter rows after backfill.
 
 **Acceptance:** every existing matter referenced anywhere in the system has a matter row. RLS audit passes.
 
@@ -669,7 +669,7 @@ Eight-week phased rollout. Default-on for new tenants from day one; opt-in for e
 | **Customer escalation — "the agent did something I didn't ask for"** | Default per-tenant config: `proactive_surfacing_enabled=true` for new tenants; existing tenants opt-in via admin during 30-day rollout; first 14 days of pilot have manual review of every surface before send |
 | **Initiative-decider drift over time** | Weekly drift check on surface-rate per matter; precision target tracked via user feedback (thumbs-up / thumbs-down on every surface); decider system prompt versioned; rollback if precision drops below 70% |
 | **Tool-budget overruns from async cycles** | Bounded sub-task runner enforces caps; budget check before every cycle; DLQ + alert when async-budget exhausted before end of day |
-| **Cross-tenant data leak risk through matter view** | RLS on every Phase H table; matter view query asserts tenant_id match; CI gate `tests/test_matter_view_rls.py` |
+| **Cross-tenant data leak risk through matter view** | RLS on every Phase H table; matter view query asserts tenant_id match; CI gate (a proposed matter-view-RLS test, not yet created) |
 
 ---
 
@@ -734,8 +734,8 @@ Three reasons.
   * `cyrenza/learning/` — edit-clustering and prompt refinement
   * `cyrenza/security/walls.py` — ethical-wall exclusions
 * Schema additions: migrations 074–078 (5 new tables, all RLS)
-* Module additions: `cyrenza/matters/`, `cyrenza/workers/matter_async_loop.py`, `cyrenza/workers/initiative_decider.py`, `cyrenza/memory/matter_view.py`
-* Test additions: `tests/test_matter_workplan_*.py`, `tests/test_async_work_loop.py`, `tests/test_initiative_decider.py`, `tests/test_matter_view_rls.py`, plus `@pytest.mark.real_db` integration tests
+* Module additions (proposed — the async-work / matter-view modules below were never created): `cyrenza/matters/`, plus a matter-async-loop worker, an initiative-decider worker, and a matter-view helper under `cyrenza/memory/`
+* Test additions (proposed, not created): matter-workplan-consistency, async-work-loop, initiative-decider, and matter-view-RLS test modules, plus `@pytest.mark.real_db` integration tests
 * Documentation: customer-facing "How dynamic agents work" guide, internal runbook for async-work outage / initiative-decider drift / workplan corruption recovery
 
 ---

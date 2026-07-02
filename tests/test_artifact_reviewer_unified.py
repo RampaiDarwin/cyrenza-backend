@@ -294,12 +294,26 @@ class TestReviewerChaosMatrix:
         Phase 1 B8 policy preserved — verdict silently flips to
         passed=False (so the artifact doesn't ship) with a counter
         tick. Contract error fires via counter, not exception, on
-        THIS side because the safer behaviour is to reject."""
+        THIS side because the safer behaviour is to reject.
+
+        STALE-EXPECTATION FIX (2026-07-02): the original payload used a
+        bare, unanchored issue (`location=""`, `description="bad"`). The
+        generic-issue guard (`_is_generic_issue`, reviewer.py) now
+        DOWNGRADES such non-actionable blocking/major issues to `minor`
+        BEFORE the flip logic runs — a deliberate policy (Core Principle 7:
+        "Generic blocking/major issues never block delivery"). A bare "bad"
+        with no location can't drive a synthesis retry, so it no longer
+        forces a flip. To exercise the genuine flip-to-false path this test
+        is about, the issue must be ANCHORED (concrete location + a
+        structural/numeric anchor in the description) so it survives the
+        generic filter and remains blocking."""
         from cyrenza.tools.artifact_synthesis.reviewer import (
             _parse_reviewer_output,
         )
         v = _parse_reviewer_output(
-            '{"passed": true, "issues": [{"severity": "blocking", "description": "bad"}]}',
+            '{"passed": true, "issues": [{"severity": "blocking", '
+            '"location": "Section 3", '
+            '"description": "DSCR stated as 1.45x in table 2 but 1.20x in prose"}]}',
             reviewer_model="test-model",
         )
         assert v.passed is False

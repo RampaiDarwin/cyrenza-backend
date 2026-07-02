@@ -28,9 +28,12 @@ import pytest
 
 
 def test_error_event_shape_preserved() -> None:
-    """The backward-compat nested ``error.{type,message}`` must still
-    render so legacy FE doesn't break — the docstring marks it
-    deprecated but nothing removes it yet."""
+    """STALE (updated): ``error_event`` moved to a flat-only wire
+    contract — the deprecated nested ``error.{type,message}`` shape was
+    removed from the source (``events.error_event`` docstring now reads
+    "Payload uses the flat wire contract only"). Assert the current
+    flat payload; the nested-shape assertions are dropped because the
+    source no longer emits them."""
     from cyrenza.pipeline.events import error_event
 
     ev = error_event(
@@ -42,16 +45,19 @@ def test_error_event_shape_preserved() -> None:
     assert d["error_message"] == "boom"
     assert d["recoverable"] is False
     assert d["partial_content"] is True
-    # DEPRECATED nested shape — still present.
-    assert d["error"]["type"] == "provider_error"
-    assert d["error"]["message"] == "boom"
+    # Flat-only contract: the legacy nested ``error`` key is gone.
+    assert "error" not in d
 
 
 def test_error_event_docstring_marks_nested_deprecated() -> None:
+    # STALE (updated): the nested shape was fully removed, so the
+    # docstring no longer carries a "DEPRECATED" marker — it now
+    # documents the flat wire contract. Assert the flat-contract
+    # docstring instead of the removed deprecation notice.
     from cyrenza.pipeline.events import error_event
     doc = error_event.__doc__ or ""
-    assert "DEPRECATED" in doc
-    assert "error.type" in doc or "error_code" in doc
+    assert "flat wire contract" in doc
+    assert "error_code" in doc
 
 
 # =============================================================================
@@ -108,8 +114,9 @@ async def test_chat_completions_rejects_11th_concurrent_stream(monkeypatch) -> N
     ceiling, the next call takes the 429 branch.
 
     ``get_redis()`` is called directly (not via Depends), so we
-    monkeypatch it at the router module level. ``validate_workspace_access``
-    is also patched to skip the DB hit.
+    monkeypatch it at the router module level. ``require_workspace_member``
+    (renamed from the old ``validate_workspace_access``) is also patched
+    to skip the DB hit.
     """
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -147,7 +154,9 @@ async def test_chat_completions_rejects_11th_concurrent_stream(monkeypatch) -> N
         return None
 
     monkeypatch.setattr(chat_mod, "get_redis", lambda: fake_redis)
-    monkeypatch.setattr(chat_mod, "validate_workspace_access", _fake_validate)
+    # MOCK ROT (fixed): the workspace guard was renamed
+    # validate_workspace_access -> require_workspace_member.
+    monkeypatch.setattr(chat_mod, "require_workspace_member", _fake_validate)
 
     app.dependency_overrides[get_current_user] = _auth_override
     app.dependency_overrides[get_session] = _session_override
@@ -156,11 +165,17 @@ async def test_chat_completions_rejects_11th_concurrent_stream(monkeypatch) -> N
     app.state.agent_registry = _Registry()
 
     client = TestClient(app)
+    # MOCK ROT (fixed): omit agent_id. The workspace guard split — the
+    # per-workspace agent allowlist (require_workspace_member no longer
+    # covers it) now runs _resolve_agent_allowlist, which hits the DB
+    # when agent_id is supplied. This test only exercises the 429
+    # concurrent-stream branch (independent of agent_id), so we route
+    # through autonomous selection and skip the allowlist DB read.
     resp = client.post(
         "/v1/chat/completions",
         json={
             "message": "hi", "workspace_id": "ws1",
-            "agent_id": "x", "stream": True,
+            "stream": True,
         },
     )
     assert resp.status_code == 429, resp.text

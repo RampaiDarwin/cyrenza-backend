@@ -51,9 +51,17 @@ def test_tool_execution_has_except_branch_that_closes_span():
     for node in ast.walk(tree):
         if not isinstance(node, ast.Try):
             continue
-        # Look for try-blocks whose body awaits tool_registry.execute
+        # STALE (2026-07): the "race the tool task against the progress
+        # queue" refactor moved the tool call into a preceding
+        # ``_exec_task = asyncio.create_task(tool_registry.execute(...))``
+        # statement; the try/except that owns the span lifecycle now awaits
+        # ``_exec_task`` rather than containing the literal
+        # ``tool_registry.execute`` text. Match on the try-block that awaits
+        # ``_exec_task`` (the task running the tool) instead — the guarantee
+        # under test (except BaseException closes the span exactly once and
+        # re-raises) is unchanged.
         body_src = ast.unparse(node)
-        if "tool_registry.execute" not in body_src:
+        if "_exec_task" not in body_src:
             continue
         # Walk handlers for an except BaseException that ends the span
         for handler in node.handlers:
@@ -69,9 +77,10 @@ def test_tool_execution_has_except_branch_that_closes_span():
         if found_pattern:
             break
     assert found_pattern, (
-        "stream.py must wrap tool_registry.execute in a try/except "
-        "BaseException that closes _tool_span and re-raises. The fix "
-        "ensures spans close on the cancellation / exception path."
+        "_tool_execution.py must wrap the tool-exec task (which runs "
+        "tool_registry.execute) in a try/except BaseException that closes "
+        "_tool_span and re-raises. The guard ensures spans close on the "
+        "cancellation / exception path."
     )
 
 

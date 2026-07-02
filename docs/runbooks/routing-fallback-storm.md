@@ -1,6 +1,6 @@
 # Runbook — Routing Fallback Storm
 
-**Owns:** the agent routing layer (`cyrenza/agents/router.py`, `cyrenza/agents/_router_llm.py`, `cyrenza/agents/routing_confidence.py`).
+**Owns:** the agent routing layer (`cyrenza/agents/router.py`, `cyrenza/agents/routing_confidence.py`). The LLM-tiebreak fallback that used to live in a separate `_router_llm.py` module is now folded into `cyrenza/agents/router.py`.
 
 **Risk class:** high severity, high visibility. Routing is the user's first impression of the platform. When it goes wrong, every prompt feels broken — even if the rest of the system is fine. The 2026-05 fix made every uncertain case escalate to the LLM tiebreak; the only legitimate fallback path is "embedding service down AND LLM tiebreak also down" (the dual-outage scenario, which is rare). A fallback **storm** — many requests hitting the alphabetic-first safety net — is therefore always a bug.
 
@@ -74,7 +74,7 @@ The pre-fix bug was: low-confidence prompts deterministically routed to "actuari
 
 * **If LLM tiebreak outage (cause B)**: the Gemini Flash classifier is failing. Check Google AI Studio status. The fix path:
   * If embedding scores are fine, modify the gate temporarily so routing accepts the embedding's top score even at lower confidence than the normal threshold (admin override `routing_thresholds.medium=0.30` instead of 0.45).
-  * The `_router_llm.py` Haiku-tier fallback path can be enabled if Gemini is the issue.
+  * The Haiku-tier tiebreak fallback path in `cyrenza/agents/router.py` can be enabled if Gemini is the issue.
 
 * **If both down (cause C)**: this is the rare legitimate fallback. The fallback uses the top embedding score (smart fallback added 2026-05), only resorting to alphabetic-first when embedding has zero candidates. Communicate via status page; nothing to do but wait.
 

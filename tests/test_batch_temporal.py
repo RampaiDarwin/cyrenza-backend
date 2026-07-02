@@ -456,6 +456,18 @@ class TestVaultAnalyzeCorpusClusteringMode:
 
 class TestLegalYamlsDocumentTemporal:
 
+    @pytest.mark.skip(
+        reason=(
+            "STALE: the temporal-mode PROSE in agent tool_usage_guidance was "
+            "removed from every agent spec, and the legal vertical (the only "
+            "agents that carried it) was archived in the CRE refocus. The "
+            "underlying feature is intact and still asserted at the tool-schema "
+            "level by test_clustering_mode_param_in_tool_schema above "
+            "(enum {semantic, temporal}); neither the live nor the archived "
+            "litigation/discovery specs contain the 'clustering_mode'/'temporal' "
+            "strings this test greps for, so there is no valid path to repoint to."
+        )
+    )
     def test_yamls_mention_temporal_mode(self):
         from pathlib import Path
 

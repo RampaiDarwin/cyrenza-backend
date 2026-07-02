@@ -84,13 +84,19 @@ class TestBulkUploadPendingId:
         # And tasks must be scheduled from the captured IDs. Accepts either
         # the original `asyncio.create_task(...)` shape or the PR-I5
         # supervised-task `_spawn_task(name, ...)` replacement — both
-        # correctly schedule _ingest_vault_file(pending_id=pid).
+        # correctly schedule ingest_vault_file(pending_id=pid).
+        #
+        # The ingest entry point was renamed `_ingest_vault_file` ->
+        # `ingest_vault_file` (it is now a public function in
+        # cyrenza.vault.ingestion_task; `_ingest_vault_file_inner` is the
+        # private helper it wraps). Match an optional leading underscore so
+        # the assertion pins the current name and still tolerates a revert.
         assert re.search(
             r"for pid in pending_ids:\s*\n"
             r"\s*(?:asyncio\.create_task|_spawn_task\(\"[^\"]+\",)\s*[\s\S]{0,80}?"
-            r"_ingest_vault_file\(pending_id=pid\)",
+            r"_?ingest_vault_file\(pending_id=pid\)",
             source,
-        ), "bulk upload must schedule _ingest_vault_file(pending_id=pid) for each captured id"
+        ), "bulk upload must schedule ingest_vault_file(pending_id=pid) for each captured id"
 
 
 # ---------------------------------------------------------------------------
