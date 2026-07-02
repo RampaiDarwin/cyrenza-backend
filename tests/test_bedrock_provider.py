@@ -68,6 +68,8 @@ def _settings(transport: str, bedrock_model_id: str = "") -> SimpleNamespace:
         anthropic_api_key="test-key",
         aws_region="af-south-1",
         bedrock_model_id=bedrock_model_id,
+        bedrock_model_id_background="",
+        bedrock_model_id_expert="",
     )
 
 

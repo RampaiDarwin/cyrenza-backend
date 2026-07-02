@@ -18,11 +18,11 @@ from types import SimpleNamespace
 import pytest
 
 from cyrenza.llm.registry import get_model
-from cyrenza.tools.artifact_synthesis import templates as T
+from cyrenza.tools.artifact_synthesis import templates as tmpl
 
 
 def test_registry_loads_and_form_10k_registered():
-    types = T.all_artifact_types()
+    types = tmpl.all_artifact_types()
     assert "report" in types
     assert "form_10k" in types
     assert len(types) >= 296
@@ -45,26 +45,26 @@ def test_registry_loads_and_form_10k_registered():
     ],
 )
 def test_alias_resolution(name, expected):
-    assert T.resolve_artifact_type(name) == expected
+    assert tmpl.resolve_artifact_type(name) == expected
 
 
 def test_near_miss_no_longer_degrades_to_generic():
     # Pre-upgrade, exact-string matching degraded these to the generic
     # 'report' skeleton (the silent root cause of generic deliverables).
     for n in ["credit memo", "Credit Memo", "Form 10-K", "10-K", "pitchbook"]:
-        assert not T.is_generic_fallback(n), n
+        assert not tmpl.is_generic_fallback(n), n
 
 
 def test_unknown_type_is_loud_generic_fallback():
-    assert T.is_generic_fallback("totally_made_up_doc_xyz")
-    secs = T.resolve_template("totally_made_up_doc_xyz")
+    assert tmpl.is_generic_fallback("totally_made_up_doc_xyz")
+    secs = tmpl.resolve_template("totally_made_up_doc_xyz")
     assert [s.heading for s in secs] == [
-        s.heading for s in T.TEMPLATES["report"]
+        s.heading for s in tmpl.TEMPLATES["report"]
     ]
 
 
 def test_form_10k_blueprint_metadata():
-    m = T.doc_meta("Form 10-K")  # alias-resolved
+    m = tmpl.doc_meta("Form 10-K")  # alias-resolved
     assert m is not None
     assert m.artifact_type == "form_10k"
     assert m.vertical == "finance"
@@ -75,7 +75,7 @@ def test_form_10k_blueprint_metadata():
 
 
 def test_form_10k_canonical_items_present():
-    headings = [s.heading for s in T.resolve_template("form_10k")]
+    headings = [s.heading for s in tmpl.resolve_template("form_10k")]
     for item in [
         "Item 1. Business",
         "Item 1A. Risk Factors",
@@ -88,19 +88,19 @@ def test_form_10k_canonical_items_present():
     ]:
         assert item in headings, item
     # A real 10-K is comprehensive: many required Items.
-    assert len(T.required_headings("form_10k")) >= 15
+    assert len(tmpl.required_headings("form_10k")) >= 15
 
 
 def test_existing_specs_back_compat():
     # A pre-upgrade spec with no blueprint authored loads with an empty
     # DocMeta + unchanged sections. 'memo' is a generic spec we have not
     # enriched (credit_memo now carries a blueprint).
-    m = T.doc_meta("memo")
+    m = tmpl.doc_meta("memo")
     assert m is not None
     assert m.aliases == ()
     assert m.document_dna == ""
     assert m.required_inputs == ()
-    assert len(T.resolve_template("memo")) >= 1
+    assert len(tmpl.resolve_template("memo")) >= 1
 
 
 def test_blueprint_reaches_synthesis_prompt():
@@ -128,7 +128,7 @@ def test_blueprint_reaches_synthesis_prompt():
 
 def test_section_inputs_parsed():
     # The blueprint's per-section inputs are parsed onto SectionSpec.
-    secs = {s.heading: s for s in T.resolve_template("form_10k")}
+    secs = {s.heading: s for s in tmpl.resolve_template("form_10k")}
     biz = secs["Item 1. Business"]
     assert isinstance(biz.inputs, tuple)
     assert len(biz.inputs) >= 1
@@ -140,7 +140,11 @@ def test_section_inputs_parsed():
         "claude-opus-4-6",
         "claude-sonnet-4-6",
         "claude-haiku-4-5-20251001",
-        "gemini-2.5-pro",
+        # "gemini-2.5-pro" removed 2026-07-02: Gemini was deliberately taken
+        # OFF the dead-provider redirect on 2026-06-10 ("Gemini is ALIVE
+        # again" — see _DEAD_PROVIDER_REDIRECT); redirecting it capped
+        # synthesis at the mini model's 4096 tokens. The stale expectation
+        # here predated that decision. Gemini liveness is asserted below.
     ],
 )
 def test_dead_provider_ids_route_to_openai_at_call_time(dead_id):
@@ -151,6 +155,14 @@ def test_dead_provider_ids_route_to_openai_at_call_time(dead_id):
 
     assert get_model(dead_id).provider in ("anthropic", "google")  # pure lookup
     assert live_equivalent_model(get_model(dead_id)).provider == "openai"
+
+
+def test_gemini_ids_stay_live_not_redirected():
+    """2026-06-10 decision: Gemini is alive — its ids must NOT be redirected
+    (the redirect capped synthesis output at the OpenAI mini model's 4096)."""
+    from cyrenza.llm.registry import live_equivalent_model
+
+    assert live_equivalent_model(get_model("gemini-2.5-pro")).provider == "google"
 
 
 def test_unknown_model_resolves_live_to_openai():
@@ -180,12 +192,12 @@ def test_generic_fallback_metric_helper_importable():
 # fails CI here instead of silently shipping a generic deliverable.
 # ---------------------------------------------------------------------------
 
-import glob as _glob
-import os as _os
+import glob as _glob  # noqa: E402 — env setup must precede import
+import os as _os  # noqa: E402 — env setup must precede import
 
-import yaml as _yaml
+import yaml as _yaml  # noqa: E402 — env setup must precede import
 
-import cyrenza as _cyrenza
+import cyrenza as _cyrenza  # noqa: E402 — env setup must precede import
 
 _ROOT = _os.path.dirname(_cyrenza.__file__)
 _SPEC_DIR = _os.path.join(_ROOT, "tools", "artifact_synthesis", "template_specs")
@@ -235,7 +247,7 @@ def test_no_alias_collisions_across_specs():
         candidates = [tid, spec.get("name", "")] + list(spec.get("aliases") or [])
         for alias in candidates:
             if alias and isinstance(alias, str):
-                owners.setdefault(T._normalize(alias), set()).add(tid)
+                owners.setdefault(tmpl._normalize(alias), set()).add(tid)
     collisions = {a: sorted(ts) for a, ts in owners.items() if len(ts) > 1}
     assert not collisions, f"alias collisions (one alias -> many specs): {collisions}"
 

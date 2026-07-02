@@ -18,11 +18,17 @@ import pytest
 
 
 def _make_request() -> MagicMock:
+    from cyrenza.db import get_redis
+
     request = MagicMock()
     registry = MagicMock()
     registry.get = MagicMock(return_value=MagicMock())  # agent exists
     request.app.state.agent_registry = registry
-    request.app.dependency_overrides = {}
+    # run_workflow resolves redis via FastAPI dependency_overrides before
+    # falling back to the real get_redis() (which asserts init_redis ran —
+    # never true in unit tests). Register a mock through the documented
+    # test hook so the route never touches real Redis.
+    request.app.dependency_overrides = {get_redis: (lambda: AsyncMock())}
     return request
 
 
@@ -35,13 +41,28 @@ def _make_auth():
 
 
 def _make_session_with_workflow():
-    """Build an AsyncMock session that returns a workflow + revision on get."""
+    """Build an AsyncMock session that returns a workflow + revision on get.
+
+    Also seeds the workflow's workspace: run_workflow now gates every run
+    through require_workspace_member(), which resolves the workspace via
+    ``session.get(WorkspaceRow, ...)`` and 404s when it is missing. The
+    workspace is owned by the auth user ("user-1") so the editor-role gate
+    passes via the owner short-circuit — no member-row lookup needed.
+    """
     from datetime import datetime
 
-    from cyrenza.models import WorkflowRevisionRow, WorkflowRow
+    from cyrenza.models import WorkflowRevisionRow, WorkflowRow, WorkspaceRow
 
     workflow_id = "wf-1"
     revision_id = "rev-1"
+
+    workspace = WorkspaceRow(
+        id="ws-1",
+        tenant_id="tenant-1",
+        name="Test Workspace",
+        slug="test-workspace",
+        owner_id="user-1",
+    )
 
     workflow = WorkflowRow(
         id=workflow_id,
@@ -78,6 +99,8 @@ def _make_session_with_workflow():
             return workflow
         if model is WorkflowRevisionRow:
             return revision
+        if model is WorkspaceRow:
+            return workspace
         return None
 
     session.get = AsyncMock(side_effect=_get)
@@ -105,7 +128,10 @@ class TestWorkflowOverrideAudit:
             run_workflow,
         )
         session, workflow_id = _make_session_with_workflow()
-        body = WorkflowRunRequest(message_override=payload)
+        # stream=False: Phase G made async-streaming the default; these
+        # tests exercise the synchronous branch that run_pipeline_sync
+        # (patched below) backs — the guard fires before either branch.
+        body = WorkflowRunRequest(message_override=payload, stream=False)
 
         with patch("cyrenza.routers.workflows.log_activity", new=AsyncMock()) as logmock, \
              patch("cyrenza.routers.workflows.run_pipeline_sync",
@@ -137,7 +163,9 @@ class TestWorkflowOverrideAudit:
             run_workflow,
         )
         session, workflow_id = _make_session_with_workflow()
-        body = WorkflowRunRequest(message_override="Summarise pages 3-7 only.")
+        body = WorkflowRunRequest(
+            message_override="Summarise pages 3-7 only.", stream=False,
+        )
 
         with patch("cyrenza.routers.workflows.log_activity", new=AsyncMock()) as logmock, \
              patch("cyrenza.routers.workflows.run_pipeline_sync",
@@ -165,7 +193,7 @@ class TestWorkflowOverrideAudit:
             run_workflow,
         )
         session, workflow_id = _make_session_with_workflow()
-        body = WorkflowRunRequest(message_override=None)
+        body = WorkflowRunRequest(message_override=None, stream=False)
 
         with patch("cyrenza.routers.workflows.log_activity", new=AsyncMock()) as logmock, \
              patch("cyrenza.routers.workflows.run_pipeline_sync",

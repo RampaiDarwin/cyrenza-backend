@@ -232,7 +232,7 @@ def test_repeated_hyperlinks_to_same_url_share_one_relationship():
 # ---------------------------------------------------------------------------
 
 
-def test_page_numbers_footer_uses_PAGE_and_NUMPAGES_fields():
+def test_page_numbers_footer_uses_PAGE_and_NUMPAGES_fields():  # noqa: N802 — names the OOXML element under test
     doc = Document()
     chrome = DocxChrome(doc=doc)
     chrome.add_page_numbers_to_footer()
@@ -277,7 +277,7 @@ def test_page_numbers_is_idempotent_on_repeat_call():
 # ---------------------------------------------------------------------------
 
 
-def test_horizontal_rule_uses_pBdr_not_text_underscores():
+def test_horizontal_rule_uses_pBdr_not_text_underscores():  # noqa: N802 — names the OOXML element under test
     doc = Document()
     chrome = DocxChrome(doc=doc)
     chrome.add_horizontal_rule()
@@ -299,7 +299,7 @@ def test_horizontal_rule_uses_pBdr_not_text_underscores():
 # ---------------------------------------------------------------------------
 
 
-def test_heading_bookmarks_emit_bookmarkStart_and_bookmarkEnd():
+def test_heading_bookmarks_emit_bookmarkStart_and_bookmarkEnd():  # noqa: N802 — names the OOXML element under test
     doc = Document()
     chrome = DocxChrome(doc=doc)
     h1 = doc.add_heading("Executive Summary", level=1)

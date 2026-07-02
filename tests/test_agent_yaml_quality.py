@@ -462,7 +462,7 @@ def _validate_yaml_file(path: Path, spec: dict[str, Any]) -> list[str]:
                 tool_names.add(name)
     # Some tools don't get narration (e.g., calculator, web_fetch_url) — only
     # require narration for the standard agent-facing tools.
-    NARRATION_REQUIRED_TOOLS = {
+    NARRATION_REQUIRED_TOOLS = {  # noqa: N806 — deliberate in-function constant table
         "web_search",
         "vault_search",
         "vault_fetch_file",

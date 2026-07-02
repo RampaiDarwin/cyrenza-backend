@@ -135,12 +135,12 @@ def _artifact_specs():
     ]
 
 
-def _provenance_rows_for(artifact_id, tenant_id, ProvRow, st):
+def _provenance_rows_for(artifact_id, tenant_id, prov_row, st):
     """Three provenance rows (WEB / FACT / FIRM) with rich detail so the
     appendix chips render with real content."""
     now = datetime.now(UTC)
     return [
-        ProvRow(
+        prov_row(
             id=str(uuid.uuid4()), artifact_id=artifact_id, tenant_id=tenant_id,
             marker_id="W1", source_type=st["web"], ordinal=1,
             resolution_status="resolved",
@@ -153,7 +153,7 @@ def _provenance_rows_for(artifact_id, tenant_id, ProvRow, st):
                 "snippet": "Epping industrial cap rates compressed to 5.5-6.0% in Q2.",
             }, created_at=now,
         ),
-        ProvRow(
+        prov_row(
             id=str(uuid.uuid4()), artifact_id=artifact_id, tenant_id=tenant_id,
             marker_id="F1", source_type=st["fact"], ordinal=2,
             resolution_status="resolved",
@@ -163,7 +163,7 @@ def _provenance_rows_for(artifact_id, tenant_id, ProvRow, st):
                 "label": "Stabilized yield (yr 3)", "source": "underwriting_model",
             }, created_at=now,
         ),
-        ProvRow(
+        prov_row(
             id=str(uuid.uuid4()), artifact_id=artifact_id, tenant_id=tenant_id,
             marker_id="FIRM1", source_type=st["firm"], ordinal=3,
             resolution_status="resolved",

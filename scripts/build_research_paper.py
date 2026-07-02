@@ -88,15 +88,15 @@ FOOT = _st("Foot", fontName="Times-Italic", fontSize=8.4, leading=11,
 story = []
 
 
-def H(txt):
+def H(txt):  # noqa: N802 — mini-DSL house style
     story.append(Paragraph(txt, H1))
 
 
-def Hh(txt):
+def Hh(txt):  # noqa: N802 — mini-DSL house style
     story.append(Paragraph(txt, H2))
 
 
-def P(txt):
+def P(txt):  # noqa: N802 — mini-DSL house style
     story.append(Paragraph(txt, BODY))
 
 

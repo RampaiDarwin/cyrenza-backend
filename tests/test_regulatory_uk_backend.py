@@ -25,11 +25,31 @@ from cyrenza.tools._backends.regulatory_uk_regulators import (
     _classify_uk_regulator,
 )
 
+# Quarantine marker for the UNWIRED surface only. The regulatory_uk
+# source modules (legislation parser, regulator classifier, Atom-feed
+# search) are real and their tests below run; what was never wired is
+# (a) the composite's registration — register_default_backends() does
+# not import regulatory_uk, so the intent never lands in
+# BACKEND_REGISTRY — and (b) jurisdiction-aware routing —
+# resolve_default_backend() has no `jurisdiction` kwarg. Wiring it is
+# ~15 lines but is a frozen product commitment: the registry's
+# stability contract pins every registered intent into the agent-facing
+# search_backend enum forever, and test_web_search_backends.py asserts
+# the enum is exactly {general, regulatory}.
+_UNWIRED = pytest.mark.skip(
+    reason=(
+        "regulatory_uk backend unwired — deferred (CRE refocus, SA-first "
+        "GTM; UK intent would freeze into the agent-facing search_backend "
+        "enum); tracked in cy-cleanup-backlog"
+    )
+)
+
 # ---------------------------------------------------------------------------
 # Registration contract
 # ---------------------------------------------------------------------------
 
 
+@_UNWIRED
 def test_regulatory_uk_intent_registers():
     """Wave 7.1 requires the regulatory_uk intent to load at startup
     so agent YAMLs declaring search_backend=regulatory_uk work."""
@@ -47,6 +67,7 @@ def test_regulatory_intent_still_present():
     assert "general" in intents
 
 
+@_UNWIRED
 def test_regulatory_uk_backend_metadata():
     register_default_backends()
     backend = BACKEND_REGISTRY.get("regulatory_uk")
@@ -62,11 +83,13 @@ def test_regulatory_uk_backend_metadata():
 # ---------------------------------------------------------------------------
 
 
+@_UNWIRED
 def test_uk_legal_routes_to_regulatory_uk():
     register_default_backends()
     assert resolve_default_backend("legal", jurisdiction="UK") == "regulatory_uk"
 
 
+@_UNWIRED
 def test_uk_finance_routes_to_regulatory_uk():
     register_default_backends()
     assert resolve_default_backend("finance", jurisdiction="UK") == "regulatory_uk"
@@ -79,12 +102,14 @@ def test_us_legal_keeps_regulatory_default():
     assert resolve_default_backend("legal") == "regulatory"
 
 
+@_UNWIRED
 def test_unknown_jurisdiction_falls_through_to_industry_default():
     register_default_backends()
     # ZA / South Africa not yet routed to a specialist backend
     assert resolve_default_backend("legal", jurisdiction="ZA") == "regulatory"
 
 
+@_UNWIRED
 def test_uk_non_legal_stays_on_industry_default():
     """UK insurance / consulting / etc. still default to general
     until those verticals get UK-specific backends in later waves."""

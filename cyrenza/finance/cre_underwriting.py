@@ -184,11 +184,11 @@ def walt(leases: list[LeaseLine], by: str = "rent") -> float:
     standard (a big tenant with 1 year left dominates a tiny tenant with 10). May
     also weight by RSF (`by="rsf"`).
     """
-    weight = (lambda l: l.rsf) if by == "rsf" else (lambda l: l.annual_rent)
-    total = sum(weight(l) for l in leases)
+    weight = (lambda ln: ln.rsf) if by == "rsf" else (lambda ln: ln.annual_rent)
+    total = sum(weight(ln) for ln in leases)
     if total == 0:
         return 0.0
-    return sum(weight(l) * l.remaining_years for l in leases) / total
+    return sum(weight(ln) * ln.remaining_years for ln in leases) / total
 
 
 def loss_to_lease(in_place_monthly: float, market_monthly: float, units: int = 1) -> float:
