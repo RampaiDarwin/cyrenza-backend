@@ -305,12 +305,15 @@ def init_tool_registry() -> ToolRegistry:
     # callers route directly via the dynamic-response handlers rather
     # than dispatching through the tool registry.
 
+    from cyrenza.tools.build_underwriting_model import BuildUnderwritingModelTool
+
     _registry = ToolRegistry()
 
     for tool_cls in [
         WebSearchTool,
         WebFetchTool,
         CalculatorTool,
+        BuildUnderwritingModelTool,
         VaultFetchFileTool,
         VaultFetchChunksTool,
         VaultFetchFolderTool,

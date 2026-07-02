@@ -90,6 +90,7 @@ tools:
 - create_artifact
 - document_extract
 - calculator
+- build_underwriting_model
 - delegate_to_agent
 - remember
 - firm_knowledge_check
