@@ -258,20 +258,29 @@ class TestHyDE:
 
     @pytest.mark.asyncio
     async def test_generate_hypothetical_answer(self):
+        # 2026-07-02: HyDE routes through the shared provider layer (R5), so mock
+        # stream_with_fallback rather than the old direct anthropic client.
+        from cyrenza.llm.providers import BlockDelta, MessageEnd
         from cyrenza.rag.hyde import generate_hypothetical_answer
 
-        mock_response = MagicMock()
-        mock_response.content = [MagicMock(text="Insurance premiums increase due to climate risk.")]
+        async def _fake_events():
+            yield BlockDelta(
+                block_index=0, delta_type="text_delta",
+                text="Insurance premiums increase due to climate risk.",
+            )
+            yield MessageEnd(stop_reason="end_turn", input_tokens=50, output_tokens=12)
+
+        fake_model = MagicMock()
+        fake_model.model_id = "gpt-5.4-mini"
+        fake_model.provider = "openai"
 
         with patch("cyrenza.rag.hyde.get_settings") as mock_s:
             mock_s.return_value.rag_use_hyde = True
-            mock_s.return_value.anthropic_api_key = "test-key"
 
-            with patch("anthropic.AsyncAnthropic") as mock_anthropic:
-                mock_anthropic.return_value.messages.create = AsyncMock(
-                    return_value=mock_response,
-                )
-
+            with patch(
+                "cyrenza.llm.providers.stream_with_fallback",
+                new=AsyncMock(return_value=(_fake_events(), fake_model, "openai")),
+            ):
                 result = await generate_hypothetical_answer(
                     "What is the impact of climate change on insurance premiums?",
                     domain="insurance",
