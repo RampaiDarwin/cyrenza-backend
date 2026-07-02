@@ -36,12 +36,22 @@ EXPECTED_VISIBLE: frozenset[str] = frozenset({
     "capiq_query",
     "westlaw_query",
     "costar_query",
+    # Vault + firm corpus (cross-source) — same trust signal as
+    # vault_search: the user wants to see the agent searching their own
+    # library. Its working-log chip carries a source-mix preview
+    # ("12 hits · 4 artifact · 3 connector · 3 vault"), which is exactly
+    # the evidence a visible chip should surface.
+    "firm_knowledge_corpus_search",
     # Reading the user's own documents
     "document_extract",
     # Long-running multi-doc operation; progress matters
     "batch_process",
     # The deliverable IS the chip
     "create_artifact",
+    # Deterministic CRE underwriting model — produces a live-formula XLSX
+    # workbook (a deliverable, same trust category as create_artifact).
+    # The user wants to see "Building underwriting model…" as it runs.
+    "build_underwriting_model",
 })
 
 

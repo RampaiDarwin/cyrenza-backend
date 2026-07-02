@@ -226,18 +226,28 @@ def test_should_run_shadow_skips_when_primary_is_expert():
     assert primary_tier == "expert"
 
 
-def test_should_run_shadow_skips_when_flag_off():
-    """Kill-switch off = primary is expert = no shadow."""
+def test_should_run_shadow_skips_when_sample_rate_zero_for_unpinned_type():
+    # STALE-EXPECTATION FIX (2026-07-02): the old test asserted the kill-switch
+    # (`synthesis_tier_override_enabled=False`) forced `primary_tier == "expert"`.
+    # `_should_run_synthesis_shadow` no longer reads that flag — the kill-switch
+    # is applied at the caller site, not here (see resolve_synthesis_tier's
+    # docstring). This function now resolves the per-type tier directly: "memo"
+    # is not a pinned high-stakes type, so it maps to DEFAULT_SYNTHESIS_TIER
+    # ("advanced"). With a 0 sample rate, no shadow runs regardless.
     fake = MagicMock()
     fake.synthesis_tier_override_enabled = False
-    fake.synthesis_shadow_sample_rate = 1.0
-    with patch(
-        "cyrenza.tools.artifact_synthesis.synthesizer.get_settings",
-        return_value=fake,
+    fake.synthesis_tier_map = ""
+    fake.synthesis_shadow_sample_rate = 0.0
+    with (
+        patch(
+            "cyrenza.tools.artifact_synthesis.synthesizer.get_settings",
+            return_value=fake,
+        ),
+        patch("cyrenza.config.get_settings", return_value=fake),
     ):
         do_shadow, primary_tier = _should_run_synthesis_shadow("memo")
     assert do_shadow is False
-    assert primary_tier == "expert"
+    assert primary_tier == "advanced"
 
 
 def test_should_run_shadow_fires_at_full_sample_rate():

@@ -70,8 +70,6 @@
 - `tests/test_routing_determinism.py`
 - `tests/test_routing_adversarial.py`
 - `tests/test_routing_ambiguity.py`
-- `tests/test_routing_classifier.py`
-- `tests/test_routing_capability_coverage.py`
 
 **Skipped tests** require real LLM calls (Gemini routing classifier or Anthropic provider) — would pass against live API.
 
@@ -135,7 +133,6 @@ TypeError: resolve_folder_to_file_ids() missing 1 required keyword-only argument
 - `tests/test_auth.py`: 35/36 (1 fixture issue — see below)
 - `tests/test_security.py`: full pass
 - `tests/test_rls_audit.py`: full pass
-- `tests/test_rls_dependencies.py`: full pass
 - `tests/test_rls_production.py`: full pass
 - `tests/test_tenant_isolation.py`: full pass
 

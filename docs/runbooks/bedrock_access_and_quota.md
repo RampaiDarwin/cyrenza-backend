@@ -155,8 +155,8 @@ Use when you have traffic saturating the default, or alongside Path A.
   raise on the form.
 - **Model notes for the flip:** newest models are inference-profile-only — use `us.anthropic.*` ids
   (the base `anthropic.claude-sonnet-4-6` throws `ValidationException: on-demand not supported`).
-  `claude-opus-4-8` is `AccessDenied` for this account; `claude-opus-4-6` IS available (the
-  expert/synthesis tier).
+  the Bedrock-native claude-opus-4-8 id is `AccessDenied` for this account (it is not a
+  Cyrenza registry tier); `claude-opus-4-6` IS available (the expert/synthesis tier).
 - **Root cause (investigated 2026-06-22, console):** a **new-account activation/verification window** —
   IAM users created 13–14 Jun 2026 (~8–9 days old); AWS commonly caps Bedrock inference quotas at 0
   (incl. the non-adjustable per-day quotas) until a new account is fully activated. Ruled OUT: payment

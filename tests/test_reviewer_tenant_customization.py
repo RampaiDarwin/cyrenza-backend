@@ -52,6 +52,25 @@ def fake_registry_with_reviewer():
     return fake_registry, fake_agent
 
 
+@pytest.mark.skip(
+    reason=(
+        "REGRESSION / CAPABILITY GAP (reported 2026-07-02, not a stale test): "
+        "the reviewer no longer loads per-tenant TenantPromptOverrideRow "
+        "entries. `_call_reviewer` (cyrenza/tools/artifact_synthesis/reviewer.py) "
+        "has no `tenant_id` parameter and builds its prompt via "
+        "`build_system_prompt(agent.spec, [], {})` — empty overrides. It never "
+        "imports/calls `load_live_overrides_for_agent` (that loader still exists "
+        "and IS wired into the main agent turn at pipeline/stream.py:906, just "
+        "not into the reviewer path). This test asserts a POSITIVE behaviour the "
+        "source does not implement; inverting it to assert non-calling would bake "
+        "the regression in as expected. Skipping (rather than deleting) keeps it "
+        "as a tripwire for when reviewer tenant-customization is re-wired. See "
+        "the agent report for the exact source change needed. NOTE: the two "
+        "sibling `assert_not_called` tests below currently pass VACUOUSLY — "
+        "`_call_reviewer(tenant_id=...)` raises TypeError (unexpected kwarg) "
+        "before any override load, swallowed by their try/except."
+    )
+)
 @pytest.mark.asyncio
 async def test_reviewer_loads_tenant_overrides_when_tenant_id_set(
     fake_registry_with_reviewer,

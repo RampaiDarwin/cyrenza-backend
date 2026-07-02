@@ -50,6 +50,31 @@ class TestProfessionalismFloor:
         )
 
 
+# Meta buckets under definitions/ that are NOT live production agents:
+# reference specs, per-industry defaults, and decommissioned history. The
+# professionalism floor above still runs over them (harmless), but the
+# aggregate agent-count tripwire must count only real production agents.
+_META_BUCKETS = frozenset({
+    "_system", "_archived", "_archive_history", "_defaults",
+    "_archetype_references",
+})
+PRODUCTION_YAMLS = sorted(
+    p for p in DEFINITIONS_ROOT.rglob("*.yaml")
+    if not (_META_BUCKETS & set(p.parts))
+)
+
+
 class TestAggregateSanity:
-    def test_exactly_eighty_agents(self):
-        assert len(YAMLS) == 80
+    def test_production_agent_count(self):
+        # STALE-EXPECTATION FIX (2026-07-02): the old assertion `len(YAMLS) == 80`
+        # was doubly obsolete — it predated both the 160-agent expansion and the
+        # 2026-06 CRE-only refocus (see docs/CYRENZA_NORTH_STAR.md). The repo now
+        # ships a focused CRE deal-desk suite: 19 commercial_real_estate agents +
+        # 1 finance agent = 20 production specialists. `YAMLS` (used by the
+        # parametrized floor above) intentionally still includes archived/reference
+        # YAMLs, so this tripwire counts the production subset explicitly.
+        assert len(PRODUCTION_YAMLS) == 20, (
+            "Production agent count drifted — expected 20 (19 CRE + 1 finance). "
+            f"Got {len(PRODUCTION_YAMLS)}: "
+            f"{[p.relative_to(DEFINITIONS_ROOT).as_posix() for p in PRODUCTION_YAMLS]}"
+        )

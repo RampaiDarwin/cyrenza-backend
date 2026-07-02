@@ -78,14 +78,14 @@ This is real money but small relative to the cost of shipping a regression to a 
 
 ### Phase 1 — runner harness (1 day)
 
-* Create `tests/nightly/test_quality_gate_160_prompts.py`. Marked `@pytest.mark.nightly_quality_gate` so it doesn't run in normal CI.
+* Create a `test_quality_gate_160_prompts` module under a new `tests/nightly/` directory (neither exists yet). Marked `@pytest.mark.nightly_quality_gate` so it doesn't run in normal CI.
 * Loader reads `docs/test_prompts_160_agents.md` (parsed as YAML or markdown sections — TBD; markdown is more author-friendly for the prompts themselves).
 * Each cell calls `send_message()` against the dev tenant with the prompt + a known set of vault files (the 17 demo matters).
 * Record full response, tool calls, artifacts, and timing per cell.
 
 ### Phase 2 — judge (1 day)
 
-* `cyrenza/eval/quality_judge.py` — single-shot Opus judge that scores one cell on the 5 axes.
+* A new `quality_judge` module under `cyrenza/eval/` (not yet created) — single-shot Opus judge that scores one cell on the 5 axes.
 * Returns a single integer 0–5 score per axis with a one-sentence rationale per axis — no markup tags, no machine-readable confidence convention.
 * Persist results to a new `agent_quality_gate_run` table (migration TBD).
 
@@ -98,7 +98,7 @@ This is real money but small relative to the cost of shipping a regression to a 
 
 ### Phase 4 — rollup + alerting (1 day)
 
-* `cyrenza/eval/quality_rollup.py` — joins each run with the prior 4 weeks; computes per-agent regression deltas.
+* A new `quality_rollup` module under `cyrenza/eval/` (not yet created) — joins each run with the prior 4 weeks; computes per-agent regression deltas.
 * Slack webhook posts daily summary: top 5 movers, flagged regressions, total cost.
 * Admin endpoint `/v1/admin/quality-gate/{date}` returns the full leaderboard for the FE.
 
@@ -123,7 +123,7 @@ This is real money but small relative to the cost of shipping a regression to a 
 
 * **Real LLM cost.** Mitigated by hard cap + separate metering tag + Slack visibility.
 * **Test flakiness from rate limits.** Mitigated by 8-way concurrency cap + retry-once-on-rate-limit policy.
-* **Judge model drift.** Opus updates over time. Pin to a specific snapshot (`claude-opus-4-6-2026-04-01`) and only roll forward when re-baselining.
+* **Judge model drift.** Opus updates over time. Pin to a specific dated snapshot (e.g. a claude-opus-4-6-YYYY-MM-DD id) and only roll forward when re-baselining.
 * **Single judge bias.** Possible follow-up: dual-judge with disagreement flagged for human review.
 
 ## Definition of done

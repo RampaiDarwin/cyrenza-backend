@@ -153,7 +153,7 @@ Earlier draft of this brief proposed an `output_summary` field on `tool_result` 
 
 Reason: Harvey-grade working logs don't show outcomes for every tool. The agent's prose answer is where outcomes live ("I checked the matter folder and the deal vault — no current ABC certificate is on file..."). Surfacing per-tool result summaries doubles the visual noise and makes the working log look like a debug log rather than a senior associate's quick scan.
 
-The `output_summary` builder module is retained in the codebase (`cyrenza/pipeline/tool_output_summary.py`) for possible internal use (eval reports, audit surfaces, debug logging) but is **not on the SSE wire**. Don't go looking for it on the FE.
+The `output_summary` builder module (the former cyrenza/pipeline/tool_output_summary.py, since removed) was never wired onto the SSE wire and no longer exists in the codebase. Don't go looking for it on the FE.
 
 ## Migration checklist
 

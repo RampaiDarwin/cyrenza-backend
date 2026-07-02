@@ -67,8 +67,10 @@ cite).
 ## Format
 
 Each result file: `{vertical}_{dataset_id}_{ISO_timestamp}.json`. The
-schema is `CompetitiveBaselineSummary.to_dict()` from
-`cyrenza/eval/competitive_eval.py`.
+schema was `CompetitiveBaselineSummary.to_dict()` from the former
+cyrenza/eval/competitive_eval.py module — that competitive-baseline
+harness has since been removed from the codebase, so these files are a
+historical record of past runs.
 
 ## Re-running a baseline
 

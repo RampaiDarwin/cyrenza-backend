@@ -44,10 +44,17 @@ class TestGlobalPreamble:
         assert "[SPECIALIST REVIEW]" in out
 
     def test_artifact_creation_block_still_ships(self):
-        """Phase 1's ## ARTIFACT CREATION block must not regress."""
+        """Phase 1's ## ARTIFACT CREATION block must not regress.
+
+        The block is now gated on the agent actually declaring
+        ``create_artifact`` (build_system_prompt only emits it for producing
+        agents — reviewers/routers don't get the bloat). Give the spec that
+        tool so the block renders; the assertion (block + findings present)
+        keeps its original intent.
+        """
         from cyrenza.pipeline.prompt import build_system_prompt
 
-        out = build_system_prompt(_minimal_spec())
+        out = build_system_prompt(_minimal_spec(tools=["create_artifact"]))
         assert "## ARTIFACT CREATION" in out
         assert "findings" in out
 

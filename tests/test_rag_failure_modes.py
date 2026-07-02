@@ -130,7 +130,17 @@ class TestOCRVisionCap:
         # Hit the cap after 1-2 pages (first page alone already at 7500 tokens,
         # second hits 15k > 10k cap).
         assert parts is not None
-        assert len(parts) <= 2, f"expected <=2 pages processed, got {len(parts)}"
+        # STALE (2026-07): the OCR path now appends a LOUD truncation banner as
+        # an extra parts element when it caps (the 2026-07-02 "loud OCR
+        # truncation" change), so len(parts) counts content pages PLUS the
+        # banner. Assert on content pages (banner excluded) for the cap, and
+        # separately assert the banner is present.
+        content_pages = [p for p in parts if not p.lstrip().startswith("[EXTRACTION TRUNCATED")]
+        banners = [p for p in parts if p.lstrip().startswith("[EXTRACTION TRUNCATED")]
+        assert len(content_pages) <= 2, (
+            f"expected <=2 content pages processed, got {len(content_pages)}"
+        )
+        assert banners, "capped OCR must emit a loud truncation banner"
         assert reader_mod._last_extraction_method == "ocr_vision_partial"
 
 

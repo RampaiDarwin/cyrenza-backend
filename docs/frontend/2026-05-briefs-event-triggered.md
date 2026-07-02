@@ -57,8 +57,8 @@ session of work to the user.
 
 **Change:** drop the day-grouping. Render each brief with a relative
 timestamp ("2h ago", "yesterday at 3pm", "3 days ago"). One flat
-list, newest first. Keep the existing list-row component
-(`BriefRow`) unchanged; only the wrapper changes.
+list, newest first. Keep the existing frontend list-row React
+component (BriefRow in apps/workspace) unchanged; only the wrapper changes.
 
 ### 2. Cap the unread badge at "9+"
 

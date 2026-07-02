@@ -89,8 +89,12 @@ async def test_streaming_dispatcher_yields_progress_notifications_then_final():
         async for ev in dispatch_streaming_invoke_specialist(
             params={
                 "name": "cyrenza.invoke_specialist",
+                # STALE (fixed): "contract-review" (legal) archived in the
+                # CRE refocus; the dispatcher's unknown-id guard was
+                # short-circuiting before any pipeline stream ran. Use a
+                # live CRE specialist so the streamed-delta path executes.
                 "arguments": {
-                    "specialist_id": "contract-review",
+                    "specialist_id": "cre-underwriting",
                     "prompt": "Review this NDA",
                 },
             },
@@ -118,7 +122,7 @@ async def test_streaming_dispatcher_yields_progress_notifications_then_final():
     assert "Term is 5 years" in final["content"]
     assert final["usage"]["total_tokens"] == 800
     assert final["delta_count"] == 5
-    assert final["specialist_id"] == "contract-review"
+    assert final["specialist_id"] == "cre-underwriting"
 
 
 @pytest.mark.asyncio
@@ -181,8 +185,11 @@ async def test_streaming_dispatcher_catches_pipeline_failure():
         async for ev in dispatch_streaming_invoke_specialist(
             params={
                 "name": "cyrenza.invoke_specialist",
+                # STALE (fixed): live CRE specialist (legal "contract-review"
+                # archived in the CRE refocus) so the pipeline stream runs
+                # far enough to yield the partial delta before crashing.
                 "arguments": {
-                    "specialist_id": "contract-review",
+                    "specialist_id": "cre-underwriting",
                     "prompt": "x",
                 },
             },

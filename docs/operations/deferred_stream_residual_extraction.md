@@ -85,7 +85,7 @@ The orchestrator becomes a `match` statement on the returned `decision`. Each br
 
 **Target**: ~400 lines. The block that consumes provider events and turns them into SSE frames.
 
-**New module**: `cyrenza/pipeline/_sse_sequencer.py`
+**New module** (proposed, not yet created): a `_sse_sequencer` module under `cyrenza/pipeline/`
 
 **Public surface**: an async generator that yields SSE strings + sentinel dataclasses (mirrors the `_tool_execution.py` pattern). The sentinel encodes block-index increments, citation-buffer state mutations, and accumulated counts.
 

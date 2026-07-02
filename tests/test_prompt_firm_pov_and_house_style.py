@@ -223,4 +223,7 @@ def test_house_style_coexists_with_voice_block_and_firm_knowledge() -> None:
     assert "## HOUSE STYLE" in out
     # Continuity directive (post May 2026 cleanup — prose-driven, no
     # ENTITY CONTINUITY heading and no `## Where we left this` section).
-    assert "narrative continuity, not a structural section" in out
+    # 2026-07: assert the current weave-don't-announce anchor; the literal
+    # "narrative continuity, not a structural section" copy was removed when
+    # the RELEVANT MEMORIES block was rewritten (Product Rethink 2026-06-07).
+    assert "weave it into your answer naturally" in out

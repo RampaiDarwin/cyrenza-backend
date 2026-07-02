@@ -67,7 +67,7 @@ The Phase H arc (H + H.5 + H.6 + H.7 + Tier-1 fixes) is shipped. The matter prim
 
 **What's needed:**
 
-- Schema: `MatterRow.assigned_agent_id` becomes `assigned_agent_ids: list[str]` (or a sidecar `MatterAgentRow` with role).
+- Schema: `MatterRow.assigned_agent_id` becomes `assigned_agent_ids: list[str]` (or a new sidecar row type — e.g. a MatterAgent row carrying a role — neither of which exists yet).
 - Routing: when multiple owners exist, the chat router picks based on the message's domain (or asks the user).
 - Async loop: cycles run for each co-owner where appropriate, or one cycle reads context from both perspectives.
 - Consultations between co-owners get rendered differently — first-class collaboration, not a delegation footnote.

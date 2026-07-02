@@ -14,8 +14,9 @@ like a credit memo) -> persists -> re-login -> conversation + 2 messages still t
 Two real bugs were found and fixed by running it (commit `0564ce5`):
 - signup 500 — circular `workflows <-> workflow_revisions` FK insert order +
   poisoned-transaction leak in the best-effort bootstrap.
-- the memo wouldn't generate — `chat_model_gemini` pointed at `gemini-2.0-flash`
-  (free-tier `limit:0`); switched to `gemini-2.5-flash-lite` (live free quota).
+- the memo wouldn't generate — `chat_model_gemini` pointed at the since-retired
+  gemini-2.0-flash id (free-tier `limit:0`); switched to `gemini-2.5-flash-lite`
+  (live free quota).
 
 Known limitations on the **free-tier substrate** (the gate treats these
 honestly — see `scripts/slice1_walk.py` exit codes 0/1/2):

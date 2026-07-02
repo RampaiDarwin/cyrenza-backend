@@ -83,7 +83,10 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     # with supporting-artifact resolution (2) + keyword precedent search (1).
     "firm_knowledge_reads.py": 4,
     "gdpr.py": 0,
-    "health.py": 1,
+    # 2026-07-02 — bumped 1→2: the /readyz readiness gate added a second
+    # `SELECT 1` Postgres liveness probe alongside the pre-existing /health
+    # one. A connectivity ping is not business SQL a typed helper can wrap.
+    "health.py": 2,
     # Phase H matter-shares router (new in H Week 3).
     "matter_shares.py": 2,
     # Phase H matter-primitives CRUD (new in H Week 3; 7 typed queries
@@ -123,7 +126,13 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     # Session 3 (FE revision history) added 6: revision-list, single-
     # revision fetch, restore (2 selects), author-email batch resolve,
     # and the RLS admin-bypass SET LOCAL shared by the read endpoints.
-    "workflows.py": 17,
+    # 2026-07-02 — bumped 17→18: a 2026-06-14 bug fix re-asserts
+    # `SET LOCAL app.is_admin` before the final catalog-run run_count
+    # commit (the step-1 SET LOCAL is txn-scoped and died at intermediate
+    # commits, so the platform-tenant workflow row became unwritable under
+    # the caller's RLS → StaleDataError → 500 after a successful pipeline).
+    # SET LOCAL is a session directive with no typed-ORM equivalent.
+    "workflows.py": 18,
     "workspaces.py": 4,
 }
 
