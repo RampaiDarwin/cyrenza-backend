@@ -534,7 +534,7 @@ def schedule_retry(
         )
         return
 
-    # supervised — held in _health.retry_task; lifecycle managed by routing health module
+    # noqa: supervised — held in _health.retry_task; lifecycle managed by routing health module
     _health.retry_task = loop.create_task(
         _retry_loop(initial_interval, max_interval, compute_fn),
         name="routing_embeddings_retry",

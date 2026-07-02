@@ -102,13 +102,11 @@ class TenantProviderOverride(BaseModel):
     model_id_map: dict[str, str] = Field(
         default_factory=dict,
         description=(
-            "Optional map from platform model_id (e.g. "
-            "'claude-opus-4-6') to the provider-specific identifier "
-            "the override endpoint expects (e.g. "
-            "'anthropic.claude-opus-4-6-v1:0' on Bedrock, or "
-            "'gpt-5.4-turbo' if the customer is substituting "
-            "OpenAI for Anthropic). Unmapped model IDs pass through "
-            "unchanged."
+            "Optional map from a platform model_id to the "
+            "provider-specific identifier the override endpoint expects "
+            "(e.g. a Bedrock ARN-style id, or an OpenAI id when the "
+            "customer substitutes providers). Unmapped model IDs pass "
+            "through unchanged."
         ),
     )
     fallback_to_shared: bool = Field(

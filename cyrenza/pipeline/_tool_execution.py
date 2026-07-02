@@ -546,7 +546,7 @@ async def execute_round_tool_calls(
         # of the parent generator propagates through the awaits in
         # the race loop; the BaseException branch cancels both the
         # exec task and the in-flight queue.get task to clean up.
-        _exec_task = asyncio.create_task(tool_registry.execute(
+        _exec_task = asyncio.create_task(tool_registry.execute(  # noqa: supervised — raced with the progress-queue get; both cancelled in the BaseException branch
             tool_id=tc["name"],
             args=tc["input"],
             tenant_id=auth.tenant_id,
