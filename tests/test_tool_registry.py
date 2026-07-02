@@ -23,6 +23,7 @@ from cyrenza.tools.registry import ToolRegistry, init_tool_registry
 # the affordance IS the surface, the chip would clutter.
 EXPECTED_TOOL_NAMES = sorted([
     "ask_user",
+    "build_underwriting_model",
     "batch_process",
     "calculator",
     "capiq_query",
