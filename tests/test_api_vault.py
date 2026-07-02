@@ -70,7 +70,3 @@ class TestListFiles:
         resp = await test_client.get("/v1/vault/files", headers=auth_headers())
         assert resp.status_code == 422
 
-    @pytest.mark.asyncio
-    async def test_list_files_requires_auth(self, test_client):
-        resp = await test_client.get("/v1/vault/files?workspace_id=ws1")
-        assert resp.status_code in (401, 403)

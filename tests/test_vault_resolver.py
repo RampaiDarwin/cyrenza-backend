@@ -39,7 +39,7 @@ class _Auth:
     role: str = "member"
 
 
-import pytest_asyncio
+import pytest_asyncio  # noqa: E402 — env setup must precede import
 
 
 @pytest_asyncio.fixture

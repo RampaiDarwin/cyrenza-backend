@@ -161,7 +161,7 @@ async def main() -> None:
         print(f"\nSMOKE FAILED: {type(exc).__name__}: {exc}")
         print("Is Ollama running (curl http://localhost:11434/api/tags) and the "
               "model pulled (ollama list)?")
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
 
     # Write both full docs so the difference can be READ. Section HEADINGS are
     # template-driven (identical A/B by design); the DNA acts inside the section

@@ -28,13 +28,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-try:
-    import yaml
-except ImportError:
-    print("PyYAML is required", file=sys.stderr)
-    sys.exit(3)
-
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DEFINITIONS_DIR = REPO_ROOT / "cyrenza" / "agents" / "definitions"
 DEFAULT_REPORT = REPO_ROOT / "docs" / "agent_differentiation_audit.md"
@@ -79,19 +72,7 @@ class IndustryReport:
         return [f for f in self.findings if f.tier == TIER_REVIEW]
 
 
-def _load_agent_yaml(path: Path) -> AgentBlob | None:
-    try:
-        raw = yaml.safe_load(path.read_text())
-    except yaml.YAMLError:
-        return None
-    if not isinstance(raw, dict):
-        return None
-    if str(raw.get("status") or "active").lower() != "active":
-        return None
-    industry = str(raw.get("industry") or "").strip()
-    if not industry or industry.startswith(_INTERNAL_INDUSTRY_PREFIX):
-        return None
-
+def _blob_from_spec(raw: dict[str, Any]) -> str:
     parts: list[str] = []
     sp = raw.get("system_prompt")
     if isinstance(sp, str):
@@ -110,27 +91,47 @@ def _load_agent_yaml(path: Path) -> AgentBlob | None:
                 if isinstance(desc, str):
                     parts.append(desc)
 
-    blob = "\n\n".join(p.strip() for p in parts if p and p.strip())
-    if not blob:
-        return None
-
-    return AgentBlob(
-        agent_id=str(raw.get("agent_id") or path.stem),
-        industry=industry,
-        name=str(raw.get("name") or raw.get("agent_id") or path.stem),
-        blob=blob,
-    )
+    return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 
 def load_all_agents(root: Path) -> list[AgentBlob]:
-    yaml_files: list[Path] = []
-    for ext in ("*.yaml", "*.yml"):
-        yaml_files.extend(root.rglob(ext))
+    """Load exactly the live agent roster — nothing more.
+
+    Discovery is delegated to :class:`cyrenza.agents.registry.AgentRegistry`,
+    the same loader the service runs at startup, so the audit sees precisely
+    what production sees: authoring-only directories (``_archived/``,
+    ``_archive_history/``, ``_archetype_references/``, ``_defaults/``) are
+    skipped, YAMLs are validated against AgentSpec, non-active agents are
+    dropped, and duplicate agent_ids are deduped. (The pre-fix ``rglob``
+    walk swept the archive dirs too, pairing archived copies against live
+    ones — including agents against their own archived selves at 1.0.)
+
+    On top of the registry roster, internal agents (industry prefixed
+    ``_``, e.g. the ``_system`` reviewers) are filtered out, mirroring
+    ``AgentRegistry.get_for_tenant``.
+
+    Raises ImportError when the cyrenza package is not importable; the
+    caller maps that to exit code 2 (audit skipped, not failed).
+    """
+    from cyrenza.agents.registry import AgentRegistry
+
+    registry = AgentRegistry(str(root))
+    registry.load()
+
     out: list[AgentBlob] = []
-    for p in sorted(yaml_files):
-        blob = _load_agent_yaml(p)
-        if blob is not None:
-            out.append(blob)
+    for agent in sorted(registry.list_all(), key=lambda a: a.agent_id):
+        industry = (agent.industry or "").strip()
+        if not industry or industry.startswith(_INTERNAL_INDUSTRY_PREFIX):
+            continue
+        blob = _blob_from_spec(agent.spec)
+        if not blob:
+            continue
+        out.append(AgentBlob(
+            agent_id=agent.agent_id,
+            industry=industry,
+            name=agent.name or agent.agent_id,
+            blob=blob,
+        ))
     return out
 
 
@@ -284,7 +285,14 @@ def main() -> int:
         print(f"Definitions dir missing: {root}", file=sys.stderr)
         return 3
 
-    agents = load_all_agents(root)
+    try:
+        agents = load_all_agents(root)
+    except ImportError as e:
+        # Same graceful-skip contract as missing embeddings: without the
+        # cyrenza package we cannot determine the live roster.
+        print(f"Agent registry unavailable — audit skipped: {e}", file=sys.stderr)
+        return 2
+
     if not agents:
         print("No active agents loaded — nothing to audit.", file=sys.stderr)
         return 0

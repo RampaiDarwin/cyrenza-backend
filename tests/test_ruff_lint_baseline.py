@@ -32,16 +32,16 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 _RUFF_BASELINE: dict[str, int] = {
     "N806": 167,  # non-lowercase var (mostly domain names: matrices, models)
     "B904": 53,   # raise-without-from — worth a hand pass (exception chaining)
-    "F841": 53,   # unused variable ruff couldn't auto-fix — needs judgment
-    "F401": 45,   # unused import (incl. intentional re-exports in 3 __init__.py)
-    "I001": 38,   # unsorted imports (in files excluded from the auto-fix pass)
+    "F841": 52,   # ratcheted 2026-07-02   # unused variable ruff couldn't auto-fix — needs judgment
+    "F401": 27,   # ratcheted 45->27, 2026-07-02 debt burn   # unused import (incl. intentional re-exports in 3 __init__.py)
+    "I001": 5,    # ratcheted 38->5, 2026-07-02   # unsorted imports (in files excluded from the auto-fix pass)
     "E402": 22,   # module-import-not-at-top (often deliberate lazy imports)
-    "B017": 21,   # assert pytest.raises(Exception) — too broad, in tests
+    "B017": 20,   # ratcheted 21->20, 2026-07-02   # assert pytest.raises(Exception) — too broad, in tests
     "B007": 14,   # unused loop control variable
     "N814": 13,   # camelcase-imported-as-constant
-    "UP017": 12,  # datetime.timezone.utc (in excluded files)
+    "UP017": 0,   # ratcheted 2026-07-02  # datetime.timezone.utc (in excluded files)
     "B905": 9,    # zip-without-explicit-strict
-    "N802": 8,    # invalid-function-name
+    "N802": 5,    # ratcheted 8->5, 2026-07-02 (mini-DSL scripts noqa'd)    # invalid-function-name
     "N803": 7,    # invalid-argument-name
     "N818": 7,    # error-suffix-on-exception-name
     "E701": 6,    # multiple-statements-on-one-line-colon
@@ -49,15 +49,15 @@ _RUFF_BASELINE: dict[str, int] = {
     "E731": 5,    # lambda-assignment
     "E702": 4,    # multiple-statements-on-one-line-semicolon
     "E712": 3,    # true-false-comparison
-    "E741": 3,    # ambiguous-variable-name
+    "E741": 2,    # ratcheted 3->2, 2026-07-02    # ambiguous-variable-name
     "B023": 1,    # function-uses-loop-variable
-    "F811": 1,    # redefined-while-unused
+    "F811": 0,    # ratcheted 1->0, 2026-07-02 (dead dup route + dup test removed)    # redefined-while-unused
     "N817": 1,    # camelcase-imported-as-acronym
     "UP007": 1,   # non-pep604-annotation-union
     "UP031": 1,   # printf-string-formatting
-    "UP035": 1,   # deprecated-import
-    "UP037": 1,   # quoted-annotation
-    "UP041": 1,   # timeout-error-alias
+    "UP035": 0,   # ratcheted 2026-07-02   # deprecated-import
+    "UP037": 0,   # ratcheted 2026-07-02   # quoted-annotation
+    "UP041": 0,   # ratcheted 2026-07-02   # timeout-error-alias
 }
 
 _STAT_RE = re.compile(r"^\s*(\d+)\s+([A-Z]+\d+)\b")

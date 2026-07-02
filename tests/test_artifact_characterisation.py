@@ -35,6 +35,7 @@ web+PROV mix). The test count = |fixtures| × |formats|.
 
 from __future__ import annotations
 
+import datetime as _datetime_module
 import hashlib
 import os
 from pathlib import Path
@@ -47,6 +48,76 @@ from cyrenza.tools.artifact_renderers import (
 )
 from tests.golden_fixtures._normalise import normalise
 from tests.golden_fixtures.specs import ALL_FIXTURES
+
+# --- frozen clock -------------------------------------------------
+#
+# The DOCX + PDF cover pages render ``datetime.now().strftime("%B %Y")``
+# directly into body content (create_artifact.py — cover date line,
+# both the docx and pdf builders). The normaliser strips *metadata*
+# timestamps (core.xml, /CreationDate) but cannot reach a month-year
+# stamp baked into the document body — in the PDF it sits inside a
+# Flate-compressed content stream. Without a frozen clock, every
+# fixture that renders a cover drifts on the 1st of each month and
+# the goldens fail with a one-string diff ("June 2026" -> "July
+# 2026") — the same re-breaks-later trap _normalise.py documents for
+# the pptx body ISO dates.
+#
+# Both cover builders do a *function-local* ``from datetime import
+# datetime``, so substituting ``datetime.datetime`` on the stdlib
+# module at test time is picked up at render time. The frozen
+# instant is pinned to June 2026 because that is the month the
+# committed goldens encode — freezing there keeps the golden bytes
+# valid without a re-bless. GOLDEN_UPDATE renders run under the same
+# freeze, so future re-blesses stay date-stable too.
+
+
+class _FrozenDatetime(_datetime_module.datetime):
+    """datetime subclass with ``now()``/``today()`` pinned. A subclass
+    (not a stub) so isinstance checks and strftime keep working in
+    python-docx / reportlab code paths."""
+
+    _FROZEN = (2026, 6, 15, 12, 0, 0)
+
+    @classmethod
+    def now(cls, tz=None):  # noqa: D102 — stdlib signature
+        return cls(*cls._FROZEN, tzinfo=tz)
+
+    @classmethod
+    def today(cls):  # noqa: D102 — stdlib signature
+        return cls(*cls._FROZEN)
+
+
+_RENDER_STACK_WARMED = False
+
+
+def _warm_render_stack() -> None:
+    """Force every lazy renderer dependency (openpyxl, reportlab,
+    python-docx, python-pptx, ...) into sys.modules BEFORE the clock
+    patch is first applied. openpyxl in particular is imported inside
+    ``_create_xlsx`` at first render; if that first import happens
+    while ``datetime.datetime`` is patched, openpyxl's typed
+    descriptors capture the frozen class as ``expected_type`` for the
+    life of the process and every LATER unpatched xlsx render in the
+    same pytest session fails with ``TypeError: expected
+    _FrozenDatetime``. One throwaway render per format, unpatched,
+    warms the whole dependency graph with real datetime bindings —
+    self-maintaining, no hand-curated module list."""
+    global _RENDER_STACK_WARMED
+    if _RENDER_STACK_WARMED:
+        return
+    from tests.golden_fixtures.specs import SIMPLE_REPORT
+    for _fmt in supported_formats():
+        RENDERERS[_fmt].render(SIMPLE_REPORT)
+    _RENDER_STACK_WARMED = True
+
+
+@pytest.fixture(autouse=True)
+def _freeze_render_clock(monkeypatch):
+    """Pin the render-time clock for every test in this module so
+    body-content date stamps (the professional cover's "%B %Y" line)
+    are deterministic. Restored automatically after each test."""
+    _warm_render_stack()
+    monkeypatch.setattr(_datetime_module, "datetime", _FrozenDatetime)
 
 GOLDEN_DIR = Path(__file__).parent / "golden_fixtures" / "expected"
 GOLDEN_DIR.mkdir(parents=True, exist_ok=True)

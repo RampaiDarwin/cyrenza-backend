@@ -58,7 +58,7 @@ def _flatten_vocab(whitelist: dict[str, Any]) -> set[str]:
     """Flatten nested whitelist into a single set of canonical-term
     strings. Skips metadata fields (version, vertical, minimum_token_coverage,
     description)."""
-    METADATA_KEYS = {"version", "vertical", "minimum_token_coverage", "description"}
+    METADATA_KEYS = {"version", "vertical", "minimum_token_coverage", "description"}  # noqa: N806 — deliberate in-function constant table
     tokens: set[str] = set()
 
     def _recurse(node: Any) -> None:

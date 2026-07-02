@@ -24,6 +24,10 @@ def _s(**over) -> SimpleNamespace:
         openai_api_key="",
         openai_base_url="",
         embedding_cache_maxsize=100,
+        embedding_base_url="",
+        embedding_model_bedrock="amazon.titan-embed-text-v2:0",
+        embedding_dimensions_bedrock=1024,
+        aws_region="us-east-1",
     )
     base.update(over)
     return SimpleNamespace(**base)

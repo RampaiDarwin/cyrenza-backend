@@ -78,25 +78,40 @@ class TestPhase1AlignedToolUsage:
 
 
 class TestRewriterIdempotence:
-    def test_second_run_is_noop(self):
-        """Running the rewriter twice must leave every file byte-identical."""
+    def test_second_run_is_noop(self, tmp_path):
+        """The rewriter must be idempotent: a second pass over ALREADY-rewritten
+        files changes nothing.
+
+        2026-07-02 rewrite — this test used to invoke the rewriter in WRITE
+        mode against the LIVE repo tree as its own setup. That was the
+        long-unreproduced "YAML mutation ghost": any hand-tailored guidance
+        (the # MANUAL blocks on the flagship CRE agents) got clobbered — the
+        round-trip re-serialization dropped their register: blocks — every
+        time the full suite ran. Idempotence is now proven HERMETICALLY on a
+        tmp copy via the script's --root flag; the repo is never written.
+        """
+        import shutil
         import subprocess
         import sys
 
-        # Capture all YAML contents before.
-        before = {p: p.read_bytes() for p in YAMLS}
+        copy_root = tmp_path / "definitions"
+        shutil.copytree("cyrenza/agents/definitions", copy_root)
 
-        # Invoke the rewriter using the current interpreter (sys.executable)
-        # — don't assume a ``python`` symlink is on PATH, which is not true on
-        # macOS+Homebrew setups where only ``python3`` exists.
-        result = subprocess.run(
-            [sys.executable, "scripts/refresh_agents.py", "--rewrite-tool-usage"],
-            capture_output=True, text=True, cwd=".",
-        )
-        assert result.returncode == 0, result.stderr
+        def run():
+            return subprocess.run(
+                [sys.executable, "scripts/refresh_agents.py",
+                 "--rewrite-tool-usage", "--root", str(copy_root)],
+                capture_output=True, text=True, cwd=".",
+            )
 
-        # Every file must match byte-for-byte.
-        drift = [p for p in YAMLS if p.read_bytes() != before[p]]
+        first = run()
+        assert first.returncode == 0, first.stderr
+        after_first = {p: p.read_bytes() for p in sorted(copy_root.rglob("*.yaml"))}
+
+        second = run()
+        assert second.returncode == 0, second.stderr
+        drift = [p for p in sorted(copy_root.rglob("*.yaml"))
+                 if p.read_bytes() != after_first[p]]
         assert not drift, (
             f"{len(drift)} YAML(s) changed on a second rewriter invocation — "
             f"the rewriter is not idempotent. First: {drift[0] if drift else None}"
@@ -104,5 +119,30 @@ class TestRewriterIdempotence:
 
 
 class TestFleetSize:
-    def test_eighty_agents(self):
-        assert len(YAMLS) == 80
+    def test_live_roster_cre_refocus(self):
+        """Re-scoped 2026-07 (was ``test_eighty_agents``: len(YAMLS) == 80).
+
+        Stale expectation: the 2026-06 CRE-only refocus shelved the other
+        verticals under ``_archived/`` by design, so the pre-refocus
+        80-agent headcount can never hold again. YAMLS also deliberately
+        sweeps ``_archived/`` + ``_defaults/`` + ``_archetype_references/``
+        for the guidance lint above, so its raw length tracks history, not
+        the live fleet. Guard what matters now instead: the LIVE roster
+        (non-underscore dirs) must not be accidentally emptied, and must
+        stay CRE-dominated per the locked single-vertical strategy.
+        """
+        live = [
+            p for p in YAMLS
+            if not any(part.startswith("_") for part in p.parts)
+        ]
+        assert len(live) >= 15, (
+            f"Live agent roster collapsed to {len(live)} YAMLs (expected the "
+            f"CRE-refocused fleet, >= 15). Did a refactor move or archive the "
+            f"live definitions tree?"
+        )
+        cre = [p for p in live if "commercial_real_estate" in p.parts]
+        assert len(cre) > len(live) / 2, (
+            f"commercial_real_estate agents ({len(cre)}) are no longer the "
+            f"majority of the live roster ({len(live)}) — violates the locked "
+            f"CRE-only refocus"
+        )

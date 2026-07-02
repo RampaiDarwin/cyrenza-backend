@@ -233,7 +233,7 @@ def test_replace_markers_never_returns_empty_for_shaped_input():
         assert "[PROV:" not in out
         # No zero-width silent deletion where a marker was.
         # Either a sentinel or a ref — never nothing.
-        for marker_id in pmap.by_marker:
+        for _marker_id in pmap.by_marker:
             # Each rendered ref is "[N]" numeric; orphans become sentinel.
             pass
         # At minimum the output must not be shorter than the content

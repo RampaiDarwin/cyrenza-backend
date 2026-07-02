@@ -196,7 +196,7 @@ def test_headings_get_bookmarks_for_toc_resolution():
     )
 
 
-def test_horizontal_rule_emits_pBdr_not_underscores():
+def test_horizontal_rule_emits_pBdr_not_underscores():  # noqa: N802 — names the OOXML element under test
     """A `---` line in markdown must render as a real horizontal
     rule (w:pBdr) rather than the underscore-text hack."""
     body = (

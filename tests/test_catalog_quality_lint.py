@@ -276,7 +276,7 @@ def test_catalog_procedures_reference_only_real_tools(catalog_files):
     # look like tool calls in practice.
     tool_token_re = re.compile(r"\b([a-z][a-z0-9_]{6,40})\b")
     # Stop-list: common prose snake_case that's not a tool. Keep tight.
-    PROSE_ALLOW = {
+    PROSE_ALLOW = {  # noqa: N806 — deliberate in-function constant table
         "due_diligence", "data_room", "data_rooms",
         "purchase_price", "purchase_sale", "joint_instructions",
         "stock_purchase", "asset_purchase", "stockholder",

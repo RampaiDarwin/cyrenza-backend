@@ -730,7 +730,16 @@ def rewrite_tool_usage(spec: dict[str, Any]) -> bool:
 def process_file_rewrite_tool_usage(path: Path, dry_run: bool = False) -> bool:
     """Apply the --rewrite-tool-usage pass to a single YAML."""
     with open(path) as f:
-        spec = yaml.safe_load(f) or {}
+        raw = f.read()
+    # 2026-07-02 — honor the MANUAL marker. Hand-tailored guidance blocks carry
+    # a "# MANUAL — ... must not overwrite" comment directly above
+    # tool_usage_guidance; comments don't survive yaml.safe_load, so check the
+    # RAW text. This was the long-unreproduced "YAML rewrite ghost": the
+    # idempotence test ran this pass in WRITE mode against the live repo and it
+    # clobbered hand-tailored blocks (dropping register: in the round-trip).
+    if re.search(r"^#\s*MANUAL\b[^\n]*(?:\n#[^\n]*)*\ntool_usage_guidance:", raw, re.M):
+        return False
+    spec = yaml.safe_load(raw) or {}
     if not isinstance(spec, dict) or "agent_id" not in spec:
         return False
 
