@@ -36,6 +36,24 @@ os.environ["LOCAL_STORAGE_PATH"] = "/tmp/cyrenza-test-vault"
 
 TEST_JWT_SECRET = os.environ["JWT_SECRET"]
 
+# ---------------------------------------------------------------------------
+# Hermetic settings (2026-07-02). Unit tests used to inherit the developer's
+# live .env through pydantic-settings — a dead GOOGLE_API_KEY made the routing
+# LLM tiebreak fire a REAL Gemini call (timeout -> different route -> a replay
+# fixture flipped red), and ANTHROPIC_TRANSPORT=bedrock pointed provider
+# construction at live AWS. Env-var overrides don't reliably win (pydantic
+# ignores empty env values), so mutate the lru_cached Settings instance
+# directly: the mocked suite must never see a live provider credential. The
+# calibrated routing benchmark opts back in via CYRENZA_ROUTING_CALIBRATED=1.
+if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
+    from cyrenza.config import get_settings as _get_settings
+
+    _hermetic_settings = _get_settings()
+    _hermetic_settings.google_api_key = ""
+    _hermetic_settings.anthropic_transport = "api"
+    _hermetic_settings.embedding_provider = "openai"
+    _hermetic_settings.local_model = ""
+
 
 @pytest_asyncio.fixture
 async def db_session():
