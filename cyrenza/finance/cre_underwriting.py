@@ -114,6 +114,69 @@ class LeaseLine:
     occupied: bool = True
 
 
+def rent_roll_rollup(units: list[dict]) -> dict:
+    """The whole rent-roll roll-up in one deterministic pass.
+
+    2026-07-02 — added after a live bake showed the agent hand-summing 25 unit
+    rents via ``evaluate`` because no cre_* op accepted the roll itself. One
+    list-shaped call replaces a dozen fragile expressions.
+
+    Each unit dict: ``{"unit": str, "monthly_rent": num,
+    "occupied": bool | status str ("current"/"occupied" true; "vacant"/"down"/
+    "model" false), "sqft": num?, "market_monthly": num?}``.
+
+    Returns unit counts, physical occupancy, actual monthly/annual gross rent
+    (occupied units), GPR (vacants at market when given, else at asking rent),
+    economic occupancy (actual / GPR), average in-place rent, per-sqft figures
+    when sqft is present, and the aggregate annual loss-to-lease when market
+    rents are supplied.
+    """
+    if not units:
+        raise ValueError("rent_roll_rollup needs a non-empty units list")
+
+    def _occ(u: dict) -> bool:
+        v = u.get("occupied", True)
+        if isinstance(v, str):
+            return v.strip().lower() not in {"vacant", "down", "model", "manager", "no", "false", ""}
+        return bool(v)
+
+    occ = [u for u in units if _occ(u)]
+    vac = [u for u in units if not _occ(u)]
+    monthly_actual = sum(float(u.get("monthly_rent", 0) or 0) for u in occ)
+    # GPR: occupied at in-place + vacant at market (or asking) rent.
+    vac_potential = sum(
+        float(u.get("market_monthly", u.get("monthly_rent", 0)) or 0) for u in vac
+    )
+    gpr_monthly = monthly_actual + vac_potential
+    out: dict = {
+        "unit_count": len(units),
+        "occupied_units": len(occ),
+        "vacant_units": len(vac),
+        "physical_occupancy": round(len(occ) / len(units), 4),
+        "monthly_gross_rent_actual": round(monthly_actual, 2),
+        "annual_gross_rent_actual": round(monthly_actual * 12, 2),
+        "gpr_monthly": round(gpr_monthly, 2),
+        "gpr_annual": round(gpr_monthly * 12, 2),
+    }
+    if gpr_monthly:
+        out["economic_occupancy"] = round(monthly_actual / gpr_monthly, 4)
+    if occ:
+        out["avg_in_place_rent"] = round(monthly_actual / len(occ), 2)
+    total_sqft = sum(float(u.get("sqft", 0) or 0) for u in units)
+    if total_sqft:
+        out["total_sqft"] = round(total_sqft, 0)
+        out["monthly_rent_per_sqft"] = round(monthly_actual / total_sqft, 2)
+    # Aggregate loss-to-lease across occupied units with a market rent.
+    mtm = [
+        (float(u["market_monthly"]) - float(u.get("monthly_rent", 0) or 0))
+        for u in occ if u.get("market_monthly") is not None
+    ]
+    if mtm:
+        out["annual_loss_to_lease"] = round(sum(mtm) * 12, 2)
+        out["units_with_market_rent"] = len(mtm)
+    return out
+
+
 def walt(leases: list[LeaseLine], by: str = "rent") -> float:
     """Weighted-Average Lease Term (years), rent-weighted by default.
 
