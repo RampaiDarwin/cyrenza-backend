@@ -594,14 +594,20 @@ async def execute_round_tool_calls(
                 if _get_task in done_set:
                     try:
                         _pev = _get_task.result()
-                        yield _tool_progress_event(
-                            stream_id=stream_id,
-                            tool_use_id=_pev.get("tool_use_id", tc["id"]),
-                            tool_name=_pev.get("tool_name", tc["name"]),
-                            phase=_pev.get("phase", "working"),
-                            percent=_pev.get("percent"),
-                            message=_pev.get("message"),
-                        ).to_sse()
+                        # 2026-07-02 (wire-invariant fix): gate progress chips on
+                        # tool visibility like every other chip frame — a silent
+                        # tool must never leak an orphan tool_progress with no
+                        # tool_executing before it. Found by the SSE property
+                        # suite fuzzing the silent-tool gate.
+                        if _is_visible:
+                            yield _tool_progress_event(
+                                stream_id=stream_id,
+                                tool_use_id=_pev.get("tool_use_id", tc["id"]),
+                                tool_name=_pev.get("tool_name", tc["name"]),
+                                phase=_pev.get("phase", "working"),
+                                percent=_pev.get("percent"),
+                                message=_pev.get("message"),
+                            ).to_sse()
                     # rationale: progress events are advisory; corrupt event must not crash the stream
                     except Exception:
                         pass
@@ -626,6 +632,8 @@ async def execute_round_tool_calls(
             while not _progress_q.empty():
                 try:
                     _pev = _progress_q.get_nowait()
+                    if not _is_visible:
+                        continue  # silent tools emit no chip frames (2026-07-02 gate)
                     yield _tool_progress_event(
                         stream_id=stream_id,
                         tool_use_id=_pev.get("tool_use_id", tc["id"]),

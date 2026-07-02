@@ -567,61 +567,11 @@ async def list_workspace_artifacts(
 
 
 # ---------------------------------------------------------------------------
-# Tranche 10 10B — provenance endpoint
+# NOTE (2026-07-02): the Tranche-10 'provenance endpoint' that lived here was a
+# DUPLICATE registration of GET /artifacts/{artifact_id}/provenance — the
+# 2026-06-10 handler above registers first, so FastAPI never served this one
+# (dead for three weeks). Deleted per principle #1 (if it doesn't run, it
+# doesn't exist). Its richer payload (review_status + review_issues +
+# short_ref) can be folded into the LIVE handler deliberately if the FE
+# sources drawer needs it.
 # ---------------------------------------------------------------------------
-
-
-@router.get("/artifacts/{artifact_id}/provenance")
-async def get_artifact_provenance(
-    artifact_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    """Return the full provenance map for an artifact.
-
-    Used by the FE's sources drawer to render every cited source
-    inline alongside the rendered artifact. Tenant-scoped — a user
-    can only retrieve provenance for their tenant's artifacts.
-    """
-    from cyrenza.models import ArtifactProvenanceRow, ArtifactRow
-
-    artifact = await session.get(ArtifactRow, artifact_id)
-    if artifact is None or artifact.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Artifact not found")
-    if artifact.deleted_at is not None:
-        raise HTTPException(404, "Artifact not found")
-
-    # Workspace membership enforcement (derived from artifact's conversation).
-    _ws_id = await _artifact_workspace_id(session, artifact)
-    await require_workspace_member(_ws_id, auth, session, min_role="viewer")
-
-    stmt = (
-        select(ArtifactProvenanceRow)
-        .where(
-            ArtifactProvenanceRow.artifact_id == artifact_id,
-            ArtifactProvenanceRow.tenant_id == auth.tenant_id,
-        )
-        .order_by(ArtifactProvenanceRow.ordinal)
-    )
-    rows = list((await session.execute(stmt)).scalars().all())
-
-    return {
-        "artifact_id": artifact_id,
-        "review_status": artifact.review_status,
-        "reviewed_by": artifact.reviewed_by,
-        "review_issues": artifact.review_issues or [],
-        "provenance": [
-            {
-                "marker_id": r.marker_id,
-                "ordinal": r.ordinal,
-                "short_ref": str(r.ordinal + 1),
-                "chunk_id": r.chunk_id,
-                "source_file_id": r.source_file_id,
-                "source_type": r.source_type,
-                "page": r.page,
-                "line_range": r.line_range,
-                "quoted_text": r.quoted_text,
-            }
-            for r in rows
-        ],
-    }
