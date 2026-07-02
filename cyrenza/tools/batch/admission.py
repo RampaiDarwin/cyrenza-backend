@@ -39,10 +39,10 @@ REASON_SPEND = "spend"
 REASON_CONCURRENCY = "concurrency"
 REASON_INVALID = "invalid"
 
-# Expert-tier price ceiling used for the pre-flight spend projection
-# ($/1M output tokens). Matches claude-opus-4.6 pricing — the worst
-# case a retry can escalate to.
-_EXPERT_TIER_USD_PER_MTOK = 15.0
+# 2026-07-02 (R7): the expert-tier price ceiling is no longer a hard-coded
+# constant here — the pre-flight spend projection routes through
+# billing.preflight.estimate_request_cost so batch admission and the request
+# preflight share one pricing source of truth (the registry).
 
 
 @dataclass(frozen=True)
@@ -188,10 +188,16 @@ async def check_batch_admission(
     # daily budget. We compute on the remaining budget (not absolute
     # limit) so a tenant that has already spent 80% today still gets
     # admitted for small batches.
+    from cyrenza.billing.preflight import estimate_request_cost
     from cyrenza.billing.usage import compute_daily_spend_status
     status = await compute_daily_spend_status(tenant_id, db)
     estimated_tokens = file_count * settings.batch_estimated_tokens_per_doc
-    projected_usd = (estimated_tokens / 1_000_000) * _EXPERT_TIER_USD_PER_MTOK
+    # Worst-case expert-tier projection via the shared registry pricing (R7).
+    projected_usd = estimate_request_cost(
+        tier="expert",
+        input_tokens=estimated_tokens // 2,
+        output_tokens=estimated_tokens // 2,
+    )
     remaining_budget = max(0.0, status.limit_usd - status.spend_usd)
 
     # Tier E5 — if the spend check would fail, look for an active

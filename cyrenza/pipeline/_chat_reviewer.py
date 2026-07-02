@@ -323,7 +323,7 @@ async def review_chat_response(
     assistant_text: str,
     tools_called: list[str],
     agent_id: str,
-    judge_model: str = "gpt-5.4-mini",
+    judge_model: str = "",
     stream_fn: Any = None,  # callable: (messages, system_prompt, model) -> str
 ) -> ChatReviewVerdict:
     """Run the chat-path reviewer on a finalized turn.
@@ -342,6 +342,10 @@ async def review_chat_response(
         :func:`build_chat_remediation_messages`.
       * `passed=False + only minor issues` → log + ship.
     """
+    if not judge_model:
+        # env-default layer owns the model id (no scattered literal here).
+        from cyrenza.config import get_settings
+        judge_model = get_settings().chat_reviewer_model
     if stream_fn is None:
         # No judge available — fail open. Most likely path in tests
         # that don't want to make a real LLM call.

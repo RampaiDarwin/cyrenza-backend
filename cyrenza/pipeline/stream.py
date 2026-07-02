@@ -1566,7 +1566,7 @@ async def run_pipeline(
         )
         if _needs_title:
             _title_task_start = _time.monotonic()
-            # supervised — result awaited below; failure surfaces via _title_task.exception()
+            # noqa: supervised — result awaited below; failure surfaces via _title_task.exception()
             _title_task = asyncio.create_task(
                 _generate_title_inline(request.message, settings.anthropic_api_key)
             )
@@ -3223,10 +3223,10 @@ async def run_pipeline(
                         # Build the judge stream_fn — closes over the
                         # provider chain so the haiku call goes through
                         # the same fallback chain as everything else.
-                        _judge_model = str(getattr(
-                            settings, "chat_reviewer_model",
-                            "gpt-5.4-mini",
-                        ))
+                        # config.chat_reviewer_model always defines this (the
+                        # env-default layer owns the model id — no scattered
+                        # literal here per the model-tier-discipline gate).
+                        _judge_model = str(settings.chat_reviewer_model)
 
                         async def _judge_stream_fn(
                             *, messages: list[dict], system_prompt: str, model: str,

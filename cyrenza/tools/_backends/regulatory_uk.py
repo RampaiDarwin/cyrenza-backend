@@ -77,10 +77,10 @@ async def _search_regulatory_uk(
     merge results."""
     per_source = max(3, (num_results // 2) + 1)
 
-    leg_task = asyncio.create_task(  # noqa: RUF006 — awaited via asyncio.gather below
+    leg_task = asyncio.create_task(  # noqa: supervised — awaited via asyncio.gather below
         _search_legislation_gov_uk(query, per_source)
     )
-    reg_task = asyncio.create_task(  # noqa: RUF006 — awaited via asyncio.gather below
+    reg_task = asyncio.create_task(  # noqa: supervised — awaited via asyncio.gather below
         _search_uk_regulators(query, per_source)
     )
 

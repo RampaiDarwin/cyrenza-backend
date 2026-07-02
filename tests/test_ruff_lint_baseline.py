@@ -31,7 +31,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 # goal is for every entry to decay toward zero.
 _RUFF_BASELINE: dict[str, int] = {
     "N806": 167,  # non-lowercase var (mostly domain names: matrices, models)
-    "B904": 53,   # raise-without-from — worth a hand pass (exception chaining)
+    "B904": 52,   # raise-without-from — ratcheted 53->52 (gdpr export now chains `from e`)
     "F841": 52,   # ratcheted 2026-07-02   # unused variable ruff couldn't auto-fix — needs judgment
     "F401": 27,   # ratcheted 45->27, 2026-07-02 debt burn   # unused import (incl. intentional re-exports in 3 __init__.py)
     "I001": 5,    # ratcheted 38->5, 2026-07-02   # unsorted imports (in files excluded from the auto-fix pass)
