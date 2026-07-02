@@ -30,6 +30,22 @@ _SPARSE_TEXT_THRESHOLD = 50
 _MAX_OCR_PAGES = 30
 
 
+def _ocr_truncation_banner(processed: int, total: int, reason: str) -> str:
+    """A LOUD in-text marker when OCR could not cover the whole document.
+
+    2026-07-02 (capability-diagnosis fix): both OCR paths silently dropped
+    pages past their caps — a 50-page scanned rent roll ingested as 30 pages
+    and every downstream total looked complete. The banner travels with the
+    extracted text into chunks, so agents and reviewers SEE the gap.
+    """
+    missing = max(0, total - processed)
+    return (
+        f"\n[EXTRACTION TRUNCATED — {reason}: processed the first {processed} "
+        f"of {total} pages; {missing} page(s) are MISSING from this text. "
+        f"Totals, rent rolls, and roll-ups from this document are INCOMPLETE.]"
+    )
+
+
 class VaultReadError(Exception):
     """Raised when file content cannot be extracted.
 
@@ -406,6 +422,13 @@ async def _ocr_pdf_pages(
                 "ocr_tesseract_success",
                 pages=len(parts), dpi=dpi, strategy=strategy,
             )
+            if len(page_range) > _MAX_OCR_PAGES:
+                logger.warning(
+                    "ocr_page_cap_truncation",
+                    processed=len(capped), total=len(page_range),
+                )
+                parts.append(_ocr_truncation_banner(
+                    len(capped), len(page_range), "OCR page cap"))
             return parts
         return None
     # rationale: document parser fallback; partial content beats no content
@@ -464,6 +487,7 @@ async def _vision_ocr_pdf_pages(
             parts.append(text)
             total_tokens += len(text) // 4  # rough char→token proxy
 
+        content_pages = len(parts)
         if any(p.strip() for p in parts):
             _last_extraction_method = (
                 "ocr_vision_partial" if hit_cap else "ocr_vision"
@@ -472,13 +496,24 @@ async def _vision_ocr_pdf_pages(
             if hit_cap:
                 logger.warning(
                     "ocr_vision_capped",
-                    pages_processed=len(parts),
+                    pages_processed=content_pages,
                     pages_skipped=pages_skipped,
                     approx_tokens=total_tokens,
                     max_tokens=max_tokens,
                 )
+                parts.append(_ocr_truncation_banner(
+                    content_pages, len(capped), "vision token budget"))
             else:
-                logger.info("ocr_vision_success", pages=len(parts))
+                logger.info("ocr_vision_success", pages=content_pages)
+            if len(page_range) > _MAX_OCR_PAGES:
+                logger.warning(
+                    "ocr_page_cap_truncation",
+                    processed=min(content_pages, _MAX_OCR_PAGES),
+                    total=len(page_range),
+                )
+                parts.append(_ocr_truncation_banner(
+                    min(content_pages, _MAX_OCR_PAGES), len(page_range),
+                    "OCR page cap"))
             return parts
         return None
     # rationale: document parser fallback; partial content beats no content

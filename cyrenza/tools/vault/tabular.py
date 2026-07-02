@@ -56,14 +56,35 @@ async def read_tabular(
 
     doc = (document_type or "").lower()
     if doc == "csv":
-        return _parse_csv(data, max_rows)
-    if doc in ("xlsx", "xls"):
-        return _parse_xlsx(data, max_rows)
+        result = _parse_csv(data, max_rows)
+    elif doc in ("xlsx", "xls"):
+        result = _parse_xlsx(data, max_rows)
+    else:
+        return {
+            "error": f"Unsupported tabular type: {document_type!r}",
+            "headers": [], "rows": [],
+        }
 
-    return {
-        "error": f"Unsupported tabular type: {document_type!r}",
-        "headers": [], "rows": [],
-    }
+    # 2026-07-02 (capability-diagnosis fix) — additive normalization for messy
+    # CRE spreadsheets: real header detection under title rows, stacked-header
+    # merge, merged-cell forward-fill, TOTAL-row separation, and the
+    # "totals must tie" recomputation. Raw headers/rows stay untouched; the
+    # `normalized` key only appears when normalization actually learned
+    # something, so clean files keep their exact payload.
+    try:
+        if result.get("headers") or result.get("rows"):
+            from cyrenza.tools.vault.table_normalizer import (
+                normalization_applies,
+                normalize_table,
+            )
+            norm = normalize_table([result["headers"], *result["rows"]])
+            if normalization_applies(norm):
+                result["normalized"] = norm
+    # rationale: normalization is best-effort enrichment; the raw parse result is the contract
+    except Exception as e:
+        logger.warning("table_normalization_failed", error=str(e)[:200])
+
+    return result
 
 
 def _parse_csv(data: bytes, max_rows: int) -> dict[str, Any]:
