@@ -120,3 +120,32 @@ def test_missing_inputs_return_guiding_error_not_crash():
 def test_legacy_operations_unchanged():
     res = run({"operation": "evaluate", "expression": "12*829+13*949"})
     assert not res.is_error and res.data["result"] == pytest.approx(22_285)
+
+
+def test_cre_rent_roll_rollup_one_call_replaces_hand_summing():
+    # a Lund-Pointe-shaped slice: mixed occupancy, market rents, sqft
+    units = [
+        {"unit": "B-102", "monthly_rent": 770, "occupied": "Current", "sqft": 840, "market_monthly": 895},
+        {"unit": "B-103", "monthly_rent": 895, "occupied": "Current", "sqft": 840, "market_monthly": 895},
+        {"unit": "A-101", "monthly_rent": 1215, "occupied": "Current", "sqft": 1050, "market_monthly": 995},
+        {"unit": "C-201", "monthly_rent": 895, "occupied": "Vacant", "sqft": 1050, "market_monthly": 995},
+    ]
+    res = run({"operation": "cre_rent_roll_rollup", "values": {"units": units}})
+    assert not res.is_error
+    d = res.data
+    assert d["unit_count"] == 4 and d["occupied_units"] == 3 and d["vacant_units"] == 1
+    assert d["physical_occupancy"] == pytest.approx(0.75)
+    assert d["monthly_gross_rent_actual"] == pytest.approx(770 + 895 + 1215)
+    assert d["annual_gross_rent_actual"] == pytest.approx(2880 * 12)
+    assert d["gpr_monthly"] == pytest.approx(2880 + 995)          # vacant at market
+    assert d["economic_occupancy"] == pytest.approx(2880 / 3875, rel=1e-3)
+    assert d["avg_in_place_rent"] == pytest.approx(960.0)
+    assert d["total_sqft"] == pytest.approx(3780)
+    # loss-to-lease: (895-770)+(895-895)+(995-1215) = 125+0-220 = -95/mo -> -1140/yr (gain)
+    assert d["annual_loss_to_lease"] == pytest.approx(-1140)
+    assert d["units_with_market_rent"] == 3
+
+
+def test_cre_rent_roll_rollup_rejects_bad_shape():
+    res = run({"operation": "cre_rent_roll_rollup", "values": {"units": "not-a-list"}})
+    assert res.is_error

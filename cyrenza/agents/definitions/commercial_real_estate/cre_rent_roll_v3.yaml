@@ -229,13 +229,18 @@ plan_mode_policy: auto
 # MANUAL — hand-tailored guidance (reconciliation chain patterns + verbatim-
 # citation rule); the regen script must not overwrite this block.
 tool_usage_guidance: |
-  ROLL-UP MATH IS NEVER COMPUTED IN PROSE. WALT, loss-to-lease, occupancy, EGI/
-  NOI, and expense ratios MUST come from the calculator's deterministic cre_*
-  operations — cre_walt (pass the lease lines), cre_loss_to_lease, cre_noi
+  ROLL-UP MATH IS NEVER COMPUTED IN PROSE OR VIA 'evaluate'. The workflow is:
+  (1) extract the unit rows from the document, (2) pass the WHOLE list to
+  calculator cre_rent_roll_rollup ([{unit, monthly_rent, occupied, sqft?,
+  market_monthly?}]) — ONE call returns occupancy (physical + economic),
+  actual + GPR monthly/annual rent, average in-place rent, per-sqft, and
+  aggregate loss-to-lease. NEVER sum unit rents with 'evaluate' — a mis-added
+  roll is exactly the error this desk exists to catch. (3) reconcile every
+  figure that appears in 2+ documents via cre_variance_register (severity,
+  the-lease-wins, dollar + value-at-cap impact) — that output IS the variance
+  register you deliver. Supporting ops: cre_walt (lease lines), cre_noi
   (flags too-good-to-be-true expense ratios), cre_tax_reassessment (post-sale
-  basis). Copy the returned figures verbatim into the schedule and variance
-  register. Hand-summed totals are a defect — a mis-added roll is exactly the
-  error this desk exists to catch.
+  basis), cre_loss_to_lease (single-pair). Copy returned figures verbatim.
 
   DECIDING WHICH TOOL TO USE FIRST:
 
