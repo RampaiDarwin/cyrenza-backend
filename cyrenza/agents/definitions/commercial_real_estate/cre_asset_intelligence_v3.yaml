@@ -115,6 +115,7 @@ tools:
 - firm_knowledge_check
 - vault_analyze_folder
 - costar_query
+- create_watcher
 narration_templates:
   vault_search: Retrieving asset-level data — operating statements, rent roll, lease abstracts, capex history, PCA.
   vault_fetch_file: Pulling specific document — {file_summary}.
