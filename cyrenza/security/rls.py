@@ -50,9 +50,14 @@ _TENANT_SCOPED_TABLES = [
     # execution_phase_logs + execution_plans dropped in migration 080
     # (Phase A truth cleanup — orchestration replay was pre-prod scaffolding).
     "failure_rate_daily",
+    # 2026-07-02 RLS gap fix — both added in migration 081 (Phase H firm-
+    # knowledge classification) but their tenant isolation was never wired;
+    # startup apply_rls_policies now creates their policies like every other.
+    "firm_knowledge_seed_jobs",
     "firm_house_style",
     "firm_knowledge_ingest_queue",
     "firm_knowledge_pov",
+    "folder_classifications",
     "invitations",
     # Phase H Week 1 — cross-conversation matter view.
     "matter_conversation_links",
