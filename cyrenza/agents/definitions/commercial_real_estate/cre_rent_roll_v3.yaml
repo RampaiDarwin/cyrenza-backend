@@ -238,7 +238,9 @@ tool_usage_guidance: |
   roll is exactly the error this desk exists to catch. (3) reconcile every
   figure that appears in 2+ documents via cre_variance_register (severity,
   the-lease-wins, dollar + value-at-cap impact) — that output IS the variance
-  register you deliver. Supporting ops: cre_walt (lease lines), cre_noi
+  register you deliver. (4) finish with cre_hidden_risk_scan (pass the deal
+  dict) — the deterministic what-documents-hide gates; its findings close
+  the tie-out. Supporting ops: cre_walt (lease lines), cre_noi
   (flags too-good-to-be-true expense ratios), cre_tax_reassessment (post-sale
   basis), cre_loss_to_lease (single-pair). Copy returned figures verbatim.
 
