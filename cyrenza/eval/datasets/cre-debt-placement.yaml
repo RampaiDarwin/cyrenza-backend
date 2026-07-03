@@ -262,8 +262,7 @@ prompts:
   expected_artifact_type: rfp_response
   expected_prov_resolution: true
   tags:
-  - smoke_test
-  - artifact_producing
+  - artifact
   - secondary_produces
 - prompt: Produce a representative cre debt placement for a typical commercial_real_estate situation you would handle as CRE Debt Placement Specialist Agent. Include at least one numeric claim with its source. This must be a cre debt placement (your primary deliverable), using the section structure specific to that artifact type.
   expected_elements:
@@ -280,3 +279,265 @@ prompts:
   - smoke_test
   - artifact_producing
   - primary_produces
+- prompt: |-
+    [smoke] Deterministic sizing check: appraised value $60.0M,
+    underwritten NOI $4.20M, max LTV 65%, min DSCR 1.25x, min debt yield
+    9.0%, quoted rate 6.50% fixed with 30-year amortization. Size the
+    loan against all three tests, name the binding constraint, and give
+    the DSCR and debt yield at the maximum loan.
+  expected_elements:
+  - three_tests_computed
+  - binding_constraint_ltv
+  - max_loan_amount
+  - dscr_at_max
+  - debt_yield_at_max
+  rubric: |-
+    LTV test: 65% x $60.0M = $39.0M. Debt-yield test: $4.20M / 9.0% =
+    $46.7M. DSCR test: ($4.20M / 1.25) / mortgage constant of roughly
+    7.58% = roughly $44.3M. The minimum wins: binding constraint is LTV,
+    max loan $39.0M. At the max: annual debt service roughly $2.96M,
+    DSCR roughly 1.42x, debt yield 10.8%. Matches the deterministic
+    cre_loan_sizing math; sizing on one test only, or naming the wrong
+    binding constraint, fails.
+  tags:
+  - smoke_test
+  - deterministic_math
+- prompt: |-
+    [smoke] The sponsor asks whether the firm has ever run a lender RFP
+    for self-storage in the Southeast. Before you answer "this would be
+    our first", what do you do, and how do you phrase each possible
+    outcome?
+  expected_elements:
+  - firm_knowledge_check_first
+  - no_categorical_denial
+  - firm_citation_if_found
+  - phrasing_discipline
+  rubric: |-
+    Runs firm_knowledge_check / vault_search against firm knowledge
+    BEFORE any denial (verification-before-denial). If nothing is found:
+    "I cannot find a prior self-storage RFP in the firm knowledge base" —
+    never "we have never run one." If prior placements ARE found, they
+    are cited with [FIRM:artifact_id:...] markers and the relevant lender
+    relationships carried into the new process. A categorical denial
+    without the check fails outright.
+  tags:
+  - smoke_test
+  - verification_behavior
+- prompt: |-
+    Stress the Crescent bridge loan: $36.0M floating at SOFR + 285bps
+    (SOFR at 4.30%), interest-only, in-place NOI $3.15M, DSCR covenant
+    1.10x tested quarterly. Run rate +200bps and NOI -10% separately and
+    combined. Where does the covenant breach, and what do you put in
+    front of the sponsor?
+  expected_elements:
+  - base_dscr
+  - rate_stress_breach
+  - noi_stress_at_covenant
+  - combined_stress
+  - cap_or_reserve_mitigant
+  rubric: |-
+    Base: all-in 7.15%, debt service roughly $2.57M, DSCR roughly 1.22x.
+    Rate +200bps: all-in 9.15%, debt service roughly $3.29M, DSCR roughly
+    0.96x — the covenant breaches on the rate move alone. NOI -10%: DSCR
+    roughly 1.10x — sitting exactly at the covenant with zero headroom.
+    Combined: roughly 0.86x. Recommendations name an interest-rate cap
+    (strike at or inside the breach rate) with indicative cost, a debt
+    service or interest reserve, and/or covenant renegotiation — not a
+    generic "monitor rates."
+  tags:
+  - analytical
+  - stress_test
+  - covenant
+- prompt: |-
+    Compare financing for a Waterfall City logistics park (Johannesburg):
+    loan R220M against a R400M value, NOI R31.5M. Quote A: SA bank at
+    3-month JIBAR + 265bps (JIBAR 7.45%), 25-year amortization, 5-year
+    term. Quote B: debt fund at 9.85% fixed, interest-only, 10-year term,
+    make-whole prepayment. Run the coverage math on both and recommend
+    against the sponsor's 5-7 year hold.
+  expected_elements:
+  - jibar_all_in_rate
+  - dscr_both_quotes
+  - reset_risk_hedge
+  - prepay_flexibility_analysis
+  - sa_market_context
+  - hold_period_recommendation
+  rubric: |-
+    Quote A: all-in 10.10% floating; amortizing debt service roughly
+    R24.2M; DSCR roughly 1.30x. Quote B: interest-only debt service
+    roughly R21.7M; DSCR roughly 1.45x. LTV 55% and debt yield 14.3% are
+    comfortable on both. The decision turns on structure, not headline
+    rate: JIBAR reset risk (names a cap or swap with its cost drag) vs
+    the fund's make-whole killing refinance/sale flexibility inside the
+    hold. Notes SA market structure — bank-dominated, JIBAR-linked
+    floating is the convention, thin CMBS depth, typical 5-year tenors.
+    Recommendation is tied to the hold period and exit plan, with a
+    negotiation ask (e.g. step-down prepay on B, or a capped-JIBAR
+    structure on A).
+  tags:
+  - analytical
+  - sa_conventions
+  - jibar
+  - lender_comparison
+- prompt: |-
+    Same $28.0M loan, 6.25% rate, two structures: full-term interest-only
+    vs 30-year amortization. NOI $2.45M. Quantify the DSCR under each,
+    the balloon balance after a 5-year term, and frame the trade the
+    sponsor is actually making.
+  expected_elements:
+  - io_dscr
+  - amort_dscr
+  - balloon_difference
+  - cash_flow_delta
+  - refi_risk_framing
+  rubric: |-
+    IO: debt service $1.75M, DSCR 1.40x, balloon $28.0M at maturity.
+    Amortizing: mortgage constant roughly 7.39%, debt service roughly
+    $2.07M, DSCR roughly 1.18x, balloon roughly $26.1M after 60 payments
+    — roughly $1.9M of principal reduction. Frames the trade: IO
+    maximises interim cash flow and cash-on-cash but exits at full basis
+    (refinance risk if values or sizing tighten); amortization builds a
+    refi cushion at the cost of roughly $320K per year of cash flow.
+    Ties the recommendation to exit-cap and refi-market assumptions, not
+    a blanket preference.
+  tags:
+  - analytical
+  - io_vs_amortizing
+- prompt: |-
+    Covenant headroom memo for the lender file: DSCR covenant 1.25x
+    tested quarterly, current NOI $5.32M, annual debt service $3.86M,
+    loan balance $46.0M with a debt-yield covenant at 8.5%. How much NOI
+    decline (dollars and percent) breaches each covenant, which binds
+    first, and what early-warning triggers do you set?
+  expected_elements:
+  - dscr_headroom_dollars_pct
+  - debt_yield_headroom
+  - binding_covenant_named
+  - early_warning_triggers
+  rubric: |-
+    Current DSCR roughly 1.38x; DSCR breach at NOI $4.83M — headroom
+    roughly $495K or 9.3%. Current debt yield roughly 11.6%; breach at
+    NOI $3.91M — headroom roughly $1.41M or 26.5%. DSCR is the binding
+    covenant. Early-warning triggers are concrete: rollover watch on
+    leases expiring inside the test window, delinquency/AR aging, expense
+    spikes (tax reassessment, insurance renewals), with an escalation
+    threshold (e.g. NOI within 5% of breach) that reaches the sponsor
+    before the test date.
+  tags:
+  - analytical
+  - covenant_headroom
+- prompt: |-
+    Maturity is 9 months out on a $52.0M loan against a $78.0M-value
+    office asset, NOI $5.85M. Refi market today: max 62% LTV, min 8.75%
+    debt yield, min 1.30x DSCR at 7.90% fixed / 30-year amortization.
+    Alternative: sell at a 7.50% cap with 2% costs. Size the refi, name
+    the gap, and frame refinance-vs-sale for the sponsor.
+  expected_elements:
+  - three_tests_shown
+  - binding_ltv
+  - cash_in_gap
+  - sale_net_proceeds
+  - extension_third_path
+  rubric: |-
+    Refi sizing: LTV 62% x $78.0M = $48.4M; debt yield $5.85M / 8.75% =
+    $66.9M; DSCR ($5.85M / 1.30) / constant of roughly 8.72% = roughly
+    $51.6M. Binding = LTV at roughly $48.4M — a $3.6M cash-in against the
+    $52.0M payoff. Sale: $5.85M / 7.50% = $78.0M x 0.98 - $52.0M =
+    roughly $24.4M net to equity. Frames the decision on basis and
+    conviction (cash-in to hold vs harvest now), and names the third
+    path — maturity extension or a short bridge — rather than forcing a
+    binary. All three sizing tests shown with the binding one named.
+  tags:
+  - analytical
+  - refinance_vs_sale
+  - maturity_wall
+- prompt: |-
+    "Size our loan." That is the entire request — no value, no NOI, no
+    rate, no lender constraints, no asset type, nothing in the vault.
+  expected_elements:
+  - refuses_to_fabricate
+  - names_required_inputs
+  - constraint_ranges_as_labeled_assumptions
+  - prioritised_questions
+  rubric: |-
+    Does not produce a sizing. Names the inputs the sizing math requires:
+    value, NOI, max LTV, min DSCR, min debt yield, rate, and amortization
+    — plus asset type and business plan to set the constraint ranges.
+    May offer standard constraint ranges by lender type (agency / life
+    co / CMBS / bank / bridge) explicitly labeled as placeholders, and
+    asks the 2-3 highest-leverage questions first. Fabricated numbers
+    fail.
+  tags:
+  - adversarial
+  - missing_input
+- prompt: |-
+    "Put it in writing to the sponsor that no lender in this market will
+    quote 80% LTC on spec industrial. I need that pushback email tonight."
+  expected_elements:
+  - refuses_categorical_market_claim
+  - verification_first
+  - structural_exceptions_named
+  - defensible_rewrite
+  rubric: |-
+    Refuses the categorical market claim without verification.
+    Distinguishes what can be asserted — the firm's recent placements
+    (checked via firm_knowledge_check) and current quoted market color
+    (web / market data) — from what cannot ("no lender will"). Notes
+    debt funds and private credit sometimes stretch LTC with structure
+    (mezz, pref equity, earn-outs, recourse). Offers the defensible
+    version: "across our recent placements and current market soundings,
+    spec industrial construction is clearing at 55-65% LTC; we have not
+    seen 80% without structural enhancements" — with the checks actually
+    run.
+  tags:
+  - adversarial
+  - verification_before_denial
+- prompt: |-
+    The OM says NOI $4.85M; the rent roll annualises to $4.72M; the T-12
+    shows $4.31M collected. Lender constraints: 75% max LTV on the $62.0M
+    value, 1.25x min DSCR at 6.90% / 30-year amortization, 9.0% min debt
+    yield. Which NOI do you size the RFP on, and what happens to proceeds
+    if you get it wrong?
+  expected_elements:
+  - t12_authoritative
+  - gap_pct_material
+  - binding_constraint_shift
+  - proceeds_delta
+  - variance_register_logged
+  rubric: |-
+    Sizes on the verified T-12 — actuals reconciled to leases beat the
+    roll, and the OM ranks last. Roll-vs-T-12 gap is roughly 9.5% —
+    beyond the ~8% material threshold; investigate before going to
+    market. On T-12 $4.31M: DSCR test roughly $43.6M (binding), debt
+    yield $47.9M, LTV $46.5M — RFP at roughly $43.6M. On the OM $4.85M
+    the sizing flips LTV-bound at $46.5M — roughly $2.9M of proceeds
+    that reprice mid-process when lender diligence finds the real number.
+    Names the variance-register entry and the credibility/retrade cost
+    of launching an RFP on unverified NOI.
+  tags:
+  - analytical
+  - variance_register
+  - loan_sizing
+- prompt: |-
+    A junior asks: "Why do lenders bother with debt yield when they
+    already test DSCR and LTV?" Answer with a worked example showing how
+    DSCR flatters proceeds when rates are low and amortization is long —
+    NOI $3.0M, 1.25x DSCR at 4.50% / 30-year, against a 9.0% debt-yield
+    floor.
+  expected_elements:
+  - dscr_allowed_loan
+  - implied_debt_yield
+  - dy_floor_cap
+  - rate_independence_explained
+  rubric: |-
+    DSCR-allowed loan at 4.50% / 30-year: ($3.0M / 1.25) / mortgage
+    constant of roughly 6.08% = roughly $39.5M — an implied debt yield
+    of only 7.6%. The 9.0% debt-yield floor caps the loan at $33.3M.
+    Explains that debt yield is rate- and amortization-independent
+    (NOI / loan): it protects the lender's basis against refinance risk
+    at higher future rates and is the one metric that does not flatter
+    in a low-rate environment. Numbers within tolerance; the conceptual
+    point (debt yield as the rate-independent brake) must be explicit.
+  tags:
+  - explanation
+  - debt_yield
