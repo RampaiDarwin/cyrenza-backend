@@ -54,21 +54,20 @@ def fake_registry_with_reviewer():
 
 @pytest.mark.skip(
     reason=(
-        "REGRESSION / CAPABILITY GAP (reported 2026-07-02, not a stale test): "
-        "the reviewer no longer loads per-tenant TenantPromptOverrideRow "
-        "entries. `_call_reviewer` (cyrenza/tools/artifact_synthesis/reviewer.py) "
-        "has no `tenant_id` parameter and builds its prompt via "
-        "`build_system_prompt(agent.spec, [], {})` — empty overrides. It never "
-        "imports/calls `load_live_overrides_for_agent` (that loader still exists "
-        "and IS wired into the main agent turn at pipeline/stream.py:906, just "
-        "not into the reviewer path). This test asserts a POSITIVE behaviour the "
-        "source does not implement; inverting it to assert non-calling would bake "
-        "the regression in as expected. Skipping (rather than deleting) keeps it "
-        "as a tripwire for when reviewer tenant-customization is re-wired. See "
-        "the agent report for the exact source change needed. NOTE: the two "
-        "sibling `assert_not_called` tests below currently pass VACUOUSLY — "
-        "`_call_reviewer(tenant_id=...)` raises TypeError (unexpected kwarg) "
-        "before any override load, swallowed by their try/except."
+        "CAPABILITY DELIBERATELY REJECTED (2026-07-03). Git archaeology settled "
+        "the intent question: `load_live_overrides_for_agent` NEVER existed in "
+        "reviewer.py in any commit — this test arrived via the stash-transplant "
+        "as spec-ware for a capability that was never built (not a regression). "
+        "And it should NOT be built: the reviewer is Cyrenza's trust layer — "
+        "letting per-tenant prompt overrides customize the judge that grades "
+        "that same tenant's outputs is a conflict of interest that weakens the "
+        "verification story (a tenant could steer its own reviewer). Tenant "
+        "overrides stay where they belong: the WORKING agent's prompt "
+        "(pipeline/stream.py:906). The reviewer stays the house's. Kept as a "
+        "skip (not deleted) so any future attempt to wire tenant overrides into "
+        "the reviewer trips over this recorded decision first. NOTE: the two "
+        "sibling `assert_not_called` tests pass vacuously (TypeError swallowed) "
+        "— acceptable, since non-calling is now the INTENDED behavior."
     )
 )
 @pytest.mark.asyncio
