@@ -1,0 +1,18 @@
+# CI-block probe (2026-07-03): every GitHub-hosted run since the workflows were
+# authored has died at startup_failure with zero jobs — Actions is enabled and
+# the files are valid, so the suspect is account billing (private-repo hosted
+# minutes). Self-hosted runners bill nothing; if this executes, the diagnosis
+# is confirmed AND self-hosted becomes the working CI path.
+name: Self-hosted probe
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/selfhosted-probe.yml"]
+jobs:
+  probe:
+    runs-on: [self-hosted, cyrenza]
+    steps:
+      - name: prove execution
+        run: |
+          echo "SELF-HOSTED RUN EXECUTED on $(hostname) at $(date)"
+          uname -a
