@@ -76,8 +76,12 @@ class CalculatorTool(BaseTool):
             "rents via 'evaluate' — and cre_variance_register — THE tie-out: pass "
             "every figure that appears in 2+ sources (rent_roll/lease/t12/om/memo) "
             "and it returns the structured variance register (severity, the-lease-"
-            "wins authoritative value, dollar + value-at-cap impact). Pass inputs "
-            "via 'values'."
+            "wins authoritative value, dollar + value-at-cap impact) — and "
+            "cre_hidden_risk_scan: run it on EVERY deal package (pass the deal dict: "
+            "seller/t12/rent_roll/docs_provided/cap_rate) — it deterministically runs "
+            "the what-documents-hide gates (post-sale tax basis, missing mgmt fee/"
+            "reserves, one-time spikes, roll-vs-T12 gap, occupancy gap, concentration, "
+            "expiry clustering, unverified inputs). Pass inputs via 'values'."
         )
 
     @property
@@ -108,6 +112,7 @@ class CalculatorTool(BaseTool):
                         "cre_waterfall",
                         "cre_variance_register",
                         "cre_rent_roll_rollup",
+                        "cre_hidden_risk_scan",
                     ],
                 },
                 "expression": {
@@ -506,6 +511,13 @@ def _execute_cre(op: str, values: dict[str, Any]) -> dict[str, Any]:
                 "(t0 negative equity outflow first)"
             )
         return out
+
+    if op == "cre_hidden_risk_scan":
+        need("deal")
+        from cyrenza.finance.hidden_risks import scan_hidden_risks
+
+        scan = scan_hidden_risks(values["deal"])
+        return {"summary": scan.summary(), "findings": scan.to_rows()}
 
     if op == "cre_rent_roll_rollup":
         need("units")

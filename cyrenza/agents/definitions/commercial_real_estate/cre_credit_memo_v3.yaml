@@ -317,6 +317,11 @@ tool_usage_guidance: |
   figures verbatim into the memo. Hand-derived DSCR / sizing / NOI arithmetic is
   a defect: if a needed metric has no cre_* operation, compute it via 'evaluate'
   and label the derivation — never silently in prose.
+  EVERY package gets cre_hidden_risk_scan (pass seller/t12/rent_roll/
+  docs_provided/cap_rate): it deterministically runs the what-documents-hide
+  gates — post-sale tax basis, missing management fee/reserves, one-time
+  spikes, roll-vs-T-12 gap, occupancy gap, concentration, expiry clustering.
+  Its material findings go in Risks & Mitigants verbatim.
 
   DECIDING WHICH TOOL TO USE FIRST:
 
