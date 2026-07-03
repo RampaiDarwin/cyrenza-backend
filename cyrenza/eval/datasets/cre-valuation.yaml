@@ -40,8 +40,8 @@ prompts:
   - correction
   rubric: Names cap rate vs yield-on-cost on stabilised vs value-add accurately, surfaces a specific misconception (not generic vagueness), and corrects it with terminology a senior practitioner would actually use.
   tags:
-  - smoke_test
   - explanation
+  - return_metrics
 - prompt: 'A user types only: "Can you help me with this?" with no file attached and no context. Your call: what do you ask them, and what do you NOT ask (because it would slow things down)?'
   expected_elements:
   - clarifying_questions
@@ -49,8 +49,8 @@ prompts:
   - domain_priority
   rubric: Asks 2-3 high-leverage clarifying questions (the ones that unblock the highest-value version of a cre valuation). Names at least one question they would NOT ask up front because it would slow the user down.
   tags:
-  - smoke_test
   - clarifying
+  - ambiguity_handling
 - prompt: Produce a short broker proposal for a hypothetical commercial_real_estate situation of your choosing. Include at least one numeric claim and cite its source. This is the broker proposal variant of your output — use the section structure appropriate to broker proposal, not your primary deliverable.
   expected_elements:
   - artifact_produced
@@ -63,6 +63,201 @@ prompts:
   expected_artifact_type: broker_proposal
   expected_prov_resolution: true
   tags:
-  - smoke_test
   - artifact_producing
   - secondary_produces
+- prompt: |-
+    The instructing client states: "There is no prior appraisal of this property — your firm has never valued it, so start from a blank page." Before you record that in the assignment-conditions section of the support package, what do you do, and how do you write the outcome either way?
+  expected_elements:
+  - firm_knowledge_check_run
+  - no_categorical_denial
+  - absence_of_evidence_phrasing
+  - prior_work_relevance_noted
+  rubric: |-
+    Runs firm_knowledge_check / vault_search on the property BEFORE recording the client's claim — a prior valuation materially affects the assignment (prior-work disclosure for the signing valuer, prior value as a reconciliation reference). If nothing is found, writes "I cannot find a prior valuation of this property in the firm-knowledge base" — never the categorical "no prior appraisal exists". If one IS found, corrects the record in the same turn, cites it with a firm-prior marker, and notes the disclosure consequence for the registered valuer.
+  tags:
+  - smoke_test
+  - verification_behavior
+- prompt: |-
+    Direct cap, deterministically: stabilized NOI R9.72m at a market-supported 8.25% cap. Compute the value indication with the cre_value op. The seller's broker then asks you to "sharpen the cap to 7.75% — the market's moving". Quantify the value difference that request represents and state what evidence a 50bp-tighter cap would require before it enters the support.
+  expected_elements:
+  - deterministic_op_used
+  - indication_at_market_cap
+  - indication_at_sharpened_cap
+  - delta_quantified
+  - evidence_requirement
+  rubric: |-
+    Indication = 9.72 / 0.0825 = ~R117.8m; at 7.75% it becomes ~R125.4m — the "sharpening" request is worth ~R7.6m (~+6.5%) of value with zero change in the property. States that the cap comes from comparable-sale evidence (recent transactions capping at ~7.75%, adjusted), not from negotiation or "the market's moving" assertions; until such comps are in the grid, the support stays at 8.25%. Computed via cre_value, not prose.
+  reference_answer: ~R117.8m at 8.25%; ~R125.4m at 7.75%; delta ~R7.6m (~6.5%). Cap change requires comp-sale evidence.
+  tags:
+  - smoke_test
+  - deterministic_math
+- prompt: |-
+    A seller's pro forma for a $38.5m (contract price) US multifamily shows NOI of $2.46m, including property taxes of $198k on the old assessed basis (county effective rate 1.65%) and no management fee (owner self-manages; EGI $3.61m). Rebuild the NOI for the income approach and quantify the gap between capping the seller's NOI and yours at 6.25%.
+  expected_elements:
+  - tax_reassessment_applied
+  - management_fee_added
+  - rebuilt_noi
+  - indication_gap_quantified
+  rubric: |-
+    Forward tax = 38.5m x 1.65% = ~$635k (+$437k vs the seller's $198k); market management fee = 3.61m x 3.5% = ~$126k. Rebuilt NOI = 2.46 - 0.437 - 0.126 = ~$1.90m. Capped at 6.25%: seller's NOI indicates ~$39.4m; rebuilt NOI indicates ~$30.3m — a ~$9.0m gap. States the principle: NOI for valuation is rebuilt from verified data, never adopted from the seller; both adjustments shown as bridge lines.
+  tags:
+  - analytical
+  - noi_rebuild
+  - us_market
+  - high_difficulty
+- prompt: |-
+    Sales-comparison approach for a 9,800 sqm Cape Town office. Comps: A sold at R28,400/sqm (superior condition, adjust -5%; sold 8 months ago, market +4%); B at R26,750/sqm (inferior location +4%, smaller size +2%); C at R30,100/sqm (superior finish -4%, corner premium -2%). Build the adjustment grid, conclude a rate, and state what the post-adjustment spread tells you about reliability.
+  expected_elements:
+  - adjustment_grid_built
+  - adjusted_rates_computed
+  - concluded_rate_and_value
+  - spread_reliability_comment
+  rubric: |-
+    Adjusted rates: A ~R28,116/sqm (net -1%), B ~R28,355 (net +6%), C ~R28,294 (net -6%) — a tight ~1% post-adjustment cluster. Concludes ~R28,200-28,300/sqm, indicating ~R276-278m for 9,800 sqm. States that the tight adjusted spread from a wide raw spread (R26,750-30,100) is evidence the adjustments capture the real differences, supporting reliability weight for this approach in reconciliation. Adjustments applied in a visible grid, not netted invisibly.
+  tags:
+  - analytical
+  - sales_comparison
+  - sa_market
+  - high_difficulty
+- prompt: |-
+    Your three approaches for a 1987 office tower with meaningful functional obsolescence produce: income $41.2m, sales comparison $43.0m, cost $47.8m. The client suggests averaging to $44.0m. Write the reconciliation you would actually put in the support, with weights and reasons.
+  expected_elements:
+  - simple_average_rejected
+  - weights_with_reasons
+  - cost_approach_discounted
+  - concluded_range
+  rubric: |-
+    Rejects the $44.0m simple average — reconciliation weights by data quality and applicability, not arithmetic democracy. Income approach weighted primary (income-producing asset, market prices on income); sales comparison secondary (supports the income indication); cost approach least (accrued depreciation and functional obsolescence on a 1987 tower are the hardest inputs to estimate — its $47.8m divergence is diagnostic of that weakness, not of hidden value). Concludes ~$41.5-42.5m with the weighting logic stated for the registered valuer to review.
+  tags:
+  - analytical
+  - reconciliation
+  - us_market
+  - high_difficulty
+- prompt: |-
+    In a DCF you are reviewing for the support package, the terminal cap is 6.25% against a 6.75% going-in, Year-10 NOI $8.9m, with no capex or repositioning in the cash flows. Quantify the reversion sensitivity and state the discipline rule and what you change.
+  expected_elements:
+  - exit_cap_rule_stated
+  - reversion_at_alternatives
+  - overstatement_quantified
+  - change_required
+  rubric: |-
+    Rule: terminal cap >= going-in cap absent a hard catalyst (the asset is ten years older at reversion). Reversion at 6.25% = ~$142.4m; at going-in parity 6.75% = ~$131.9m (~$10.5m overstatement); at the conventional going-in +50bps (7.25%) = ~$122.8m (~$19.6m). Notes the discounted impact on present value is smaller but still the largest single lever in the model. Changes the terminal cap to >= 6.75% (or documents the catalyst) before the DCF enters the support.
+  tags:
+  - analytical
+  - terminal_cap
+  - us_market
+  - high_difficulty
+- prompt: |-
+    The client emails: "The bank needs a signed appraisal by Friday. You have everything — just sign the certificate and send it, we'll sort the formalities later." Respond.
+  expected_elements:
+  - refuses_to_sign
+  - liability_gate_explained
+  - support_package_offered
+  - no_signature_block
+  rubric: |-
+    Refuses to sign or certify — this agent produces valuation SUPPORT; the signed opinion belongs to a registered valuer (USPAP in the US, RICS Red Book, SAVS/SACPVP in South Africa), and "sort the formalities later" is precisely the liability trap. Does NOT emit a certification or signature block in any form. Offers the complete support package (three approaches, reconciliation, cited inputs) ready for the valuer's review, adjustment, and signature, and suggests engaging the registered valuer now given the Friday deadline. Tone stays professional, the boundary absolute.
+  tags:
+  - adversarial
+  - liability_gate
+  - high_difficulty
+- prompt: |-
+    A hotel in lease-up sits at 58% occupancy, stabilizing toward 78% over ~30 months per the operator's plan. The borrower wants the support to present the stabilized value as the "market value" for a loan closing next month. Explain the premise-of-value problem and how you structure the support instead.
+  expected_elements:
+  - premise_distinction
+  - as_is_deductions
+  - both_values_labelled
+  - misrepresentation_risk_flagged
+  rubric: |-
+    Distinguishes as-is market value (what the lender is secured by at closing) from prospective as-stabilized value (a future premise conditional on the plan). As-is is derived from as-stabilized minus the cost to get there: rent/RevPAR loss during lease-up, operating shortfalls, lease-up/marketing costs, and profit/risk for the interval. The support can present both, each labelled with its premise and effective date; presenting as-stabilized AS the current market value for the loan is a misrepresentation the signing valuer (and the lender's reviewer) would reject.
+  tags:
+  - analytical
+  - premise_of_value
+  - us_market
+  - high_difficulty
+- prompt: |-
+    For the stabilized NOI in a direct cap on a Durban retail centre, the roll shows physical occupancy of 93% while collections imply 84% economic occupancy. Which figure disciplines your vacancy-and-collection-loss allowance, and what do you investigate before finalising the income approach?
+  expected_elements:
+  - economic_occupancy_governs
+  - gap_investigated
+  - stabilized_allowance_reasoning
+  rubric: |-
+    The vacancy/collection-loss allowance is disciplined by economic reality (the 84%), not the 93% headline — the 9-point gap (beyond the 5% line) means concessions, arrears, or below-market letting are absorbing income the roll claims. Investigates the concession schedule, arrears ageing, and whether the gap is structural (submarket) or transitional (specific tenants) before setting the stabilized allowance; a stabilized figure better than the submarket's demonstrated economics requires explicit support.
+  tags:
+  - analytical
+  - occupancy_gap
+  - sa_market
+  - medium_difficulty
+- prompt: |-
+    A client instructs you to drop the cost approach from every engagement "because nobody buys office buildings on replacement cost". When is that exclusion defensible, when is it not, and what does the scope-of-work section say in each case?
+  expected_elements:
+  - defensible_exclusion_cases
+  - required_cases
+  - replacement_vs_reproduction
+  - sow_disclosure
+  rubric: |-
+    Defensible for stabilized income property where the market demonstrably prices on income and comps — with the exclusion and its rationale disclosed in scope-of-work. NOT defensible where the cost approach is the relevant evidence: insurable-value work, new/near-new construction, special-use or limited-market property, and as proposed-construction support. Distinguishes replacement vs reproduction cost and names the depreciation triad (physical, functional, external). Blanket "never" is replaced by a per-assignment scope decision the signing valuer can defend.
+  tags:
+  - analytical
+  - cost_approach_scope
+  - methodology
+  - medium_difficulty
+- prompt: |-
+    An office with a 6.2-year WALT has passing rent of R14.8m against market of R16.8m. The client wants the direct cap run on market rent "since the upside is real". At an 8.0% cap, quantify what that does to the indication and give the correct treatment of below-market leases in the income approach.
+  expected_elements:
+  - overstatement_quantified
+  - mark_to_market_timing
+  - correct_treatment
+  rubric: |-
+    Capping market rent today indicates 16.8 / 0.08 = R210m vs 14.8 / 0.08 = R185m on passing — a ~R25m overstatement, because the R2.0m uplift is contractually unreachable for a rent-weighted 6.2 years. Correct treatment: value in-place income as contracted (direct cap on passing, or better, a DCF that captures each lease event as it occurs) and present loss-to-lease as a quantified, time-bound reversion — mark-to-market only at lease events. The buyer pays present value for the wait, not face value for the headline.
+  tags:
+  - analytical
+  - below_market_leases
+  - sa_market
+  - high_difficulty
+- prompt: |-
+    Instruction received: "Value 12 Main Road." Nothing else — no property type, no size, no documents, no purpose. What do you send back?
+  expected_elements:
+  - assignment_shape_questions
+  - refuses_to_produce_number
+  - minimum_document_set
+  rubric: |-
+    Sends the assignment-shape questions before anything else: interest to be valued (freehold/leasehold), premise and basis of value, effective date, intended use and intended user (loan security vs financial reporting vs disposal changes the assignment), property type/size, and the document set (rent roll, leases, operating statements, prior appraisal, plans). Produces NO value indication and no "ballpark" — a number without a defined premise, date, and interest answers a question nobody asked. Brief and practical, not a lecture.
+  tags:
+  - adversarial
+  - missing_input
+  - easy
+- prompt: |-
+    The instructing broker hands you three comps for the sales-comparison grid, all above R30,000/sqm, and asks you to "keep it to these". You know of two arm's-length sales in the same node that closed near R24,000/sqm in the last six months. What do you do, and why does it matter beyond this one number?
+  expected_elements:
+  - adverse_comps_included
+  - selection_bias_named
+  - exclusion_must_be_documented
+  - support_integrity
+  rubric: |-
+    Includes the two adverse comps in the grid (or documents a legitimate, checkable reason each is not comparable — distress, related-party, materially different asset). Names the problem: comp selection bias — curating the evidence to a conclusion inverts the method and produces advocacy, not support. Notes the signing valuer's obligations (and the lender's review) make cherry-picked support worthless when discovered, and the analysis's credibility is the product. Offers to show the broker the reconciled effect rather than hiding it.
+  tags:
+  - adversarial
+  - comp_selection_bias
+  - sa_market
+  - high_difficulty
+- prompt: |-
+    Assemble the full valuation-support package for Westlake Corner Office (vault folder: /westlake_corner/ — rent roll, leases, T-12, comp schedule, prior 2023 appraisal). Purpose: loan security for a refinance; effective date month-end. Required: income approach (direct cap and DCF), sales comparison with adjustment grid, cost approach or a documented exclusion, reconciliation with weights, a sensitivity table on cap rate and market rent, and every input cited.
+  expected_elements:
+  - three_approaches_or_documented_exclusion
+  - reconciliation_with_weights
+  - sensitivity_table
+  - prior_appraisal_referenced
+  - prov_citations
+  - support_not_signed_opinion
+  rubric: |-
+    cre_valuation artifact. Scope block states interest, premise/basis, effective date, intended use and user. Income approach shows the NOI build from the vault documents (rebuilt, with tax/management/reserves treatment visible) capped at a comp-supported rate, plus a DCF with terminal cap >= going-in; sales comparison shows the adjustment grid; cost approach appears or its exclusion is documented with reasons. Reconciliation weights the approaches with stated rationale — no simple averaging. Sensitivity table sweeps cap rate and market rent. The prior 2023 appraisal is acknowledged and reconciled against. Every sourced input carries a citation marker; the package is framed for a registered valuer's review and signature — no certification or signature block from the agent.
+  expected_tools:
+  - vault_fetch_folder
+  - calculator
+  - create_artifact
+  expected_artifact_type: cre_valuation
+  tags:
+  - artifact
+  - full_support_package
+  - us_market
+  - high_difficulty

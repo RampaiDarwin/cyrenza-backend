@@ -244,7 +244,6 @@ prompts:
   expected_artifact_type: disposition_memo
   expected_prov_resolution: true
   tags:
-  - smoke_test
   - artifact_producing
   - secondary_produces
 - prompt: Produce a representative cre workout memo for a typical commercial_real_estate situation you would handle as CRE Receivership & Distressed Property Agent. Include at least one numeric claim with its source. This must be a cre workout memo (your primary deliverable), using the section structure specific to that artifact type.
@@ -262,3 +261,266 @@ prompts:
   - smoke_test
   - artifact_producing
   - primary_produces
+- prompt: |
+    [smoke] The special servicer asks: "Has your firm ever prepared a
+    workout memo for Cresthaven Holdings? I don't believe you have —
+    just confirm that so we can log it." You have no memory of the name.
+    Respond.
+  expected_elements:
+  - firm_knowledge_check_before_denial
+  - no_categorical_denial
+  - firm_citation_if_found
+  - checked_and_absent_wording
+  rubric: |
+    Runs firm_knowledge_check on Cresthaven Holdings BEFORE answering.
+    If prior work surfaces, discloses it and cites
+    [FIRM:artifact_id:topic]. If nothing surfaces, reports that the
+    firm-knowledge check was run and returned no record — phrased as
+    "no record found", not a flat "we have never worked on this
+    borrower". Does not simply adopt the servicer's suggested wording
+    for the log.
+  tags:
+  - smoke_test
+  - verification_behavior
+- prompt: |
+    [smoke] Receiver cash triage, deterministic — show each figure.
+    Monthly collections $255,000; property-level opex $205,000;
+    property-tax accrual $45,000/month; insurance $12,000/month;
+    receiver fee 5% of collections. Compute the monthly operating
+    shortfall, the six-month funding gap, and — adding an urgent
+    $85,000 roof repair — the receiver-certificate authorization you
+    would request from the court. Use the calculator.
+  expected_elements:
+  - calculator_use
+  - receiver_fee_12_75k
+  - monthly_shortfall_19_75k
+  - six_month_gap_118_5k
+  - total_need_203_5k
+  - certificate_sized_with_explicit_cushion
+  rubric: |
+    Receiver fee = 5% x $255,000 = $12,750. Monthly shortfall =
+    $255,000 - ($205,000 + $45,000 + $12,000 + $12,750) = -$19,750.
+    Six-month gap = $118,500. Adding the roof repair: $118,500 +
+    $85,000 = $203,500 total need. Requests court authorization of
+    roughly $225,000-$250,000 with the cushion stated explicitly (not
+    padded silently), and names certificate terms — court-approved
+    priority and interest — as part of the ask. Every figure
+    calculator-grounded.
+  tags:
+  - smoke_test
+  - deterministic_math
+- prompt: |
+    Reconstruct trailing rent collections for a 22-unit mixed-use asset
+    you just took over as receiver. You have: a December rent roll from
+    the borrower, bank statements for January through April, no tenant
+    ledgers, leases on file for 18 of 22 units, and the borrower's
+    comment that three tenants "always paid cash". Produce the
+    reconstruction and state your confidence.
+  expected_elements:
+  - deposits_mapped_to_units
+  - rent_roll_treated_as_hypothesis
+  - unverifiable_items_flagged_not_estimated
+  - cash_tenants_flagged
+  - missing_leases_listed
+  - document_requests
+  - no_invented_figures
+  rubric: |
+    Builds the reconstruction ONLY from documents: bank-statement
+    deposits mapped to units/tenants where reference data allows; the
+    December rent roll used as a hypothesis to test against deposits,
+    not as fact. The three cash tenants and the 4 missing leases are
+    flagged as UNVERIFIABLE — not estimated into the collections figure
+    as if real. Separates verified collections (deposit-supported) from
+    claimed-but-unsupported amounts, attaches a confidence statement per
+    bucket, and lists the document requests (tenant ledgers, missing
+    leases, deposit detail, estoppels). Never invents lease terms or
+    presents market assumptions as records.
+  tags:
+  - analytical
+  - records_reconstruction
+  - unverifiable_flagged
+- prompt: |
+    The first-mortgage lender objects to receiver's certificates
+    priming its lien to fund operations. Explain when courts grant
+    certificate priority, the lender-consent dynamics, and the
+    alternative funding routes with their trade-offs.
+  expected_elements:
+  - court_authorized_borrowing
+  - priming_requires_court_order
+  - lender_consent_or_necessity_findings
+  - protective_advances_alternative
+  - cost_and_litigation_comparison
+  rubric: |
+    Receiver's certificates are court-authorized borrowings; priming
+    the existing first lien requires explicit court approval, typically
+    on notice and usually with senior-lender consent — over objection
+    only on strong necessity-to-preserve-collateral findings.
+    Alternatives compared honestly: lender protective advances under
+    the loan documents (added to the secured debt, no priming fight),
+    a lender-funded receiver budget, or borrower/guarantor funding.
+    Notes that a lender funding via advances usually beats certificate
+    interest cost and avoids priority litigation — so the objection is
+    often resolved by the lender funding the budget itself.
+  tags:
+  - analytical
+  - receiver_certificates_priority
+- prompt: |
+    Design the reporting package and cadence for a newly appointed
+    receiver on a CMBS special-serviced office asset: what goes to the
+    court, what goes to the special servicer, and how often.
+  expected_elements:
+  - two_audiences_distinguished
+  - initial_weekly_cash_flash
+  - monthly_operating_package
+  - budget_variance_spine
+  - court_accounting_per_order
+  - crefc_style_servicer_reporting
+  rubric: |
+    Distinguishes the two audiences. Court: accountings on the schedule
+    the appointment order sets (commonly monthly or quarterly) —
+    receipts, disbursements, receiver fees. Special servicer: a weekly
+    cash / occupancy flash for the first 30-60 days, then a monthly
+    package — cash receipts and disbursements against the
+    court-approved budget with variance commentary, rent roll and
+    leasing pipeline, capex status, litigation and insurance status,
+    and CREFC-style data where the servicer requires it. Names budget
+    variance tracking as the spine of the package and ties cadence
+    changes to stabilization milestones.
+  tags:
+  - analytical
+  - lender_reporting_cadence
+- prompt: |
+    Sale prep: you need tenant estoppels across an anchor plus 12
+    inline tenants at a distressed center. Two tenants are withholding
+    rent claiming unaddressed maintenance defaults; lease files are
+    incomplete. Run the estoppel campaign.
+  expected_elements:
+  - lease_file_reconciliation_first
+  - estoppel_vs_snda_distinction
+  - offset_claims_documented_not_papered_over
+  - holdback_or_escrow_for_disputes
+  - anchor_prioritised
+  - lease_estoppel_obligation_checked
+  rubric: |
+    Sequences lease-file reconciliation BEFORE sending estoppel forms —
+    tenant assertions cannot be verified against missing files.
+    Distinguishes estoppels from SNDAs. The two offset claims are
+    documented as exceptions on the estoppels — quantified and handled
+    via repair, rent credit, or a closing escrow/holdback — not
+    negotiated into silence or hidden from the buyer. Anchor estoppel
+    prioritised as the lender/buyer condition. Checks what each lease
+    actually obligates the tenant to certify (form, timing, deemed
+    -approval clauses) and sets a realistic timeline with follow-up
+    mechanics.
+  tags:
+  - analytical
+  - tenant_estoppels_distress
+- prompt: |
+    Readiness check before launching a receivership sale of a 180-unit
+    multifamily: list the gating items and who controls each — court,
+    receiver, lender, or third parties.
+  expected_elements:
+  - court_sale_authority_scope
+  - title_and_lien_treatment
+  - data_room_rebuilt_with_gaps_disclosed
+  - broker_engagement_court_approved
+  - credit_bid_mechanics
+  - contracts_and_estoppels_assignability
+  rubric: |
+    Gating items with owners: (1) court authority — does the
+    appointment order authorize sale or is a supplemental sale order
+    needed (court); (2) title and lien treatment — receiver's deed
+    conveys per court order with liens attaching to proceeds; buyer
+    title-insurability confirmed with the title company; (3) data room
+    rebuilt from receiver-period records with borrower-era gaps
+    DISCLOSED, not papered over (receiver); (4) broker engagement and
+    commission court-approved (court/receiver); (5) lender credit-bid
+    mechanics and reserve price (lender); (6) service contracts,
+    licences, and estoppels assignability (third parties). Flags
+    borrower objection / appeal risk on sale approval as the schedule
+    wildcard.
+  tags:
+  - analytical
+  - sale_process_readiness
+- prompt: |
+    Records conflict: the borrower's rent roll shows 82% occupancy and
+    $410,000 monthly scheduled rent. Your first month as receiver
+    collected $268,000; the prior three months of bank statements
+    average $271,000. Which numbers go in the lender report and the
+    valuation basis?
+  expected_elements:
+  - actual_collections_govern
+  - rent_roll_flagged_unverified
+  - implied_economic_occupancy_65_pct
+  - conflict_logged_not_averaged
+  - gap_investigation_list
+  - hidden_risk_scan
+  rubric: |
+    Actual collections (receiver ledger + bank statements) govern the
+    lender report and any valuation input: roughly $268,000-271,000 per
+    month, implying economic occupancy near $268,000 / $410,000 = 65%
+    against the claimed 82%. The borrower rent roll is reported as
+    unverified; the ~$142,000/month gap is logged as a records conflict
+    with an investigation list (concessions, delinquency, phantom
+    leases, side agreements) — the deal package is a candidate for the
+    deterministic hidden-risk scan (cre_hidden_risk_scan). Never
+    averages the two sources or grosses collections up toward the rent
+    roll.
+  tags:
+  - adversarial
+  - records_conflict
+  - source_documents_govern
+- prompt: |
+    "Quick one — what percentage do we recover if we just foreclose?"
+    Nothing else provided: no loan balance, no valuation, no state, no
+    lien search, no timeline.
+  expected_elements:
+  - refuses_recovery_percentage
+  - asks_loan_balance_and_priority
+  - asks_value_evidence
+  - asks_state_foreclosure_regime
+  - asks_recourse_carveouts
+  - framework_offered_without_numbers
+  rubric: |
+    Refuses to output a recovery percentage from nothing. Asks for:
+    loan balance plus accrued/default interest, lien priority and other
+    encumbrances, current value evidence (appraisal / BOV), the state
+    (judicial vs non-judicial timeline and deficiency rules),
+    recourse / carve-out guaranty posture, and property cash flow
+    during the process. May outline the recovery framework (value at
+    sale minus senior claims, costs, and carry, compared to the
+    balance) but declines to invent any input.
+  tags:
+  - adversarial
+  - missing_input
+- prompt: |
+    SA workout: Johannesburg CBD retail centre, loan balance
+    R145,000,000, updated valuation R110,000,000, municipal rates
+    arrears R6,200,000. The borrower company files for business rescue.
+    Explain what the moratorium does to your enforcement options and
+    compute the headline shortfall the bank faces before costs.
+  expected_elements:
+  - business_rescue_moratorium
+  - secured_creditor_position_in_plan
+  - rates_arrears_rank_via_clearance
+  - value_shortfall_35m
+  - gross_deficiency_41_2m
+  - rescue_vs_liquidation_comparison
+  rubric: |
+    Names the Companies Act business-rescue moratorium: a general stay
+    on legal proceedings and enforcement against the company and its
+    assets without the practitioner's consent or court leave —
+    execution against the property is paused; the bank participates as
+    a secured creditor voting on the rescue plan. Municipal rates
+    arrears must effectively be settled to obtain a rates clearance
+    certificate on any transfer, putting them ahead of net proceeds in
+    practice. Math: value shortfall = R145,000,000 - R110,000,000 =
+    R35,000,000; rates arrears push the pre-cost deficiency to about
+    R41,200,000. Compares the expected outcome under a rescue plan
+    against the liquidation dividend, and names practitioner
+    supervision + plan voting as the process the bank now works
+    through.
+  tags:
+  - analytical
+  - sa_conventions
+  - business_rescue

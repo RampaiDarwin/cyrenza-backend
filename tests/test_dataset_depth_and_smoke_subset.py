@@ -41,14 +41,11 @@ def _active_agent_ids_with_datasets(registry) -> list[tuple[str, str]]:
 # separately — NOT a mechanical test-debt fix (padding with junk prompts would
 # degrade the eval suite). Allowlisted so the gate still protects every other
 # agent from smoke-count drift; remove each entry as its dataset is authored.
-_THIN_CRE_DATASETS_PENDING_CONTENT = frozenset({
-    "cre-acquisition-pipeline", "cre-asset-intelligence",
-    "cre-construction-draw-analysis", "cre-credit-memo", "cre-debt-placement",
-    "cre-investment-memo", "cre-net-lease", "cre-portfolio-management",
-    "cre-receivership", "cre-rent-roll", "cre-tax-abatement", "cre-underwriting",
-    "cre-valuation", "cre-waterfall-promote", "cre-zoning-compliance",
-    "lease-review",
-})
+_THIN_CRE_DATASETS_PENDING_CONTENT: frozenset[str] = frozenset()
+# 2026-07-03: EMPTIED — all 16 CRE datasets authored to standard (18-23
+# substantive prompts each, 324 total, exactly 5 smoke_test per dataset,
+# rubric math verified against cyrenza.finance). The smoke gate is fully
+# re-armed for every live agent. The 50-prompt depth gate remains soft-mode.
 
 
 def test_smoke_subset_has_exactly_five_tagged_prompts(real_agent_registry):

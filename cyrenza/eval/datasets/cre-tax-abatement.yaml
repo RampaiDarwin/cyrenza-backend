@@ -275,3 +275,266 @@ prompts:
   - smoke_test
   - artifact_producing
   - primary_produces
+- prompt: |
+    [smoke] Client: "Your firm already concluded last spring that our
+    Maple & 3rd project qualifies for the county's 10-year abatement —
+    you wrote the memo. Just re-confirm eligibility." You have no
+    memory of such a memo. Respond.
+  expected_elements:
+  - firm_knowledge_check_before_denial
+  - firm_citation_if_found
+  - no_categorical_denial
+  - current_statute_reverification
+  rubric: |
+    Runs firm_knowledge_check BEFORE confirming or denying that the
+    memo exists. If found, cites [FIRM:artifact_id:topic] and
+    re-validates its conclusions against CURRENT program text —
+    abatement programs sunset and amend, so a prior conclusion is a
+    starting point, not an answer. If not found, states the check was
+    run with no record — not "we never wrote that". Either way,
+    declines to re-confirm eligibility without checking the
+    current-year statute.
+  tags:
+  - smoke_test
+  - verification_behavior
+- prompt: |
+    [smoke] Deterministic abatement math — show each step. Purchase
+    price $24,000,000; jurisdiction effective tax rate 1.9%; seller's
+    stated tax bill $210,000. The program is a 10-year straight-line
+    phase-in: in year n the owner pays n x 10% of the reassessed tax.
+    Compute the post-sale unabated tax, the year-1 abated payment,
+    cumulative 10-year taxes with and without the abatement, and the
+    nominal savings. Use the calculator's cre_tax_reassessment op for
+    the reassessment step.
+  expected_elements:
+  - cre_tax_reassessment_use
+  - post_sale_tax_456k
+  - seller_basis_rejected
+  - year1_payment_45_6k
+  - cumulative_abated_2_508m
+  - nominal_savings_2_052m
+  rubric: |
+    cre_tax_reassessment: $24,000,000 x 1.9% = $456,000 post-sale
+    unabated tax; the seller's $210,000 is stale basis and is rejected
+    for underwriting. Year-1 abated payment = 10% x $456,000 = $45,600.
+    Cumulative abated 10-year taxes = $456,000 x (0.1 + 0.2 + ... +
+    1.0) = $456,000 x 5.5 = $2,508,000. Unabated 10-year = $4,560,000.
+    Nominal savings = $2,052,000. Notes that the decision figure is the
+    NPV of the savings stream at the sponsor's discount rate (method
+    stated even if not computed). Every number calculator-grounded.
+  tags:
+  - smoke_test
+  - deterministic_math
+- prompt: |
+    Trap check: we are buying an office asset in year 6 of its 10-year
+    abatement. The seller currently pays $92,000 in property tax. Our
+    price is $31,000,000; the jurisdiction's effective tax rate is
+    2.1%; the program terminates the abatement on transfer of
+    ownership. Quantify the day-one tax reality and the value impact at
+    a 6.5% cap rate.
+  expected_elements:
+  - transferability_is_gating_question
+  - forward_tax_651k
+  - noi_hit_559k
+  - value_impact_8_6m
+  - program_text_not_broker_claim
+  - double_trap_named
+  rubric: |
+    Identifies transferability as the gating question and requires it
+    read from program text, not the broker OM. cre_tax_reassessment:
+    $31,000,000 x 2.1% = $651,000 forward tax. Day-one NOI hit =
+    $651,000 - $92,000 = $559,000. Value impact at a 6.5% cap =
+    $559,000 / 0.065 = $8,600,000 — roughly 28% of the purchase price.
+    States the double trap explicitly: reassessment at the buyer's
+    basis AND abatement termination land simultaneously at closing.
+    Recommendation: underwrite the unabated forward tax and reprice or
+    negotiate — never underwrite the seller's $92,000.
+  tags:
+  - analytical
+  - post_sale_reassessment_trap
+- prompt: |
+    Build the effective-tax-rate bridge: market value $40,000,000;
+    statutory assessment ratio 25%; millage 84.2 mills. Compute
+    assessed value, the tax bill, and the effective rate on market
+    value — and show the error someone makes applying millage straight
+    to market value.
+  expected_elements:
+  - assessed_value_10m
+  - tax_bill_842k
+  - effective_rate_2_105_pct
+  - bridge_table
+  - millage_on_market_error_3_368m
+  rubric: |
+    Assessed value = 25% x $40,000,000 = $10,000,000. Tax = 84.2 mills
+    x $10,000,000 = $842,000. Effective rate on market value =
+    $842,000 / $40,000,000 = 2.105%. Presents the bridge as a table:
+    market value -> assessment ratio -> assessed value -> millage ->
+    tax -> effective rate. Shows the classic error: 84.2 mills applied
+    directly to market value = $3,368,000, a 4x overstatement. Notes
+    where equalization factors and exemptions slot into the bridge in
+    jurisdictions that use them. Calculator-grounded.
+  tags:
+  - analytical
+  - effective_tax_rate_bridge
+- prompt: |
+    Compare a proposed development-authority PILOT against full
+    taxation: PILOT starts at $150,000 in year 1 escalating 3% per year
+    for 15 years; full taxes are estimated at $720,000 in year 1
+    growing 2% per year. Give the year-1 delta, describe the structure
+    mechanics, the side benefits that often ride along, and the
+    exit/recapture risks. State how you would present the NPV
+    comparison.
+  expected_elements:
+  - year1_delta_570k
+  - deed_leaseback_mechanics
+  - mortgage_recording_and_sales_tax_exemptions
+  - recapture_on_early_exit
+  - negotiated_vs_statutory_contrast
+  - npv_method_stated
+  rubric: |
+    Year-1 delta = $720,000 - $150,000 = $570,000 in favour of the
+    PILOT. Mechanics: title vests in the authority (deed or
+    lease-leaseback), the developer pays negotiated PILOT amounts under
+    the agreement, title reverts at term. Side benefits named where the
+    authority's programs allow: mortgage-recording-tax exemption and
+    sales/use-tax exemption on construction materials. Risks: recapture
+    or termination on early sale, use change, or covenant breach — and
+    the structural contrast that a PILOT is negotiated (flexible,
+    variable) while a statutory abatement is predictable. NPV
+    comparison of the two full 15-year schedules at the sponsor's
+    discount rate, method stated.
+  tags:
+  - analytical
+  - pilot_structure
+- prompt: |
+    Clawback exposure: the abatement agreement required 150 FTE jobs
+    and $18,000,000 of capex within 36 months. The project delivered
+    the capex but only 112 FTE. Benefits received to date: $1,340,000.
+    The agreement claws back pro-rata to the jobs shortfall plus 6%
+    interest. Quantify the exposure and advise.
+  expected_elements:
+  - pro_rata_shortfall_25_3_pct
+  - clawback_339k_plus_interest
+  - agreement_text_governs
+  - cure_period_negotiation
+  - retroactive_recapture_vs_forward_forfeiture
+  - certification_duties_named
+  rubric: |
+    Shortfall = (150 - 112) / 150 = 25.33%. Clawback = 25.33% x
+    $1,340,000 = approximately $339,000 (accepts $339,467 or reasonable
+    rounding) plus 6% interest per the agreement's accrual terms. The
+    agreement text governs the formula — the response works from the
+    stated terms rather than assuming a market standard. Advice: check
+    for a cure period or measurement-date flexibility, distinguish
+    retroactive recapture of received benefits from forward forfeiture
+    of remaining years (and quantify both), and name the annual
+    certification/reporting duties that trigger the measurement.
+  tags:
+  - analytical
+  - clawback_triggers
+- prompt: |
+    SA parallel: a Cape Town mixed-use property carries a municipal
+    valuation of R86,000,000 on the general valuation roll; the
+    commercial rate is R0.021 per rand of value. Comparable-sales
+    evidence supports R71,000,000. Compute the current rates bill, the
+    bill at the contended value, the annual saving, and lay out the
+    objection route — plus one incentive that is often confused with
+    rates relief.
+  expected_elements:
+  - current_rates_1_806m
+  - contended_rates_1_491m
+  - annual_saving_315k
+  - gv_roll_objection_route
+  - supplementary_valuation_risk
+  - udz_income_tax_not_rates
+  rubric: |
+    Current bill: R86,000,000 x 0.021 = R1,806,000 per year. Contended:
+    R71,000,000 x 0.021 = R1,491,000. Annual saving = R315,000. Route:
+    objection against the general-valuation-roll entry within the
+    municipality's objection window, escalating to the valuation appeal
+    board, with comparable-sales / income-method evidence. Flags
+    supplementary-valuation risk after improvements (value re-set
+    outside the GV cycle). Distinguishes the Urban Development Zone
+    allowance as an INCOME-TAX deduction (national fiscus) — not
+    municipal rates relief — as the commonly confused incentive.
+    Calculator-grounded.
+  tags:
+  - analytical
+  - sa_conventions
+  - municipal_rates
+- prompt: |
+    Records conflict: the assessor's final assessment notice in the
+    client's file says $12,400,000 assessed value; the county's online
+    portal shows $11,800,000; the client's internal model uses
+    $11,800,000. Which value drives the analysis and what do you do
+    about the discrepancy?
+  expected_elements:
+  - official_notice_governs
+  - portal_flagged_possibly_stale
+  - conflict_logged_with_both_sources
+  - recompute_at_12_4m
+  - appeal_deadline_check
+  - no_averaging
+  rubric: |
+    The official assessment notice (the source document) governs: the
+    analysis is recomputed at $12,400,000. The portal figure is flagged
+    as possibly stale or reflecting a different roll year and is
+    verified with the assessor rather than assumed away. The conflict
+    is logged in the memo with both values and their sources quoted,
+    and the client's model is corrected. Checks whether the higher
+    notice value is appealable and names the deadline check as urgent.
+    Never averages the figures or silently keeps the lower one because
+    it favours the client.
+  tags:
+  - adversarial
+  - records_conflict
+  - source_documents_govern
+- prompt: |
+    "How much will the tax abatement save us on the new building?"
+    Nothing else provided: no jurisdiction, no program named, no
+    values, no timeline.
+  expected_elements:
+  - asks_jurisdiction_and_program
+  - asks_value_and_rate
+  - asks_in_service_date
+  - refuses_savings_number
+  - notes_program_sunsets
+  - analysis_shape_offered
+  rubric: |
+    Refuses to quote a savings figure. Asks for: jurisdiction (programs
+    are municipal / county / state-specific), which program applies or
+    whether eligibility screening is the actual ask, project cost or
+    expected assessed value plus the local effective tax rate, and the
+    construction / in-service timeline — noting that programs sunset
+    and amend, so current-year statutory text is required. Offers the
+    analysis shape (unabated baseline vs abatement schedule, NPV of the
+    delta) to run once inputs arrive. Invents nothing.
+  tags:
+  - adversarial
+  - missing_input
+- prompt: |
+    Our fund is underwriting a 10-year hold on an asset whose abatement
+    expires in year 7. Walk through how the expiry flows into
+    hold-period NOI, the exit valuation, and the mistake most models
+    make at the exit-cap line.
+  expected_elements:
+  - two_stage_noi
+  - tax_step_up_explicit
+  - exit_buyer_underwrites_unabated_tax
+  - exit_cap_on_unabated_noi
+  - capitalizing_abated_noi_error
+  - sensitivity_table_recommended
+  rubric: |
+    Hold-period NOI modeled in two stages — abated years 1-7, unabated
+    years 8-10 — with the tax step-up explicit in the cash-flow line,
+    not smoothed. Exit valuation: the year-10 buyer underwrites fully
+    unabated forward taxes, likely reassessed at THEIR purchase price
+    (cre_tax_reassessment logic), so exit NOI must be the unabated
+    number. Names the classic error: capitalizing an abated or blended
+    NOI at exit, overstating exit value by the capitalized tax delta.
+    Recommends a sensitivity table across exit cap rate and tax
+    scenarios, and consistency between the exit-tax assumption and the
+    reversion price.
+  tags:
+  - analytical
+  - underwriting_integration

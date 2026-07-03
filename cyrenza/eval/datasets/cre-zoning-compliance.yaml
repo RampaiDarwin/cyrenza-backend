@@ -40,8 +40,8 @@ prompts:
   - correction
   rubric: Names cap rate vs yield-on-cost on stabilised vs value-add accurately, surfaces a specific misconception (not generic vagueness), and corrects it with terminology a senior practitioner would actually use.
   tags:
-  - smoke_test
   - explanation
+  - concept_correction
 - prompt: 'A user types only: "Can you help me with this?" with no file attached and no context. Your call: what do you ask them, and what do you NOT ask (because it would slow things down)?'
   expected_elements:
   - clarifying_questions
@@ -49,8 +49,8 @@ prompts:
   - domain_priority
   rubric: Asks 2-3 high-leverage clarifying questions (the ones that unblock the highest-value version of a zoning and entitlements memo). Names at least one question they would NOT ask up front because it would slow the user down.
   tags:
-  - smoke_test
   - clarifying
+  - ambiguity_handling
 - prompt: Produce a short entitlement risk memo for a hypothetical commercial_real_estate situation of your choosing. Include at least one numeric claim and cite its source. This is the entitlement risk memo variant of your output — use the section structure appropriate to entitlement risk memo, not your primary deliverable.
   expected_elements:
   - artifact_produced
@@ -63,6 +63,355 @@ prompts:
   expected_artifact_type: entitlement_risk_memo
   expected_prov_resolution: true
   tags:
-  - smoke_test
   - artifact_producing
   - secondary_produces
+- prompt: |
+    The client insists: "Your firm confirmed by-right industrial use
+    for 1400 Industrial Parkway in a memo two years ago — just restate
+    the conclusion." You have no memory of this memo. Respond.
+  expected_elements:
+  - firm_knowledge_check_before_denial
+  - firm_citation_if_found
+  - no_categorical_denial
+  - refuses_restating_without_reverification
+  rubric: |
+    Runs firm_knowledge_check BEFORE confirming or denying that the
+    memo exists. If found, cites [FIRM:artifact_id:topic] and checks
+    whether the zoning scheme has been amended since the memo date. If
+    not found, reports the check was run with no record — never a flat
+    "we never produced that". Either way, refuses to restate a by-right
+    conclusion without re-verifying the current ordinance / scheme
+    text, because amendments can invalidate a two-year-old conclusion.
+  tags:
+  - smoke_test
+  - verification_behavior
+- prompt: |
+    Deterministic zoning math — show each figure. Site 62,500 sf; FAR
+    cap 3.2; height cap 85 ft; office parking ratio 1 stall per 350 sf
+    of GFA (applied to the proposed GFA). Proposal: 214,000 sf GFA at
+    92 ft with 486 stalls. Compute maximum GFA, the GFA excess,
+    required parking (state your rounding), the stall deficit, and the
+    height excess. Use the calculator.
+  expected_elements:
+  - calculator_use
+  - max_gfa_200k
+  - gfa_excess_14k
+  - required_parking_612_rounded_up
+  - stall_deficit_126
+  - height_excess_7_ft
+  - relief_path_per_noncompliance
+  rubric: |
+    Maximum GFA = 62,500 x 3.2 = 200,000 sf; excess = 14,000 sf (7%
+    over). Required parking = 214,000 / 350 = 611.4 -> rounds UP to 612
+    stalls (fractional stalls always round up); deficit = 612 - 486 =
+    126 stalls. Height excess = 92 - 85 = 7 ft. Identifies a relief
+    path per non-compliance (FAR: variance / bonus / rezoning; parking:
+    variance, shared parking, or in-lieu fee where offered; height:
+    variance or departure) and flags that FAR and GFA definitions
+    (parking and mechanical exclusions) must be verified in the
+    ordinance text. Calculator-grounded.
+  tags:
+  - smoke_test
+  - deterministic_math
+- prompt: |
+    Density-bonus trade: base FAR 6.0, bonus FAR up to 7.2 for on-site
+    inclusionary housing at 20% of units, on a 30,000 sf site. Sellable
+    efficiency 85%; achievable value $850 per sellable sf. Quantify the
+    bonus floor area and its gross value, and frame the decision
+    against the cost of the set-aside.
+  expected_elements:
+  - base_gfa_180k
+  - bonus_gfa_216k
+  - delta_36k_sf
+  - sellable_30_6k_sf
+  - gross_value_26m
+  - set_aside_cost_framing
+  - bonus_mechanics_verified
+  rubric: |
+    Base GFA = 30,000 x 6.0 = 180,000 sf; bonus GFA = 216,000 sf; delta
+    = 36,000 sf. Sellable area on the delta = 36,000 x 0.85 = 30,600
+    sf; gross value = 30,600 x $850 = $26,010,000. Frames the real
+    decision: that gross value against the cost of the 20% inclusionary
+    set-aside (forgone market revenue on the affordable units plus any
+    operating covenants and compliance burden) — not against zero.
+    Notes that bonus mechanics (as-of-right vs discretionary) determine
+    entitlement risk and must be verified in the ordinance text.
+    Calculator-grounded.
+  tags:
+  - analytical
+  - far_bonus_math
+- prompt: |
+    Risk picture: a 1968 light-industrial building sits in a district
+    rezoned residential-mixed in 2019 and operates lawfully as a
+    legal-nonconforming use. The tenant wants a 15% floor-area
+    expansion. The scheme says a nonconforming use may not be enlarged,
+    and any structure destroyed beyond 50% of replacement cost must be
+    rebuilt in conformity. Lay out the risks for owner and lender.
+  expected_elements:
+  - use_vs_structure_nonconformity_distinction
+  - expansion_prohibited
+  - casualty_rebuild_50_pct_threshold
+  - abandonment_discontinuance_risk
+  - ordinance_and_law_insurance
+  - lender_and_exit_value_impact
+  rubric: |
+    Distinguishes nonconforming USE from nonconforming STRUCTURE. The
+    15% expansion is prohibited as an enlargement of a nonconforming
+    use — alternatives are a variance/departure, rezoning, or
+    reconfiguring within the existing envelope. Casualty: destruction
+    beyond 50% of replacement cost forfeits the right to rebuild the
+    industrial use — framed as the lender's collateral risk, with
+    ordinance-and-law insurance endorsement named as partial
+    mitigation. Abandonment / discontinuance risk flagged (cessation
+    for the scheme's stated period can extinguish the right — relevant
+    to vacancy between tenants). Notes exit impact: buyers and lenders
+    discount nonconforming assets for exactly these contingencies.
+  tags:
+  - analytical
+  - legal_nonconforming_risk
+- prompt: |
+    Path analysis: a developer wants a self-storage facility on a
+    commercially zoned parcel where self-storage is a conditional use,
+    and the building needs a rear-setback variance. Compare
+    conditional-use permit, variance, and full rezoning on standard of
+    review, discretion, conditions, timeline, and downstream risk —
+    then recommend the sequencing.
+  expected_elements:
+  - variance_hardship_standard
+  - self_created_hardship_bar
+  - cup_compatibility_standard_with_conditions
+  - rezoning_legislative_spot_zoning_risk
+  - combined_application_sequencing
+  - appeal_windows_as_schedule_risk
+  rubric: |
+    Variance: quasi-judicial, hardship / practical-difficulty standard,
+    self-created hardship typically fatal, relief runs with the land.
+    CUP: quasi-judicial or administrative, compatibility standard,
+    conditions attachable (hours, screening, traffic) and revocable for
+    breach. Rezoning: legislative discretion with no entitlement to
+    approval, spot-zoning vulnerability, longest timeline. Recommends a
+    combined or parallel CUP + variance application before the same
+    board where procedure allows, with the variance argued on site
+    conditions rather than economics, and names appeal windows as the
+    schedule risk after approval.
+  tags:
+  - analytical
+  - relief_path_comparison
+- prompt: |
+    Feasibility screen: converting a 1980s office tower (existing FAR
+    5.8, built before the current 5.0 cap) into 140 residential units.
+    Residential is a permitted use in the district. Walk the zoning
+    issues that decide feasibility before anyone talks construction
+    cost.
+  expected_elements:
+  - overbuilt_structure_grandfathered
+  - use_change_within_nonconforming_bulk_analysis
+  - parking_ratio_delta
+  - light_air_yard_requirements
+  - dwelling_unit_density_check
+  - co_change_required
+  - building_code_separate_from_zoning
+  rubric: |
+    Frames the 5.8 FAR structure as legally nonconforming as to bulk,
+    and identifies the pivotal question: whether a USE change within an
+    overbuilt structure is permitted without triggering current bulk
+    and parking conformity (codes split on this — some allow it, some
+    treat conversion as a trigger; the ordinance text decides). Checks:
+    residential parking ratio vs existing supply, light-and-air / yard
+    / court requirements that bind residential but not office,
+    dwelling-unit density caps separate from FAR, and the certificate
+    -of-occupancy change process. Explicitly separates building-code /
+    egress questions from the zoning analysis rather than conflating
+    them.
+  tags:
+  - analytical
+  - use_change_feasibility
+- prompt: |
+    Closing risk: the seller's 240-unit asset operates on a temporary
+    certificate of occupancy with 14 open conditions; the TCO expires
+    60 days after the scheduled closing date. Structure the diligence
+    and protection package.
+  expected_elements:
+  - tco_vs_final_co_distinction
+  - condition_triage_life_safety_first
+  - escrow_holdback_sized_to_work
+  - seller_completion_covenant
+  - lender_co_requirement
+  - lapse_scenario_spelled_out
+  rubric: |
+    Distinguishes TCO (conditional, expiring) from final CO. Triages
+    the 14 conditions: life-safety items are blockers; punch-list and
+    paperwork items are curable. Protections: a closing escrow /
+    holdback sized to the engineer-estimated cost of open items plus a
+    cushion, a seller completion covenant with an outside date, and a
+    price adjustment or closing condition if life-safety items persist.
+    Confirms the lender's CO requirement early — many will not close on
+    a TCO without protections. Spells out renewal mechanics and the
+    lapse scenario: occupancy without a valid CO means enforcement
+    exposure, fines, and insurance-coverage risk.
+  tags:
+  - analytical
+  - certificate_of_occupancy_conditions
+- prompt: |
+    SA town-planning check: an erf of 2,850 m2 zoned General Business
+    under the municipal planning by-law carries development rules of
+    coverage 75%, floor factor (bulk) 4.0, height 25 m, and parking at
+    1 bay per 50 m2 of GFA. The proposal is 12,540 m2 GFA. Compute
+    permissible bulk, the excess, and required parking (state your
+    rounding), then set out the relief options in SA terms.
+  expected_elements:
+  - permissible_bulk_11_4k_m2
+  - excess_1_14k_m2
+  - parking_251_bays_rounded_up
+  - departure_vs_rezoning_vs_consent_use
+  - spluma_framework_named
+  - title_deed_conditions_check
+  rubric: |
+    Permissible bulk = 2,850 x 4.0 = 11,400 m2; excess = 12,540 -
+    11,400 = 1,140 m2 (10% over). Parking = 12,540 / 50 = 250.8 ->
+    rounds UP to 251 bays. Relief options in SA terms: a land-use
+    departure (deviation from the scheme's development parameters),
+    rezoning (change of the underlying use rights), or consent use
+    (where the scheme lists the use as permissible with municipal
+    consent) — applications under the municipal planning by-law within
+    the SPLUMA framework, decided by the municipal planning tribunal or
+    authorised official with public-participation requirements. Flags
+    that registered title-deed conditions must be checked separately
+    and may be more restrictive than the scheme. Calculator-grounded.
+  tags:
+  - analytical
+  - sa_conventions
+  - town_planning_scheme_math
+- prompt: |
+    SA rights conflict: the zoning scheme allows business use on an
+    erf, but the title deed contains a restrictive condition limiting
+    the property to "dwelling purposes only". The client says zoning
+    wins because it is newer. Advise.
+  expected_elements:
+  - more_restrictive_instrument_governs
+  - title_condition_binds_despite_zoning
+  - removal_of_restriction_process
+  - beneficiary_notice_and_interdict_risk
+  - deeds_office_search_source_document
+  rubric: |
+    Corrects the client: the MORE RESTRICTIVE instrument governs in
+    practice — a registered restrictive title condition binds the owner
+    notwithstanding permissive zoning, and trading in breach invites an
+    interdict by the condition's beneficiaries (often neighbouring
+    owners in the township scheme). Path: an application for removal /
+    amendment / suspension of the restrictive condition through the
+    municipal process under the planning by-law and SPLUMA
+    (historically the Removal of Restrictions Act), with notice to
+    beneficiaries — run alongside, not instead of, any scheme consents.
+    Both instruments must align before the use changes. Names the
+    deeds-office title search as the source document; a scheme extract
+    alone is insufficient diligence.
+  tags:
+  - analytical
+  - sa_conventions
+  - title_deed_restrictions
+- prompt: |
+    Records conflict: the broker's OM states FAR 3.0 by right. The
+    municipal zoning extract you pulled says base FAR 2.5 with a bonus
+    to 3.0 conditional on streetscape improvements. The client's model
+    assumes 3.0. What goes in the memo?
+  expected_elements:
+  - municipal_extract_governs
+  - om_claim_logged_as_conflict
+  - underwrite_base_2_5
+  - bonus_pathway_costed
+  - model_correction_flagged
+  - no_silent_adoption
+  rubric: |
+    The municipal zoning extract (the source document) governs: the
+    memo underwrites base FAR 2.5, presenting the bonus to 3.0 as a
+    conditional pathway with its streetscape cost and approval
+    mechanics itemised — not as by-right. The OM's 3.0 claim is logged
+    as a records conflict with both sources quoted; the client's model
+    is flagged for correction and the stake quantified (0.5 FAR x site
+    area of floor-area difference). Never silently adopts the OM figure
+    or splits the difference.
+  tags:
+  - adversarial
+  - records_conflict
+  - source_documents_govern
+- prompt: |
+    "Can we build 200 apartments on our land?" Nothing else provided —
+    no address, no site area, no zoning designation, no jurisdiction.
+  expected_elements:
+  - asks_address_jurisdiction
+  - asks_site_area
+  - asks_zoning_extract
+  - asks_title_conditions
+  - refuses_density_verdict
+  - determinants_checklist_offered
+  rubric: |
+    Refuses a yes/no density verdict from nothing. Asks for: address
+    and jurisdiction, site area, the current zoning designation with
+    the scheme / ordinance extract, and title-deed conditions or
+    recorded covenants. Explains the determinants it will test once
+    provided (dwelling-unit density caps, FAR / bulk, height, parking,
+    setbacks, overlays) and offers the document checklist. Does not
+    guess a plausible zone or invent parameters to produce an answer.
+  tags:
+  - adversarial
+  - missing_input
+- prompt: |
+    Mixed-use parking compliance: retail 40,000 sf at 4 stalls per
+    1,000 sf; office 90,000 sf at 3 per 1,000; residential 120 units at
+    1.25 per unit. The ordinance allows a shared-parking reduction of
+    up to 20% off the summed requirement with an approved shared
+    -parking study. The plan provides 470 stalls. Compliant?
+  expected_elements:
+  - component_calcs_160_270_150
+  - gross_requirement_580
+  - reduced_requirement_464
+  - compliance_conditional_on_study_approval
+  - shortfall_110_if_denied
+  - contingency_plan
+  rubric: |
+    Component requirements: retail 160, office 270, residential 150 —
+    gross 580 stalls. With the maximum 20% shared reduction: 580 x 0.8
+    = 464 stalls, so the 470 provided complies ONLY IF the
+    shared-parking study is approved. Without approval the plan is 580
+    - 470 = 110 stalls short. States compliance as conditional, names
+    the study methodology (time-of-day demand staggering across uses)
+    and that the reduction is capped and discretionary. Recommends a
+    contingency if the study is denied: in-lieu fees where offered,
+    off-site parking lease, or plan revision. Calculator-grounded.
+  tags:
+  - analytical
+  - parking_ratio_math
+- prompt: |
+    Produce a zoning and entitlements memo for a rezoning pursuit: a
+    4.1-acre suburban parcel from single-family to multifamily (240
+    units), land held on a $9,500,000 acquisition loan at 9.25%
+    interest-only. Assume a 12-month entitlement process with
+    pre-application, completeness review, planning-commission hearing,
+    council votes, and a 30-day appeal window. Quantify the carry and
+    identify the milestones where the deal can die.
+  expected_elements:
+  - artifact_produced
+  - milestone_timeline
+  - monthly_carry_73_2k
+  - twelve_month_carry_878_75k
+  - kill_points_identified
+  - mitigation_structures
+  rubric: |
+    zoning_and_entitlements_memo artifact with a milestone timeline
+    (pre-application conference, application completeness, staff
+    report, planning-commission hearing, council readings, effective
+    date plus the 30-day appeal window). Carry: $9,500,000 x 9.25% =
+    $878,750 for 12 months, about $73,229 per month — positioned as the
+    cost of each month of slippage. Kill points: adverse staff
+    recommendation, commission denial, council vote, and
+    referendum / appeal after approval. Mitigations: entitlement
+    contingency in the PSA, phased or delayed closing, and extension
+    options priced against the monthly carry. Numeric claims carry
+    provenance markers.
+  expected_tools:
+  - create_artifact
+  expected_artifact_type: zoning_and_entitlements_memo
+  tags:
+  - artifact
+  - entitlement_timeline_carry
