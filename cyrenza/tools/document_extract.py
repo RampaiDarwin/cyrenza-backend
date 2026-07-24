@@ -116,6 +116,7 @@ class DocumentExtractTool(BaseTool):
 
             extraction = await read_file_with_quality(
                 storage_path=file_row.storage_path,
+                storage_backend=file_row.storage_backend,
                 document_type=file_row.document_type,
                 pages=args.get("pages"),
             )

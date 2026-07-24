@@ -9,6 +9,11 @@ from decimal import Decimal
 import structlog
 from sqlalchemy import delete, select
 
+from cyrenza.cre.source_tables import (
+    SUPPORTED_CRE_TABLE_TYPES,
+    read_cre_table_candidates,
+    table_source_locator,
+)
 from cyrenza.cre.tables import replace_table_rows
 from cyrenza.models import (
     DealDocumentRow,
@@ -74,8 +79,6 @@ async def ingest_operating_statement_document(
 
 async def _ingest(deal_document_id: str, *, session_factory):
     from cyrenza.db import grant_rls_system_access
-    from cyrenza.tools.vault.tabular import read_tabular
-
     async with session_factory() as session:
         await grant_rls_system_access(session)
         document = await session.get(DealDocumentRow, deal_document_id)
@@ -89,7 +92,7 @@ async def _ingest(deal_document_id: str, *, session_factory):
             return OperatingStatementIngestionResult(
                 status="failed", error="Deal or Vault source not found",
             )
-        if file_row.document_type not in {"csv", "xlsx"}:
+        if file_row.document_type not in SUPPORTED_CRE_TABLE_TYPES:
             document.extraction_status = "requires_advanced"
             await session.commit()
             return OperatingStatementIngestionResult(status="requires_advanced")
@@ -97,14 +100,23 @@ async def _ingest(deal_document_id: str, *, session_factory):
         document.extraction_status = "processing"
         await session.commit()
         await grant_rls_system_access(session)
-        table = await read_tabular(
-            storage_path=file_row.storage_path,
-            storage_backend=file_row.storage_backend,
-            document_type=file_row.document_type,
-            max_rows=5000,
-        )
-        if table.get("error"):
-            raise RuntimeError(str(table["error"]))
+        candidates = await read_cre_table_candidates(file_row, max_rows=5000)
+        table = _select_table(candidates)
+        if table is None:
+            error = (
+                "Required T-12 columns were not recognized"
+                if candidates
+                else "No reviewable operating-statement table was found"
+            )
+            document.extraction_status = "needs_mapping"
+            metadata = dict(document.metadata_ or {})
+            metadata["cre_extraction_error"] = error
+            document.metadata_ = metadata
+            await session.commit()
+            return OperatingStatementIngestionResult(
+                status="needs_mapping",
+                error=error,
+            )
 
         headers, source_rows, header_row = _statement_grid(table)
         layout = _statement_layout(headers)
@@ -130,7 +142,7 @@ async def _ingest(deal_document_id: str, *, session_factory):
             headers=headers,
             source_rows=source_rows,
             layout=layout,
-            sheet_name=table.get("sheet"),
+            source_locator=table_source_locator(table),
             period_start=period_start,
             period_end=period_end,
         )
@@ -169,6 +181,7 @@ async def _ingest(deal_document_id: str, *, session_factory):
             "cre_statement_layout": layout,
             "cre_statement_total_checks": total_checks,
             "cre_row_count": len(rows),
+            "cre_extraction_quality": dict(table.get("quality") or {}),
         })
         metadata.pop("cre_extraction_error", None)
         document.metadata_ = metadata
@@ -227,9 +240,26 @@ def _statement_layout(headers: list[str]) -> dict:
     return {"line_item": line_item, "months": months, "total": total}
 
 
+def _select_table(candidates: list[dict]) -> dict | None:
+    ranked = []
+    for candidate in candidates:
+        headers, rows, _ = _statement_grid(candidate)
+        layout = _statement_layout(headers)
+        if layout["line_item"] is None or not (
+            layout["months"] or layout["total"] is not None
+        ):
+            continue
+        ranked.append((
+            len(layout["months"]) + int(layout["total"] is not None),
+            len(rows),
+            candidate,
+        ))
+    return max(ranked, key=lambda item: (item[0], item[1]))[2] if ranked else None
+
+
 def _build_statement_rows(
     *, tenant_id, deal_id, document_id, currency, headers, source_rows, layout,
-    sheet_name, period_start, period_end,
+    source_locator, period_start, period_end,
 ) -> tuple[list[OperatingStatementLineRow], list[dict]]:
     result: list[OperatingStatementLineRow] = []
     total_checks: list[dict] = []
@@ -292,7 +322,7 @@ def _build_statement_rows(
             normalization_adjustment=(normalized_amount - amount) if normalized_amount != amount else None,
             normalized_amount=normalized_amount,
             normalization_reason=normalization_reason,
-            source_locator={"sheet": sheet_name, "normalized_row": position},
+            source_locator={**source_locator, "normalized_row": position},
             raw_values=raw,
             confidence=0.94 if stated_total is not None else 0.90,
         ))

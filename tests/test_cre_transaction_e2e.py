@@ -13,6 +13,7 @@ from tests.conftest import auth_headers
 async def test_acquisition_from_documents_to_firm_intelligence(
     test_client, monkeypatch,
 ) -> None:
+    from cyrenza.cre.lease_ingestion import ingest_lease_document
     from cyrenza.cre.operating_statement_ingestion import (
         ingest_operating_statement_document,
     )
@@ -69,6 +70,18 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             status="ready",
             owner_id="test-user-123",
         )
+        lease_file = VaultFileRow(
+            id="file-transaction-lease",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            filename="anchor-tenant-executed-lease.pdf",
+            document_type="pdf",
+            content_type="application/pdf",
+            size_bytes=4096,
+            storage_path="test/anchor-tenant-executed-lease.pdf",
+            status="ready",
+            owner_id="test-user-123",
+        )
         rent_document = DealDocumentRow(
             id="document-transaction-rent",
             tenant_id="test-tenant-456",
@@ -90,9 +103,19 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             is_primary=True,
             linked_by_user_id="test-user-123",
         )
+        lease_document = DealDocumentRow(
+            id="document-transaction-lease",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            deal_id=deal.id,
+            vault_file_id=lease_file.id,
+            document_kind="lease",
+            extraction_status="pending",
+            linked_by_user_id="test-user-123",
+        )
         session.add_all([
-            property_row, deal, rent_file, statement_file,
-            rent_document, statement_document,
+            property_row, deal, rent_file, statement_file, lease_file,
+            rent_document, statement_document, lease_document,
         ])
         await session.commit()
 
@@ -134,14 +157,49 @@ async def test_acquisition_from_documents_to_firm_intelligence(
         "cyrenza.tools.vault.tabular.read_tabular",
         AsyncMock(side_effect=_read_tabular),
     )
+    monkeypatch.setattr(
+        "cyrenza.vault.reader.read_file_with_quality",
+        AsyncMock(return_value={
+            "text": "Anchor Tenant executed lease",
+            "quality": {
+                "method": "digital",
+                "confidence": 0.95,
+                "ocr_used": False,
+                "page_count": 24,
+                "has_tables": True,
+            },
+            "tables": [{
+                "page": 14,
+                "headers": [
+                    "Suite", "Tenant", "GLA sqm", "Current Monthly Rent",
+                    "Lease Expiry", "Recovery Type",
+                ],
+                "rows": [
+                    [
+                        "100", "Anchor Tenant", "4500", "140000",
+                        "31/05/2031", "Gross",
+                    ],
+                    [
+                        "101", "Local Services", "2500", "75000",
+                        "30/06/2029", "Gross",
+                    ],
+                ],
+            }],
+        }),
+    )
     rent_result = await ingest_rent_roll_document(
         "document-transaction-rent", session_factory=factory,
     )
     statement_result = await ingest_operating_statement_document(
         "document-transaction-t12", session_factory=factory,
     )
+    lease_result = await ingest_lease_document(
+        "document-transaction-lease", session_factory=factory,
+    )
     assert rent_result.status == "extracted"
     assert statement_result.status == "extracted"
+    assert lease_result.status == "extracted"
+    assert lease_result.variance_count == 1
 
     sync = await test_client.post(
         "/v1/deals/deal-transaction-e2e/diligence/issues/sync",
@@ -153,7 +211,18 @@ async def test_acquisition_from_documents_to_firm_intelligence(
         headers=auth_headers(),
     )
     assert issues.status_code == 200
-    for issue in issues.json()["issues"]:
+    issue_rows = issues.json()["issues"]
+    assert len(issue_rows) == 1
+    assert issue_rows[0]["evidence"][1]["source_locator"] == {
+        "page": 14,
+        "table": 1,
+        "normalized_row": 1,
+    }
+    assert issue_rows[0]["evidence"][2]["source_locator"] == {
+        "sheet": "Rent Roll",
+        "normalized_row": 1,
+    }
+    for issue in issue_rows:
         resolved = await test_client.patch(
             f"/v1/deals/deal-transaction-e2e/diligence/issues/{issue['issue_id']}",
             headers=auth_headers(),

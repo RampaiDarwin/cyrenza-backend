@@ -10,6 +10,11 @@ import structlog
 from sqlalchemy import delete
 
 from cyrenza.cre.reconciliation import reconcile_deal_leases
+from cyrenza.cre.source_tables import (
+    SUPPORTED_CRE_TABLE_TYPES,
+    read_cre_table_candidates,
+    table_source_locator,
+)
 from cyrenza.cre.tables import replace_table_rows
 from cyrenza.models import (
     DealDocumentRow,
@@ -69,8 +74,6 @@ async def ingest_rent_roll_document(
 
 async def _ingest(deal_document_id: str, *, session_factory) -> RentRollIngestionResult:
     from cyrenza.db import grant_rls_system_access
-    from cyrenza.tools.vault.tabular import read_tabular
-
     async with session_factory() as session:
         await grant_rls_system_access(session)
         document = await session.get(DealDocumentRow, deal_document_id)
@@ -84,7 +87,7 @@ async def _ingest(deal_document_id: str, *, session_factory) -> RentRollIngestio
             return RentRollIngestionResult(
                 status="failed", error="Deal or Vault source not found",
             )
-        if file_row.document_type not in {"csv", "xlsx"}:
+        if file_row.document_type not in SUPPORTED_CRE_TABLE_TYPES:
             document.extraction_status = "requires_advanced"
             await session.commit()
             return RentRollIngestionResult(status="requires_advanced")
@@ -93,14 +96,22 @@ async def _ingest(deal_document_id: str, *, session_factory) -> RentRollIngestio
         await session.commit()
         await grant_rls_system_access(session)
 
-        table = await read_tabular(
-            storage_path=file_row.storage_path,
-            storage_backend=file_row.storage_backend,
-            document_type=file_row.document_type,
-            max_rows=5000,
-        )
-        if table.get("error"):
-            raise RuntimeError(str(table["error"]))
+        candidates = await read_cre_table_candidates(file_row, max_rows=5000)
+        table = _select_table(candidates)
+        if table is None:
+            error = (
+                "Required rent-roll columns were not recognized"
+                if candidates else "No reviewable rent-roll table was found"
+            )
+            document.extraction_status = "needs_mapping"
+            metadata = dict(document.metadata_ or {})
+            metadata["cre_extraction_error"] = error
+            document.metadata_ = metadata
+            await session.commit()
+            return RentRollIngestionResult(
+                status="needs_mapping",
+                error=error,
+            )
 
         normalized = table.get("normalized") or {}
         headers = list(normalized.get("headers") or table.get("headers") or [])
@@ -125,7 +136,7 @@ async def _ingest(deal_document_id: str, *, session_factory) -> RentRollIngestio
             headers=headers,
             source_rows=source_rows,
             mapping=mapping,
-            sheet_name=table.get("sheet"),
+            source_locator=table_source_locator(table),
         )
         if not rows:
             raise RuntimeError("No rent-roll records remained after normalization")
@@ -164,6 +175,7 @@ async def _ingest(deal_document_id: str, *, session_factory) -> RentRollIngestio
             "cre_normalization_notes": list(normalized.get("notes") or []),
             "cre_totals_check": list(normalized.get("totals_check") or []),
             "cre_row_count": len(rows),
+            "cre_extraction_quality": dict(table.get("quality") or {}),
             "cre_lease_reconciliation_variance_count": lease_variance_count,
         })
         metadata.pop("cre_extraction_error", None)
@@ -233,8 +245,35 @@ def _mapping_is_usable(mapping: dict[str, int]) -> bool:
     return has_identity and has_economics
 
 
+def _select_table(candidates: list[dict]) -> dict | None:
+    ranked = []
+    for candidate in candidates:
+        headers = list(
+            (candidate.get("normalized") or {}).get("headers")
+            or candidate.get("headers")
+            or []
+        )
+        mapping = _map_headers(headers)
+        if _mapping_is_usable(mapping):
+            ranked.append((
+                len(mapping),
+                len((candidate.get("normalized") or {}).get("rows")
+                    or candidate.get("rows")
+                    or []),
+                candidate,
+            ))
+    return max(ranked, key=lambda item: (item[0], item[1]))[2] if ranked else None
+
+
 def _build_rows(
-    *, tenant_id, deal_id, document_id, headers, source_rows, mapping, sheet_name,
+    *,
+    tenant_id,
+    deal_id,
+    document_id,
+    headers,
+    source_rows,
+    mapping,
+    source_locator,
 ) -> list[RentRollEntryRow]:
     result: list[RentRollEntryRow] = []
     for position, source_row in enumerate(source_rows, start=1):
@@ -297,7 +336,7 @@ def _build_rows(
             security_deposit=_decimal_cell(source_row, mapping.get("security_deposit")),
             concessions=_decimal_cell(source_row, mapping.get("concessions")),
             arrears=_decimal_cell(source_row, mapping.get("arrears")),
-            source_locator={"sheet": sheet_name, "normalized_row": position},
+            source_locator={**source_locator, "normalized_row": position},
             raw_values=raw,
             confidence=0.88 if derived else 0.94,
         ))

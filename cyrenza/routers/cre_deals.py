@@ -741,7 +741,8 @@ def _serialize_issue(row: DealDiligenceIssueRow) -> dict[str, Any]:
 def _schedule_document_ingestion(
     document: DealDocumentRow, vault_file: VaultFileRow,
 ) -> None:
-    if vault_file.document_type not in {"csv", "xlsx"}:
+    from cyrenza.cre.source_tables import SUPPORTED_CRE_TABLE_TYPES
+    if vault_file.document_type not in SUPPORTED_CRE_TABLE_TYPES:
         return
     from cyrenza.observability.task_manager import spawn
     if document.document_kind == "rent_roll":

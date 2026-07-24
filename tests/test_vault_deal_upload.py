@@ -195,7 +195,7 @@ async def test_tabular_lease_upload_schedules_abstraction(
 
 
 @pytest.mark.asyncio
-async def test_pdf_lease_is_explicitly_routed_to_advanced_extraction(
+async def test_pdf_lease_is_scheduled_for_cre_extraction(
     test_client, monkeypatch,
 ) -> None:
     scheduled: list[str] = []
@@ -223,5 +223,5 @@ async def test_pdf_lease_is_explicitly_routed_to_advanced_extraction(
         f"/v1/deals/{deal_id}/documents", headers=auth_headers(),
     )
     assert documents.status_code == 200
-    assert documents.json()["documents"][0]["extraction_status"] == "requires_advanced"
-    assert "cre_lease_ingest" not in scheduled
+    assert documents.json()["documents"][0]["extraction_status"] == "pending"
+    assert "cre_lease_ingest" in scheduled

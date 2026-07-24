@@ -180,6 +180,7 @@ async def read_file_with_quality(
     storage_path: str,
     document_type: str,
     pages: str | None = None,
+    storage_backend: str | None = None,
 ) -> dict[str, Any]:
     """Read content + tables + quality metadata. Used by document_extract tool."""
     global _last_extraction_method, _last_ocr_used
@@ -189,7 +190,7 @@ async def read_file_with_quality(
     from cyrenza.vault.storage import read_file_bytes
 
     try:
-        raw_bytes = await read_file_bytes(storage_path)
+        raw_bytes = await read_file_bytes(storage_path, backend=storage_backend)
     except FileNotFoundError:
         return {
             "text": "[File not found in storage]", "tables": [],

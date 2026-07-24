@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from cyrenza.cre.queries import clear_primary_document, find_deal_document
+from cyrenza.cre.source_tables import SUPPORTED_CRE_TABLE_TYPES
 from cyrenza.models import DealDocumentRow, DealRow, VaultFileRow
 
 VALID_DOCUMENT_KINDS = frozenset({
@@ -107,7 +108,7 @@ async def link_vault_file_to_deal(
         document_kind in {
             "rent_roll", "operating_statement", "lease", "lease_amendment",
         }
-        and vault_file.document_type not in {"csv", "xlsx"}
+        and vault_file.document_type not in SUPPORTED_CRE_TABLE_TYPES
     ):
         row.extraction_status = "requires_advanced"
     vault_file.entity_type = "deal"

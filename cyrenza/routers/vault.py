@@ -1204,7 +1204,7 @@ async def upload_vault_file(
         and document_kind in {
             "rent_roll", "operating_statement", "lease", "lease_amendment",
         }
-        and file_info.document_type in {"csv", "xlsx"}
+        and file_info.document_type in {"csv", "xlsx", "pdf", "docx"}
     ):
         if document_kind == "rent_roll":
             from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document

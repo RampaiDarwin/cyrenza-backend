@@ -5,7 +5,13 @@ from decimal import Decimal
 
 import pytest
 
-from cyrenza.models import DealVarianceRow
+from cyrenza.models import (
+    DealDocumentRow,
+    DealVarianceRow,
+    LeaseRecordRow,
+    RentRollEntryRow,
+    VaultFileRow,
+)
 from tests.conftest import auth_headers
 
 
@@ -78,6 +84,71 @@ async def test_material_variance_promotes_to_diligence_issue(test_client) -> Non
     deal_id = await _create_deal(test_client)
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
+        lease_file = VaultFileRow(
+            id="lease-evidence-file",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            filename="executed-lease.pdf",
+            storage_path="test/executed-lease.pdf",
+            document_type="pdf",
+            content_type="application/pdf",
+            size_bytes=100,
+            status="ready",
+            owner_id="test-user-123",
+        )
+        rent_file = VaultFileRow(
+            id="rent-evidence-file",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            filename="rent-roll.xlsx",
+            storage_path="test/rent-roll.xlsx",
+            document_type="xlsx",
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            size_bytes=100,
+            status="ready",
+            owner_id="test-user-123",
+        )
+        lease_document = DealDocumentRow(
+            id="lease-evidence-document",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            deal_id=deal_id,
+            vault_file_id=lease_file.id,
+            document_kind="lease",
+            extraction_status="extracted",
+        )
+        rent_document = DealDocumentRow(
+            id="rent-evidence-document",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            deal_id=deal_id,
+            vault_file_id=rent_file.id,
+            document_kind="rent_roll",
+            extraction_status="extracted",
+        )
+        session.add_all([lease_file, rent_file, lease_document, rent_document])
+        session.add_all([
+            LeaseRecordRow(
+                id="lease-evidence-record",
+                tenant_id="test-tenant-456",
+                deal_id=deal_id,
+                deal_document_id=lease_document.id,
+                record_key="suite-210",
+                record_type="lease",
+                tenant_name="Anchor Tenant",
+                source_locator={"page": 14, "table": 1, "normalized_row": 2},
+            ),
+            RentRollEntryRow(
+                id="rent-evidence-record",
+                tenant_id="test-tenant-456",
+                deal_id=deal_id,
+                deal_document_id=rent_document.id,
+                record_key="suite-210",
+                tenant_name="Anchor Tenant",
+                occupancy_status="occupied",
+                source_locator={"sheet": "Rent Roll", "normalized_row": 12},
+            ),
+        ])
         session.add(DealVarianceRow(
             id="material-variance",
             tenant_id="test-tenant-456",
@@ -86,8 +157,14 @@ async def test_material_variance_promotes_to_diligence_issue(test_client) -> Non
             canonical_key="suite-210:base_rent_monthly",
             left_label="Executed lease",
             right_label="Rent roll",
-            left_value="125000",
-            right_value="100000",
+            left_value={
+                "value": "125000",
+                "lease_record_id": "lease-evidence-record",
+            },
+            right_value={
+                "value": "100000",
+                "rent_roll_entry_id": "rent-evidence-record",
+            },
             financial_impact=Decimal("300000"),
             currency="ZAR",
             materiality="material",
@@ -110,3 +187,20 @@ async def test_material_variance_promotes_to_diligence_issue(test_client) -> Non
     assert issue["source_variance_id"] == "material-variance"
     assert issue["category"] == "data_reconciliation"
     assert issue["severity"] == "high"
+    assert issue["description"] == (
+        "Executed lease reports 125000; Rent roll reports 100000."
+    )
+    assert issue["evidence"][1] == {
+        "type": "source_record",
+        "side": "left",
+        "record_type": "lease",
+        "record_id": "lease-evidence-record",
+        "deal_document_id": "lease-evidence-document",
+        "vault_file_id": "lease-evidence-file",
+        "document_kind": "lease",
+        "source_locator": {"page": 14, "table": 1, "normalized_row": 2},
+    }
+    assert issue["evidence"][2]["vault_file_id"] == "rent-evidence-file"
+    assert issue["evidence"][2]["source_locator"] == {
+        "sheet": "Rent Roll", "normalized_row": 12,
+    }

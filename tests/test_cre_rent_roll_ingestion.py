@@ -7,7 +7,11 @@ import pytest
 from sqlalchemy import select
 
 
-async def _seed_rent_roll_document(test_client) -> tuple[str, str]:
+async def _seed_rent_roll_document(
+    test_client,
+    *,
+    document_type: str = "xlsx",
+) -> tuple[str, str]:
     from cyrenza.models import DealDocumentRow, DealRow, PropertyRow, VaultFileRow
 
     factory = test_client._transport.app.state.session_factory_test
@@ -35,8 +39,8 @@ async def _seed_rent_roll_document(test_client) -> tuple[str, str]:
             id="file-auto-rent-roll",
             tenant_id="test-tenant-456",
             workspace_id="test-ws-001",
-            filename="lund-pointe-rent-roll.xlsx",
-            document_type="xlsx",
+            filename=f"lund-pointe-rent-roll.{document_type}",
+            document_type=document_type,
             size_bytes=2048,
             storage_path="test/lund-pointe-rent-roll.xlsx",
             status="ready",
@@ -155,3 +159,68 @@ async def test_unrecognized_rent_roll_requires_mapping(test_client, monkeypatch)
         document = await session.get(DealDocumentRow, document_id)
         assert document.extraction_status == "needs_mapping"
         assert "Required rent-roll columns" in document.metadata_["cre_extraction_error"]
+
+
+@pytest.mark.asyncio
+async def test_pdf_rent_roll_table_flows_into_review_rows(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
+    from cyrenza.models import DealDocumentRow, RentRollEntryRow
+
+    deal_id, document_id = await _seed_rent_roll_document(
+        test_client, document_type="pdf",
+    )
+    monkeypatch.setattr(
+        "cyrenza.vault.reader.read_file_with_quality",
+        AsyncMock(return_value={
+            "text": "Lund Pointe rent roll",
+            "quality": {
+                "method": "digital",
+                "confidence": 0.95,
+                "ocr_used": False,
+                "page_count": 4,
+                "has_tables": True,
+            },
+            "tables": [
+                {
+                    "page": 1,
+                    "headers": ["Summary", "Value"],
+                    "rows": [["Units", "2"]],
+                },
+                {
+                    "page": 3,
+                    "headers": [
+                        "Suite", "Tenant Name", "GLA sqm",
+                        "Monthly Rent", "Lease Expiry", "Status",
+                    ],
+                    "rows": [
+                        ["100", "MegaBank Corp", "4500", "R150000", "31/05/2031", "Occupied"],
+                        ["101", "Local Dentist", "2500", "R75000", "30/06/2029", "Occupied"],
+                    ],
+                },
+            ],
+        }),
+    )
+
+    factory = test_client._transport.app.state.session_factory_test
+    result = await ingest_rent_roll_document(
+        document_id, session_factory=factory,
+    )
+    assert result.status == "extracted"
+    assert result.row_count == 2
+
+    async with factory() as session:
+        rows = list((await session.scalars(
+            select(RentRollEntryRow)
+            .where(RentRollEntryRow.deal_id == deal_id)
+            .order_by(RentRollEntryRow.record_key)
+        )).all())
+        assert rows[0].source_locator == {
+            "page": 3, "table": 2, "normalized_row": 1,
+        }
+        assert rows[1].tenant_name == "Local Dentist"
+
+        document = await session.get(DealDocumentRow, document_id)
+        assert document.extraction_status == "extracted"
+        assert document.metadata_["cre_extraction_quality"]["method"] == "digital"
