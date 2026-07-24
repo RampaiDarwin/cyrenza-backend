@@ -231,7 +231,7 @@ class CalculatorTool(BaseTool):
 
             elif op.startswith("cre_"):
                 # Deterministic CRE underwriting math — thin adapters over
-                # cyrenza.finance.cre_underwriting (the capability-diagnosis #1
+                # cyrenza.cre.financial_engine
                 # fix: DSCR / NOI / WALT / loan sizing computed by tested
                 # functions, never by the model in prose).
                 return ToolResult.success({"operation": op, **_execute_cre(op, values)})
@@ -360,13 +360,12 @@ def _compute_irr(cash_flows: list[float], max_iterations: int = 1000, tolerance:
 
 def _execute_cre(op: str, values: dict[str, Any]) -> dict[str, Any]:
     """CRE underwriting operations — thin adapters over the deterministic
-    library in :mod:`cyrenza.finance.cre_underwriting` (the sanctioned shared
-    finance-helper package, same pattern as fx_rates).
+    library in :mod:`cyrenza.cre.financial_engine`.
 
     Raises ValueError on missing/invalid inputs; the caller's except turns
     that into a guiding ToolResult.error so the model self-corrects.
     """
-    from cyrenza.finance import cre_underwriting as cre
+    from cyrenza.cre import financial_engine as cre
 
     def need(*keys: str) -> None:
         missing = [k for k in keys if values.get(k) is None]
@@ -514,7 +513,7 @@ def _execute_cre(op: str, values: dict[str, Any]) -> dict[str, Any]:
 
     if op == "cre_hidden_risk_scan":
         need("deal")
-        from cyrenza.finance.hidden_risks import scan_hidden_risks
+        from cyrenza.cre.hidden_risks import scan_hidden_risks
 
         scan = scan_hidden_risks(values["deal"])
         return {"summary": scan.summary(), "findings": scan.to_rows()}
@@ -531,7 +530,7 @@ def _execute_cre(op: str, values: dict[str, Any]) -> dict[str, Any]:
 
     if op == "cre_variance_register":
         need("figures")
-        from cyrenza.finance.variance_register import build_register
+        from cyrenza.cre.variance_register import build_register
 
         cap = values.get("cap_rate")
         reg = build_register(

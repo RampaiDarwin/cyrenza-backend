@@ -63,9 +63,8 @@ async def recall_for_system_prompt(
     ``user_correction`` memories get a boost so corrections surface
     before generic facts.
 
-    T-AE Phase 1 P1.1 — ``entity_type`` + ``entity_id`` scope the
-    recall to memories tied to that specific matter / deal / asset /
-    etc. Unscoped memories (entity_type IS NULL on the row) remain
+    ``entity_type`` + ``entity_id`` scope recall to a specific CRE deal,
+    asset, property, or project. Unscoped memories remain
     visible; cross-entity memories (different entity_id) are filtered
     out. When both args are None, behaviour is unchanged.
     """
@@ -147,7 +146,7 @@ async def recall_memories(
 
     are returned. Cross-entity memories (matching entity_type but
     different entity_id, or different entity_type) are filtered
-    out — matter-A recall must not leak into matter-B. When both
+    out, so one deal cannot leak into another. When both
     args are None, entity filtering is skipped entirely (legacy
     cross-entity behaviour preserved).
 

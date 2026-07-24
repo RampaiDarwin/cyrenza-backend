@@ -36,7 +36,7 @@ class _FakeRedis:
 @pytest.mark.asyncio
 async def test_miss_then_mark_then_hit():
     r = _FakeRedis()
-    args = {"topic": "covenant headroom", "matter_id": None}
+    args = {"topic": "covenant headroom", "deal_id": None}
 
     # Initial check — should miss
     assert not await is_cached_empty(
@@ -61,7 +61,7 @@ async def test_miss_then_mark_then_hit():
 async def test_isolated_by_tenant():
     """A cached empty for tenant A must not leak to tenant B."""
     r = _FakeRedis()
-    args = {"topic": "credit", "matter_id": None}
+    args = {"topic": "credit", "deal_id": None}
 
     await mark_empty(
         redis=r, tenant_id="tenant-a", conversation_id="c1",
@@ -84,7 +84,7 @@ async def test_isolated_by_conversation():
     in the same tenant — each chat is its own scope.
     """
     r = _FakeRedis()
-    args = {"topic": "indemnity", "matter_id": None}
+    args = {"topic": "indemnity", "deal_id": None}
 
     await mark_empty(
         redis=r, tenant_id="t1", conversation_id="conv-a",
@@ -129,13 +129,13 @@ async def test_arg_normalization_distinguishes_different_topics():
     await mark_empty(
         redis=r, tenant_id="t1", conversation_id="c1",
         tool_name="firm_knowledge_check",
-        args={"topic": "covenant headroom", "matter_id": None},
+        args={"topic": "covenant headroom", "deal_id": None},
     )
     # Same prefix, different topic — must miss
     assert not await is_cached_empty(
         redis=r, tenant_id="t1", conversation_id="c1",
         tool_name="firm_knowledge_check",
-        args={"topic": "covenant restructuring", "matter_id": None},
+        args={"topic": "covenant restructuring", "deal_id": None},
     )
 
 

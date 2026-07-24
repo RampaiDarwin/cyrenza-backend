@@ -22,7 +22,7 @@ FE's unified-search experience.
 Design:
 
   * **One vector pass.** All chunk-shaped content (vault user
-    uploads, Cyrenza artifacts, connector syncs, MCP cache) lives
+    uploads, Cyrenza artifacts, connector syncs) lives
     in the same Weaviate collection with provenance_source +
     firm_knowledge_class. A single boosted search via
     ``firm_knowledge_search(mode='all_firm')`` covers every chunk
@@ -30,10 +30,9 @@ Design:
   * **Source-type badges.** We compute a badge from each hit's
     ``provenance_source`` so callers can group / filter / display
     without grokking the underlying enum. Badge values:
-    ``cyrenza_artifact`` | ``connector_sync`` | ``connector_realtime``
-    | ``mcp_sync`` | ``vault_user_upload`` | ``entity_graph`` (the
-    last surfaces from the document-graph join, not the vector
-    store).
+    ``cyrenza_artifact`` | ``connector_sync`` | ``vault_user_upload``
+    | ``entity_graph`` (the last surfaces from the document-graph
+    join, not the vector store).
   * **Entity-graph join.** When ``include_entity_graph=True``, we
     also query ``document_graph.find_documents_mentioning`` for an
     entity extracted from the query. Entity-graph hits don't carry
@@ -70,8 +69,6 @@ logger = structlog.get_logger(__name__)
 SOURCE_BADGES: frozenset[str] = frozenset({
     "cyrenza_artifact",
     "connector_sync",
-    "connector_realtime",
-    "mcp_sync",
     "vault_user_upload",
     "entity_graph",
 })
@@ -263,10 +260,6 @@ def _badge_for_hit(raw: dict[str, Any]) -> str:
         return "cyrenza_artifact"
     if prov == ProvenanceSource.CONNECTOR_SYNC.value:
         return "connector_sync"
-    if prov == ProvenanceSource.CONNECTOR_REALTIME.value:
-        return "connector_realtime"
-    if prov == ProvenanceSource.MCP_SYNC.value:
-        return "mcp_sync"
     if prov == ProvenanceSource.USER_UPLOAD.value:
         return "vault_user_upload"
     # Pre-H back-compat: a chunk tagged with the legacy

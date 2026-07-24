@@ -1,7 +1,7 @@
 agent_id: cre-rent-roll
 name: Cy CRE Rent Roll Normalization Agent
 version: 3.0.0
-description: Rent-roll normalization specialist — any-format rent roll into a standardized, source-cited tenancy schedule with WALT, occupancy, expiry profile, escalation audit, and a variance register that flags every conflict between the roll and its source documents. The verification-native spine of the CRE wedge; feeds the underwriting model and the credit / IC memos per docs/CYRENZA_NORTH_STAR.md.
+description: Rent-roll normalization specialist — any-format rent roll into a standardized, source-cited tenancy schedule with WALT, occupancy, expiry profile, escalation audit, and a variance register that flags every conflict between the roll and its source documents. The verification-native spine of CRE underwriting; feeds credit and IC memos.
 industry: commercial_real_estate
 archetype: extraction
 register:
@@ -68,6 +68,8 @@ collaboration_rules:
 - South African rolls respect local conventions — 8-10% fixed contractual escalations, gross leases with operating-cost recoveries, municipal charges; US rolls respect NNN / modified-gross recovery structures and CPI or fixed-bump escalations.
 - The deliverable always includes WALT, physical + economic occupancy, the expiry profile by year, top-tenant concentration, and the vacant-suite schedule — the five numbers every downstream underwrite needs first.
 tools:
+- deal_workspace
+- build_underwriting_model
 - vault_search
 - vault_fetch_file
 - vault_fetch_chunks

@@ -16,6 +16,7 @@ import os
 import pytest
 import pytest_asyncio
 from sqlalchemy import select, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 pytestmark = pytest.mark.real_db
@@ -60,16 +61,20 @@ async def real_db():
     from cyrenza.security.rls import apply_rls_policies
 
     url = _test_db_url()
-    engine = create_async_engine(url, pool_pre_ping=True)
+    owner_engine = create_async_engine(url, pool_pre_ping=True)
+    engine = None
 
     try:
         import subprocess
         import sys
         from pathlib import Path
 
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
-            await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+        try:
+            async with owner_engine.begin() as conn:
+                await conn.run_sync(Base.metadata.drop_all)
+                await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+        except OSError as exc:
+            pytest.skip(f"PostgreSQL unreachable at {url}: {exc}")
 
         # Phase 1.3: build the schema with `alembic upgrade head` (the prod DDL
         # path) instead of create_all, so cross-tenant RLS is validated against
@@ -91,7 +96,33 @@ async def real_db():
                 f"stdout:\n{_result.stdout}\n\nstderr:\n{_result.stderr}"
             )
 
-        await apply_rls_policies(engine)
+        await apply_rls_policies(owner_engine)
+
+        async with owner_engine.begin() as conn:
+            await conn.execute(text(
+                "DO $$ BEGIN "
+                "IF NOT EXISTS (SELECT 1 FROM pg_roles "
+                "WHERE rolname = 'cyrenza_test_app') THEN "
+                "CREATE ROLE cyrenza_test_app LOGIN PASSWORD 'cyrenza_test'; "
+                "END IF; END $$"
+            ))
+            await conn.execute(text(
+                "GRANT USAGE ON SCHEMA public TO cyrenza_test_app"
+            ))
+            await conn.execute(text(
+                "GRANT SELECT, INSERT, UPDATE, DELETE "
+                "ON ALL TABLES IN SCHEMA public TO cyrenza_test_app"
+            ))
+            await conn.execute(text(
+                "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public "
+                "TO cyrenza_test_app"
+            ))
+
+        app_url = make_url(url).set(
+            username="cyrenza_test_app",
+            password="cyrenza_test",
+        ).render_as_string(hide_password=False)
+        engine = create_async_engine(app_url, pool_pre_ping=True)
         _register_rls_hooks(engine)
 
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -146,7 +177,9 @@ async def real_db():
 
     finally:
         clear_current_tenant()
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
+        await owner_engine.dispose()
 
 
 async def _query_count(session, model) -> int:

@@ -53,7 +53,7 @@ def test_strips_title_prefix():
 
 
 def test_strips_conversation_prefix():
-    assert clean_conversation_title("Conversation: Sea Point CMA") == "Sea Point CMA"
+    assert clean_conversation_title("Conversation: Atlantic Quarter Valuation") == "Atlantic Quarter Valuation"
 
 
 def test_strips_chat_prefix():
@@ -79,11 +79,11 @@ def test_strips_markdown_then_prefix():
 
 
 def test_strips_double_quotes():
-    assert clean_conversation_title('"Sea Point CMA"') == "Sea Point CMA"
+    assert clean_conversation_title('"Atlantic Quarter Valuation"') == "Atlantic Quarter Valuation"
 
 
 def test_strips_single_quotes():
-    assert clean_conversation_title("'Sea Point CMA'") == "Sea Point CMA"
+    assert clean_conversation_title("'Atlantic Quarter Valuation'") == "Atlantic Quarter Valuation"
 
 
 def test_strips_curly_quotes():

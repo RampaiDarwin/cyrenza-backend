@@ -87,8 +87,8 @@ def _compose_sources_lines(
     web_meta: dict[str, dict] | None = None,
 ) -> list[str]:
     """Return one human-readable line per citation in ``pmap``, in
-    the order PROV → WEB → FACT → CONSULT → FIRM → CAPIQ / WESTLAW /
-    COSTAR. Used to populate the auto-generated Sources sheet."""
+    the order PROV → WEB → FACT → CONSULT → FIRM → COSTAR.
+    Used to populate the auto-generated Sources sheet."""
     out: list[str] = []
     meta = web_meta or {}
     for rec in pmap.records:
@@ -122,9 +122,9 @@ def _compose_sources_lines(
     for rec in pmap.firm_records:
         out.append(
             f"[{rec.short_ref()}] artifact_id={rec.artifact_id}, "
-            f"matter_or_topic={rec.matter_id_or_topic}"
+            f"deal_or_topic={rec.deal_id_or_topic}"
         )
-    for rec in list(pmap.capiq_records) + list(pmap.westlaw_records) + list(pmap.costar_records):
+    for rec in pmap.costar_records:
         out.append(
             f"[{rec.short_ref()}] resource_id={rec.resource_id}, "
             f"qualifier={rec.qualifier}"

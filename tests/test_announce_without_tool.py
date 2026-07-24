@@ -36,7 +36,7 @@ class TestForwardLeaningIntent:
         "Let me look at the deal documents.",
         "I'm going to run the calculation now.",
         "I'm about to pull the most recent 10-K.",
-        "Going to query Capital IQ for the comps.",
+        "Going to query CoStar for the comps.",
         "We'll review the contract next.",
         "Let me verify the assumptions before I write this.",
         "I'll fetch the relevant chunks of the term sheet.",
@@ -70,7 +70,7 @@ class TestPastTenseDoesNotTrigger:
         "I looked at the term sheet — here are the key clauses.",
         "I pulled the 10-K; the relevant section is on page 42.",
         "I reviewed the contract earlier this turn.",
-        "I queried Capital IQ and the comps are in the table below.",
+        "I queried CoStar and the comps are in the table below.",
         "I consulted the M&A specialist on the convertible note.",
         "I verified the assumption against the firm's prior work.",
     ])

@@ -13,6 +13,21 @@ import yaml
 
 logger = structlog.get_logger(__name__)
 
+CRE_CONCIERGE_AGENT_ID = "cyrenza-concierge"
+CRE_CONCIERGE_AGENT_NAME = "Cyrenza"
+
+
+def is_cre_skill(agent: Any) -> bool:
+    return getattr(agent, "industry", None) == "commercial_real_estate"
+
+
+def public_agent_id(agent: Any) -> str:
+    return CRE_CONCIERGE_AGENT_ID if is_cre_skill(agent) else str(agent.agent_id)
+
+
+def public_agent_name(agent: Any) -> str:
+    return CRE_CONCIERGE_AGENT_NAME if is_cre_skill(agent) else str(agent.name)
+
 # Archetype defaults
 ARCHETYPE_DEFAULTS: dict[str, dict[str, Any]] = {
     "research":     {"temperature": 0.2,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 10_000},
@@ -94,6 +109,18 @@ class LoadedAgent:
         if not isinstance(raw, list):
             return []
         return [str(x) for x in raw if x]
+
+    @property
+    def is_cre_skill(self) -> bool:
+        return is_cre_skill(self)
+
+    @property
+    def public_agent_id(self) -> str:
+        return public_agent_id(self)
+
+    @property
+    def public_agent_name(self) -> str:
+        return public_agent_name(self)
 
 
 class AgentRegistry:
@@ -180,29 +207,13 @@ class AgentRegistry:
 
     def get_for_tenant(
         self,
-        enabled_industries: list[str],
         disabled_agents: list[str] | None = None,
     ) -> list[LoadedAgent]:
-        """Return only agents from the tenant's enabled verticals, excluding disabled agents.
-
-        Tranche 10: agents whose ``industry`` starts with ``_`` are
-        treated as INTERNAL (e.g. ``_system/reviewer.yaml``). They
-        are never returned by this function regardless of the
-        tenant's ``enabled_industries`` setting — internal agents
-        are invoked by code, not by routing.
-        """
-        if not enabled_industries:
-            agents = self.list_all()
-        else:
-            agents = []
-            for industry in enabled_industries:
-                agents.extend(self.get_by_industry(industry))
+        """Return active CRE skills, excluding firm-disabled skills."""
+        agents = self.get_by_industry("commercial_real_estate")
 
         if disabled_agents:
             agents = [a for a in agents if a.agent_id not in disabled_agents]
-
-        # Internal-industry filter — applies regardless of tenant config.
-        agents = [a for a in agents if not (a.industry or "").startswith("_")]
 
         return agents
 

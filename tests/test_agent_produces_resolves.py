@@ -29,11 +29,7 @@ REPO = Path(__file__).resolve().parents[1]
 AGENT_ROOT = REPO / "cyrenza" / "agents" / "definitions"
 TEMPLATE_SPECS = REPO / "cyrenza" / "tools" / "artifact_synthesis" / "template_specs"
 
-VERTICALS = (
-    "legal", "finance", "insurance",
-    "commercial_real_estate", "residential_real_estate",
-    "consulting", "marketing", "business",
-)
+VERTICALS = ("commercial_real_estate",)
 
 
 def _valid_artifact_ids() -> set[str]:
@@ -139,8 +135,7 @@ def test_agents_with_create_artifact_declare_produces(
     if missing:
         msg = "\n  - ".join([
             "agents have create_artifact but no produces list — "
-            "run scripts/website/inject_produces.py --write to "
-            "regenerate, then curate manually:"
+            "add CRE artifact types manually:"
         ] + missing)
         pytest.fail(msg)
 

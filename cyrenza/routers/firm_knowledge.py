@@ -1,16 +1,10 @@
-"""Firm-knowledge admin router (Tranche 8).
-
-Exposes the surface the admin UI needs to manage the three loops:
+"""Firm Intelligence administration.
 
 * ``GET /v1/admin/firm-knowledge/settings`` — read tenant-level flags.
-* ``PATCH /v1/admin/firm-knowledge/settings`` — turn Loops A/C on + tune.
+* ``PATCH /v1/admin/firm-knowledge/settings`` — configure firm corpus policy.
 * ``GET /v1/admin/firm-knowledge/corpus`` — browse/audit the indexed
-  corpus by Phase-H class + provenance (M4 transparency).
-* ``GET /v1/admin/firm-knowledge/overrides`` — list override rows.
-* ``POST /v1/admin/firm-knowledge/overrides/{id}/approve`` — candidate → live.
-* ``POST /v1/admin/firm-knowledge/overrides/{id}/reject`` — with reason.
-* ``POST /v1/admin/firm-knowledge/overrides/{id}/archive`` — retire a live override.
-* ``GET /v1/admin/firm-knowledge/memories`` — inspect auto-generated user_correction memories.
+  corpus by classification and provenance.
+* ``GET /v1/admin/firm-knowledge/memories`` — inspect saved firm context.
 
 Every endpoint requires tenant ``admin`` or ``owner`` role via
 :func:`cyrenza.app_utils.require_admin`.
@@ -22,21 +16,15 @@ from datetime import UTC, datetime
 from typing import Any
 
 import structlog
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, select, update
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_admin
-from cyrenza.knowledge.policies import (
-    industry_default_auto_index,
-    industry_default_auto_index_reason,
-)
 from cyrenza.models import (
     MemoryRow,
-    TenantPromptOverrideRow,
     TenantQuotaRow,
-    TenantRow,
     TenantTemplateOverrideRow,
 )
 
@@ -54,21 +42,8 @@ class FirmKnowledgeSettingsResponse(BaseModel):
     auto_index: bool
     retention_days: int
     discoverable_by: str
-    # DEPRECATED (Phase D5, 2026-04-16): ``memory_correction_detection``
-    # is a back-compat stub that always returns True. Correction
-    # detection has been unconditional since the April 2026 dormant-flag
-    # purge. Drop this field once the frontend stops reading it — track
-    # removal via the D5 cleanup checklist.
-    memory_correction_detection: bool = True
-    live_overrides: int
-    candidate_overrides: int
     indexed_artifacts_approx: int | None = None
-    # T-AE Phase 0 P0.2 — resolution provenance so the admin UI can
-    # explain why ``auto_index`` is ON/OFF (tenant setting vs industry
-    # default). Frontend renders a tooltip from this string.
     resolved_default_reason: str
-    industry_default_auto_index: bool
-    industries: list[str] = Field(default_factory=list)
 
 
 class FirmKnowledgeSettingsPatch(BaseModel):
@@ -80,45 +55,29 @@ class FirmKnowledgeSettingsPatch(BaseModel):
 _VALID_DISCOVERABILITY = {"tenant_wide", "workspace_only", "creator_only"}
 
 
-async def _tenant_industries(session: Any, tenant_id: str) -> list[str]:
-    """Load the tenant's enabled_industries list. Returns ``[]`` when
-    the tenant row is missing (test contexts often stub this)."""
-    stmt = select(TenantRow).where(TenantRow.id == tenant_id)
-    tenant = (await session.execute(stmt)).scalar_one_or_none()
-    if tenant is None:
-        return []
-    return list(getattr(tenant, "enabled_industries", []) or [])
-
-
 async def _ensure_quota_row(
     session: Any, tenant_id: str,
-) -> tuple[TenantQuotaRow, list[str], bool]:
+) -> tuple[TenantQuotaRow, bool]:
     """Fetch-or-create the tenant's quota row so settings have
     something to attach to. Safe to call concurrently because the
     unique index on ``tenant_id`` catches races.
 
-    Returns ``(row, industries, row_is_new)``. On row creation
-    (T-AE Phase 0 P0.2), ``firm_knowledge_auto_index`` is seeded
-    from the industry default rather than the blind ``True`` DB
-    default — so Legal / Finance / Insurance tenants start OFF and
-    the other five start ON, reflecting the vertical's ethical-wall
-    posture.
+    Returns ``(row, row_is_new)``. Firm Intelligence indexing is enabled by
+    default because every Cyrenza tenant is a CRE firm.
     """
     stmt = select(TenantQuotaRow).where(
         TenantQuotaRow.tenant_id == tenant_id,
     )
     row = (await session.execute(stmt)).scalar_one_or_none()
-    industries = await _tenant_industries(session, tenant_id)
     if row is not None:
-        return row, industries, False
-    # New row — seed auto_index from the industry default.
+        return row, False
     row = TenantQuotaRow(
         tenant_id=tenant_id,
-        firm_knowledge_auto_index=industry_default_auto_index(industries),
+        firm_knowledge_auto_index=True,
     )
     session.add(row)
     await session.flush()
-    return row, industries, True
+    return row, True
 
 
 @router.get(
@@ -130,45 +89,23 @@ async def get_firm_knowledge_settings(
     session=Depends(get_session),
 ):
     require_admin(auth)
-    row, industries, was_new = await _ensure_quota_row(
+    row, was_new = await _ensure_quota_row(
         session, auth.tenant_id,
     )
     if was_new:
-        # Commit the newly-seeded row so subsequent requests see the
-        # industry-default auto_index (not the DB-default True).
         await session.commit()
         logger.info(
             "firm_knowledge_quota_row_seeded",
             tenant_id=auth.tenant_id,
             auto_index=bool(row.firm_knowledge_auto_index),
-            industries=industries,
-            reason=industry_default_auto_index_reason(industries),
+            reason="cre_product_default",
         )
-    live = (await session.execute(
-        select(func.count(TenantPromptOverrideRow.id)).where(
-            TenantPromptOverrideRow.tenant_id == auth.tenant_id,
-            TenantPromptOverrideRow.status == "live",
-        )
-    )).scalar() or 0
-    candidates = (await session.execute(
-        select(func.count(TenantPromptOverrideRow.id)).where(
-            TenantPromptOverrideRow.tenant_id == auth.tenant_id,
-            TenantPromptOverrideRow.status == "candidate",
-        )
-    )).scalar() or 0
     return FirmKnowledgeSettingsResponse(
         tenant_id=auth.tenant_id,
         auto_index=bool(row.firm_knowledge_auto_index),
         retention_days=int(row.firm_knowledge_retention_days),
         discoverable_by=str(row.firm_knowledge_discoverable_by),
-        memory_correction_detection=True,
-        live_overrides=int(live),
-        candidate_overrides=int(candidates),
-        resolved_default_reason=industry_default_auto_index_reason(
-            industries,
-        ),
-        industry_default_auto_index=industry_default_auto_index(industries),
-        industries=industries,
+        resolved_default_reason="tenant_quota_row",
     )
 
 
@@ -188,7 +125,7 @@ async def patch_firm_knowledge_settings(
             f"discoverable_by must be one of {sorted(_VALID_DISCOVERABILITY)}",
         )
 
-    row, _industries, was_new = await _ensure_quota_row(
+    row, was_new = await _ensure_quota_row(
         session, auth.tenant_id,
     )
     if was_new:
@@ -295,231 +232,6 @@ async def get_firm_knowledge_corpus(
         limit=limit,
     )
     return FirmKnowledgeCorpusResponse(tenant_id=auth.tenant_id, **data)
-
-
-# ---------------------------------------------------------------------------
-# Overrides
-# ---------------------------------------------------------------------------
-
-
-class PromptOverrideResponse(BaseModel):
-    id: str
-    tenant_id: str
-    agent_id_pattern: str | None
-    pattern: str
-    override_text: str
-    confidence: float
-    status: str
-    supporting_edit_count: int
-    source_cluster_id: str | None
-    approved_by: str | None
-    approved_at: datetime | None
-    rejected_reason: str | None
-    created_at: datetime
-    updated_at: datetime
-
-
-class OverrideListResponse(BaseModel):
-    total: int
-    overrides: list[PromptOverrideResponse]
-
-
-@router.get(
-    "/admin/firm-knowledge/overrides",
-    response_model=OverrideListResponse,
-)
-async def list_overrides(
-    status: str | None = Query(
-        default=None,
-        description="Filter to one of candidate/live/rejected/archived.",
-    ),
-    limit: int = Query(default=50, ge=1, le=200),
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    require_admin(auth)
-    stmt = select(TenantPromptOverrideRow).where(
-        TenantPromptOverrideRow.tenant_id == auth.tenant_id,
-    )
-    if status:
-        stmt = stmt.where(TenantPromptOverrideRow.status == status)
-    stmt = stmt.order_by(
-        TenantPromptOverrideRow.created_at.desc(),
-    ).limit(limit)
-    rows = list((await session.execute(stmt)).scalars().all())
-    return OverrideListResponse(
-        total=len(rows),
-        overrides=[PromptOverrideResponse.model_validate(r, from_attributes=True) for r in rows],
-    )
-
-
-async def _load_override(
-    override_id: str, tenant_id: str, session: Any,
-) -> TenantPromptOverrideRow:
-    stmt = select(TenantPromptOverrideRow).where(
-        TenantPromptOverrideRow.id == override_id,
-        TenantPromptOverrideRow.tenant_id == tenant_id,
-    )
-    row = (await session.execute(stmt)).scalar_one_or_none()
-    if row is None:
-        raise HTTPException(404, "Override not found")
-    return row
-
-
-@router.post(
-    "/admin/firm-knowledge/overrides/{override_id}/approve",
-    response_model=PromptOverrideResponse,
-)
-async def approve_override(
-    override_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    require_admin(auth)
-    row = await _load_override(override_id, auth.tenant_id, session)
-    if row.status != "candidate":
-        raise HTTPException(
-            400,
-            f"Only candidate overrides can be approved. Current status: {row.status}.",
-        )
-    now = datetime.now(UTC)
-    await session.execute(
-        update(TenantPromptOverrideRow)
-        .where(TenantPromptOverrideRow.id == override_id)
-        .values(
-            status="live",
-            approved_by=auth.user_id,
-            approved_at=now,
-            rejected_reason=None,
-        )
-    )
-    await session.commit()
-    logger.info(
-        "prompt_override_approved",
-        override_id=override_id, tenant_id=auth.tenant_id,
-        actor=auth.user_id,
-    )
-    row = await _load_override(override_id, auth.tenant_id, session)
-    return PromptOverrideResponse.model_validate(row, from_attributes=True)
-
-
-class RejectPayload(BaseModel):
-    reason: str = Field(default="", max_length=500)
-
-
-@router.post(
-    "/admin/firm-knowledge/overrides/{override_id}/reject",
-    response_model=PromptOverrideResponse,
-)
-async def reject_override(
-    override_id: str,
-    payload: RejectPayload = Body(default_factory=RejectPayload),
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    require_admin(auth)
-    row = await _load_override(override_id, auth.tenant_id, session)
-    if row.status not in ("candidate", "live"):
-        raise HTTPException(
-            400,
-            f"Cannot reject override in status={row.status}.",
-        )
-    await session.execute(
-        update(TenantPromptOverrideRow)
-        .where(TenantPromptOverrideRow.id == override_id)
-        .values(
-            status="rejected",
-            rejected_reason=payload.reason.strip() or None,
-        )
-    )
-    await session.commit()
-    logger.info(
-        "prompt_override_rejected",
-        override_id=override_id, tenant_id=auth.tenant_id,
-        actor=auth.user_id, reason=payload.reason[:200],
-    )
-    row = await _load_override(override_id, auth.tenant_id, session)
-    return PromptOverrideResponse.model_validate(row, from_attributes=True)
-
-
-@router.post(
-    "/admin/firm-knowledge/overrides/{override_id}/archive",
-    response_model=PromptOverrideResponse,
-)
-async def archive_override(
-    override_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    require_admin(auth)
-    row = await _load_override(override_id, auth.tenant_id, session)
-    await session.execute(
-        update(TenantPromptOverrideRow)
-        .where(TenantPromptOverrideRow.id == override_id)
-        .values(status="archived")
-    )
-    await session.commit()
-    logger.info(
-        "prompt_override_archived",
-        override_id=override_id, tenant_id=auth.tenant_id,
-        actor=auth.user_id,
-    )
-    row = await _load_override(override_id, auth.tenant_id, session)
-    return PromptOverrideResponse.model_validate(row, from_attributes=True)
-
-
-class RollbackPayload(BaseModel):
-    reason: str = Field(default="", max_length=500)
-
-
-@router.delete(
-    "/admin/firm-knowledge/overrides/{override_id}",
-    response_model=PromptOverrideResponse,
-)
-async def rollback_override(
-    override_id: str,
-    payload: RollbackPayload = Body(default_factory=RollbackPayload),
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    """Capability 1 (audit follow-up) — roll back a currently-live
-    prompt override.
-
-    Distinct from ``archive`` in two ways:
-
-    * DELETE method signals the destructive "remove from prompts now"
-      intent for infrastructure tooling.
-    * Only applies to ``status='live'``. The response is shaped to
-      carry the rejected_reason the admin typed as an audit trail.
-
-    Live override visibility is recomputed from the DB on every chat
-    turn (``cyrenza.learning.overrides.load_live_overrides_for_agent``)
-    — no cache invalidation step required. Next prompt build sees
-    ``status != 'live'`` and drops the override.
-    """
-    require_admin(auth)
-    row = await _load_override(override_id, auth.tenant_id, session)
-    if row.status != "live":
-        raise HTTPException(
-            400,
-            f"Only live overrides can be rolled back. Current status: {row.status}.",
-        )
-    await session.execute(
-        update(TenantPromptOverrideRow)
-        .where(TenantPromptOverrideRow.id == override_id)
-        .values(
-            status="rolled_back",
-            rejected_reason=payload.reason.strip() or None,
-        )
-    )
-    await session.commit()
-    logger.info(
-        "prompt_override_rolled_back",
-        override_id=override_id, tenant_id=auth.tenant_id,
-        actor=auth.user_id, reason=payload.reason[:200],
-    )
-    row = await _load_override(override_id, auth.tenant_id, session)
-    return PromptOverrideResponse.model_validate(row, from_attributes=True)
 
 
 # ---------------------------------------------------------------------------

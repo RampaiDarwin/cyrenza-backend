@@ -2,10 +2,10 @@
 
 Thin wrapper around the existing envelope-decryption path. Runtime
 connectors are addressed by ``connector_type`` strings prefixed with
-``runtime:`` (e.g. ``runtime:westlaw``) so the row lookup doesn't
-collide with the sync-connector namespace (``quickbooks``, ``clio``,
-``hubspot``, etc.). Multiple tenants can each configure their own
-Westlaw credentials without the platform holding any global key.
+``runtime:`` (e.g. ``runtime:costar``) so the row lookup doesn't
+collide with the sync-connector namespace (``gmail``, ``google_drive``,
+etc.). Multiple tenants can each configure their own CoStar credentials
+without the platform holding any global key.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ RUNTIME_CONNECTOR_PREFIX = "runtime:"
 def runtime_connector_type(connector_id: str) -> str:
     """Canonical connector_type string for a runtime connector.
 
-    ``runtime_connector_type("westlaw") == "runtime:westlaw"``.
+    ``runtime_connector_type("costar") == "runtime:costar"``.
     """
     return f"{RUNTIME_CONNECTOR_PREFIX}{connector_id}"
 
@@ -44,7 +44,7 @@ async def load_credentials_for_tenant(
     runtime connector, or ``None`` when no row is configured.
 
     Absence of a row is the common case — most tenants will not have
-    Westlaw / CapIQ / CoStar subscriptions on day one. The tool
+    CoStar subscriptions on day one. The tool
     wrapper treats ``None`` as "fall back to the free path". Real
     infra errors (malformed ciphertext, missing KEK) still raise so
     ops sees the signal.

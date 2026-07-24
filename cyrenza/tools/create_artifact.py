@@ -14,12 +14,9 @@ from cyrenza.tools.artifact_synthesis.templates import all_artifact_types
 from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
 
 
-# Phase 7 Stage 7: derive the create_artifact tool's `artifact_type` enum
-# from the YAML template registry instead of maintaining a hand-edited list.
-# Cached at import time — TEMPLATES is read-only at runtime so the enum is
-# stable for the process lifetime.
+# Derive the public artifact-type enum from the CRE template registry.
 def _build_web_source_metadata(ctx: Any) -> dict[str, dict[str, Any]]:
-    """T12.P1 — collapse the turn-level tool log into a url_hash
+    """Collapse the turn-level tool log into a url_hash
     → metadata join map for the renderer. Drawn from
     ``ctx.tool_results_this_turn`` across both ``web_search`` and
     ``web_fetch_url``; later entries win on collision so a
@@ -64,10 +61,10 @@ def _artifact_type_enum() -> list[str]:
     except Exception:
         return [
             "report", "memo", "analysis", "brief", "plan", "proposal",
-            "investment_memo", "due_diligence", "credit_analysis",
-            "contract_review", "case_memo", "cma",
-            "strategic_recommendation", "positioning_doc",
-            "policy_analysis", "valuation", "operational_review",
+            "cre_investment_memo", "due_diligence", "credit_analysis",
+            "credit_memo", "cre_valuation", "lease_abstract", "underwriting_memo",
+            "rfp_response", "estoppel_certificate_review", "corpus_analysis",
+            "valuation",
         ]
 
 logger = structlog.get_logger(__name__)
@@ -89,9 +86,9 @@ class CreateArtifactTool(BaseTool):
             "\n"
             "USAGE: Write your conversational analysis in chat first (the user "
             "sees that live). Then call create_artifact with: "
-            "(1) `artifact_type` e.g. investment_memo, due_diligence, cma, contract_review, "
-            "    strategic_recommendation, credit_analysis, valuation, case_memo, "
-            "    policy_analysis, operational_review, positioning_doc — or generic "
+            "(1) `artifact_type` e.g. cre_investment_memo, underwriting_memo, "
+            "    credit_memo, lease_abstract, rent_roll_analysis, valuation, "
+            "    due_diligence, cre_valuation, or generic "
             "    report/memo/analysis/brief/plan/proposal; "
             "(2) `audience` — executive, board, client, internal_peer, or regulator; "
             "(3) `findings` — the structured data (metrics, tables, risks, recommendations, "
@@ -134,18 +131,15 @@ class CreateArtifactTool(BaseTool):
                         "domain-specific type fits. The full enum is auto-generated "
                         "from the YAML template registry under "
                         "cyrenza/tools/artifact_synthesis/template_specs/. "
-                        "Audience picking heuristic: investment_memo / valuation / "
-                        "fairness_opinion / pitch_book → board; due_diligence / "
-                        "fpa_plan / treasury_review / operational_review → executive; "
-                        "contract_review / cma / opinion_letter / claims_report → "
-                        "client; underwriting_memo / case_memo / lease_abstract → "
-                        "internal_peer; actuarial_report / regulatory_compliance_memo "
-                        "/ dpia → regulator."
+                        "Audience picking heuristic: cre_investment_memo / "
+                        "credit_memo / valuation → board; due_diligence / "
+                        "corpus_analysis / asset_business_plan → executive; "
+                        "cre_valuation / rfp_response / estoppel_certificate_review → "
+                        "client; underwriting_memo / lease_abstract / "
+                        "rent_roll_analysis → internal_peer; zoning_and_entitlements_memo "
+                        "→ regulator."
                     ),
-                    # Phase 7 Stage 7 — auto-derived from the template registry so
-                    # adding a new template_specs/*.yaml is the only step needed for
-                    # the LLM to learn about a new type. Computed once at import
-                    # time (TEMPLATES is module-level and read-only at runtime).
+                    # Auto-derived from the template registry.
                     "enum": _artifact_type_enum(),
                 },
                 "audience": {
@@ -162,11 +156,7 @@ class CreateArtifactTool(BaseTool):
                         "Industry for domain-specific tone. Usually omit — the synthesis "
                         "engine derives it from the calling agent."
                     ),
-                    "enum": [
-                        "legal", "finance", "insurance", "commercial_real_estate",
-                        "residential_real_estate", "consulting", "marketing",
-                        "business", "general",
-                    ],
+                    "enum": ["commercial_real_estate", "general"],
                 },
                 "findings": {
                     "type": "object",
@@ -539,7 +529,7 @@ class CreateArtifactTool(BaseTool):
         # Branding (tenant settings) + applicable ArtifactTemplateRow.
         # Extracted to _artifact_branding so the two-tier resolution
         # has its own module. The template row is reused below by
-        # the synthesis path to apply workflow-pinned section
+        # the synthesis path to apply explicitly selected section
         # overrides.
         from cyrenza.tools._artifact_branding import (
             load_branding_and_template,
@@ -576,20 +566,8 @@ class CreateArtifactTool(BaseTool):
         reviewer_model_used: str | None = None
         review_issues_payload: list[dict] | None = None
         review_retry_count_value = 0
-        # Phase-1 feature flag, now resolved through the per-tenant
-        # canary layer (finishing item 4). Falls back to the global
-        # `settings.artifact_synthesis_enabled` when no tenant override
-        # exists.
-        from cyrenza.feature_flags import is_flag_enabled as _flag
-        synthesis_flag_on = await _flag(
-            "artifact_synthesis_enabled",
-            tenant_id=ctx.tenant_id,
-            db=ctx.db,
-            agent_id=ctx.agent_name or None,
-        )
         if (
-            synthesis_flag_on
-            and fmt in ("docx", "pdf", "pptx", "markdown", "html")
+            fmt in ("docx", "pdf", "pptx", "markdown", "html")
             and _should_run_synthesis(args)
         ):
             try:
@@ -678,43 +656,21 @@ class CreateArtifactTool(BaseTool):
                     db = getattr(ctx, "db", None) or getattr(ctx, "session", None)
                     if tenant_id and db is not None:
                         spec.tenant_id = tenant_id
-                        # Phase 7 Stage 8: gate the override-layer lookups
-                        # behind the per-industry rollout flag. When the
-                        # tenant has opted out of Phase 7 for this
-                        # industry, skip all Stage 4 resolution and let
-                        # the synthesis fall back to the base registry.
-                        from cyrenza.rollout.phase7 import phase7_active_for
-                        _agent_id_ctx = getattr(ctx, "agent_name", None) or None
-                        stage4_active = await phase7_active_for(
-                            spec.domain,
-                            tenant_id=tenant_id, db=db,
-                            agent_id=_agent_id_ctx,
+                        spec.resolved_template = await resolve_template_for(
+                            spec.artifact_type, tenant_id=tenant_id, db=db,
                         )
-                        if stage4_active:
-                            spec.resolved_template = await resolve_template_for(
-                                spec.artifact_type, tenant_id=tenant_id, db=db,
-                            )
-                            spec.resolved_type_guidance = await resolve_type_guidance_for(
-                                spec.artifact_type,
-                                _base_type_guidance(spec.artifact_type),
-                                tenant_id=tenant_id, db=db,
-                            )
-                            spec.house_style = await get_house_style(
-                                tenant_id=tenant_id, db=db,
-                            )
+                        spec.resolved_type_guidance = await resolve_type_guidance_for(
+                            spec.artifact_type,
+                            _base_type_guidance(spec.artifact_type),
+                            tenant_id=tenant_id, db=db,
+                        )
+                        spec.house_style = await get_house_style(
+                            tenant_id=tenant_id, db=db,
+                        )
 
-                        # Tranche 7: a workflow-pinned ArtifactTemplateRow
-                        # that carries ``sections`` in its template_config
-                        # overrides both the base-registry template AND
-                        # any tenant-level Stage 4 override. The workflow
-                        # author explicitly chose THIS template for THIS
-                        # run, so it wins. ``template`` comes from the
-                        # branding-template load block above; guard against
-                        # the outer import-fail case where it was never
-                        # assigned.
-                        _workflow_template = locals().get("template")
-                        if ctx.workflow_template_id and _workflow_template is not None:
-                            cfg = _workflow_template.template_config or {}
+                        artifact_template = locals().get("template")
+                        if ctx.artifact_template_id and artifact_template is not None:
+                            cfg = artifact_template.template_config or {}
                             tpl_sections = cfg.get("sections") or []
                             if isinstance(tpl_sections, list) and tpl_sections:
                                 from cyrenza.tools.artifact_synthesis.template_resolver import (
@@ -727,22 +683,17 @@ class CreateArtifactTool(BaseTool):
                                         if isinstance(s, dict) and s.get("heading")
                                     )
                                     logger.info(
-                                        "workflow_template_sections_applied",
-                                        template_id=ctx.workflow_template_id,
+                                        "artifact_template_sections_applied",
+                                        template_id=ctx.artifact_template_id,
                                         section_count=len(spec.resolved_template),
                                     )
                                 # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
                                 except Exception as _wtpl_err:
                                     logger.warning(
-                                        "workflow_template_sections_invalid",
-                                        template_id=ctx.workflow_template_id,
+                                        "artifact_template_sections_invalid",
+                                        template_id=ctx.artifact_template_id,
                                         error=str(_wtpl_err)[:200],
                                     )
-                        else:
-                            logger.info(
-                                "phase7_stage4_gated_off",
-                                tenant_id=tenant_id, domain=spec.domain,
-                            )
                 # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
                 except Exception as _stage4_err:
                     logger.debug(
@@ -1057,7 +1008,7 @@ class CreateArtifactTool(BaseTool):
                 _xd_this = _xd_extract(
                     (args.get("findings") or {}).get("key_metrics") or []
                 )
-                _xd_deal = getattr(ctx, "_phase_h_entity_id", None)
+                _xd_deal = ctx.deal_id
                 _xd_db = getattr(ctx, "db", None)
                 if _xd_this and ctx.conversation_id and _xd_db is not None:
                     _xd_rows = (await _xd_db.execute(
@@ -1167,78 +1118,6 @@ class CreateArtifactTool(BaseTool):
                 f"artifact_preview:{artifact_id}",
                 generate_preview(artifact_id, fmt, storage_path, ctx.tenant_id),
             )
-
-            # Option A — when the reviewer ships an artifact with
-            # ``review_status='failed'`` AND at least one blocking or
-            # major issue, emit an event-triggered brief to the
-            # operator. The artifact still ships (reviewer never
-            # blocks delivery — see CLAUDE.md principle 7); the brief
-            # is the proactive surface telling the user "this needs
-            # your attention." Severity 7 is above the default
-            # materiality_floor of 5; the artifact_id is the dedup
-            # source so a retry that re-persists the same artifact
-            # collapses to one brief.
-            if (
-                review_status == "failed"
-                and review_issues_payload
-                and ctx.user_id
-            ):
-                _has_blocking_or_major = any(
-                    isinstance(issue, dict)
-                    and issue.get("severity") in {"blocking", "major"}
-                    for issue in review_issues_payload
-                )
-                if _has_blocking_or_major:
-                    try:
-                        from cyrenza.scheduler.brief_composer import (
-                            BriefItem,
-                        )
-                        from cyrenza.scheduler.brief_events import (
-                            TRIGGER_REVIEWER_BLOCKING,
-                            emit_brief_event,
-                        )
-                        _blocking_count = sum(
-                            1 for i in review_issues_payload
-                            if isinstance(i, dict)
-                            and i.get("severity") == "blocking"
-                        )
-                        _major_count = sum(
-                            1 for i in review_issues_payload
-                            if isinstance(i, dict)
-                            and i.get("severity") == "major"
-                        )
-                        await emit_brief_event(
-                            session=ctx.db,
-                            tenant_id=ctx.tenant_id,
-                            user_id=ctx.user_id,
-                            workspace_id=ctx.workspace_id,
-                            trigger_kind=TRIGGER_REVIEWER_BLOCKING,
-                            item=BriefItem(
-                                kind="reviewer_blocking",
-                                title=str(title or "(artifact)")[:200],
-                                summary=(
-                                    f"Reviewer flagged "
-                                    f"{_blocking_count} blocking + "
-                                    f"{_major_count} major issue(s). "
-                                    f"Artifact shipped; review the "
-                                    f"issues banner before sharing."
-                                ),
-                                source_id=f"reviewer_blocking:{artifact_id}",
-                                delta="new",
-                                extra={
-                                    "artifact_id": artifact_id,
-                                    "format": fmt,
-                                    "blocking_count": _blocking_count,
-                                    "major_count": _major_count,
-                                },
-                            ),
-                        )
-                    # rationale: brief emission best-effort; never breaks artifact delivery
-                    except Exception as _be_err:
-                        logger.debug(
-                            "reviewer_blocking_brief_event_failed",
-                            error=str(_be_err)[:200],
-                        )
 
             # Tranche 8 Loop A: auto-index the artifact into the firm-
             # knowledge corpus when the tenant has opted in. The ingest
@@ -2758,7 +2637,6 @@ def _create_pptx(
     has_any_marker = bool(
         pmap.records or pmap.web_records or pmap.fact_records
         or pmap.consultation_records or pmap.firm_records
-        or pmap.capiq_records or pmap.westlaw_records
         or pmap.costar_records
     )
 
@@ -2943,7 +2821,7 @@ def _create_pptx(
         # FE has a "click the firm artifact" affordance.
         firm_lines = [
             f"[{rec.short_ref()}] artifact_id={rec.artifact_id}, "
-            f"matter_or_topic={rec.matter_id_or_topic}"
+            f"deal_or_topic={rec.deal_id_or_topic}"
             for rec in pmap.firm_records
         ]
         builder.add_content_slide(

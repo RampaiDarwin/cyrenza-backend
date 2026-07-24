@@ -10,7 +10,7 @@ import asyncio
 
 import pytest
 
-from cyrenza.finance.hidden_risks import (
+from cyrenza.cre.hidden_risks import (
     SEV_INFO,
     SEV_INVESTIGATE,
     SEV_MATERIAL,

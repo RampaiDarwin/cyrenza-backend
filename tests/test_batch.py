@@ -719,23 +719,15 @@ class TestCorrectnessBugs:
             _fast_path_schema,
         )
 
-        legal = _fast_path_schema("legal")
-        finance = _fast_path_schema("finance")
+        cre = _fast_path_schema("commercial_real_estate")
         unknown = _fast_path_schema("nonsense")
 
-        assert "parties" in legal
-        assert "revenue" in finance
-        assert legal != finance
+        assert "property_address" in cre
+        assert "cap_rate" in cre
         # Fallback for unknown industries is the generic schema.
-        assert unknown != legal
-        assert unknown != finance
+        assert unknown != cre
         assert "summary" in unknown
-        # Every industry in the CLAUDE.md list has a schema.
-        for slug in (
-            "legal", "finance", "insurance", "commercial_real_estate",
-            "residential_real_estate", "consulting", "marketing", "business",
-        ):
-            assert slug in FAST_PATH_SCHEMAS
+        assert "commercial_real_estate" in FAST_PATH_SCHEMAS
 
     def test_planner_uses_standard_tier(self):
         """#15 — planner resolves to standard tier (haiku-class), not basic."""

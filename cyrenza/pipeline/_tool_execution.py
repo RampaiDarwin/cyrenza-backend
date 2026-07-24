@@ -13,7 +13,7 @@ SSE strings, ending with one :class:`ToolExecutionOutcome` sentinel
 the caller catches via ``isinstance``. Mirrors the original loop
 verbatim — no reordering, no behaviour changes. Tests in
 ``tests/test_pipeline.py`` + ``tests/test_pipeline_beats.py`` +
-the cma-bellwether suite are the regression net.
+the CRE transaction suite is the regression net.
 
 Mutating arguments (passed by reference, modified in-place):
   * ``messages``           — appended with assistant + tool_results
@@ -103,7 +103,6 @@ async def execute_round_tool_calls(
     message_id: str,
     accumulated_text: str,
     system_prompt: str,
-    workflow_context: Any,
     settings: Any,
     tool_registry: Any,
     tracer: Any,
@@ -113,16 +112,6 @@ async def execute_round_tool_calls(
     round_no: int,
     stop_reason: Any,
     stop_reason_max_tokens: Any,  # StopReason.MAX_TOKENS sentinel
-    # Phase H Week 3 — current turn's matter id (set when the
-    # ChatRequest carried entity_type + entity_id and the resolver
-    # succeeded). Threaded through to tool_registry.execute so the
-    # update_matter_workplan tool can read it from ctx._phase_h_matter_id.
-    phase_h_matter_id: str | None = None,
-    # Phase H Week 3 — entity_type / entity_id alongside the matter id,
-    # so post-action hooks (delegate_agent → delegation_complete) can
-    # resolve the matter without an extra DB read.
-    phase_h_entity_type: str | None = None,
-    phase_h_entity_id: str | None = None,
 ) -> AsyncIterator[Any]:
     """Execute every tool call in this round. Yields SSE strings,
     then one final :class:`ToolExecutionOutcome` sentinel.
@@ -439,7 +428,7 @@ async def execute_round_tool_calls(
         # session diagnose it from logs alone, no FE debugging needed.
         # Silent-tool gate (2026-05-11) — internal-mechanism tools
         # (firm_knowledge_check, remember, calculator,
-        # delegate_agent, update_matter_workplan, declare_*) execute
+        # internal tools execute
         # the same way but DO NOT emit the user-facing chip frames.
         # The effect surfaces in the response quality, not as a chip.
         try:
@@ -556,19 +545,15 @@ async def execute_round_tool_calls(
             redis=redis,
             conversation_id=conv.id if conv else None,
             message_id=message_id,
+            deal_id=getattr(request, "deal_id", None),
             accumulated_text=accumulated_text,
             agent_prompt=system_prompt,
             agent_name=agent.name,
             agent_industry=getattr(agent, "industry", "") or "",
-            workflow_template_id=(
-                workflow_context.output_template_id if workflow_context else None
-            ),
+            artifact_template_id=None,
             tool_results_this_turn=turn_tool_results,
             progress_queue=_progress_q,
             tool_use_id=tc["id"],
-            phase_h_matter_id=phase_h_matter_id,
-            phase_h_entity_type=phase_h_entity_type,
-            phase_h_entity_id=phase_h_entity_id,
         ))
 
         from cyrenza.pipeline.events import (

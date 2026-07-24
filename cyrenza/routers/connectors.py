@@ -60,14 +60,11 @@ class AdapterPushRequest(BaseModel):
 
 @router.get("/connectors/available")
 async def list_available_connectors(
-    industry: str | None = Query(None),
     auth: AuthContext = Depends(get_current_user),
 ):
     """List available connector types (static catalog)."""
     from cyrenza.connectors.registry import get_connector_registry
     registry = get_connector_registry()
-    if industry:
-        return {"connectors": registry.list_for_industry(industry)}
     return {"connectors": registry.list_available()}
 
 

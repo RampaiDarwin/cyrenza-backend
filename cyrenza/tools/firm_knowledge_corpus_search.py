@@ -14,11 +14,11 @@ Use cases the existing tools don't cover well:
   * "Find every mention of Project Atlas across our entire corpus
     (memos, emails, contracts, the deal-room folder, plus entity
     mentions in long-form artifacts)."
-  * "Pull everything we have on 338(h)(10) elections, regardless of
-    whether it came from a Cyrenza memo, a Clio matter doc, or a
-    Westlaw opinion someone uploaded."
-  * "What does our connector-synced content say about RFP responses
-    from Vendor X in the last 90 days?"
+  * "Pull everything we have on the Sea Point acquisition, regardless
+    of whether it came from a Cyrenza memo, a deal-room file, or an
+    appraisal someone uploaded."
+  * "What does our connector-synced content say about this tenant's
+    rent roll changes in the last 90 days?"
 
 Returns:
 
@@ -49,12 +49,12 @@ class FirmKnowledgeCorpusSearchTool(BaseTool):
     def description(self) -> str:
         return (
             "Search the ENTIRE firm corpus — vault uploads, Cyrenza "
-            "artifacts, connector-synced content (Clio, QBO, etc.), "
-            "MCP-cached content, and entity-graph mentions — in one "
+            "artifacts, connector-synced deal content, and "
+            "entity-graph mentions — in one "
             "ranked call. Each hit carries a 'source_badge' tag so "
             "you can tell where it came from "
-            "(cyrenza_artifact / connector_sync / connector_realtime "
-            "/ mcp_sync / vault_user_upload / entity_graph).\n\n"
+            "(cyrenza_artifact / connector_sync / vault_user_upload "
+            "/ entity_graph).\n\n"
             "USE FOR: 'find every mention of Project Atlas across "
             "all our sources', 'pull anything we have on 338(h)(10) "
             "elections regardless of source', 'show me what we know "
@@ -108,7 +108,6 @@ class FirmKnowledgeCorpusSearchTool(BaseTool):
                         "Optional whitelist of source badges. Hits "
                         "outside this set are dropped. Valid badges: "
                         "cyrenza_artifact, connector_sync, "
-                        "connector_realtime, mcp_sync, "
                         "vault_user_upload, entity_graph."
                     ),
                 },
@@ -237,8 +236,6 @@ def _build_preview(result: Any) -> str:
     badge_names = {
         "cyrenza_artifact": "artifact",
         "connector_sync": "connector",
-        "connector_realtime": "realtime",
-        "mcp_sync": "mcp",
         "vault_user_upload": "vault",
         "entity_graph": "entity",
     }

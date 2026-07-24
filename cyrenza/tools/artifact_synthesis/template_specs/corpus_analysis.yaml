@@ -1,71 +1,53 @@
 id: corpus_analysis
-name: Corpus Analysis
-guidance: |
-  Executive summary over a large document corpus (hundreds to tens of
-  thousands of docs, clustered semantically). Source of truth is the
-  corpus aggregate + per-cluster narratives produced by the Tier B1
-  hierarchical pipeline. Write for an executive reviewer who will read
-  once and act; do not restate raw stats when a cluster narrative
-  already contains the finding.
+name: CRE Corpus Analysis
+guidance: >-
+  Portfolio or data-room corpus analysis for commercial real estate documents.
+  Must summarize corpus scope, cluster themes, entity coverage, outliers, and
+  follow-up diligence questions.
+vertical: commercial_real_estate
+sub_domain: Portfolio / Data Room Analysis
+region: global
+aliases:
+  - "corpus analysis"
+  - "cre corpus analysis"
+  - "data room analysis"
+  - "portfolio document analysis"
+document_dna: >-
+  Voice and conventions of a CRE corpus analysis: executive-readable but
+  evidence-grounded, with document clusters, property/deal entities, recurring
+  risks, diligence gaps, and operational next steps tied to source documents.
+required_inputs:
+  - Corpus description
+  - Cluster summaries
+  - Extracted entities
+  - Document counts
+  - User instruction
 sections:
   - heading: Executive Summary
-    min_words: 250
+    min_words: 240
     required: true
-    guidance: |
-      Three things in tight prose: (1) what the corpus contains —
-      total document count, cluster count, dominant themes across
-      clusters; (2) the one or two findings that should drive the
-      reader's next action; (3) an explicit spend-attention flag
-      when projected or actual cost is material. No bullets.
+    guidance: Main takeaways, corpus quality, and highest-priority diligence items.
   - heading: Corpus Overview
-    min_words: 200
+    min_words: 220
     required: true
-    guidance: |
-      Quantitative picture: total docs, cluster count, processed vs.
-      failed counts, recursion depth, wall-clock timings. If the run
-      was pyramid-synthesised (recursion_depth > 1), note that here
-      and explain what it means for read-down confidence.
-  - heading: Key Themes
-    min_words: 400
-    required: true
-    guidance: |
-      Patterns + anomalies + recommendations pulled from the
-      aggregate's dedup'd theme lists. Group related themes; show
-      which clusters drove each one. Do not simply list — narrate
-      with cluster references.
-  - heading: Top Flags
-    min_words: 200
-    required: true
-    guidance: |
-      Consistency flags, outliers, and cross-cluster risks from the
-      aggregate's top_flags + per-cluster risk assessments. Rank
-      by severity; cite cluster_id + file_ids where grounded.
+    guidance: Document count, categories, date range, properties, and data limitations.
   - heading: Cluster Summaries
-    min_words: 500
+    min_words: 360
     required: true
-    guidance: |
-      One paragraph per cluster (up to top 10 by file_count when the
-      corpus exceeds 10 clusters). Each paragraph quotes or
-      paraphrases the per-cluster narrative produced in Tier E1;
-      do not re-generate — surface what's already been written.
-  - heading: Top Entities
-    min_words: 0
-    required: false
-    guidance: |
-      E3 populates this — top 50 entities across the corpus with
-      document counts. Leave the section empty when E3's enrichment
-      hasn't landed or returned no entities.
-  - heading: Temporal Distribution
-    min_words: 0
-    required: false
-    guidance: |
-      E6 populates this — chronological breakdown when the run used
-      clustering_mode="temporal". Leave empty in semantic mode.
-  - heading: Appendix
-    min_words: 150
+    guidance: Cluster-by-cluster themes, representative documents, and evidence quality.
+  - heading: Entity and Property Coverage
+    min_words: 260
     required: true
-    guidance: |
-      Corpus-run metadata for audit: corpus_run_id, stream_id,
-      cluster_batch_run_ids (links to drill-down), timings_ms,
-      approved budget when applicable. No interpretation — just the
-      paper trail.
+    guidance: Properties, tenants, lenders, counterparties, dates, and missing coverage.
+  - heading: Key Risks and Anomalies
+    min_words: 300
+    required: true
+    guidance: Inconsistencies, concentration risks, missing docs, and unusual terms.
+  - heading: Recommended Follow-Up
+    min_words: 220
+    required: true
+    guidance: Diligence requests, owner, priority, and next action.
+  - heading: Appendix and Source Notes
+    min_words: 180
+    required: true
+    guidance: Method, exclusions, cluster IDs, and source-document references.

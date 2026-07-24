@@ -206,39 +206,6 @@ async def _execute_connector_sync(connector_id: str) -> None:
                 duration_ms=round(duration_ms, 1),
             )
 
-            # Phase H.6 / H.7 — release any incomplete-followup queue
-            # items that were waiting on this connector. Best-effort;
-            # never blocks sync completion if the release path fails.
-            # H.7: pass ``resources_synced`` so resource-specific waits
-            # (``connector:clio:court_filings``) only fire when the
-            # right resource type actually moved.
-            try:
-                from cyrenza.workers.followup_release import (
-                    release_incomplete_followups_for_connector,
-                )
-                _resources = list(getattr(sync_result, "resources_synced", []) or [])
-                released = await release_incomplete_followups_for_connector(
-                    tenant_id=config_row.tenant_id,
-                    connector_type=config_row.connector_type,
-                    db=session,
-                    resources_synced=_resources or None,
-                )
-                if released:
-                    logger.info(
-                        "phase_h6_followup_released",
-                        connector_id=connector_id,
-                        connector_type=config_row.connector_type,
-                        resources_synced=_resources,
-                        items_released=released,
-                    )
-            # rationale: followup release best-effort; sync engine
-            # must not crash if the queue helper hiccups
-            except Exception as _exc:
-                logger.debug(
-                    "phase_h6_followup_release_failed",
-                    error=str(_exc)[:200],
-                )
-
     # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
     except Exception as e:
         logger.error(

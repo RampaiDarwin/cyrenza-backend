@@ -9,7 +9,7 @@ Two detection paths — both must pass:
 
   2. **Resource-derived workspace boundary** — endpoint takes a
      ``*_id`` parameter (file_id, artifact_id, conversation_id,
-     workflow_id, connector_id, watcher_id, schedule_id, message_id,
+     workflow_id, connector_id, schedule_id, message_id,
      folder_id) and the resource carries a workspace_id foreign key.
      Without enforcement, anyone in the tenant can pass any
      resource_id and operate on it — the exact gap the audit was
@@ -41,7 +41,6 @@ _RESOURCE_ID_PARAMS = frozenset({
     "workflow_id",
     "schedule_id",
     "connector_id",
-    "watcher_id",
     "message_id",
     "run_id",
     "revision_id",
@@ -53,26 +52,8 @@ _RESOURCE_ID_PARAMS = frozenset({
 # endpoint that doesn't take workspace_id meaningfully" or similar.
 _WORKSPACE_MEMBERSHIP_EXEMPT: dict[str, str] = {
     # --- 2026-06-04: verified exemptions (admin-gated / self-scoped) ---
-    ("admin/workflow_learning.py", "get_workflow_learning_report"):
-        "tenant-admin report; gated by require_admin_role at function entry",
-    ("admin/workflow_promotion.py", "promote_from_message"):
-        "tenant-admin promotion; gated by require_admin_role at function entry",
     ("admin/firm_knowledge_seed.py", "create_and_stage_seed_job"):
         "tenant-admin seed; gated by require_admin at function entry",
-    ("matters.py", "list_user_proactive_messages"):
-        "self-scoped to auth.user_id; lists caller's own messages, no workspace data exposed",
-    ("workflows.py", "list_workflow_revisions"):
-        "membership enforced via _load_workflow_for_revision_read helper (viewer)",
-    ("workflows.py", "get_workflow_revision"):
-        "membership enforced via _load_workflow_for_revision_read helper (viewer)",
-    # Admin-only endpoints — already gated by auth.role check; tenant
-    # admins can hit any workspace by design.
-    ("admin/debug.py", "admin_reindex"):
-        "tenant-admin reindex; gated by auth.role check + helper bypasses tenant admins anyway",
-    # Watchers — workspace_id is auth-derived (auth.workspace_id || "");
-    # there is no caller-supplied workspace_id to gate.
-    ("watchers.py", "create_watcher"):
-        "watcher workspace_id sourced from auth context, not request",
     # OAuth callback — workspace_id flows through Redis state,
     # validated against the original authorize call's tenant + workspace.
     ("connectors.py", "oauth_callback"):
@@ -87,16 +68,6 @@ _WORKSPACE_MEMBERSHIP_EXEMPT: dict[str, str] = {
     # WorkspaceMemberRow rows.
     ("users.py", "delete_own_account"):
         "self-delete; workspace_id is internal column ref for own-membership cleanup",
-    # Tenant-admin debug endpoint — message_id resolves to a routing
-    # decision; gated by require_admin_role(auth) at the start. Tenant
-    # admins inspect any message in their tenant for support.
-    ("admin/debug.py", "admin_debug_trace_by_message"):
-        "tenant-admin debug; gated by require_admin_role at function entry",
-    # NOTE: the ("admin/benchmarks.py", "get_benchmark_run") exemption was
-    # removed 2026-07-02 — both cyrenza/routers/admin/benchmarks.py and
-    # cyrenza/routers/benchmarks.py no longer exist (only stale .pyc remain),
-    # so the exempt entry pointed at a deleted (file, function) pair and
-    # tripped test_exempt_list_entries_actually_exist. Nothing to gate.
 }
 
 

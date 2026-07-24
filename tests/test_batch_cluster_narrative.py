@@ -609,22 +609,21 @@ class TestClusterResultNarrative:
 # Migration chain
 # =============================================================================
 
-def test_migration_049_reparented_to_048():
-    """Regression guard: when 048 (corpus_runs) landed in E1, 049
-    (corpus_budget_approvals) had to be re-parented to follow it."""
+def test_cre_baseline_is_squashed_migration_head():
+    """The pure CRE reset uses a single rebuild-only Alembic baseline."""
     import importlib.util
     from pathlib import Path
 
     migration_path = (
         Path(__file__).resolve().parent.parent
         / "alembic" / "versions"
-        / "049_corpus_budget_approvals.py"
+        / "001_cre_baseline.py"
     )
     spec = importlib.util.spec_from_file_location(
-        "_migration_049", str(migration_path),
+        "_migration_001", str(migration_path),
     )
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert mod.down_revision == "048"
-    assert mod.revision == "049"
+    assert mod.down_revision is None
+    assert mod.revision == "001"

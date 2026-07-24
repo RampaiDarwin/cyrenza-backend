@@ -1,11 +1,11 @@
-"""``remember`` — agent-facing memory-save tool (Tranche 8 Loop C).
+"""Agent-facing memory-save tool.
 
 Lets an agent voluntarily save important context it detected during
 a conversation. Examples:
 
 * "User confirmed Q3 is their busy season" → scope=workspace.
 * "The fiscal year ends March 31" → scope=tenant.
-* "For this matter, the counterparty is Acme Corp" → scope=conversation.
+* "For this Deal, the approved exit cap is 6.25%" -> scope=conversation.
 
 The tool is a thin wrapper around :func:`cyrenza.memory.store.store_memory`
 with ``trigger='remember_tool'`` so ops can distinguish agent-

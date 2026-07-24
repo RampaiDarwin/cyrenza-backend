@@ -10,7 +10,7 @@ the known-bad list.
 
 Design
 ------
-* Keyed by industry slug (the eight Cyrenza verticals) plus a
+* Keyed by the active CRE industry plus a
   ``_shared`` bucket for domains that belong to every industry.
 * eTLD+1 lowercase. The ``_etld_plus_one`` helper from web_search
   produces the same shape, so lookup is a dict hit.
@@ -79,58 +79,8 @@ _SHARED_TIER: dict[str, int] = {
     "theguardian.com": TIER_SECONDARY,
 }
 
-
-# Industry-specific overrides. These MERGE with _SHARED_TIER —
-# lookup checks the industry map first, so an industry can promote
-# a shared-tier-2 domain to tier-1 when the outlet is particularly
-# strong for that vertical.
+# CRE-specific trust overrides.
 _INDUSTRY_TIER: dict[str, dict[str, int]] = {
-    "finance": {
-        # Regulatory + macro
-        "sec.gov": TIER_PRIMARY,
-        "federalreserve.gov": TIER_PRIMARY,
-        "fdic.gov": TIER_PRIMARY,
-        "cftc.gov": TIER_PRIMARY,
-        "treasury.gov": TIER_PRIMARY,
-        "bis.org": TIER_PRIMARY,
-        "imf.org": TIER_PRIMARY,
-        "federalreserve.org": TIER_PRIMARY,  # alt TLD some pages use
-        # Industry primary
-        "barrons.com": TIER_SECONDARY,
-        "marketwatch.com": TIER_SECONDARY,
-        "forbes.com": TIER_SECONDARY,
-        "fortune.com": TIER_SECONDARY,
-        "morningstar.com": TIER_SECONDARY,
-        "institutionalinvestor.com": TIER_SECONDARY,
-        "spglobal.com": TIER_SECONDARY,
-        "moodys.com": TIER_SECONDARY,
-    },
-    "legal": {
-        # US federal + state
-        "supremecourt.gov": TIER_PRIMARY,
-        "uscourts.gov": TIER_PRIMARY,
-        "justice.gov": TIER_PRIMARY,
-        "federalregister.gov": TIER_PRIMARY,
-        "law.cornell.edu": TIER_PRIMARY,
-        "courtlistener.com": TIER_PRIMARY,
-        "casetext.com": TIER_PRIMARY,
-        "oyez.org": TIER_PRIMARY,
-        # Trade press
-        "law360.com": TIER_SECONDARY,
-        "reuters.com/legal": TIER_SECONDARY,  # specialised desk
-        "abajournal.com": TIER_SECONDARY,
-        "bloomberglaw.com": TIER_SECONDARY,
-    },
-    "insurance": {
-        "naic.org": TIER_PRIMARY,
-        "cms.gov": TIER_PRIMARY,
-        "iii.org": TIER_PRIMARY,
-        "soa.org": TIER_PRIMARY,
-        "casact.org": TIER_PRIMARY,
-        "ambest.com": TIER_SECONDARY,
-        "businessinsurance.com": TIER_SECONDARY,
-        "insurancejournal.com": TIER_SECONDARY,
-    },
     "commercial_real_estate": {
         "costar.com": TIER_PRIMARY,
         "bls.gov": TIER_PRIMARY,
@@ -143,49 +93,7 @@ _INDUSTRY_TIER: dict[str, dict[str, int]] = {
         "bisnow.com": TIER_SECONDARY,
         "commercialobserver.com": TIER_SECONDARY,
     },
-    "residential_real_estate": {
-        "zillow.com": TIER_SECONDARY,
-        "redfin.com": TIER_SECONDARY,
-        "realtor.com": TIER_SECONDARY,
-        "census.gov": TIER_PRIMARY,
-        "hud.gov": TIER_PRIMARY,
-        "freddiemac.com": TIER_PRIMARY,
-        "fanniemae.com": TIER_PRIMARY,
-        "bls.gov": TIER_PRIMARY,
-    },
-    "consulting": {
-        "mckinsey.com": TIER_SECONDARY,
-        "bain.com": TIER_SECONDARY,
-        "bcg.com": TIER_SECONDARY,
-        "deloitte.com": TIER_SECONDARY,
-        "pwc.com": TIER_SECONDARY,
-        "kpmg.com": TIER_SECONDARY,
-        "ey.com": TIER_SECONDARY,
-        "hbr.org": TIER_SECONDARY,
-        "mit.edu": TIER_PRIMARY,  # academic research
-        "hbs.edu": TIER_PRIMARY,
-        "nber.org": TIER_PRIMARY,
-    },
-    "marketing": {
-        "adweek.com": TIER_SECONDARY,
-        "adage.com": TIER_SECONDARY,
-        "marketingweek.com": TIER_SECONDARY,
-        "marketingdive.com": TIER_SECONDARY,
-        "thinkwithgoogle.com": TIER_SECONDARY,
-        "emarketer.com": TIER_SECONDARY,
-        "gartner.com": TIER_PRIMARY,   # IT-analyst research
-        "forrester.com": TIER_PRIMARY,
-    },
-    "business": {
-        "shrm.org": TIER_PRIMARY,        # HR authoritative
-        "bls.gov": TIER_PRIMARY,
-        "gartner.com": TIER_PRIMARY,
-        "hbr.org": TIER_SECONDARY,
-        "mckinsey.com": TIER_SECONDARY,
-        "forrester.com": TIER_PRIMARY,
-    },
 }
-
 
 # Domains known to produce low-signal or manipulative content. An
 # artifact citing a tier-4 source gets a visible warning in the

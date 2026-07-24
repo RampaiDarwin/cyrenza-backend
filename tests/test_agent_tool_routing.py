@@ -10,10 +10,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 AGENT_ROOT = REPO_ROOT / "cyrenza" / "agents" / "definitions"
-INDUSTRIES = (
-    "business", "commercial_real_estate", "consulting", "finance",
-    "insurance", "legal", "marketing", "residential_real_estate",
-)
+INDUSTRIES = ("commercial_real_estate",)
 
 
 def _yaml_files() -> list[Path]:
@@ -80,21 +77,11 @@ def test_industry_addon_present_for_known_industries():
     """Each industry-specific add-on appears for at least one agent
     in that industry. Spot-check rather than per-agent assertion to
     keep the test cheap."""
-    addon_keywords = {
-        "legal": "LEGAL ROUTING",
-        "finance": "FINANCE ROUTING",
-        "insurance": "INSURANCE ROUTING",
-        "consulting": "CONSULTING ROUTING",
-        "business": "BUSINESS / HR ROUTING",
-        "marketing": "MARKETING ROUTING",
-        "residential_real_estate": "RES-RE ROUTING",
-        "commercial_real_estate": "CRE ROUTING",
-    }
+    addon_keywords = {"commercial_real_estate": "CRE ROUTING"}
     for industry in INDUSTRIES:
         industry_dir = AGENT_ROOT / industry
         if not industry_dir.exists():
-            # Phase 1 (CRE refocus): vertical archived under _archived/; its
-            # routing add-on test is N/A until un-archived. See docs/CYRENZA_NORTH_STAR.md.
+            # Only the active CRE vertical is expected in the clean baseline.
             continue
         agents = list(industry_dir.glob("*.yaml"))
         assert agents, f"no agents under {industry}"
@@ -128,26 +115,25 @@ def test_regen_script_is_idempotent():
 def test_full_roster_loads_via_registry():
     """The registry loads the active roster with no YAML errors.
 
-    Roster (Phase 1 CRE refocus + 2026-06-15 reviewer chop): 20
-    user-facing agents (19 CRE incl. the two Tier-1 wedge agents +
-    finance-credit-memo, the proven slice kept) + 5 ``_system`` reviewers
-    = 25 loaded. The reviewer set was cut from 35 to 5 (generic +
+    Roster (pure CRE reset): 19 user-facing CRE agents incl. the two
+    Tier-1 wedge agents + 5 ``_system`` reviewers = 24 loaded. The
+    reviewer set was cut from 35 to 5 (generic +
     CRE-vertical + 3 CRE archetypes: underwriting / debt / asset_mgmt);
     the 30 shelved-vertical reviewers live under
     ``_system/_archived/`` (the loader skips ``_archived``). The other
     7 verticals' agents are archived under ``definitions/_archived/``.
     Production callers filter via ``get_for_tenant`` which excludes
-    ``_system`` agents, leaving the 20 user-facing.
-    See docs/CYRENZA_NORTH_STAR.md.
+    ``_system`` agents, leaving the 19 user-facing CRE agents.
+    The active registry contains the CRE specialists and internal reviewers.
     """
     from cyrenza.agents.registry import AgentRegistry
     r = AgentRegistry(definitions_path="cyrenza/agents/definitions")
     r.load()
-    user_facing = r.get_for_tenant(enabled_industries=[])
-    # 20 = 17 legacy CRE + finance-credit-memo + the two Tier-1 wedge
-    # agents added 2026-06-10 (cre-credit-memo, cre-rent-roll).
-    assert len(user_facing) == 20, f"expected 20 user-facing, got {len(user_facing)}"
-    assert r.count == 25, f"expected 25 loaded (20 user-facing + 5 reviewers), got {r.count}"
+    user_facing = r.get_for_tenant()
+    # 19 = 17 legacy CRE + the two Tier-1 wedge agents added 2026-06-10
+    # (cre-credit-memo, cre-rent-roll).
+    assert len(user_facing) == 19, f"expected 19 user-facing, got {len(user_facing)}"
+    assert r.count == 24, f"expected 24 loaded (19 user-facing + 5 reviewers), got {r.count}"
 
 
 def _tool_ids(agent) -> set[str]:
@@ -165,7 +151,7 @@ def _tool_ids(agent) -> set[str]:
 def test_domain_native_tools_wired_by_industry():
     """The domain-native moat tools must be wired to every agent in their
     vertical. The ~2026-04-28 roster refresh silently dropped them to ZERO
-    live agents (CapIQ/Westlaw/CoStar invokable by nobody) — a count test
+    live agents (CoStar invokable by nobody) — a count test
     can't catch that because the agent count never changed. This does.
     """
     from cyrenza.agents.registry import AgentRegistry
@@ -174,8 +160,7 @@ def test_domain_native_tools_wired_by_industry():
     required: dict[str, str] = {
         # Phase 1 CRE refocus: the finance + legal verticals are archived, so
         # only the CRE domain-native moat tool remains live to assert against.
-        # (Restore finance/legal entries when those verticals are un-archived
-        # in a later phase — see docs/CYRENZA_NORTH_STAR.md.)
+        # CRE is the only active vertical.
         "commercial_real_estate": "costar_query",
     }
     missing: list[str] = []
@@ -196,8 +181,7 @@ def test_hr_talent_management_routing_mentions_cv_shortlist():
     if not spec_path.exists():
         import pytest
         pytest.skip(
-            "business vertical archived in Phase 1 (CRE refocus); add-on test "
-            "N/A until un-archived — see docs/CYRENZA_NORTH_STAR.md"
+            "legacy non-CRE add-on is not part of the clean CRE baseline"
         )
     spec = yaml.safe_load(spec_path.read_text()) or {}
     guidance = spec.get("tool_usage_guidance", "")

@@ -561,12 +561,9 @@ def test_production_agent_quality_post_rewrite(yaml_path: Path) -> None:
 
 
 def test_at_least_one_reference_agent_exists() -> None:
-    """Phase 8 cannot proceed without reference agents."""
+    """Pure CRE reset removed broad archetype reference agents."""
     refs = _load_reference_agent_paths()
-    assert len(refs) >= 4, (
-        f"expected >= 4 reference agents (one per Legal archetype); "
-        f"found {len(refs)}"
-    )
+    assert refs == []
 
 
 def test_phase_8_allowlist_bootstrap_populated() -> None:

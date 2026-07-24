@@ -95,15 +95,15 @@ def agent_registry(tmp_path):
 
     test_agent = {
         "agent_id": "test-analyst",
-        "name": "Test Financial Analyst",
-        "description": "A test agent for financial analysis",
+        "name": "Test CRE Analyst",
+        "description": "A test agent for commercial real estate analysis",
         "version": "1.0.0",
         "archetype": "analysis",
-        "industry": "finance",
+        "industry": "commercial_real_estate",
         "status": "active",
-        "routing_profile": "financial analysis credit risk valuation portfolio assessment",
-        "tags": ["finance", "analysis", "credit", "valuation"],
-        "mission": "Provide expert financial analysis",
+        "routing_profile": "commercial real estate analysis credit risk valuation portfolio assessment",
+        "tags": ["commercial_real_estate", "analysis", "credit", "valuation"],
+        "mission": "Provide expert commercial real estate analysis",
         "non_objectives": ["Do not provide personal financial advice"],
         "model": {"capability_tier": "expert", "temperature": 0.15, "max_tokens": 12000},
         "tool_usage_guidance": "Use calculator for all math. Use vault_search to find documents.",
@@ -114,15 +114,15 @@ def agent_registry(tmp_path):
             {"tool_id": "vault_fetch"},
             {"tool_id": "create_artifact"},
         ],
-        "system_prompt": "You are a test financial analyst agent.",
+        "system_prompt": "You are a test commercial real estate analyst agent.",
         "few_shot_examples": [
             {
-                "input": "What is the debt to equity ratio for a company with $100M debt and $200M equity?",
-                "output": "The debt-to-equity ratio is 0.5x ($100M / $200M).",
+                "input": "What is the debt yield for a property with $1M NOI and $10M debt?",
+                "output": "Debt yield is 10% ($1M / $10M).",
             },
             {
-                "input": "Calculate the EBITDA margin for a company with $500M revenue and $75M EBITDA.",
-                "output": "EBITDA margin is 15% ($75M / $500M).",
+                "input": "Calculate the cap rate for a property with $750K NOI and a $10M value.",
+                "output": "The cap rate is 7.5% ($750K / $10M).",
             },
         ],
     }
@@ -133,18 +133,18 @@ def agent_registry(tmp_path):
     # General assistant — Phase 2 validator requires >=2 few_shot_examples.
     general = {
         "agent_id": "general-assistant",
-        "name": "Cy General Assistant",
-        "description": "General purpose assistant",
+        "name": "CRE General Assistant",
+        "description": "General commercial real estate assistant",
         "version": "1.0.0",
         "archetype": "hybrid",
-        "industry": "business",
+        "industry": "commercial_real_estate",
         "status": "active",
-        "routing_profile": "general questions help tasks business operations",
-        "tags": ["general", "business", "help"],
+        "routing_profile": "general commercial real estate questions help tasks",
+        "tags": ["general", "commercial_real_estate", "help"],
         "tools": [{"tool_id": "web_search"}, {"tool_id": "calculator"}],
-        "system_prompt": "You are a general assistant.",
+        "system_prompt": "You are a general commercial real estate assistant.",
         "few_shot_examples": [
-            {"input": "What can you help with?", "output": "I handle general business questions and basic calculations."},
+            {"input": "What can you help with?", "output": "I handle general CRE questions and basic calculations."},
             {"input": "What is 12% of $50k?", "output": "12% of $50,000 is $6,000."},
         ],
     }
@@ -254,20 +254,13 @@ def real_agent_registry_with_embeddings(real_agent_registry):
 
 @pytest.fixture
 def permissive_tenant_context():
-    """Build a TenantContext that allows all industries.
-
-    Shared helper for the quality / ambiguity / multilingual / adversarial
-    test suites where tenant filtering is not under test.
-    """
+    """Build an unrestricted CRE tenant context."""
     from cyrenza.agents.router import TenantContext
     return TenantContext(
         tenant_id="test-tenant-quality",
-        enabled_industries=[],  # empty = all
         disabled_agents=[],
         workspace_id="test-workspace",
-        workspace_industry=None,
         workspace_default_agent=None,
-        attachment_industry_hint=None,
         user_id="test-user",
         conversation_id=None,
     )
@@ -352,10 +345,6 @@ async def test_client(agent_registry):
             name="Test Tenant",
             slug="test-tenant",
             plan="enterprise",
-            enabled_industries=[
-                "business", "commercial_real_estate", "consulting", "finance",
-                "insurance", "legal", "marketing", "residential_real_estate",
-            ],
         )
         session.add(tenant)
 

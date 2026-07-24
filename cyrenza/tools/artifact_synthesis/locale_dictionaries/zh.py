@@ -170,8 +170,6 @@ APPENDIX_LABELS: dict[str, str] = {
     "firm_prior_work": "公司既往工作",
     "consultations": "咨询",
     "consulted_specialists": "咨询专家",
-    "capiq_sources": "Capital IQ 来源",
-    "westlaw_sources": "Westlaw 来源",
     "costar_sources": "CoStar 来源",
     "footnotes": "脚注",
     "cover": "封面",

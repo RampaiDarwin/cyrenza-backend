@@ -53,7 +53,7 @@ def test_real_loaded_agent_exposes_produces_and_gate_fires():
     from cyrenza.agents.registry import _load_agent_file
 
     agent = _load_agent_file(
-        "cyrenza/agents/definitions/finance/finance_credit_memo_v3.yaml"
+        "cyrenza/agents/definitions/commercial_real_estate/cre_credit_memo_v3.yaml"
     )
     assert agent is not None
     # The bug: this was [] / missing. The fix promotes it from the spec.
@@ -76,7 +76,7 @@ def test_real_loaded_agent_gate_silent_when_artifact_shipped():
     from cyrenza.agents.registry import _load_agent_file
 
     agent = _load_agent_file(
-        "cyrenza/agents/definitions/finance/finance_credit_memo_v3.yaml"
+        "cyrenza/agents/definitions/commercial_real_estate/cre_credit_memo_v3.yaml"
     )
     result = detect(
         agent=agent,
@@ -231,10 +231,10 @@ def test_remediation_user_message_names_the_artifact_type():
         round_thinking="",
         round_thinking_signature=None,
         round_text="The deliverable would have these sections...",
-        primary_produces="cma_report",
+        primary_produces="cre_valuation",
     )
     user_text = msgs[1]["content"]
-    assert "cma_report" in user_text
+    assert "cre_valuation" in user_text
     assert "create_artifact" in user_text
 
 

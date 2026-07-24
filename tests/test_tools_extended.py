@@ -13,13 +13,27 @@ import pytest
 from cyrenza.tools.base import ToolContext
 
 
+def _mock_db():
+    db = MagicMock()
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    result.scalars.return_value.all.return_value = []
+    db.execute = AsyncMock(return_value=result)
+    db.flush = AsyncMock()
+    db.commit = AsyncMock()
+    db.rollback = AsyncMock()
+    db.refresh = AsyncMock()
+    db.get = AsyncMock(return_value=None)
+    return db
+
+
 def _make_ctx(**overrides) -> ToolContext:
     defaults = {
         "tenant_id": "t-1",
         "workspace_id": "ws-1",
         "user_id": "u-1",
         "conversation_id": "conv-1",
-        "db": AsyncMock(),
+        "db": _mock_db(),
         "redis": AsyncMock(),
     }
     defaults.update(overrides)
@@ -38,16 +52,15 @@ def _mock_vault_file(**overrides):
     mock.is_indexed = overrides.get("is_indexed", False)
     mock.size_bytes = overrides.get("size_bytes", 5000)
     mock.page_count = overrides.get("page_count", 10)
-    # Phase 7 vault remediation (B2) fields — is_row_user_visible() inspects
-    # both. Without real values a MagicMock is truthy and not in READY_STATUSES,
-    # which would make every mocked file look like it's stuck in pending.
+    # is_row_user_visible() inspects both values. Without concrete defaults,
+    # MagicMock truthiness makes every mocked file appear pending.
     mock.status = overrides.get("status", "ready")
     mock.deleted_at = overrides.get("deleted_at", None)
     return mock
 
 
 # ---------------------------------------------------------------------------
-# VaultFetchFileTool (Tranche 7 split — single-file read)
+# VaultFetchFileTool
 # ---------------------------------------------------------------------------
 
 
@@ -307,10 +320,8 @@ class TestDelegateAgentTool:
         from cyrenza.tools.delegate_agent import DelegateAgentTool
 
         tool = DelegateAgentTool()
-        # AsyncMock db (from _make_ctx) lets the best-effort
-        # _persist_consultation (ctx.db.add + await ctx.db.flush) and the
-        # cold-start consultation-context recall both complete without a
-        # real Postgres.
+        # The session double supports best-effort consultation persistence
+        # and cold-start consultation recall without a real PostgreSQL server.
         ctx = _make_ctx(agent_registry=agent_registry, delegation_depth=0)
 
         # The receiver's streamed text — a text block, two text deltas,

@@ -49,10 +49,10 @@ USER_A = "u-walls-vault-a"
 USER_B = "u-walls-vault-b"
 WORKSPACE = "ws-walls-vault"
 
-# Three matters: side-A user can see ALPHA, is walled off from HELIOS,
+# Three deals: side-A user can see ALPHA, is walled off from HELIOS,
 # and OMEGA is unscoped (visible to everyone).
-MATTER_ALPHA = "matter-alpha"
-MATTER_HELIOS = "matter-helios"
+DEAL_ALPHA = "deal-alpha"
+DEAL_HELIOS = "deal-helios"
 
 
 async def _seed_tenant_users(db_session):
@@ -70,17 +70,16 @@ async def _seed_tenant_users(db_session):
 
 
 async def _seed_wall(db_session):
-    """USER_A on side A → walled from MATTER_HELIOS.
-    USER_B on side B → walled from MATTER_ALPHA."""
+    """USER_A on side A is walled from DEAL_HELIOS and vice versa."""
     db_session.add(WallRow(
         id=str(uuid.uuid4()),
         tenant_id=TENANT,
         name="Alpha vs. Helios",
-        entity_type="matter",
+        entity_type="deal",
         side_a_user_ids=[USER_A],
-        side_a_entity_ids=[MATTER_ALPHA],
+        side_a_entity_ids=[DEAL_ALPHA],
         side_b_user_ids=[USER_B],
-        side_b_entity_ids=[MATTER_HELIOS],
+        side_b_entity_ids=[DEAL_HELIOS],
         active=True,
     ))
     await db_session.flush()
@@ -89,16 +88,16 @@ async def _seed_wall(db_session):
 async def _seed_files(db_session, *, indexed: bool = True):
     """Three files:
 
-      * alpha-pleading.pdf — entity=matter-alpha
-      * helios-pleading.pdf — entity=matter-helios
+      * alpha-om.pdf — entity=deal-alpha
+      * helios-om.pdf — entity=deal-helios
       * firm-policy.pdf — unscoped (entity_type IS NULL)
 
     Same workspace, same owner, same access_level. The wall is the
     only thing that should differentiate visibility.
     """
     files = [
-        ("f-alpha", "alpha-pleading.pdf", "matter", MATTER_ALPHA),
-        ("f-helios", "helios-pleading.pdf", "matter", MATTER_HELIOS),
+        ("f-alpha", "alpha-offering-memorandum.pdf", "deal", DEAL_ALPHA),
+        ("f-helios", "helios-offering-memorandum.pdf", "deal", DEAL_HELIOS),
         ("f-unscoped", "firm-policy.pdf", None, None),
     ]
     for file_id, fname, etype, eid in files:
@@ -118,21 +117,15 @@ async def _seed_files(db_session, *, indexed: bool = True):
     await db_session.flush()
 
 
-def _ctx(db_session, mock_redis, *, user_id: str,
-         entity_type: str | None = None,
-         entity_id: str | None = None) -> ToolContext:
-    """Build a ToolContext for the seeded tenant+workspace, with the
-    matter context the agent's chat turn would have carried."""
+def _ctx(
+    db_session, mock_redis, *, user_id: str, deal_id: str | None = None,
+) -> ToolContext:
+    """Build a ToolContext with the active CRE deal."""
     ctx = ToolContext(
         tenant_id=TENANT, user_id=user_id,
         workspace_id=WORKSPACE,
-        db=db_session, redis=mock_redis,
+        db=db_session, redis=mock_redis, deal_id=deal_id,
     )
-    # The Phase H matter binding is what
-    # matter_context_from_tool_context() reads.
-    if entity_type and entity_id:
-        ctx._phase_h_entity_type = entity_type
-        ctx._phase_h_entity_id = entity_id
     # role attribute is on the ToolContext for ACL — non-admin so we
     # don't bypass walls.
     ctx.role = "member"
@@ -148,7 +141,7 @@ def _ctx(db_session, mock_redis, *, user_id: str,
 async def test_vault_search_filename_leg_drops_walled_files(
     db_session, mock_redis,
 ):
-    """USER_A queries 'pleading' with matter-alpha context. Filename
+    """USER_A queries offering memoranda with deal-alpha context. Filename
     leg matches alpha + helios + zero unscoped. The wall must drop
     helios; alpha must survive."""
     await _seed_tenant_users(db_session)
@@ -158,23 +151,23 @@ async def test_vault_search_filename_leg_drops_walled_files(
 
     ctx = _ctx(
         db_session, mock_redis, user_id=USER_A,
-        entity_type="matter", entity_id=MATTER_ALPHA,
+        deal_id=DEAL_ALPHA,
     )
     tool = VaultSearchTool()
 
     # Force filename-only to take semantic out of the picture for this
     # case (a separate test below covers the semantic leg).
     result = await tool.execute(
-        {"query": "pleading", "semantic": False}, ctx,
+        {"query": "offering", "semantic": False}, ctx,
     )
 
     assert not result.is_error, f"vault_search errored: {result}"
     ids = sorted(r["file_id"] for r in result.data["results"])
     assert "f-alpha" in ids, "Alpha file (caller's side) should be visible"
     assert "f-helios" not in ids, (
-        "WALL VIOLATION — helios pleading leaked via vault_search "
+        "WALL VIOLATION — Helios OM leaked via vault_search "
         "filename leg despite the user being walled off from "
-        "matter-helios"
+        "deal-helios"
     )
 
 
@@ -182,7 +175,7 @@ async def test_vault_search_filename_leg_drops_walled_files(
 async def test_vault_search_filename_leg_reverse_side_drops_alpha(
     db_session, mock_redis,
 ):
-    """Symmetric check — USER_B on side B is walled from matter-alpha.
+    """Symmetric check — USER_B on side B is walled from deal-alpha.
     Filename search must drop alpha."""
     await _seed_tenant_users(db_session)
     await _seed_wall(db_session)
@@ -191,12 +184,12 @@ async def test_vault_search_filename_leg_reverse_side_drops_alpha(
 
     ctx = _ctx(
         db_session, mock_redis, user_id=USER_B,
-        entity_type="matter", entity_id=MATTER_HELIOS,
+        deal_id=DEAL_HELIOS,
     )
     tool = VaultSearchTool()
 
     result = await tool.execute(
-        {"query": "pleading", "semantic": False}, ctx,
+        {"query": "offering", "semantic": False}, ctx,
     )
 
     assert not result.is_error
@@ -204,7 +197,7 @@ async def test_vault_search_filename_leg_reverse_side_drops_alpha(
     assert "f-helios" in ids, "Helios file (caller's side) should be visible"
     assert "f-alpha" not in ids, (
         "WALL VIOLATION — alpha pleading leaked to USER_B who is "
-        "walled off from matter-alpha"
+        "walled off from deal-alpha"
     )
 
 
@@ -237,14 +230,14 @@ async def test_vault_search_semantic_leg_post_filters_walled_files(
         return [
             {
                 "source_id": "f-alpha",
-                "source_name": "alpha-pleading.pdf",
-                "content": "Alpha matter argument — change of control",
+                "source_name": "alpha-offering-memorandum.pdf",
+                "content": "Alpha offering memorandum change-of-control terms",
                 "score": 0.85,
             },
             {
                 "source_id": "f-helios",
-                "source_name": "helios-pleading.pdf",
-                "content": "Helios matter argument — counter-strategy",
+                "source_name": "helios-offering-memorandum.pdf",
+                "content": "Helios offering memorandum terms",
                 "score": 0.84,
             },
             {
@@ -257,7 +250,7 @@ async def test_vault_search_semantic_leg_post_filters_walled_files(
 
     ctx = _ctx(
         db_session, mock_redis, user_id=USER_A,
-        entity_type="matter", entity_id=MATTER_ALPHA,
+        deal_id=DEAL_ALPHA,
     )
     tool = VaultSearchTool()
 
@@ -274,7 +267,7 @@ async def test_vault_search_semantic_leg_post_filters_walled_files(
     assert "f-unscoped" in ids
     assert "f-helios" not in ids, (
         "WALL VIOLATION — semantic-leg returned helios chunk despite "
-        "the caller being walled off from matter-helios. The "
+        "the caller being walled off from deal-helios. The "
         "Weaviate post-filter is broken."
     )
 
@@ -299,7 +292,7 @@ async def test_vault_fetch_chunks_walled_file_returns_permission_denied(
 
     ctx = _ctx(
         db_session, mock_redis, user_id=USER_A,
-        entity_type="matter", entity_id=MATTER_ALPHA,
+        deal_id=DEAL_ALPHA,
     )
     tool = VaultFetchChunksTool()
 
@@ -418,7 +411,7 @@ async def test_vault_fetch_chunks_happy_path_unscoped_file(
 
     ctx = _ctx(
         db_session, mock_redis, user_id=USER_A,
-        entity_type="matter", entity_id=MATTER_ALPHA,
+        deal_id=DEAL_ALPHA,
     )
     tool = VaultFetchChunksTool()
 

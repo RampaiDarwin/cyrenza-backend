@@ -13,7 +13,7 @@ import pytest
 
 from cyrenza.pipeline import _deliverable_backstop as B  # noqa: N812 — conventional short alias in this test
 
-_AGENT = SimpleNamespace(name="Cy Credit Memo Agent", industry="finance", system_prompt="sp", agent_id="finance-credit-memo")
+_AGENT = SimpleNamespace(name="Cy CRE Credit Memo Agent", industry="commercial_real_estate", system_prompt="sp", agent_id="cre-credit-memo")
 _AUTH = SimpleNamespace(tenant_id="t-1", user_id="u-1")
 _REQ = SimpleNamespace(workspace_id="ws-1")
 _CONV = SimpleNamespace(id="conv-1")
@@ -83,4 +83,4 @@ async def test_error_result_reported_not_ok(monkeypatch):
 
 def test_derive_title_prefers_heading():
     assert B._derive_title("# Harbour Logistics Credit Memo\n\nbody", _AGENT) == "Harbour Logistics Credit Memo"
-    assert B._derive_title("x", _AGENT) == "Credit Memo Agent"  # falls back to de-prefixed agent name
+    assert B._derive_title("x", _AGENT) == "CRE Credit Memo Agent"  # falls back to de-prefixed agent name

@@ -33,16 +33,16 @@ _SPECS_DIR = (
 # ---------------------------------------------------------------------------
 
 
-def test_registry_retains_all_seventeen_original_types():
-    """Stage 2 added 98 new templates on top of the 17 Stage 1 baseline.
-    The original 17 must still be present as a subset."""
+def test_registry_retains_cre_baseline_types():
+    """The template registry keeps CRE-facing named types plus fallbacks."""
     original = {
         # Generic fallbacks
         "report", "memo", "analysis", "brief", "plan", "proposal",
-        # Domain-specific (pre-Stage-2)
-        "investment_memo", "due_diligence", "credit_analysis",
-        "contract_review", "case_memo", "cma", "strategic_recommendation",
-        "positioning_doc", "policy_analysis", "valuation", "operational_review",
+        # CRE-specific named types
+        "cre_investment_memo", "due_diligence", "credit_analysis",
+        "credit_memo", "cre_valuation", "valuation", "lease_abstract",
+        "underwriting_memo", "rfp_response", "estoppel_certificate_review",
+        "corpus_analysis",
     }
     missing = original - set(TEMPLATES.keys())
     assert not missing, f"original templates dropped: {missing}"
@@ -50,10 +50,7 @@ def test_registry_retains_all_seventeen_original_types():
 
 def test_library_covers_catalog_and_fallbacks():
     """The template library must contain every exposed catalog type plus the 6
-    generic fallbacks. Post-CRE-refocus (2026-06) the library is intentionally
-    a SUPERSET — it retains blueprints for shelved verticals as reversible
-    infrastructure and document-engine fixtures (e.g. form_10k) — so coverage,
-    not equality, is the invariant."""
+    generic fallbacks."""
     from cyrenza.tools.artifact_synthesis.catalog import load_catalog
 
     catalog = load_catalog()
@@ -61,9 +58,7 @@ def test_library_covers_catalog_and_fallbacks():
     required = set(catalog) | fallbacks
     missing = required - set(TEMPLATES.keys())
     assert not missing, f"library missing required templates: {sorted(missing)}"
-    assert len(TEMPLATES) >= len(required), (
-        f"library ({len(TEMPLATES)}) must cover catalog+fallbacks ({len(required)})"
-    )
+    assert set(TEMPLATES) >= required
 
 
 def test_every_catalog_entry_has_a_template():
@@ -78,27 +73,19 @@ def test_every_catalog_entry_has_a_template():
     )
 
 
-def test_library_may_exceed_catalog_by_design():
-    """Inverse of the renderability check: the library is ALLOWED to hold
-    templates with no catalog entry. Post-CRE-refocus (2026-06) those are the
-    shelved breadth-vertical blueprints + document-engine fixtures (form_10k
-    etc.), retained as reversible infrastructure. The renderability guarantee —
-    every EXPOSED catalog type has a template — is enforced by
-    test_every_catalog_entry_has_a_template above; this test documents and locks
-    the complementary fact that the library is a deliberate superset."""
-    from cyrenza.tools.artifact_synthesis.catalog import load_catalog
+def test_library_has_no_non_cre_vertical_templates():
+    """Pure CRE reset removed shelved vertical blueprints."""
+    from cyrenza.tools.artifact_synthesis.templates import doc_meta
 
     GENERIC_FALLBACKS = {"report", "memo", "analysis", "brief", "plan", "proposal"}
-    catalog = load_catalog()
-    library_only = [
-        t for t in TEMPLATES
-        if t not in GENERIC_FALLBACKS and t not in catalog
-    ]
-    assert library_only, (
-        "expected shelved-vertical blueprints to remain in the library as "
-        "reversible infrastructure, but found none — if the library was "
-        "intentionally pared to the catalog, remove this test + the model note"
-    )
+    offenders = []
+    for artifact_type in TEMPLATES:
+        if artifact_type in GENERIC_FALLBACKS:
+            continue
+        meta = doc_meta(artifact_type)
+        if meta is None or meta.vertical != "commercial_real_estate":
+            offenders.append((artifact_type, None if meta is None else meta.vertical))
+    assert not offenders
 
 
 def test_every_yaml_loads_as_a_template():
@@ -126,10 +113,10 @@ def test_section_spec_dataclass_is_frozen():
 
 
 def test_resolve_template_returns_tuple_of_section_specs():
-    tpl = resolve_template("investment_memo")
+    tpl = resolve_template("cre_investment_memo")
     assert isinstance(tpl, tuple)
     assert all(isinstance(s, SectionSpec) for s in tpl)
-    assert len(tpl) == 9  # matches the migrated _INVESTMENT_MEMO shape
+    assert len(tpl) == 10
 
 
 def test_resolve_template_unknown_falls_back_to_report():
@@ -160,11 +147,12 @@ def test_artifact_type_constants_resolve():
 
 
 def test_type_guidance_populated_for_every_domain_template():
-    """11 domain-specific templates all carry non-empty guidance."""
+    """CRE domain-specific templates all carry non-empty guidance."""
     domain_types = {
-        "investment_memo", "due_diligence", "credit_analysis",
-        "contract_review", "case_memo", "cma", "strategic_recommendation",
-        "positioning_doc", "policy_analysis", "valuation", "operational_review",
+        "cre_investment_memo", "due_diligence", "credit_analysis",
+        "credit_memo", "cre_valuation", "lease_abstract", "underwriting_memo",
+        "rfp_response", "estoppel_certificate_review", "corpus_analysis",
+        "valuation",
     }
     for t in domain_types:
         g = type_guidance(t)
@@ -188,9 +176,9 @@ def test_prompts_type_guidance_backcompat_shim():
     caller that imported it pre-Stage-1."""
     from cyrenza.tools.artifact_synthesis.prompts import TYPE_GUIDANCE
 
-    assert "investment_memo" in TYPE_GUIDANCE
-    assert TYPE_GUIDANCE["investment_memo"]  # non-empty
-    assert TYPE_GUIDANCE.get("investment_memo") == type_guidance("investment_memo")
+    assert "cre_investment_memo" in TYPE_GUIDANCE
+    assert TYPE_GUIDANCE["cre_investment_memo"]  # non-empty
+    assert TYPE_GUIDANCE.get("cre_investment_memo") == type_guidance("cre_investment_memo")
     assert TYPE_GUIDANCE.get("nonexistent_xyz") == ""
 
 
@@ -208,17 +196,17 @@ EXPECTED_SECTION_COUNTS = {
     "brief": 5,
     "plan": 8,
     "proposal": 8,
-    "investment_memo": 9,
+    "cre_investment_memo": 10,
     "due_diligence": 10,
     "credit_analysis": 9,
-    "contract_review": 9,
-    "case_memo": 7,
-    "cma": 8,
-    "strategic_recommendation": 9,
-    "positioning_doc": 9,
-    "policy_analysis": 7,
+    "credit_memo": 10,
+    "cre_valuation": 9,
     "valuation": 9,
-    "operational_review": 8,
+    "lease_abstract": 8,
+    "underwriting_memo": 9,
+    "rfp_response": 7,
+    "estoppel_certificate_review": 7,
+    "corpus_analysis": 7,
 }
 
 

@@ -33,17 +33,12 @@ class ErrorCode:
     PROVIDER = "provider_error"          # External API error
     INTERNAL = "internal_error"          # Unexpected exception
 
-    # Remediation Phase 5.5 — dedicated codes for the paths that
-    # used to share the opaque "provider_error" bucket. Stable
-    # strings so alerting + error-budget burn can separate
-    # operational from cost / auth failures.
+    # Stable error buckets keep operational, cost, and authentication
+    # failures distinct in alerts and API responses.
     RATE_LIMIT_TENANT = "rate_limit_tenant"        # per-minute bucket
     RATE_LIMIT_DAILY = "rate_limit_daily"          # per-day bucket
     PROVIDER_AUTH = "provider_auth"                # 401 / 403 / key invalid
     PROVIDER_TRANSIENT = "provider_transient"      # 408 / 429 / 5xx / network
-    # 2026-07-02: cost-preflight / spend-cap breach. delegate_agent.py + the
-    # billing preflight referenced this code but it was never defined — the
-    # refusal path raised AttributeError at runtime.
     QUOTA_EXCEEDED = "quota_exceeded"
 
 
@@ -59,20 +54,16 @@ class ToolContext:
     agent_registry: Any = None          # For delegate_agent tool
     conversation_id: str | None = None  # Correct FK for ArtifactRow
     message_id: str | None = None       # Links artifact to assistant message
+    deal_id: str | None = None          # Active CRE deal, when the action is deal-scoped
     accumulated_text: str = ""          # Full LLM response text so far (for artifact content)
     agent_prompt: str = ""              # Calling agent's system prompt (for batch extraction)
     agent_name: str = ""               # Display name of calling agent (for document cover pages)
-    # D2: calling agent's industry slug (e.g. "legal", "finance",
-    # "residential_real_estate", "commercial_real_estate"). Used by
+    # Calling agent's industry slug (commercial_real_estate). Used by
     # create_artifact to dispatch to the per-industry reviewer overlay.
     agent_industry: str = ""
-    # Workflow output template binding (Slice 2 of Cyrenza Workflows).
-    # When set, create_artifact will use this specific template instead
-    # of the default (tenant, format) lookup. Allows a workflow to bind
-    # a specific firm-branded template that travels with every run.
-    workflow_template_id: str | None = None
-    # T12.P1 — cross-tool metadata threading. The agentic loop
-    # populates this after each tool execution with a COMPACT
+    artifact_template_id: str | None = None
+    # Cross-tool metadata threading. The agentic loop populates this after
+    # each tool execution with a compact
     # projection of the tool's result (per D8 — no full payloads).
     # Consumers are downstream tools that need to look up a prior
     # tool-call's metadata by stable id; the canonical use case is
@@ -90,8 +81,8 @@ class ToolContext:
     tool_results_this_turn: dict[str, list[dict[str, Any]]] = field(
         default_factory=dict,
     )
-    # Phase 7 — optional progress channel for long-running tools. The
-    # stream layer creates a bounded queue (maxsize=16; drop-oldest on
+    # Optional progress channel for long-running tools. The stream layer
+    # creates a bounded queue (maxsize=16; drop-oldest on
     # overflow) and assigns it here before execute() runs, then drains
     # it alongside execution and yields each event as a
     # ``tool_progress`` SSE. Tools that don't emit progress see a
@@ -104,18 +95,6 @@ class ToolContext:
     # tool_use block.
     _tool_use_id: str | None = None
     _tool_name_hint: str | None = None
-    # Phase H Week 3 — matter id for the current turn, set when the
-    # ChatRequest carried entity_type + entity_id and the resolver
-    # succeeded. Read by update_matter_workplan so the agent can write
-    # to the workplan without spoofing a different matter id.
-    _phase_h_matter_id: str | None = None
-    # Phase H Week 3 — matter entity_type / entity_id for the current
-    # turn. Set alongside _phase_h_matter_id so tools that need to
-    # enqueue post-action triggers (delegate_agent → delegation_complete
-    # hook, future similar) can resolve the matter without a DB read.
-    _phase_h_entity_type: str | None = None
-    _phase_h_entity_id: str | None = None
-
     async def emit_progress(
         self,
         phase: str,
@@ -160,7 +139,7 @@ class ToolResult:
     "Harvey-grade working logs don't show outcomes for every tool" —
     that bar is correct, but it removed the signal callers need for
     HIGH-SIGNAL outcomes: zero-hit vault searches, web_search
-    fallbacks, domain-native provider fallbacks (CapIQ → EDGAR),
+    fallbacks and negative-cache short-circuits,
     negative-cache short-circuits. ``preview_text`` is the targeted
     replacement: tools set it ONLY when the outcome carries
     information the user can't infer from the display_label alone.
@@ -231,7 +210,7 @@ class BaseTool(ABC):
         VISIBLE (Tier 1 — evidence-gathering the user wants to see):
           - Vault family (search, fetch_file, fetch_folder, etc.)
           - web_search, web_fetch
-          - capiq_query, westlaw_query, costar_query
+          - costar_query
           - document_extract
           - batch_process
           - create_artifact
@@ -241,10 +220,9 @@ class BaseTool(ABC):
           - vault_search  (semantic recall over indexed content)
           - firm_knowledge_check  (firm memory; verification, not search)
           - remember  (memory write)
-          - create_watcher  (proactive setup; firing IS the surface)
           - delegate_agent  (coordination; CONSULT citations carry it)
           - calculator  (internal computation)
-          - update_matter_workplan, declare_*  (control flow)
+          - firm_knowledge_check, remember  (internal context)
 
       Telemetry (audit rows, metrics, traces) fires for all tools
       regardless of visibility — only the SSE chip emission is

@@ -23,7 +23,7 @@ from __future__ import annotations
 import io
 
 from cyrenza.tools.artifact_renderers import RENDERERS
-from tests.golden_fixtures.specs import CMA_SEA_POINT, FINANCE_MEMO
+from tests.golden_fixtures.specs import CRE_UNDERWRITING_MEMO, CRE_VALUATION
 
 
 def _load(raw: bytes):
@@ -53,32 +53,20 @@ def _find_slide_by_title(prs, title_substr: str):
 
 
 class TestKeyFactsSlide:
-    """CMA_SEA_POINT and FINANCE_MEMO both carry [FACT:...] markers.
-    The deep render must emit a Key Facts slide for each."""
+    """The CRE valuation carries [FACT:...] markers."""
 
-    def test_cma_emits_key_facts_slide(self):
-        raw = RENDERERS["pptx"].render(CMA_SEA_POINT)
+    def test_cre_valuation_emits_key_facts_slide(self):
+        raw = RENDERERS["pptx"].render(CRE_VALUATION)
         prs = _load(raw)
         slide = _find_slide_by_title(prs, "Key Facts")
         assert slide is not None, (
-            "Expected a Key Facts slide on the CMA deck (fixture "
+            "Expected a Key Facts slide on the CRE valuation deck (fixture "
             "has a [FACT:a1b2c3d4e5f6:google.com:knowledge_graph] "
             "marker)."
         )
         # The fact entry must carry the short-ref.
         body = _slide_text(slide)
         assert "[F1]" in body or "F1" in body
-
-    def test_finance_memo_emits_key_facts_slide(self):
-        raw = RENDERERS["pptx"].render(FINANCE_MEMO)
-        prs = _load(raw)
-        slide = _find_slide_by_title(prs, "Key Facts")
-        assert slide is not None
-        body = _slide_text(slide)
-        # Two FACT markers in the finance memo — deadbeefdead
-        # (answer_box) is one of them.
-        assert "F1" in body
-
 
 class TestSourcesSlide:
     """Sources slide is emitted when vault PROV markers are present;
@@ -91,8 +79,8 @@ class TestSourcesSlide:
     one Sources slide" pre-G5c design was inconsistent with the other
     formats; the new split is uniform across the renderer fleet."""
 
-    def test_cma_emits_sources_slide(self):
-        raw = RENDERERS["pptx"].render(CMA_SEA_POINT)
+    def test_cre_valuation_emits_sources_slide(self):
+        raw = RENDERERS["pptx"].render(CRE_VALUATION)
         prs = _load(raw)
         # Sources slide carries vault entries
         sources_slide = _find_slide_by_title(prs, "Sources")
@@ -108,16 +96,13 @@ class TestSourcesSlide:
         assert "reuters.com" in web_body
         assert "bloomberg.com" in web_body
 
-    def test_finance_memo_sources_slide_has_web_only(self):
-        raw = RENDERERS["pptx"].render(FINANCE_MEMO)
+    def test_cre_underwriting_sources_slide_has_web_sources(self):
+        raw = RENDERERS["pptx"].render(CRE_UNDERWRITING_MEMO)
         prs = _load(raw)
-        # Web entries land on the dedicated Web Sources slide
         web_slide = _find_slide_by_title(prs, "Web Sources")
         assert web_slide is not None
         web_body = _slide_text(web_slide)
-        assert "federalreserve.gov" in web_body
-        assert "bloomberg.com" in web_body
-        assert "cnbc.com" in web_body
+        assert "treasury.gov" in web_body
 
 
 class TestInlineMarkerSubstitution:
@@ -128,7 +113,7 @@ class TestInlineMarkerSubstitution:
     replace_markers so they render as [V1] / [W1] / [F1] inline."""
 
     def test_raw_prov_marker_absent_from_slide_text(self):
-        raw = RENDERERS["pptx"].render(CMA_SEA_POINT)
+        raw = RENDERERS["pptx"].render(CRE_VALUATION)
         prs = _load(raw)
         all_text = " ".join(_slide_text(s) for s in prs.slides)
         # Raw PROV marker must not leak.
@@ -141,7 +126,7 @@ class TestInlineMarkerSubstitution:
         assert "[1]" in all_text
 
     def test_raw_web_marker_absent_from_slide_text(self):
-        raw = RENDERERS["pptx"].render(CMA_SEA_POINT)
+        raw = RENDERERS["pptx"].render(CRE_VALUATION)
         prs = _load(raw)
         all_text = " ".join(_slide_text(s) for s in prs.slides)
         assert "[WEB:3f1c3b95dec2:reuters.com:2026-04-18]" not in all_text
@@ -150,11 +135,11 @@ class TestInlineMarkerSubstitution:
         assert "[W1]" in all_text or "W1" in all_text
 
     def test_raw_fact_marker_absent_from_slide_text(self):
-        raw = RENDERERS["pptx"].render(FINANCE_MEMO)
+        raw = RENDERERS["pptx"].render(CRE_VALUATION)
         prs = _load(raw)
         all_text = " ".join(_slide_text(s) for s in prs.slides)
         assert (
-            "[FACT:deadbeefdead:federalreserve.gov:answer_box]"
+            "[FACT:a1b2c3d4e5f6:google.com:knowledge_graph]"
             not in all_text
         )
         assert "F1" in all_text
@@ -167,15 +152,15 @@ class TestWebSourceMetadataJoin:
     fallback. This is the T12.P1 thread carrying through to PPTX,
     now landing on the dedicated Web Sources slide post-G5c."""
 
-    def test_cma_web_sources_show_title_when_metadata_present(self):
-        raw = RENDERERS["pptx"].render(CMA_SEA_POINT)
+    def test_cre_valuation_web_sources_show_title_when_metadata_present(self):
+        raw = RENDERERS["pptx"].render(CRE_VALUATION)
         prs = _load(raw)
         slide = _find_slide_by_title(prs, "Web Sources")
         assert slide is not None
         body = _slide_text(slide)
         # Reuters fixture metadata carries a title.
         assert (
-            "Cape Town luxury property holds firm in Q1" in body
+            "Cape Town commercial property holds firm in Q1" in body
         ), "Web Sources slide must pick up web_source_metadata title"
 
 
@@ -184,7 +169,7 @@ class TestDeckStructure:
     + specialised slides at the end."""
 
     def test_deck_has_cover_toc_content_and_specialised_slides(self):
-        raw = RENDERERS["pptx"].render(CMA_SEA_POINT)
+        raw = RENDERERS["pptx"].render(CRE_VALUATION)
         prs = _load(raw)
         slides = list(prs.slides)
         # Cover, TOC, N*(divider + content) = 2 + 4*2 = 10
@@ -192,7 +177,7 @@ class TestDeckStructure:
         # Floor test — we may tune structure but must keep all
         # signal-bearing slides.
         assert len(slides) >= 10, (
-            f"Expected at least 10 slides in a CMA deck with 4 "
+            f"Expected at least 10 slides in a CRE valuation deck with 4 "
             f"sections + Key Facts + Sources; got {len(slides)}"
         )
         # The last-3 slides should include Key Facts and Sources.

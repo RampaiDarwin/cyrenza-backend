@@ -5,7 +5,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
@@ -48,12 +48,13 @@ def _content_disposition(disposition: str, filename: str) -> str:
 # ---------------------------------------------------------------------------
 
 async def _artifact_workspace_id(session, artifact) -> str | None:
-    """Return the workspace_id for the artifact via its conversation.
+    """Return the direct workspace scope or derive it from the conversation.
 
-    ArtifactRow does not carry workspace_id directly; the authoritative
-    scope edge is conversation_id -> ConversationRow.workspace_id.
-    Returns None if the conversation is missing (broken artifact).
+    Deal-native artifacts carry workspace_id directly and do not need a
+    synthetic chat conversation. Older artifacts retain the conversation edge.
     """
+    if artifact.workspace_id:
+        return artifact.workspace_id
     from cyrenza.models import ConversationRow
     if not artifact.conversation_id:
         return None
@@ -90,6 +91,8 @@ async def get_artifact_metadata(
     return {
         "artifact_id": artifact.id,
         "conversation_id": artifact.conversation_id,
+        "workspace_id": artifact.workspace_id,
+        "deal_id": artifact.deal_id,
         "message_id": artifact.message_id,
         "title": artifact.title,
         "format": artifact.format,
@@ -503,11 +506,10 @@ async def list_workspace_artifacts(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    """List every artifact in a workspace across all conversations.
+    """List every artifact scoped directly or through chat to a workspace.
 
-    Joins through ConversationRow because ArtifactRow does not carry
-    `workspace_id` directly — `conversation_id → ConversationRow.workspace_id`
-    is the authoritative scope edge.
+    Deal-native artifacts carry workspace_id directly. Historical and chat-
+    generated artifacts continue to resolve through their conversation.
     """
     from cyrenza.models import (
         ArtifactRow,
@@ -521,13 +523,14 @@ async def list_workspace_artifacts(
     # tenant-admin bypass + role enforcement land here too.
     await require_workspace_member(workspace_id, auth, session, min_role="viewer")
 
-    # Build the query. JOIN through ConversationRow.workspace_id since
-    #    ArtifactRow doesn't carry workspace_id directly.
     stmt = (
         select(ArtifactRow)
-        .join(ConversationRow, ArtifactRow.conversation_id == ConversationRow.id)
+        .outerjoin(ConversationRow, ArtifactRow.conversation_id == ConversationRow.id)
         .where(
-            ConversationRow.workspace_id == workspace_id,
+            or_(
+                ArtifactRow.workspace_id == workspace_id,
+                ConversationRow.workspace_id == workspace_id,
+            ),
             ArtifactRow.tenant_id == auth.tenant_id,
             ArtifactRow.deleted_at.is_(None),
             ArtifactRow.is_latest == True,  # noqa: E712
@@ -551,6 +554,8 @@ async def list_workspace_artifacts(
         {
             "artifact_id": a.id,
             "conversation_id": a.conversation_id,
+            "workspace_id": a.workspace_id,
+            "deal_id": a.deal_id,
             "title": a.title,
             "format": a.format,
             "artifact_type": a.artifact_type,

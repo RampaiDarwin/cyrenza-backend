@@ -34,8 +34,8 @@ _patch_empty_env_vars()
 
 
 def should_start_background_loops(entrypoint_mode: str) -> bool:
-    """Return True if the scheduler, connector sync engine, and watcher
-    tick should start in this process.
+    """Return True if the scheduler and connector sync engine should
+    start in this process.
 
     Decided per ``entrypoint_mode`` (T-AE Phase 0 P0.4):
 
@@ -65,9 +65,9 @@ class Settings(BaseSettings):
     # Two-service deployment pattern:
     #
     #   "api"    — request-path only. HTTP handlers mounted. Scheduler,
-    #              connector sync engine, watcher tick, eval runner,
-    #              ingest drain DO NOT run. Intended for the Cloud Run
-    #              service that fronts customer traffic.
+    #              connector sync engine, and ingest drain DO NOT run.
+    #              Intended for the Cloud Run service that fronts
+    #              customer traffic.
     #   "worker" — background-path only. HTTP handlers are NOT mounted
     #              (the FastAPI process exits immediately after
     #              initialising the background loops). Intended for the
@@ -80,19 +80,6 @@ class Settings(BaseSettings):
     # from the same image. Dev defaults to ``all`` so the existing
     # ``uvicorn cyrenza.app:app`` workflow keeps working unchanged.
     entrypoint_mode: Literal["api", "worker", "all"] = "all"
-
-    # T-AE Phase 0 P0.6 — delegate_agent A/B eval harness. When True,
-    # the weekly eval suite runs every prompt in both delegation modes
-    # (on/off) and persists a use_delegation column on each
-    # AgentEvalRunRow. The reports module computes per-vertical median
-    # deltas; verticals under the 5% threshold for two consecutive
-    # windows get delegation disabled via a follow-up feature flag.
-    #
-    # Default False so the weekly eval cost doesn't double on an
-    # upgrade that lands this flag before the team is ready to
-    # absorb the extra spend. Flip to True in staging first; flip
-    # per-tenant via admin once a vertical is ready.
-    delegation_ab_eval_enabled: bool = False
 
     # --- Database ---
     database_url: str = "postgresql+asyncpg://cyrenza:cyrenza@localhost:5432/cyrenza"
@@ -297,13 +284,9 @@ class Settings(BaseSettings):
     preflight_delegation_estimated_input_tokens: int = 4000
     preflight_delegation_estimated_output_tokens: int = 8000
 
-    # --- R2 — reviewer tier override + shadow-diff ---
-    # Pre-R2 the reviewer ran at ``expert`` (Opus) for every artifact.
-    # R2 routes low-stakes artifact types (memos, summaries, default
-    # analyses) to ``advanced`` (Sonnet) and pins high-stakes types
-    # (cma, contract, investment_memo, ...) to ``expert``. Default-on
-    # per CLAUDE.md principle #6; the flag is kept as a kill-switch
-    # in case Sonnet reviewer proves too lossy.
+    # --- Reviewer tier selection ---
+    # High-stakes CRE artifacts use the expert tier; lower-risk summaries
+    # use the advanced tier. The switch is an emergency rollback control.
     reviewer_tier_override_enabled: bool = True
     # Optional JSON override of the per-type tier map, so ops can
     # retune without a deploy when a type regresses. Empty string =
@@ -311,15 +294,7 @@ class Settings(BaseSettings):
     # artifact_type strings; values are tier names ("advanced" /
     # "expert").
     reviewer_tier_map: str = ""
-    # Fraction of reviewer calls to ALSO run at the old ``expert``
-    # tier for shadow-diff comparison (1% = 0.01). Bellwether tests
-    # run this at 1.0 so every CI run diffs both tiers on the Sea
-    # Point CMA. At the default 0.01, the cost overhead is ~1% of
-    # reviewer spend — which is still a ~40% reviewer-line drop
-    # versus pre-R2.
-    reviewer_shadow_sample_rate: float = 0.01
-
-    # --- R3 — synthesis tier override + shadow-diff ---
+    # --- Synthesis tier selection ---
     # Mirrors the R2 reviewer config. Pre-R3 synthesis ran at
     # ``expert`` (Opus) for every artifact type; R3 routes low-stakes
     # types to ``advanced`` (Sonnet) with the existing quality-gate
@@ -331,14 +306,6 @@ class Settings(BaseSettings):
     # retune without a deploy when a type regresses. Empty string =
     # use the compiled-in default in synthesis_tier_map.py.
     synthesis_tier_map: str = ""
-    # Fraction of synthesis calls to ALSO run at the old ``expert``
-    # tier for shadow-diff comparison. 0.01 in prod, 1.0 in
-    # bellwether. The shadow sample compares structural diffs
-    # (section count, heading set, prov marker density) and quality
-    # score so ops see whether Sonnet is producing materially
-    # different work than Opus would.
-    synthesis_shadow_sample_rate: float = 0.01
-
     # --- Gate 9 — chat-path reviewer (2026-05-11) ---
     # Inline haiku-tier judge that inspects every finalized chat turn
     # for discipline violations the artifact reviewer can't see
@@ -495,21 +462,12 @@ class Settings(BaseSettings):
     # Higher values give more network-effect context but cost tokens.
     consultation_history_max_items: int = 5
 
-    # --- Phase H Week 5 — matter async-work loop ---
-    # How many items the async-worker tick claims and processes per
-    # 60-second cycle. Higher = more throughput but more concurrent
-    # LLM calls; lower = safer cost ceiling. Default of 8 lines up with
-    # Anthropic's typical org-level concurrency cap on the standard
-    # tier; raise after observing real load.
-    matter_async_concurrency: int = 8
-
     # --- Artifact Synthesis (Phase 1) ---
     # When enabled, create_artifact routes through a dedicated LLM pass that
     # turns structured findings into a deep professional document — instead
     # of reformatting the agent's chat response. Set to False to force the
     # legacy "reformat narrative" path (useful for emergency rollback without
     # a code deploy).
-    artifact_synthesis_enabled: bool = True
     # Model used for the synthesis pass. 2026-06-06 — repointed from
     # claude-opus-4-6 to gpt-5.4: Anthropic has no credits, so the Opus
     # default made EVERY create_artifact synthesis fail its primary call
@@ -552,7 +510,7 @@ class Settings(BaseSettings):
     # --- Tranche 4 PR-C: separate upload-bucket request-count limits ---
     # Uploads are cheaper per-request than chat/auth, so they get their
     # own (much higher) bucket. The legacy ``user_rate_limit_rpm``
-    # still applies to /v1/chat, /v1/auth, /v1/api-keys, /v1/webhooks.
+    # still applies to /v1/chat, /v1/auth, and /v1/api-keys.
     upload_rate_limit_rpm: int = 120         # per user
     upload_tenant_rate_limit_rpm: int = 360  # per tenant
     # Bulk-upload max files per request. Was hardcoded to 20.
@@ -612,11 +570,7 @@ class Settings(BaseSettings):
     # an idempotent upsert. Legacy chunks (non-deterministic UUIDs)
     # coexist until a reindex rewrites them.
     vault_deterministic_chunk_uuids_enabled: bool = True
-    # H9: embedding-budget enforcement. Ships in observe-only mode
-    # (False) for the first rollout week so we can dashboard the
-    # consumption before rejecting requests.
-    vault_embedding_budget_enforced: bool = False
-    # H9: default daily cap in tokens per tenant. 5M ≈ $0.50/day on
+    # Default daily embedding cap per firm. 5M ≈ $0.50/day on
     # text-embedding-3-small. Overridable per-tenant via
     # tenant_embedding_budgets row.
     embedding_budget_daily_cap_tokens: int = 5_000_000
@@ -653,29 +607,6 @@ class Settings(BaseSettings):
     email_smtp_starttls: bool = True
     email_from_address: str = ""
 
-    # --- Learning Pipeline — Tranche 8 Loop B ---
-    # Minimum number of edits in one (workflow_id, edit_type) cluster
-    # before the refinement pipeline bothers proposing a candidate
-    # prompt override. Smaller numbers produce noisier candidates.
-    learning_edit_cluster_min: int = 5
-
-    # M3.3 — lessons are the "mature" tier of the same edit-cluster
-    # signal. A pattern must be more strongly supported to graduate from
-    # a per-agent prompt-override candidate into a firm-wide, recallable
-    # ``lesson`` memory. Defaults higher than the override threshold so a
-    # lesson reflects a settled house preference, not a one-off.
-    learning_lesson_cluster_min: int = 8
-
-    # 2026-06-12 — close the learning loop unattended. Candidates whose
-    # confidence clears this floor auto-promote to ``live`` at the end
-    # of the nightly refinement run (approved_by='auto:refinement').
-    # 0.8 on the logistic confidence map ≈ 17+ supporting edits — the
-    # firm has corrected the same pattern seventeen times; weak signals
-    # still queue for human approval at
-    # /v1/admin/firm-knowledge/overrides. Admin archive remains the
-    # rollback for a bad auto-promotion.
-    learning_auto_promote: bool = True
-    learning_auto_promote_min_confidence: float = 0.8
 
     # --- Memory (Phase 5) ---
     # Multiplier applied to composite score when a memory matches the
@@ -775,67 +706,6 @@ class Settings(BaseSettings):
     # lives in ``prompts.SYSTEM_PROMPT`` rule #2.
     artifact_provenance_coverage_min: float = 0.80
 
-    # --- Tranche 9 — Offline evaluation harness (9A) ---
-    # Weekly job walks every agent with a dataset YAML and scores
-    # responses via an Opus-tier judge. Runs every Sunday 2am without
-    # a flag — the cost ($40-80/week across 80 agents) is worth the
-    # regression signal.
-    # Opus is the default judge — higher cost, better scoring. Can be
-    # dropped to ``claude-sonnet-4-6`` when cost matters more than
-    # fidelity (research / dev environments).
-    eval_judge_model: str = "claude-opus-4-6"
-    # Plan-3 Item #5 — cross-family judge ensemble. JSON list of
-    # model IDs to run in parallel; the composite is the median of
-    # their per-judge composites (judges that returned parse_issue
-    # are dropped before the median). When empty, the runner falls
-    # back to single-judge using ``eval_judge_model`` above so
-    # legacy configs keep working.
-    eval_judge_models: str = (
-        '["claude-opus-4-6", "gpt-5.4", "gemini-2.5-pro"]'
-    )
-    # JSON string of per-dimension weights. Empty string => the
-    # default weights in cyrenza/eval/judges.py.
-    eval_judge_weights: str = ""
-    # Regression threshold: composite must drop this many stdevs
-    # below the rolling baseline before the row is flagged.
-    eval_regression_stdev: float = 1.5
-
-    # --- Phase C — All-8-verticals reference-grade coverage ---
-    # Every active agent MUST ship a 50-prompt eval dataset, with a
-    # 5-prompt subset tagged ``smoke_test`` for the nightly runner.
-    # The depth gate has two modes so content can ship progressively
-    # without blocking the engineering scaffold:
-    #   * ``soft``  — CI warns but does not fail if a dataset is
-    #                  below 50 prompts. Used during the vertical-by-
-    #                  vertical content rollout.
-    #   * ``hard``  — CI fails if any active agent dataset has fewer
-    #                  than 50 prompts. Flipped once all 8 verticals
-    #                  have landed their full 50-prompt files.
-    # The existence gate (every active agent has SOME dataset) and the
-    # smoke-subset gate (exactly 5 prompts tagged ``smoke_test``) are
-    # hard from day one regardless of this setting.
-    eval_depth_gate_mode: str = "soft"
-    # Nightly smoke-test runners — one for agents, one for artifacts.
-    # Default ON per the "new features land default-on" rule; the
-    # off-switch exists for dev / cost control.
-    smoke_tests_enabled: bool = True
-    # Interval-gate seconds for the nightly smoke jobs. 24h by default;
-    # override for test environments that want a faster cadence.
-    smoke_tests_interval_seconds: int = 86_400
-
-    # --- Tranche 9 — Watchers (9B) ---
-    # Per-minute engine tick. When False, the scheduler skips the
-    # watcher tick entirely (useful for dev / cost control).
-    watchers_enabled: bool = True
-    # PR3.D3 — per-handler timeout (seconds). A hung handler used to
-    # block the whole 60s tick; bounded so one bad watcher can't
-    # starve the rest. 10s is generous for the existing handlers
-    # (vault_search, web_search diff, document scan).
-    watcher_handler_timeout_seconds: int = 10
-    # PR3.D4 — per-(user, watcher) sliding-window cap on notification
-    # delivery. Prevents a flapping watcher from sending hundreds of
-    # emails / Slack messages in an hour.
-    notification_max_per_hour: int = 30
     # PR5.F1 — ActivityLogRow retention. The daily purge job at 03:00
     # UTC deletes non-immutable rows older than this many days, and
     # moves immutable=true rows to ``activity_log_archive`` so the
@@ -857,19 +727,6 @@ class Settings(BaseSettings):
     # storage; ops can raise this for longer-horizon tool analytics
     # (expect faster table growth under load).
     tool_audit_retention_hours: int = 48
-    # PR6 — cap on simultaneous active shadow tests sampled per chat
-    # turn for one (tenant, agent_id). When more than this many
-    # tests are active, only the first N (by created_at) get a
-    # candidate run on the current turn. Each candidate run is one
-    # extra LLM call, so this directly bounds shadow-test cost. Set
-    # to 0 to disable shadow-test dual-emit entirely without having
-    # to flip every active test to abandoned.
-    shadow_test_max_concurrent_per_tenant: int = 5
-    # PR6 — cap on the candidate-run text length. Bounded so a
-    # runaway candidate doesn't burn through the same token budget
-    # as the user-visible response. Diffs are usually decisive in
-    # the first ~500 tokens.
-    shadow_test_candidate_max_tokens: int = 2000
     # PR-F1 — connector credential envelope encryption versioning.
     # The active version wraps NEW writes. Older rows continue to
     # decrypt with their recorded version. Setting to 0 disables
@@ -895,18 +752,6 @@ class Settings(BaseSettings):
     # byte-identical to local-only mode (dev/CI default).
     connector_kek_kms_resource: str = ""
     connector_kek_kms_version: int = 0
-    # High-severity firings can optionally email the user. Uses the
-    # existing SMTP config if set; otherwise a no-op.
-    watcher_email_for_high_severity: bool = False
-    # Slack adapter delivery — off by default; tenants with the
-    # adapter configured enable via admin settings in Tranche 10.
-    watcher_slack_for_high_severity: bool = False
-    # Deadline extraction during ingestion — adds a Haiku classifier
-    # call per ingested document that passes the date-regex pre-check.
-    # Off by default; enable per-tenant for law firms / regulated
-    # operators where deadlines are the core use case.
-    deadline_extraction_enabled: bool = False
-
     # --- Tranche 8 — Firm Knowledge Moat (Loop C) ---
     # The correction detector runs unconditionally. Cost is bounded by
     # the regex pre-check (`_CORRECTION_MARKERS`) — only messages with
@@ -918,22 +763,6 @@ class Settings(BaseSettings):
     connector_encryption_key: str = ""      # Fernet base64 key for credential encryption at rest
     connector_sync_interval: int = 300      # Background sync check interval (seconds)
     oauth_callback_base_url: str = "http://localhost:8000"  # Public API URL for OAuth redirects
-
-    # QuickBooks (developer.intuit.com)
-    quickbooks_client_id: str = ""
-    quickbooks_client_secret: str = ""
-
-    # Clio (app.clio.com/nc/#/developer_applications)
-    clio_client_id: str = ""
-    clio_client_secret: str = ""
-
-    # Google (console.cloud.google.com — shared across GA4 + Sheets)
-    google_analytics_client_id: str = ""
-    google_analytics_client_secret: str = ""
-
-    # HubSpot (developers.hubspot.com)
-    hubspot_client_id: str = ""
-    hubspot_client_secret: str = ""
 
     # --- CORS ---
     # Localhost-only by default; deployed origins are set via env. The

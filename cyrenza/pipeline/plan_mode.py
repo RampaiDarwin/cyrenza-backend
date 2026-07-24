@@ -51,26 +51,13 @@ PLAN_MODE_READ_TOOLS: frozenset[str] = frozenset({
     "web_fetch_url",
     # Document handling
     "document_extract",
-    # Domain-native data providers (read-only by definition)
-    "capiq_query",
-    "westlaw_query",
+    # Domain-native CRE data provider (read-only by definition)
     "costar_query",
     # Computation
     "calculator",
 })
 
-# Workflow deliverable_type values that warrant plan-mode by default
-# under the "auto" policy. Light deliverables (extraction, issue_list,
-# impact_assessment) don't trigger planning automatically.
-HEAVY_DELIVERABLES: frozenset[str] = frozenset({
-    "memo",
-    "markup_document",
-    "draft_agreement",
-    "application_filing",
-    "comparative_analysis",
-})
-
-# Phase C (2026-05-15) approval matcher rewrite.
+# Approval matcher.
 #
 # Pre-Phase-C: anchored regex ``^pattern$`` plus a hard
 # ``len(text) > 80 → False`` gate. That rejected real approvals every
@@ -354,10 +341,8 @@ def resolve_plan_mode(
     *,
     request_skip_planning: bool,
     user_pref_skip_planning: bool,
-    workflow_policy: str | None,
     agent_policy: str,
     intent_artifact_expected: bool,
-    workflow_deliverable_type: str | None,
     attached_file_count: int = 0,
     message_length_chars: int = 0,
     routing_confidence_below_high: bool = False,
@@ -366,9 +351,8 @@ def resolve_plan_mode(
 
     Precedence (top wins):
       1. User opt-out wins outright (request flag OR user preference).
-      2. Workflow policy "always" / "never" overrides agent policy.
-      3. Agent policy "always" / "never".
-      4. "auto" — complexity-gated trigger (Phase C, 2026-05-15).
+      2. Agent policy "always" / "never".
+      3. "auto" uses an artifact signal plus a complexity gate.
 
     The Phase C ``auto`` rule is the audit's primary fix for "Plan
     Mode fires on too many simple turns": an artifact-shaped intent
@@ -385,20 +369,14 @@ def resolve_plan_mode(
     if request_skip_planning or user_pref_skip_planning:
         return False
 
-    policy = (workflow_policy or "").strip().lower() or agent_policy.strip().lower()
+    policy = agent_policy.strip().lower()
     if policy == "always":
         return True
     if policy == "never":
         return False
 
     # "auto" — artifact signal + complexity gate must both fire.
-    artifact_signal = (
-        intent_artifact_expected
-        or (
-            workflow_deliverable_type
-            and workflow_deliverable_type in HEAVY_DELIVERABLES
-        )
-    )
+    artifact_signal = intent_artifact_expected
     if not artifact_signal:
         return False
 

@@ -26,10 +26,10 @@ FIRM_GENERATED_SOURCE_TYPE = "firm_generated"
 #
 # Pre-Phase-H every chunk carried a single ``source_type`` field that
 # was either ``"firm_generated"`` (auto-indexed artifact) or ``""``
-# (everything else — vault uploads, connector syncs, MCP bridge). The
-# single column couldn't distinguish a Clio matter doc (firm-authored)
-# from a Westlaw opinion (external reference) from a Cyrenza-generated
-# memo (firm work product).
+# (everything else — vault uploads, connector syncs). The single
+# column couldn't distinguish a legacy underwriting memo
+# (firm-authored) from an external appraisal/SEC filing/reference
+# from a Cyrenza-generated memo (firm work product).
 #
 # Phase H adds two orthogonal columns on every chunk:
 #
@@ -39,10 +39,11 @@ FIRM_GENERATED_SOURCE_TYPE = "firm_generated"
 #
 # The Verification-Before-Denial guardrail + the firm-prior-citation
 # pipeline broaden to recognise both ``firm_generated`` AND
-# ``firm_authored_legacy`` content (Clio matter docs uploaded once,
-# never re-edited). ``external_reference`` (Westlaw opinions, SEC
-# filings) doesn't count as "firm work product" for the denial check
-# but is still part of the unified corpus.
+# ``firm_authored_legacy`` content (legacy underwriting/deal files
+# uploaded once, never re-edited). ``external_reference`` content
+# (SEC filings, third-party market reports, appraisals) doesn't count
+# as "firm work product" for the denial check but is still part of the
+# unified corpus.
 # ---------------------------------------------------------------------------
 
 
@@ -50,9 +51,7 @@ FIRM_GENERATED_SOURCE_TYPE = "firm_generated"
 class ProvenanceSource(str, Enum):
     CYRENZA_ARTIFACT = "cyrenza_artifact"     # auto-indexed Cyrenza output
     USER_UPLOAD = "user_upload"               # vault drag-and-drop / API upload
-    CONNECTOR_SYNC = "connector_sync"         # scheduled connector pull (Clio, etc.)
-    MCP_SYNC = "mcp_sync"                     # MCP bridge ingest (per-tenant runtime)
-    CONNECTOR_REALTIME = "connector_realtime"  # webhook-driven push from connector
+    CONNECTOR_SYNC = "connector_sync"         # scheduled connector pull
 
 PROVENANCE_SOURCES: tuple[str, ...] = tuple(s.value for s in ProvenanceSource)
 
@@ -65,8 +64,8 @@ class FirmKnowledgeClass(str, Enum):
     # work" for the Verification-Before-Denial guardrail).
     FIRM_GENERATED = "firm_generated"
 
-    # Firm authored it pre-Cyrenza (e.g. matter docs uploaded from
-    # Clio at onboarding). Counts as firm work product for retrieval +
+    # Firm authored it pre-Cyrenza (e.g. underwriting files uploaded at
+    # onboarding). Counts as firm work product for retrieval +
     # denial check. Gets a 1.10x retrieval boost (firm-produced but
     # less recent / less curated than cyrenza_artifact).
     FIRM_AUTHORED_LEGACY = "firm_authored_legacy"
@@ -78,10 +77,10 @@ class FirmKnowledgeClass(str, Enum):
     # denial purposes.
     FIRM_RECEIVED = "firm_received"
 
-    # External reference (Westlaw opinion, SEC filing, news article,
+    # External reference (SEC filing, appraisal, news article,
     # connector-synced public data). Doesn't count as firm work;
-    # cites with the appropriate domain marker (WEB / WESTLAW /
-    # CAPIQ / etc.) when the agent uses it.
+    # cites with the appropriate marker (WEB / COSTAR / etc.) when
+    # the agent uses it.
     EXTERNAL_REFERENCE = "external_reference"
 
     # Unknown / auto-classifier hasn't run yet / classifier returned
@@ -142,88 +141,6 @@ DISCOVERABILITY_LEVELS: tuple[str, ...] = (
 DEFAULT_RETENTION_DAYS = 365
 
 
-# ---------------------------------------------------------------------------
-# Per-industry auto-index defaults (T-AE Phase 0 P0.2).
-#
-# Legal / Finance / Insurance default OFF — these verticals carry
-# ethical-wall (legal) or MNPI / Chinese-wall (finance) or PHI / claim
-# (insurance) sensitivity where cross-matter / cross-deal / cross-claim
-# retrieval is a compliance risk. Tenants in these verticals must
-# explicitly opt in via the admin endpoint after their ethical-wall
-# committee reviews the retrieval model.
-#
-# CRE / Residential / Consulting / Business / Marketing default ON —
-# these verticals benefit from firm-knowledge auto-indexing as a moat
-# (every artifact feeds back into the corpus) and lack the
-# cross-matter-segregation requirements of the conservative three.
-#
-# Precedence rule when a tenant lists multiple industries: the most
-# conservative (OFF) industry wins. A firm doing both Legal and CRE
-# gets OFF because Legal's ethical-wall requirement is not negotiable.
-# ---------------------------------------------------------------------------
-_AUTO_INDEX_DEFAULT_OFF_INDUSTRIES: frozenset[str] = frozenset({
-    "legal",
-    "finance",
-    "insurance",
-})
-
-_AUTO_INDEX_DEFAULT_ON_INDUSTRIES: frozenset[str] = frozenset({
-    "commercial_real_estate",
-    "residential_real_estate",
-    "consulting",
-    "business",
-    "marketing",
-})
-
-
-def industry_default_auto_index(industries: list[str] | None) -> bool:
-    """Return the industry-level ``auto_index`` default.
-
-    Rules:
-
-    * ``None`` or ``[]`` (no industry classified) → ``False`` (global
-      safe default — firm knowledge never turns on without intent).
-    * Any industry in the OFF set present → ``False`` (conservative
-      wins — a Legal + CRE tenant gets OFF).
-    * All industries in the ON set → ``True``.
-    * Any industry not recognised (new vertical not in either set) →
-      ``False`` (safe default).
-
-    Callers can query ``industry_default_auto_index_reason`` to get a
-    human-readable explanation suitable for admin-UI display.
-    """
-    if not industries:
-        return False
-    for industry in industries:
-        if industry in _AUTO_INDEX_DEFAULT_OFF_INDUSTRIES:
-            return False
-    if not all(i in _AUTO_INDEX_DEFAULT_ON_INDUSTRIES for i in industries):
-        return False
-    return True
-
-
-def industry_default_auto_index_reason(industries: list[str] | None) -> str:
-    """Explain why ``industry_default_auto_index`` returned what it did.
-
-    Used by the admin endpoint to surface the reason in the UI so
-    tenants understand why their default is ON vs OFF (and that they
-    can override it either way via PATCH).
-    """
-    if not industries:
-        return "industry_default_off_no_industry"
-    conservative = [
-        i for i in industries if i in _AUTO_INDEX_DEFAULT_OFF_INDUSTRIES
-    ]
-    if conservative:
-        return f"industry_default_off_conservative:{','.join(sorted(conservative))}"
-    permissive = [
-        i for i in industries if i in _AUTO_INDEX_DEFAULT_ON_INDUSTRIES
-    ]
-    if permissive and len(permissive) == len(industries):
-        return f"industry_default_on_permissive:{','.join(sorted(permissive))}"
-    return "industry_default_off_unrecognised_industry"
-
-
 @dataclass(frozen=True)
 class FirmKnowledgeSettings:
     """Resolved firm-knowledge config for a single tenant."""
@@ -248,16 +165,13 @@ async def get_tenant_settings(
 ) -> FirmKnowledgeSettings:
     """Read the three firm-knowledge fields off ``tenant_quotas``.
 
-    Resolution order (T-AE Phase 0 P0.2):
+    Resolution order:
 
     1. If a ``TenantQuotaRow`` exists for this tenant: use its
        ``firm_knowledge_auto_index`` value as the effective setting.
        (This is the tenant's explicit-or-inherited override — once a
        row exists, the column IS the source of truth.)
-    2. If no row exists: derive ``auto_index`` from the tenant's
-       ``enabled_industries`` via :func:`industry_default_auto_index`.
-       Legal / Finance / Insurance → ``False``; CRE / Residential /
-       Consulting / Business / Marketing → ``True``; unknown → ``False``.
+    2. If no row exists: use the CRE product default, ``True``.
     3. On any DB error: return the safe fallback (auto_index=False).
 
     The ``resolved_default_reason`` field on the return value carries a
@@ -274,7 +188,7 @@ async def get_tenant_settings(
     try:
         from sqlalchemy import select
 
-        from cyrenza.models import TenantQuotaRow, TenantRow
+        from cyrenza.models import TenantQuotaRow
         stmt = select(TenantQuotaRow).where(
             TenantQuotaRow.tenant_id == tenant_id,
         )
@@ -291,18 +205,12 @@ async def get_tenant_settings(
                 )),
                 resolved_default_reason="tenant_quota_row",
             )
-        # Row missing — fall through to industry-aware default.
-        tenant_stmt = select(TenantRow).where(TenantRow.id == tenant_id)
-        tenant = (await db.execute(tenant_stmt)).scalar_one_or_none()
-        industries = list(getattr(tenant, "enabled_industries", []) or [])
         return FirmKnowledgeSettings(
             tenant_id=tenant_id,
-            auto_index=industry_default_auto_index(industries),
+            auto_index=True,
             retention_days=DEFAULT_RETENTION_DAYS,
             discoverable_by="tenant_wide",
-            resolved_default_reason=industry_default_auto_index_reason(
-                industries,
-            ),
+            resolved_default_reason="cre_product_default",
         )
     # rationale: policy resolver best-effort; fall back to default on any lookup failure
     except Exception as e:

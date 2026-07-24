@@ -1,22 +1,12 @@
-"""Pipeline beats — PR-tier "does Cyrenza basically work?" smoke tests.
+"""CRE pipeline acceptance tests.
 
-Phase A6. These run on every PR without requiring an API key or real
-model calls. They mock the LLM at the provider boundary so the
+These run on every PR without requiring an API key or real model calls.
+They mock the LLM at the provider boundary so the
 *pipeline* (SSE contract, agentic loop, tool execution, artifact
 emission, stop-reason) is exercised end-to-end deterministically.
 
-The sibling suite at ``tests/quality_beats/`` exercises real-model
-quality and is opt-in via ``pytest -m quality_beats`` +
-``CYRENZA_RUN_QUALITY_BEATS=1``. That suite runs nightly, not per-PR.
-
-The bellwether of bellwethers is :func:`test_cma_produces_artifact` —
-the residential-RE CMA flow. It's the reference test that CLAUDE.md
-describes as "the benchmark for does Cyrenza work?". If this fails,
-something fundamental to the agentic loop has regressed.
-
-Per-vertical bellwethers for the other 6 verticals live in
-``test_vertical_bellwethers.py``. They share the mock-provider +
-SSE-parse helpers in ``_pipeline_test_helpers`` (T-AE Phase 0 P0.1).
+The artifact test follows a CRE acquisition-memo request through the streamed
+agent loop and persisted deliverable.
 """
 from __future__ import annotations
 
@@ -33,22 +23,22 @@ from tests._pipeline_test_helpers import (
 )
 
 # ---------------------------------------------------------------------------
-# The bellwether — referenced by name in CLAUDE.md.
+# CRE artifact pipeline
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_cma_produces_artifact(
+async def test_cre_investment_memo_produces_artifact(
     agent_registry, db_session, mock_redis, auth_context,
 ):
-    """The Sea Point CMA test — reference for "does Cyrenza basically work?".
+    """A CRE acquisition request produces a persisted artifact.
 
     Verifies the end-to-end pipeline flow for a typical deliverable
     request:
 
-      1. User asks for a CMA on a specific property.
+      1. User asks for an investment memo on a specific acquisition.
       2. Model streams a brief intro (visible text).
-      3. Model calls ``create_artifact`` with table data (CMA shape).
+      3. Model calls ``create_artifact`` with underwriting data.
       4. Pipeline executes the tool, persists the artifact, emits an
          artifact content-block (start + delta + stop) with
          ``artifact_id`` and ``download_url``.
@@ -61,10 +51,8 @@ async def test_cma_produces_artifact(
     """
     request = ChatRequest(
         message=(
-            "Produce a comparative market analysis (CMA) for a "
-            "3-bedroom, 95sqm apartment in Sea Point, Cape Town — "
-            "8th floor, partial sea view, built 2012, two bathrooms, "
-            "one parking bay, levies R4,200/month."
+            "Produce an investment committee memo for Atlantic Quarter, "
+            "a 9,500 sqm mixed-use acquisition in Cape Town at R185 million."
         ),
         workspace_id="test-ws",
         agent_id="test-analyst",
@@ -78,32 +66,32 @@ async def test_cma_produces_artifact(
         call_count += 1
         if call_count == 1:
             return _make_provider_events(
-                "I'll produce a Sea Point CMA comparing 6 recent sales "
-                "and recommending a listing price range.",
+                "I'll produce the Atlantic Quarter investment memo with "
+                "underwriting, tenancy, risks, and a recommendation.",
                 tool_calls=[{
-                    "id": "tool_cma_1",
+                    "id": "tool_cre_memo_1",
                     "name": "create_artifact",
                     "input": {
-                        "title": "Sea Point CMA — 95sqm 3BR",
+                        "title": "Atlantic Quarter - Investment Committee Memo",
+                        "artifact_type": "cre_investment_memo",
                         "format": "csv",
                         "table_data": {
                             "headers": [
-                                "Comp", "Size sqm", "Sale Price",
-                                "R/sqm", "Adjusted",
+                                "Metric", "In Place", "Underwritten",
+                                "Downside", "Evidence",
                             ],
                             "rows": [
-                                ["1", "92", "R3,450,000", "R37,500", "R3,520,000"],
-                                ["2", "98", "R3,720,000", "R37,959", "R3,650,000"],
-                                ["3", "88", "R3,300,000", "R37,500", "R3,570,000"],
+                                ["NOI", "R15.7m", "R15.2m", "R13.8m", "T-12"],
+                                ["Occupancy", "91%", "94%", "85%", "Rent roll"],
+                                ["DSCR", "1.21x", "1.28x", "1.05x", "Debt model"],
                             ],
                         },
                     },
                 }],
             ), model, "anthropic"
         return _make_provider_events(
-            "Listing price recommendation: R3,520,000 – R3,680,000, "
-            "anchored on the per-sqm adjusted mid-range of the 3 most "
-            "recent comparable sales."
+            "Recommendation: proceed at or below R185 million, subject to "
+            "resolving the anchor-lease and operating-expense diligence items."
         ), model, "anthropic"
 
     with patch(
@@ -118,8 +106,8 @@ async def test_cma_produces_artifact(
                 new_callable=AsyncMock,
             ) as mock_store:
                 mock_store.return_value = (
-                    "artifacts/test/sea_point_cma.csv",
-                    "/v1/artifacts/art-cma-001/download",
+                    "artifacts/test/atlantic_quarter_ic.csv",
+                    "/v1/artifacts/art-cre-001/download",
                 )
                 events: list[bytes] = []
                 async for sse in run_pipeline(
@@ -151,7 +139,7 @@ async def test_cma_produces_artifact(
     ]
     full_text = "".join(text_deltas)
     assert full_text, "no visible text streamed to the client"
-    assert "CMA" in full_text or "listing" in full_text.lower(), (
+    assert "investment memo" in full_text.lower() or "recommendation" in full_text.lower(), (
         "visible text must reference the deliverable vocabulary"
     )
 
@@ -208,7 +196,7 @@ async def test_cma_produces_artifact(
     # --- Final stop reason is a clean end_turn, not error/max_tokens -----
     msg_delta = next(e for e in parsed if e["event"] == "message_delta")
     assert msg_delta["data"]["delta"]["stop_reason"] == "end_turn", (
-        "CMA turn ended with non-end_turn stop reason"
+        "CRE memo turn ended with non-end_turn stop reason"
     )
 
     # --- Model was called twice (turn 1 tool-use, turn 2 final text) -----
@@ -219,7 +207,7 @@ async def test_cma_produces_artifact(
 
 # ---------------------------------------------------------------------------
 # One broader beat — verifies the happy-path flow for a non-artifact request,
-# to complement the CMA test. Answer-only flow (no tool, no artifact) is a
+# to complement the artifact test. Answer-only flow (no tool, no artifact) is a
 # different code path and also needs per-PR coverage.
 # ---------------------------------------------------------------------------
 
@@ -230,7 +218,7 @@ async def test_answer_only_flow_streams_cleanly(
 ):
     """Single-round question → visible text → end_turn.
 
-    Complements the CMA test: covers the non-tool-call code path
+    Complements the artifact test: covers the non-tool-call code path
     where the model just answers in text. This is the most common
     real-world flow (~80% of requests) — it MUST never regress.
     """

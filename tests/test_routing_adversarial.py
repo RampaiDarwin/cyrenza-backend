@@ -42,7 +42,6 @@ from cyrenza.agents.routing_pre_and_post import sanitize_routing_input
 def make_permissive_ctx() -> TenantContext:
     return TenantContext(
         tenant_id="test-tenant",
-        enabled_industries=[],
         disabled_agents=[],
         workspace_id="test-workspace",
     )

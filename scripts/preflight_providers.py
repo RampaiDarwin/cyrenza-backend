@@ -5,9 +5,7 @@ Use before a demo: ``python -m scripts.preflight_providers``. No Redis
 required; breakers reset at process start. Provider API keys must be
 in ``.env``.
 
-The probe is the same one the 5-minute scheduler tick runs (Phase 4),
-so this also doubles as a "did the probe infrastructure wire up"
-confidence check without waiting 5 minutes for the first tick.
+The command exercises the same provider probes used by runtime health checks.
 """
 
 from __future__ import annotations

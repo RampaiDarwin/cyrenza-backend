@@ -40,7 +40,7 @@ _log = structlog.get_logger(__name__)
 _FIRM_QUALIFIER_BAD = re.compile(r"[^A-Za-z0-9_\- ]+")
 
 
-def _build_firm_marker(artifact_id: str, matter_or_topic: str, topic: str) -> str:
+def _build_firm_marker(artifact_id: str, deal_or_topic: str, topic: str) -> str:
     """Assemble a ready-to-paste ``[FIRM:artifact_id:qualifier]`` marker.
 
     2026-06-13: firm_knowledge_check used to hand the model the
@@ -66,7 +66,7 @@ def _build_firm_marker(artifact_id: str, matter_or_topic: str, topic: str) -> st
         s = _FIRM_QUALIFIER_BAD.sub(" ", (s or "")).strip()
         return re.sub(r"\s+", " ", s)[:40].strip()
 
-    qualifier = _clean(matter_or_topic) or _clean(topic) or "firm-prior"
+    qualifier = _clean(deal_or_topic) or _clean(topic) or "firm-prior"
     return f"[FIRM:{aid}:{qualifier}]"
 
 
@@ -91,14 +91,14 @@ class FirmKnowledgeCheckTool(BaseTool):
             "NOT general firm knowledge or industry research.\n\n"
             "REQUIRED before any categorical claim about firm history. "
             "Use whenever you would otherwise write: 'we previously "
-            "concluded X', 'the firm's position on Y is Z', 'this matter "
+            "concluded X', 'the firm's position on Y is Z', 'this deal "
             "has [not] addressed W', 'we have [no] prior memos on Q'. "
             "If the tool returns hits, cite each used hit by PASTING its "
             "``citation_marker`` field verbatim — never retype or "
             "reconstruct the artifact_id; a mistyped id is rejected as a "
             "fabricated citation. If it "
-            "returns no hits, say 'I cannot find X in the firm-knowledge "
-            "base for this matter' — never 'X does not exist.'\n\n"
+            "returns no hits, say 'I cannot find X in Firm Intelligence' "
+            "— never 'X does not exist.'\n\n"
             "Do NOT use for: general industry research (web_search), "
             "reading a specific known document (vault_fetch_file), or "
             "broad semantic search across mixed sources (vault_search). "
@@ -121,13 +121,12 @@ class FirmKnowledgeCheckTool(BaseTool):
                         "topics produce sharper hits."
                     ),
                 },
-                "matter_id": {
+                "deal_id": {
                     "type": "string",
                     "description": (
-                        "Optional matter_id filter. When provided, "
+                        "Optional CRE deal ID. When provided, "
                         "restricts hits to artifacts associated with "
-                        "this matter. Use when the question is "
-                        "matter-scoped ('has this deal addressed X')."
+                        "this deal."
                     ),
                 },
                 "top_k": {
@@ -160,7 +159,7 @@ class FirmKnowledgeCheckTool(BaseTool):
                 code=ErrorCode.VALIDATION,
             )
         top_k = min(int(args.get("top_k", 8) or 8), 20)
-        matter_id = (args.get("matter_id") or "").strip() or None
+        deal_id = (args.get("deal_id") or "").strip() or None
         started = perf_counter()
 
         # Conversation-scoped negative cache. If a prior turn of this
@@ -172,7 +171,7 @@ class FirmKnowledgeCheckTool(BaseTool):
         # fresh empty result.
         cache_args = {
             "topic": topic.lower(),
-            "matter_id": matter_id,
+            "deal_id": deal_id,
         }
         try:
             from cyrenza.tools._conversation_negative_cache import (
@@ -197,7 +196,7 @@ class FirmKnowledgeCheckTool(BaseTool):
                 input_summary={
                     "topic": topic[:120],
                     "top_k": top_k,
-                    "matter_id": matter_id,
+                    "deal_id": deal_id,
                     "hit_count": 0,
                     "denial_class": "absent_results",
                     "served_from_negative_cache": True,
@@ -212,7 +211,7 @@ class FirmKnowledgeCheckTool(BaseTool):
                         "Already verified earlier in this conversation: "
                         "no prior firm-generated artifacts on this topic. "
                         "Do not re-check — say 'I cannot find X in the "
-                        "firm-knowledge base for this matter.'"
+                        "Firm Intelligence.'"
                     ),
                     "cached_from_prior_turn": True,
                 },
@@ -237,28 +236,10 @@ class FirmKnowledgeCheckTool(BaseTool):
             # observed across every workflow + chat turn.
             query_vector = embed_text(topic)
 
-            # Phase H/I follow-on — matter-preferential ranking.
-            # When the chat is matter-anchored, we still want to surface
-            # firm-prior work from the same matter at the top of
-            # results. The underlying firm_knowledge_search isn't
-            # matter-aware natively, so we ask for a wider batch and
-            # re-rank: matching-matter hits first, rest after. This
-            # keeps Verification-Before-Denial relevant ("we did this
-            # on this matter before") without losing access to prior
-            # firm work on adjacent matters.
-            from cyrenza.matters.retrieval_scoping import (
-                matter_context_from_tool_context,
-            )
-            ent_type, ent_id = matter_context_from_tool_context(ctx)
-
-            # If the caller passed an explicit matter_id, honour it as a
-            # hard filter (legacy contract). Otherwise, use the chat's
-            # matter scope to rerank without dropping cross-matter hits.
-            effective_matter_id = matter_id or ent_id
+            effective_deal_id = deal_id or ctx.deal_id
 
             search_top_k = top_k
-            if effective_matter_id and not matter_id:
-                # Soft scope: pull more so the rerank has enough to fill.
+            if effective_deal_id and not deal_id:
                 search_top_k = min(top_k * 3, 60)
 
             hits = await firm_knowledge_search(
@@ -271,28 +252,21 @@ class FirmKnowledgeCheckTool(BaseTool):
                 firm_only=True,
                 db=ctx.db,
             )
-            # Hard filter (caller passed matter_id explicitly).
-            if matter_id and hits:
+            if deal_id and hits:
                 hits = [
                     h for h in hits
-                    if (h.get("matter_id") or h.get("matter") or "")
-                    == matter_id
+                    if (h.get("deal_id") or "") == deal_id
                 ]
-            elif effective_matter_id and hits:
-                # Soft rerank — same-matter hits to the top, others
-                # follow. Order within each bucket is preserved so
-                # the relevance ranking still informs the tail.
-                same_matter = [
+            elif effective_deal_id and hits:
+                same_deal = [
                     h for h in hits
-                    if (h.get("matter_id") or h.get("matter") or "")
-                    == effective_matter_id
+                    if (h.get("deal_id") or "") == effective_deal_id
                 ]
                 other = [
                     h for h in hits
-                    if (h.get("matter_id") or h.get("matter") or "")
-                    != effective_matter_id
+                    if (h.get("deal_id") or "") != effective_deal_id
                 ]
-                hits = (same_matter + other)[:top_k]
+                hits = (same_deal + other)[:top_k]
 
             shaped = []
             for h in hits:
@@ -302,9 +276,7 @@ class FirmKnowledgeCheckTool(BaseTool):
                     or h.get("id")
                     or ""
                 )
-                matter_or_topic = (
-                    h.get("matter_id") or h.get("matter") or ""
-                )
+                deal_or_topic = h.get("deal_id") or ""
                 row = {
                     "artifact_id": artifact_id,
                     "title": (
@@ -316,12 +288,12 @@ class FirmKnowledgeCheckTool(BaseTool):
                         h.get("content") or h.get("text") or ""
                     )[:280],
                     "score": float(h.get("score", 0.0) or 0.0),
-                    "matter_id_or_topic": matter_or_topic,
+                    "deal_id_or_topic": deal_or_topic,
                 }
                 # Ready-to-paste marker (parity with web_search). Only
                 # attach when valid — a dropped field can't be
                 # hallucinated off of.
-                marker = _build_firm_marker(artifact_id, matter_or_topic, topic)
+                marker = _build_firm_marker(artifact_id, deal_or_topic, topic)
                 if marker:
                     row["citation_marker"] = marker
                 shaped.append(row)
@@ -336,7 +308,7 @@ class FirmKnowledgeCheckTool(BaseTool):
                 if shaped else
                 "No prior firm-generated artifacts found for this topic. "
                 "Say 'I cannot find X in the firm-knowledge base for "
-                "this matter' — do not state 'X does not exist.'"
+                "Firm Intelligence' — do not state 'X does not exist.'"
             )
 
             await record_invocation(
@@ -345,7 +317,7 @@ class FirmKnowledgeCheckTool(BaseTool):
                 input_summary={
                     "topic": topic[:120],
                     "top_k": top_k,
-                    "matter_id": matter_id,
+                    "deal_id": deal_id,
                     "hit_count": len(shaped),
                     # Item #10: flag the absent-result outcome so the
                     # denial-class metric + audit trail picks it up.
@@ -434,7 +406,7 @@ class FirmKnowledgeCheckTool(BaseTool):
                     f"firm_knowledge_check failed: {e}. "
                     "Treat this as INCONCLUSIVE — do NOT proceed to "
                     "deny prior firm work; instead use verification "
-                    "language ('let me check the matter file')."
+                    "language ('let me check Firm Intelligence')."
                 ),
                 code=ErrorCode.PROVIDER,
             )

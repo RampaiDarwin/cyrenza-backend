@@ -57,9 +57,9 @@ class TestEntityHintRe:
         assert _ENTITY_HINT_RE.search("Beta Inc did the work")
         assert _ENTITY_HINT_RE.search("Gamma LLC and Delta Corp")
 
-    def test_matches_docket_number(self):
+    def test_matches_cre_identifiers(self):
         assert _ENTITY_HINT_RE.search("Case No. 22-cv-1234 was filed")
-        assert _ENTITY_HINT_RE.search("Matter 2024-ABC")
+        assert _ENTITY_HINT_RE.search("Deal 2024-ABC")
 
     def test_no_match_on_pure_lowercase(self):
         assert _ENTITY_HINT_RE.search("the quick brown fox") is None

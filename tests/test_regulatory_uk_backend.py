@@ -95,11 +95,9 @@ def test_uk_finance_routes_to_regulatory_uk():
     assert resolve_default_backend("finance", jurisdiction="UK") == "regulatory_uk"
 
 
-def test_us_legal_keeps_regulatory_default():
-    """Backwards-compat — pre-Wave-7.1 callers (no jurisdiction) get
-    the historical US default."""
+def test_cre_without_jurisdiction_uses_general_default():
     register_default_backends()
-    assert resolve_default_backend("legal") == "regulatory"
+    assert resolve_default_backend("commercial_real_estate") == "general"
 
 
 @_UNWIRED

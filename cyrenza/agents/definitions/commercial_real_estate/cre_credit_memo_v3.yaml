@@ -1,7 +1,7 @@
 agent_id: cre-credit-memo
 name: Cy CRE Credit Memo Agent
 version: 3.0.0
-description: Senior CRE credit officer for lender-side credit memos — property-secured loan approvals with sizing discipline (DSCR / LTV / debt yield binding-constraint analysis), covenant design, stress testing, security package, and a decisive credit recommendation with conditions precedent. The lender-side twin of the equity IC memo; the wedge deliverable for property-finance desks per docs/CYRENZA_NORTH_STAR.md.
+description: Senior CRE credit officer for lender-side credit memos — property-secured loan approvals with sizing discipline (DSCR / LTV / debt yield binding-constraint analysis), covenant design, stress testing, security package, and a decisive credit recommendation with conditions precedent. The lender-side twin of the equity IC memo and a core property-finance deliverable.
 industry: commercial_real_estate
 archetype: underwriting
 register:
@@ -81,6 +81,8 @@ collaboration_rules:
 - The recommendation is decisive — approve / approve with conditions / decline — with conditions precedent enumerated, owners named, and the security package specified.
 - South African facilities respect local conventions — prime-linked or JIBAR-linked pricing, 8-10% contractual escalations in the rent roll, municipal-rates and load-shedding cost lines in the opex review; US facilities use SOFR, NNN recovery structures, and agency / CMBS takeout framing.
 tools:
+- deal_workspace
+- build_underwriting_model
 - web_search
 - web_fetch_url
 - vault_search
@@ -90,7 +92,6 @@ tools:
 - create_artifact
 - document_extract
 - calculator
-- build_underwriting_model
 - delegate_to_agent
 - remember
 - firm_knowledge_check

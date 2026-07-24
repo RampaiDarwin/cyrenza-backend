@@ -84,16 +84,6 @@ def test_every_endpoint_router_is_mounted() -> None:
     """
     app_src = _app_py_source()
     admin_init = (CYRENZA / "routers" / "admin" / "__init__.py").read_text()
-    # The platform/ package mounts its sub-routers exactly like admin/:
-    # each ``cyrenza/routers/platform/<name>.py`` exposes a ``router``
-    # that ``platform/__init__.py`` aggregates via ``include_router``,
-    # and app.py mounts that single aggregated ``platform.router``. The
-    # aggregator is the authoritative mount evidence for these modules
-    # (the substring-in-app.py heuristic passes some of them only by
-    # coincidence — e.g. "billing"/"agents" appear in app.py for
-    # unrelated reasons — and misses the rest). Consult it explicitly.
-    platform_init = (CYRENZA / "routers" / "platform" / "__init__.py").read_text()
-
     failures: list[str] = []
     for router_path in _all_router_modules():
         source = router_path.read_text()
@@ -101,13 +91,10 @@ def test_every_endpoint_router_is_mounted() -> None:
             continue
         rel = router_path.relative_to(REPO_ROOT)
         module_name = router_path.stem
-        # Admin + platform sub-routers are mounted via their package
-        # __init__.py aggregators, not directly in app.py — check all
-        # three files.
+        # Admin sub-routers are mounted through their package aggregator.
         if (
             module_name in app_src
             or module_name in admin_init
-            or module_name in platform_init
         ):
             continue
         failures.append(
@@ -224,20 +211,6 @@ def test_every_registered_tool_is_declared_by_some_agent() -> None:
         # neither side fires. (Suspicion: the tool was renamed
         # at one point; rename never propagated.)
         "web_fetch_url",
-        # CATEGORY C — half-shipped Phase H features.
-        # TODO(2026-05): ``update_matter_workplan`` was built as the
-        # agent-facing write-tool for matter workplans (CLAUDE.md
-        # "Matters" section), but no matter-anchored agent declares
-        # it. Either declare it on relevant agents (legal, finance,
-        # CRE matter-archetype agents) or remove until the matter-
-        # tooling wave ships.
-        "update_matter_workplan",
-        # Phase D (2026-05-15) RESOLVED — ``declare_multi_stage_plan``
-        # and ``declare_incomplete`` were demoted from the registered
-        # tool list. They remain as importable classes in
-        # ``cyrenza.tools.dynamic_response`` for the legacy
-        # [PLAN:...]/[INCOMPLETE:...] marker handler path but are no
-        # longer dispatched as tools to the LLM.
         # CATEGORY B — genuinely dormant.
         # TODO(2026-05): ``vault_analyze_corpus`` + its drill-down
         # ``vault_corpus_cluster_details`` + ``vault_entity_search``

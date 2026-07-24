@@ -141,7 +141,7 @@ async def hybrid_search(
     """
     # Resolve scope_folder_id → list of allowed source_ids (if any).
     # Both paths need this same scoping.
-    # When the caller passes ``scope_source_ids`` directly (matter-
+    # When the caller passes ``scope_source_ids`` directly (deal-
     # preferential retrieval), the explicit list wins; if a folder
     # scope is also provided, intersect.
     explicit_source_ids: list[str] | None = (

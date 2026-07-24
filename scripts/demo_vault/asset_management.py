@@ -1,4 +1,4 @@
-"""Matter 13 — Aurora CRE Asset Management (Lakeside Phase I — stabilized portfolio)."""
+"""Aurora CRE asset-management demo for Lakeside Phase I."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def gen_quarterly_asset_report(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "QUARTERLY ASSET MANAGEMENT REPORT", size=14)
-    subtitle(doc, f"{AssetManagement.matter_name}")
+    subtitle(doc, f"{AssetManagement.deal_name}")
     subtitle(doc, "Reporting Quarter: Q3 2026")
 
     memo_heading(doc, "Executive Summary")

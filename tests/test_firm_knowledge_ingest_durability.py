@@ -154,19 +154,22 @@ class TestQueueApiSurface:
 
 
 class TestMigration:
-    def test_migration_file_exists(self):
+    def test_cre_baseline_contains_ingest_queue_model(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "mig041",
-            "alembic/versions/041_add_firm_knowledge_ingest_queue.py",
+            "cre_baseline",
+            "alembic/versions/001_cre_baseline.py",
         )
         assert spec is not None
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)  # type: ignore[union-attr]
-        assert m.revision == "041"
-        assert m.down_revision == "040"
+        assert m.revision == "001"
+        assert m.down_revision is None
         assert callable(m.upgrade)
         assert callable(m.downgrade)
+
+        from cyrenza.models import FirmKnowledgeIngestRow
+        assert FirmKnowledgeIngestRow.__tablename__ == "firm_knowledge_ingest_queue"
 
 
 class TestSchedulerIntegration:

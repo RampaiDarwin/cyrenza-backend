@@ -139,7 +139,7 @@ _TITLE_SYSTEM_PROMPT = (
     "- Title case (Capitalised Words). No emojis.\n"
     "Examples:\n"
     "  Q3 Earnings Review\n"
-    "  Sea Point CMA Build\n"
+    "  Atlantic Quarter Underwriting\n"
     "  Vendor Contract Risk Review\n"
     "  Attached File Summary Request"
 )
@@ -268,53 +268,6 @@ def _generate_title_fallback(user_message: str, max_len: int = TITLE_MAX_LEN) ->
 # Helpers
 # ---------------------------------------------------------------------------
 
-async def _fetch_attachment_industry_hint(
-    vault_file_ids: list[str],
-    tenant_id: str,
-    db: Any,
-    max_files: int = 20,
-) -> str | None:
-    """
-    Peek at attached vault file filenames to infer an industry routing hint.
-
-    This is a CHEAP probe that runs BEFORE routing so Phase 3 can use the
-    hint as an additive bias. Only one SELECT of filename + tenant_id filter
-    for tenant safety. Content inspection is out of scope (Tier 3 future work).
-
-    Returns the inferred industry string (e.g., "legal") or None if there's
-    no confident hint. See `cyrenza/agents/routing_pre_and_post.py` for
-    the pattern dictionary.
-    """
-    if not vault_file_ids or not db:
-        return None
-
-    try:
-        from sqlalchemy import select
-
-        from cyrenza.agents.routing_pre_and_post import (
-            infer_industry_from_filenames,
-        )
-        from cyrenza.models import VaultFileRow
-
-        ids = list(vault_file_ids)[:max_files]  # cap to avoid N+1 pathology
-        stmt = select(VaultFileRow.filename).where(
-            VaultFileRow.id.in_(ids),
-            VaultFileRow.tenant_id == tenant_id,
-            VaultFileRow.deleted_at.is_(None),
-        )
-        result = await db.execute(stmt)
-        filenames = [row[0] for row in result.all() if row[0]]
-        hint = infer_industry_from_filenames(filenames)
-        return hint.industry
-    # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
-    except Exception as _e:
-        logger.debug(
-            "attachment_hint_probe_failed",
-            error=str(_e)[:200],
-        )
-        return None
-
-
 async def _build_tenant_context(
     request: ChatRequest,
     auth: AuthContext,
@@ -328,9 +281,8 @@ async def _build_tenant_context(
 
     Reads:
       - auth.tenant_id / user_id
-      - TenantRow.enabled_industries + settings.disabled_agents
-      - WorkspaceRow.settings.default_agent_id + .default_industry (or .industry)
-      - Attachment filenames (for industry hint)
+      - TenantRow.settings.disabled_agents
+      - WorkspaceRow.settings.default_agent_id
 
     The result is a frozen dataclass that the router never mutates. It's the
     single source of tenant-scoped truth for one routing call.
@@ -338,17 +290,14 @@ async def _build_tenant_context(
     from cyrenza.agents.router import TenantContext
     from cyrenza.models import TenantRow, WorkspaceRow
 
-    enabled_industries: list[str] = []
     disabled_agents: list[str] = []
     workspace_default_agent: str | None = None
-    workspace_industry: str | None = None
 
     # Tenant-level entitlements
     if db and auth.tenant_id:
         try:
             tenant = await db.get(TenantRow, auth.tenant_id)
             if tenant:
-                enabled_industries = list(tenant.enabled_industries or [])
                 disabled_agents = list(
                     (tenant.settings or {}).get("disabled_agents", [])
                 )
@@ -363,28 +312,15 @@ async def _build_tenant_context(
             if ws:
                 ws_settings = ws.settings or {}
                 workspace_default_agent = ws_settings.get("default_agent_id")
-                workspace_industry = (
-                    ws_settings.get("default_industry") or ws.industry
-                )
         # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
         except Exception as _e:
             logger.debug("workspace_context_load_failed", error=str(_e)[:200])
 
-    # Attachment industry hint
-    attachment_hint = await _fetch_attachment_industry_hint(
-        vault_file_ids=list(request.vault_file_ids or []),
-        tenant_id=auth.tenant_id,
-        db=db,
-    )
-
     return TenantContext(
         tenant_id=auth.tenant_id,
-        enabled_industries=enabled_industries,
         disabled_agents=disabled_agents,
         workspace_id=request.workspace_id,
-        workspace_industry=workspace_industry,
         workspace_default_agent=workspace_default_agent,
-        attachment_industry_hint=attachment_hint,
         user_id=auth.user_id,
         conversation_id=request.conversation_id,
         stream_id=stream_id,
@@ -427,7 +363,6 @@ async def _resolve_agent(
     # registry.get_for_tenant so tenant filtering has a single source of truth.
     def _agent_in_allowed_set(agent_id: str) -> bool:
         allowed = registry.get_for_tenant(
-            enabled_industries=tenant_ctx.enabled_industries,
             disabled_agents=tenant_ctx.disabled_agents,
         )
         return any(a.agent_id == agent_id for a in allowed)
@@ -552,18 +487,11 @@ def _build_messages(
     history: list[dict[str, Any]],
     user_message: str,
     agent_spec: dict[str, Any],
-    workflow_context: Any = None,
 ) -> list[dict[str, Any]]:
-    """Assemble the message list: few-shot + history + new message.
-
-    When `workflow_context` is provided (request came from a saved workflow),
-    the workflow's golden examples are appended to the few-shot list AFTER
-    the agent's built-in examples -- same role/content shape.
-    """
+    """Assemble the message list: few-shot examples, history, and new input."""
     messages: list[dict[str, Any]] = []
 
-    # Few-shot examples (agent's built-ins + workflow golden examples)
-    few_shot = build_few_shot_messages(agent_spec, workflow_context=workflow_context)
+    few_shot = build_few_shot_messages(agent_spec)
     messages.extend(few_shot)
 
     # Conversation history

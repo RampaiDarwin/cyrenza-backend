@@ -490,35 +490,23 @@ class TestRegistryAndAgentYamlWiring:
         registry = init_tool_registry()
         assert registry.get("vault_corpus_cluster_details") is not None
 
-    def test_legal_yamls_reference_new_tools(self):
-        # STALE (fixed): the legal vertical was archived in the CRE
-        # refocus, so the live ``definitions/legal`` dir no longer
-        # exists. These litigation/discovery specs — the only agents
-        # wired to the corpus tools — now live under
-        # ``definitions/_archived/legal`` and still carry the three
-        # tool ids, so repoint the path there. The assertion (corpus
-        # tools are wired into these specs) is unchanged.
+    def test_cre_yamls_reference_corpus_tools(self):
         from pathlib import Path
 
         import yaml
 
         root = (
             Path(__file__).resolve().parent.parent
-            / "cyrenza" / "agents" / "definitions" / "_archived" / "legal"
+            / "cyrenza" / "agents" / "definitions" / "commercial_real_estate"
         )
-        for name in ("litigation_support_v3.yaml", "discovery_research_v3.yaml"):
-            spec_path = root / name
-            content = yaml.safe_load(spec_path.read_text())
-            # FORMAT ROT (fixed): the agent-spec ``tools`` list moved from
-            # the old dict form (``- tool_id: x``) to the flat string form
-            # (``- x``). Accept both so the assertion survives the schema
-            # change.
+        all_tool_ids = set()
+        for spec_path in root.glob("*.yaml"):
+            content = yaml.safe_load(spec_path.read_text()) or {}
             tool_ids = [
                 t.get("tool_id") if isinstance(t, dict) else t
                 for t in content.get("tools", [])
             ]
-            assert "vault_analyze_corpus" in tool_ids, f"{name} missing vault_analyze_corpus"
-            assert "vault_entity_search" in tool_ids, f"{name} missing vault_entity_search"
-            assert (
-                "vault_corpus_cluster_details" in tool_ids
-            ), f"{name} missing vault_corpus_cluster_details"
+            all_tool_ids.update(str(t) for t in tool_ids)
+        assert "vault_analyze_corpus" in all_tool_ids
+        assert "vault_entity_search" in all_tool_ids
+        assert "vault_corpus_cluster_details" in all_tool_ids

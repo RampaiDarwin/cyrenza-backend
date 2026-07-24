@@ -1,9 +1,8 @@
-"""Canonical entity-type vocabulary (T-AE Phase 1 P1.1).
+"""Canonical CRE entity-type vocabulary.
 
-Every vertical has a first-class "thing this work is about" — a
-matter, a deal, an asset, a claim. The platform models each of
-these as an ``entity_type`` that scopes memories + vault files +
-RAG queries so work on Matter A doesn't leak into Matter B.
+CRE work has first-class entities such as a deal, asset, property, or
+project. The platform models these as an ``entity_type`` that scopes memories,
+vault files, and RAG queries so work on one deal does not leak into another.
 
 This module is the single source of truth for which entity types
 are valid per industry. Both :mod:`cyrenza.memory.store` and
@@ -23,23 +22,9 @@ import structlog
 logger = structlog.get_logger(__name__)
 
 
-# Canonical entity types per industry. Ordered by frequency of use
-# within each vertical so the mapping reads naturally in docs.
-#
-# Production industries (shipped):
+# Canonical CRE entity types, ordered by frequency of use.
 ENTITY_TYPES_BY_INDUSTRY: dict[str, tuple[str, ...]] = {
-    "legal": ("matter",),
-    "finance": ("deal",),
-    "insurance": ("policy", "claim", "treaty"),
-    "commercial_real_estate": ("asset",),
-    "residential_real_estate": ("listing", "transaction"),
-    "consulting": ("engagement",),
-    "business": ("workflow",),
-    "marketing": ("campaign",),
-    # Future vertical 9 (Engineering — ships Q2 2027 per the
-    # 7-at-10x plan). Listed here so the validator accepts engineer
-    # projects once the vertical is enabled.
-    "engineering": ("project",),
+    "commercial_real_estate": ("asset", "deal", "property", "project"),
 }
 
 

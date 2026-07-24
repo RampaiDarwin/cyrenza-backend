@@ -113,7 +113,7 @@ _NARRATION_SUBJECT = (
     r"(?:the|a|this|that|our)?\s*"
     r"(?:[a-z][a-z'\-]{0,15}\s+){0,3}?"
     r"(?:vault|folder|files?|claim\s+files?|filing|firm|firm's|firm['']s|"
-    r"investigation(?:\s+file)?|matter|deal|case|library|discovery|"
+    r"deal(?:\s+file)?|property|library|diligence|"
     r"prior\s+work|history|knowledge\s+base|corpus|specialist|"
     r"consultation|documents?|materials|comps?|comparables?|"
     r"transcripts?|policies|policy|memo|memos|chunks?|notes?)"

@@ -26,17 +26,16 @@ def test_default_tier_is_advanced():
 
 
 def test_pinned_high_stakes_types_stay_expert():
-    """These seven types MUST remain at ``expert``. A CMA, a contract,
-    and a legal memo carry real downside risk; the reviewer subtlety
-    cost is worth it."""
+    """High-stakes CRE deliverables remain pinned to expert."""
     for t in (
-        "cma",
-        "contract",
-        "contract_review",
-        "investment_memo",
+        "cre_valuation",
         "due_diligence",
-        "financial_analysis",
-        "legal_memo",
+        "credit_memo",
+        "cre_investment_memo",
+        "credit_analysis",
+        "underwriting_memo",
+        "valuation",
+        "lease_abstract",
     ):
         assert REVIEWER_TIER_BY_TYPE.get(t) == "expert", (
             f"artifact type {t!r} must be pinned to expert"
@@ -70,10 +69,10 @@ def test_json_override_wins_over_compiled_map():
     ``reviewer_tier_map`` to JSON. The override beats the pinned
     default."""
     fake = MagicMock()
-    fake.reviewer_tier_map = '{"cma": "advanced", "memo": "expert"}'
+    fake.reviewer_tier_map = '{"cre_valuation": "advanced", "memo": "expert"}'
     with patch("cyrenza.config.get_settings", return_value=fake):
         # Override demotes the pinned type.
-        assert resolve_reviewer_tier("cma") == "advanced"
+        assert resolve_reviewer_tier("cre_valuation") == "advanced"
         # Override promotes a previously-default type.
         assert resolve_reviewer_tier("memo") == "expert"
 
@@ -85,7 +84,7 @@ def test_malformed_override_falls_back_to_compiled_map():
     fake = MagicMock()
     fake.reviewer_tier_map = "this is not json"
     with patch("cyrenza.config.get_settings", return_value=fake):
-        assert resolve_reviewer_tier("cma") == "expert"
+        assert resolve_reviewer_tier("cre_valuation") == "expert"
         assert resolve_reviewer_tier("memo") == "advanced"
 
 
@@ -93,9 +92,9 @@ def test_non_dict_override_is_ignored():
     """A JSON array (not a dict) is well-formed JSON but doesn't
     carry tier data — must be ignored silently, not crash."""
     fake = MagicMock()
-    fake.reviewer_tier_map = '["memo", "cma"]'
+    fake.reviewer_tier_map = '["memo", "cre_valuation"]'
     with patch("cyrenza.config.get_settings", return_value=fake):
-        assert resolve_reviewer_tier("cma") == "expert"
+        assert resolve_reviewer_tier("cre_valuation") == "expert"
         assert resolve_reviewer_tier("memo") == "advanced"
 
 
@@ -104,5 +103,5 @@ def test_empty_override_uses_compiled_map():
     fake = MagicMock()
     fake.reviewer_tier_map = ""
     with patch("cyrenza.config.get_settings", return_value=fake):
-        assert resolve_reviewer_tier("cma") == "expert"
+        assert resolve_reviewer_tier("cre_valuation") == "expert"
         assert resolve_reviewer_tier("memo") == "advanced"

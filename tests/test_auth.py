@@ -267,10 +267,11 @@ class TestJWT:
             "exp": 9999999999,
             "iat": 1000000000,
         }
-        token = jwt.encode(payload, "test-secret-key-for-testing", algorithm="HS256")
+        secret = "test-secret-key-for-testing-at-least-32-bytes"
+        token = jwt.encode(payload, secret, algorithm="HS256")
 
         # Decode it — the middleware should check type != "refresh"
-        decoded = jwt.decode(token, "test-secret-key-for-testing", algorithms=["HS256"])
+        decoded = jwt.decode(token, secret, algorithms=["HS256"])
         assert decoded["type"] == "refresh"
         # Middleware should reject this (tested via integration, asserted here structurally)
 

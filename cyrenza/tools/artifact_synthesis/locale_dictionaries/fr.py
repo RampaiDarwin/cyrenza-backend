@@ -212,8 +212,6 @@ APPENDIX_LABELS: dict[str, str] = {
     "firm_prior_work": "Travaux Antérieurs du Cabinet",
     "consultations": "Consultations",
     "consulted_specialists": "Spécialistes Consultés",
-    "capiq_sources": "Sources Capital IQ",
-    "westlaw_sources": "Sources Westlaw",
     "costar_sources": "Sources CoStar",
     "footnotes": "Notes de Bas de Page",
     "cover": "Couverture",

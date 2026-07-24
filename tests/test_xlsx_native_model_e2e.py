@@ -148,7 +148,7 @@ def test_citation_marker_in_cell_becomes_cell_comment():
             },
         ],
     }
-    spec = RenderSpec(title="CMA", content="", table_data=table_data, sections=[])
+    spec = RenderSpec(title="CRE Valuation", content="", table_data=table_data, sections=[])
     wb = _render(spec)
     ws = wb["Comps"]
     # The cell should carry the numeric value (marker stripped).

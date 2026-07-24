@@ -6,7 +6,8 @@ Database ORM models for Postgres.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from enum import Enum
 from typing import Any
 
@@ -21,6 +22,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -106,7 +108,6 @@ class TenantRow(Base):
     slug: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     plan: Mapped[str] = mapped_column(String(50), default="starter")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    enabled_industries: Mapped[list] = mapped_column(JSONB, default=list)  # ["finance", "legal"] — empty = all
     settings: Mapped[dict] = mapped_column(JSONB, default=dict)
     # T-AE Phase 0 P0.5 — provider-override config for "Bring Your Own
     # VPC inference". When NULL the tenant uses the platform's shared
@@ -166,7 +167,6 @@ class WorkspaceRow(Base):
     slug: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     owner_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
-    industry: Mapped[str | None] = mapped_column(String(50), nullable=True)
     is_personal: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     settings: Mapped[dict] = mapped_column(JSONB, default=dict)
@@ -192,6 +192,997 @@ class WorkspaceMemberRow(Base):
     )
 
 
+class PropertyRow(Base):
+    """A CRE asset that may participate in multiple deals over time."""
+    __tablename__ = "properties"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    property_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    asset_class: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="active", server_default="active",
+    )
+    address_line_1: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    address_line_2: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    region: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    postal_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    country_code: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    gross_leasable_area: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4), nullable=True,
+    )
+    area_unit: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="ZAR", server_default="ZAR",
+    )
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "workspace_id", "property_code",
+            name="uq_property_workspace_code",
+        ),
+        Index("ix_properties_workspace_status", "workspace_id", "status"),
+        Index("ix_properties_tenant_asset_class", "tenant_id", "asset_class"),
+    )
+
+
+class DealRow(Base):
+    """A CRE transaction or financing record anchored to a workspace."""
+    __tablename__ = "deals"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    property_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("properties.id", ondelete="RESTRICT"), nullable=True,
+    )
+    deal_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    deal_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    stage: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="intake", server_default="intake",
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="active", server_default="active",
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="ZAR", server_default="ZAR",
+    )
+    target_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 6), nullable=True,
+    )
+    as_of_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    target_close_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    assigned_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "workspace_id", "deal_code",
+            name="uq_deal_workspace_code",
+        ),
+        Index("ix_deals_workspace_stage", "workspace_id", "stage"),
+        Index("ix_deals_property_status", "property_id", "status"),
+        Index("ix_deals_tenant_updated", "tenant_id", "updated_at"),
+    )
+
+
+class DealDocumentRow(Base):
+    """CRE classification and review state for an exact Vault file version."""
+    __tablename__ = "deal_documents"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    vault_file_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("vault_files.id", ondelete="CASCADE"), nullable=False,
+    )
+    document_kind: Mapped[str] = mapped_column(String(48), nullable=False)
+    source_party: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    as_of_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    effective_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    extraction_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending",
+    )
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unreviewed", server_default="unreviewed",
+    )
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+    )
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    linked_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("deal_id", "vault_file_id", name="uq_deal_document_file"),
+        Index("ix_deal_documents_deal_kind", "deal_id", "document_kind"),
+        Index(
+            "ix_deal_documents_review",
+            "tenant_id", "extraction_status", "review_status",
+        ),
+    )
+
+
+class ExtractedFieldRow(Base):
+    """A versioned structured CRE value produced from one or more sources."""
+    __tablename__ = "extracted_fields"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    canonical_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    scope_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="deal", server_default="deal",
+    )
+    scope_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    value: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    display_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    data_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    unit: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    extraction_method: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="model", server_default="model",
+    )
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unreviewed", server_default="unreviewed",
+    )
+    effective_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    supersedes_field_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("extracted_fields.id", ondelete="SET NULL"), nullable=True,
+    )
+    is_current: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true",
+    )
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_extracted_fields_deal_key_current",
+            "deal_id", "canonical_key", "is_current",
+        ),
+        Index(
+            "ix_extracted_fields_review",
+            "tenant_id", "review_status", "created_at",
+        ),
+    )
+
+
+class ExtractedFieldSourceRow(Base):
+    """Precise evidence location supporting an extracted field value."""
+    __tablename__ = "extracted_field_sources"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    extracted_field_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("extracted_fields.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    deal_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sheet_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    table_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    row_label: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    column_label: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    cell_range: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    bounding_box: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    quoted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_field_sources_field", "extracted_field_id"),
+        Index("ix_field_sources_document", "deal_document_id"),
+    )
+
+
+class DealVarianceRow(Base):
+    """A source conflict or exception that must be resolved for a deal."""
+    __tablename__ = "deal_variances"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    source_document_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"), nullable=True,
+    )
+    category: Mapped[str] = mapped_column(String(48), nullable=False)
+    canonical_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    left_field_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("extracted_fields.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    right_field_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("extracted_fields.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    left_label: Mapped[str] = mapped_column(String(160), nullable=False)
+    right_label: Mapped[str] = mapped_column(String(160), nullable=False)
+    left_value: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    right_value: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    difference_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 6), nullable=True,
+    )
+    difference_percent: Mapped[Decimal | None] = mapped_column(
+        Numeric(12, 6), nullable=True,
+    )
+    financial_impact: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 6), nullable=True,
+    )
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    materiality: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unassessed", server_default="unassessed",
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="open", server_default="open",
+    )
+    resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_deal_variances_deal_status", "deal_id", "status"),
+        Index("ix_deal_variances_source", "source_document_id"),
+        Index(
+            "ix_deal_variances_materiality",
+            "tenant_id", "materiality", "status",
+        ),
+    )
+
+
+class DealDiligenceIssueRow(Base):
+    """A decision-relevant CRE diligence issue, not merely a data mismatch."""
+    __tablename__ = "deal_diligence_issues"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    source_variance_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_variances.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    category: Mapped[str] = mapped_column(String(48), nullable=False)
+    severity: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="open", server_default="open",
+    )
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    impact: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recommendation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    owner_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "deal_id", "source_variance_id",
+            name="uq_deal_issue_source_variance",
+        ),
+        Index("ix_deal_issues_deal_status", "deal_id", "status"),
+        Index(
+            "ix_deal_issues_tenant_severity",
+            "tenant_id", "severity", "status",
+        ),
+        Index("ix_deal_issues_owner_status", "owner_user_id", "status"),
+    )
+
+
+class RentRollEntryRow(Base):
+    """One normalized occupied, vacant, future or holdover rent-roll record."""
+    __tablename__ = "rent_roll_entries"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    deal_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    record_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    suite: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    tenant_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    guarantor_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    occupancy_status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="occupied", server_default="occupied",
+    )
+    rentable_area: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    area_unit: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    lease_commencement_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    rent_commencement_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    lease_expiration_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    base_rent_monthly: Mapped[Decimal | None] = mapped_column(Numeric(24, 6), nullable=True)
+    base_rent_annual: Mapped[Decimal | None] = mapped_column(Numeric(24, 6), nullable=True)
+    market_rent_monthly: Mapped[Decimal | None] = mapped_column(Numeric(24, 6), nullable=True)
+    recovery_structure: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    escalation_terms: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    security_deposit: Mapped[Decimal | None] = mapped_column(Numeric(24, 6), nullable=True)
+    concessions: Mapped[Decimal | None] = mapped_column(Numeric(24, 6), nullable=True)
+    arrears: Mapped[Decimal | None] = mapped_column(Numeric(24, 6), nullable=True)
+    additional_income: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    option_summary: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    source_locator: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    raw_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unreviewed", server_default="unreviewed",
+    )
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "deal_document_id", "record_key", name="uq_rent_roll_document_record",
+        ),
+        Index("ix_rent_roll_deal_status", "deal_id", "occupancy_status"),
+        Index("ix_rent_roll_deal_review", "deal_id", "review_status"),
+    )
+
+
+class OperatingStatementLineRow(Base):
+    """A normalized T-12, historical, budget or pro-forma statement line."""
+    __tablename__ = "operating_statement_lines"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    deal_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    record_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    statement_basis: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="actual", server_default="actual",
+    )
+    period_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    period_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    line_item: Mapped[str] = mapped_column(String(255), nullable=False)
+    normalized_category: Mapped[str] = mapped_column(String(80), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(24, 6), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    is_recurring: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true",
+    )
+    normalization_adjustment: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 6), nullable=True,
+    )
+    normalized_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 6), nullable=True,
+    )
+    normalization_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_locator: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    raw_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unreviewed", server_default="unreviewed",
+    )
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "deal_document_id", "record_key",
+            name="uq_operating_statement_document_record",
+        ),
+        Index(
+            "ix_operating_statement_deal_period",
+            "deal_id", "period_end", "normalized_category",
+        ),
+        Index("ix_operating_statement_deal_review", "deal_id", "review_status"),
+    )
+
+
+class LeaseRecordRow(Base):
+    """A base lease, amendment or consolidated current-effective lease record."""
+    __tablename__ = "lease_records"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    deal_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    record_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    record_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    tenant_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    guarantor_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    suite: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    rentable_area: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    area_unit: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    execution_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    commencement_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    rent_commencement_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    expiration_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    base_rent_schedule: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    recovery_structure: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    recovery_terms: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    options: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    critical_rights: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    security_deposit: Mapped[Decimal | None] = mapped_column(Numeric(24, 6), nullable=True)
+    concessions: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    use_clause: Mapped[str | None] = mapped_column(Text, nullable=True)
+    amendment_sequence: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    supersedes_record_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("lease_records.id", ondelete="SET NULL"), nullable=True,
+    )
+    is_current: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true",
+    )
+    source_locator: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    raw_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unreviewed", server_default="unreviewed",
+    )
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "deal_document_id", "record_key", name="uq_lease_document_record",
+        ),
+        Index("ix_lease_records_deal_tenant", "deal_id", "tenant_name"),
+        Index("ix_lease_records_deal_current", "deal_id", "is_current"),
+        Index("ix_lease_records_deal_review", "deal_id", "review_status"),
+    )
+
+
+class DealUnderwritingRunRow(Base):
+    """One auditable underwriting execution over a verified deal snapshot."""
+    __tablename__ = "deal_underwriting_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="running", server_default="running",
+    )
+    source_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    assumptions: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    readiness: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    metrics: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    warnings: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    variance_override_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    model_artifact_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("artifacts.id", ondelete="SET NULL"), nullable=True,
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_underwriting_runs_deal_created", "deal_id", "created_at"),
+        Index("ix_underwriting_runs_tenant_status", "tenant_id", "status"),
+    )
+
+
+class DealUnderwritingScenarioRow(Base):
+    """A deterministic base, downside, or upside case within one run."""
+    __tablename__ = "deal_underwriting_scenarios"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    underwriting_run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_underwriting_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    scenario_name: Mapped[str] = mapped_column(String(32), nullable=False)
+    assumptions: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    metrics: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "underwriting_run_id", "scenario_name",
+            name="uq_underwriting_run_scenario",
+        ),
+        Index("ix_underwriting_scenarios_deal", "deal_id", "scenario_name"),
+    )
+
+
+class DealDecisionPackageRow(Base):
+    """An IC package grounded in one completed underwriting run."""
+    __tablename__ = "deal_decision_packages"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    underwriting_run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_underwriting_runs.id"), nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False,
+        default="draft", server_default="draft",
+    )
+    recommendation: Mapped[str] = mapped_column(String(24), nullable=False)
+    executive_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    investment_thesis: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    key_risks: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    conditions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    memo_artifact_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("artifacts.id", ondelete="SET NULL"), nullable=True,
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    submitted_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    submitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    finalized_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_decision_packages_deal_created", "deal_id", "created_at"),
+        Index("ix_decision_packages_tenant_status", "tenant_id", "status"),
+    )
+
+
+class DealApprovalCheckpointRow(Base):
+    """One named human approval checkpoint for an IC package."""
+    __tablename__ = "deal_approval_checkpoints"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    decision_package_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_decision_packages.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    required_role: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    assigned_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending",
+    )
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    conditions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    decided_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "decision_package_id", "sequence",
+            name="uq_decision_package_checkpoint_sequence",
+        ),
+        Index("ix_approval_checkpoints_package", "decision_package_id", "status"),
+        Index("ix_approval_checkpoints_assignee", "assigned_user_id", "status"),
+    )
+
+
+class DealInvestmentDecisionRow(Base):
+    """The final authorized investment decision and its conditions."""
+    __tablename__ = "deal_investment_decisions"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    decision_package_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_decision_packages.id", ondelete="CASCADE"),
+        nullable=False, unique=True,
+    )
+    underwriting_run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_underwriting_runs.id"), nullable=False,
+    )
+    decision: Mapped[str] = mapped_column(String(24), nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    conditions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    decided_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_investment_decisions_deal", "deal_id", "decided_at"),
+        Index("ix_investment_decisions_tenant", "tenant_id", "decision"),
+    )
+
+
+class DealUnderwritingPrecedentRow(Base):
+    """Immutable CRE precedent snapshot created from a final IC decision."""
+    __tablename__ = "deal_underwriting_precedents"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    property_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("properties.id", ondelete="SET NULL"), nullable=True,
+    )
+    underwriting_run_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_underwriting_runs.id"), nullable=False,
+    )
+    decision_package_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_decision_packages.id"), nullable=False,
+    )
+    investment_decision_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_investment_decisions.id"),
+        nullable=False, unique=True,
+    )
+    model_artifact_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("artifacts.id", ondelete="SET NULL"), nullable=True,
+    )
+    memo_artifact_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("artifacts.id", ondelete="SET NULL"), nullable=True,
+    )
+    property_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    asset_class: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    region: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    country_code: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    gross_leasable_area: Mapped[Decimal | None] = mapped_column(
+        Numeric(18, 4), nullable=True,
+    )
+    area_unit: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    deal_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    deal_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    purchase_price: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 6), nullable=True,
+    )
+    as_of_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    recommendation: Mapped[str] = mapped_column(String(24), nullable=False)
+    decision: Mapped[str] = mapped_column(String(24), nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    conditions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    investment_thesis: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
+    key_risks: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    assumptions: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    base_metrics: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    downside_metrics: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
+    upside_metrics: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
+    source_snapshot: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
+    decided_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_underwriting_precedents_workspace_decided",
+            "workspace_id", "decided_at",
+        ),
+        Index(
+            "ix_underwriting_precedents_tenant_asset_decision",
+            "tenant_id", "asset_class", "decision",
+        ),
+        Index(
+            "ix_underwriting_precedents_tenant_location",
+            "tenant_id", "country_code", "region", "city",
+        ),
+    )
+
+
+class FirmIntelligenceRecordRow(Base):
+    """Structured, evidence-linked CRE knowledge retained by the firm."""
+    __tablename__ = "firm_intelligence_records"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="SET NULL"), nullable=True,
+    )
+    record_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    content: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    source_links: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    tags: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    asset_class: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    deal_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    region: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    country_code: Mapped[str | None] = mapped_column(String(2), nullable=True)
+    effective_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_firm_intelligence_workspace_type",
+            "workspace_id", "record_type", "effective_at",
+        ),
+        Index(
+            "ix_firm_intelligence_tenant_asset",
+            "tenant_id", "asset_class", "deal_type",
+        ),
+        Index("ix_firm_intelligence_deal", "deal_id", "record_type"),
+    )
+
+
 class ConversationRow(Base):
     __tablename__ = "conversations"
 
@@ -199,6 +1190,9 @@ class ConversationRow(Base):
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
     workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False, index=True)
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    deal_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
     title: Mapped[str | None] = mapped_column(String(500), nullable=True)
     agent_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default=ConversationStatus.ACTIVE.value)
@@ -247,36 +1241,6 @@ class MessageRow(Base):
     # ``_persist`` on every insert; an IntegrityError is caught and
     # resolved by re-selecting the existing row.
     idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # Phase H.6 — dynamic responses.
-    # ``matter_revision_at_write``: the matter workplan revision that was
-    # current when this message was written. Lets the FE compute "may be
-    # stale" badges by comparing to the matter's current revision. NULL on
-    # messages not anchored to a matter (legacy + non-matter chats).
-    matter_revision_at_write: Mapped[int | None] = mapped_column(
-        Integer, nullable=True,
-    )
-    # ``parent_message_id``: when this message is a follow-on to an earlier
-    # response (multi-stage delivery, incomplete-followup, re-evaluate),
-    # points at the parent message. Threaded rendering on the FE. NULL for
-    # primary turns.
-    parent_message_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
-    )
-    # ``stage_index``: when this message is one stage of a multi-stage plan,
-    # the 1-based index in the plan's stage list. Pairs with
-    # parent_message_id. NULL otherwise.
-    stage_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # ``audience``: the audience this message was rendered for
-    # (partner | associate | client | regulator | self). NULL = the agent's
-    # default audience (no explicit pick). Drives the audience-toggle UX.
-    audience: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    # ``followup_status``: only set on parent messages that promised a
-    # follow-on (multi-stage or incomplete). Values: ``pending`` (queued or
-    # in flight), ``delivered`` (every promised stage landed), ``failed``
-    # (gave up after retries). NULL = no follow-on promised.
-    followup_status: Mapped[str | None] = mapped_column(
-        String(20), nullable=True,
-    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -287,8 +1251,6 @@ class MessageRow(Base):
             unique=True,
             postgresql_where=text("idempotency_key IS NOT NULL"),
         ),
-        # Phase H.6 — fast lookup of every follow-on under a parent.
-        Index("ix_messages_parent_message_id", "parent_message_id"),
     )
 
 
@@ -355,25 +1317,15 @@ class VaultFileRow(Base):
         String(20), default="workspace",
     )  # workspace | restricted | confidential
     allowed_users: Mapped[list] = mapped_column(JSONB, default=list)
-    # Tranche 9 — deadline extraction. List of dicts:
+    # Document date extraction. List of dicts:
     #   [{date: "2026-08-31", iso_date: "...", action: "contract
     #     termination", confidence: 0.85, source_snippet: "..."}, ...]
-    # Populated by the Haiku classifier during ingestion; separately the
-    # classifier creates ``agent_watchers`` rows so the user gets 14/7/1
-    # day alerts.
+    # Populated during ingestion when document-date extraction is enabled.
     extracted_deadlines: Mapped[list | None] = mapped_column(
         JSONB, nullable=True,
     )
-    # T-AE Phase 1 P1.1 — vertical-specific entity scoping.
-    # (entity_type, entity_id) tie a file to a MATTER (legal), DEAL
-    # (finance), ASSET (CRE), POLICY/CLAIM/TREATY (insurance),
-    # LISTING/TRANSACTION (residential), ENGAGEMENT (consulting),
-    # WORKFLOW (business), CAMPAIGN (marketing), or PROJECT
-    # (engineering). NULL = unscoped (visible to any workspace
-    # query). Populated at upload time per-industry; honoured by
-    # apply_vault_acl (cyrenza/vault/acl.py) and the wall system
-    # (P1.2, migration 067). Indexed partially via
-    # ix_vault_files_tenant_entity — migration 066.
+    # A file may be scoped to a CRE deal, asset, property, or project.
+    # NULL keeps it visible to workspace-wide Vault queries.
     entity_type: Mapped[str | None] = mapped_column(
         String(32), nullable=True,
     )
@@ -470,7 +1422,15 @@ class ArtifactRow(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
-    conversation_id: Mapped[str] = mapped_column(String(36), ForeignKey("conversations.id"), nullable=False, index=True)
+    conversation_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("conversations.id"), nullable=True, index=True,
+    )
+    workspace_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=True, index=True,
+    )
+    deal_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=True, index=True,
+    )
     message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     format: Mapped[str] = mapped_column(String(20), nullable=False)
@@ -606,10 +1566,7 @@ class UsageEventRow(Base):
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
     idempotency_key: Mapped[str | None] = mapped_column(String(100), unique=True, nullable=True)
-    # Phase H Week 10 — authoritative cost tagging. Distinguishes async-work
-    # LLM calls from chat traffic so the per-tenant async-cost endpoint
-    # can read real billing instead of estimating from cycle count.
-    # Values: chat | async_work | eval | shadow_test. NULL = chat (back-compat).
+    # Billing channel for product cost attribution.
     source: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -692,232 +1649,6 @@ class TenantQuotaRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
-class TenantPromptOverrideRow(Base):
-    """Per-tenant prompt override (Tranche 8 — Loop B).
-
-    Clustering nightly edits (``cyrenza/learning/edit_clustering.py``)
-    produces override candidates: "this firm prefers X over Y" or
-    "this firm always includes Z". Admins approve candidates; approved
-    rows are injected into matching agents' system prompts by
-    :func:`cyrenza.pipeline.prompt.build_system_prompt`.
-
-    ``agent_id_pattern``:
-      * NULL / ``"*"``     — applies to every agent in the tenant.
-      * ``"legal:*"``     — applies to every agent in an industry.
-      * ``"legal:contract_review"`` — applies to one specific agent.
-
-    ``status`` lifecycle: ``candidate`` → ``live`` (admin approves) OR
-    ``rejected`` (admin declines) OR ``archived`` (superseded /
-    invalidated). Only ``live`` rows participate in prompt assembly.
-
-    ``pattern`` describes what the cluster observed (e.g. "edits
-    replaced 'shall' with 'must' in 7 contract-review outputs"). The
-    actual text to add/prepend sits in ``override_text``.
-    """
-    __tablename__ = "tenant_prompt_overrides"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"),
-        nullable=False, index=True,
-    )
-    agent_id_pattern: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    pattern: Mapped[str] = mapped_column(String(500), nullable=False)
-    override_text: Mapped[str] = mapped_column(Text, nullable=False)
-    confidence: Mapped[float] = mapped_column(
-        Float, nullable=False, server_default="0.5", default=0.5,
-    )
-    status: Mapped[str] = mapped_column(
-        String(16), nullable=False,
-        server_default="candidate", default="candidate",
-    )
-    supporting_edit_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="0", default=0,
-    )
-    source_cluster_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    approved_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    rejected_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(), onupdate=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_tenant_prompt_overrides_tenant_status",
-            "tenant_id", "status",
-        ),
-        Index(
-            "ix_tenant_prompt_overrides_cluster",
-            "source_cluster_id",
-        ),
-    )
-
-
-class ShadowTestRow(Base):
-    """A/B test wrapping a candidate set of prompt overrides (PR6).
-
-    Created by an admin via ``POST /v1/admin/shadow-tests``. While
-    ``status='active'``, every chat turn for the same
-    ``(tenant_id, agent_id)`` runs the live response on the
-    ``baseline_overrides`` and (background-only, never user-visible)
-    re-runs on the ``candidate_overrides``. The diff between the two
-    is recorded on :class:`ShadowDiffRow` and the admin reviews them
-    before promoting the candidate to live or abandoning it.
-
-    Lifecycle: ``active`` → ``promoted`` (admin accepts;
-    candidate_overrides become the new live
-    TenantPromptOverrideRow set) OR ``abandoned`` (admin rejects).
-    """
-    __tablename__ = "shadow_tests"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    agent_id: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
-    # JSONB list of {"agent_id_pattern": ..., "override_text": ...} dicts
-    # captured at test-creation time so the test is reproducible even
-    # if live overrides change underfoot.
-    baseline_overrides: Mapped[list] = mapped_column(JSONB, default=list)
-    candidate_overrides: Mapped[list] = mapped_column(JSONB, default=list)
-    status: Mapped[str] = mapped_column(
-        String(16), nullable=False,
-        server_default="active", default="active",
-    )
-    sample_size_target: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="50", default=50,
-    )
-    samples_recorded: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="0", default=0,
-    )
-    created_by_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    ended_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    ended_by_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    ended_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
-
-    __table_args__ = (
-        Index(
-            "ix_shadow_tests_tenant_agent_status",
-            "tenant_id", "agent_id", "status",
-        ),
-    )
-
-
-class TenantRoutingThresholdRow(Base):
-    """Per-tenant override of routing decision thresholds (PR7).
-
-    The router reads this row first; falls through to
-    ``settings.routing_*_threshold`` when no row exists. NULL columns
-    fall through individually — a tenant can override only
-    ``relative_margin`` without touching the others.
-    """
-    __tablename__ = "tenant_routing_thresholds"
-
-    tenant_id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    high_threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
-    medium_threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
-    noisy_threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
-    relative_margin: Mapped[float | None] = mapped_column(Float, nullable=True)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_by_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-
-
-class RoutingThresholdProposalRow(Base):
-    """Append-only proposal queue from the routing tuner (PR7).
-
-    Populated by the weekly job. Admins approve / reject; approval
-    writes the matching :class:`TenantRoutingThresholdRow`.
-    Lifecycle: ``pending`` → ``approved`` | ``rejected``.
-    """
-    __tablename__ = "routing_threshold_proposals"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    # Shape: {"high_threshold": -0.02, "medium_threshold": null, ...}.
-    # Only keys with non-null deltas are present; admin can edit
-    # before approving.
-    proposed_deltas: Mapped[dict] = mapped_column(JSONB, default=dict)
-    # Shape: {"window_days": 7, "audit_count": 1234, "metrics": {...},
-    # "sample_audits": [{"stream_id": ..., "tier": ...}, ...]}.
-    evidence: Mapped[dict] = mapped_column(JSONB, default=dict)
-    status: Mapped[str] = mapped_column(
-        String(16), nullable=False,
-        server_default="pending", default="pending",
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    decided_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    decided_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    decision_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
-
-    __table_args__ = (
-        Index(
-            "ix_routing_threshold_proposals_tenant_status",
-            "tenant_id", "status",
-        ),
-    )
-
-
-class ShadowDiffRow(Base):
-    """One dual-emit observation under a shadow test (PR6).
-
-    The structural diff score is a composite of:
-      * Token-level Jaccard distance between baseline and candidate
-        outputs (text divergence).
-      * Length ratio.
-      * Tool-call sequence match (Jaccard over tool ids invoked).
-      * Citation presence parity.
-
-    See :func:`cyrenza.learning.shadow_tester.compute_structural_diff`
-    for the exact formula.
-    """
-    __tablename__ = "shadow_diffs"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    shadow_test_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("shadow_tests.id", ondelete="CASCADE"),
-        nullable=False, index=True,
-    )
-    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    baseline_output: Mapped[str | None] = mapped_column(Text, nullable=True)
-    candidate_output: Mapped[str | None] = mapped_column(Text, nullable=True)
-    structural_diff_score: Mapped[float] = mapped_column(Float, nullable=False)
-    tool_call_diff: Mapped[dict] = mapped_column(JSONB, default=dict)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index("ix_shadow_diffs_test_created", "shadow_test_id", "created_at"),
-    )
-
-
 class UploadByteLedgerRow(Base):
     """Persistent audit trail behind the byte-budget rate limiter (Tranche 5).
 
@@ -964,32 +1695,6 @@ class UploadByteLedgerRow(Base):
         Index(
             "ix_byte_ledger_tenant_reserved", "tenant_id", "reserved_at",
         ),
-    )
-
-
-class PiiRedactionTestFixtureRow(Base):
-    """Seeded fixture set for the PII redaction end-to-end test suite
-    (Tranche 7). Populated by migration 025. Tests load every row,
-    feed ``raw`` through the redactor, and assert the output matches
-    ``expected_redacted``.
-
-    Schema is data — adding a new PII shape is a migration, not a
-    test-file edit. Keeps the fixture catalogue part of the schema
-    audit trail."""
-    __tablename__ = "pii_redaction_test_fixtures"
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    pii_kind: Mapped[str] = mapped_column(
-        String(32), nullable=False, index=True,
-    )
-    # ``raw`` is the input we feed to the redactor.
-    raw: Mapped[str] = mapped_column(String(1000), nullable=False)
-    # ``expected_redacted`` is what the redactor must return.
-    expected_redacted: Mapped[str] = mapped_column(
-        String(1000), nullable=False,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
     )
 
 
@@ -1050,202 +1755,6 @@ class ToolInvocationAuditRow(Base):
         Index(
             "ix_tool_audit_agent_tool_created",
             "agent_id", "tool_name", "created_at",
-        ),
-    )
-
-
-class FailureRateDailyRow(Base):
-    """Per-day rollup of tool-invocation outcomes (Phase B1).
-
-    ``tool_invocation_audit`` is bounded to 48h retention (the scheduler
-    sweeps it on a 5-min cadence). To compute 7-day failure-rate
-    windows, we aggregate audit rows into a per-(tenant, agent, tool,
-    date) summary before they are swept.
-
-    The rollup job (``_run_failure_rate_rollup`` in
-    ``cyrenza.scheduler.runner``) upserts into this table every 60 min
-    **before** the audit-sweep pass in the same tick, so no row is ever
-    lost in the gap.
-
-    One row per (tenant_id, agent_id, tool_name, date) UTC bucket —
-    enforced by the unique constraint so reruns are idempotent.
-    """
-    __tablename__ = "failure_rate_daily"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), nullable=False, index=True,
-    )
-    agent_id: Mapped[str | None] = mapped_column(
-        String(100), nullable=True, index=True,
-    )
-    tool_name: Mapped[str] = mapped_column(
-        String(64), nullable=False, index=True,
-    )
-    # UTC date bucket. We use Date (not DateTime) so the unique
-    # constraint works correctly across timezone conversions.
-    date: Mapped[datetime] = mapped_column(
-        Date, nullable=False, index=True,
-    )
-    total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    ok: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    soft_fail: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    hard_fail: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    redirected: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    delegation_depth_exceeded: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.now(),
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-        server_default=func.now(), onupdate=func.now(),
-    )
-
-    __table_args__ = (
-        # Idempotency guard for the rollup job. A nullable agent_id
-        # means the uniqueness check treats NULL as distinct on
-        # PostgreSQL; the rollup groups by COALESCE(agent_id, '') to
-        # avoid duplicate "null-agent" rows.
-        UniqueConstraint(
-            "tenant_id", "agent_id", "tool_name", "date",
-            name="uq_failure_rate_daily",
-        ),
-        Index(
-            "ix_failure_rate_daily_tenant_date",
-            "tenant_id", "date",
-        ),
-        Index(
-            "ix_failure_rate_daily_tool_date",
-            "tool_name", "date",
-        ),
-    )
-
-
-class AgentBehaviorBaselineRow(Base):
-    """Trailing-14d behavioural baseline per agent (Phase B3).
-
-    The weekly ``_run_agent_baseline_recompute`` job rebuilds these
-    rows from ``tool_invocation_audit`` + ``artifacts``. The daily
-    ``_run_agent_drift_check`` reads them and compares against the
-    last-24h values to raise :class:`AgentBehaviorDriftAlertRow`
-    when behaviour has shifted meaningfully.
-
-    Agents with < ``MIN_SAMPLES`` audit rows in the window are
-    skipped (the baseline is unreliable and would trigger spurious
-    alerts on low-volume agents).
-
-    Signals captured:
-      * tool-call distribution
-      * failure rate
-      * artifact success rate
-      * retry rate (fraction of artifacts that needed a synthesis
-        retry — i.e. ``review_retry_count > 0``). Spikes signal
-        upstream synthesis or model-provider quality regression
-        before the customer notices.
-
-    Signals intentionally NOT captured here (v2 follow-up):
-      * thinking-vs-visible token ratio — the pipeline emits this
-        as a histogram metric (``THINKING_VISIBLE_RATIO``), but we
-        don't persist samples to the DB. Adding it needs a
-        ``pipeline_metric_samples`` table or an in-memory
-        aggregator flushed to DB on shutdown.
-      * end-to-end pipeline duration — same situation; the
-        ``PIPELINE_DURATION`` histogram is only observable through
-        Prometheus.
-    """
-    __tablename__ = "agent_behavior_baseline"
-
-    agent_id: Mapped[str] = mapped_column(
-        String(100), primary_key=True,
-    )
-    # Tool-call distribution: {tool_name: fraction_of_calls}. Fractions
-    # sum to 1.0 over the window's audit rows for this agent.
-    tool_mix_json: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, default=dict,
-    )
-    failure_rate_pct: Mapped[float] = mapped_column(
-        Float, nullable=False, default=0.0,
-    )
-    artifact_success_rate_pct: Mapped[float] = mapped_column(
-        Float, nullable=False, default=100.0,
-    )
-    # Fraction of artifacts (0-100) where review_retry_count > 0.
-    # Nullable so legacy baselines pre-v2 read as "unknown" rather
-    # than "0% retry" (which would suggest a false-clean baseline).
-    retry_rate_pct: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    sample_size: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    window_days: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=14,
-    )
-    computed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False, server_default=func.now(), index=True,
-    )
-
-
-class AgentBehaviorDriftAlertRow(Base):
-    """A single behavioural-drift signal (Phase B3).
-
-    One row per (agent_id, metric_name) dedup window. The drift job
-    reuses the most recent unacknowledged alert for a metric rather
-    than creating new ones on every tick — otherwise a persistent
-    regression would spam the /admin/metrics/drift view.
-    """
-    __tablename__ = "agent_behavior_drift_alerts"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    agent_id: Mapped[str] = mapped_column(
-        String(100), nullable=False, index=True,
-    )
-    # NULL = platform-wide drift (aggregated across tenants). Scoped
-    # alerts can be added in a future refinement.
-    tenant_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True,
-    )
-    # ``tool_mix:<tool_name>`` | ``failure_rate`` | ``artifact_success_rate``
-    metric_name: Mapped[str] = mapped_column(
-        String(64), nullable=False,
-    )
-    baseline_value: Mapped[float] = mapped_column(Float, nullable=False)
-    current_value: Mapped[float] = mapped_column(Float, nullable=False)
-    delta_pct: Mapped[float] = mapped_column(Float, nullable=False)
-    # ``warning`` | ``critical``
-    severity: Mapped[str] = mapped_column(String(16), nullable=False)
-    detected_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False, server_default=func.now(), index=True,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-        server_default=func.now(), onupdate=func.now(),
-    )
-    acknowledged_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    acknowledged_by: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_drift_alerts_agent_metric",
-            "agent_id", "metric_name",
-        ),
-        Index(
-            "ix_drift_alerts_unack",
-            "agent_id", "metric_name", "acknowledged_at",
         ),
     )
 
@@ -1404,7 +1913,7 @@ class FolderClassificationRow(Base):
         String(32), nullable=False,
     )
     # Optional — when set, overrides ingestion's default
-    # provenance_source so a folder of bulk-uploaded matter docs
+    # provenance_source so a folder of bulk-uploaded Deal documents
     # can register as ``connector_sync`` even though they came in
     # via the upload endpoint.
     provenance_source: Mapped[str | None] = mapped_column(
@@ -1432,7 +1941,7 @@ class FolderClassificationRow(Base):
 
 
 class FirmKnowledgeSeedJobRow(Base):
-    """Phase H.3 (2026-05-16) — historical-seeding job staging.
+    """Historical Firm Intelligence seeding job.
 
     An admin uploads a zip / S3 prefix / folder of legacy firm work
     via ``POST /v1/admin/firm-knowledge/seed``. The endpoint streams
@@ -1440,7 +1949,7 @@ class FirmKnowledgeSeedJobRow(Base):
     ``firm_knowledge_class='firm_authored_legacy'`` and stages a
     seed-job row tracking progress. Admin reviews + approves before
     the chunks become discoverable (the staging step prevents
-    accidentally indexing 50K confidential matters from a bulk drop).
+    accidentally indexing a large confidential archive from a bulk drop).
 
     Status lifecycle:
       pending → processing → awaiting_approval → approved
@@ -1625,7 +2134,7 @@ class DocumentEntityMentionRow(Base):
     entity_text_display: Mapped[str] = mapped_column(
         String(300), nullable=False,
     )
-    # One of: person | org | contract | matter | jurisdiction | other.
+    # One of: person | organization | property | tenant | sponsor | lender | contract.
     entity_type: Mapped[str] = mapped_column(
         String(30), nullable=False, default="other",
     )
@@ -1929,15 +2438,8 @@ class MemoryRow(Base):
     consultation_pair_key: Mapped[str | None] = mapped_column(
         String(160), nullable=True,
     )
-    # T-AE Phase 1 P1.1 — vertical-specific entity scoping.
-    # (entity_type, entity_id) tie a memory to a MATTER (legal), DEAL
-    # (finance), ASSET (CRE), POLICY/CLAIM/TREATY (insurance),
-    # LISTING/TRANSACTION (residential), ENGAGEMENT (consulting),
-    # WORKFLOW (business), CAMPAIGN (marketing), or PROJECT
-    # (engineering). NULL = unscoped (visible to any recall).
-    # Populated per-industry via cyrenza.memory.store.store_memory.
-    # Indexed partially (WHERE entity_type IS NOT NULL) via
-    # ix_memories_tenant_entity — migration 066.
+    # A memory may be scoped to a CRE deal, asset, property, or project.
+    # NULL keeps it visible to workspace-wide recall.
     entity_type: Mapped[str | None] = mapped_column(
         String(32), nullable=True,
     )
@@ -2085,322 +2587,12 @@ class ActivityLogRow(Base):
     )
 
 
-class ScheduledRunRow(Base):
-    __tablename__ = "scheduled_runs"
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
-    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
-    message: Mapped[str] = mapped_column(Text, nullable=False)
-    cron_expression: Mapped[str] = mapped_column(String(100), nullable=False)  # e.g., "0 8 * * 1"
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    next_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    created_by: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class AgentEvalRunRow(Base):
-    """One scored judge run for (agent_id, prompt) at ``run_at``.
-
-    Tranche 9 9A. Populated by the weekly eval suite. One row per
-    (agent, prompt_hash, run_at) tuple. The scheduler walks these
-    weekly and updates the regression_flag when the composite score
-    drops ≥ X stdev below the rolling 8-week baseline.
-    """
-    __tablename__ = "agent_eval_runs"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True,
-    )
-    agent_id: Mapped[str] = mapped_column(
-        String(100), nullable=False, index=True,
-    )
-    dataset_version: Mapped[str] = mapped_column(String(32), nullable=False)
-    prompt_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    prompt_tags: Mapped[list] = mapped_column(JSONB, default=list)
-    response_text_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    response_chars: Mapped[int] = mapped_column(Integer, default=0)
-    # scores = {depth, citation_density, domain_vocab, factual, structural, ...}
-    scores: Mapped[dict] = mapped_column(JSONB, default=dict)
-    composite_score: Mapped[float] = mapped_column(Float, nullable=False)
-    judge_model: Mapped[str] = mapped_column(String(64), nullable=False)
-    # Plan-3 Item #5 — per-judge breakdown when the cross-family
-    # ensemble runs. Shape: list[dict] where each entry is
-    # {model_id, scores, composite, parse_issue}. NULL on rows
-    # written before migration 055 (back-compat, no backfill).
-    judge_models: Mapped[list | None] = mapped_column(JSONB, nullable=True)
-    agent_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    regression_flag: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false", default=False,
-    )
-    regression_delta: Mapped[float | None] = mapped_column(Float, nullable=True)
-    # T-AE Phase 0 P0.6 — delegate_agent A/B instrumentation. Records
-    # which branch produced this score: True (delegation enabled),
-    # False (delegation disabled via ContextVar kill-switch), or NULL
-    # (back-compat for rows written before migration 065).
-    use_delegation: Mapped[bool | None] = mapped_column(
-        Boolean, nullable=True,
-    )
-    run_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
-
-    __table_args__ = (
-        Index("ix_agent_eval_runs_agent_run_at", "agent_id", "run_at"),
-        Index("ix_agent_eval_runs_dataset", "dataset_version"),
-        # PR5.F2 — composite index for tenant-scoped regression
-        # detection. Without this, _compute_regression's tenant-filter
-        # would force a full-table scan on every prompt's baseline
-        # window.
-        Index(
-            "ix_agent_eval_runs_tenant_agent_prompt_run_at",
-            "tenant_id", "agent_id", "prompt_hash", "run_at",
-        ),
-        # T-AE Phase 0 P0.6 — supports the A/B aggregation query
-        # in cyrenza.eval.reports.compute_delegation_ab_delta.
-        Index(
-            "ix_agent_eval_runs_agent_delegation_run_at",
-            "agent_id", "use_delegation", "run_at",
-        ),
-    )
 
 
-class AgentSmokeRunRow(Base):
-    """Per-prompt nightly smoke result (Phase C).
-
-    The nightly smoke runner executes each dataset's ``smoke_test``-
-    tagged prompt subset and records assertion outcomes here. One row
-    per (agent, prompt_hash, run_at). Unlike :class:`AgentEvalRunRow`
-    (judge-scored quality signal), this table carries boolean
-    assertion flags — did the agent respond, call expected tools,
-    produce the expected artifact type, resolve PROV markers.
-
-    Separate from ``agent_eval_runs`` to keep the trend aggregation
-    clean: smoke assertions aren't a quality score and shouldn't
-    pollute the regression detection baseline.
-    """
-
-    __tablename__ = "agent_smoke_runs"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True, index=True,
-    )
-    agent_id: Mapped[str] = mapped_column(
-        String(100), nullable=False, index=True,
-    )
-    dataset_version: Mapped[str] = mapped_column(String(32), nullable=False)
-    prompt_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    prompt_tags: Mapped[list] = mapped_column(JSONB, default=list)
-    responded: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false", default=False,
-    )
-    tools_called_ok: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false", default=False,
-    )
-    artifact_type_ok: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false", default=False,
-    )
-    prov_resolved_ok: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false", default=False,
-    )
-    failure_detail: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    response_chars: Mapped[int] = mapped_column(Integer, default=0)
-    agent_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
-    run_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index("ix_agent_smoke_runs_agent_run_at", "agent_id", "run_at"),
-    )
 
 
-class ArtifactSmokeRunRow(Base):
-    """One row per (artifact_type, nightly-run) — 115-type smoke (Phase C).
-
-    The nightly artifact-type smoke runner iterates every registered
-    template_spec, feeds deterministic synthetic findings into the
-    renderer, and asserts: renderer didn't raise, integrity gate
-    passed, reviewer parsed. One row per type per run.
-    """
-
-    __tablename__ = "artifact_smoke_runs"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    artifact_type: Mapped[str] = mapped_column(
-        String(64), nullable=False, index=True,
-    )
-    format: Mapped[str] = mapped_column(String(16), nullable=False)
-    integrity_ok: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false", default=False,
-    )
-    reviewer_parseable: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="false", default=False,
-    )
-    measured_bytes: Mapped[int] = mapped_column(Integer, default=0)
-    measured_words: Mapped[int] = mapped_column(Integer, default=0)
-    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
-    run_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index("ix_artifact_smoke_runs_type_run_at", "artifact_type", "run_at"),
-    )
-
-
-class AgentWatcherRow(Base):
-    """A subscription — "fire when condition X" (Tranche 9 9B).
-
-    ``watcher_type`` ∈ {topic_change, document_event, deadline, market_data}.
-
-    Composes with saved Workflows: when ``config`` carries a
-    ``workflow_id``, the engine invokes that workflow on fire.
-    Otherwise the firing just produces a WatcherFiringRow + notifies.
-    """
-    __tablename__ = "agent_watchers"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    agent_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    watcher_type: Mapped[str] = mapped_column(
-        String(32), nullable=False, index=True,
-    )
-    label: Mapped[str] = mapped_column(String(200), nullable=False)
-    config: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
-    schedule_cron: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    active: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="true", default=True,
-    )
-    last_fired_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    last_checked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    last_state_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    fire_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="0", default=0,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(), onupdate=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index("ix_agent_watchers_tenant_active", "tenant_id", "active"),
-        Index("ix_agent_watchers_user", "user_id"),
-    )
-
-
-class WatcherFiringRow(Base):
-    """One audit row per watcher firing (Tranche 9 9B).
-
-    The stream layer uses this table to power a notifications panel —
-    unacked firings render as notifications; acked / dismissed slide
-    off the list.
-    """
-    __tablename__ = "watcher_firings"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), nullable=False, index=True,
-    )
-    watcher_id: Mapped[str] = mapped_column(
-        String(36),
-        ForeignKey("agent_watchers.id", ondelete="CASCADE"),
-        nullable=False, index=True,
-    )
-    user_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    message: Mapped[str] = mapped_column(String(1000), nullable=False)
-    severity: Mapped[str] = mapped_column(
-        String(16), nullable=False, server_default="normal", default="normal",
-    )
-    result_payload: Mapped[dict] = mapped_column(
-        JSONB, default=dict, nullable=False,
-    )
-    ack_status: Mapped[str] = mapped_column(
-        String(16), nullable=False,
-        server_default="unacked", default="unacked",
-    )
-    acked_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    acked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    fired_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index("ix_watcher_firings_user_ack", "user_id", "ack_status"),
-        Index("ix_watcher_firings_watcher_fired", "watcher_id", "fired_at"),
-    )
-
-
-class WebhookRow(Base):
-    __tablename__ = "webhooks"
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
-    url: Mapped[str] = mapped_column(String(2000), nullable=False)
-    events: Mapped[list] = mapped_column(JSONB, default=list)  # ["conversation.completed", "artifact.created"]
-    secret: Mapped[str] = mapped_column(String(100), nullable=False)  # HMAC signing key
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    last_delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    failure_count: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-
-class WebhookDeliveryRow(Base):
-    """Delivery log for webhook idempotency and audit trail."""
-    __tablename__ = "webhook_deliveries"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    webhook_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("webhooks.id"), nullable=False, index=True,
-    )
-    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    status: Mapped[str] = mapped_column(String(20), default="pending")
-    attempts: Mapped[int] = mapped_column(Integer, default=0)
-    last_attempt_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    response_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
-    )
-
-    __table_args__ = (
-        Index("ix_webhook_delivery_hash", "webhook_id", "payload_hash"),
-    )
 
 
 class ArtifactTemplateRow(Base):
@@ -2440,7 +2632,6 @@ class RoutingDecisionRow(Base):
       - Post-hoc analysis of routing quality
       - Ground-truth feedback when users override on the next turn
       - Threshold calibration from production data
-      - Shadow-mode comparison between v1 and v2 routers
 
     Retention: 90 days (configurable via settings.routing_audit_retention_days).
     Purged by the daily scheduler.
@@ -2481,8 +2672,6 @@ class RoutingDecisionRow(Base):
     confidence_tier: Mapped[str] = mapped_column(String(10), default="")
 
     # Context at decision time
-    workspace_industry: Mapped[str | None] = mapped_column(String(50), nullable=True)
-    attachment_industry_hint: Mapped[str | None] = mapped_column(String(50), nullable=True)
     routing_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     # Top-5 alternatives: [{"agent_id", "score", "industry"}, ...]
@@ -2508,309 +2697,82 @@ class RoutingDecisionRow(Base):
     )
 
 
-# =============================================================================
-# Workflows — saved, parameterized procedures users can re-run
-#
-# A Workflow is a durable, named way of doing a specific piece of professional
-# work the way YOU do it. It carries four pieces of institutional knowledge
-# (golden examples, reference docs, house rules, output template) that make
-# every run match your firm's voice.
-#
-# Three tables:
-#   - workflows           : the top-level object (one row per saved workflow)
-#   - workflow_revisions  : immutable spec snapshots (revision N → spec)
-#   - workflow_runs       : per-execution audit (one row per Run click)
-#
-# Workflow runs reuse the existing chat pipeline: a synthetic ChatRequest is
-# constructed from the workflow spec and passed to run_pipeline(). The run
-# row links back to the synthetic ConversationRow, so all conversation history
-# and message persistence stay on the standard chat surface.
-# =============================================================================
+# Streaming response persistence
 
+class TenantTrustOverrideRow(Base):
+    """Firm-specific trust tier for a web evidence domain."""
 
-class WorkflowRow(Base):
-    """
-    A saved, named procedure for repeating a specific piece of professional work.
+    __tablename__ = "tenant_trust_overrides"
 
-    Workspace-scoped (not tenant-wide) so practice groups can have their own
-    workflows without crowding each other. Cross-workspace sharing is a future
-    feature; for now, visibility is "if you can see the workspace, you see
-    its workflows."
-
-    The current spec lives on `WorkflowRevisionRow` (referenced via
-    `current_revision_id`). Each spec edit creates a new revision, so the
-    question "what spec produced this output?" is always answerable.
-    """
-    __tablename__ = "workflows"
-
-    # Widened to 128 in migration 072 so catalog workflow_ids
-    # (``vertical.practice_area.workflow-name-slug``) fit. User-saved
-    # workflows continue to use UUIDs and ignore the extra headroom.
     id: Mapped[str] = mapped_column(
-        String(128), primary_key=True, default=lambda: str(uuid.uuid4()),
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
     )
     tenant_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("tenants.id"), nullable=False, index=True,
     )
-    workspace_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("workspaces.id"), nullable=False, index=True,
-    )
-    created_by: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id"), nullable=False,
-    )
-
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[str] = mapped_column(Text, default="")
-    icon: Mapped[str | None] = mapped_column(String(50), nullable=True)
-
-    # active | archived
-    status: Mapped[str] = mapped_column(String(20), default="active")
-
-    # Pointer to the current revision's spec. Set after the first revision
-    # is created (during the same transaction as workflow creation).
-    current_revision_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
-    )
-
-    # Linkage back to the chat conversation that spawned this workflow.
-    # Nullable because future authoring paths (natural language, manual
-    # creation) won't have a source conversation.
-    source_conversation_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
-    )
-
-    # Dedicated lineage for user workflows forked from a platform catalog
-    # procedure. ``source_conversation_id`` remains only the chat-origin
-    # pointer for save-from-conversation; catalog lineage is no longer
-    # overloaded into it.
-    forked_from_workflow_id: Mapped[str | None] = mapped_column(
-        String(128), nullable=True, index=True,
-    )
-
-    # Denormalized counters — kept up to date by the run endpoint so
-    # listing workflows can sort by recency without joining workflow_runs.
-    run_count: Mapped[int] = mapped_column(Integer, default=0)
-    last_run_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-
-    # ---- Phase G — catalog-entry plumbing (migration 071) ---------------
-    # Catalog workflows are pre-shipped procedures (Harvey-parity catalog).
-    # User-saved workflows ALWAYS have is_catalog_entry=False; their
-    # vertical / practice_area / deliverable_type columns are NULL and
-    # they never appear in /v1/catalog/procedures responses.
-    #
-    # Catalog workflows are seeded into a platform-owned tenant + workspace
-    # at startup from agents/catalog/*.yaml. The denormalized vertical /
-    # practice_area / deliverable_type columns mirror CatalogBlock fields
-    # on the current revision's spec so the list endpoint can filter +
-    # sort on indexed columns without unpacking JSONB on every query.
-    is_catalog_entry: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="false", nullable=False,
-    )
-    catalog_vertical: Mapped[str | None] = mapped_column(
-        String(40), nullable=True,
-    )
-    catalog_practice_area: Mapped[str | None] = mapped_column(
-        String(64), nullable=True,
-    )
-    catalog_deliverable_type: Mapped[str | None] = mapped_column(
-        String(40), nullable=True,
-    )
-
+    domain: Mapped[str] = mapped_column(String(255), nullable=False)
+    tier: Mapped[int] = mapped_column(Integer, nullable=False)
+    set_by_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
-    )
-
-    __table_args__ = (
-        Index("ix_workflows_workspace", "workspace_id"),
-        Index("ix_workflows_tenant_status", "tenant_id", "status"),
-        Index("ix_workflows_workspace_last_run", "workspace_id", "last_run_at"),
-        # Phase G — catalog browse path; partial index keeps it cheap on
-        # tenants that have many user-saved workflows but rarely query
-        # the catalog. Postgres-only; the SQLite test fixture just gets
-        # a regular index since partial-index syntax differs.
-        Index(
-            "ix_workflows_catalog_browse",
-            "catalog_vertical", "catalog_practice_area", "catalog_deliverable_type",
-            postgresql_where=text("is_catalog_entry = true"),
-        ),
-    )
-
-
-class WorkflowRevisionRow(Base):
-    """
-    Immutable snapshot of a workflow's spec at a point in time.
-
-    Editing a workflow's spec creates a new revision; old revisions remain.
-    Each `WorkflowRunRow` references the specific revision that produced it,
-    so post-hoc analysis can answer "what spec generated this output?" even
-    if the workflow has been edited since.
-
-    The `spec` JSONB column carries everything that affects execution:
-      - intent (the user message template)
-      - agent_id (the pinned agent)
-      - input_shape (default vault files / folder refs from source)
-      - golden_examples (few-shot pairs of past good outputs)
-      - reference_document_ids (vault files always consulted on every run)
-      - house_rules (markdown injected into system prompt)
-      - output_template_id (artifact template bound to this workflow)
-
-    The exact schema is validated by a Pydantic model at write time so
-    bad shapes can't land in the database.
-    """
-    __tablename__ = "workflow_revisions"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    workflow_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("workflows.id"), nullable=False, index=True,
-    )
-    revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
-    created_by: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id"), nullable=False,
-    )
-    change_note: Mapped[str] = mapped_column(String(500), default="")
-
-    # The full spec — see WorkflowSpec Pydantic model below for the shape
-    spec: Mapped[dict] = mapped_column(JSONB, default=dict)
-
-    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
     )
 
     __table_args__ = (
-        Index("ix_wf_revisions_workflow", "workflow_id"),
         Index(
-            "ix_wf_revisions_workflow_number",
-            "workflow_id",
-            "revision_number",
-            unique=True,
+            "ix_tenant_trust_override_tenant_domain",
+            "tenant_id", "domain", unique=True,
         ),
     )
 
 
-class WorkflowRunRow(Base):
-    """
-    Per-execution audit row for a workflow run.
+class WallRow(Base):
+    """A tenant security barrier between two sets of CRE deals."""
 
-    Every Run click creates one of these. It links back to:
-      - the synthetic conversation the run produced (conversation_id)
-      - the orchestration plan if orchestration ran (execution_id)
-      - the specific revision that produced the run (revision_id)
-      - the final assistant message (output_message_id)
-
-    Why a separate table instead of just adding workflow_id to ConversationRow?
-    Three reasons:
-      1. A run can fail BEFORE creating a conversation (invalid inputs,
-         quota exceeded). That failure needs to be recorded somewhere.
-      2. Run-specific metadata (input_params as the user provided them,
-         not as they landed in the message) doesn't belong on the conversation.
-      3. Clean separation — ConversationRow stays a general-purpose model;
-         workflows get their own audit trail without polluting it.
-    """
-    __tablename__ = "workflow_runs"
+    __tablename__ = "walls"
 
     id: Mapped[str] = mapped_column(
         String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
     )
     tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+        String(36), ForeignKey("tenants.id", ondelete="CASCADE"),
+        nullable=False,
     )
-    workflow_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("workflows.id"), nullable=False, index=True,
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    entity_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="deal", server_default="deal",
     )
-    revision_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("workflow_revisions.id"), nullable=False,
+    side_a_user_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
     )
-
-    triggered_by: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id"), nullable=False,
+    side_a_entity_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
     )
-    # manual (Slice 7 will add: scheduled, webhook)
-    trigger_type: Mapped[str] = mapped_column(String(20), default="manual")
-
-    # queued | running | completed | failed | cancelled
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
-    started_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
+    side_b_user_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
     )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
+    side_b_entity_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
     )
-    duration_ms: Mapped[float] = mapped_column(Float, default=0.0)
-
-    # Linkage to the standard persistence layer
-    conversation_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
+    active: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="true", default=True,
     )
-    execution_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    output_message_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
-    )
-
-    # What the user passed on THIS run (after merging with workflow defaults).
-    # Stored as the resolved input set so audit can answer "what did this run
-    # actually receive" without re-reading the original request.
-    input_params: Mapped[dict] = mapped_column(JSONB, default=dict)
-
-    # Cost accounting + error message
-    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
-    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
-
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
     )
 
     __table_args__ = (
-        Index("ix_wf_runs_workflow_created", "workflow_id", "created_at"),
-        Index("ix_wf_runs_tenant_status", "tenant_id", "status"),
-    )
-
-
-class WorkflowOutputEditRow(Base):
-    """
-    Captures when a user edits the content of an assistant message that
-    came from a workflow run. No learning logic — just data capture for
-    Slice 4 (edit-as-feedback).
-
-    Full content is NOT stored here. The original lives in MessageRow.content
-    (before the edit), and the edit endpoint updates MessageRow.content with
-    the new text. This row captures THAT it happened and summary statistics.
-    """
-    __tablename__ = "workflow_output_edits"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    workflow_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("workflows.id"), nullable=False,
-    )
-    run_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("workflow_runs.id"), nullable=False,
-    )
-    message_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("messages.id"), nullable=False,
-    )
-    edited_by: Mapped[str] = mapped_column(String(36), nullable=False)
-    original_length: Mapped[int] = mapped_column(Integer, default=0)
-    edited_length: Mapped[int] = mapped_column(Integer, default=0)
-    diff_summary: Mapped[dict] = mapped_column(JSONB, default=dict)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
-    )
-
-    __table_args__ = (
-        Index("ix_wf_edits_workflow", "workflow_id"),
-        Index("ix_wf_edits_run", "run_id"),
+        Index("ix_walls_tenant_active", "tenant_id", "active"),
+        Index("ix_walls_tenant_entity_type", "tenant_id", "entity_type"),
     )
 
 
@@ -2880,428 +2842,6 @@ class StreamingMessageSnapshotRow(Base):
             "ix_streaming_msg_snap_status_updated",
             "status", "updated_at",
         ),
-    )
-
-
-# =============================================================================
-# Per-tenant feature flags
-#
-# Lets ops flip any feature flag for a single tenant (or a subset of that
-# tenant's agents) without touching the global default. Lookup is:
-#
-#   tenant row present + enabled=False → False
-#   tenant row present + enabled=True + scoped_agent_ids empty → True
-#   tenant row present + enabled=True + agent_id in scoped_agent_ids → True
-#   no tenant row                    → fall back to settings.<flag_name>
-#
-# Cache lives in cyrenza.config.tenant_flags; admin endpoints invalidate on
-# every write.
-# =============================================================================
-
-
-class TenantFeatureFlagRow(Base):
-    __tablename__ = "tenant_feature_flags"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    flag_name: Mapped[str] = mapped_column(String(100), nullable=False)
-    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    scoped_agent_ids: Mapped[list] = mapped_column(JSONB, default=list)
-    updated_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_tff_tenant_flag",
-            "tenant_id", "flag_name",
-            unique=True,
-        ),
-    )
-
-
-# =============================================================================
-# Phase 7 Stage 4 — Per-Tenant Template Overrides + Firm House Style
-#
-# TenantTemplateOverrideRow: structural override of the base template for a
-# specific artifact_type. Each row either REPLACES the base section list
-# (replace_sections=True) or PATCHES it by heading (replace_sections=False —
-# add / update / drop sections).
-#
-# FirmHouseStyleRow: tenant-wide style overlay — section-label aliases,
-# boilerplate disclaimers, drafting conventions. One row per tenant.
-#
-# Both tables are cache-backed with 60s TTL in
-# cyrenza.tools.artifact_synthesis.template_resolver — admin endpoints
-# invalidate on write.
-# =============================================================================
-
-
-class TenantTrustOverrideRow(Base):
-    """Per-tenant override of the industry-default trust tier for a
-    domain (T11.P4 / migration 042).
-
-    The industry-default ``TRUST_MAP`` in
-    ``cyrenza.tools._backends._trust`` is the curated baseline — it
-    covers ~50 high-signal domains across the eight Cyrenza
-    verticals. Individual tenants will occasionally need to tweak
-    the defaults: a legal firm that has in-house lit counsel might
-    promote ``law360.com`` to tier 1 for their agents; a finance
-    firm that distrusts retail-trade media might demote
-    ``marketwatch.com`` to tier 3.
-
-    This row is the override table. The resolver in ``web_search``
-    reads it first, falls back to the industry map, then to the
-    shared baseline. No admin UI ships this phase (D4) — the table
-    exists so agents' trust-tier rendering can start drawing from
-    it as soon as an operator writes rows via direct SQL or a
-    follow-up admin endpoint.
-
-    Key: (tenant_id, domain). A tenant can override many domains.
-    Domain stored lowercase eTLD+1; callers normalise before insert.
-    """
-    __tablename__ = "tenant_trust_overrides"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    domain: Mapped[str] = mapped_column(String(255), nullable=False)
-    # 1 = primary, 2 = secondary, 3 = unclassified, 4 = untrusted.
-    # Stored as INT rather than an enum so the TRUST_MAP integer
-    # constants and this column compare cleanly.
-    tier: Mapped[int] = mapped_column(Integer, nullable=False)
-    set_by_user_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
-    )
-    note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(), onupdate=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_tenant_trust_override_tenant_domain",
-            "tenant_id", "domain",
-            unique=True,
-        ),
-    )
-
-
-class ArtifactReviewRollupRow(Base):
-    """Weekly per-(tenant, reviewer) rollup of artifact review
-    outcomes (T12.P6 shadow-start / migration 043).
-
-    One row per (tenant_id, reviewer_model, window_start). The
-    scheduler writes these rows nightly; an 8-week rolling baseline
-    drives the reviewer drift alert. Alerts are suppressed during
-    the 8-week warmup after T12.P2 lands — the baseline needs to
-    stabilise against the new V2 gate before 2σ thresholds mean
-    anything.
-
-    Structure:
-      * ``total_reviews`` = passed + failed + not_reviewed.
-      * ``failure_class_distribution`` is a JSONB dict keyed by
-        issue ``code`` (e.g. ``prov_marker_orphan_rendered``)
-        counting occurrences in the window. Sparse — only codes
-        that fired at least once appear. The eight-week drift
-        comparison picks up both a pass-rate shift AND a
-        failure-class composition shift.
-    """
-    __tablename__ = "artifact_review_rollups"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    reviewer_model: Mapped[str] = mapped_column(
-        String(64), nullable=False,
-    )
-    window_start: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-    )
-    window_end: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-    )
-    total_reviews: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-    passed_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-    failed_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-    not_reviewed_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-    blocking_issues: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-    major_issues: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-    minor_issues: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-    failure_class_distribution: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default="{}",
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_artifact_review_rollup_tenant_reviewer_window",
-            "tenant_id", "reviewer_model", "window_start",
-            unique=True,
-        ),
-    )
-
-
-class BenchmarkRunRow(Base):
-    """Capability 2 — one public benchmark run outcome.
-
-    Scheduled monthly: for each (vertical, rival) pair the benchmark
-    runner fires the curated prompt set through ``run_head_to_head``
-    and persists the aggregate + per-prompt outcomes here. The public
-    ``GET /benchmarks/{vertical}`` endpoint reads these rows; admin
-    endpoints can drill into ``outcomes`` for "why did we lose on
-    prompt Y" triage.
-
-    One row per (vertical, rival_provider, rival_model, run_at). The
-    table is NOT tenant-scoped — benchmark data is a global product
-    surface, not per-firm. Kept out of ``_TENANT_SCOPED_TABLES`` in
-    ``cyrenza/security/rls.py``.
-    """
-    __tablename__ = "benchmark_runs"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    vertical: Mapped[str] = mapped_column(String(64), nullable=False)
-    rival_provider: Mapped[str] = mapped_column(String(32), nullable=False)
-    rival_model: Mapped[str] = mapped_column(String(64), nullable=False)
-    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
-    total_prompts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    cyrenza_wins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    rival_wins: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    ties: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    cyrenza_mean_composite: Mapped[float] = mapped_column(Float, nullable=False)
-    rival_mean_composite: Mapped[float] = mapped_column(Float, nullable=False)
-    # {"depth": 0.42, "citation_density": -0.10, ...} — mean Cyrenza minus rival per dim.
-    mean_dimension_deltas: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default="{}",
-    )
-    # [{prompt, cyrenza_composite, rival_composite, winner, deltas}, ...].
-    outcomes: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list, server_default="[]",
-    )
-    run_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_benchmark_runs_vertical_run_at",
-            "vertical", "run_at",
-        ),
-    )
-
-
-class TenantLearningEffectivenessRow(Base):
-    """Capability 2 — weekly per-(tenant, agent) learning effectiveness
-    rollup (migration 058).
-
-    Answers the question: "is this tenant's agent getting better week
-    over week?" The edit-clustering → refinement → shadow → promote
-    pipeline that ships live on Cyrenza is supposed to make agents
-    compound for each firm that uses them; until this row exists, the
-    effect is invisible and we can't prove the loop works.
-
-    One row per (tenant_id, agent_id, week_start). The scheduled
-    rollup job computes each cell from three live sources:
-
-      * ``reviewer_pass_rate`` — ArtifactRow.review_status='passed' as
-        a fraction of reviewed artifacts for the (tenant, agent) in
-        the window. Measures "does the reviewer bless the output?"
-      * ``avg_quality_score`` — mean of ArtifactRow.quality_score in
-        the window. Measures synthesis-pipeline composite quality.
-      * ``artifact_edit_rate`` — WorkflowOutputEditRow count divided
-        by the total artifact count for the (tenant, agent) in the
-        window. Measures "did users rewrite what the agent produced?"
-      * ``avg_eval_composite`` — mean of AgentEvalRunRow.composite_score
-        for this agent in the window (global, not per-tenant — eval
-        prompts are shared). Null if no evals ran in the window.
-
-    Each metric has a ``_delta`` that is the (current - prior week)
-    value, or NULL when there's no prior-week row. Deltas surface
-    the "getting better?" question in a single number admins can see
-    trend on an 8-week chart.
-
-    The job is idempotent on ``(tenant_id, agent_id, window_start)``
-    so re-running for a past week overwrites rather than duplicates.
-    """
-    __tablename__ = "tenant_learning_effectiveness"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
-    window_start: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-    )
-    window_end: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-    )
-
-    # Volume context (denominators for the rates below).
-    artifact_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-    reviewed_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-    edited_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-    eval_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
-    )
-
-    # Core rates / means. NULLable when denominator is zero.
-    reviewer_pass_rate: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    artifact_edit_rate: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    avg_quality_score: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    avg_eval_composite: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-
-    # Deltas vs. prior week. NULL for the first-ever week OR when the
-    # prior-week denominator was zero.
-    reviewer_pass_rate_delta: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    artifact_edit_rate_delta: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    avg_quality_score_delta: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    avg_eval_composite_delta: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_tenant_learning_effectiveness_unique",
-            "tenant_id", "agent_id", "window_start",
-            unique=True,
-        ),
-    )
-
-
-class WallRow(Base):
-    """Ethical-wall / Chinese-wall row (T-AE Phase 1 P1.2).
-
-    A wall is a conflict barrier between two groups of entities
-    (matters / deals / policies / etc.) and their associated users
-    within the same tenant. Users on SIDE A cannot see content
-    scoped to SIDE B's entities, and vice versa.
-
-    The two-sided model keeps the common legal / finance use cases
-    compact:
-
-      * Legal — Matter Alpha vs. Matter Helios (adversarial or same
-        counterparty on opposite sides). entity_type="matter".
-      * Finance — a live M&A deal vs. research coverage of the same
-        issuer. entity_type="deal" (MNPI-driven Chinese wall).
-
-    A user on NEITHER side receives no wall-derived restriction from
-    this row. Multiple walls may apply to a tenant simultaneously;
-    the resolver unions the exclusions across every active wall a
-    user is on.
-
-    The ``active`` column lets compliance toggle walls without
-    losing the audit trail.
-    """
-
-    __tablename__ = "walls"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id", ondelete="CASCADE"),
-        nullable=False,
-    )
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    # Entity type the wall operates on (matter, deal, asset, etc. —
-    # see cyrenza.memory.entities for the canonical vocabulary).
-    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
-    # User IDs on each side of the wall.
-    side_a_user_ids: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list, server_default="[]",
-    )
-    # Entity IDs that belong to side A. Users on side A may see
-    # these; users on side B may NOT.
-    side_a_entity_ids: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list, server_default="[]",
-    )
-    side_b_user_ids: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list, server_default="[]",
-    )
-    side_b_entity_ids: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list, server_default="[]",
-    )
-    active: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="true", default=True,
-    )
-    created_by: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(), onupdate=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index("ix_walls_tenant_active", "tenant_id", "active"),
-        Index("ix_walls_tenant_entity_type", "tenant_id", "entity_type"),
     )
 
 
@@ -3417,7 +2957,7 @@ class FirmKnowledgePOVRow(Base):
         ``pov_text`` intact for the audit trail; ``superseded_at``
         marks them non-current.
 
-    One "live" row per (tenant_id, industry, topic) at any moment;
+    One "live" row per (tenant_id, topic) at any moment;
     that invariant is enforced by the partial-unique index on the
     table (where superseded_at IS NULL AND approved_at IS NOT NULL).
 
@@ -3435,14 +2975,8 @@ class FirmKnowledgePOVRow(Base):
         String(36), ForeignKey("tenants.id"),
         nullable=False, index=True,
     )
-    # One of the 8 production industries: legal, finance, insurance,
-    # commercial_real_estate, residential_real_estate, consulting,
-    # marketing, business.
-    industry: Mapped[str] = mapped_column(String(64), nullable=False)
-    # Per-industry topic taxonomy. Example (finance):
-    #   "lbo_financing_climate", "credit_spreads", "leverage_tolerance".
-    # The synthesis module emits a closed set per industry so topics
-    # don't splinter across synonymous labels.
+    # The synthesis module emits a closed CRE topic set so topics do not
+    # splinter across synonymous labels.
     topic: Mapped[str] = mapped_column(String(128), nullable=False)
     pov_text: Mapped[str] = mapped_column(Text, nullable=False)
     supporting_artifact_ids: Mapped[list] = mapped_column(
@@ -3473,153 +3007,16 @@ class FirmKnowledgePOVRow(Base):
 
     __table_args__ = (
         Index(
-            "ix_firm_knowledge_pov_tenant_industry_topic",
-            "tenant_id", "industry", "topic",
+            "ix_firm_knowledge_pov_tenant_topic",
+            "tenant_id", "topic",
         ),
         Index(
             "ix_firm_knowledge_pov_approved",
-            "tenant_id", "industry", "approved_at",
+            "tenant_id", "approved_at",
         ),
     )
 
 
-class DailyBriefPreferencesRow(Base):
-    """Capability 5 — per-user daily-brief preferences (migration 062).
-
-    One row per (tenant_id, user_id) — created lazily the first time
-    the composer runs for a user. Default state is "opted in, email
-    only, materiality floor 2 items". Explicit ``unsubscribed_at``
-    beats every other flag — a one-click unsubscribe takes the user
-    out of the sweep immediately.
-
-    Smart-suppression counters live here too. When five consecutive
-    briefs go unopened, the composer flips ``snoozed_until`` to
-    ``now + 7 days`` so we don't spam a disengaged user. The user
-    can re-engage earlier by opening any brief in the FE — the
-    endpoint resets the counter.
-    """
-    __tablename__ = "daily_brief_preferences"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id"), nullable=False,
-    )
-    enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default="true", default=True,
-    )
-    # Delivery channels the user has opted into. List of strings:
-    # ``"email"`` | ``"slack"`` | ``"inapp"``. Defaults to email only.
-    # "inapp" is always available in the FE regardless of this list —
-    # the flag gates PUSH delivery, not READ access.
-    channels: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list, server_default='["email"]',
-    )
-    # Materiality floor — brief is SKIPPED if fewer than this many
-    # material items surfaced in the window. Default 2 so a truly
-    # quiet day stays quiet.
-    materiality_floor: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="2", default=2,
-    )
-    # Smart suppression.
-    consecutive_unopened: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default="0", default=0,
-    )
-    snoozed_until: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    # One-click unsubscribe — hard off, independent of ``enabled``.
-    # We keep the row around so we can detect repeat subscribers and
-    # avoid re-mailing the same person who explicitly opted out.
-    unsubscribed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
-        onupdate=func.now(),
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_daily_brief_prefs_unique",
-            "tenant_id", "user_id",
-            unique=True,
-        ),
-    )
-
-
-class DailyBriefRow(Base):
-    """Capability 5 — one daily-brief delivery record.
-
-    Produced by the scheduled composer, one per (user, day). Absence
-    of a row for a given date means the user was either snoozed, had
-    no material content to brief on, or the composer hit an error —
-    all three are logged separately and the row stays absent rather
-    than polluting the per-user feed with empty shells.
-
-    Items JSONB shape:
-        [
-          {"kind": "watcher_firing", "title": "...", "summary": "...",
-           "source_id": "<watcher_id>", "delta": "new"|"changed",
-           "citation": "[WEB:...]" | "[CAPIQ:...]" | null},
-          ...
-        ]
-    """
-    __tablename__ = "daily_briefs"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id"), nullable=False,
-    )
-    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    generated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    # 3–5 items after materiality gating.
-    items: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list, server_default="[]",
-    )
-    # Composer's one-line summary ("Today: 3 new 10-Q filings, 1
-    # covenant-threshold breach"). Sits above the item list in the
-    # rendered email and at the top of the in-app feed.
-    headline: Mapped[str] = mapped_column(Text, nullable=False, default="")
-    # Per-channel delivery state. One dict key per channel attempted,
-    # values one of "pending" | "sent" | "failed:<reason>". Absence
-    # of a key means the channel wasn't attempted (not in the user's
-    # channels list).
-    delivery_status: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, default=dict, server_default="{}",
-    )
-    # Opened-signal — first channel-read timestamp. Used for the
-    # consecutive-unopened suppression counter on the prefs row.
-    opened_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    opened_via: Mapped[str | None] = mapped_column(String(16), nullable=True)
-
-    __table_args__ = (
-        Index(
-            "ix_daily_briefs_tenant_user_generated",
-            "tenant_id", "user_id", "generated_at",
-        ),
-    )
-
-
-# =============================================================================
-# Phase 7 Vault Remediation (Tranche 1 B4 + Tranche 2 H9)
-# =============================================================================
 
 
 class GdprPurgeLockRow(Base):
@@ -3647,21 +3044,10 @@ class GdprPurgeLockRow(Base):
 
 
 class TenantEmbeddingBudgetRow(Base):
-    """Per-tenant daily token cap for embedding operations (Tranche 2 H9).
+    """Per-firm daily token cap for Vault embedding operations.
     Scheduler resets `tokens_used_today` at UTC midnight; `reset_at_utc`
     tracks the last reset for idempotency.
 
-    Migration 063 adds two fields in support of the observe-to-enforce
-    transition:
-
-      * ``enforcement_enabled`` — per-tenant opt-in. Lets ops flip a
-        design-partner ahead of the global flag, or leave a heavy user
-        in observe-only after the global flip. Defaults to NULL, which
-        defers to the global ``vault_embedding_budget_enforced`` flag.
-      * ``would_have_rejected_count`` — shadow-mode counter. Ticks every
-        time a batch WOULD have been rejected, regardless of whether
-        enforcement is on. Gives ops a real number to answer "is this
-        tenant at the cap?" without waiting for enforcement to fire.
     """
     __tablename__ = "tenant_embedding_budgets"
 
@@ -3678,18 +3064,6 @@ class TenantEmbeddingBudgetRow(Base):
     )
     reset_at_utc: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
-    )
-    # NULL = fall back to global ``vault_embedding_budget_enforced`` setting.
-    # True / False = explicit per-tenant override.
-    enforcement_enabled: Mapped[bool | None] = mapped_column(
-        Boolean, nullable=True,
-    )
-    # Shadow-mode rejection counter. Incremented on every over-cap
-    # request regardless of whether enforcement is on, so ops can
-    # see a running "would have blocked" tally in the dashboard
-    # before taking the enforcement plunge.
-    would_have_rejected_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0",
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
@@ -3796,559 +3170,6 @@ class ConnectorSyncLogRow(Base):
     )
 
 
-# =============================================================================
-# Phase H — Dynamic worker primitives
-# =============================================================================
-#
-# Five tables that anchor the matter-as-unit-of-work model. See
-# ``docs/architecture/phase_h_dynamic_workers.md`` for the full design.
-# Migrations: 074 (tables) + 075 (RLS).
-
-
-class MatterRow(Base):
-    """Phase H — first-class matter entity (the unit of dynamic work).
-
-    A matter is the long-running engagement context — a deal, a litigation,
-    a deal-team workstream — that spans many conversations. Today's
-    ``entity_type`` + ``entity_id`` columns on memory / vault / walls
-    reference matters by string; this row promotes that pair to a real
-    entity with a workplan, an assigned agent, and async-work controls.
-    """
-    __tablename__ = "matters"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False,
-    )
-    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-
-    # Entity identity — preserves the existing entity_type / entity_id
-    # contract used across memory, vault, walls, etc.
-    entity_type: Mapped[str] = mapped_column(String(40), nullable=False)
-    entity_id: Mapped[str] = mapped_column(String(120), nullable=False)
-    name: Mapped[str] = mapped_column(String(200), nullable=False)
-
-    # Assignment + lifecycle
-    assigned_agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="active",
-    )
-    priority: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="normal",
-    )
-    closed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-
-    # Async-work controls (per-matter customer-side knobs)
-    async_work_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
-    )
-    proactive_surfacing_enabled: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True,
-    )
-    quiet_hours_start_utc: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    quiet_hours_end_utc: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    max_proactive_messages_per_day: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=3,
-    )
-
-    # Touchpoints
-    last_user_touch_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    last_agent_touch_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    last_proactive_message_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
-        onupdate=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        UniqueConstraint(
-            "tenant_id", "entity_type", "entity_id",
-            name="uq_matter_entity",
-        ),
-        Index("ix_matter_tenant_status", "tenant_id", "status"),
-        Index(
-            "ix_matter_assigned_agent",
-            "tenant_id", "assigned_agent_id", "status",
-        ),
-    )
-
-
-class MatterWorkplanRow(Base):
-    """Phase H — the agent's view of a matter at any moment.
-
-    One row per matter. The agent reads this at the start of every turn
-    and writes back at the end. State is "soft" — the agent re-validates
-    against source documents as it works. Updates use optimistic locking
-    via the ``revision`` column; concurrent turns retry-merge once.
-
-    The narrative fields (``summary``, ``next_planned_move``) are
-    regenerated on each agent touch, NOT appended to. Structured lists
-    (``open_items``, ``blockers``, etc.) are merged additively with caps
-    documented per field.
-    """
-    __tablename__ = "matter_workplans"
-
-    matter_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("matters.id"), primary_key=True,
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False,
-    )
-
-    # Narrative state — short prose, regenerated each turn.
-    summary: Mapped[str] = mapped_column(
-        Text, nullable=False, default="",
-    )
-    next_planned_move: Mapped[str] = mapped_column(
-        Text, nullable=False, default="",
-    )
-
-    # Structured state — JSONB lists with documented shapes:
-    #   open_items:      list of {item_id, description, status,
-    #                              blocker_id, deadline, owner, priority}
-    #                              status: 'open'|'blocked'|'in_progress'|'done'|'parked'
-    #   blockers:        list of {blocker_id, description, since,
-    #                              expected_resolution, source}
-    #                              source: 'awaiting_user'|'awaiting_external'|
-    #                                      'awaiting_delegation'|'awaiting_data'
-    #   decisions:       list of {decision_id, decision, rationale,
-    #                              made_at, made_by} — capped at 50; older
-    #                              roll into ``summary`` and drop out
-    #   upcoming_deadlines: list of {deadline_id, what, when_utc, source}
-    #   artifacts_produced: list of {artifact_id, title, format, produced_at}
-    #                              — capped at 20 most recent
-    #   delegated_work:  list of {delegation_id, to_agent_id, sub_question,
-    #                              status, started_at}
-    open_items: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
-    blockers: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
-    decisions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
-    upcoming_deadlines: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list,
-    )
-    artifacts_produced: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list,
-    )
-    delegated_work: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list,
-    )
-
-    # Optimistic locking — every write reads + asserts revision.
-    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
-        onupdate=func.now(), nullable=False,
-    )
-
-    __table_args__ = (Index("ix_workplan_tenant", "tenant_id"),)
-
-
-class AgentInitiativeDecisionRow(Base):
-    """Phase H — audit log of every async-cycle "reach out / don't" call.
-
-    Every async work cycle produces one row here recording (a) what
-    triggered the cycle, (b) what work the agent did, (c) the LLM
-    initiative decider's call (surfaced now / queued for brief / silent
-    update / escalated / parked), and (d) how it was delivered to the
-    user when surfaced. Audit trail for tuning the initiative model
-    and customer-facing transparency.
-    """
-    __tablename__ = "agent_initiative_decisions"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False,
-    )
-    matter_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("matters.id"), nullable=False,
-    )
-
-    # 'vault_upload'|'connector_sync'|'watcher_firing'|'deadline_proximity'
-    # |'delegation_complete'|'time_based'|'cross_conversation'
-    trigger_kind: Mapped[str] = mapped_column(String(40), nullable=False)
-    trigger_payload: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, default=dict,
-    )
-
-    work_done_summary: Mapped[str] = mapped_column(
-        Text, nullable=False, default="",
-    )
-
-    # 'surfaced_now'|'queued_for_brief'|'silent_update'|'escalated'|'parked'
-    decision: Mapped[str] = mapped_column(String(20), nullable=False)
-    decision_reason: Mapped[str] = mapped_column(
-        Text, nullable=False, default="",
-    )
-
-    # 'in_app'|'email'|'slack'|'next_conversation'  (null when not surfaced)
-    surfaced_via: Mapped[str | None] = mapped_column(String(20), nullable=True)
-
-    # Phase H Week 8 — the audit row IS the inbox. These three columns
-    # turn it into one: the user-facing message text the LLM produced
-    # when decision='surfaced_now', plus the ack / dismiss state.
-    proactive_message_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    acked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    acked_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
-
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_initiative_matter_created",
-            "matter_id", "created_at",
-        ),
-        Index("ix_initiative_tenant", "tenant_id"),
-        Index(
-            "ix_initiative_inbox_unread",
-            "tenant_id", "decision", "acked_at", "created_at",
-        ),
-    )
-
-
-class AsyncWorkQueueRow(Base):
-    """Phase H — durable queue for matter-scoped async work.
-
-    Triggers (vault upload, connector sync, watcher firing, deadline
-    proximity, delegation completion, time-based scans) enqueue items
-    here. The async work loop claims items via Redis (90s TTL),
-    runs a bounded sub-task per item, updates the matter's workplan,
-    and hands off to the initiative decider.
-
-    Failed items retry with exponential backoff (1m / 5m / 30m). Items
-    beyond ``max_attempts`` move to status='failed' (DLQ).
-    """
-    __tablename__ = "async_work_queue"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False,
-    )
-    matter_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("matters.id"), nullable=False,
-    )
-    agent_id: Mapped[str] = mapped_column(String(64), nullable=False)
-
-    trigger_kind: Mapped[str] = mapped_column(String(40), nullable=False)
-    trigger_payload: Mapped[dict] = mapped_column(
-        JSONB, nullable=False, default=dict,
-    )
-
-    # 'queued'|'claimed'|'in_progress'|'done'|'failed'|'parked'
-    status: Mapped[str] = mapped_column(
-        String(20), nullable=False, default="queued",
-    )
-    claimed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    claimed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-
-    # Phase H.6 — earliest time the worker is allowed to claim this item.
-    # NULL = claimable immediately (legacy behaviour). Used by multi-stage
-    # plans (Stage 2 promised at "~30min") and incomplete-followups
-    # (waiting on a connector sync ETA). The matter async loop's claim
-    # query filters out items whose claim_after_at > now().
-    claim_after_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-
-    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
-    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    # FK-shaped pointer to the initiative decision the cycle produced
-    # (null while in flight; set on completion).
-    initiative_decision_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
-    )
-
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(),
-        onupdate=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index("ix_queue_status_created", "status", "created_at"),
-        Index("ix_queue_matter", "matter_id", "status"),
-        Index("ix_queue_tenant", "tenant_id"),
-    )
-
-
-class MatterConversationLinkRow(Base):
-    """Phase H — many-to-many link between matters and conversations.
-
-    Populated whenever a chat turn touches a matter. Lets us answer
-    'what conversations have touched Project Triton?' and 'what matter
-    is this conversation about?' without parsing message text.
-
-    Powers the cross-conversation matter view: any agent picking up a
-    matter sees its full state across every conversation, not just the
-    current thread.
-    """
-    __tablename__ = "matter_conversation_links"
-
-    matter_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("matters.id"), primary_key=True,
-    )
-    conversation_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("conversations.id"), primary_key=True,
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False,
-    )
-
-    first_touched_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    last_touched_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    touch_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-
-    __table_args__ = (
-        Index("ix_link_matter_last", "matter_id", "last_touched_at"),
-        Index("ix_link_conversation", "conversation_id"),
-        Index("ix_link_tenant", "tenant_id"),
-    )
-
-
-class MatterKpiSnapshotRow(Base):
-    """Phase I (A) — daily KPI rollup for a matter.
-
-    A nightly job aggregates the audit log + billing surface into one
-    row per matter per day. The admin endpoint reads from here for
-    fast KPI rendering rather than re-aggregating on every request.
-    """
-    __tablename__ = "matter_kpi_snapshots"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False,
-    )
-    matter_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("matters.id"), nullable=False,
-    )
-    period_start: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-    )
-    period_end: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-    )
-    cycles_run: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    surfaces_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    surfaces_acked_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    surfaces_dismissed_under_60s: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    followons_promised: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    followons_delivered: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    followons_failed: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    cost_chat_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
-    cost_async_work_usd: Mapped[float] = mapped_column(
-        Float, nullable=False, default=0.0,
-    )
-    delegations_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    errors_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index("ix_kpi_matter_period", "matter_id", "period_start"),
-        Index("ix_kpi_tenant_period", "tenant_id", "period_start"),
-    )
-
-
-class MatterShareRow(Base):
-    """Phase I (B) — time-bounded external read access to a matter.
-
-    A firm partner creates a share to send a client / opposing counsel /
-    regulator a signed link to view a redacted version of a matter.
-    Token-based auth (no Cyrenza account needed for the external party);
-    permissions JSONB controls what fields the redaction layer surfaces;
-    the row records the audit trail (who created, when, last view).
-    """
-    __tablename__ = "matter_shares"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False,
-    )
-    matter_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("matters.id"), nullable=False,
-    )
-    # SHA-256 hash of the raw token. Raw token shown to creator at
-    # create time only; never stored.
-    token_hash: Mapped[str] = mapped_column(
-        String(64), unique=True, nullable=False,
-    )
-    audience_label: Mapped[str] = mapped_column(String(40), nullable=False)
-    invited_label: Mapped[str | None] = mapped_column(
-        String(200), nullable=True,
-    )
-    permissions: Mapped[dict] = mapped_column(JSONB, default=dict)
-    created_by_user_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-    )
-    revoked_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    revoked_by_user_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
-    )
-    last_viewed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    view_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-
-    __table_args__ = (
-        Index("ix_matter_shares_matter", "matter_id"),
-        Index("ix_matter_shares_tenant", "tenant_id"),
-    )
-
-
-class TenantSurfacingThresholdsRow(Base):
-    """Phase I (C) — learned per-tenant surfacing thresholds.
-
-    The initiative decider hand-codes ceilings (surface_rate=0.30,
-    auto_dismiss=0.50, max_per_matter=10). Different firms have
-    different tolerances; this row lets the bar self-tune from each
-    tenant's actual ack patterns. NULL columns fall through to the
-    hand-coded defaults.
-
-    A nightly job (``learning/threshold_recompute.py``) updates the
-    learned values + observed-rate snapshot. Admin overrides are
-    written directly here too.
-    """
-    __tablename__ = "tenant_surfacing_thresholds"
-
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), primary_key=True,
-    )
-    surface_rate_ceiling: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    auto_dismiss_ceiling: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    max_surfaces_per_matter_ceiling: Mapped[int | None] = mapped_column(
-        Integer, nullable=True,
-    )
-    observed_surface_rate: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    observed_auto_dismiss_rate: Mapped[float | None] = mapped_column(
-        Float, nullable=True,
-    )
-    observed_max_surfaces_per_matter: Mapped[int | None] = mapped_column(
-        Integer, nullable=True,
-    )
-    ack_count_window: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
-    )
-    last_recomputed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-
-class MatterOwnerRow(Base):
-    """Phase I (D) — sidecar for matter co-ownership.
-
-    Phase H.5 made one specialist primary on each matter
-    (``MatterRow.assigned_agent_id``). For genuinely cross-domain
-    matters (M&A: legal_corporate + finance_m_and_a; commercial real
-    estate: cre_underwriting + finance_credit_corporate; insurance:
-    insurance_p_c + insurance_legal), this row adds peer co-owners.
-
-    Roles:
-      * ``primary``  — mirrors MatterRow.assigned_agent_id (one per matter)
-      * ``co_owner`` — peer of primary; chat routes to primary by
-        default but co-owners can be addressed explicitly; both run
-        their own async cycles
-      * ``observer`` — reads matter state but doesn't run cycles
-    """
-    __tablename__ = "matter_owners"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False,
-    )
-    matter_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("matters.id"), nullable=False,
-    )
-    agent_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    role: Mapped[str] = mapped_column(String(20), nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_matter_owners_unique",
-            "matter_id", "agent_id",
-            unique=True,
-        ),
-        Index("ix_matter_owners_tenant", "tenant_id"),
-    )
-
 
 # =============================================================================
 # Pydantic API Models
@@ -4361,171 +3182,6 @@ class InlineFile(BaseModel):
     content_base64: str = Field(..., min_length=1)
     size_bytes: int = Field(0, ge=0)
 
-
-# ---------------------------------------------------------------------------
-# Workflows — Pydantic models
-# ---------------------------------------------------------------------------
-
-
-class GoldenExample(BaseModel):
-    """One few-shot example: a (user input, assistant output) pair.
-    Embedded in the LLM messages list as a synthetic prior turn."""
-    input: str = Field(..., min_length=1, max_length=50_000)
-    output: str = Field(..., min_length=1, max_length=200_000)
-
-
-class WorkflowInputShape(BaseModel):
-    """Default inputs the workflow expects on each run.
-
-    The user can override `vault_file_ids`, `vault_folder_ids`, and
-    `inline_files` per run; defaults from this shape are used when
-    the run request omits them. `context_keys` are field names from
-    `ChatRequest.context` that the workflow expects to receive.
-    """
-    vault_file_ids: list[str] = Field(default_factory=list)
-    vault_folder_ids: list[str] = Field(default_factory=list)
-    inline_files_meta: list[dict[str, Any]] = Field(default_factory=list)
-    context_keys: list[str] = Field(default_factory=list)
-
-
-class CatalogRequiredInput(BaseModel):
-    """One input required (or optional) for a catalog workflow run.
-
-    Phase G — used by FE to render the input dialog when a user clicks Run
-    on a catalog procedure. Each input maps to the appropriate slot on the
-    underlying ChatRequest at execution time:
-
-    * ``vault_file`` → ``ChatRequest.vault_file_ids``
-    * ``vault_folder`` → ``ChatRequest.vault_folder_ids``
-    * ``text`` → injected into the procedure overlay's prompt
-    * ``context_value`` → ``ChatRequest.context[id]``
-
-    ``auto_detect=True`` tells the FE to attempt firm-knowledge resolution
-    before showing the input as required (e.g., the firm's underwriting
-    playbook is auto-pulled if a recent firm-prior artifact tagged
-    ``underwriting_playbook`` exists; the user can still override).
-    """
-    id: str = Field(..., min_length=1, max_length=64, pattern=r"^[a-z][a-z0-9_]*$")
-    label: str = Field(..., min_length=1, max_length=200)
-    type: str = Field(..., pattern=r"^(vault_file|vault_folder|text|context_value)$")
-    accepts: list[str] = Field(default_factory=list)  # e.g., ["pdf", "docx"]
-    required: bool = True
-    auto_detect: bool = False
-    description: str = Field("", max_length=500)
-    auto_detect_query: str | None = Field(None, max_length=500)
-
-
-class CatalogBlock(BaseModel):
-    """Catalog metadata for a workflow surfaced as a Harvey-style procedure.
-
-    Phase G1 — present only on catalog workflows (``WorkflowRow.is_catalog_entry=True``).
-    User-saved workflows never carry a CatalogBlock; the field is None on
-    their specs. Filtered + searched by ``GET /v1/catalog/procedures``.
-
-    ``vertical`` must match one of the 8 industries served by the platform
-    (legal / finance / insurance / commercial_real_estate /
-    residential_real_estate / consulting / marketing / business) plus
-    ``system`` for cross-vertical procedures. ``practice_area`` is the
-    intra-vertical bucket (e.g., capital_markets, m_and_a, litigation).
-
-    ``deliverable_type`` is one of a fixed enum so the FE can pick the
-    right card icon + result viewer:
-      * markup_document — redlined .docx
-      * memo — narrative .docx
-      * extraction — structured .xlsx or .json
-      * comparative_analysis — table-heavy .xlsx
-      * draft_agreement — clean .docx
-      * issue_list — bulleted .docx
-      * impact_assessment — narrative .docx
-      * application_filing — formatted .docx (regulator-ready)
-
-    ``estimated_duration_seconds`` powers the "~3 min" badge on each
-    catalog card; computed from a rolling p75 of WorkflowRunRow.duration_ms
-    once the workflow has 20+ runs (cron'd refresh), seeded from the
-    YAML default until then.
-    """
-    vertical: str = Field(
-        ...,
-        pattern=r"^(legal|finance|insurance|commercial_real_estate|"
-                r"residential_real_estate|consulting|marketing|business|system)$",
-    )
-    practice_area: str = Field(..., min_length=1, max_length=64,
-                                pattern=r"^[a-z][a-z0-9_]*$")
-    deliverable_type: str = Field(
-        ...,
-        pattern=r"^(markup_document|memo|extraction|comparative_analysis|"
-                r"draft_agreement|issue_list|impact_assessment|application_filing)$",
-    )
-    jurisdictions: list[str] = Field(default_factory=list, max_length=50)
-    description: str = Field(..., min_length=1, max_length=2_000)
-    estimated_duration_seconds: int = Field(180, ge=10, le=3_600)
-    sample_output_url: str | None = Field(None, max_length=2_000)
-    sample_input_refs: list[str] = Field(default_factory=list, max_length=10)
-    required_inputs: list[CatalogRequiredInput] = Field(
-        default_factory=list, max_length=10,
-    )
-
-
-class WorkflowSpec(BaseModel):
-    """The full spec for a workflow revision — validated at write time.
-
-    All four knowledge slots (golden_examples, reference_document_ids,
-    house_rules, output_template_id) are optional. A freshly saved
-    workflow has only `golden_examples[0]` populated from the source
-    conversation; users fill in the others over time.
-
-    Phase G additions: ``procedure`` carries a procedure-specific overlay
-    injected into the broad agent's system prompt at run time (the
-    "frozen procedure" that turns a broad agent into a Harvey-style
-    narrow one). ``catalog`` carries the metadata that makes a workflow
-    discoverable via /v1/catalog/procedures — present only on
-    catalog-entry workflows, None otherwise.
-    """
-    # Core execution
-    intent: str = Field("", max_length=100_000)
-    agent_id: str = Field(..., min_length=1)
-    model_override: str | None = None
-
-    complexity_score: float | None = None
-
-    # Default inputs
-    input_shape: WorkflowInputShape = Field(default_factory=WorkflowInputShape)
-
-    # Knowledge slots
-    golden_examples: list[GoldenExample] = Field(default_factory=list, max_length=20)
-    reference_document_ids: list[str] = Field(default_factory=list, max_length=50)
-    house_rules: str = Field("", max_length=10_000)
-    output_template_id: str | None = None
-
-    # Phase G — catalog-procedure additions. Both default to None /
-    # empty so existing user-saved workflows round-trip unchanged.
-    procedure: str = Field("", max_length=20_000)
-    catalog: CatalogBlock | None = None
-
-    # Phase G — Plan Mode policy override. None defers to the agent's
-    # plan_mode_policy; "always" / "never" hard-pin behavior per workflow.
-    # Workflow-author can force plan-mode on a specific procedure (e.g.
-    # high-stakes legal filings) regardless of the agent's default.
-    plan_mode_policy: str | None = Field(
-        None, pattern=r"^(auto|always|never)$",
-    )
-
-
-class WorkflowContext(BaseModel):
-    """Knowledge slot payload carried into run_pipeline when a request
-    is invoked via a saved workflow.
-
-    Built by the workflow run endpoint from the workflow's current revision.
-    Threaded through the chat pipeline so build_system_prompt,
-    build_few_shot_messages, and create_artifact can honor the workflow's
-    knowledge slots without each touchpoint loading state from the database.
-    """
-    workflow_id: str
-    revision_id: str
-    golden_examples: list[GoldenExample] = Field(default_factory=list)
-    reference_document_ids: list[str] = Field(default_factory=list)
-    house_rules: str = ""
-    output_template_id: str | None = None
 
 
 class ChatRequest(BaseModel):
@@ -4547,15 +3203,8 @@ class ChatRequest(BaseModel):
     # Without this flag, follow-up messages in an existing conversation
     # always stick to the conversation's original agent.
     override_routing: bool = False
-    # Workflow context (set when this request was constructed by the
-    # workflow run endpoint from a saved workflow). Carries the four
-    # knowledge slots — golden examples, reference docs, house rules,
-    # output template — that build_system_prompt, build_few_shot_messages,
-    # and create_artifact honor on every run. Always None for normal
-    # chat requests; never None when invoked via /v1/workflows/{id}/run.
-    workflow_context: WorkflowContext | None = None
-    # Phase G — Plan Mode escape hatch. When True, the agent skips
-    # plan-mode for this turn even if the agent / workflow / intent
+    # Plan-mode escape hatch. When True, the assistant skips
+    # planning for this turn even if the agent or intent
     # classifier would otherwise enter the planning arc. Power-user
     # affordance; default False (let the system decide).
     skip_planning: bool = False
@@ -4571,38 +3220,8 @@ class ChatRequest(BaseModel):
     # thinking…" presence indicator is in place. See
     # docs/frontend/tool-and-thinking-rendering-brief.md.
     show_thinking: bool = True
-    # Phase H Week 3 — matter scoping. When the FE knows which matter
-    # this turn belongs to (selected from the matter dashboard, picked
-    # from a workspace folder, etc.), it sets entity_type + entity_id
-    # so the pipeline resolves the matter, loads its workplan view, and
-    # renders ## MATTER STATE in the system prompt. The matter is the
-    # SSoT for engagement identity; everything else (memories, vault
-    # files, artifacts, conversations) joins to matter via the
-    # (entity_type, entity_id) pair today and matter_id FK in the
-    # future.
-    #
-    # Both fields must be set together; either alone is ignored. Valid
-    # entity_type values: matter | deal | property | engagement |
-    # client | project (enforced by the matter resolver).
-    entity_type: str | None = None
-    entity_id: str | None = None
-    # Phase H.6 — audience the agent should render the visible response
-    # for. ``partner | associate | client | regulator | self`` are the
-    # canonical values; any short string is accepted so verticals can
-    # pin their own (``broker``, ``adjuster``, ``analyst``, etc.).
-    # NULL = use the agent's default audience (no explicit pick).
-    # The pipeline injects the audience into the system prompt so the
-    # response is rendered for the right voice/depth; the audience
-    # value is stamped on ``MessageRow.audience`` so the FE can show
-    # the badge and let the user toggle to a different audience via
-    # the re-evaluate endpoint.
-    preferred_audience: str | None = None
-    # 2026-05-11 — `requested_audience_variants` was deleted along
-    # with the audience-variants feature. The plumbing existed end-
-    # to-end (prompt block, marker parser, tool, persistence, FE
-    # AudienceChip) but no composer-side UI affordance ever
-    # populated the field, so it never fired in production.
-    # Removed per CLAUDE.md principle #1.
+    # Optional CRE deal context for Home conversations.
+    deal_id: str | None = Field(None, max_length=36)
 
     # 2026-05-11 — structured-decision choice response. Carried when
     # the user clicked an option from a ChoicePicker rendered after
@@ -4659,6 +3278,7 @@ class ConversationSummary(BaseModel):
     conversation_id: str
     title: str | None = None
     agent_id: str | None = None
+    deal_id: str | None = None
     message_count: int = 0
     created_at: datetime
     updated_at: datetime
@@ -4678,22 +3298,13 @@ class ConversationDetail(BaseModel):
     conversation_id: str
     title: str | None = None
     agent_id: str | None = None
+    deal_id: str | None = None
     model: str | None = None
     messages: list[MessageOut]
     artifacts: list[ArtifactOut] = Field(default_factory=list)
     total_messages: int = 0
     created_at: datetime
     updated_at: datetime
-    # Phase H — when this conversation is linked to a matter (any chat
-    # turn carried entity_type + entity_id), surface the matter's
-    # identity here so the FE doesn't have to resolve via
-    # ``resolveMatterIdByEntity``. NULL when the conversation isn't
-    # matter-anchored. Mirrors the values on MatterRow exactly so
-    # ``setMatterContext({matter_id, entity_type, entity_id})`` reads
-    # straight from the payload.
-    matter_id: str | None = None
-    matter_entity_type: str | None = None
-    matter_entity_id: str | None = None
 
 
 class MessageOut(BaseModel):

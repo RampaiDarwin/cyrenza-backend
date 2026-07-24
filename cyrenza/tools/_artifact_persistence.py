@@ -45,9 +45,8 @@ async def persist_artifact(
     handled by the FastAPI dependency).
 
     Phase B (2026-05-15) extended persistence from vault + web only
-    to all six registered marker types: PROV (vault), WEB, FACT,
-    CONSULT, FIRM, and the three domain-native providers (CAPIQ,
-    WESTLAW, COSTAR). Each row carries ``source_type`` so downstream
+    to registered marker types: PROV (vault), WEB, FACT,
+    CONSULT, FIRM, and the CRE domain-native provider COSTAR. Each row carries ``source_type`` so downstream
     consumers can filter, and ``provenance_detail`` JSONB so per-
     type metadata can evolve without column churn.
 
@@ -58,14 +57,12 @@ async def persist_artifact(
     """
     from cyrenza.models import ArtifactProvenanceRow, ArtifactRow
     from cyrenza.tools.artifact_synthesis.provenance import (
-        SOURCE_TYPE_CAPIQ,
         SOURCE_TYPE_CONSULTATION,
         SOURCE_TYPE_COSTAR,
         SOURCE_TYPE_FACT,
         SOURCE_TYPE_FIRM_PRIOR,
         SOURCE_TYPE_VAULT,
         SOURCE_TYPE_WEB,
-        SOURCE_TYPE_WESTLAW,
         parse_provenance,
     )
 
@@ -74,6 +71,8 @@ async def persist_artifact(
         id=artifact_id,
         tenant_id=ctx.tenant_id,
         conversation_id=ctx.conversation_id,
+        workspace_id=getattr(ctx, "workspace_id", None),
+        deal_id=ctx.deal_id,
         message_id=ctx.message_id,
         title=title,
         format=fmt,
@@ -122,16 +121,13 @@ async def persist_artifact(
         # Deal-entity stamp: lets cross-deliverable tie-out confirm two
         # deliverables are the SAME deal (not just the same deal room), which
         # promotes a divergence from advisory to blocking.
-        _deal_id = getattr(ctx, "_phase_h_entity_id", None)
+        _deal_id = ctx.deal_id
         if _register or _deal_id:
             _md = dict(artifact.metadata_ or {})
             if _register:
                 _md["figure_register"] = _register
             if _deal_id:
-                _md["deal_entity"] = {
-                    "type": getattr(ctx, "_phase_h_entity_type", None),
-                    "id": _deal_id,
-                }
+                _md["deal_entity"] = {"type": "deal", "id": _deal_id}
             artifact.metadata_ = _md
     # rationale: register persistence is best-effort; the artifact must still persist
     except Exception:
@@ -266,7 +262,7 @@ async def persist_artifact(
         for firm_rec in pmap.firm_records:
             detail = {
                 "artifact_id": firm_rec.artifact_id,
-                "matter_id_or_topic": firm_rec.matter_id_or_topic,
+                "deal_id_or_topic": firm_rec.deal_id_or_topic,
             }
             joined = firm_join.get(firm_rec.artifact_id)
             if joined:
@@ -286,15 +282,9 @@ async def persist_artifact(
                 provenance_detail=detail,
             ))
 
-        # --- Domain-native: CAPIQ / WESTLAW / COSTAR (Phase B) --------
-        # Capability 4 — domain-data-provider citations. The
-        # ``provenance_detail`` includes the provider discriminator
-        # so a single SQL filter on ``source_type`` distinguishes
-        # CapIQ from Westlaw from CoStar.
+        # --- CRE domain-native: COSTAR --------------------------------
         domain_join = _build_domain_join_map(ctx)
         _domain_loops = (
-            (pmap.capiq_records, SOURCE_TYPE_CAPIQ, "capiq"),
-            (pmap.westlaw_records, SOURCE_TYPE_WESTLAW, "westlaw"),
             (pmap.costar_records, SOURCE_TYPE_COSTAR, "costar"),
         )
         for records, source_type, provider in _domain_loops:
@@ -553,20 +543,14 @@ async def _build_firm_join_map(
 def _build_domain_join_map(ctx) -> dict[tuple[str, str], dict[str, Any]]:
     """Phase B — (provider, resource_id) → tool-result enrichment.
 
-    Walks ``ctx.tool_results_this_turn`` for capiq_query /
-    westlaw_query / costar_query results and indexes them by
-    (provider, resource_id) so a CAPIQ marker citing AAPL can pull
-    the company name from the original tool result, a Westlaw marker
-    can attach the case caption, etc.
+    Walks ``ctx.tool_results_this_turn`` for costar_query results and
+    indexes them by (provider, resource_id) so a COSTAR marker can pull
+    property metadata from the original tool result.
     """
     out: dict[tuple[str, str], dict[str, Any]] = {}
     try:
         tool_results = ctx.tool_results_this_turn or {}
-        _providers = (
-            ("capiq", "capiq_query"),
-            ("westlaw", "westlaw_query"),
-            ("costar", "costar_query"),
-        )
+        _providers = (("costar", "costar_query"),)
         for provider, tool_name in _providers:
             for row in tool_results.get(tool_name, []) or []:
                 if not isinstance(row, dict):

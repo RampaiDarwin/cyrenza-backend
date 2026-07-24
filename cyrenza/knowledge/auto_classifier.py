@@ -58,8 +58,8 @@ class ClassificationResult:
 
 
 _SYSTEM = (
-    "You classify documents for an enterprise legal/finance/insurance/"
-    "real-estate intelligence platform. You decide ONE of:\n"
+    "You classify documents for an enterprise commercial-real-estate "
+    "intelligence platform. You decide ONE of:\n"
     "\n"
     "* firm_generated — The firm USED THIS PLATFORM (or an AI tool) "
     "to produce the document. Polished work product authored by the "
@@ -72,7 +72,7 @@ _SYSTEM = (
     "corpus. Examples: a partner's hand-drafted M&A memo from 2023, "
     "a working CFO deck from a prior quarter, internal training "
     "materials. Looks 'firm-authored' (consistent style, references "
-    "the firm's clients / matters / deals) but doesn't have the "
+    "the firm's properties / deals) but doesn't have the "
     "platform's typical formatting fingerprints.\n"
     "* firm_received — The firm RECEIVED the document from a "
     "counterparty, regulator, auditor, or vendor. Examples: opposing "
@@ -80,9 +80,9 @@ _SYSTEM = (
     "response from a vendor, a regulatory information request. "
     "Visible to the firm but NOT authored by them.\n"
     "* external_reference — Third-party reference material the firm "
-    "indexes for retrieval but never authored. Examples: a Westlaw "
-    "opinion, an SEC filing of a counterparty, a news article, a "
-    "white paper, a published statute. Externally produced and "
+    "indexes for retrieval but never authored. Examples: an SEC "
+    "filing of a counterparty, an appraisal, a market report, a "
+    "news article, or a white paper. Externally produced and "
     "publicly available.\n"
     "* unclassified — None of the above fit with confidence ≥ 0.7. "
     "When in doubt, return unclassified. The next pass can re-try.\n"

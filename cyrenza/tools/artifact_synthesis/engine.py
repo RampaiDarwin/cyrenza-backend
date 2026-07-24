@@ -50,186 +50,6 @@ class SynthesisEngineError(RuntimeError):
     """Synthesis could not produce a quality-gate-passing artifact."""
 
 
-def _count_prov_markers_in(result: SynthesisResult) -> int:
-    """R3 — crude count of provenance markers in a synthesis result.
-
-    Used by the shadow-diff classifier to detect whether the primary
-    and the expert-tier shadow cite the source material at similar
-    densities. Counts the three citation families
-    (``[PROV:``, ``[WEB:``, ``[FACT:``) across all section bodies.
-    """
-    import re as _re
-    pattern = _re.compile(r"\[(?:PROV|WEB|FACT):")
-    total = 0
-    for sec in result.sections:
-        body = getattr(sec, "body", "") or ""
-        total += len(pattern.findall(body))
-    return total
-
-
-def _classify_synthesis_shadow_diff(
-    *, primary: SynthesisResult, shadow: SynthesisResult,
-) -> str:
-    """R3 — compare primary (cheap) vs shadow (expert) synthesis
-    results and return the diff outcome label.
-
-    Priority order (most severe first):
-      1. ``quality_score_diff_gt_0_1`` — primary scored meaningfully
-         lower than shadow. The direct quality signal.
-      2. ``heading_set_differ`` — the two outputs don't share the
-         same section headings. Structural divergence.
-      3. ``section_count_differ`` — section counts differ but the
-         heading sets overlap.
-      4. ``prov_marker_count_diverges_gt_10pct`` — citation density
-         diverges. Weaker signal; information only.
-      5. ``agree`` — no dimension diverged meaningfully.
-    """
-    primary_score = float(getattr(primary, "quality_score", 0.0) or 0.0)
-    shadow_score = float(getattr(shadow, "quality_score", 0.0) or 0.0)
-    if shadow_score - primary_score > 0.1:
-        return "quality_score_diff_gt_0_1"
-
-    primary_headings = {
-        (sec.heading or "").strip().lower() for sec in primary.sections
-    }
-    shadow_headings = {
-        (sec.heading or "").strip().lower() for sec in shadow.sections
-    }
-    if primary_headings != shadow_headings:
-        return "heading_set_differ"
-
-    if len(primary.sections) != len(shadow.sections):
-        return "section_count_differ"
-
-    primary_markers = _count_prov_markers_in(primary)
-    shadow_markers = _count_prov_markers_in(shadow)
-    # Guard divide-by-zero and 0-vs-0 which is trivially "agree".
-    if shadow_markers > 0:
-        diff_ratio = abs(primary_markers - shadow_markers) / shadow_markers
-        if diff_ratio > 0.1:
-            return "prov_marker_count_diverges_gt_10pct"
-    elif primary_markers > 0:
-        # Shadow had zero markers, primary found some — >10% of 0 is
-        # trivially true, but also directional (primary cited more).
-        return "prov_marker_count_diverges_gt_10pct"
-
-    return "agree"
-
-
-def _should_run_synthesis_shadow(artifact_type: str) -> tuple[bool, str]:
-    """R3 — roll the dice on shadow sampling and return
-    ``(do_shadow, primary_tier)``. Pulls the settings + tier map
-    through the same module the synthesizer uses so kill-switch +
-    per-type pin + sample rate share one source of truth."""
-    from cyrenza.config import get_settings
-    from cyrenza.tools.artifact_synthesis.synthesis_tier_map import (
-        resolve_synthesis_tier,
-    )
-    primary_tier = resolve_synthesis_tier(artifact_type)
-    # Shadow only makes sense when the primary is NOT already expert.
-    if primary_tier == "expert":
-        return False, primary_tier
-    try:
-        sample_rate = float(
-            getattr(get_settings(), "synthesis_shadow_sample_rate", 0.0)
-        )
-    # rationale: synthesis shadow-sample is best-effort; settings read failure falls back to no-sample
-    except Exception:
-        return False, primary_tier
-    if sample_rate <= 0.0:
-        return False, primary_tier
-    import random as _random
-    return (_random.random() < sample_rate), primary_tier
-
-
-async def _run_shadow_synthesis(
-    spec: ArtifactSpec,
-    system_prompt: str,
-    messages: list,
-) -> SynthesisResult | None:
-    """R3 — run one synthesis pass at the ``expert`` tier for
-    shadow-diff comparison. Returns None on any failure — the shadow
-    is optional instrumentation and must never block the primary
-    path."""
-    try:
-        from cyrenza.llm.registry import resolve_model
-        shadow = await synthesize(
-            spec, system_prompt, messages,
-            model_override=resolve_model("expert").model_id,
-        )
-    # rationale: synthesis shadow-sample is best-effort; any failure degrades silently
-    except Exception as exc:
-        logger.info(
-            "artifact_synthesis_shadow_failed",
-            error=str(exc)[:200],
-            artifact_type=spec.artifact_type,
-        )
-        return None
-    # Evaluate so the diff classifier has a quality score on the
-    # shadow side. Best-effort — if evaluate raises, the score stays
-    # 0.0 and we fall back on structural diffs only.
-    try:
-        report = evaluate(shadow, spec)
-        shadow.quality_score = report.score
-    # rationale: shadow quality evaluation is best-effort; structural diffs still run if this fails
-    except Exception:
-        pass
-    return shadow
-
-
-def _emit_synthesis_shadow_diff(
-    *, primary: SynthesisResult, shadow: SynthesisResult | None,
-    spec: ArtifactSpec,
-) -> None:
-    """R3 — compute shadow-diff outcome + tick metric. Null shadow
-    means the shadow pass failed; treat as ``parse_differ``-adjacent
-    but we don't have that bucket for synthesis — skip the tick so
-    the metric stays clean."""
-    if shadow is None:
-        return
-    try:
-        outcome = _classify_synthesis_shadow_diff(
-            primary=primary, shadow=shadow,
-        )
-        from cyrenza.observability.metrics import (
-            record_synthesis_shadow_diff,
-            record_synthesis_shadow_sample_cost,
-        )
-        record_synthesis_shadow_diff(
-            artifact_type=spec.artifact_type or "unknown",
-            outcome=outcome,
-        )
-        try:
-            from cyrenza.billing.preflight import estimate_request_cost
-            est = estimate_request_cost(
-                tier="expert",
-                input_tokens=int(getattr(shadow, "input_tokens", 0) or 0),
-                output_tokens=int(getattr(shadow, "output_tokens", 0) or 0),
-            )
-            record_synthesis_shadow_sample_cost(
-                artifact_type=spec.artifact_type or "unknown",
-                cost_usd=est,
-            )
-        # rationale: synthesis shadow-sample cost is optional; any failure degrades silently
-        except Exception:
-            pass
-        logger.info(
-            "artifact_synthesis_shadow_diff",
-            artifact_type=spec.artifact_type,
-            outcome=outcome,
-            primary_model=primary.model_used,
-            shadow_model=shadow.model_used,
-            primary_quality=round(primary.quality_score or 0.0, 3),
-            shadow_quality=round(shadow.quality_score or 0.0, 3),
-        )
-    # rationale: synthesis shadow-sample is best-effort; any failure degrades silently
-    except Exception as exc:
-        logger.info(
-            "artifact_synthesis_shadow_diff_emit_failed",
-            error=str(exc)[:200],
-        )
-
-
 def _apply_house_style_labels(
     result: SynthesisResult, house_style: dict | None,
 ) -> None:
@@ -265,12 +85,10 @@ async def synthesize_artifact(spec: ArtifactSpec) -> SynthesisResult:
     # --- First attempt ------------------------------------------------------
     system_prompt, messages = build_synthesis_messages(spec)
 
-    # R3 — roll the dice on shadow sampling. When sampled, run the
-    # primary (tier-map driven) AND an expert-tier shadow in parallel
-    # via asyncio.gather. The primary result drives the actual return
-    # path (including quality-gate retry); the shadow only drives the
-    # diff counter.
-    do_shadow, primary_tier = _should_run_synthesis_shadow(spec.artifact_type)
+    from cyrenza.tools.artifact_synthesis.synthesis_tier_map import (
+        resolve_synthesis_tier,
+    )
+    primary_tier = resolve_synthesis_tier(spec.artifact_type)
 
     # Tick the tier-used counter so dashboards show which tier ran.
     try:
@@ -283,49 +101,16 @@ async def synthesize_artifact(spec: ArtifactSpec) -> SynthesisResult:
     except Exception:
         pass
 
-    shadow_result: SynthesisResult | None = None
-    if do_shadow:
-        import asyncio as _asyncio
-        try:
-            primary_out, shadow_out = await _asyncio.gather(
-                synthesize(spec, system_prompt, messages),
-                _run_shadow_synthesis(spec, system_prompt, messages),
-                return_exceptions=True,
-            )
-        # rationale: synthesis asyncio dispatch guard; fall back to the non-shadow path if gather blows up
-        except Exception as e:
-            raise SynthesisEngineError(
-                f"First synthesis attempt failed: {e}"
-            ) from e
-        if isinstance(primary_out, SynthesizerError):
-            raise SynthesisEngineError(
-                f"First synthesis attempt failed: {primary_out}"
-            ) from primary_out
-        if isinstance(primary_out, BaseException):
-            raise SynthesisEngineError(
-                f"First synthesis attempt failed: {primary_out}"
-            ) from primary_out
-        result = primary_out
-        if isinstance(shadow_out, SynthesisResult):
-            shadow_result = shadow_out
-    else:
-        try:
-            result = await synthesize(spec, system_prompt, messages)
-        except SynthesizerError as e:
-            raise SynthesisEngineError(
-                f"First synthesis attempt failed: {e}"
-            ) from e
+    try:
+        result = await synthesize(spec, system_prompt, messages)
+    except SynthesizerError as e:
+        raise SynthesisEngineError(
+            f"First synthesis attempt failed: {e}"
+        ) from e
 
     report = evaluate(result, spec)
     result.quality_score = report.score
     result.quality_notes = [i.message for i in report.issues]
-
-    # Emit shadow-diff AFTER the primary's quality score is set, so
-    # the diff has a proper quality_score on the primary side.
-    if shadow_result is not None:
-        _emit_synthesis_shadow_diff(
-            primary=result, shadow=shadow_result, spec=spec,
-        )
 
     if report.passed:
         logger.info(
@@ -541,7 +326,7 @@ async def _prior_firm_artifacts_summary(
     synthesis_text: str,
 ) -> str:
     """Best-effort retrieval of prior firm-generated artifacts on the
-    same matter / client / topic (``source_type='firm_generated'``).
+    same deal / property / topic (``source_type='firm_generated'``).
 
     Returns a compact summary string the reviewer uses for the
     ``prior_firm_work_contradiction`` self-contradiction check.
@@ -561,7 +346,7 @@ async def _prior_firm_artifacts_summary(
 
         # Use the artifact's title + audience + a snippet of its content
         # as the topic vector. Keeps the retrieval narrow to "same
-        # matter / client / topic" rather than firm-wide noise.
+        # deal / property / topic" rather than firm-wide noise.
         topic = " | ".join(
             x for x in (
                 getattr(spec, "title", "") or "",
@@ -733,27 +518,8 @@ async def synthesize_and_review(
     content = synthesis_result.to_markdown()
     sources_summary = _sources_summary(synthesis_result)
 
-    # Shadow rehearsal — reviewer demotion (Product Rethink: construction over
-    # correction). Compute what the exception-trigger gate WOULD decide; the
-    # reviewer still runs on every artifact below. Fail-open — this never
-    # affects delivery. The metric is emitted after the verdict so we can watch
-    # the false-skip rate (would_skip & reviewer_flagged) that would justify
-    # flipping the always-on default.
-    try:
-        from cyrenza.tools.artifact_synthesis.reviewer_gating import (
-            reviewer_decision as _reviewer_decision,
-        )
-
-        _gate_decision = _reviewer_decision(
-            spec.artifact_type or "report",
-            gate_failed=bool(getattr(synthesis_result, "quality_gate_failed", False)),
-        )
-    # rationale: shadow rehearsal is best-effort instrumentation; never affects synthesis delivery
-    except Exception:
-        _gate_decision = None
-
-    # Step 1b — pull prior firm-generated artifacts on the same matter /
-    # client / topic so the reviewer can perform the SELF-CONTRADICTION
+    # Pull prior firm-generated artifacts on the same deal, property, or
+    # topic so the reviewer can perform the SELF-CONTRADICTION
     # check (issue code ``prior_firm_work_contradiction``). Fail-open:
     # absence renders N/A in the reviewer template.
     prior_firm_summary = await _prior_firm_artifacts_summary(
@@ -781,24 +547,6 @@ async def synthesize_and_review(
         review_status = "passed"
     else:
         review_status = "failed"
-
-    # Shadow emit — reviewer demotion rehearsal (see Step 1b). Records what the
-    # gate would have decided next to the reviewer's actual verdict. The
-    # would_skip=true & reviewer_flagged=true cell is the false-skip rate.
-    if _gate_decision is not None:
-        try:
-            from cyrenza.observability.metrics import (
-                record_reviewer_gating_shadow,
-            )
-
-            record_reviewer_gating_shadow(
-                would_skip=not _gate_decision.invoke,
-                reviewer_flagged=bool(getattr(verdict, "has_blocking_or_major", False)),
-                reason=_gate_decision.reason,
-            )
-        # rationale: shadow metric emit is best-effort; never affects synthesis delivery
-        except Exception:
-            pass
 
     # Capability 2 — conviction ceiling. When the artifact has a
     # recommendation/decision section AND the reviewer scored its
@@ -899,7 +647,7 @@ async def synthesize_and_review(
 
     retry_content = retry_result.to_markdown()
     # Second reviewer pass on the retry output. Reuse the prior-firm
-    # artifacts summary computed in step 1b — the matter / client / topic
+    # artifacts summary computed above — the deal / property / topic
     # hasn't changed; only the synthesis text was retried.
     retry_verdict = await review_artifact(
         artifact_text=retry_content,

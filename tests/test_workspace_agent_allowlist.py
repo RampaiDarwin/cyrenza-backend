@@ -39,8 +39,7 @@ async def session():
                 id="tenant-1",
                 name="Test tenant",
                 slug="test-tenant",
-                enabled_industries=["legal", "finance"],
-                settings={"disabled_agents": ["legal-discovery-research"]},
+                settings={"disabled_agents": ["cre-valuation"]},
             )
         )
         await s.commit()
@@ -77,35 +76,36 @@ async def _make_workspace(
 @pytest.mark.asyncio
 async def test_no_workspace_uses_tenant_disabled_only(session):
     """workspace_id=None → only tenant-tier disabled list applies."""
-    enabled, disabled = await _resolve_agent_allowlist(_auth(), session, None)
-    assert enabled == ["legal", "finance"]
-    assert disabled == ["legal-discovery-research"]
+    disabled = await _resolve_agent_allowlist(_auth(), session, None)
+    assert disabled == ["cre-valuation"]
 
 
 @pytest.mark.asyncio
 async def test_workspace_with_no_extra_disables(session):
     """Workspace with no settings.disabled_agents → tenant list only."""
     await _make_workspace(session, "ws-no-extra")
-    enabled, disabled = await _resolve_agent_allowlist(
+    disabled = await _resolve_agent_allowlist(
         _auth(), session, "ws-no-extra",
     )
-    assert disabled == ["legal-discovery-research"]
+    assert disabled == ["cre-valuation"]
 
 
 @pytest.mark.asyncio
 async def test_workspace_unions_extra_disables(session):
     """Workspace's disabled_agents is unioned with tenant's."""
     await _make_workspace(
-        session, "ws-strict", disabled_agents=["legal-trial-prep", "finance-lbo"],
+        session,
+        "ws-strict",
+        disabled_agents=["cre-underwriting", "cre-rent-roll"],
     )
-    enabled, disabled = await _resolve_agent_allowlist(
+    disabled = await _resolve_agent_allowlist(
         _auth(), session, "ws-strict",
     )
     # Sorted union of tenant + workspace lists.
     assert disabled == [
-        "finance-lbo",
-        "legal-discovery-research",
-        "legal-trial-prep",
+        "cre-rent-roll",
+        "cre-underwriting",
+        "cre-valuation",
     ]
 
 
@@ -115,12 +115,12 @@ async def test_workspace_overlapping_disable_dedups(session):
     await _make_workspace(
         session,
         "ws-overlap",
-        disabled_agents=["legal-discovery-research", "finance-lbo"],
+        disabled_agents=["cre-valuation", "cre-underwriting"],
     )
-    enabled, disabled = await _resolve_agent_allowlist(
+    disabled = await _resolve_agent_allowlist(
         _auth(), session, "ws-overlap",
     )
-    assert disabled == ["finance-lbo", "legal-discovery-research"]
+    assert disabled == ["cre-underwriting", "cre-valuation"]
 
 
 @pytest.mark.asyncio
@@ -134,13 +134,12 @@ async def test_cross_tenant_workspace_id_ignored(session):
         name="Other tenant ws",
         slug="ws-other-tenant",
         owner_id="someone-else",
-        settings={"disabled_agents": ["finance-lbo"]},
+        settings={"disabled_agents": ["cre-underwriting"]},
     )
     session.add(other_ws)
     await session.commit()
 
-    enabled, disabled = await _resolve_agent_allowlist(
+    disabled = await _resolve_agent_allowlist(
         _auth(), session, "ws-other-tenant",
     )
-    # finance-lbo from the other tenant's workspace is NOT applied.
-    assert disabled == ["legal-discovery-research"]
+    assert disabled == ["cre-valuation"]

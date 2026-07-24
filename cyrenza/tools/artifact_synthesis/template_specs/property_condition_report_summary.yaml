@@ -4,6 +4,9 @@ guidance: >-
   ASTM E2018 aligned digest. Each system section must conclude with a
   condition rating and a capex recommendation. Immediate Repairs are
   safety/functional critical; Capex Schedule is strategic.
+vertical: commercial_real_estate
+sub_domain: Property Condition / Due Diligence
+region: global
 sections:
   - heading: Executive Summary
     min_words: 260

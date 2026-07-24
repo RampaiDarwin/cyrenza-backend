@@ -136,29 +136,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # Product Rethink (reviewer demotion) — SHADOW rehearsal. The editorial
-    # reviewer still runs on every artifact; this records what the
-    # exception-trigger gate WOULD have decided alongside the reviewer's actual
-    # verdict. The cell to watch is would_skip=true & reviewer_flagged=true:
-    # artifacts the gate would have skipped but the reviewer actually caught —
-    # the false-skip rate that decides whether the demotion is safe. Bounded
-    # cardinality: 2 x 2 x 3 series.
-    REVIEWER_GATING_SHADOW_TOTAL = Counter(
-        "cyrenza_reviewer_gating_shadow_total",
-        "Shadow rehearsal of the reviewer demotion: would the exception-trigger "
-        "gate have skipped this reviewer call, and did the reviewer actually "
-        "flag a blocking/major issue",
-        ["would_skip", "reviewer_flagged", "reason"],
-        registry=_REGISTRY,
-    )
-
-    LEARNING_EDITS_CLUSTERED_TOTAL = Counter(
-        "learning_edits_clustered_total",
-        "Workflow edits that fell into a cluster large enough to trigger refinement",
-        ["tenant_id", "edit_type"],
-        registry=_REGISTRY,
-    )
-
     # --- Tool-level ---
     TOOL_DURATION = Histogram(
         "cyrenza_tool_duration_seconds",
@@ -308,13 +285,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # Context compaction events (I3)
-    WORKFLOW_CONTEXT_COMPACTIONS_TOTAL = Counter(
-        "cyrenza_workflow_context_compactions_total",
-        "Phase context compaction events (older phases truncated for budget)",
-        registry=_REGISTRY,
-    )
-
     # Verifier cache hits/misses (I4)
     WORKFLOW_VERIFIER_CACHE_TOTAL = Counter(
         "cyrenza_workflow_verifier_cache_total",
@@ -419,74 +389,16 @@ try:
         "cyrenza_reviewer_tier_used_total",
         "Reviewer invocations by resolved tier + artifact_type. The "
         "``tier`` label is the tier that actually ran (``advanced`` "
-        "/ ``expert``); shadow-sample runs don't tick this.",
+        "/ ``expert``).",
         ["artifact_type", "tier"],
         registry=_REGISTRY,
     )
-    # R2 — shadow-diff between the new cheap tier and the old expert
-    # tier. Sampled at reviewer_shadow_sample_rate in prod (bellwether
-    # at 100%). ``outcome`` ∈ {agree, new_missed_blocking,
-    # new_missed_major, new_caught_extra, parse_differ}.
-    # new_missed_* is the alarm — it says Sonnet missed something
-    # Opus caught. new_caught_extra is information-only (primary
-    # found something shadow didn't). agree is the desired path.
-    REVIEWER_SHADOW_DIFF_TOTAL = Counter(
-        "cyrenza_reviewer_shadow_diff_total",
-        "Per-sample shadow-diff outcomes between the primary "
-        "reviewer tier and the ``expert`` shadow. ``outcome`` ∈ "
-        "{agree, new_missed_blocking, new_missed_major, "
-        "new_caught_extra, parse_differ}.",
-        ["artifact_type", "outcome"],
-        registry=_REGISTRY,
-    )
-    # R2 — cumulative shadow-sample cost. An alert at 2% of reviewer
-    # total spend trips if sample rate is misconfigured; the counter
-    # gives the ops-side signal instead of relying on the percentage
-    # math staying correct.
-    REVIEWER_SHADOW_SAMPLE_COST_USD = Counter(
-        "cyrenza_reviewer_shadow_sample_cost_usd",
-        "Estimated USD spent on the shadow-diff sample pass at the "
-        "expert tier. Used to bound the shadow-diff overhead.",
-        ["artifact_type"],
-        registry=_REGISTRY,
-    )
-
-    # R3 — per-artifact-type synthesis tier override. Parallels the
-    # R2 reviewer surface. Tracks which tier actually ran per
-    # artifact type.
+    # Per-artifact-type synthesis tier selection.
     SYNTHESIS_TIER_USED_TOTAL = Counter(
         "cyrenza_synthesis_tier_used_total",
         "Synthesis invocations by resolved tier + artifact_type. "
-        "The ``tier`` label is the tier that actually ran; shadow "
-        "sample runs don't tick this.",
+        "The ``tier`` label is the tier that actually ran.",
         ["artifact_type", "tier"],
-        registry=_REGISTRY,
-    )
-    # R3 — shadow-diff between the new cheap tier and the old expert
-    # tier on synthesis. Sampled at synthesis_shadow_sample_rate in
-    # prod (bellwether at 100%). ``outcome`` ∈ {agree,
-    # section_count_differ, heading_set_differ,
-    # prov_marker_count_diverges_gt_10pct, quality_score_diff_gt_0_1}.
-    # ``quality_score_diff_gt_0_1`` is the alarm — shadow scored
-    # notably higher than primary. Structural diffs
-    # (heading/section) are the secondary signal.
-    SYNTHESIS_SHADOW_DIFF_TOTAL = Counter(
-        "cyrenza_synthesis_shadow_diff_total",
-        "Per-sample synthesis shadow-diff outcomes between the "
-        "primary tier and the ``expert`` shadow. ``outcome`` ∈ "
-        "{agree, section_count_differ, heading_set_differ, "
-        "prov_marker_count_diverges_gt_10pct, "
-        "quality_score_diff_gt_0_1}.",
-        ["artifact_type", "outcome"],
-        registry=_REGISTRY,
-    )
-    # R3 — cumulative shadow-sample cost on synthesis.
-    SYNTHESIS_SHADOW_SAMPLE_COST_USD = Counter(
-        "cyrenza_synthesis_shadow_sample_cost_usd",
-        "Estimated USD spent on the synthesis shadow-diff sample "
-        "pass at the expert tier. Used to bound shadow-diff "
-        "overhead.",
-        ["artifact_type"],
         registry=_REGISTRY,
     )
     BATCH_TIMEOUT_TOTAL = Counter(
@@ -757,77 +669,11 @@ try:
         ["tenant_id", "boost_applied"],
         registry=_REGISTRY,
     )
-    EDIT_CLUSTERS_CREATED_TOTAL = Counter(
-        "cyrenza_edit_clusters_created_total",
-        "Workflow edit clusters turned into TenantPromptOverrideRow "
-        "candidates by the Tranche 8 refinement pipeline.",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-    PROMPT_OVERRIDES_ACTIVE = Gauge(
-        "cyrenza_prompt_overrides_active",
-        "Current count of ``status='live'`` TenantPromptOverrideRow "
-        "entries that reached this prompt build.",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
     CORRECTION_MEMORIES_SAVED_TOTAL = Counter(
         "cyrenza_correction_memories_saved_total",
         "User correction memories persisted by the Loop C pipeline. "
         "``scope`` reflects the detection's chosen scope.",
         ["tenant_id", "scope"],
-        registry=_REGISTRY,
-    )
-
-    # ---------------------------------------------------------------
-    # Tranche 9 metrics — Proof of Quality + Proactive Agents.
-    # ---------------------------------------------------------------
-    AGENT_EVAL_SCORE = Gauge(
-        "cyrenza_agent_eval_score",
-        "Per-dimension judge score for the most recent eval run. "
-        "Gauge so dashboards can chart the latest snapshot alongside "
-        "Prometheus counters.",
-        ["agent_id", "dimension"],
-        registry=_REGISTRY,
-    )
-    AGENT_EVAL_REGRESSION_TOTAL = Counter(
-        "cyrenza_agent_eval_regression_total",
-        "Eval runs flagged as regressing ≥ N stdevs below the "
-        "rolling 8-week baseline.",
-        ["agent_id"],
-        registry=_REGISTRY,
-    )
-    # R9 — judge resolution mode per dataset run. ``mode`` is:
-    #   * ``ensemble``      — fell through to settings.eval_judge_models list
-    #   * ``single``        — fell through to settings.eval_judge_model single string
-    #   * ``override_list`` — dataset YAML declared its own ``judges:``
-    #   * ``override_single`` — caller passed an explicit ``judge_model`` kwarg
-    # Lets ops see which datasets have opted into cheaper per-agent
-    # judge configs versus which are still running the default trio.
-    EVAL_JUDGE_MODE_TOTAL = Counter(
-        "cyrenza_eval_judge_mode_total",
-        "Eval judge resolution mode, ticked once per score_response call. "
-        "``mode ∈ {ensemble, single, override_list, override_single}``.",
-        ["dataset", "mode"],
-        registry=_REGISTRY,
-    )
-    WATCHER_FIRED_TOTAL = Counter(
-        "cyrenza_watcher_fired_total",
-        "Watcher firings by type + severity.",
-        ["tenant_id", "watcher_type", "severity"],
-        registry=_REGISTRY,
-    )
-    DEADLINE_EXTRACTED_TOTAL = Counter(
-        "cyrenza_deadline_extracted_total",
-        "Deadlines extracted from ingested documents (Tranche 9 9B).",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-    NOTIFICATION_DISPATCHED_TOTAL = Counter(
-        "cyrenza_notification_dispatched_total",
-        "Watcher notifications dispatched. ``channel`` is "
-        "firing_row / email / slack.",
-        ["tenant_id", "severity", "channel"],
         registry=_REGISTRY,
     )
 
@@ -1019,16 +865,6 @@ try:
         ["kind"],
         registry=_REGISTRY,
     )
-    STREAM_CITATION_RAW_MARKER_LEAK_TOTAL = Counter(
-        "cyrenza_stream_citation_raw_marker_leak_total",
-        "Raw [PROV:..] / [WEB:..] / [FACT:..] markers that reached "
-        "the client before substitution — shadow-diff tripwire for "
-        "the StreamCitationBuffer. Non-zero here with zero "
-        "citations-emitted means the buffer was bypassed.",
-        ["kind"],
-        registry=_REGISTRY,
-    )
-
     # ---------------------------------------------------------------
     # Phase 2 — persistence-race closure.
     #
@@ -1171,34 +1007,6 @@ try:
         ["tenant_id", "model_id"],
         registry=_REGISTRY,
     )
-    WATCHER_FIRES_7D = Gauge(
-        "cyrenza_watcher_fires_7d",
-        "Watcher firings over the last 7 days, per (tenant_id, "
-        "watcher_id). Updated daily. Values > 10 indicate a hot "
-        "watcher that may be tuning-candidate.",
-        ["tenant_id", "watcher_id"],
-        registry=_REGISTRY,
-    )
-
-    # ---------------------------------------------------------------
-    # Phase B3 — agent behavioural drift.
-    # ---------------------------------------------------------------
-    AGENT_DRIFT_ALERTS_ACTIVE = Gauge(
-        "cyrenza_agent_drift_alerts_active",
-        "Active (unacknowledged) drift alerts per (agent_id, severity). "
-        "Refreshed daily by the drift-check scheduler job.",
-        ["agent_id", "severity"],
-        registry=_REGISTRY,
-    )
-    AGENT_ARTIFACT_SUCCESS_RATE_24H = Gauge(
-        "cyrenza_agent_artifact_success_rate_24h",
-        "Per-agent artifact success rate (0-100) over the trailing "
-        "24h, derived from reviewer outcomes. Refreshed by the daily "
-        "drift-check scheduler job.",
-        ["agent_id"],
-        registry=_REGISTRY,
-    )
-
     # ---------------------------------------------------------------
     # Remediation Phase 0 — counters installed to validate the silent-
     # failure fixes that land in Phases 1-6. Each SLO below is the
@@ -1296,28 +1104,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # PR3.D3 — watcher handler exceeded per-handler timeout. Spikes
-    # indicate a handler whose underlying provider client is missing
-    # an inner timeout — chase down by ``kind`` label.
-    WATCHER_HANDLER_TIMEOUT_TOTAL = Counter(
-        "cyrenza_watcher_handler_timeout_total",
-        "Watcher handler invocations that exceeded "
-        "settings.watcher_handler_timeout_seconds.",
-        ["kind"],
-        registry=_REGISTRY,
-    )
-
-    # PR3.D4 — notification dispatch dropped because the per-(user,
-    # watcher) sliding window was already full. Spikes indicate a
-    # flapping watcher; users would otherwise be carpet-bombed.
-    NOTIFICATION_RATE_LIMITED_TOTAL = Counter(
-        "cyrenza_notification_rate_limited_total",
-        "Notification deliveries dropped by the per-(user, watcher) "
-        "sliding-window rate limit.",
-        ["channel"],
-        registry=_REGISTRY,
-    )
-
     # PR4.E1 — provider emitted tool_use blocks on the forced final
     # round of the agentic loop (tools=None). Should be 0 in steady
     # state; non-zero indicates a provider-side regression that's
@@ -1337,16 +1123,6 @@ try:
         "cyrenza_quality_gate_locale_unsupported_total",
         "Synthesis quality-gate evaluations that hit non-English "
         "content the gate cannot vouch for.",
-        registry=_REGISTRY,
-    )
-
-    # PR6 — shadow-test diff recorded. Histogram captures the
-    # composite divergence score [0, 1]; admins watch the median +
-    # tail for the test they're evaluating before promoting.
-    SHADOW_DIFF_RECORDED_TOTAL = Counter(
-        "cyrenza_shadow_diff_recorded_total",
-        "Shadow-test dual-emit diffs persisted.",
-        ["test_id"],
         registry=_REGISTRY,
     )
 
@@ -1381,19 +1157,6 @@ try:
         "Firm-knowledge ingest lifecycle outcomes (Remediation B10 "
         "durable queue). success/dlq ratio is the SLO.",
         ["outcome"],
-        registry=_REGISTRY,
-    )
-
-    # Phase 3 / Phase 4 shadow-diff instrumentation. Ticks when the
-    # new citation render / quality gate would produce a different
-    # result than the old one. Target: 0 structural differences for
-    # artifacts without any [WEB:...] markers, by the end of the
-    # shadow-diff window. ``stage`` values: render | quality_gate.
-    ARTIFACT_CITATION_SHADOW_DIFF_TOTAL = Counter(
-        "cyrenza_artifact_citation_shadow_diff_total",
-        "Dual-emit shadow-diff counter: new vs old pipeline "
-        "output differs (Remediation D2 / Phases 3 & 4 rollout).",
-        ["stage"],
         registry=_REGISTRY,
     )
 
@@ -1451,9 +1214,7 @@ try:
 
     # T11.P0 — near-duplicate collapse count per web_search
     # invocation. Tracks how aggressively the dedup layer rewrites
-    # provider output. SLO-free; used to size the dedup cost and
-    # to confirm the Phase T11.P1 shadow-diff window showed the
-    # expected 10-15% collapse rate before full cutover.
+    # provider output. SLO-free; used to monitor deduplication cost.
     WEB_SEARCH_DEDUP_COLLAPSED_TOTAL = Counter(
         "cyrenza_web_search_dedup_collapsed_total",
         "Near-duplicate results collapsed by the T11.P1 dedup "
@@ -1533,23 +1294,6 @@ try:
         "Non-zero rates confirm the FACT grammar is being emitted "
         "and rendered end-to-end.",
         ["kind"],
-        registry=_REGISTRY,
-    )
-
-    # T12.P2 — per-rule shadow-diff visibility for the V2 quality gate.
-    # ``rule`` values: per_section_floor | claim_uncited | filler_density.
-    # Ticks on each individual V2 rule that would have blocked the
-    # artifact (independent of whether V1 let it through). Ops chart
-    # this alongside ARTIFACT_CITATION_SHADOW_DIFF_TOTAL to tell which
-    # tightening rule is driving the V1/V2 verdict diff.
-    ARTIFACT_QUALITY_GATE_V2_RULE_TRIGGERED_TOTAL = Counter(
-        "cyrenza_artifact_quality_gate_v2_rule_triggered_total",
-        "V2 quality-gate rule fired on an artifact (T12.P2). "
-        "``rule``: per_section_floor | claim_uncited | "
-        "filler_density. Shadow mode — rule firing here does not "
-        "block the artifact; it only signals the V1 gate would let "
-        "through what V2 considers mediocre.",
-        ["rule"],
         registry=_REGISTRY,
     )
 
@@ -1702,17 +1446,6 @@ def record_stream_citation_orphan(*, kind: str) -> None:
         ).inc()
 
 
-def record_stream_citation_raw_marker_leak(*, kind: str) -> None:
-    """Shadow-diff tripwire: a raw [PROV:..]/[WEB:..]/[FACT:..]
-    marker reached the client unsubstituted. Non-zero means the
-    StreamCitationBuffer was bypassed; pair with the emitted counter
-    to triage."""
-    if _METRICS_AVAILABLE:
-        STREAM_CITATION_RAW_MARKER_LEAK_TOTAL.labels(
-            kind=(kind or "unknown")[:16],
-        ).inc()
-
-
 def record_stream_persist_pre_stop_ms(*, agent_id: str, ms: float) -> None:
     """Phase 2 — observe the delay added by committing the assistant
     message before ``message_stop``. Non-zero histogram means the
@@ -1747,28 +1480,6 @@ def record_tool_circuit_open(*, tool_name: str) -> None:
     """Phase 5 — per-turn per-tool rolling failure window saturated."""
     if _METRICS_AVAILABLE:
         TOOL_CIRCUIT_OPEN_TOTAL.labels(tool_name=tool_name[:64]).inc()
-
-
-def record_reviewer_gating_shadow(
-    *, would_skip: bool, reviewer_flagged: bool, reason: str
-) -> None:
-    """Shadow signal for the reviewer demotion (Product Rethink). The reviewer
-    still runs on every artifact; this records what the exception-trigger gate
-    would have decided next to the reviewer's actual verdict. Watch the
-    would_skip=true + reviewer_flagged=true cell — the false-skip rate that
-    decides whether demoting the always-on reviewer is safe."""
-    if _METRICS_AVAILABLE:
-        REVIEWER_GATING_SHADOW_TOTAL.labels(
-            would_skip=str(bool(would_skip)).lower(),
-            reviewer_flagged=str(bool(reviewer_flagged)).lower(),
-            reason=reason,
-        ).inc()
-    logger.info(
-        "reviewer_gating_shadow",
-        would_skip=bool(would_skip),
-        reviewer_flagged=bool(reviewer_flagged),
-        reason=reason,
-    )
 
 
 def record_artifact_generic_fallback(requested_type: str) -> None:
@@ -1938,15 +1649,6 @@ def record_artifact_synthesis_result(
     ).observe(max(0, word_count))
     if retried:
         ARTIFACT_SYNTHESIS_RETRIES_TOTAL.labels(artifact_type=atype).inc()
-
-
-def record_learning_edits_clustered(tenant_id: str, edit_type: str, count: int = 1) -> None:
-    if _METRICS_AVAILABLE:
-        from cyrenza.observability.cardinality import tenant_label
-        LEARNING_EDITS_CLUSTERED_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id or "unknown"),
-            edit_type=(edit_type or "unknown").lower(),
-        ).inc(max(0, count))
 
 
 # Phase 5 — memory consolidation helpers.
@@ -2230,9 +1932,7 @@ def record_escalate_tier_ceiling_hit(*, tier: str) -> None:
 
 
 def record_reviewer_tier_used(*, artifact_type: str, tier: str) -> None:
-    """R2 — tick when the reviewer resolves to a concrete tier. Emits
-    once per reviewer call with the tier that actually ran (not the
-    shadow sample)."""
+    """Tick when the reviewer resolves to a concrete model tier."""
     if _METRICS_AVAILABLE:
         REVIEWER_TIER_USED_TOTAL.labels(
             artifact_type=(artifact_type or "unknown")[:64],
@@ -2240,62 +1940,13 @@ def record_reviewer_tier_used(*, artifact_type: str, tier: str) -> None:
         ).inc()
 
 
-def record_reviewer_shadow_diff(*, artifact_type: str, outcome: str) -> None:
-    """R2 — tick on shadow-diff outcome between the primary reviewer
-    tier and the expert-tier shadow. ``outcome`` is one of:
-    ``agree`` | ``new_missed_blocking`` | ``new_missed_major`` |
-    ``new_caught_extra`` | ``parse_differ``."""
-    if _METRICS_AVAILABLE:
-        REVIEWER_SHADOW_DIFF_TOTAL.labels(
-            artifact_type=(artifact_type or "unknown")[:64],
-            outcome=(outcome or "unknown")[:32],
-        ).inc()
-
-
-def record_reviewer_shadow_sample_cost(
-    *, artifact_type: str, cost_usd: float,
-) -> None:
-    """R2 — accumulate shadow-sample cost for the bound-check alert.
-    Incremented only on shadow-sampled calls."""
-    if _METRICS_AVAILABLE:
-        REVIEWER_SHADOW_SAMPLE_COST_USD.labels(
-            artifact_type=(artifact_type or "unknown")[:64],
-        ).inc(max(0.0, float(cost_usd)))
-
-
 def record_synthesis_tier_used(*, artifact_type: str, tier: str) -> None:
-    """R3 — tick when synthesis resolves to a concrete tier. Emits
-    once per synthesis call with the tier that actually ran (shadow
-    runs don't tick this)."""
+    """Tick when synthesis resolves to a concrete model tier."""
     if _METRICS_AVAILABLE:
         SYNTHESIS_TIER_USED_TOTAL.labels(
             artifact_type=(artifact_type or "unknown")[:64],
             tier=(tier or "unknown")[:32],
         ).inc()
-
-
-def record_synthesis_shadow_diff(
-    *, artifact_type: str, outcome: str,
-) -> None:
-    """R3 — tick on shadow-diff outcome between the primary synthesis
-    tier and the expert-tier shadow. ``outcome`` ∈ {agree,
-    section_count_differ, heading_set_differ,
-    prov_marker_count_diverges_gt_10pct, quality_score_diff_gt_0_1}."""
-    if _METRICS_AVAILABLE:
-        SYNTHESIS_SHADOW_DIFF_TOTAL.labels(
-            artifact_type=(artifact_type or "unknown")[:64],
-            outcome=(outcome or "unknown")[:48],
-        ).inc()
-
-
-def record_synthesis_shadow_sample_cost(
-    *, artifact_type: str, cost_usd: float,
-) -> None:
-    """R3 — accumulate synthesis shadow-sample cost."""
-    if _METRICS_AVAILABLE:
-        SYNTHESIS_SHADOW_SAMPLE_COST_USD.labels(
-            artifact_type=(artifact_type or "unknown")[:64],
-        ).inc(max(0.0, float(cost_usd)))
 
 
 def record_batch_timeout(*, agent_industry: str | None = None) -> None:
@@ -2623,26 +2274,6 @@ def record_firm_knowledge_retrieval_hit(
         ).inc()
 
 
-def record_edit_cluster_created(*, tenant_id: str) -> None:
-    """Loop B — Tranche 8. Fired when the refinement pipeline
-    persists a new TenantPromptOverrideRow candidate."""
-    if _METRICS_AVAILABLE:
-        EDIT_CLUSTERS_CREATED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).inc()
-
-
-def record_prompt_overrides_active(
-    *, tenant_id: str, count: int,
-) -> None:
-    """Loop B — Tranche 8. Gauge reflecting the live override count
-    that reached this prompt build."""
-    if _METRICS_AVAILABLE:
-        PROMPT_OVERRIDES_ACTIVE.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).set(max(0, int(count)))
-
-
 def record_correction_memory_saved(
     *, tenant_id: str, scope: str,
 ) -> None:
@@ -2659,73 +2290,11 @@ def record_correction_memory_saved(
 # Tranche 9 recorders — Proof + Proactive.
 # ---------------------------------------------------------------------------
 
-def record_agent_eval_score(
-    *, agent_id: str, dimension: str, score: float,
-) -> None:
-    """Set the latest eval-dimension gauge for an agent. Overwrites
-    any prior value."""
-    if _METRICS_AVAILABLE:
-        AGENT_EVAL_SCORE.labels(
-            agent_id=(agent_id or "unknown")[:100],
-            dimension=(dimension or "unknown")[:32],
-        ).set(max(0.0, min(10.0, float(score))))
 
 
-def record_agent_eval_regression(*, agent_id: str) -> None:
-    """One tick per regression-flagged eval row."""
-    if _METRICS_AVAILABLE:
-        AGENT_EVAL_REGRESSION_TOTAL.labels(
-            agent_id=(agent_id or "unknown")[:100],
-        ).inc()
 
 
-def record_eval_judge_mode(*, dataset: str, mode: str) -> None:
-    """R9 — tick once per :func:`score_response` call, labelled by how
-    the judge list resolved. ``mode`` is one of
-    ``{ensemble, single, override_list, override_single}``."""
-    if _METRICS_AVAILABLE:
-        EVAL_JUDGE_MODE_TOTAL.labels(
-            dataset=(dataset or "unknown")[:64],
-            mode=(mode or "unknown")[:24],
-        ).inc()
 
-
-def record_watcher_fired(
-    *, tenant_id: str, watcher_type: str, severity: str,
-) -> None:
-    """One tick per :class:`WatcherFiringRow` written."""
-    if _METRICS_AVAILABLE:
-        WATCHER_FIRED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-            watcher_type=(watcher_type or "unknown")[:32],
-            severity=(severity or "normal")[:16],
-        ).inc()
-
-
-def record_deadline_extracted(*, tenant_id: str) -> None:
-    """One tick per deadline pulled out of an ingested document."""
-    if _METRICS_AVAILABLE:
-        DEADLINE_EXTRACTED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).inc()
-
-
-def record_notification_dispatched(
-    *, tenant_id: str, severity: str, channel: str,
-) -> None:
-    """One tick per notification attempt (fire-row write, email send,
-    slack post). Used to verify amplification channels are firing."""
-    if _METRICS_AVAILABLE:
-        NOTIFICATION_DISPATCHED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-            severity=(severity or "normal")[:16],
-            channel=(channel or "firing_row")[:20],
-        ).inc()
-
-
-# ---------------------------------------------------------------------------
-# Tranche 10 recorders — Pro-Grade Deliverables.
-# ---------------------------------------------------------------------------
 
 def record_artifact_reviewer_passed(
     *, passed: bool, parse_failed: bool = False,
@@ -2931,47 +2500,7 @@ def update_cost_last_24h_gauge(
         ).set(max(0.0, float(cost_usd)))
 
 
-def update_watcher_fires_7d_gauge(
-    *, tenant_id: str, watcher_id: str, count: int,
-) -> None:
-    """Push the 7d firing count for one watcher. Hot watchers
-    (count > 10) will show up at the top of Grafana sorts."""
-    if _METRICS_AVAILABLE:
-        WATCHER_FIRES_7D.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-            watcher_id=(watcher_id or "unknown")[:100],
-        ).set(max(0, int(count)))
 
-
-def update_drift_alerts_gauge(
-    *, agent_id: str, severity: str, count: int,
-) -> None:
-    """Phase B3 — push the active-alert count for one (agent, severity)
-    pair. Called by the daily drift-check job after each run."""
-    if _METRICS_AVAILABLE:
-        AGENT_DRIFT_ALERTS_ACTIVE.labels(
-            agent_id=(agent_id or "unknown")[:100],
-            severity=(severity or "unknown")[:16],
-        ).set(max(0, int(count)))
-
-
-def update_agent_artifact_success_gauge(
-    *, agent_id: str, rate_pct: float,
-) -> None:
-    """Phase B3 — push the trailing-24h artifact success rate for one
-    agent. Called by the daily drift-check job alongside the drift-
-    alert gauge refresh so Grafana sees both values in sync."""
-    if _METRICS_AVAILABLE:
-        AGENT_ARTIFACT_SUCCESS_RATE_24H.labels(
-            agent_id=(agent_id or "unknown")[:100],
-        ).set(max(0.0, min(100.0, float(rate_pct))))
-
-
-# ---------------------------------------------------------------------------
-# Remediation Phase 0 recorders. Counter definitions live in the
-# prometheus_client import block above; these are the call-site
-# one-liners that the Phase 1-6 fixes wire up.
-# ---------------------------------------------------------------------------
 
 
 def record_artifact_prov_marker_orphan(
@@ -3045,22 +2574,6 @@ def record_synthesis_narrative_injection_detected() -> None:
         SYNTHESIS_NARRATIVE_INJECTION_DETECTED_TOTAL.inc()
 
 
-def record_watcher_handler_timeout(*, kind: str) -> None:
-    """PR3.D3 — a watcher handler exceeded the per-handler timeout.
-    Visibility-only — the tick continues with the remaining watchers."""
-    if _METRICS_AVAILABLE:
-        WATCHER_HANDLER_TIMEOUT_TOTAL.labels(
-            kind=(kind or "unknown")[:32],
-        ).inc()
-
-
-def record_notification_rate_limited(*, channel: str) -> None:
-    """PR3.D4 — a notification was dropped by the per-(user, watcher)
-    sliding-window rate limit. Visibility-only."""
-    if _METRICS_AVAILABLE:
-        NOTIFICATION_RATE_LIMITED_TOTAL.labels(
-            channel=(channel or "unknown")[:32],
-        ).inc()
 
 
 def record_max_rounds_unexpected_tool_use(*, agent_id: str, count: int) -> None:
@@ -3076,17 +2589,6 @@ def record_quality_gate_locale_unsupported() -> None:
     """PR4.E4 — quality gate detected non-English content."""
     if _METRICS_AVAILABLE:
         QUALITY_GATE_LOCALE_UNSUPPORTED_TOTAL.inc()
-
-
-def record_shadow_diff_recorded(*, test_id: str, composite: float) -> None:
-    """PR6 — a shadow-test dual-emit diff was persisted. ``composite``
-    is the [0, 1] divergence score; not labelled because Prometheus
-    label cardinality on a float would be huge."""
-    _ = composite  # composite goes to logs / DB, not the label set
-    if _METRICS_AVAILABLE:
-        SHADOW_DIFF_RECORDED_TOTAL.labels(
-            test_id=(test_id or "unknown")[:36],
-        ).inc()
 
 
 def record_web_search_provider_error(
@@ -3117,15 +2619,6 @@ def record_artifact_firm_knowledge_ingest_outcome(*, outcome: str) -> None:
     if _METRICS_AVAILABLE:
         ARTIFACT_FIRM_KNOWLEDGE_INGEST_OUTCOME_TOTAL.labels(
             outcome=(outcome or "unknown")[:16],
-        ).inc()
-
-
-def record_artifact_citation_shadow_diff(*, stage: str) -> None:
-    """Phases 3 & 4 rollout — tick when dual-emit sees a structural
-    diff between old and new behavior. ``stage``: render | quality_gate."""
-    if _METRICS_AVAILABLE:
-        ARTIFACT_CITATION_SHADOW_DIFF_TOTAL.labels(
-            stage=(stage or "unknown")[:32],
         ).inc()
 
 
@@ -3202,17 +2695,6 @@ def record_artifact_fact_marker_resolved(*, kind: str) -> None:
     if _METRICS_AVAILABLE:
         ARTIFACT_FACT_MARKER_RESOLVED_TOTAL.labels(
             kind=(kind or "unknown")[:24],
-        ).inc()
-
-
-def record_artifact_quality_gate_v2_rule_triggered(*, rule: str) -> None:
-    """T12.P2 — one of the V2 quality-gate rules fired.
-    ``rule``: per_section_floor | claim_uncited | filler_density.
-    Shadow-only — firing doesn't block the artifact, it tells ops
-    which rule would start rejecting when V2 goes canonical."""
-    if _METRICS_AVAILABLE:
-        ARTIFACT_QUALITY_GATE_V2_RULE_TRIGGERED_TOTAL.labels(
-            rule=(rule or "unknown")[:32],
         ).inc()
 
 

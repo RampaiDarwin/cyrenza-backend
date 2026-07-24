@@ -134,10 +134,10 @@ ABSOLUTE REQUIREMENTS
 2. Every numerical claim and every direct quote carries an inline
    provenance marker OR an explicit flag. Every claim about PRIOR
    FIRM WORK ("we previously concluded X", "the firm's position on Y
-   is Z", "this matter has [not] addressed W") ALSO requires a
+   is Z", "this deal has [not] addressed W") ALSO requires a
    citation marker — see (d) below.
 
-   There are exactly FOUR citation marker formats — pick the one that
+   There are exactly SIX citation marker formats — pick the one that
    matches the source. Do not invent others.
 
    (a) VAULT sources (findings / source extracts from the firm's
@@ -177,21 +177,33 @@ ABSOLUTE REQUIREMENTS
        Example: "Alphabet's market cap is $2.1T [FACT:a1b2c3d4e5f6:google.com:knowledge_graph]."
 
    (d) FIRM sources (prior firm-generated artifacts on the same
-       matter / client / topic, retrieved from firm-knowledge with
+       deal / property / topic, retrieved from Firm Intelligence with
        source_type='firm_generated'):
 
-           [FIRM:<artifact_id>:<matter_id_or_topic>]
+           [FIRM:<artifact_id>:<deal_id_or_topic>]
 
        Required for every claim about prior firm work — "we
        previously concluded X", "the firm's position on Y is Z",
-       "this matter has addressed W", "the firm has produced N
+       "this deal has addressed W", "the firm has produced N
        prior memos on Q". Without this marker, such claims are
        rejected as unverifiable assertions about firm history.
-       The matter_id_or_topic field is a short identifier so the
-       FE can group related markers; use the matter_id when known,
+       The deal_id_or_topic field is a short identifier so the
+       FE can group related markers; use the deal_id when known,
        otherwise a 1-3-word topic slug.
        Example: "We previously concluded the cap-table is
        under-allocated by 1.2pp [FIRM:art-7f3:project-atlas]."
+
+   (e) CONSULT sources (analysis delegated to another CRE skill):
+
+           [CONSULT:<consultation_id>:<from_agent>:<to_agent>]
+
+       Use the marker supplied with the consultation result verbatim.
+
+   (f) COSTAR sources (domain-native CRE market data):
+
+           [COSTAR:<resource_id>:<qualifier>]
+
+       Use only markers returned by the CoStar tool. Never construct one.
 
    If the number is estimated or derived: flag it "[ESTIMATE]" or
    "[ASSUMPTION: basis]". If it is unverifiable: flag "[UNVERIFIED]".
@@ -226,8 +238,9 @@ ABSOLUTE REQUIREMENTS
    containing any number must end with a citation marker or a flag —
    no exceptions. Flags COUNT toward coverage; bare numbers count
    against it. Synthesis quality is measured by the fraction of numeric
-   claims that carry ANY marker ([PROV:...], [WEB:...], [FACT:...], or
-   [FIRM:...]) or flag — at least 80% coverage is required, or the
+   claims that carry ANY registered marker ([PROV:...], [WEB:...],
+   [FACT:...], [CONSULT:...], [FIRM:...], or [COSTAR:...]) or flag —
+   at least 80% coverage is required, or the
    output is rejected. Claims about prior firm work
    without [FIRM:...] markers are treated as missing-marker (counted
    against the 80% coverage and flagged by the reviewer's
@@ -290,47 +303,10 @@ include explanations. The JSON object, fenced, is the entire response.
 # ---------------------------------------------------------------------------
 
 DOMAIN_GUIDANCE: dict[str, str] = {
-    Domain.LEGAL: (
-        "Write with legal rigor. Cite authorities as 'Case Name, citation (Court Year)'. "
-        "Distinguish binding from persuasive authority. Flag open legal risks as "
-        "[LITIGATION RISK] with probability. Assume the reader is a qualified attorney."
-    ),
-    Domain.FINANCE: (
-        "Write for finance professionals. Use standard conventions: multiples expressed "
-        "with 'x' (e.g. 3.5x), bps for basis points, explicit currency and units on every "
-        "number, period convention ('FY24A', 'Q3 ann.'). Show calculations in footnotes "
-        "when non-obvious. Returns, margins, and ratios always on explicit basis."
-    ),
-    Domain.INSURANCE: (
-        "Use insurance conventions: limits/retentions/sub-limits clearly stated, "
-        "per-occurrence vs aggregate distinguished, policy periods as 'YYYY-MM-DD to "
-        "YYYY-MM-DD', coverage triggers named. Flag coverage ambiguities as [WORDING GAP]."
-    ),
     Domain.COMMERCIAL_REAL_ESTATE: (
         "Use CRE conventions: rents in $/sqft/yr or $/sqm/month with currency shown, "
         "cap rates to 25bps precision, LTV/LTC/DSCR explicit, lease expiry profiles "
         "and WALT quantified. Comparable transactions cited with date and source."
-    ),
-    Domain.RESIDENTIAL_REAL_ESTATE: (
-        "Use residential conventions: price per sqm/sqft, erf/plot size, bedrooms/"
-        "bathrooms, rates and levies stated monthly. Comparable sales dated and sourced. "
-        "Adjustments stated as +/- percentage or absolute amount with reason."
-    ),
-    Domain.CONSULTING: (
-        "Write in consulting register — MECE structure, pyramid principle, explicit "
-        "hypothesis and test, 80/20 on every section. Use frameworks only where they "
-        "add insight, never for decoration. No framework acronyms without expansion "
-        "on first use."
-    ),
-    Domain.MARKETING: (
-        "Use marketing conventions: audiences characterized with needs and decision "
-        "criteria, channel mix with spend and outcomes, brand claims anchored to "
-        "proof. Creative described in specifics, never vague adjectives."
-    ),
-    Domain.BUSINESS: (
-        "Write with operator-level specificity: processes named, metrics quantified, "
-        "owners identified, timelines dated. No vague phrases like 'improve efficiency' — "
-        "name the specific process and the specific metric to move."
     ),
     Domain.GENERAL: (
         "Write with professional rigor. Prefer concrete specifics over generic "

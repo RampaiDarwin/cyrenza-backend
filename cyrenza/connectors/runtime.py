@@ -7,14 +7,14 @@ calling agent for immediate reasoning.
 
 Design decisions (see the plan's partnership-model note):
 
-  * **BYO credentials.** Tenants supply their own Westlaw / CapIQ /
-    CoStar keys via the admin credential-upload flow. Cyrenza stores
+  * **BYO credentials.** Tenants supply their own CoStar keys via the
+    admin credential-upload flow. Cyrenza stores
     them encrypted via the existing Fernet envelope pattern on
     :class:`ConnectorConfigRow` — the same infra that powers the
     sync connectors — so no new DB surface is needed.
   * **Free-tier fallback.** Every connector exposes a
     :meth:`query_free` path that uses an open data source (SEC EDGAR,
-    CourtListener, Federal Register) so a tenant without a paid
+    web search) so a tenant without a paid
     subscription still gets useful output. The tool wrapper
     dispatches to ``query_paid`` when credentials are configured and
     falls through to ``query_free`` otherwise.
@@ -48,8 +48,8 @@ class RuntimeQueryItem:
 
     ``citation_marker`` is emitted by the connector itself (not
     reconstructed downstream) so the artifact synthesis layer can
-    copy-paste it into generated text without knowing about CapIQ /
-    Westlaw / CoStar specifics. Marker formats live in
+    copy-paste it into generated text without knowing CoStar specifics.
+    Marker formats live in
     :mod:`cyrenza.tools.artifact_synthesis.provenance`.
     """
 
@@ -88,11 +88,6 @@ class BaseRuntimeConnector(ABC):
     # Connector identifier — mirrors the sync BaseConnector contract
     # so the registry can house both types behind one lookup surface.
     connector_type: str = ""
-
-    # Industries this connector serves — used by the agent-YAML
-    # renderer to decide which agents get the tool in their default
-    # loadout. Keeps finance tools out of legal agents, etc.
-    industries: tuple[str, ...] = ()
 
     # Rough per-query estimated cost. Populated per subclass; feeds
     # :func:`check_and_reserve` on every paid call.

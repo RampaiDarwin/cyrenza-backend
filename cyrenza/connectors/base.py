@@ -56,9 +56,9 @@ class SyncResult:
     source_metadata: dict[str, Any] = field(default_factory=dict)
     # Phase H.7 — resource-type granularity for the incomplete-followup
     # release path. When the connector touched a discrete set of
-    # resource types (e.g. ``["court_filings", "deposition_transcripts"]``
-    # for a Clio sync), it lists them here so an agent waiting on
-    # ``connector:clio:court_filings`` only fires when court_filings
+    # resource types (e.g. ``["leases", "rent_rolls"]``
+    # for a deal-document sync), it lists them here so an agent waiting on
+    # ``connector:google_drive:rent_rolls`` only fires when rent_rolls
     # actually moved. Empty list = the connector doesn't report
     # resource granularity (older connectors degrade to type-level
     # release only).
@@ -109,7 +109,7 @@ class BaseConnector(ABC):
     @property
     @abstractmethod
     def connector_type(self) -> str:
-        """Unique identifier, e.g. 'quickbooks', 'clio', 'hubspot'."""
+        """Unique identifier, e.g. 'gmail', 'google_drive', 'onedrive'."""
 
     @property
     @abstractmethod
@@ -125,11 +125,6 @@ class BaseConnector(ABC):
     def required_scopes(self) -> list[str]:
         """OAuth2 scopes required by this connector. Override if needed."""
         return []
-
-    @property
-    @abstractmethod
-    def industries(self) -> list[str]:
-        """Industries this connector serves, e.g. ['finance']."""
 
     @abstractmethod
     async def authenticate(
@@ -191,18 +186,17 @@ class BaseConnector(ABC):
         classification through here so each chunk lands in Weaviate
         tagged with the right ``firm_knowledge_class``:
 
-          * Matter docs / firm-authored emails →
+          * Deal memos / firm-authored emails →
             ``firm_authored_legacy`` (the firm produced it, satisfies
             Verification-Before-Denial).
           * Counterparty / vendor / regulator correspondence →
             ``firm_received`` (visible but doesn't count as firm work).
-          * Court opinions / public-domain references →
+          * Appraisals / public-domain references →
             ``external_reference``.
 
         ``provenance_source`` defaults to ``connector_sync`` — the
         canonical signal for "this came from a scheduled connector
-        pull". A webhook-driven realtime ingest can override to
-        ``connector_realtime``.
+        pull".
 
         Returns the file_id of the created VaultFileRow.
         """

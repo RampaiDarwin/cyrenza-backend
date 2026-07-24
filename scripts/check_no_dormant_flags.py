@@ -103,16 +103,8 @@ _ALLOWLIST: dict[str, tuple[Category, str]] = {
         "PII-redact audit logs; enabled per environment regulatory need.",
     ),
 
-    # --- Kill switches (feature runs unconditionally in code) ---------
-    "vault_embedding_budget_enforced": (
-        "kill_switch",
-        "Observability-only initial rollout of the byte-budget "
-        "limiter; ledger writes happen unconditionally.",
-    ),
-
     # --- Cost gates (real money per call) ------------------------------
-    # Remediation Phase 2b (April 2026) removed
-    # ``artifact_synthesis_aggressive_retry`` — it was documented as a
+    # ``artifact_synthesis_aggressive_retry`` was removed because it described a
     # third-retry Opus path but never wired to any code. The Phase 2a
     # failure-classification contract caps synthesis at two attempts.
     # 2026-07-02: ``ocr_vision_llm_fallback`` flipped default-ON (capability-
@@ -123,29 +115,6 @@ _ALLOWLIST: dict[str, tuple[Category, str]] = {
         "Hypothetical-Document Embeddings adds an LLM call before "
         "every query; tenants opt in for RAG quality boost.",
     ),
-    "deadline_extraction_enabled": (
-        "cost_gate",
-        "Haiku classifier per ingested document for deadline "
-        "extraction; tenants opt in (law firms, regulated ops).",
-    ),
-    "delegation_ab_eval_enabled": (
-        "cost_gate",
-        "T-AE P0.6 delegate_agent A/B eval — doubles the weekly "
-        "eval LLM spend by running each prompt in both delegation "
-        "modes. Opt-in so staging can validate the harness before "
-        "production absorbs the extra cost.",
-    ),
-
-    # --- Env dependency (requires external config) --------------------
-    "watcher_email_for_high_severity": (
-        "env_dependency",
-        "Requires SMTP config; no-op without it.",
-    ),
-    "watcher_slack_for_high_severity": (
-        "env_dependency",
-        "Requires Slack adapter config per tenant.",
-    ),
-
 }
 
 

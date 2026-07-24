@@ -152,7 +152,6 @@ _OPTIONAL_KEYWORD_TO_BUCKET: dict[str, tuple[str, ...]] = {
     "methodology": ("data_sources", "assumptions"),
     "appendix": ("extras",),
     "regulat": ("extras", "assumptions"),
-    "legal": ("extras",),
 }
 
 

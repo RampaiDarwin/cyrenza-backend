@@ -34,7 +34,6 @@ async def list_workspaces(
             "name": w.name,
             "slug": w.slug,
             "description": w.description,
-            "industry": w.industry,
             "is_personal": w.is_personal,
             "owner_id": w.owner_id,
             "created_at": w.created_at,
@@ -67,7 +66,6 @@ async def create_workspace(
         slug=slug,
         description=body.get("description"),
         owner_id=auth.user_id,
-        industry=body.get("industry"),
     )
     session.add(workspace)
 
@@ -103,7 +101,6 @@ async def get_workspace(
         "name": ws.name,
         "slug": ws.slug,
         "description": ws.description,
-        "industry": ws.industry,
         "is_personal": ws.is_personal,
         "owner_id": ws.owner_id,
         "settings": ws.settings,
@@ -147,7 +144,7 @@ async def update_workspace_settings(
     body = await request.json()
     current = ws.settings or {}
 
-    allowed_keys = {"default_agent_id", "default_industry"}
+    allowed_keys = {"default_agent_id"}
     for key in allowed_keys:
         if key in body:
             current[key] = body[key]

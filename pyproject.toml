@@ -1,7 +1,7 @@
 [project]
 name = "cyrenza"
 version = "4.0.0"
-description = "Enterprise AI Agent Platform — one service, one process"
+description = "CRE intelligence and transaction execution backend"
 requires-python = ">=3.11"
 dependencies = [
     # Web framework
@@ -47,7 +47,7 @@ dependencies = [
     "PyMuPDF>=1.24.0",
     "pdfplumber>=0.11.0",
 
-    # Web page text extraction (T11.P2 web_fetch_url)
+    # Web page text extraction
     "trafilatura>=1.12.0",
     "html2text>=2024.2.26",
 
@@ -69,11 +69,7 @@ dev = [
     "aiosqlite>=0.20.0",
     "pytest-cov>=6.0.0",
     "ruff>=0.8.0",
-    # 2026-05 — property-based testing for SSE wire invariants.
-    # Locks the lifecycle contract (one stop per block, ordering,
-    # tool_use_id correlation) under random fuzz so future regressions
-    # cannot slip the kind of "tool blocks duplicate-close" bug that
-    # shipped in the agentic-loop refactor.
+    # Property-based testing for SSE wire invariants.
     "hypothesis>=6.150.0",
 ]
 
@@ -90,13 +86,15 @@ testpaths = ["tests"]
 python_files = "test_*.py"
 markers = [
     "integration: tests that require real API keys and infrastructure (deselect with '-m not integration')",
-    "quality_beats: per-industry end-to-end response quality checks; slow + expensive, skipped in regular CI (run with '-m quality_beats')",
-    "replay_smoke: Phase B5 replay-corpus smoke subset — routes representative requests through the real router with stubbed embeddings. Runs on every PR via the replay-smoke CI job.",
-    "replay_full: Phase B5 full replay corpus — nightly sweep of every YAML fixture with real LLM routing. Runs via nightly-workload.yml (gated on CYRENZA_REPLAY_REAL_LLM=1).",
-    "chaos: Phase B5 fault-injection tests (provider killed, tool timeout, malformed output, breaker open, DB disconnect). Weekly via chaos-weekly.yml + workflow_dispatch.",
+    "chaos: fault-injection tests for provider, tool, database, and circuit-breaker failures",
     "real_db: tests that need a real PostgreSQL instance (RLS enforcement, schema drift detector). Run via the rls-integration CI job; require CYRENZA_TEST_DB_URL or default to postgresql://postgres:postgres@localhost:5432/cyrenza_test.",
     "real_redis: tests that need a real Redis instance (rate-limit atomicity, pool exhaustion, outage fallback). Run via the rate-limit-integration CI job; require CYRENZA_TEST_REDIS_URL or default to redis://localhost:6379/15.",
-    "e2e: full-stack end-to-end proof against a RUNNING app on real infra + a real model (Phase 2). Requires CYRENZA_E2E_BASE_URL; skips otherwise. Runs nightly / on demand, not on every PR.",
+    "e2e: full-stack CRE transaction proof against a running app and real infrastructure",
+]
+filterwarnings = [
+    "ignore:builtin type SwigPyPacked has no __module__ attribute:DeprecationWarning",
+    "ignore:builtin type SwigPyObject has no __module__ attribute:DeprecationWarning",
+    "ignore:builtin type swigvarlink has no __module__ attribute:DeprecationWarning",
 ]
 
 [tool.ruff]

@@ -153,7 +153,6 @@ async def signup(body: SignupRequest, session=Depends(get_session)):
             id=tenant_id,
             name=body.tenant_name or f"{body.first_name or body.email.split('@')[0]}'s Organization",
             slug=f"org-{tenant_id[:8]}",
-            enabled_industries=body.industries or [],
         )
         session.add(tenant)
 
@@ -184,19 +183,15 @@ async def signup(body: SignupRequest, session=Depends(get_session)):
         session.add(workspace)
         await session.flush()
 
-        # T-AE Phase 1 P1.3 + P1.4 — seed industry defaults (house style
-        # + workflow library). Failures are best-effort + do not block
-        # signup: the bootstrap function catches per-row errors and
-        # returns a result summary.
+        # Install the CRE house style without making signup depend on it.
         try:
-            from cyrenza.rollout.bootstrap import install_defaults_for_tenant
+            from cyrenza.knowledge.house_style_defaults import (
+                install_house_style_for_tenant,
+            )
 
-            await install_defaults_for_tenant(
+            await install_house_style_for_tenant(
                 tenant_id=tenant_id,
-                industries=body.industries or [],
                 session=session,
-                workspace_id=workspace_id,
-                user_id=user_id,
             )
         # rationale: bootstrap best-effort; failures must not block signup
         except Exception as bootstrap_exc:

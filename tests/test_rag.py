@@ -42,9 +42,9 @@ class TestChunkText:
 
     def test_domain_field_propagated(self):
         text = "Contract review for tenant lease agreement."
-        chunks = chunk_text(text, source_id="f1", source_name="contract.txt", domain="legal")
+        chunks = chunk_text(text, source_id="f1", source_name="lease.txt", domain="commercial_real_estate")
         assert len(chunks) >= 1
-        assert chunks[0]["domain"] == "legal"
+        assert chunks[0]["domain"] == "commercial_real_estate"
 
     def test_chunk_has_required_fields(self):
         text = "Some content for testing field structure."
@@ -72,7 +72,7 @@ class TestChunkHierarchical:
         text = "Section 1: Introduction to financial modeling.\n\n" * 50
         text += "Section 2: Advanced valuation techniques.\n\n" * 50
         chunks = chunk_hierarchical(
-            text, source_id="f1", source_name="finance.txt",
+            text, source_id="f1", source_name="underwriting.txt",
             parent_size=200, child_size=50,
         )
         parents = [c for c in chunks if c.get("chunk_type") == "parent"]
@@ -83,10 +83,10 @@ class TestChunkHierarchical:
     def test_domain_propagated(self):
         text = "Insurance policy terms and conditions with multiple clauses."
         chunks = chunk_hierarchical(
-            text, source_id="f1", source_name="policy.txt", domain="insurance",
+            text, source_id="f1", source_name="lease.txt", domain="commercial_real_estate",
         )
         for chunk in chunks:
-            assert chunk.get("domain") == "insurance"
+            assert chunk.get("domain") == "commercial_real_estate"
 
     def test_contextual_headers_included(self):
         text = "# Contract Review\n\nThis is a detailed contract review document.\n\n" * 20

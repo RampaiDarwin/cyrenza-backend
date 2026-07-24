@@ -50,18 +50,16 @@ class TestWorkspaceCreation:
         ws = WorkspaceRow(
             id=workspace_id,
             tenant_id=tenant_id,
-            name="Finance Team",
-            slug="finance-team",
+            name="Acquisitions Team",
+            slug="acquisitions-team",
             owner_id=user_id,
-            industry="finance",
         )
         db_session.add(ws)
         await db_session.commit()
 
         found = await db_session.get(WorkspaceRow, workspace_id)
         assert found is not None
-        assert found.name == "Finance Team"
-        assert found.industry == "finance"
+        assert found.name == "Acquisitions Team"
         assert found.owner_id == user_id
 
     @pytest.mark.asyncio

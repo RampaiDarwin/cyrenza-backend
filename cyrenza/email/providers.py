@@ -232,8 +232,8 @@ async def send_email(
     body_text: str,
 ) -> dict:
     """Convenience wrapper — fetches the configured provider and
-    sends once. Used by :mod:`cyrenza.scheduler.brief_delivery` + any
-    future caller (password-reset, invite emails) that wants one-line
+    sends once. Used by password-reset, invite, and future notification
+    callers that want one-line
     send + structured result."""
     provider = get_email_provider()
     return await provider.send_email(

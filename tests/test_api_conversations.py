@@ -62,14 +62,11 @@ class TestGetConversation:
         assert resp.status_code == 404
 
 
-class TestConversationDetailMatterFields:
-    """Phase H — conversation detail surfaces matter_id +
-    matter_entity_type + matter_entity_id when the conversation is
-    linked to a matter, so FE doesn't have to do client-side
-    resolveMatterIdByEntity. NULL on non-matter conversations."""
+class TestConversationDetailDealField:
+    """Conversation detail carries its CRE deal directly."""
 
     @pytest.mark.asyncio
-    async def test_non_matter_conversation_has_null_matter_fields(
+    async def test_home_conversation_has_null_deal_id(
         self, test_client,
     ) -> None:
         from cyrenza.models import ConversationRow
@@ -77,7 +74,7 @@ class TestConversationDetailMatterFields:
         factory = test_client._transport.app.state.session_factory_test
         async with factory() as session:
             session.add(ConversationRow(
-                id="conv-no-matter",
+                id="conv-home",
                 tenant_id="test-tenant-456",
                 workspace_id="test-ws-001",
                 user_id="test-user-123",
@@ -87,59 +84,47 @@ class TestConversationDetailMatterFields:
             await session.commit()
 
         resp = await test_client.get(
-            "/v1/conversations/conv-no-matter",
+            "/v1/conversations/conv-home",
             headers=auth_headers(),
         )
         assert resp.status_code == 200
         body = resp.json()
-        assert body["matter_id"] is None
-        assert body["matter_entity_type"] is None
-        assert body["matter_entity_id"] is None
+        assert body["deal_id"] is None
 
     @pytest.mark.asyncio
-    async def test_matter_anchored_conversation_returns_matter_fields(
+    async def test_deal_conversation_returns_deal_id(
         self, test_client,
     ) -> None:
-        from cyrenza.matters import resolve_matter
-        from cyrenza.models import (
-            ConversationRow,
-            MatterConversationLinkRow,
-        )
+        from cyrenza.models import ConversationRow, DealRow
 
         factory = test_client._transport.app.state.session_factory_test
         async with factory() as session:
-            matter = await resolve_matter(
+            deal = DealRow(
+                id="deal-aurora",
                 tenant_id="test-tenant-456",
-                entity_type="matter",
-                entity_id="aurora",
-                db=session,
                 workspace_id="test-ws-001",
+                name="Aurora Industrial Acquisition",
+                deal_type="acquisition",
             )
+            session.add(deal)
             session.add(ConversationRow(
-                id="conv-matter",
+                id="conv-deal",
                 tenant_id="test-tenant-456",
                 workspace_id="test-ws-001",
                 user_id="test-user-123",
+                deal_id=deal.id,
                 agent_id="test-analyst",
                 title="Aurora chat",
             ))
-            session.add(MatterConversationLinkRow(
-                matter_id=matter.id,
-                conversation_id="conv-matter",
-                tenant_id="test-tenant-456",
-            ))
             await session.commit()
-            matter_id = matter.id
 
         resp = await test_client.get(
-            "/v1/conversations/conv-matter",
+            "/v1/conversations/conv-deal",
             headers=auth_headers(),
         )
         assert resp.status_code == 200
         body = resp.json()
-        assert body["matter_id"] == matter_id
-        assert body["matter_entity_type"] == "matter"
-        assert body["matter_entity_id"] == "aurora"
+        assert body["deal_id"] == "deal-aurora"
 
 
 class TestDeleteConversation:

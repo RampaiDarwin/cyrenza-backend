@@ -64,3 +64,47 @@ class TestChatCompletions:
             },
         )
         assert resp.status_code in (404, 403)
+
+    @pytest.mark.asyncio
+    async def test_concierge_selects_internal_skill_autonomously(self, test_client):
+        captured = {}
+        mock_redis = AsyncMock()
+
+        async def _run_pipeline_sync(**kwargs):
+            captured["request"] = kwargs["request"]
+            return {"ok": True}
+
+        with (
+            patch(
+                "cyrenza.pipeline.stream.run_pipeline_sync",
+                side_effect=_run_pipeline_sync,
+            ),
+            patch("cyrenza.routers.chat.get_redis", return_value=mock_redis),
+        ):
+            resp = await test_client.post(
+                "/v1/chat/completions",
+                headers=auth_headers(),
+                json={
+                    "message": "Underwrite this acquisition.",
+                    "stream": False,
+                    "workspace_id": "test-ws-001",
+                    "agent_id": "cyrenza-concierge",
+                },
+            )
+        assert resp.status_code == 200, resp.text
+        assert captured["request"].agent_id is None
+
+    @pytest.mark.asyncio
+    async def test_direct_internal_skill_selection_is_rejected(self, test_client):
+        resp = await test_client.post(
+            "/v1/chat/completions",
+            headers=auth_headers(),
+            json={
+                "message": "Underwrite this acquisition.",
+                "stream": False,
+                "workspace_id": "test-ws-001",
+                "agent_id": "cre-underwriting",
+            },
+        )
+        assert resp.status_code == 403
+        assert "internal skills" in resp.json()["detail"]

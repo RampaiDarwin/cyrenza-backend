@@ -1,11 +1,8 @@
-"""CI gate: freeze the ruff lint count so new violations can't creep in.
+"""CI gate: freeze the Ruff lint count so new violations cannot creep in.
 
-The 2026-06-04 cleanup took ruff from 3,448 -> ~500 (auto-fix of imports /
-pyupgrade / unused-imports + a FastAPI-aware B008 config). The remainder is a
-manual tail (N806 domain variable names, B904 exception chaining, F841, E402
-lazy imports, naming conventions) that is low-ROI / risky to mass-edit right
-now. This records the current per-RULE count and fails when any rule's count
-goes UP — a cheap regression gate that doesn't force the full cleanup today.
+The remaining findings are established naming, exception-chaining, lazy-import,
+and test-style debt that is risky to rewrite as part of the CRE product reset.
+This records the current per-rule count and fails when any rule's count rises.
 
 Reductions are rewarded: ``test_ruff_baseline_not_stale`` reminds you to
 ratchet the baseline DOWN as you fix things, so regressions can't creep back.
@@ -25,39 +22,38 @@ from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# Baseline captured 2026-06-04 after the P2 ruff cleanup. ruff rule code ->
+# Baseline ratcheted after the CRE reset. Ruff rule code ->
 # MAXIMUM acceptable count across the repo (cyrenza/ + tests/). New violations
 # (count up) fail CI; reductions should be ratcheted down here. The long-lived
 # goal is for every entry to decay toward zero.
 _RUFF_BASELINE: dict[str, int] = {
-    "N806": 167,  # non-lowercase var (mostly domain names: matrices, models)
-    "B904": 52,   # raise-without-from — ratcheted 53->52 (gdpr export now chains `from e`)
-    "F841": 52,   # ratcheted 2026-07-02   # unused variable ruff couldn't auto-fix — needs judgment
-    "F401": 27,   # ratcheted 45->27, 2026-07-02 debt burn   # unused import (incl. intentional re-exports in 3 __init__.py)
-    "I001": 5,    # ratcheted 38->5, 2026-07-02   # unsorted imports (in files excluded from the auto-fix pass)
-    "E402": 22,   # module-import-not-at-top (often deliberate lazy imports)
-    "B017": 20,   # ratcheted 21->20, 2026-07-02   # assert pytest.raises(Exception) — too broad, in tests
-    "B007": 14,   # unused loop control variable
-    "N814": 13,   # camelcase-imported-as-constant
+    "N806": 88,   # non-lowercase variable
+    "B904": 41,   # raise-without-from
+    "F841": 30,   # unused variable
+    "F401": 21,   # unused import
+    "E402": 17,   # module-import-not-at-top
+    "B017": 9,    # broad pytest.raises(Exception)
+    "B007": 3,    # unused loop control variable
+    "N814": 6,    # camelcase-imported-as-constant
     "UP017": 0,   # ratcheted 2026-07-02  # datetime.timezone.utc (in excluded files)
-    "B905": 9,    # zip-without-explicit-strict
+    "B905": 6,    # zip-without-explicit-strict
     "N802": 5,    # ratcheted 8->5, 2026-07-02 (mini-DSL scripts noqa'd)    # invalid-function-name
     "N803": 7,    # invalid-argument-name
     "N818": 7,    # error-suffix-on-exception-name
-    "E701": 6,    # multiple-statements-on-one-line-colon
-    "F821": 6,    # undefined-name (runtime-safe forward-refs; see test_no_undefined_names)
+    "E701": 0,    # multiple-statements-on-one-line-colon
+    "F821": 4,    # undefined-name
     "E731": 5,    # lambda-assignment
-    "E702": 4,    # multiple-statements-on-one-line-semicolon
-    "E712": 3,    # true-false-comparison
+    "E702": 0,    # multiple-statements-on-one-line-semicolon
+    "E712": 1,    # true-false-comparison
     "E741": 2,    # ratcheted 3->2, 2026-07-02    # ambiguous-variable-name
     "B023": 1,    # function-uses-loop-variable
-    "F811": 0,    # ratcheted 1->0, 2026-07-02 (dead dup route + dup test removed)    # redefined-while-unused
+    "F811": 0,    # redefined-while-unused
     "N817": 1,    # camelcase-imported-as-acronym
-    "UP007": 1,   # non-pep604-annotation-union
+    "UP007": 0,   # non-pep604-annotation-union
     "UP031": 1,   # printf-string-formatting
     "UP035": 0,   # ratcheted 2026-07-02   # deprecated-import
     "UP037": 0,   # ratcheted 2026-07-02   # quoted-annotation
-    "UP041": 0,   # ratcheted 2026-07-02   # timeout-error-alias
+    "UP041": 0,   # timeout-error-alias
 }
 
 _STAT_RE = re.compile(r"^\s*(\d+)\s+([A-Z]+\d+)\b")

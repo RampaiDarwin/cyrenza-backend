@@ -23,7 +23,7 @@ import structlog
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cyrenza.models import MemoryRow, UserRow, WorkspaceRow
+from cyrenza.models import MemoryRow, UserRow
 
 logger = structlog.get_logger(__name__)
 
@@ -96,13 +96,7 @@ async def synthesize_user_profile(
             or user.email.split("@")[0]
         )
         role = user.role or "user"
-
-    workspace_industry = ""
     workspace_id = rows[0].workspace_id if rows else ""
-    if workspace_id:
-        ws = await db.get(WorkspaceRow, workspace_id)
-        if ws and getattr(ws, "industry", ""):
-            workspace_industry = ws.industry
 
     # --- 3. Compose the LLM prompt ------------------------------------
     memories_block = "\n".join(
@@ -113,8 +107,6 @@ async def synthesize_user_profile(
         identity_bits.append(f"name={display_name}")
     if role:
         identity_bits.append(f"role={role}")
-    if workspace_industry:
-        identity_bits.append(f"industry={workspace_industry}")
     identity_line = ", ".join(identity_bits) or "no identity fields available"
 
     prompt = (

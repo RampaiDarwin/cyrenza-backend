@@ -14,7 +14,7 @@ Covers:
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -42,6 +42,15 @@ def _mock_redis_ok(slot_count: int = 1):
     return redis
 
 
+def _mock_db():
+    db = MagicMock()
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = []
+    db.execute = AsyncMock(return_value=result)
+    db.flush = AsyncMock()
+    return db
+
+
 # =============================================================================
 # admission.check_batch_admission
 # =============================================================================
@@ -67,7 +76,7 @@ class TestCheckBatchAdmission:
         ):
             result = await check_batch_admission(
                 tenant_id="t-1", file_count=10,
-                db=AsyncMock(), redis=_mock_redis_ok(),
+                db=_mock_db(), redis=_mock_redis_ok(),
             )
         assert not result.ok
         assert result.reason == REASON_QUOTA
@@ -94,7 +103,7 @@ class TestCheckBatchAdmission:
         ):
             result = await check_batch_admission(
                 tenant_id="t-1", file_count=1000,
-                db=AsyncMock(), redis=_mock_redis_ok(),
+                db=_mock_db(), redis=_mock_redis_ok(),
             )
         assert not result.ok
         assert result.reason == REASON_SPEND
@@ -123,7 +132,7 @@ class TestCheckBatchAdmission:
         ):
             result = await check_batch_admission(
                 tenant_id="t-1", file_count=5,
-                db=AsyncMock(), redis=redis,
+                db=_mock_db(), redis=redis,
             )
         assert not result.ok
         assert result.reason == REASON_CONCURRENCY
@@ -154,7 +163,7 @@ class TestCheckBatchAdmission:
         ):
             result = await check_batch_admission(
                 tenant_id="t-1", file_count=5,
-                db=AsyncMock(), redis=redis,
+                db=_mock_db(), redis=redis,
             )
         assert result.ok
         assert result.slot_ttl_seconds is None

@@ -91,9 +91,7 @@ def require_org_role(auth: AuthContext, roles: list[str]):
 
 def require_admin(auth: AuthContext):
     # ``owner`` outranks ``admin`` (full firm-owner privileges) and must pass
-    # every admin gate — e.g. a firm owner seeding firm knowledge or managing
-    # tenants. Excluding it locked owners out of ALL require_admin endpoints
-    # (eval, firm-knowledge admin + seeding, quotas, debug, benchmarks, etc.).
+    # every admin gate, including Firm Intelligence, quotas, and security.
     if auth.role not in ("owner", "admin", "super_admin"):
         raise HTTPException(403, "Admin access required")
 
@@ -265,13 +263,13 @@ async def require_workspace_member(
 async def list_user_visible_workspace_ids(
     *, tenant_id: str, user_id: str, session,
 ) -> list[str]:
-    """Phase H — return every workspace_id in ``tenant_id`` the user can
+    """Return every workspace_id in ``tenant_id`` the user can
     see, by either owning it (covers the personal-workspace default
     case) or being a member of it (covers shared-workspace
     collaboration).
 
     This is the canonical "what's mine to see" filter for any
-    matter / inbox / brief query that's per-user. Tenant-only
+    user-scoped product query. Tenant-only
     filtering would leak across users in the same tenant; this
     function is the workspace-membership clause those queries
     should join through.
@@ -281,7 +279,7 @@ async def list_user_visible_workspace_ids(
     behaviour for a brand-new user without their personal workspace
     set up yet.
     """
-    from sqlalchemy import or_, select
+    from sqlalchemy import and_, or_, select
 
     from cyrenza.models import WorkspaceMemberRow, WorkspaceRow
 
@@ -291,9 +289,12 @@ async def list_user_visible_workspace_ids(
         .where(
             or_(
                 WorkspaceRow.owner_id == user_id,
-                WorkspaceRow.id.in_(
-                    select(WorkspaceMemberRow.workspace_id)
-                    .where(WorkspaceMemberRow.user_id == user_id)
+                and_(
+                    WorkspaceRow.is_personal.is_(False),
+                    WorkspaceRow.id.in_(
+                        select(WorkspaceMemberRow.workspace_id)
+                        .where(WorkspaceMemberRow.user_id == user_id)
+                    ),
                 ),
             )
         )

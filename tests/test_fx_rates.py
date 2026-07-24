@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from cyrenza.finance.fx_rates import (
+from cyrenza.cre.fx_rates import (
     FxRateResult,
     FxRateUnavailable,
     get_fx_rate,
@@ -42,7 +42,7 @@ _SAMPLE_PAYLOAD = {
 @pytest.fixture
 def mock_httpx_success():
     """Patch httpx so all FX calls return _SAMPLE_PAYLOAD."""
-    with patch("cyrenza.finance.fx_rates.httpx.AsyncClient") as mock_client:
+    with patch("cyrenza.cre.fx_rates.httpx.AsyncClient") as mock_client:
         mock_resp = MagicMock()
         mock_resp.json.return_value = _SAMPLE_PAYLOAD
         mock_resp.raise_for_status = MagicMock()
@@ -55,9 +55,9 @@ def mock_httpx_success():
 @pytest.fixture
 def mock_redis_unavailable():
     """Patch Redis so cache always misses (forces fresh API hit)."""
-    with patch("cyrenza.finance.fx_rates._redis_get",
+    with patch("cyrenza.cre.fx_rates._redis_get",
                new_callable=AsyncMock, return_value=None):
-        with patch("cyrenza.finance.fx_rates._redis_set",
+        with patch("cyrenza.cre.fx_rates._redis_set",
                    new_callable=AsyncMock, return_value=None):
             yield
 
@@ -141,7 +141,7 @@ async def test_empty_currency_code_raises():
 async def test_api_unreachable_raises_typed_error(mock_redis_unavailable):
     """When httpx fails the wrapper must raise FxRateUnavailable."""
     import httpx
-    with patch("cyrenza.finance.fx_rates.httpx.AsyncClient") as mock_client:
+    with patch("cyrenza.cre.fx_rates.httpx.AsyncClient") as mock_client:
         instance = AsyncMock()
         instance.get = AsyncMock(side_effect=httpx.ConnectError("boom"))
         mock_client.return_value.__aenter__.return_value = instance
@@ -152,7 +152,7 @@ async def test_api_unreachable_raises_typed_error(mock_redis_unavailable):
 @pytest.mark.asyncio
 async def test_malformed_payload_raises(mock_redis_unavailable):
     """Empty / missing 'rates' key must raise FxRateUnavailable."""
-    with patch("cyrenza.finance.fx_rates.httpx.AsyncClient") as mock_client:
+    with patch("cyrenza.cre.fx_rates.httpx.AsyncClient") as mock_client:
         mock_resp = MagicMock()
         mock_resp.json.return_value = {"date": "2026-05-03"}  # no rates key
         mock_resp.raise_for_status = MagicMock()
@@ -189,10 +189,10 @@ def test_footnote_carries_rate_pair_and_date():
 async def test_cache_hit_skips_http():
     """Cached payload bypasses httpx entirely."""
     import json
-    with patch("cyrenza.finance.fx_rates._redis_get",
+    with patch("cyrenza.cre.fx_rates._redis_get",
                new_callable=AsyncMock,
                return_value=json.dumps(_SAMPLE_PAYLOAD)):
-        with patch("cyrenza.finance.fx_rates.httpx.AsyncClient") as mock_client:
+        with patch("cyrenza.cre.fx_rates.httpx.AsyncClient") as mock_client:
             result = await get_fx_rate_with_metadata("EUR", "USD")
             assert result.rate == pytest.approx(1.0850, rel=1e-4)
             mock_client.assert_not_called()
@@ -203,7 +203,7 @@ async def test_corrupt_cache_falls_through_to_http(
     mock_httpx_success, mock_redis_unavailable,
 ):
     """Malformed cache value (bad JSON) must trigger a fresh fetch."""
-    with patch("cyrenza.finance.fx_rates._redis_get",
+    with patch("cyrenza.cre.fx_rates._redis_get",
                new_callable=AsyncMock, return_value="not-json{"):
         result = await get_fx_rate_with_metadata("EUR", "USD")
         assert result.rate == pytest.approx(1.0850, rel=1e-4)

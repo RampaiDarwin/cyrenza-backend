@@ -1,7 +1,7 @@
 id: foreclosure_reo_memo
 name: Foreclosure / REO Specialist Memo
 guidance: >-
-  Specialist deliverable for residential real estate
+  Specialist deliverable for commercial real estate
   foreclosure + REO (real estate owned) workflows. Covers
   pre-foreclosure short-sale evaluation, foreclosure-process
   navigation, REO-property-disposition strategy, asset-
@@ -10,7 +10,7 @@ guidance: >-
   residential template set — REO + foreclosure has unique
   legal-process timelines, lender-relationship dynamics, and
   property-condition considerations.
-vertical: residential_real_estate
+vertical: commercial_real_estate
 sub_domain: Distressed / REO
 region: US
 aliases:

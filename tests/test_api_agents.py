@@ -22,17 +22,18 @@ class TestListAgents:
         assert resp.status_code == 200
         data = resp.json()
         assert isinstance(data, list)
-        assert len(data) >= 1
+        assert [agent["agent_id"] for agent in data] == ["cyrenza-concierge"]
 
     @pytest.mark.asyncio
     async def test_list_agents_filter_by_industry(self, test_client):
         resp = await test_client.get(
-            "/v1/agents?industry=finance", headers=auth_headers(),
+            "/v1/agents?industry=commercial_real_estate", headers=auth_headers(),
         )
         assert resp.status_code == 200
         data = resp.json()
+        assert [agent["agent_id"] for agent in data] == ["cyrenza-concierge"]
         for agent in data:
-            assert agent["industry"] == "finance"
+            assert agent["industry"] == "commercial_real_estate"
 
     @pytest.mark.asyncio
     async def test_list_agents_response_shape(self, test_client):
@@ -52,12 +53,19 @@ class TestGetAgent:
     @pytest.mark.asyncio
     async def test_get_agent_found(self, test_client):
         resp = await test_client.get(
-            "/v1/agents/test-analyst", headers=auth_headers(),
+            "/v1/agents/cyrenza-concierge", headers=auth_headers(),
         )
         assert resp.status_code == 200
         data = resp.json()
-        assert data["agent_id"] == "test-analyst"
-        assert data["name"] == "Test Financial Analyst"
+        assert data["agent_id"] == "cyrenza-concierge"
+        assert data["name"] == "Cyrenza"
+
+    @pytest.mark.asyncio
+    async def test_get_internal_skill_not_exposed(self, test_client):
+        resp = await test_client.get(
+            "/v1/agents/cre-valuation", headers=auth_headers(),
+        )
+        assert resp.status_code == 404
 
     @pytest.mark.asyncio
     async def test_get_agent_not_found(self, test_client):

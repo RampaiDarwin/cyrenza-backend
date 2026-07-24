@@ -2,7 +2,11 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
-from cyrenza.agents.registry import AgentRegistry
+from cyrenza.agents.registry import (
+    CRE_CONCIERGE_AGENT_ID,
+    CRE_CONCIERGE_AGENT_NAME,
+    AgentRegistry,
+)
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.models import AgentInfo
 
@@ -39,25 +43,20 @@ async def _resolve_agent_allowlist(
     auth: AuthContext,
     session,
     workspace_id: str | None,
-) -> tuple[list[str], list[str]]:
-    """Compute (enabled_industries, disabled_agents) for the caller.
+) -> list[str]:
+    """Compute the disabled CRE skills for the caller.
 
     Two-tier filtering:
-      * Tenant tier — tenant.enabled_industries +
-        tenant.settings.disabled_agents (existing behaviour)
+      * Firm tier — tenant.settings.disabled_agents
       * Workspace tier — when ``workspace_id`` is provided, the union of
         the tenant's disabled list AND the workspace's
         ``settings.disabled_agents`` JSON list applies. Workspace admins
         can disable specific agents within their workspace beyond the
         tenant-level rules.
-
-    Returns (enabled_industries, effective_disabled_agents). The agent
-    registry consumes the second list to filter the agent fleet.
     """
     from cyrenza.models import TenantRow, WorkspaceRow
 
     tenant = await session.get(TenantRow, auth.tenant_id)
-    enabled = tenant.enabled_industries if tenant else []
     tenant_disabled = list(
         (tenant.settings or {}).get("disabled_agents", []) if tenant else []
     )
@@ -67,7 +66,7 @@ async def _resolve_agent_allowlist(
             ws_disabled = list((ws.settings or {}).get("disabled_agents", []))
             # Union — both tiers' disable lists apply.
             tenant_disabled = sorted(set(tenant_disabled) | set(ws_disabled))
-    return enabled, tenant_disabled
+    return tenant_disabled
 
 
 @router.get("/agents", response_model=list[AgentInfo])
@@ -94,26 +93,15 @@ async def list_agents(
             workspace_id, auth, session, min_role="viewer",
         )
 
-    enabled, disabled = await _resolve_agent_allowlist(
+    disabled = await _resolve_agent_allowlist(
         auth, session, workspace_id,
     )
-    agents = registry.get_for_tenant(enabled, disabled)
+    skills = registry.get_for_tenant(disabled)
 
     if industry:
-        agents = [a for a in agents if a.industry == industry]
+        skills = [a for a in skills if a.industry == industry]
 
-    return [
-        AgentInfo(
-            agent_id=a.agent_id,
-            name=a.name,
-            description=a.description,
-            industry=a.industry,
-            archetype=a.archetype,
-            tools=[t["tool_id"] for t in a.tools],
-            status=a.status,
-        )
-        for a in agents
-    ]
+    return _public_agents(skills)
 
 
 @router.get("/agents/{agent_id}", response_model=AgentInfo)
@@ -132,24 +120,42 @@ async def get_agent(
             workspace_id, auth, session, min_role="viewer",
         )
 
-    enabled, disabled = await _resolve_agent_allowlist(
+    disabled = await _resolve_agent_allowlist(
         auth, session, workspace_id,
     )
-    allowed_ids = {a.agent_id for a in registry.get_for_tenant(enabled, disabled)}
-
-    if agent_id not in allowed_ids:
+    skills = registry.get_for_tenant(disabled)
+    public_agents = _public_agents(skills)
+    public_by_id = {agent.agent_id: agent for agent in public_agents}
+    if agent_id not in public_by_id:
         # Same 404 the registry would raise — never leak that the agent
-        # exists in some other tenant's enabled industries (or that it
-        # exists at all as an internal `_system` reviewer).
+        # exists at all as an internal `_system` reviewer.
         raise HTTPException(404, f"Agent '{agent_id}' not found")
 
-    agent = registry.get(agent_id)
-    return AgentInfo(
-        agent_id=agent.agent_id,
-        name=agent.name,
-        description=agent.description,
-        industry=agent.industry,
-        archetype=agent.archetype,
-        tools=[t["tool_id"] for t in agent.tools],
-        status=agent.status,
-    )
+    return public_by_id[agent_id]
+
+
+def _public_agents(skills) -> list[AgentInfo]:
+    """Expose one CRE Concierge while keeping specialist specs internal."""
+    cre_skills = [
+        skill for skill in skills
+        if skill.industry == "commercial_real_estate"
+    ]
+    if not cre_skills:
+        return []
+    tools = sorted({
+        tool["tool_id"]
+        for skill in cre_skills
+        for tool in skill.tools
+    })
+    return [AgentInfo(
+        agent_id=CRE_CONCIERGE_AGENT_ID,
+        name=CRE_CONCIERGE_AGENT_NAME,
+        description=(
+            "One CRE assistant that coordinates Cyrenza's underwriting, diligence, "
+            "lease, valuation, capital-markets, and asset-management skills."
+        ),
+        industry="commercial_real_estate",
+        archetype="concierge",
+        tools=tools,
+        status="active",
+    )]

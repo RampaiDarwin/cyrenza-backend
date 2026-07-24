@@ -1,6 +1,6 @@
 """Shared helpers for pipeline bellwether-style tests (T-AE — Phase 0 P0.1).
 
-The CMA bellwether in ``test_pipeline_beats.py`` and the per-vertical
+The CRE artifact acceptance test in ``test_pipeline_beats.py`` and related
 bellwethers in ``test_vertical_bellwethers.py`` share:
 
   * SSE event stream parsing (``_parse_sse_events``)
@@ -91,7 +91,7 @@ def _parse_sse_events(sse_strings: Iterable[str | bytes]) -> list[dict]:
 
 # ---------------------------------------------------------------------------
 # Generic per-vertical bellwether driver — called by
-# ``test_vertical_bellwethers.py`` for each of 6 non-residential verticals.
+# CRE pipeline tests.
 # ---------------------------------------------------------------------------
 
 
@@ -113,7 +113,7 @@ async def run_artifact_bellwether(
 ) -> None:
     """Run one per-vertical bellwether end-to-end.
 
-    Verifies the exact contract ``test_cma_produces_artifact`` verifies,
+    Verifies the exact contract ``test_cre_investment_memo_produces_artifact`` verifies,
     but parameterised by vertical. Intended usage: the call site provides
     vertical-specific text + a vertical-specific ``create_artifact`` tool
     input, and this helper asserts the pipeline emits the canonical SSE

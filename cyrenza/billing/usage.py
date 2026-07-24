@@ -209,12 +209,7 @@ async def record_usage(
     records per-round events with accurate per-model pricing. Otherwise records
     a single event using the provided model_id (backward compatible).
 
-    ``source`` (Phase H Week 10) tags where the call came from:
-    ``chat`` (default, user-facing chat), ``async_work`` (matter async loop +
-    initiative decider), ``eval`` (offline harness), ``shadow_test`` (A/B
-    prompt-override runs). Reads from the ``ix_usage_tenant_source_created``
-    index let the per-tenant async-cost endpoint return real billing instead
-    of estimating from cycle count.
+    ``source`` identifies the product channel responsible for the usage.
     """
     rounds = round_usage or [{
         "model_id": model_id,
@@ -386,70 +381,6 @@ async def get_usage_summary(
         usage_percent=round(pct, 2),
         usage_tier=tier,
     )
-
-
-async def record_async_work_usage(
-    *,
-    tenant_id: str,
-    matter_id: str,
-    role: str,
-    model_id: str,
-    input_tokens: int,
-    output_tokens: int,
-    db: AsyncSession,
-) -> None:
-    """Phase H Week 10 — record one async-work LLM call against billing.
-
-    Async-work (matter sub-task runner + initiative decider) doesn't have a
-    workspace / user / conversation tuple — there's no live user turn. Just
-    a tenant + matter + role (``sub_task`` | ``initiative_decider``). This
-    helper writes a UsageEventRow tagged with ``source='async_work'`` so the
-    per-tenant async-cost endpoint can sum real billing instead of estimating.
-
-    Best-effort: failures swallow + log so a billing write hiccup never
-    breaks the work cycle. Pricing flows through the same model registry
-    as chat traffic.
-    """
-    if input_tokens <= 0 and output_tokens <= 0:
-        return
-    try:
-        pricing = _get_model_pricing(model_id)
-        cost = (
-            input_tokens * pricing["input"]
-            + output_tokens * pricing["output"]
-        )
-        idem_source = (
-            f"{tenant_id}:async:{matter_id}:{role}:{uuid.uuid4()}"
-        )
-        idem_key = hashlib.sha256(idem_source.encode()).hexdigest()[:32]
-        event = UsageEventRow(
-            tenant_id=tenant_id,
-            workspace_id=None,
-            event_type="async_work",
-            user_id=None,
-            agent_id=role,
-            conversation_id=None,
-            model_id=model_id,
-            input_tokens=int(input_tokens),
-            output_tokens=int(output_tokens),
-            total_tokens=int(input_tokens + output_tokens),
-            cost_usd=round(cost, 6),
-            idempotency_key=idem_key,
-            source="async_work",
-            metadata_={"matter_id": matter_id, "role": role},
-        )
-        db.add(event)
-        await db.flush()
-    # rationale: usage recording best-effort; missing usage event logged but
-    # async work cycle must not fail on billing write hiccups
-    except Exception as exc:
-        logger.debug(
-            "phase_h_async_usage_record_failed",
-            tenant_id=tenant_id,
-            matter_id=matter_id,
-            role=role,
-            error=str(exc)[:200],
-        )
 
 
 async def _report_to_stripe(

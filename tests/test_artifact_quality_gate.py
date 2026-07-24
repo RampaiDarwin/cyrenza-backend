@@ -17,7 +17,6 @@ from __future__ import annotations
 import pytest
 
 from cyrenza.tools.artifact_synthesis.quality_gate import (
-    _FILLER_EXCLUSIONS_BY_INDUSTRY,
     _FILLER_PATTERNS_BASE,
     _HEDGE_VERBS,
     _NUMERIC_CLAIM,
@@ -277,16 +276,6 @@ class TestPerIndustryFiller:
     def test_unknown_industry_uses_full_base(self):
         assert _filler_patterns_for_industry("unknown") == _FILLER_PATTERNS_BASE
 
-    def test_legal_excludes_boilerplate(self):
-        legal = _filler_patterns_for_industry("legal")
-        excluded = _FILLER_EXCLUSIONS_BY_INDUSTRY["legal"]
-        patterns = {p.pattern for p in legal}
-        for ex in excluded:
-            assert ex not in patterns
-        assert any(
-            "it is important to note" in p.pattern for p in legal
-        )
-
     def test_short_doc_vacuously_passes(self):
         _hits, rate = _filler_hit_rate_per_1000(
             "Short text.", "general",
@@ -306,17 +295,6 @@ class TestPerIndustryFiller:
         body = "Well-structured analysis drawing on six comparables. " * 100
         _hits, rate = _filler_hit_rate_per_1000(body, "general")
         assert rate < 3.0
-
-    def test_legal_allows_excluded_phrase(self):
-        text = (
-            "The court held that as mentioned above the defendant "
-            "failed to meet the burden. The plaintiff's arguments "
-            "as stated earlier were considered. The panel reached "
-            "its conclusion as mentioned earlier. "
-        ) * 30
-        _h_legal, rate_legal = _filler_hit_rate_per_1000(text, "legal")
-        _h_gen, rate_gen = _filler_hit_rate_per_1000(text, "general")
-        assert rate_legal < rate_gen
 
 
 # ---------------------------------------------------------------------

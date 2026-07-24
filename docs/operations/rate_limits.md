@@ -13,7 +13,7 @@ when to bump it, and how to override it for an individual tenant.
 | **Upload bytes** *(Tranche 5)* | `upload_bytes_per_min_user`, `upload_bytes_per_min_tenant` | 1 GB / user · 5 GB / tenant per minute | Token-bucket via Redis Lua + DB ledger fallback |
 
 The default bucket applies to `/v1/chat/completions`, `/v1/auth/login`,
-`/v1/auth/signup`, `/v1/api-keys`, `/v1/webhooks`. The upload bucket
+`/v1/auth/signup` and `/v1/api-keys`. The upload bucket
 applies to `/v1/vault/upload` (single + bulk). Hitting any cap returns
 **429 Too Many Requests** with a `Retry-After` header.
 

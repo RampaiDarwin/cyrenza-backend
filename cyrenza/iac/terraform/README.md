@@ -71,10 +71,9 @@ load).
 
 Each region must satisfy the data-residency commitments in the relevant
 compliance pack(s):
-- EU regions: `docs/compliance/{de,fr,es,it,nl,ie}_legal/` + `_finance/`
-- UK: `docs/compliance/uk_legal/` + `uk_finance/` + `uk_insurance/` +
-  `uk_residential_real_estate/`
-- APAC regions: `docs/compliance/{sg,au,hk,jp}_legal/` + `_finance/`
+- EU regions: `docs/compliance/{de,fr,es,it,nl,ie}_commercial_real_estate/`
+- UK: `docs/compliance/commercial_real_estate/`
+- APAC regions: `docs/compliance/{sg,au,hk,jp}_commercial_real_estate/`
 
 Outside-counsel sign-off required before each region goes live with
 production tenant data.

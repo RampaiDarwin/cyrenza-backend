@@ -15,7 +15,7 @@ import httpx
 import structlog
 
 from cyrenza.adapters.base import BaseAdapter, PushResult
-from cyrenza.security.validators import validate_webhook_url
+from cyrenza.security.validators import validate_external_url
 
 logger = structlog.get_logger(__name__)
 
@@ -80,11 +80,11 @@ class SlackAdapter(BaseAdapter):
         from fastapi import HTTPException
 
         # SSRF guard — refuse to deliver to private / loopback /
-        # cloud-metadata IPs. validate_webhook_url raises HTTPException
+        # cloud-metadata IPs. validate_external_url raises HTTPException
         # on rejection; adapters surface failure as PushResult rather
         # than letting the exception escape the worker.
         try:
-            validate_webhook_url(webhook_url)
+            validate_external_url(webhook_url)
         except HTTPException as exc:
             logger.warning(
                 "slack_webhook_ssrf_rejected",
@@ -284,7 +284,7 @@ class SlackAdapter(BaseAdapter):
         from fastapi import HTTPException
 
         try:
-            validate_webhook_url(webhook_url)
+            validate_external_url(webhook_url)
         except HTTPException as exc:
             logger.warning(
                 "slack_webhook_ssrf_rejected_validate",

@@ -1,12 +1,8 @@
-"""run_pipeline_sync must return the REAL ids the streaming pipeline assigns
-(remediation Phase 1.3), not a request-echo + a random uuid.
+"""run_pipeline_sync must return the real IDs assigned by the streaming pipeline.
 
-The non-streaming chat endpoint, workflow runs, scheduled runs, and the MCP
-server all go through ``run_pipeline_sync``. Pre-fix it returned
-``request.conversation_id or ""`` (empty for a brand-new conversation the
-pipeline just created) + ``uuid4()`` as the message id + ``request.agent_id or
-""`` (dropping the auto-routed agent) — so every caller got back ids that
-referenced nothing. These tests lock the fix: ids come from ``message_start``.
+The synchronous chat path must expose the conversation, message, and routed
+agent IDs carried by ``message_start`` rather than request echoes or synthetic
+values.
 """
 from __future__ import annotations
 
@@ -31,14 +27,14 @@ def _text_frame(text: str) -> bytes:
 @pytest.mark.asyncio
 async def test_run_pipeline_sync_returns_real_ids(monkeypatch):
     """A new conversation: the pipeline creates conv-REAL, assigns msg-REAL, and
-    routes to finance-credit. The request carries none of these — the sync
+    routes to CRE underwriting. The request carries none of these, so the sync
     collector must surface the pipeline's ids, not the empty request echoes."""
 
     def _frames():
         yield message_start(
             "stream-1",
             "msg-REAL",
-            "finance-credit",
+            "cre-underwriting",
             "gemini-2.0-flash",
             conversation_id="conv-REAL",
         ).to_sse()
@@ -53,14 +49,14 @@ async def test_run_pipeline_sync_returns_real_ids(monkeypatch):
 
     monkeypatch.setattr(S, "run_pipeline", _fake_run_pipeline)
 
-    req = ChatRequest(workspace_id="ws-1", message="produce a credit memo")  # no conv/agent id
+    req = ChatRequest(workspace_id="ws-1", message="underwrite this acquisition")  # no conv/agent id
     auth = AuthContext(user_id="u-1", tenant_id="t-1")
 
     resp = await S.run_pipeline_sync(req, auth, registry=None, db=None, redis=None)
 
     assert resp.conversation_id == "conv-REAL"  # not "" (request had none)
     assert resp.message_id == "msg-REAL"  # not a random uuid
-    assert resp.agent_id == "finance-credit"  # the auto-routed agent, not ""
+    assert resp.agent_id == "cre-underwriting"  # the auto-routed agent, not ""
     assert resp.content == "Hello world"
     assert resp.usage.input_tokens == 12
     assert resp.usage.output_tokens == 34
@@ -94,7 +90,7 @@ async def test_run_pipeline_sync_surfaces_llm_error_not_silent_200(monkeypatch):
 
     def _frames():
         yield message_start(
-            "s", "msg-1", "finance-credit-memo", "gemini-2.5-flash-lite",
+            "s", "msg-1", "cre-credit-memo", "gemini-2.5-flash-lite",
             conversation_id="conv-1",
         ).to_sse()
         yield error_event(

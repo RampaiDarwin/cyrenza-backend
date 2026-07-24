@@ -14,7 +14,7 @@ re-price. This module builds a real model:
   * a **Sensitivity** sheet — a live two-way grid (cap rate x NOI delta)
 
 Change the vacancy assumption in Excel and the whole deal re-prices. The
-formulas encode the same math as :mod:`cyrenza.finance.cre_underwriting`, so
+formulas encode the same math as :mod:`cyrenza.cre.financial_engine`, so
 the deterministic library and the workbook can never drift apart silently —
 the tests assert the formula text mirrors the library's definitions.
 
@@ -61,7 +61,7 @@ _ASSUMPTIONS: list[tuple[str, str, str, float, str]] = [
 ]
 
 # Model rows: (label, formula, number_format). Formulas reference the defined
-# names above and mirror cyrenza.finance.cre_underwriting exactly.
+# names above and mirror cyrenza.cre.financial_engine exactly.
 _MODEL_ROWS: list[tuple[str, str, str]] = [
     ("Effective Gross Income",
      "=GPR_Annual+OtherIncome-(GPR_Annual*VacancyRate)", _MONEY),

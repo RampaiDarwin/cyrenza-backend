@@ -4,13 +4,13 @@ Adapters under ``cyrenza/adapters/`` push artifacts to external systems
 based on a ``destination_config`` dict supplied by the user (or by a
 workflow). When that config carries a URL (Slack incoming webhook,
 generic HTTPS push, etc.), the adapter MUST validate it via
-:func:`cyrenza.security.validators.validate_webhook_url` before
+:func:`cyrenza.security.validators.validate_external_url` before
 issuing the HTTP request — otherwise the adapter becomes an SSRF
 oracle into the Cyrenza network.
 
 This gate AST-walks every adapter module, finds functions that issue
 ``httpx`` requests against a URL derived from a parameter or
-``destination_config``, and asserts that ``validate_webhook_url`` was
+``destination_config``, and asserts that ``validate_external_url`` was
 called somewhere in the same function body.
 
 Adapters whose URL is constant (e.g. Google Sheets always hits
@@ -59,9 +59,9 @@ def _function_calls_validator(func_node: ast.AsyncFunctionDef | ast.FunctionDef)
     for sub in ast.walk(func_node):
         if isinstance(sub, ast.Call):
             target = sub.func
-            if isinstance(target, ast.Name) and target.id == "validate_webhook_url":
+            if isinstance(target, ast.Name) and target.id == "validate_external_url":
                 return True
-            if isinstance(target, ast.Attribute) and target.attr == "validate_webhook_url":
+            if isinstance(target, ast.Attribute) and target.attr == "validate_external_url":
                 return True
     return False
 
@@ -106,7 +106,7 @@ def test_every_adapter_validates_user_supplied_urls():
                     f"{py_file.relative_to(REPO_ROOT)}::{node.name} "
                     f"(line {node.lineno}) issues an HTTP request against "
                     "a user-supplied URL but never calls "
-                    "validate_webhook_url(...). Add the validator call "
+                    "validate_external_url(...). Add the validator call "
                     "before the request, or add a "
                     "`# adapter-ssrf-exempt: <reason>` marker if the URL "
                     "is genuinely constant."

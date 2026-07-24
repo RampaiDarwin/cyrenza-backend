@@ -190,7 +190,5 @@ class TestCacheKey:
         assert key.startswith("cache:web_search:general:")
 
     def test_ttl_stable_buckets_longer(self):
-        """Regulatory / legal are slower-moving — TTL must be longer
-        than general."""
+        """Regulatory sources are slower-moving than general search."""
         assert _TTL_BY_BACKEND["regulatory"] > _TTL_BY_BACKEND["general"]
-        assert _TTL_BY_BACKEND["legal"] > _TTL_BY_BACKEND["general"]

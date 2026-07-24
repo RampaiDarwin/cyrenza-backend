@@ -87,7 +87,6 @@ curl -s $CYRENZA_BASE_URL/readyz   # ready:true, postgres/embeddings/chat up
 .venv/bin/python -m scripts.slice2_cre_walk
 
 # 3. The register-grade bake with self-inspection + gate checks
-.venv/bin/python -m scripts.bake_credit_memo_grounded
 
 # 4. Onboarding dry-run (fresh tenant + docs + smoke retrieval)
 .venv/bin/python -m scripts.onboard_design_partner \

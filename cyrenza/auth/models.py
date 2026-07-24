@@ -18,7 +18,6 @@ class SignupRequest(BaseModel):
     first_name: str = ""
     last_name: str = ""
     tenant_name: str | None = None
-    industries: list[str] = Field(default_factory=list)  # ["finance", "legal"] — verticals to enable
 
 
 class AcceptInviteRequest(BaseModel):

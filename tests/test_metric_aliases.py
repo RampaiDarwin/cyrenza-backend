@@ -30,10 +30,6 @@ class TestMetricsRegistered:
         # Counter ._name strips the _total suffix
         assert ARTIFACT_SYNTHESIS_RETRIES_TOTAL._name == "artifact_synthesis_retries"
 
-    def test_learning_edits_clustered_total(self):
-        from cyrenza.observability.metrics import LEARNING_EDITS_CLUSTERED_TOTAL
-        assert LEARNING_EDITS_CLUSTERED_TOTAL._name == "learning_edits_clustered"
-
 
 class TestRecorderHelpers:
     def test_artifact_recorder_callable(self):
@@ -87,21 +83,6 @@ class TestRecorderHelpers:
         )._value.get()
         assert after == before  # no increment without retried=True
 
-    def test_learning_edits_clustered_recorder(self):
-        from cyrenza.observability.metrics import (
-            LEARNING_EDITS_CLUSTERED_TOTAL,
-            record_learning_edits_clustered,
-        )
-
-        before = LEARNING_EDITS_CLUSTERED_TOTAL.labels(
-            tenant_id="tfinish", edit_type="additions",
-        )._value.get()
-        record_learning_edits_clustered("tfinish", "additions", count=7)
-        after = LEARNING_EDITS_CLUSTERED_TOTAL.labels(
-            tenant_id="tfinish", edit_type="additions",
-        )._value.get()
-        assert after == before + 7
-
 
 class TestCallSiteWiring:
     """Source-level checks that the recorder helpers are actually called at
@@ -114,9 +95,3 @@ class TestCallSiteWiring:
         assert "record_artifact_synthesis_result" in src
         # Must fire on BOTH the first-pass-pass and the retry-pass paths.
         assert src.count("record_artifact_synthesis_result") >= 2
-
-    def test_edit_clustering_records(self):
-        from pathlib import Path
-
-        src = Path("cyrenza/learning/edit_clustering.py").read_text()
-        assert "record_learning_edits_clustered" in src

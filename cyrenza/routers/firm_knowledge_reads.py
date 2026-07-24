@@ -1,7 +1,7 @@
 """User-facing firm-knowledge reads — the read surface over the moat.
 
 The firm-knowledge stack (auto-ingest + ``pov_synthesis``) produces, per
-``(tenant, industry, topic)``, the firm's synthesised stance. Those rows
+``(tenant, topic)``, the firm's synthesised stance. Those rows
 become *live* only after a tenant admin approves them (see
 ``routers/admin/firm_pov.py``). This router exposes the **live** rows
 read-only to any authenticated user in the tenant — firm knowledge is
@@ -9,7 +9,7 @@ firm-wide, so everyone in the firm can browse what the firm currently
 believes. Drafts and superseded rows never leak here.
 
 Routes:
-  * GET /v1/firm-knowledge/povs        — live POVs (filter industry / topic)
+  * GET /v1/firm-knowledge/povs        — live POVs (filter by topic)
   * GET /v1/firm-knowledge/povs/{id}   — one live POV + supporting artifacts
 """
 
@@ -34,7 +34,6 @@ router = APIRouter(tags=["firm_knowledge"])
 
 class POVListItem(BaseModel):
     id: str
-    industry: str
     topic: str
     pov_text: str
     confidence: float
@@ -58,7 +57,6 @@ def _list_item(row: FirmKnowledgePOVRow) -> POVListItem:
     ids = list(row.supporting_artifact_ids or [])
     return POVListItem(
         id=row.id,
-        industry=row.industry,
         topic=row.topic,
         pov_text=row.pov_text,
         confidence=float(row.confidence or 0.0),
@@ -75,7 +73,6 @@ def _list_item(row: FirmKnowledgePOVRow) -> POVListItem:
 
 @router.get("/firm-knowledge/povs", response_model=list[POVListItem])
 async def list_firm_knowledge_povs(
-    industry: str | None = Query(None, max_length=64),
     topic: str | None = Query(None, max_length=128),
     limit: int = Query(100, ge=1, le=200),
     offset: int = Query(0, ge=0),
@@ -96,8 +93,6 @@ async def list_firm_knowledge_povs(
         .limit(limit)
         .offset(offset)
     )
-    if industry:
-        stmt = stmt.where(FirmKnowledgePOVRow.industry == industry)
     if topic:
         stmt = stmt.where(FirmKnowledgePOVRow.topic == topic)
     rows = list((await session.execute(stmt)).scalars().all())

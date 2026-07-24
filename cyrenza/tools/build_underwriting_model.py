@@ -72,6 +72,58 @@ class BuildUnderwritingModelTool(BaseTool):
             for _, _, key, _, _ in _ASSUMPTIONS
             if args.get(key) is not None
         }
+        deal_id = getattr(ctx, "deal_id", None) if ctx is not None else None
+        if deal_id:
+            from cyrenza.cre.underwriting import (
+                UnderwritingReadinessError,
+                execute_acquisition_underwriting,
+            )
+            from cyrenza.models import DealRow
+
+            deal = await ctx.db.get(DealRow, deal_id)
+            if (
+                deal is None
+                or deal.tenant_id != ctx.tenant_id
+                or deal.workspace_id != ctx.workspace_id
+            ):
+                return ToolResult.error(
+                    "Active deal not found.", code="not_found",
+                )
+            requested = dict(inputs)
+            requested.setdefault("cap_rate", 0.05)
+            requested.setdefault("annual_rate", 0.065)
+            try:
+                result = await execute_acquisition_underwriting(
+                    ctx.db,
+                    deal=deal,
+                    user_id=ctx.user_id,
+                    requested=requested,
+                )
+            except UnderwritingReadinessError as exc:
+                return ToolResult.error(
+                    f"Deal is not ready for underwriting: {exc.readiness}",
+                    code="validation_error",
+                )
+            return ToolResult.success(
+                {
+                    "deal_id": deal.id,
+                    "run_id": result.run.id,
+                    "status": result.run.status,
+                    "readiness": result.run.readiness,
+                    "metrics": result.run.metrics,
+                    "warnings": result.run.warnings,
+                    "artifact_id": result.artifact.id,
+                    "download_url": result.artifact.download_url,
+                    "scenarios": [
+                        {
+                            "name": row.scenario_name,
+                            "metrics": row.metrics,
+                        }
+                        for row in result.scenarios
+                    ],
+                },
+                preview_text=f"Underwriting completed: {deal.name}",
+            )
         try:
             from cyrenza.tools.artifact_renderers._xlsx_model import (
                 build_underwriting_model,

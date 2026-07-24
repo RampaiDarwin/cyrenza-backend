@@ -2,7 +2,7 @@
 
 The F-grade gap from the capability diagnosis: Cyrenza shipped the memo, never
 the model. These tests assert the workbook is a real model: named assumption
-cells, formula cells that reference them (mirroring cyrenza.finance.
+cells, formula cells that reference them (mirroring cyrenza.cre.
 cre_underwriting definitions), and a live sensitivity grid — so changing an
 assumption in Excel re-prices the deal.
 """

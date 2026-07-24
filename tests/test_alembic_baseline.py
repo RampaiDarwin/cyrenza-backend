@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 pytestmark = pytest.mark.real_db
@@ -48,9 +49,12 @@ async def alembic_applied_engine():
     try:
         from cyrenza.db import Base
 
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.drop_all)
-            await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(Base.metadata.drop_all)
+                await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+        except (OSError, OperationalError) as exc:
+            pytest.skip(f"real_db tests require reachable PostgreSQL: {exc}")
 
         # Run alembic upgrade head in a subprocess so env.py gets fresh
         # settings from the overridden DATABASE_URL (avoids the lru_cache
@@ -77,6 +81,7 @@ async def alembic_applied_engine():
 
 
 def _metadata_tables() -> set[str]:
+    import cyrenza.models  # noqa: F401
     from cyrenza.db import Base
     return set(Base.metadata.tables.keys())
 
@@ -132,6 +137,7 @@ async def test_alembic_head_creates_every_models_column(alembic_applied_engine):
     dev's ``create_all`` made it look fine. The Phase-1 exit gate is exactly
     this: "a deliberately-unmigrated column is caught by the parity test."
     """
+    import cyrenza.models  # noqa: F401
     from cyrenza.db import Base
 
     async with alembic_applied_engine.connect() as conn:

@@ -1,4 +1,4 @@
-"""Phase 7 — long-running tool progress SSE.
+"""Long-running tool progress SSE.
 
 Verifies the plumbing:
 
@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -58,11 +58,17 @@ class _ProgressEmittingTool(BaseTool):
 
 
 def _make_ctx(q: asyncio.Queue | None = None) -> ToolContext:
+    db = MagicMock()
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    result.scalars.return_value.all.return_value = []
+    db.execute = AsyncMock(return_value=result)
+    db.flush = AsyncMock()
     return ToolContext(
         tenant_id="t1",
         user_id="u1",
         workspace_id="w1",
-        db=AsyncMock(),
+        db=db,
         redis=AsyncMock(),
         progress_queue=q,
         _tool_use_id="tool_use_abc",
@@ -203,7 +209,7 @@ def test_tool_progress_event_truncates_long_messages() -> None:
 
 @pytest.mark.asyncio
 async def test_batch_process_emits_phase_progress_in_order() -> None:
-    """The canonical Phase 7 assertion: ≥4 tool_progress events
+    """At least four tool_progress events
     arrive in the expected phase order (plan → extract → synthesize
     → cross_intel → done)."""
     from cyrenza.tools.batch.batch_process import BatchProcessTool
@@ -237,8 +243,9 @@ async def test_batch_process_emits_phase_progress_in_order() -> None:
         def all(self) -> list:
             return self._rows
 
-    mock_db = AsyncMock()
+    mock_db = MagicMock()
     mock_db.execute = AsyncMock(return_value=_FakeScalarsResult(list(fake_rows.values())))
+    mock_db.flush = AsyncMock()
 
     ctx = ToolContext(
         tenant_id="t1", user_id="u1", workspace_id="w1",

@@ -67,7 +67,7 @@ def _ctx() -> SimpleNamespace:
 # ---------------------------------------------------------------------------
 
 
-def test_all_dialogue_tools_registered_and_silent():
+async def test_all_dialogue_tools_registered_and_silent():
     registry = init_tool_registry()
     names = {t.name for t in registry.list_all()}
     for tool_name in (
@@ -255,7 +255,7 @@ async def test_pause_at_checkpoint_defaults_to_continue_redirect_abort():
     result = await tool.execute(
         {
             "reason": "Comparable set finalised at 6 deals.",
-            "next_step_preview": "Run the adjustment grid + draft the CMA.",
+            "next_step_preview": "Run the underwriting grid and draft the valuation.",
         },
         _ctx(),
     )
@@ -392,7 +392,7 @@ async def test_request_vault_upload_rejects_empty_reason():
 # ---------------------------------------------------------------------------
 
 
-def test_agent_handoff_event_carries_consultation_metadata():
+async def test_agent_handoff_event_carries_consultation_metadata():
     evt = agent_handoff_event(
         stream_id="stream-1",
         consultation_id="abc123",
@@ -419,7 +419,7 @@ def test_agent_handoff_event_carries_consultation_metadata():
     assert evt.data["status"] == "completed"
 
 
-def test_agent_handoff_event_sse_round_trip():
+async def test_agent_handoff_event_sse_round_trip():
     evt = agent_handoff_event(
         stream_id="s2",
         consultation_id="c2",

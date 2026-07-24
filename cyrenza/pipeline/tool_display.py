@@ -150,16 +150,6 @@ def _label_delegate_agent(args: dict[str, Any]) -> str:
     return f"Consulting {target}" if target else "Consulting another agent"
 
 
-def _label_capiq_query(args: dict[str, Any]) -> str:
-    query = _trim(args.get("query") or args.get("entity") or "")
-    return f"Querying Capital IQ for “{query}”" if query else "Querying Capital IQ"
-
-
-def _label_westlaw_query(args: dict[str, Any]) -> str:
-    query = _trim(args.get("query") or "")
-    return f"Searching Westlaw for “{query}”" if query else "Searching Westlaw"
-
-
 def _label_costar_query(args: dict[str, Any]) -> str:
     query = _trim(args.get("query") or "")
     return f"Searching CoStar for “{query}”" if query else "Searching CoStar"
@@ -186,11 +176,6 @@ def _label_remember(args: dict[str, Any]) -> str:
     return f"Saving {kind} to memory" if kind else "Saving to memory"
 
 
-def _label_create_watcher(args: dict[str, Any]) -> str:
-    name = _trim(args.get("name") or args.get("watcher_type") or "")
-    return f"Setting up watcher {name}" if name else "Setting up a watcher"
-
-
 # Registry — tool_name → label fn. New tools register here.
 _LABEL_REGISTRY: dict[str, Any] = {
     "web_search": _label_web_search,
@@ -208,13 +193,10 @@ _LABEL_REGISTRY: dict[str, Any] = {
     "create_artifact": _label_create_artifact,
     "delegate_to_agent": _label_delegate_agent,
     "delegate_agent": _label_delegate_agent,  # alias
-    "capiq_query": _label_capiq_query,
-    "westlaw_query": _label_westlaw_query,
     "costar_query": _label_costar_query,
     "batch_process": _label_batch_process,
     "calculator": _label_calculator,
     "remember": _label_remember,
-    "create_watcher": _label_create_watcher,
 }
 
 

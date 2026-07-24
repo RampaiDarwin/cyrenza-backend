@@ -11,69 +11,69 @@ from fastapi import HTTPException
 # SSRF Prevention (validators.py)
 # =============================================================================
 
-class TestWebhookURLValidation:
+class TestExternalURLValidation:
 
     def test_valid_https_url(self):
-        from cyrenza.security.validators import validate_webhook_url
+        from cyrenza.security.validators import validate_external_url
         # Should not raise for valid public URLs
         with patch("socket.gethostbyname", return_value="93.184.216.34"):
-            validate_webhook_url("https://example.com/webhook")
+            validate_external_url("https://example.com/callback")
 
     def test_rejects_empty_url(self):
-        from cyrenza.security.validators import validate_webhook_url
+        from cyrenza.security.validators import validate_external_url
         with pytest.raises(HTTPException) as exc_info:
-            validate_webhook_url("")
+            validate_external_url("")
         assert exc_info.value.status_code == 400
 
     def test_rejects_non_http_scheme(self):
-        from cyrenza.security.validators import validate_webhook_url
+        from cyrenza.security.validators import validate_external_url
         with pytest.raises(HTTPException) as exc_info:
-            validate_webhook_url("ftp://example.com/file")
+            validate_external_url("ftp://example.com/file")
         assert exc_info.value.status_code == 400
         assert "http" in str(exc_info.value.detail).lower()
 
     def test_rejects_localhost(self):
-        from cyrenza.security.validators import validate_webhook_url
+        from cyrenza.security.validators import validate_external_url
         with pytest.raises(HTTPException):
-            validate_webhook_url("http://localhost:8080/hook")
+            validate_external_url("http://localhost:8080/callback")
 
     def test_rejects_127_0_0_1(self):
-        from cyrenza.security.validators import validate_webhook_url
+        from cyrenza.security.validators import validate_external_url
         with pytest.raises(HTTPException):
-            validate_webhook_url("http://127.0.0.1/hook")
+            validate_external_url("http://127.0.0.1/callback")
 
     def test_rejects_private_ip_10(self):
-        from cyrenza.security.validators import validate_webhook_url
+        from cyrenza.security.validators import validate_external_url
         with patch("socket.gethostbyname", return_value="10.0.0.1"):
             with pytest.raises(HTTPException) as exc_info:
-                validate_webhook_url("http://internal.service/hook")
+                validate_external_url("http://internal.service/callback")
             assert "private" in str(exc_info.value.detail).lower()
 
     def test_rejects_private_ip_172(self):
-        from cyrenza.security.validators import validate_webhook_url
+        from cyrenza.security.validators import validate_external_url
         with patch("socket.gethostbyname", return_value="172.16.0.1"):
             with pytest.raises(HTTPException):
-                validate_webhook_url("http://internal.service/hook")
+                validate_external_url("http://internal.service/callback")
 
     def test_rejects_private_ip_192(self):
-        from cyrenza.security.validators import validate_webhook_url
+        from cyrenza.security.validators import validate_external_url
         with patch("socket.gethostbyname", return_value="192.168.1.1"):
             with pytest.raises(HTTPException):
-                validate_webhook_url("http://internal.service/hook")
+                validate_external_url("http://internal.service/callback")
 
     def test_rejects_gcp_metadata(self):
-        from cyrenza.security.validators import validate_webhook_url
+        from cyrenza.security.validators import validate_external_url
         with patch("socket.gethostbyname", return_value="169.254.169.254"):
             with pytest.raises(HTTPException):
-                validate_webhook_url("http://metadata.google.internal/computeMetadata/v1/")
+                validate_external_url("http://metadata.google.internal/computeMetadata/v1/")
 
     def test_rejects_unresolvable_hostname(self):
         import socket
 
-        from cyrenza.security.validators import validate_webhook_url
+        from cyrenza.security.validators import validate_external_url
         with patch("socket.gethostbyname", side_effect=socket.gaierror("not found")):
             with pytest.raises(HTTPException) as exc_info:
-                validate_webhook_url("https://nonexistent.invalid/hook")
+                validate_external_url("https://nonexistent.invalid/callback")
             assert "resolve" in str(exc_info.value.detail).lower()
 
 
@@ -146,7 +146,7 @@ class TestPromptGuard:
         from cyrenza.security.prompt_guard import detect_injection_attempt
         assert not detect_injection_attempt("What is the debt-to-equity ratio?")
         assert not detect_injection_attempt("Review this contract for risk items")
-        assert not detect_injection_attempt("Generate a CMA for Sea Point")
+        assert not detect_injection_attempt("Generate a valuation for Atlantic Quarter")
 
     def test_sanitize_escapes_delimiters(self):
         from cyrenza.security.prompt_guard import sanitize_user_input
@@ -292,8 +292,8 @@ class TestRLS:
         # a new tenant-scoped table doesn't require updating two places.
         for required in (
             "conversations", "messages", "users", "vault_files", "vault_folders",
-            "memories", "artifacts", "artifact_provenance", "workflows",
-            "workflow_runs", "agent_watchers", "tenant_feature_flags",
+            "memories", "artifacts", "artifact_provenance", "deals",
+            "deal_documents", "deal_diligence_issues",
             "tool_invocation_audit", "firm_knowledge_ingest_queue",
             "connector_configs",
         ):

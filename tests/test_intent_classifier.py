@@ -13,7 +13,7 @@ deterministically without a real model.
 """
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -291,7 +291,7 @@ async def test_intent_classifier_records_metric_per_call():
     """record_intent_classification is called for each classify_intent."""
     with patch(
         "cyrenza.observability.metrics.record_intent_classification",
-        new=AsyncMock(),
+        new=MagicMock(),
     ) as mock_rec:
         await classify_intent(
             user_message="ok", available_tools=["vault_search"],

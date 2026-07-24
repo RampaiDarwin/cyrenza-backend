@@ -102,8 +102,8 @@ _PAST_TENSE_VERBS = (
 _PAST_TENSE_SUBJECTS = (
     r"(?:the\s+)?"
     r"(?:vault|folder|files?|firm(?:'s)?|firm\s+history|prior\s+work|"
-    r"prior\s+(?:matters?|deals?|cases?)|history|knowledge\s+base|"
-    r"corpus|matter|deal|case|investigation|claim\s+files?|"
+    r"prior\s+deals?|history|knowledge\s+base|"
+    r"corpus|deal|property|deal\s+files?|"
     r"transcripts?|documents?|materials?|comps?|comparables?)"
 )
 PAST_TENSE_FABRICATION_RE = re.compile(

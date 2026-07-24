@@ -37,7 +37,7 @@ class RoutingAuditRecord:
     tenant_id: str
     stream_id: str
     # HTTP-level request id from the ASGI middleware. Optional because
-    # some call sites (background jobs, eval harness) don't have one.
+    # some background call sites don't have one.
     request_id: str | None
     user_id: str | None
     workspace_id: str | None
@@ -53,8 +53,6 @@ class RoutingAuditRecord:
     routing_latency_ms: float
     confidence_tier: str
 
-    workspace_industry: str | None
-    attachment_industry_hint: str | None
     routing_version: str | None
 
     candidates: list  # top-K [{agent_id, score, industry}]
@@ -90,8 +88,6 @@ async def _write_routing_decision(record: RoutingAuditRecord) -> None:
                     routing_confidence=record.routing_confidence,
                     routing_latency_ms=record.routing_latency_ms,
                     confidence_tier=record.confidence_tier,
-                    workspace_industry=record.workspace_industry,
-                    attachment_industry_hint=record.attachment_industry_hint,
                     routing_version=record.routing_version,
                     candidates=record.candidates,
                     phase_latencies_ms=record.phase_latencies_ms,

@@ -63,15 +63,26 @@ async def isolated_db(tmp_path):
 
 async def _seed_tenant(db, tenant_id="t1", user_id="u1", workspace_id="w1"):
     db.add(TenantRow(id=tenant_id, name=tenant_id, slug=tenant_id, plan="pro"))
-    db.add(UserRow(
-        id=user_id, tenant_id=tenant_id,
-        email=f"{user_id}@x.test", username=user_id,
-        password_hash="x", role="owner",
-    ))
-    db.add(WorkspaceRow(
-        id=workspace_id, tenant_id=tenant_id, name="ws", slug="ws",
-        owner_id=user_id, is_personal=True,
-    ))
+    db.add(
+        UserRow(
+            id=user_id,
+            tenant_id=tenant_id,
+            email=f"{user_id}@x.test",
+            username=user_id,
+            password_hash="x",
+            role="owner",
+        )
+    )
+    db.add(
+        WorkspaceRow(
+            id=workspace_id,
+            tenant_id=tenant_id,
+            name="ws",
+            slug="ws",
+            owner_id=user_id,
+            is_personal=True,
+        )
+    )
 
 
 async def _seed_artifacts(
@@ -87,26 +98,30 @@ async def _seed_artifacts(
     ``agent_id`` (which carries the industry prefix the synthesis
     query filters on)."""
     conv_id = f"conv-{agent_id}-{count}"
-    db.add(ConversationRow(
-        id=conv_id,
-        tenant_id=tenant_id,
-        workspace_id=workspace_id,
-        user_id=user_id,
-        agent_id=agent_id,
-    ))
+    db.add(
+        ConversationRow(
+            id=conv_id,
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            agent_id=agent_id,
+        )
+    )
     now = datetime.now(UTC)
     for i in range(count):
-        db.add(ArtifactRow(
-            id=f"a-{agent_id}-{i}",
-            tenant_id=tenant_id,
-            conversation_id=conv_id,
-            title=f"Artifact {i}",
-            format="docx",
-            storage_path=f"/x/{i}",
-            size_bytes=100,
-            artifact_type="memo",
-            created_at=now - timedelta(days=i),
-        ))
+        db.add(
+            ArtifactRow(
+                id=f"a-{agent_id}-{i}",
+                tenant_id=tenant_id,
+                conversation_id=conv_id,
+                title=f"Artifact {i}",
+                format="docx",
+                storage_path=f"/x/{i}",
+                size_bytes=100,
+                artifact_type="memo",
+                created_at=now - timedelta(days=i),
+            )
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -154,8 +169,11 @@ async def test_synthesis_skipped_below_volume_floor(isolated_db):
     await _seed_tenant(isolated_db)
     await _seed_artifacts(
         isolated_db,
-        tenant_id="t1", workspace_id="w1", user_id="u1",
-        agent_id="finance-credit-risk", count=3,
+        tenant_id="t1",
+        workspace_id="w1",
+        user_id="u1",
+        agent_id="commercial_real_estate-credit-risk",
+        count=3,
     )
     await isolated_db.commit()
 
@@ -164,10 +182,13 @@ async def test_synthesis_skipped_below_volume_floor(isolated_db):
         pytest.fail("LLM synthesis should not run below volume floor")
 
     with patch(
-        "cyrenza.knowledge.pov_synthesis._llm_synthesize", new=_fake_llm,
+        "cyrenza.knowledge.pov_synthesis._llm_synthesize",
+        new=_fake_llm,
     ):
         written = await synthesize_tenant_industry(
-            isolated_db, tenant_id="t1", industry="finance",
+            isolated_db,
+            tenant_id="t1",
+            industry="commercial_real_estate",
         )
     assert written == 0
 
@@ -178,8 +199,10 @@ async def test_synthesis_persists_drafts_not_approved(isolated_db):
     await _seed_tenant(isolated_db)
     await _seed_artifacts(
         isolated_db,
-        tenant_id="t1", workspace_id="w1", user_id="u1",
-        agent_id="finance-credit-risk",
+        tenant_id="t1",
+        workspace_id="w1",
+        user_id="u1",
+        agent_id="commercial_real_estate-credit-risk",
         count=MIN_ARTIFACTS_PER_TENANT_INDUSTRY + 2,
     )
     await isolated_db.commit()
@@ -189,26 +212,34 @@ async def test_synthesis_persists_drafts_not_approved(isolated_db):
             POVCandidate(
                 topic="credit_spreads",
                 pov_text="Spreads have widened ~40bps this quarter.",
-                supporting_artifact_ids=["a-finance-credit-risk-0", "a-finance-credit-risk-1", "a-finance-credit-risk-2"],
+                supporting_artifact_ids=[
+                    "a-commercial_real_estate-credit-risk-0",
+                    "a-commercial_real_estate-credit-risk-1",
+                    "a-commercial_real_estate-credit-risk-2",
+                ],
                 confidence=0.75,
             ),
         ]
 
     with patch(
-        "cyrenza.knowledge.pov_synthesis._llm_synthesize", new=_fake_llm,
+        "cyrenza.knowledge.pov_synthesis._llm_synthesize",
+        new=_fake_llm,
     ):
         written = await synthesize_tenant_industry(
-            isolated_db, tenant_id="t1", industry="finance",
+            isolated_db,
+            tenant_id="t1",
+            industry="commercial_real_estate",
         )
     await isolated_db.commit()
 
     assert written == 1
-    rows = (await isolated_db.execute(
-        select(FirmKnowledgePOVRow).where(FirmKnowledgePOVRow.tenant_id == "t1")
-    )).scalars().all()
+    rows = (
+        (await isolated_db.execute(select(FirmKnowledgePOVRow).where(FirmKnowledgePOVRow.tenant_id == "t1")))
+        .scalars()
+        .all()
+    )
     assert len(rows) == 1
     row = rows[0]
-    assert row.industry == "finance"
     assert row.topic == "credit_spreads"
     assert row.approved_at is None  # DRAFT
     assert row.superseded_at is None
@@ -224,7 +255,6 @@ async def test_supersede_chain_on_stance_shift(isolated_db):
     old_row = FirmKnowledgePOVRow(
         id="pov-old",
         tenant_id="t1",
-        industry="finance",
         topic="credit_spreads",
         pov_text="Spreads are tight.",
         supporting_artifact_ids=["a1", "a2", "a3"],
@@ -243,25 +273,31 @@ async def test_supersede_chain_on_stance_shift(isolated_db):
     )
     await _persist_candidates_with_supersede(
         isolated_db,
-        tenant_id="t1", industry="finance",
+        tenant_id="t1",
         candidates=[new_candidate],
     )
     await isolated_db.commit()
 
     # Old row: superseded, still holds original text (audit trail)
-    refreshed_old = (await isolated_db.execute(
-        select(FirmKnowledgePOVRow).where(FirmKnowledgePOVRow.id == "pov-old")
-    )).scalar_one()
+    refreshed_old = (
+        await isolated_db.execute(select(FirmKnowledgePOVRow).where(FirmKnowledgePOVRow.id == "pov-old"))
+    ).scalar_one()
     assert refreshed_old.superseded_at is not None
     assert refreshed_old.pov_text == "Spreads are tight."
 
     # New row: draft, points at the superseded row
-    new_rows = (await isolated_db.execute(
-        select(FirmKnowledgePOVRow).where(
-            FirmKnowledgePOVRow.topic == "credit_spreads",
-            FirmKnowledgePOVRow.id != "pov-old",
+    new_rows = (
+        (
+            await isolated_db.execute(
+                select(FirmKnowledgePOVRow).where(
+                    FirmKnowledgePOVRow.topic == "credit_spreads",
+                    FirmKnowledgePOVRow.id != "pov-old",
+                )
+            )
         )
-    )).scalars().all()
+        .scalars()
+        .all()
+    )
     assert len(new_rows) == 1
     assert new_rows[0].supersedes_id == "pov-old"
     assert new_rows[0].approved_at is None
@@ -275,7 +311,6 @@ async def test_supersede_no_dup_when_stance_identical(isolated_db):
     live_row = FirmKnowledgePOVRow(
         id="pov-live",
         tenant_id="t1",
-        industry="finance",
         topic="credit_spreads",
         pov_text="Spreads are tight.",
         supporting_artifact_ids=["a1", "a2", "a3"],
@@ -294,14 +329,16 @@ async def test_supersede_no_dup_when_stance_identical(isolated_db):
     )
     await _persist_candidates_with_supersede(
         isolated_db,
-        tenant_id="t1", industry="finance",
+        tenant_id="t1",
         candidates=[duplicate_candidate],
     )
     await isolated_db.commit()
 
-    all_rows = (await isolated_db.execute(
-        select(FirmKnowledgePOVRow).where(FirmKnowledgePOVRow.tenant_id == "t1")
-    )).scalars().all()
+    all_rows = (
+        (await isolated_db.execute(select(FirmKnowledgePOVRow).where(FirmKnowledgePOVRow.tenant_id == "t1")))
+        .scalars()
+        .all()
+    )
     assert len(all_rows) == 1
     assert all_rows[0].id == "pov-live"
     assert all_rows[0].superseded_at is None
@@ -316,42 +353,46 @@ async def test_supersede_no_dup_when_stance_identical(isolated_db):
 async def test_retrieval_hides_draft_rows(isolated_db):
     await _seed_tenant(isolated_db)
     # One draft, one approved, one superseded — only approved should surface.
-    isolated_db.add(FirmKnowledgePOVRow(
-        id="pov-draft",
-        tenant_id="t1",
-        industry="finance",
-        topic="draft_topic",
-        pov_text="Drafty.",
-        supporting_artifact_ids=["a1", "a2", "a3"],
-        confidence=0.7,
-    ))
-    isolated_db.add(FirmKnowledgePOVRow(
-        id="pov-live",
-        tenant_id="t1",
-        industry="finance",
-        topic="live_topic",
-        pov_text="Live.",
-        supporting_artifact_ids=["a4", "a5", "a6"],
-        confidence=0.8,
-        approved_at=datetime.now(UTC),
-        approved_by="u1",
-    ))
-    isolated_db.add(FirmKnowledgePOVRow(
-        id="pov-superseded",
-        tenant_id="t1",
-        industry="finance",
-        topic="old_topic",
-        pov_text="Old.",
-        supporting_artifact_ids=["a7", "a8", "a9"],
-        confidence=0.7,
-        approved_at=datetime.now(UTC) - timedelta(days=30),
-        approved_by="u1",
-        superseded_at=datetime.now(UTC) - timedelta(days=1),
-    ))
+    isolated_db.add(
+        FirmKnowledgePOVRow(
+            id="pov-draft",
+            tenant_id="t1",
+            topic="draft_topic",
+            pov_text="Drafty.",
+            supporting_artifact_ids=["a1", "a2", "a3"],
+            confidence=0.7,
+        )
+    )
+    isolated_db.add(
+        FirmKnowledgePOVRow(
+            id="pov-live",
+            tenant_id="t1",
+            topic="live_topic",
+            pov_text="Live.",
+            supporting_artifact_ids=["a4", "a5", "a6"],
+            confidence=0.8,
+            approved_at=datetime.now(UTC),
+            approved_by="u1",
+        )
+    )
+    isolated_db.add(
+        FirmKnowledgePOVRow(
+            id="pov-superseded",
+            tenant_id="t1",
+            topic="old_topic",
+            pov_text="Old.",
+            supporting_artifact_ids=["a7", "a8", "a9"],
+            confidence=0.7,
+            approved_at=datetime.now(UTC) - timedelta(days=30),
+            approved_by="u1",
+            superseded_at=datetime.now(UTC) - timedelta(days=1),
+        )
+    )
     await isolated_db.commit()
 
     rows = await firm_pov_retrieve(
-        tenant_id="t1", industry="finance", db=isolated_db,
+        tenant_id="t1",
+        db=isolated_db,
     )
     ids = {r.id for r in rows}
     assert ids == {"pov-live"}
@@ -362,21 +403,23 @@ async def test_retrieval_tenant_isolated(isolated_db):
     await _seed_tenant(isolated_db, tenant_id="tA", user_id="uA", workspace_id="wA")
     await _seed_tenant(isolated_db, tenant_id="tB", user_id="uB", workspace_id="wB")
     for tid in ("tA", "tB"):
-        isolated_db.add(FirmKnowledgePOVRow(
-            id=f"pov-{tid}",
-            tenant_id=tid,
-            industry="finance",
-            topic="shared_topic",
-            pov_text=f"{tid} stance.",
-            supporting_artifact_ids=["a1", "a2", "a3"],
-            confidence=0.8,
-            approved_at=datetime.now(UTC),
-            approved_by=f"u{tid}",
-        ))
+        isolated_db.add(
+            FirmKnowledgePOVRow(
+                id=f"pov-{tid}",
+                tenant_id=tid,
+                topic="shared_topic",
+                pov_text=f"{tid} stance.",
+                supporting_artifact_ids=["a1", "a2", "a3"],
+                confidence=0.8,
+                approved_at=datetime.now(UTC),
+                approved_by=f"u{tid}",
+            )
+        )
     await isolated_db.commit()
 
     rows_a = await firm_pov_retrieve(
-        tenant_id="tA", industry="finance", db=isolated_db,
+        tenant_id="tA",
+        db=isolated_db,
     )
     assert [r.id for r in rows_a] == ["pov-tA"]
 
@@ -390,7 +433,6 @@ def test_firm_pov_block_rendered_in_system_prompt():
     pov = FirmKnowledgePOVRow(
         id="pov-1",
         tenant_id="t1",
-        industry="finance",
         topic="credit_spreads",
         pov_text="This firm favours 50bps cushion on unitranche spreads.",
         supporting_artifact_ids=["a1", "a2", "a3"],
@@ -398,8 +440,8 @@ def test_firm_pov_block_rendered_in_system_prompt():
         approved_at=datetime.now(UTC),
     )
     agent_spec = {
-        "agent_id": "finance-credit-risk",
-        "industry": "finance",
+        "agent_id": "commercial_real_estate-credit-risk",
+        "industry": "commercial_real_estate",
         "system_prompt": "You are the Credit Risk agent.",
         "name": "Credit Risk",
     }

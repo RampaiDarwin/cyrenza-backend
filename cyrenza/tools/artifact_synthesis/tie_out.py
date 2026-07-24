@@ -1,7 +1,7 @@
 """Numeric tie-out gate — every figure the agent computed must survive into
 the delivered document unchanged.
 
-The connected-spine differentiator (``docs/CYRENZA_NORTH_STAR.md`` §4): a
+The CRE connected-spine differentiator: a
 generation-first tool restates the agent's numbers from memory and can
 silently drift or invent a figure mid-synthesis — a confident wrong number is
 "the product working." This gate is the inverse. It walks the agent's

@@ -41,7 +41,7 @@ FIRM_GENERATED_BOOST = 1.25
 
 # Phase B (2026-05-15) — POV-block size cap. Limits how many approved
 # firm positions are rendered into a single system prompt so a tenant
-# with rich POV coverage across all 8 industries doesn't drown out the
+# with rich CRE POV coverage doesn't drown out the
 # rest of the prompt budget for an agent in a single industry.
 DEFAULT_POV_LIMIT_PER_AGENT = 8
 
@@ -49,24 +49,22 @@ DEFAULT_POV_LIMIT_PER_AGENT = 8
 async def firm_pov_retrieve(
     *,
     tenant_id: str,
-    industry: str,
     db: AsyncSession,
     limit: int = DEFAULT_POV_LIMIT_PER_AGENT,
 ) -> list[Any]:
-    """Phase B — return approved, non-superseded ``FirmKnowledgePOVRow``
-    rows for the agent's industry, ordered most-recent-first.
+    """Return approved, non-superseded firm positions, newest first.
 
     Tenant-isolated and approval-gated:
       * ``approved_at`` must be set (drafts excluded)
       * ``superseded_at`` must be NULL (only the current stance)
-      * filtered to the requested ``tenant_id`` + ``industry``
+      * filtered to the requested ``tenant_id``
 
     Returns an empty list when the tenant has no approved POVs, the
-    industry is unknown, or any infrastructure failure occurs — the
+    or any infrastructure failure occurs — the
     caller treats absence as "no positions to inject" rather than a
     blocking error.
     """
-    if not tenant_id or not industry:
+    if not tenant_id:
         return []
     try:
         from cyrenza.models import FirmKnowledgePOVRow
@@ -75,7 +73,6 @@ async def firm_pov_retrieve(
             select(FirmKnowledgePOVRow)
             .where(
                 FirmKnowledgePOVRow.tenant_id == tenant_id,
-                FirmKnowledgePOVRow.industry == industry,
                 FirmKnowledgePOVRow.approved_at.isnot(None),
                 FirmKnowledgePOVRow.superseded_at.is_(None),
             )
@@ -89,39 +86,34 @@ async def firm_pov_retrieve(
         logger.debug(
             "firm_pov_retrieve_failed",
             tenant_id=tenant_id,
-            industry=industry,
             error=str(exc)[:200],
         )
         return []
 
 
-def render_firm_pov_block(povs: list[Any], *, industry: str = "") -> str:
-    """Phase B — render approved ``FirmKnowledgePOVRow`` rows as a
+def render_firm_pov_block(povs: list[Any]) -> str:
+    """Render approved ``FirmKnowledgePOVRow`` rows as a
     ``## FIRM CURRENT THINKING`` system-prompt block.
 
     Filters re-applied at render time so callers that pass an
     unfiltered list still get safe output:
       * topic + pov_text must be non-empty
       * approved_at must be set, superseded_at must be NULL
-      * when ``industry`` is non-empty, only matching rows render
 
     Accepts ORM rows or duck-typed dicts. Empty list / no matches
     → empty string so callers can append unconditionally.
     """
     if not povs:
         return ""
-    industry_lc = (industry or "").strip().lower()
     applicable: list[tuple[str, str, float]] = []
     for p in povs:
         if isinstance(p, dict):
-            ind = (p.get("industry") or "").strip().lower()
             topic = (p.get("topic") or "").strip()
             pov_text = (p.get("pov_text") or "").strip()
             approved_at = p.get("approved_at")
             superseded_at = p.get("superseded_at")
             confidence = p.get("confidence")
         else:
-            ind = (getattr(p, "industry", "") or "").strip().lower()
             topic = (getattr(p, "topic", "") or "").strip()
             pov_text = (getattr(p, "pov_text", "") or "").strip()
             approved_at = getattr(p, "approved_at", None)
@@ -130,8 +122,6 @@ def render_firm_pov_block(povs: list[Any], *, industry: str = "") -> str:
         if not topic or not pov_text:
             continue
         if approved_at is None or superseded_at is not None:
-            continue
-        if industry_lc and ind and ind != industry_lc:
             continue
         try:
             conf = float(confidence) if confidence is not None else 0.0
@@ -148,13 +138,11 @@ def render_firm_pov_block(povs: list[Any], *, industry: str = "") -> str:
         "firm's recent professional work product and approved by a "
         "tenant admin. Treat them as binding context: do not contradict "
         "without surfacing the disagreement to the user. Cite via "
-        "``[FIRM:artifact_id:matter_or_topic]`` when relying on these "
+        "``[FIRM:artifact_id:deal_or_topic]`` when relying on these "
         "stances in a deliverable.",
     ]
     for i, (topic, pov_text, conf) in enumerate(applicable, 1):
-        confidence_suffix = (
-            f"  _(confidence {conf:.2f})_" if conf > 0 else ""
-        )
+        confidence_suffix = f"  _(confidence {conf:.2f})_" if conf > 0 else ""
         body_parts.append(f"\n{i}. **{topic}**:{confidence_suffix}")
         body_parts.append(f"   {pov_text}")
 
@@ -190,7 +178,7 @@ async def firm_knowledge_search(
       * ``"all_firm"`` (default) — accept BOTH firm_generated AND
         firm_authored_legacy as firm-work. The Verification-Before-
         Denial guardrail uses this so a tenant who seeded legacy
-        matter memos can satisfy "have we worked on X" via either
+        deal memos can satisfy "have we worked on X" via either
         Cyrenza-produced output OR firm-authored pre-Cyrenza work.
       * ``"generated_only"`` — restrict to firm_generated. Citation
         callers wanting strict provenance ("only stuff Cyrenza
@@ -210,20 +198,26 @@ async def firm_knowledge_search(
         # Not configured — firm-knowledge adds nothing; just run the
         # standard search so callers get identical shape regardless.
         from cyrenza.rag.vector_store import get_vector_store
+
         store = await get_vector_store()
         return await store.search(
-            query_vector=query_vector, tenant_id=tenant_id,
-            query_text=query_text, top_k=top_k,
+            query_vector=query_vector,
+            tenant_id=tenant_id,
+            query_text=query_text,
+            top_k=top_k,
         )
 
     from cyrenza.rag.vector_store import get_vector_store
+
     store = await get_vector_store()
 
     # Over-fetch so we have enough room after discoverability filters
     # drop some hits. The 3x is cheap — same embed, same index.
     raw = await store.search(
-        query_vector=query_vector, tenant_id=tenant_id,
-        query_text=query_text, top_k=top_k * 3,
+        query_vector=query_vector,
+        tenant_id=tenant_id,
+        query_text=query_text,
+        top_k=top_k * 3,
     )
 
     # Phase H — resolve which class set counts as "firm work" for
@@ -248,8 +242,10 @@ async def firm_knowledge_search(
             continue
 
         if is_firm_work and not _discoverable_for(
-            hit, settings=settings,
-            caller_user_id=user_id, caller_workspace_id=workspace_id,
+            hit,
+            settings=settings,
+            caller_user_id=user_id,
+            caller_workspace_id=workspace_id,
         ):
             continue
 
@@ -260,7 +256,8 @@ async def firm_knowledge_search(
             # known firm_knowledge_class; fall back to the legacy
             # FIRM_GENERATED_BOOST for pre-Phase-H tagged chunks.
             boost = FIRM_KNOWLEDGE_BOOST_BY_CLASS.get(
-                new_class, FIRM_GENERATED_BOOST,
+                new_class,
+                FIRM_GENERATED_BOOST,
             )
             original = float(hit.get("score", 0.0) or 0.0)
             hit = dict(hit)  # don't mutate caller's dict
@@ -283,8 +280,10 @@ async def firm_knowledge_search(
             from cyrenza.observability.metrics import (
                 record_firm_knowledge_retrieval_hit,
             )
+
             record_firm_knowledge_retrieval_hit(
-                tenant_id=tenant_id, boost_applied=True,
+                tenant_id=tenant_id,
+                boost_applied=True,
             )
         # rationale: firm-knowledge retrieval best-effort; absence of firm context falls back to general RAG
         except Exception:
@@ -294,7 +293,8 @@ async def firm_knowledge_search(
 
 
 def _discoverable_for(
-    hit: dict[str, Any], *,
+    hit: dict[str, Any],
+    *,
     settings: FirmKnowledgeSettings,
     caller_user_id: str,
     caller_workspace_id: str,
@@ -305,15 +305,16 @@ def _discoverable_for(
     reflects the tenant's policy at THAT moment — re-indexing applies
     a new policy going forward but doesn't rewrite history).
     """
-    level = hit.get(
-        "firm_knowledge_discoverable_by",
-    ) or settings.discoverable_by
+    level = (
+        hit.get(
+            "firm_knowledge_discoverable_by",
+        )
+        or settings.discoverable_by
+    )
     if level == "tenant_wide":
         return True
     if level == "workspace_only":
-        return (
-            hit.get("firm_knowledge_workspace_id") == caller_workspace_id
-        )
+        return hit.get("firm_knowledge_workspace_id") == caller_workspace_id
     if level == "creator_only":
         return hit.get("firm_knowledge_creator_id") == caller_user_id
     # Unknown value — fail closed.

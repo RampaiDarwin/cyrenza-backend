@@ -4,7 +4,6 @@ import io
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import pytest
 from openpyxl import load_workbook
 
 from cyrenza.tools.build_underwriting_model import BuildUnderwritingModelTool

@@ -36,8 +36,8 @@ class VaultEntitySearchTool(BaseTool):
         return (
             "Entity-graph search over vault documents. Three modes: "
             "(1) pass `entity` to get every document that mentions "
-            "that person / organisation / contract / matter / "
-            "jurisdiction. (2) pass `related_to_document_id` to find "
+            "that person, organization, property, tenant, sponsor, "
+            "lender, or contract. (2) pass `related_to_document_id` to find "
             "documents sharing entities with the given doc "
             "(2-hop graph traversal). (3) pass "
             "`list_entities_for_document_id` for the inverse "
@@ -61,8 +61,8 @@ class VaultEntitySearchTool(BaseTool):
                 "entity_type": {
                     "type": "string",
                     "description": (
-                        "Optional filter: person | org | contract | "
-                        "matter | jurisdiction."
+                        "Optional filter: person | organization | property | "
+                        "tenant | sponsor | lender | contract."
                     ),
                 },
                 "related_to_document_id": {

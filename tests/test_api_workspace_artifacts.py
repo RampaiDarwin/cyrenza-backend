@@ -2,7 +2,7 @@
 
 Phase 12 anchor-customer demo prep — the workspace-level artifact
 list endpoint. Anchor customers think in workspace terms ("show me
-all CMAs we did this quarter"), so this surfaces every artifact
+all valuations we did this quarter"), so this surfaces every artifact
 across every conversation in a workspace, with optional filters.
 
 The existing ``test_client`` fixture seeds:
@@ -194,7 +194,6 @@ async def test_list_workspace_artifacts_tenant_isolation(test_client):
                 name="Other Tenant",
                 slug=other_tenant,
                 plan="enterprise",
-                enabled_industries=["finance"],
             )
         )
         pw = bcrypt.hashpw(b"OtherPass123!", bcrypt.gensalt()).decode()
@@ -287,12 +286,12 @@ async def test_list_workspace_artifacts_filters_by_artifact_type(test_client):
     await _seed_conversation(test_client, conversation_id="conv-filter", workspace_id=ws_id)
 
     await _seed_artifact(
-        test_client, artifact_id="art-cma-1", conversation_id="conv-filter",
-        artifact_type="cma", title="CMA #1",
+        test_client, artifact_id="art-val-1", conversation_id="conv-filter",
+        artifact_type="cre_valuation", title="Valuation #1",
     )
     await _seed_artifact(
-        test_client, artifact_id="art-cma-2", conversation_id="conv-filter",
-        artifact_type="cma", title="CMA #2",
+        test_client, artifact_id="art-val-2", conversation_id="conv-filter",
+        artifact_type="cre_valuation", title="Valuation #2",
     )
     await _seed_artifact(
         test_client, artifact_id="art-credit-1", conversation_id="conv-filter",
@@ -300,13 +299,13 @@ async def test_list_workspace_artifacts_filters_by_artifact_type(test_client):
     )
 
     resp = await test_client.get(
-        f"/v1/workspaces/{ws_id}/artifacts?artifact_type=cma",
+        f"/v1/workspaces/{ws_id}/artifacts?artifact_type=cre_valuation",
         headers=auth_headers(),
     )
     assert resp.status_code == 200, resp.text
     rows = resp.json()
-    assert {r["artifact_id"] for r in rows} == {"art-cma-1", "art-cma-2"}
-    assert all(r["artifact_type"] == "cma" for r in rows)
+    assert {r["artifact_id"] for r in rows} == {"art-val-1", "art-val-2"}
+    assert all(r["artifact_type"] == "cre_valuation" for r in rows)
 
 
 # ---------------------------------------------------------------------------

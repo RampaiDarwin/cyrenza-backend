@@ -4,7 +4,7 @@ The synthesis job writes draft ``FirmKnowledgePOVRow`` rows each
 Sunday 05:00 UTC. Those rows are invisible to retrieval until an
 admin approves them here. Endpoints:
 
-  * GET  /v1/admin/firm-pov            — list (filter by industry/status)
+  * GET  /v1/admin/firm-pov            — list (filter by status)
   * GET  /v1/admin/firm-pov/{id}       — one row with supporting artifact ids
   * POST /v1/admin/firm-pov/{id}/approve — make retrieval-eligible
   * POST /v1/admin/firm-pov/{id}/reject  — mark as not-approved + optional note
@@ -29,7 +29,6 @@ router = APIRouter(tags=["admin", "firm_knowledge"])
 class FirmPOVResponse(BaseModel):
     id: str
     tenant_id: str
-    industry: str
     topic: str
     pov_text: str
     supporting_artifact_ids: list[str]
@@ -73,7 +72,6 @@ async def _load_pov(
     response_model=list[FirmPOVResponse],
 )
 async def list_firm_povs(
-    industry: str | None = Query(None, max_length=64),
     status: str | None = Query(
         None,
         description="One of 'draft' | 'live' | 'superseded'. Absent returns all.",
@@ -89,8 +87,6 @@ async def list_firm_povs(
         .order_by(desc(FirmKnowledgePOVRow.generated_at))
         .limit(limit)
     )
-    if industry:
-        stmt = stmt.where(FirmKnowledgePOVRow.industry == industry)
     if status == "draft":
         stmt = stmt.where(
             FirmKnowledgePOVRow.approved_at.is_(None),

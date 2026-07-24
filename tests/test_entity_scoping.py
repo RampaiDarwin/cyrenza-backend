@@ -1,9 +1,9 @@
-"""Vertical-specific entity scoping tests (T-AE Phase 1 P1.1).
+"""CRE entity-scoping tests.
 
 Covers:
 
   * ``ENTITY_TYPES_BY_INDUSTRY`` mapping — every production industry
-    has a canonical entity-type tuple; engineering is prepped for v9.
+    has a canonical entity-type tuple.
   * ``validate_entity_pair`` — both-or-neither rule; incomplete
     pairs cleared; unknown types logged but not rejected.
   * ``store_memory`` persists entity_type + entity_id on MemoryRow.
@@ -12,7 +12,7 @@ Covers:
       - different entity_id same type → filtered out
       - different entity_type → filtered out
       - unscoped (entity_type IS NULL) → always returned
-      - no entity filter passed → all rows returned (legacy)
+      - no entity filter passed → all workspace rows returned
   * ``apply_vault_acl`` entity filter respects the same rules
     against ``VaultFileRow``.
 """
@@ -45,33 +45,15 @@ WORKSPACE = "ws-entity-scoping"
 class TestEntityTypeMapping:
 
     def test_every_production_industry_has_at_least_one_entity_type(self):
-        for industry in (
-            "legal", "finance", "insurance", "commercial_real_estate",
-            "residential_real_estate", "consulting", "business", "marketing",
-        ):
+        for industry in ("commercial_real_estate",):
             assert valid_entity_types_for_industry(industry), (
                 f"Industry {industry!r} has no entity types defined"
             )
 
-    def test_legal_uses_matter(self):
-        assert valid_entity_types_for_industry("legal") == ("matter",)
-
-    def test_finance_uses_deal(self):
-        assert valid_entity_types_for_industry("finance") == ("deal",)
-
-    def test_insurance_uses_three_entity_types(self):
-        got = set(valid_entity_types_for_industry("insurance"))
-        assert got == {"policy", "claim", "treaty"}
-
-    def test_residential_uses_listing_and_transaction(self):
-        got = set(valid_entity_types_for_industry("residential_real_estate"))
-        assert got == {"listing", "transaction"}
-
-    def test_engineering_scaffolded_for_vertical_9(self):
-        """Vertical 9 (AEC) ships Q2 2027 per the 7-at-10x plan; the
-        entity vocabulary should be primed so the validator accepts
-        project scoping on day one."""
-        assert valid_entity_types_for_industry("engineering") == ("project",)
+    def test_cre_supports_core_entities(self):
+        assert set(valid_entity_types_for_industry("commercial_real_estate")) >= {
+            "asset", "deal", "property",
+        }
 
     def test_unknown_industry_returns_empty(self):
         assert valid_entity_types_for_industry("no-such-vertical") == ()
@@ -80,9 +62,8 @@ class TestEntityTypeMapping:
         assert valid_entity_types_for_industry(None) == ()
 
     def test_all_entity_types_flattens_correctly(self):
-        assert "matter" in ALL_ENTITY_TYPES
         assert "deal" in ALL_ENTITY_TYPES
-        assert "campaign" in ALL_ENTITY_TYPES
+        assert "property" in ALL_ENTITY_TYPES
 
 
 class TestIsValidEntityType:
@@ -91,7 +72,7 @@ class TestIsValidEntityType:
         assert is_valid_entity_type(None) is True
 
     def test_known_type_is_valid(self):
-        assert is_valid_entity_type("matter") is True
+        assert is_valid_entity_type("deal") is True
 
     def test_unknown_type_is_invalid(self):
         assert is_valid_entity_type("widget") is False
@@ -103,10 +84,10 @@ class TestValidateEntityPair:
         assert validate_entity_pair(None, None) == (None, None)
 
     def test_both_given_passes_through(self):
-        assert validate_entity_pair("matter", "proj-x") == ("matter", "proj-x")
+        assert validate_entity_pair("deal", "proj-x") == ("deal", "proj-x")
 
     def test_type_without_id_cleared(self):
-        assert validate_entity_pair("matter", None) == (None, None)
+        assert validate_entity_pair("deal", None) == (None, None)
 
     def test_id_without_type_cleared(self):
         assert validate_entity_pair(None, "proj-x") == (None, None)
@@ -140,10 +121,10 @@ async def test_store_memory_persists_entity_pair(db_session):
 
     memory_id = await store_memory(
         tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
-        content="Matter X has a change-of-control trigger on section 4.2",
+        content="Deal X has a change-of-control trigger in the anchor lease",
         memory_type="fact",
-        entity_type="matter",
-        entity_id="matter-x",
+        entity_type="deal",
+        entity_id="deal-x",
         db=db_session,
     )
     await db_session.flush()
@@ -151,8 +132,8 @@ async def test_store_memory_persists_entity_pair(db_session):
     row = (await db_session.execute(
         select(MemoryRow).where(MemoryRow.id == memory_id)
     )).scalar_one()
-    assert row.entity_type == "matter"
-    assert row.entity_id == "matter-x"
+    assert row.entity_type == "deal"
+    assert row.entity_id == "deal-x"
 
 
 @pytest.mark.asyncio
@@ -163,7 +144,7 @@ async def test_store_memory_clears_incomplete_pair(db_session):
     memory_id = await store_memory(
         tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
         content="Unscoped observation",
-        entity_type="matter",
+        entity_type="deal",
         entity_id=None,
         db=db_session,
     )
@@ -200,18 +181,18 @@ async def test_recall_with_entity_filter_returns_matching_and_unscoped(
 ):
     await _seed_tenant_user(db_session)
 
-    # Matter A memory
+    # Deal A memory
     await store_memory(
         tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
-        content="Acme matter has change-of-control trigger",
-        entity_type="matter", entity_id="matter-acme",
+        content="Acme deal has change-of-control trigger",
+        entity_type="deal", entity_id="deal-acme",
         db=db_session,
     )
-    # Matter B memory — DIFFERENT entity_id, same type
+    # Deal B memory - different entity_id, same type
     await store_memory(
         tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
-        content="Beta matter has termination rights change-of-control",
-        entity_type="matter", entity_id="matter-beta",
+        content="Beta deal has termination rights change-of-control",
+        entity_type="deal", entity_id="deal-beta",
         db=db_session,
     )
     # Unscoped memory — always visible
@@ -220,11 +201,11 @@ async def test_recall_with_entity_filter_returns_matching_and_unscoped(
         content="Firm-wide policy on change-of-control review cadence",
         db=db_session,
     )
-    # Different-type memory (deal) — must not match a matter recall
+    # Different-type memory - must not match a deal recall
     await store_memory(
         tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
-        content="Project Falcon deal change-of-control provision",
-        entity_type="deal", entity_id="deal-falcon",
+        content="Falcon property change-of-control provision",
+        entity_type="property", entity_id="property-falcon",
         db=db_session,
     )
     await db_session.flush()
@@ -233,50 +214,50 @@ async def test_recall_with_entity_filter_returns_matching_and_unscoped(
         tenant_id=TENANT, user_id=USER,
         query="change of control",
         db=db_session,
-        entity_type="matter", entity_id="matter-acme",
+        entity_type="deal", entity_id="deal-acme",
     )
 
     contents = sorted(r.content for r in results)
-    # Acme (matter-acme scope) + firm-wide (unscoped) ARE returned
-    assert any("Acme matter" in c for c in contents)
+    # Acme (deal-acme scope) + firm-wide (unscoped) ARE returned
+    assert any("Acme deal" in c for c in contents)
     assert any("Firm-wide policy" in c for c in contents)
-    # Beta (different matter) and Falcon (different type) are NOT
-    assert not any("Beta matter" in c for c in contents), (
-        "Matter-B leaked into Matter-A recall — ethical-wall violation"
+    # Beta (different deal) and Falcon (different type) are NOT
+    assert not any("Beta deal" in c for c in contents), (
+        "Deal B leaked into Deal A recall"
     )
     assert not any("Project Falcon" in c for c in contents), (
-        "Deal leaked into Matter recall — cross-entity violation"
+        "Property memory leaked into deal recall"
     )
 
 
 @pytest.mark.asyncio
 async def test_recall_without_entity_filter_returns_everything(db_session):
-    """Legacy behaviour preserved — no filter returns all memories."""
+    """No entity filter returns all workspace memories."""
     await _seed_tenant_user(db_session)
 
     await store_memory(
         tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
-        content="Matter A content on policy",
-        entity_type="matter", entity_id="matter-a",
+        content="Deal A content on acquisition criteria",
+        entity_type="deal", entity_id="deal-a",
         db=db_session,
     )
     await store_memory(
         tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
-        content="Matter B content on policy",
-        entity_type="matter", entity_id="matter-b",
+        content="Deal B content on acquisition criteria",
+        entity_type="deal", entity_id="deal-b",
         db=db_session,
     )
     await db_session.flush()
 
     results = await recall_memories(
         tenant_id=TENANT, user_id=USER,
-        query="policy",
+        query="acquisition criteria",
         db=db_session,
         # No entity filter
     )
     contents = sorted(r.content for r in results)
-    assert any("Matter A content" in c for c in contents)
-    assert any("Matter B content" in c for c in contents)
+    assert any("Deal A content" in c for c in contents)
+    assert any("Deal B content" in c for c in contents)
 
 
 # ---------------------------------------------------------------------------
@@ -335,20 +316,20 @@ async def test_vault_acl_entity_filter_includes_matching_and_unscoped(
     await db_session.flush()
 
     await _seed_vault_file(
-        db_session, file_id="f-matter-a",
-        entity_type="matter", entity_id="matter-a",
+        db_session, file_id="f-deal-a",
+        entity_type="deal", entity_id="deal-a",
     )
     await _seed_vault_file(
-        db_session, file_id="f-matter-b",
-        entity_type="matter", entity_id="matter-b",
+        db_session, file_id="f-deal-b",
+        entity_type="deal", entity_id="deal-b",
     )
     await _seed_vault_file(
         db_session, file_id="f-unscoped",
         entity_type=None, entity_id=None,
     )
     await _seed_vault_file(
-        db_session, file_id="f-deal",
-        entity_type="deal", entity_id="deal-falcon",
+        db_session, file_id="f-property",
+        entity_type="property", entity_id="property-falcon",
     )
     await db_session.flush()
 
@@ -356,26 +337,26 @@ async def test_vault_acl_entity_filter_includes_matching_and_unscoped(
     stmt = select(VaultFileRow)
     stmt, py_filter = apply_vault_acl(
         stmt, auth,
-        entity_type="matter", entity_id="matter-a",
+        entity_type="deal", entity_id="deal-a",
     )
     rows = [
         r for r in (await db_session.execute(stmt)).scalars().all()
         if py_filter(r)
     ]
     ids = sorted(r.id for r in rows)
-    assert "f-matter-a" in ids
+    assert "f-deal-a" in ids
     assert "f-unscoped" in ids
-    assert "f-matter-b" not in ids, (
-        "Matter-B file leaked into Matter-A query — ACL violation"
+    assert "f-deal-b" not in ids, (
+        "Deal B file leaked into Deal A query"
     )
-    assert "f-deal" not in ids, (
-        "Deal file leaked into Matter query — cross-entity ACL violation"
+    assert "f-property" not in ids, (
+        "Property file leaked into deal query"
     )
 
 
 @pytest.mark.asyncio
 async def test_vault_acl_no_entity_filter_returns_everything(db_session):
-    """Legacy behaviour — no entity filter returns every workspace row."""
+    """No entity filter returns every workspace row."""
     await _seed_tenant_user(db_session)
     from cyrenza.models import WorkspaceRow
     db_session.add(WorkspaceRow(
@@ -385,10 +366,10 @@ async def test_vault_acl_no_entity_filter_returns_everything(db_session):
     await db_session.flush()
 
     await _seed_vault_file(
-        db_session, file_id="f-1", entity_type="matter", entity_id="m-1",
+        db_session, file_id="f-1", entity_type="deal", entity_id="m-1",
     )
     await _seed_vault_file(
-        db_session, file_id="f-2", entity_type="matter", entity_id="m-2",
+        db_session, file_id="f-2", entity_type="deal", entity_id="m-2",
     )
     await db_session.flush()
 

@@ -68,9 +68,6 @@ class VaultFetchChunksTool(BaseTool):
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from sqlalchemy import select
 
-        from cyrenza.matters.retrieval_scoping import (
-            matter_context_from_tool_context,
-        )
         from cyrenza.tools.tool_audit import (
             OUTCOME_HARD_FAIL,
             OUTCOME_OK,
@@ -110,7 +107,8 @@ class VaultFetchChunksTool(BaseTool):
             # restricted/allowed_users, AND wall exclusions for the
             # caller's entity_type. Identical contract; one source of
             # truth.
-            ent_type, ent_id = matter_context_from_tool_context(ctx)
+            ent_type = "deal" if ctx.deal_id else None
+            ent_id = ctx.deal_id
             base = select(VaultFileRow).where(VaultFileRow.id == file_id)
             stmt, py_filter = await apply_vault_acl_with_walls(
                 base, ctx, ctx.db,

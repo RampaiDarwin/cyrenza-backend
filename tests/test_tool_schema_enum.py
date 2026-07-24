@@ -40,19 +40,17 @@ def test_enum_contains_all_generic_fallbacks():
         assert t in enum, f"generic fallback {t!r} missing from enum"
 
 
-def test_enum_contains_a_sample_of_stage2_domain_templates():
-    """Spot-check that the Stage 2 catalog made it into the LLM's
-    vocabulary. If any of these were absent, the model would never
-    pick them and Stage 2 would be unreachable from the tool."""
+def test_enum_contains_a_sample_of_cre_domain_templates():
+    """Spot-check that the CRE catalog made it into the LLM's vocabulary."""
     enum = set(_enum())
     expected_samples = {
-        "fairness_opinion", "lease_abstract", "creative_brief",
-        "demand_letter", "actuarial_report", "transformation_roadmap",
-        "rfp_response", "dpia", "rental_yield_report",
-        "regulatory_compliance_memo",
+        "cre_investment_memo", "lease_abstract", "credit_memo",
+        "underwriting_memo", "rent_roll_analysis", "rfp_response",
+        "estoppel_certificate_review", "zoning_and_entitlements_memo",
+        "corpus_analysis", "cre_valuation",
     }
     missing = expected_samples - enum
-    assert not missing, f"{len(missing)} Stage 2 types missing from enum: {missing}"
+    assert not missing, f"{len(missing)} CRE types missing from enum: {missing}"
 
 
 def test_enum_is_sorted():
@@ -77,7 +75,7 @@ def test_helper_returns_list():
     out = _artifact_type_enum()
     assert isinstance(out, list)
     assert all(isinstance(t, str) for t in out)
-    assert len(out) > 100  # safety floor — should be 115 today
+    assert len(out) >= 47
 
 
 def test_description_calls_out_auto_generation():
@@ -101,6 +99,6 @@ def test_description_includes_audience_picking_heuristic():
     )
     # Heuristic-style mention of (type → audience) mappings.
     assert "audience picking" in desc.lower() or "audience" in desc.lower()
-    # Spot-check: investment_memo → board, due_diligence → executive
-    assert "investment_memo" in desc and "board" in desc
+    # Spot-check: cre_investment_memo → board, due_diligence → executive
+    assert "cre_investment_memo" in desc and "board" in desc
     assert "due_diligence" in desc and "executive" in desc

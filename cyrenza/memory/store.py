@@ -200,14 +200,13 @@ async def store_memory(
     # caller doesn't need a conditional.
     consultation_id: str | None = None,
     consultation_pair_key: str | None = None,
-    # T-AE Phase 1 P1.1 — vertical-specific entity scoping. Optional;
-    # defaults preserve pre-T-AE un-scoped recall behaviour.
+    # Optional CRE entity scoping.
     entity_type: str | None = None,
     entity_id: str | None = None,
 ) -> str:
     """Store a single memory and embed it in the vector store. Returns memory ID.
 
-    Tranche 8 params:
+    Memory behavior:
       * ``scope``          — one of :data:`MEMORY_SCOPES`.
       * ``trigger``        — one of :data:`MEMORY_TRIGGERS`.
       * ``auto_generated`` — True when written by a pipeline hook.
@@ -216,13 +215,8 @@ async def store_memory(
       * ``consultation_id``       — AgentConsultationRow.id the memory summarises.
       * ``consultation_pair_key`` — ``"from_agent:to_agent"`` for pair-scoped recall.
 
-    T-AE Phase 1 P1.1 params:
-      * ``entity_type`` / ``entity_id`` — vertical-specific scoping
-        (matter, deal, asset, policy, claim, treaty, listing,
-        transaction, engagement, workflow, campaign, project). Pair
-        must be both-or-neither; an incomplete pair is silently
-        cleared via :func:`validate_entity_pair`. See
-        :mod:`cyrenza.memory.entities` for the canonical vocabulary.
+      * ``entity_type`` / ``entity_id`` — CRE deal, asset, property, or
+        project scope. The pair must be both-or-neither.
     """
     if scope not in MEMORY_SCOPES:
         scope = "workspace"
@@ -231,7 +225,7 @@ async def store_memory(
         # because callers may evolve the vocabulary.
         logger.debug("memory_store_unknown_trigger", trigger=trigger)
 
-    # T-AE Phase 1 P1.1 — validate + normalise the entity pair.
+    # Validate and normalize the CRE entity pair.
     from cyrenza.memory.entities import validate_entity_pair
     entity_type, entity_id = validate_entity_pair(entity_type, entity_id)
 
@@ -643,9 +637,8 @@ async def store_correction(
         scope=scope,
         trigger="user_correction",
         auto_generated=True,
-        # Phase H.6 — anchor the correction to the matter so memory recall
-        # on this matter preferentially surfaces the correction over
-        # generic user-scoped corrections from other engagements.
+        # Anchor the correction to the CRE entity so related recall
+        # preferentially surfaces it over unrelated corrections.
         entity_type=entity_type,
         entity_id=entity_id,
     )

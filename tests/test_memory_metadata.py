@@ -73,9 +73,9 @@ class TestSchedulerWiring:
 
 
 class TestAlembicDocAnchor:
-    def test_018_exists(self):
-        p = Path("alembic/versions/018_user_profile_memory_type.py")
+    def test_cre_baseline_exists(self):
+        p = Path("alembic/versions/001_cre_baseline.py")
         assert p.exists()
         text = p.read_text()
-        assert 'revision: str = "018"' in text
-        assert 'down_revision' in text
+        assert 'revision = "001"' in text
+        assert 'down_revision = None' in text

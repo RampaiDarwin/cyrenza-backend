@@ -127,24 +127,7 @@ def register_default_backends() -> None:
 # Agents can still override per-call via the ``search_backend``
 # parameter; the map is a smart default, not a policy.
 INDUSTRY_DEFAULT_BACKEND: dict[str, str] = {
-    # Legal agents research case law + regulatory filings; the
-    # ``regulatory`` backend (SEC EDGAR + Federal Register) is the
-    # best free default for most turns. Case-law-specific work
-    # (CourtListener etc.) will get its own intent when the
-    # integration is real.
-    "legal": "regulatory",
-    # Finance agents run valuation, credit, treasury, forecasting —
-    # SEC EDGAR is the highest-signal default source for public-
-    # company research.
-    "finance": "regulatory",
-    # Everything else routes through general web search until we
-    # ship real specialist integrations.
-    "insurance": "general",
     "commercial_real_estate": "general",
-    "residential_real_estate": "general",
-    "consulting": "general",
-    "marketing": "general",
-    "business": "general",
 }
 
 

@@ -21,20 +21,20 @@ from cyrenza.pipeline._denial_verification_gate import (
 # Categorical denials of PRIOR FIRM WORK — these must trigger when no
 # verification tool ran this turn.
 _DENIAL_CASES = [
-    "We have not previously advised on Section 338(h)(10) elections.",
-    "The firm has never worked on a matter like this.",
-    "Our firm has no prior work on cross-border carve-outs.",
-    "We have no prior matters involving this counterparty.",
-    "The firm has not produced any analysis of this fund structure.",
-    "No such matter exists in our records.",
+    "We have not previously underwritten a cold-storage conversion.",
+    "The firm has never worked on a deal like this.",
+    "Our firm has no prior work on office-to-residential conversions.",
+    "We have no prior deals involving this sponsor.",
+    "The firm has not produced any analysis of this waterfall structure.",
+    "No such property exists in our records.",
     "There are no prior deals involving Project Atlas.",
-    "We have not handled a dispute of this kind before.",
+    "We have not handled a lease-up of this kind before.",
 ]
 
 # Statements that must NOT trigger — document findings, process
 # statements, third-party denials, softened/unverified framings.
 _NON_DENIAL_CASES = [
-    "The contract does not contain an indemnity clause.",            # doc finding
+    "The lease does not contain an expense cap.",                    # doc finding
     "We have not decided on the final structure yet.",              # process, not history
     "The counterparty has no prior dealings with this vendor.",     # third party, not the firm
     "I haven't found prior firm work on this in what I've checked.", # softened framing

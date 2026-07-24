@@ -137,7 +137,7 @@ class TestInputValidation:
         tool = DelegateAgentTool()
         ctx = ToolContext(
             tenant_id="t1", workspace_id="w1", user_id="u1",
-            conversation_id="c1", db=AsyncMock(), redis=AsyncMock(),
+            conversation_id="c1", db=None, redis=AsyncMock(),
         )
         result = await tool.execute({"agent_id": "some-agent"}, ctx)
         assert result.is_error
@@ -150,7 +150,7 @@ class TestInputValidation:
         tool = DelegateAgentTool()
         ctx = ToolContext(
             tenant_id="t1", workspace_id="w1", user_id="u1",
-            conversation_id="c1", db=AsyncMock(), redis=AsyncMock(),
+            conversation_id="c1", db=None, redis=AsyncMock(),
         )
         result = await tool.execute({"sub_question": "what"}, ctx)
         assert result.is_error
@@ -477,7 +477,7 @@ class TestDepthCap:
         tool = DelegateAgentTool()
         ctx = ToolContext(
             tenant_id="t1", workspace_id="w1", user_id="u1",
-            conversation_id="c1", db=AsyncMock(), redis=AsyncMock(),
+            conversation_id="c1", db=None, redis=AsyncMock(),
             delegation_depth=5,   # way past any plausible cap
         )
         result = await tool.execute(

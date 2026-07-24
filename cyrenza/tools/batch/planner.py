@@ -19,7 +19,7 @@ from cyrenza.tools.batch.prompts import (
 
 logger = structlog.get_logger(__name__)
 
-# Filename patterns for each non-target role
+# Filename patterns for non-target document roles.
 _REFERENCE_PATTERNS = re.compile(
     r"(?:^|[_\-\s.])("
     r"spec(?:ification)?|template|criteria|guideline|policy|reference|"
@@ -59,82 +59,21 @@ _GENERIC_FAST_PATH_SCHEMA: dict[str, str] = {
 
 # Industry-tailored fast-path schemas. Unknown / missing industry falls
 # back to the generic schema above.
+
+# CRE fast-path extraction schema.
 FAST_PATH_SCHEMAS: dict[str, dict[str, str]] = {
-    "legal": {
-        "parties": "list",
-        "effective_date": "date",
-        "term_months": "number",
-        "governing_law": "string",
-        "key_obligations": "list",
-        "risk_flags": "list",
-        "summary": "string",
-    },
-    "finance": {
-        "period": "string",
-        "revenue": "currency",
-        "ebitda": "currency",
-        "net_income": "currency",
-        "currency": "string",
-        "key_metrics": "list",
-        "summary": "string",
-    },
-    "insurance": {
-        "policy_number": "string",
-        "insured_party": "string",
-        "effective_date": "date",
-        "expiration_date": "date",
-        "coverage_limit": "currency",
-        "premium": "currency",
-        "exclusions": "list",
-        "summary": "string",
-    },
     "commercial_real_estate": {
         "property_address": "string",
         "property_type": "string",
         "size_sqft": "number",
         "price": "currency",
         "cap_rate": "number",
+        "noi": "currency",
         "tenancy_status": "string",
         "key_risks": "list",
         "summary": "string",
     },
-    "residential_real_estate": {
-        "property_address": "string",
-        "bedrooms": "number",
-        "bathrooms": "number",
-        "size_sqft": "number",
-        "list_price": "currency",
-        "year_built": "number",
-        "key_features": "list",
-        "summary": "string",
-    },
-    "consulting": {
-        "client": "string",
-        "engagement_type": "string",
-        "scope": "string",
-        "key_findings": "list",
-        "recommendations": "list",
-        "risks": "list",
-        "summary": "string",
-    },
-    "marketing": {
-        "campaign_name": "string",
-        "channel": "string",
-        "audience": "string",
-        "spend": "currency",
-        "key_metrics": "list",
-        "performance_summary": "string",
-    },
-    "business": {
-        "subject": "string",
-        "date": "date",
-        "key_decisions": "list",
-        "action_items": "list",
-        "risks": "list",
-        "summary": "string",
-    },
 }
-
 
 def _fast_path_schema(agent_industry: str) -> dict[str, str]:
     """Return the fast-path extraction schema for the given agent industry,

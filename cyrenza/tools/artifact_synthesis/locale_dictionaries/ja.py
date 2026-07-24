@@ -165,8 +165,6 @@ APPENDIX_LABELS: dict[str, str] = {
     "firm_prior_work": "事務所の過去の作業",
     "consultations": "相談",
     "consulted_specialists": "相談した専門家",
-    "capiq_sources": "Capital IQ 出典",
-    "westlaw_sources": "Westlaw 出典",
     "costar_sources": "CoStar 出典",
     "footnotes": "脚注",
     "cover": "表紙",

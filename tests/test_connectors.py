@@ -38,10 +38,6 @@ class _StubConnector(BaseConnector):
     def auth_method(self) -> str:
         return "api_key"
 
-    @property
-    def industries(self) -> list[str]:
-        return ["finance"]
-
     async def authenticate(self, credentials: dict, ctx: ConnectorContext) -> bool:
         return credentials.get("api_key") == "valid-key"
 
@@ -172,7 +168,6 @@ class TestBaseConnector:
         assert c.connector_type == "stub"
         assert c.display_name == "Stub Connector"
         assert c.auth_method == "api_key"
-        assert c.industries == ["finance"]
 
     async def test_authenticate_valid(self):
         c = _StubConnector()
@@ -237,13 +232,6 @@ class TestConnectorRegistry:
         assert len(available) == 1
         assert available[0]["connector_type"] == "stub"
 
-    def test_list_for_industry(self):
-        from cyrenza.connectors.registry import ConnectorRegistry
-        reg = ConnectorRegistry()
-        reg.register(_StubConnector)
-        assert len(reg.list_for_industry("finance")) == 1
-        assert len(reg.list_for_industry("legal")) == 0
-
     def test_global_registry_loads(self):
         from cyrenza.connectors.registry import get_connector_registry
         reg = get_connector_registry()
@@ -278,13 +266,13 @@ class TestOAuthState:
         mock_redis.get = mock_get
         mock_redis.delete = mock_delete
 
-        state = await generate_oauth_state("t-1", "u-1", "quickbooks", "ws-1", mock_redis)
+        state = await generate_oauth_state("t-1", "u-1", "google_drive", "ws-1", mock_redis)
         assert isinstance(state, str)
         assert len(state) > 20
 
         context = await validate_oauth_state(state, mock_redis)
         assert context["tenant_id"] == "t-1"
-        assert context["connector_type"] == "quickbooks"
+        assert context["connector_type"] == "google_drive"
 
     async def test_state_is_one_time_use(self):
         from cyrenza.connectors.oauth import generate_oauth_state, validate_oauth_state
@@ -305,7 +293,7 @@ class TestOAuthState:
         mock_redis.get = mock_get
         mock_redis.delete = mock_delete
 
-        state = await generate_oauth_state("t-1", "u-1", "clio", "ws-1", mock_redis)
+        state = await generate_oauth_state("t-1", "u-1", "gmail", "ws-1", mock_redis)
         await validate_oauth_state(state, mock_redis)
 
         # Second use should fail

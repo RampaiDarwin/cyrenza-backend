@@ -607,7 +607,7 @@ def tool_result_event(
     summary the FE renders as a muted sub-line under the chip, ONLY
     when the tool produced high-signal output that the user can't
     infer from the display_label alone (zero-hit vault searches, web
-    search fallback to a different provider, CapIQ → EDGAR fallback,
+    search fallback to a different provider,
     negative-cache short-circuit). Most tools leave it None and the
     chip stays the minimal Harvey-style bullet.
     """

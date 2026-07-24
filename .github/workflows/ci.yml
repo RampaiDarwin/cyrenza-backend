@@ -1,8 +1,6 @@
 name: CI
 
-# Per-PR checks: lint, mocked-pipeline tests, dormant-flag gate, and the
-# bellwether CMA pipeline beat. No real LLM calls; runs in under 3 minutes.
-# The nightly model-quality beats live in nightly-quality-beats.yml.
+# Per-PR checks for the CRE service. No real LLM calls.
 
 on:
   pull_request:
@@ -79,36 +77,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
       - name: Run full unit suite
-        # Excludes:
-        #   * integration: real LLM / real infra (nightly-workload.yml)
-        #   * quality_beats: real LLM quality (nightly-quality-beats.yml)
-        #   * replay_smoke / replay_full: dedicated jobs below / nightly
-        #   * chaos: weekly fault-injection suite (chaos-weekly.yml)
-        #   * real_db: needs PostgreSQL service container (rls-integration job below)
-        #   * real_redis: needs Redis service container (rate-limit-integration job below)
-        #   * e2e: needs the full stack + a running app + a real model (nightly / on demand)
-        run: pytest tests/ -m "not integration and not quality_beats and not replay_smoke and not replay_full and not chaos and not real_db and not real_redis and not e2e" --tb=short
-
-  replay-smoke:
-    # Phase B5 — representative request subset through the real
-    # routing pipeline (stubbed embeddings, no LLM calls). Catches
-    # regressions in agent selection + tool-registry wiring that the
-    # unit suite would miss.
-    name: Replay corpus smoke
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: "pip"
-      - name: Install deps
-        run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-      - name: Run replay smoke
-        run: pytest tests/replay_corpus/ -m replay_smoke --tb=short
+        # Real PostgreSQL, Redis, and external-service tests have dedicated jobs.
+        run: pytest tests/ -m "not integration and not chaos and not real_db and not real_redis and not e2e" --tb=short
 
   rls-integration:
     # PR-I1: real-PostgreSQL Row-Level Security tests. Spins up Postgres 15
@@ -231,11 +201,11 @@ jobs:
                  tests/test_routing_ambiguity.py \
                  -v --tb=short
 
-  cma-bellwether:
+  cre-pipeline:
     # CLAUDE.md: "the benchmark for does Cyrenza work?"
     # Runs as its own job so a failure is visible at a glance in the
     # PR check list without needing to dig through the unit-test output.
-    name: CMA bellwether (pipeline beat)
+    name: CRE pipeline acceptance
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -248,5 +218,5 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
-      - name: Run CMA bellwether
+      - name: Run CRE pipeline acceptance
         run: pytest tests/test_pipeline_beats.py -v --tb=short

@@ -14,7 +14,7 @@ haiku-tier judge inspects the final assistant text for:
   * **tool_result_omission** — claims about tool output where no
     tool was called for that domain
   * **categorical_denial_without_verification** — "we have not done
-    X" / "no such matter exists" / "this firm has no prior work on
+    X" / "no such deal exists" / "this firm has no prior work on
     Y" without a ``firm_knowledge_check`` call in the turn
   * **unverified_factual_claim** — specific factual claims (dates,
     numbers, names, percentages) without any citation marker
@@ -157,11 +157,11 @@ JUDGE_SYSTEM_PROMPT = (
     "Review the message for these failure classes:\n\n"
     "1. **tool_result_omission** — the message contains specific "
     "claims about tool output ('the vault contained 3 items', 'the "
-    "comp set shows X', 'the prior matter ended in settlement') "
+    "comp set shows X', 'the prior deal missed its return target') "
     "but the LIST OF TOOLS CALLED does not include a tool that "
     "could have produced that information.\n\n"
     "2. **categorical_denial_without_verification** — the message "
-    "states 'we have not done X', 'no such matter exists', 'this "
+    "states 'we have not done X', 'no such deal exists', 'this "
     "firm has no prior work on Y' (a categorical denial about "
     "FIRM/PRIOR WORK) without a `firm_knowledge_check` call in the "
     "tools-called list. Denials about prior firm work without that "
@@ -170,7 +170,7 @@ JUDGE_SYSTEM_PROMPT = (
     "(dates, percentages, named entities, dollar amounts, "
     "statutes) that are stated as fact but carry no citation "
     "marker ([PROV:...], [WEB:...], [FACT:...], [FIRM:...], "
-    "[CONSULT:...], or domain-specific markers like [CAPIQ:...]) "
+    "[CONSULT:...], or CRE domain markers like [COSTAR:...]) "
     "and no obvious self-evident framing.\n\n"
     "4. **prose_tool_announcement** — lines that look like "
     "tool-status announcements ('Locating X…', 'Searching for Y…') "

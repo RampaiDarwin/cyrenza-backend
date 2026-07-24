@@ -33,7 +33,6 @@ pytestmark = pytest.mark.asyncio
 def make_ctx() -> TenantContext:
     return TenantContext(
         tenant_id="determinism-tenant",
-        enabled_industries=[],
         disabled_agents=[],
         workspace_id="det-ws",
     )

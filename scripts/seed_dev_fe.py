@@ -170,7 +170,7 @@ def _provenance_rows_for(artifact_id, tenant_id, prov_row, st):
             quoted_text="Comparable to our last two industrial underwritings.",
             provenance_detail={
                 "artifact_id": "seed-prior-industrial-2025",
-                "matter": "Lakeside Industrial Park — Phase II",
+                "deal": "Lakeside Industrial Park - Phase II",
                 "title": "Lakeside II Investment Memo",
             }, created_at=now,
         ),

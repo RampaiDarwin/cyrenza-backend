@@ -81,7 +81,6 @@ def _stub_args() -> dict:
         "message_id": "m1",
         "accumulated_text": "",
         "system_prompt": "",
-        "workflow_context": None,
         "settings": type("S", (), {"sse_heartbeat_interval": 5.0})(),
         "tracer": None,
         "truncate_max_chars": 4000,

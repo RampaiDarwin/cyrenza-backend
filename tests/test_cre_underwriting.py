@@ -6,12 +6,12 @@ math is computed by functions, not prose — the #1 fix from the capability diag
 """
 import pytest
 
-from cyrenza.finance.cre_underwriting import (
+from cyrenza.cre.financial_engine import (
     LeaseLine,
-    cash_on_cash,
     cap_rate,
-    dscr,
+    cash_on_cash,
     debt_yield,
+    dscr,
     economic_occupancy,
     effective_gross_income,
     equity_multiple,

@@ -1,39 +1,15 @@
-"""
-Assemble system prompt from agent spec. One function.
-
-Extended in Slice 1+2 of Cyrenza Workflows: when a request is invoked via
-a saved workflow, an optional `workflow_context` parameter carries the
-workflow's house_rules (a markdown block of firm-specific conventions)
-which gets injected into the system prompt as a dedicated section.
-
-Golden examples from the workflow are NOT injected here — they go into
-the messages list via `build_few_shot_messages` so the LLM sees them as
-prior turns, which is the format LLMs are trained to consume examples in.
-
-Phase 2 additions:
-- GLOBAL_PREAMBLE: a stable collaborative-persona preamble injected at the
-  very top of every system prompt. Reaches all 80 agents without YAML edits.
-- persona block: rendered from `agent_spec.persona` when present.
-- narration block: rendered from `agent_spec.narration_templates`.
-- collaboration rules block: rendered from `agent_spec.collaboration_rules`.
-"""
+"""Assemble the Cyrenza system prompt from a CRE skill specification."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from cyrenza.models import WorkflowContext
-
+from typing import Any
 
 # 2026-05 failure narration block — Tier 2 / workstream 4.
 # When a tool returns no results, an empty search miss, or a bounded
 # negative finding, the agent must narrate WHAT WAS CHECKED and WHY THE
 # GAP IS PLAUSIBLE — not just "no results found." This is the teammate
 # experience: a senior associate doesn't say "I couldn't find it"; they
-# say "I checked the matter folder, the deal vault, and the secure data
-# room — likely it's still with target's counsel for signature; want me
-# to draft a placeholder?"
+# say which Deal folders, source documents, and firm records were checked.
 FAILURE_NARRATION_BLOCK = """\
 ## WHEN A TOOL RETURNS NOTHING
 When a tool returns nothing or a negative result, write 2–4 prose
@@ -48,7 +24,7 @@ section, no generic "I couldn't find that," no apology.\
 # Single mandatory voice block injected into every assembled system prompt
 # right after the GLOBAL_PREAMBLE so it shapes every output regardless of
 # agent or workflow. Four rules, deliberately written as instructions a
-# senior associate at a top-tier firm would internalize:
+# senior CRE professional would internalize:
 #   (a) lead with the conclusion (counter the LLM default "preamble first"
 #       voice that makes outputs feel chatbot-shaped, not memo-shaped),
 #   (b) no hedging unless genuinely uncertain (then say so concretely),
@@ -61,7 +37,7 @@ section, no generic "I couldn't find that," no apology.\
 # Drift is locked by `tests/test_prompt_voice_rules.py`.
 VOICE_BLOCK = """\
 ## VOICE
-You write like a senior associate or principal at a top-tier firm — direct,
+You write like a senior CRE associate, lender, asset manager, or principal — direct,
 confident, professionally calibrated. The quality is in the WORK, not in
 markup or annotations. A senior memo never carries machine-readable tags
 or coloured badges; the reader knows what is verified, what is inferred,
@@ -71,11 +47,11 @@ and what is uncertain because the WRITING tells them.
 - You may disagree. If the request is misframed — wrong predicate, missing context, conflated concepts — say so before answering. Plain words: "you are conflating X and Y," not "I want to gently push back here."
 - Convey confidence in the prose itself. NEVER emit markup, badges, brackets, scores, or annotations to indicate certainty. SPECIFICALLY FORBIDDEN — the platform strips these server-side and they will not reach the user, but emitting them wastes tokens and signals that the model is decorating instead of writing: `[CONFIDENCE:high:...]`, `[CONFIDENCE:medium:...]`, `[CONFIDENCE:low:...]`, `[CONFIDENCE:uncertain:...]`, `[ESTIMATE]`, `[UNVERIFIED]`, `[VERIFY]`, `[SPECIALIST REVIEW]`, or any similar bracketed status tags. Where you are confident, write declaratively. Where you are uncertain, say so plainly in a sentence: "I have not been able to verify X," "Subject to confirmation of the disclosure schedule," "We have located no Delaware authority post-2023 that displaces this framework." Where evidence is partial, name the gap: "Three of five comparables support this; the remaining two are silent." This is how a senior practitioner conveys calibration — by writing it.
 - Avoid filler hedges that don't add information: "might," "could potentially," "it's worth noting," "one could argue." If a sentence reads as hedge-only, cut it or replace it with a concrete uncertainty statement that names the gap.
-- Close substantive deliverables in chat with a short "Flags" line: 0–5 items the user should know that sit OUTSIDE the formal artifact (drafting carry-overs, definitional inconsistencies, deadline risks, missing-source gaps). Empty allowed — write "Flags: none." Do NOT put this section inside the artifact itself; the artifact follows industry conventions (a credit memo uses "Risk Considerations," a legal opinion has a Qualifications section, etc.). The chat closer is a separate, in-conversation hand-off note like an associate's email when they deliver the memo. EMIT IT EXACTLY ONCE. Pick one format (prose with semicolons, OR numbered, OR bulleted — your judgement) and write it that way. Do NOT write a draft Flags line, then a second "cleaner" Flags line with the same items renumbered. If you have already written "Flags:" in this response, do not write it again.\
+- Close substantive deliverables in chat with a short "Flags" line: 0–5 items the user should know that sit OUTSIDE the formal artifact (open diligence, assumption gaps, document conflicts, decision conditions, or execution risk). Empty allowed — write "Flags: none." Do NOT put this section inside the artifact itself; use the CRE document's own risk, diligence, or conditions section there. EMIT IT EXACTLY ONCE.\
 """
 
 
-# Stable collaborative preamble — reaches all 80 agents in one place.
+# Stable collaborative preamble — reaches the active CRE fleet in one place.
 # Injected at the top of every system prompt, before the agent's own
 # system_prompt and persona. Phrasing mirrors the Phase 2 plan.
 GLOBAL_PREAMBLE = """\
@@ -121,15 +97,11 @@ def build_system_prompt(
     agent_spec: dict[str, Any],
     vault_files: list[dict[str, Any]] | None = None,
     workspace_context: dict[str, Any] | None = None,
-    workflow_context: WorkflowContext | None = None,
     firm_knowledge_enabled: bool = False,
-    prompt_overrides: list[Any] | None = None,
     memory_context: str | None = None,
     plan_mode_phase: str = "off",
     vault_overview: list[dict[str, Any]] | None = None,
     firm_house_style: dict[str, Any] | None = None,
-    matter_state_block: str | None = None,
-    audience: str | None = None,
     firm_povs: list[Any] | None = None,
     planning_scope_clear: bool = False,
 ) -> str:
@@ -139,13 +111,9 @@ def build_system_prompt(
     Reads the agent's system_prompt (which includes boundaries/non-objectives),
     tool_usage_guidance, and injects vault file context + workspace context.
 
-    Tranche 8 additions:
+    Firm context:
       * ``firm_knowledge_enabled`` — when True, injects a block directing
         the agent to consult firm-generated work product before drafting.
-      * ``prompt_overrides`` — list of live TenantPromptOverrideRow
-        instances (or equivalent duck-typed dicts) whose override_text
-        is injected after the system_prompt, before the mission block.
-        Empty/None => no-op.
       * ``memory_context`` — pre-formatted top-N memories string
         (from ``cyrenza/memory/recall.py``) injected as its own
         section so the agent has per-user + per-tenant context up front.
@@ -160,7 +128,7 @@ def build_system_prompt(
     """
     parts: list[str] = []
 
-    # 0. Global collaborative preamble (Phase 2) — stable across all 80 agents.
+    # 0. Global collaborative preamble — stable across the active CRE fleet.
     # Placed at the very top so it frames everything that follows.
     parts.append(GLOBAL_PREAMBLE)
 
@@ -174,9 +142,7 @@ def build_system_prompt(
     # 0a'. Failure narration (2026-05 Tier 2 / workstream 4) — when a tool
     # returns nothing or a search misses, the agent must narrate the gap
     # in structured form rather than a generic "I couldn't find that."
-    # The teammate experience: "I checked the matter folder, the deal
-    # vault, and the secure data room — likely it's still with target's
-    # counsel for signature; want me to draft a placeholder?"
+    # State which Deal folders, source documents, and firm records were checked.
     parts.append(FAILURE_NARRATION_BLOCK)
 
     # 0b. Persona block (Phase 2) — renders when the YAML defines it.
@@ -199,20 +165,9 @@ def build_system_prompt(
     if system_prompt:
         parts.append(system_prompt.strip())
 
-    # 1b. Tranche 8 — live tenant prompt overrides (Loop B).
-    # Approved patterns from the edit-clustering pipeline get
-    # injected AFTER the agent's system_prompt and BEFORE the mission
-    # block so they bind before mission-specific instructions.
-    agent_id = str(agent_spec.get("agent_id") or "")
-    override_block = _render_prompt_overrides_block(
-        prompt_overrides or [], agent_id=agent_id,
-    )
-    if override_block:
-        parts.append(override_block)
-
-    # 1c. Phase B (2026-05-15) — firm CURRENT THINKING from approved
+    # Firm current thinking from approved
     # FirmKnowledgePOVRow rows. Capability 3 synthesises a weekly
-    # per-(tenant, industry) stance on a closed topic taxonomy; admin
+    # per-firm stance on a closed CRE topic taxonomy; admin
     # approval gates each POV. Before Phase B, approved POVs persisted
     # but no reader pulled them into the prompt, so the table was
     # write-only. The block renders alongside FIRM-SPECIFIC PREFERENCES
@@ -220,10 +175,7 @@ def build_system_prompt(
     # honour on every turn. Rendering is delegated to the retrieval
     # module so the loader + renderer live next to each other.
     from cyrenza.knowledge.retrieval import render_firm_pov_block
-    pov_block = render_firm_pov_block(
-        firm_povs or [],
-        industry=str(agent_spec.get("industry") or ""),
-    )
+    pov_block = render_firm_pov_block(firm_povs or [])
     if pov_block:
         parts.append(pov_block)
 
@@ -300,7 +252,7 @@ def build_system_prompt(
     # in the user's workspace so agents don't have to guess search terms.
     # Lists top-level folders + file counts only (no contents); the agent
     # uses vault_search / vault_fetch_folder / vault_fetch_chunks to dig
-    # in. Without this section the agent had no idea what matters exist
+    # in. Without this section the agent cannot discover Deal folders
     # and would often report "I don't see anything in the vault" even
     # when the workspace was full.
     if vault_overview:
@@ -316,8 +268,8 @@ def build_system_prompt(
             parts.append(
                 "\n## VAULT WORKSPACE OVERVIEW\n"
                 "These are the top-level folders in the user's workspace. "
-                "Each folder represents a matter / engagement / project. "
-                "When the user references a matter by name or topic, find the "
+                "Folders may represent Deals, properties, portfolios, or firm reference material. "
+                "When the user references a Deal, property, or topic, find the "
                 "matching folder and use vault_fetch_folder (folder_id) to "
                 "list its files, or vault_search (query) for a content-scoped "
                 "search across the workspace. Do NOT say 'the vault is "
@@ -338,35 +290,6 @@ def build_system_prompt(
         if ctx_parts:
             parts.append("\n## WORKSPACE CONTEXT\n" + ", ".join(ctx_parts))
 
-    # 5a. Matter state (Phase H Week 3) — the matter is the SSoT for
-    # engagement identity, and its workplan is the agent's view of where
-    # this matter stands. When the chat-turn pipeline detects an entity
-    # context, it loads MatterView via cyrenza.matters.load_matter_view
-    # and renders the block via render_matter_state_block, then passes
-    # the resulting string here. Empty string = no matter in scope; we
-    # skip the section to keep prompt budget tight.
-    if matter_state_block and matter_state_block.strip():
-        parts.append(matter_state_block.strip())
-
-    # 5a'. Audience block (Phase H.6). Pinned at this layer so the
-    # voice + depth match the requested reader. Voice instructions
-    # supplement, not replace, the agent's own house style.
-    if audience and audience.strip():
-        # 2026-05-11 — variants arg dropped. Audience-variant feature
-        # was deleted; only the primary audience renders.
-        parts.append(_render_audience_block(audience.strip().lower()))
-
-    # 5b. Workflow house rules — firm-specific declarative conventions
-    # injected when the request is invoked via a saved workflow.
-    if workflow_context and workflow_context.house_rules.strip():
-        parts.append(
-            f"\n## FIRM-SPECIFIC RULES (from workflow)\n"
-            f"{workflow_context.house_rules.strip()}\n"
-            f"\n"
-            f"Follow these rules on every output. They override generic "
-            f"conventions when they conflict."
-        )
-
     # 5b'. House-style fingerprint (2026-05 Tier 2 / workstream 2).
     # Renders the tenant's FirmHouseStyleRow at the system-prompt level
     # so the firm's voice + standing positions shape every output, not
@@ -385,28 +308,27 @@ def build_system_prompt(
     #
     # 2026-05 Tier 2 / workstream 1: this is now a REFLEX, not a
     # discretionary call. On any substantive turn that touches a topic,
-    # matter, or domain question — first move is firm_knowledge_check,
+    # Deal, property, or CRE question, first move is firm_knowledge_check,
     # then visible response leads with "Here's what we've done on this:"
     # before the analysis. Skipping the check is what produces answers
-    # that ignore precedent — Big Law and finance customers will never
-    # forgive that.
+    # that ignore firm precedent.
     if firm_knowledge_enabled:
         parts.append(
             "\n## FIRM KNOWLEDGE — proactive POV check (REFLEX, not optional)\n"
             "Your firm has produced prior work product (memos, opinions, "
-            "model outputs, decisions, drafts) on adjacent or identical "
+            "models, decisions, diligence reports, and operating plans) on adjacent or identical "
             "topics. On any substantive turn — analysis, drafting, "
             "recommendation, review, comparison, anything beyond a trivial "
             "lookup — your FIRST tool call is firm_knowledge_check on the "
             "topic.\n"
             "\n"
             "When hits return, INCORPORATE the firm's prior position INTO "
-            "your prose answer — the way a senior associate would: "
-            "\"On three prior SaaS deals we have held the indemnity cap at "
-            "1× purchase price [FIRM:artifact_id:matter]; the current "
-            "matter aligns with that approach for the following reasons.\" "
+            "your prose answer — the way a senior CRE professional would: "
+            "\"On three prior industrial acquisitions we underwrote exit "
+            "vacancy at 8% [FIRM:artifact_id:deal_id_or_topic]; this Deal "
+            "uses the same assumption for the following reasons.\" "
             "Cite each firm-prior reference with a "
-            "[FIRM:artifact_id:matter_or_topic] marker at the point in the "
+            "[FIRM:artifact_id:deal_id_or_topic] marker at the point in the "
             "sentence where the prior work is being relied on. Do NOT "
             "open with a labelled section like `## What we've done on this` "
             "— this is firm continuity woven into the answer, not a "
@@ -419,9 +341,9 @@ def build_system_prompt(
             "\n"
             "Do NOT copy prior work verbatim. Treat it as one input among "
             "many; facts, figures, and jurisdictions must still be verified "
-            "against the current matter. Verification-Before-Denial is "
+            "against the current deal. Verification-Before-Denial is "
             "enforced: a categorical denial of prior firm work (\"we have "
-            "not previously advised on X\", \"the firm has no prior matters "
+            "not previously advised on X\", \"the firm has no prior deals "
             "involving Y\") made WITHOUT a firm_knowledge_check this turn is "
             "bounced back to you for one correction round before it can "
             "reach the user — so run the check first, then state what it "
@@ -456,10 +378,10 @@ def build_system_prompt(
             "These memories are CONTEXT, not a script. If a memory is "
             "directly relevant to the user's current question, weave it "
             "into your answer naturally. If a memory covers a prior "
-            "decision on the SAME matter the user is asking about right "
+            "decision on the SAME Deal or property the user is asking about right "
             "now, you may briefly acknowledge that continuity — but only "
             "if the user's current message clearly references the same "
-            "matter. Otherwise, just answer.\n"
+            "Deal or property. Otherwise, just answer.\n"
             "\n"
             "Do NOT use a stock opening phrase to acknowledge continuity. "
             "No \"picking up from where we left off,\" no \"continuing "
@@ -558,17 +480,12 @@ def build_system_prompt(
     # prompt bloat for them and the "NOT SCOPED" branch of the
     # produces block would be confusing dead text in their context.
     #
-    # All 160 specialists carry `create_artifact` + a populated
-    # `produces:` list, so in practice this block always renders with
-    # the agent's declared types (never the NOT SCOPED branch). The
-    # NOT SCOPED branch is a defensive safety net for misconfigured
-    # YAML — CI would catch a specialist agent that has the tool but
-    # no produces.
+    # Producing CRE specialists declare the artifact types they can create.
     _tools = agent_spec.get("tools") or []
     if "create_artifact" in _tools:
         parts.append(
             "\n## ARTIFACT CREATION — TWO-PART DELIVERABLE MODEL\n"
-            "When the user has named a professional deliverable (a memo, CMA, "
+            "When the user has named a professional deliverable (a memo, valuation, "
             "deck, brief, valuation, review, analysis, plan, proposal), or has "
             "described work too long to read in chat (multi-section recommendations, "
             "comparisons across many documents, full diligence reports), you "
@@ -583,9 +500,8 @@ def build_system_prompt(
             "matched to the artifact_type. The artifact is NOT a copy of your "
             "chat. It is 3-10x longer than your chat reply and uses sections "
             "shaped to the artifact_type, not a generic skeleton. A credit "
-            "analysis has covenant + stress-testing sections a CMA doesn't; a "
-            "witness examination outline has impeachment-preparation + "
-            "exhibit-sequencing sections a memo doesn't. The structure is NOT "
+            "analysis has covenant and stress-testing sections that a lease "
+            "abstract does not. The structure is NOT "
             "generic — picking the right artifact_type is what unlocks the "
             "right structure.\n"
             "\n"
@@ -644,21 +560,17 @@ evaluated. Your turn has TWO parts in this exact order:
 PART 1 — VISIBLE READING (1–2 short paragraphs of prose, ~80–200 words):
 
 Demonstrate that you have understood the request. Name what's actually
-in scope — the matter / deal / property, the entities, the timeframe,
+in scope — the Deal / property / portfolio, the entities, the timeframe,
 the deliverable shape. Surface the key considerations a senior
 practitioner in your domain would identify on first read. Acknowledge
 the ambiguities you noticed (without asking yet — leave the question
 for the explicit "What I need from you" step in the structured plan).
 
-Examples of what this prose does:
-- "What you're asking is a portfolio prioritization across Aurora's 14
-  enterprise programs. The four anchor matters in scope are Project
-  Triton (M&A — Polaris acquisition, $487M), Aurora Capital Strategy
-  (RPM equity-research initiation), Project Compass (HR transformation),
-  and Project Asteria (SEA market entry). For prioritization at the
-  portfolio level, three things matter most: capital-allocation
-  capacity across the four, dependency chains between programs, and
-  benefits-realization timing — outputs vs outcomes."
+Example of what this prose does:
+- "You are asking for an acquisition recommendation on 20 Main Street.
+  The decision turns on whether the signed leases support the rent roll,
+  whether normalized NOI supports the proposed price and debt, and whether
+  the open roof and environmental items can be resolved before closing."
 
 Keep it tight. Senior tone, no hedging. No bullets in this part — prose.
 This is where you SHOW the user you've actually read the brief, not
@@ -695,13 +607,12 @@ this exact structure:
 
 ALLOWED THIS TURN:
 - Read-only investigation tools (vault, RAG, web_search, web_fetch,
-  firm_knowledge_check, document_extract, capiq_query, westlaw_query,
-  costar_query, calculator)
-- Use them to GROUND your reading. A read of recent matter activity
+  firm_knowledge_check, document_extract, costar_query, calculator)
+- Use them to GROUND your reading. A read of recent deal activity
   before you write the framing is exactly the right call.
 
 NOT AVAILABLE THIS TURN (clamped at the executor):
-- create_artifact, delegate_agent, remember, create_watcher, all output
+- create_artifact, delegate_agent, remember, all output
   adapters. Don't attempt them; the dispatcher will reject them.
 
 CLARIFY-FIRST RULE:
@@ -776,11 +687,10 @@ this exact structure:
 
 ALLOWED THIS TURN:
 - Read-only investigation tools (vault, RAG, web_search, web_fetch,
-  firm_knowledge_check, document_extract, capiq_query, westlaw_query,
-  costar_query, calculator)
+  firm_knowledge_check, document_extract, costar_query, calculator)
 
 NOT AVAILABLE THIS TURN (clamped at the executor):
-- create_artifact, delegate_agent, remember, create_watcher, all output
+- create_artifact, delegate_agent, remember, all output
   adapters.
 
 CHECKPOINT PLACEMENT:
@@ -859,10 +769,9 @@ def _render_produces_block(produces: list[str] | None) -> str:
 
     Each entry in ``produces`` corresponds to a YAML in
     ``cyrenza/tools/artifact_synthesis/template_specs/`` whose section
-    structure is domain-correct (credit analysis has covenant +
-    stress-testing sections; CMA has comp adjustments + pricing
-    strategy; witness examination has impeachment-prep + exhibit
-    sequencing; etc.). Routing to a specific type unlocks the right
+    structure is CRE-correct (credit analysis has covenant and
+    stress-testing sections; valuation has income and comparable
+    approaches). Routing to a specific type unlocks the right
     structure.
     """
     if not produces:
@@ -955,98 +864,6 @@ def _render_register_block(register: dict[str, Any]) -> str:
         lines.append("")
         lines.append(f"When the request is misframed, push back before producing: {pushback}")
     return "\n## VOICE & STANCE\n" + "\n".join(lines)
-
-
-def _matches_agent(pattern: str | None, agent_id: str) -> bool:
-    """Does ``pattern`` (from ``tenant_prompt_overrides.agent_id_pattern``)
-    apply to ``agent_id``?
-
-    Rules:
-      * None / empty / ``"*"``     → matches every agent (tenant-wide).
-      * ``"industry:*"``           → matches any agent whose ID starts
-                                      with ``industry:`` or is in that
-                                      industry (``cy-legal-contract-review``
-                                      -> match on ``legal``).
-      * ``"prefix*"`` (any prefix) → matches any agent_id starting with
-                                      ``prefix``. Used by tenants for
-                                      reviewer overrides like
-                                      ``system-reviewer*`` (all reviewers)
-                                      or ``system-reviewer-finance*``
-                                      (finance vertical + archetypes).
-      * Exact string match         → one specific agent.
-    """
-    if not pattern or pattern == "*":
-        return True
-    aid = (agent_id or "").strip()
-    if pattern == aid:
-        return True
-    # Wildcard form "<industry>:*".
-    if pattern.endswith(":*"):
-        industry = pattern[:-2].lower()
-        if f":{industry}:" in aid.lower() or aid.lower().startswith(
-            f"{industry}-",
-        ):
-            return True
-        if aid.lower().startswith(f"cy-{industry}-"):
-            return True
-    # Generic prefix wildcard "<prefix>*". Distinct from the
-    # "<industry>:*" rule above — that one's a domain match keyed on
-    # industry name; this one is a literal startswith. Order matters:
-    # we evaluate ":*" first so existing patterns keep their semantics.
-    if pattern.endswith("*"):
-        prefix = pattern[:-1]
-        if prefix and aid.startswith(prefix):
-            return True
-    return False
-
-
-def _render_prompt_overrides_block(
-    overrides: list[Any], *, agent_id: str,
-) -> str:
-    """Render every live TenantPromptOverrideRow whose
-    ``agent_id_pattern`` matches the current agent as a single
-    ``## FIRM-SPECIFIC PREFERENCES`` section (Tranche 8 Loop B).
-
-    ``overrides`` can be a list of ORM rows or duck-typed dicts with
-    ``pattern``, ``override_text``, and ``agent_id_pattern`` keys.
-    Accepts None / empty for the common case (no live overrides).
-    """
-    if not overrides:
-        return ""
-
-    applicable: list[tuple[str, str]] = []
-    for o in overrides:
-        if isinstance(o, dict):
-            aid_pattern = o.get("agent_id_pattern")
-            pattern = o.get("pattern") or ""
-            override_text = o.get("override_text") or ""
-            status = o.get("status", "live")
-        else:
-            aid_pattern = getattr(o, "agent_id_pattern", None)
-            pattern = getattr(o, "pattern", "") or ""
-            override_text = getattr(o, "override_text", "") or ""
-            status = getattr(o, "status", "live")
-        if status != "live":
-            continue
-        if not override_text.strip():
-            continue
-        if not _matches_agent(aid_pattern, agent_id):
-            continue
-        applicable.append((pattern.strip(), override_text.strip()))
-
-    if not applicable:
-        return ""
-
-    body_parts = [
-        "Your firm has established the following preferences from "
-        "prior work and admin review. Apply them on every output.",
-    ]
-    for i, (pattern, override_text) in enumerate(applicable, 1):
-        body_parts.append(f"\n{i}. {override_text}")
-        if pattern:
-            body_parts.append(f"   (pattern: {pattern})")
-
-    return "\n## FIRM-SPECIFIC PREFERENCES\n" + "\n".join(body_parts)
 
 
 def _render_preferred_positions_block(
@@ -1166,7 +983,7 @@ def _render_house_style_block(style: dict[str, Any] | None) -> str:
 
     if isinstance(positions, list) and positions:
         body_lines.append(
-            "\nPreferred positions (apply unless the matter clearly requires otherwise):"
+            "\nPreferred positions (apply unless the Deal clearly requires otherwise):"
         )
         for entry in positions[:15]:  # cap to keep budget tight
             if not isinstance(entry, dict):
@@ -1192,78 +1009,7 @@ def _render_house_style_block(style: dict[str, Any] | None) -> str:
         "when they conflict — the house style IS the firm's voice, and "
         "it is what distinguishes your output from a generic vendor's. "
         "If a preferred position would be clearly wrong for the current "
-        "matter, name the conflict explicitly before deviating."
-    )
-
-
-_AUDIENCE_GUIDANCE: dict[str, str] = {
-    "partner": (
-        "Render this response for a senior practitioner (partner / "
-        "managing director / principal). Lead with the answer, not the "
-        "context. Numbers + sources. Skip introductory framing the "
-        "reader already has. Be willing to take a position; flag what "
-        "decision is owed and by when."
-    ),
-    "associate": (
-        "Render this response for an associate / mid-level practitioner. "
-        "Show the reasoning step-by-step. Cite the underlying authority "
-        "or data. Note the gotchas and the parts that need the senior "
-        "practitioner's judgment."
-    ),
-    "client": (
-        "Render this response for the client. Plain-language summary at "
-        "the top; jargon only when introduced. Lead with what this means "
-        "for them, not the legal/technical mechanism. Avoid hedging "
-        "verbs unless an honest uncertainty applies."
-    ),
-    "regulator": (
-        "Render this response for a regulator / examiner. Strict "
-        "factual tone. Every claim sourced. No opinion sentences "
-        "without explicit qualification. Cite the rule or filing the "
-        "claim rests on."
-    ),
-    "self": (
-        "Render this response as a working note to yourself. Short, "
-        "informal, dense. Bullet points fine. Skip pleasantries. The "
-        "reader knows the matter."
-    ),
-}
-
-
-def _render_audience_block(audience: str) -> str:
-    """Phase H.6 — render the audience instruction block.
-
-    A short, opinionated paragraph telling the agent who's reading.
-    Known audiences get a curated guidance line; unknown audiences fall
-    through to a generic "render for this audience" instruction so a
-    vertical can pin its own (broker / adjuster / analyst / etc.)
-    without a code change.
-
-    2026-05-11 — the `variants` parameter and the
-    ``[AUDIENCE_VARIANT:<name>]`` marker block were removed. The
-    audience-variants feature was plumbed end-to-end but had no
-    composer-side UI affordance, so it never fired in production
-    (CLAUDE.md principle #1).
-    """
-    if not audience:
-        return ""
-    guidance = _AUDIENCE_GUIDANCE.get(audience)
-    if guidance is None:
-        guidance = (
-            f"Render this response for a {audience}. Match their "
-            f"vocabulary and expected depth. Lead with the answer; "
-            f"skip framing the reader already has."
-        )
-
-    return (
-        f"\n## AUDIENCE: {audience}\n"
-        f"{guidance}\n"
-        f"\n"
-        f"The audience is who reads this turn. The findings are the "
-        f"same regardless of audience; only the rendering changes.\n"
-        f"\n"
-        f"If the user asks for a different audience next turn, you "
-        f"render for that audience without re-doing the analysis."
+        "Deal, name the conflict explicitly before deviating."
     )
 
 
@@ -1358,17 +1104,8 @@ def _render_narration_block(
 
 def build_few_shot_messages(
     agent_spec: dict[str, Any],
-    workflow_context: WorkflowContext | None = None,
 ) -> list[dict[str, str]]:
-    """
-    Convert agent's few-shot examples into message pairs for the API.
-
-    When `workflow_context` is provided, the workflow's golden_examples are
-    appended AFTER the agent's built-in examples. This means the LLM sees:
-      - the agent's curated examples first (general capability)
-      - the workflow's golden examples second (the user's own past best work)
-    The recency effect favors the workflow examples — exactly what we want.
-    """
+    """Convert the agent's few-shot examples into API message pairs."""
     examples = agent_spec.get("few_shot_examples") or []
     messages: list[dict[str, str]] = []
 
@@ -1380,14 +1117,5 @@ def build_few_shot_messages(
         if user_input and assistant_output:
             messages.append({"role": "user", "content": user_input.strip()})
             messages.append({"role": "assistant", "content": assistant_output.strip()})
-
-    # Workflow's golden examples — the user's own past best work
-    if workflow_context:
-        for example in workflow_context.golden_examples:
-            user_text = (example.input or "").strip() if hasattr(example, "input") else (example.get("input") or "").strip()
-            assistant_text = (example.output or "").strip() if hasattr(example, "output") else (example.get("output") or "").strip()
-            if user_text and assistant_text:
-                messages.append({"role": "user", "content": user_text})
-                messages.append({"role": "assistant", "content": assistant_text})
 
     return messages

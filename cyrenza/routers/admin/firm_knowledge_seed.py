@@ -3,7 +3,7 @@
 Lets a tenant admin bulk-seed firm-knowledge from a zip / S3 prefix
 / folder of legacy firm work. The Verification-Before-Denial
 guardrail benefits because a tenant who seeded 10 years of memos
-can now satisfy "have we worked on a similar matter" without
+can now satisfy "have we worked on a similar deal" without
 needing every prior memo to have been re-produced via Cyrenza.
 
 Lifecycle:

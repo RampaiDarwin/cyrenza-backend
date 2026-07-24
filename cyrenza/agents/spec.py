@@ -138,9 +138,8 @@ class AgentSpec(BaseModel):
     few_shot_examples: list[FewShotExample] = Field(default_factory=list)
 
     # -----------------------------------------------------------------------
-    # Phase 2 — professionalism overhaul fields. All OPTIONAL at the schema
-    # level (the app still boots with legacy YAMLs). The scripts/audit_agents
-    # CI gate enforces presence + quality at merge time.
+    # Professionalism fields remain optional at the schema level; the active
+    # CRE registry and YAML tests enforce the production quality bar.
     # -----------------------------------------------------------------------
     persona: Persona | None = None
     narration_templates: dict[str, str] = Field(default_factory=dict)
@@ -161,11 +160,8 @@ class AgentSpec(BaseModel):
     # LLM-generated plans. When absent, the planner generates phases dynamically.
     orchestration_phases: list[PhaseTemplate] | None = None
 
-    # Phase G — Plan Mode policy. "auto" defers to the intent classifier and
-    # the workflow deliverable_type; "always" forces plan-mode every turn
-    # this agent is invoked; "never" disables plan-mode for this agent.
-    # Workflow-level overrides on WorkflowSpec.plan_mode_policy take
-    # precedence over this value.
+    # "auto" defers to the intent classifier; "always" and "never"
+    # explicitly control planning for this agent.
     plan_mode_policy: Literal["auto", "always", "never"] = "auto"
 
     model_config = {

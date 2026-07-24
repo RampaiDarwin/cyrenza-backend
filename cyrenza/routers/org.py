@@ -236,7 +236,6 @@ async def org_billing_dashboard(
 
     result = {
         "plan": tenant.plan,
-        "enabled_industries": tenant.enabled_industries,
         "billing_period": {"start": month_start.isoformat(), "end": datetime.now(UTC).isoformat()},
         "tokens": {"used": token_sum, "limit": token_limit, "remaining": max(0, token_limit - token_sum), "percent_used": percent_used},
         "cost_usd": round(cost_sum, 2),
@@ -248,7 +247,7 @@ async def org_billing_dashboard(
     return result
 
 
-# --- Org Settings + Industry Management ---
+# --- Org Settings ---
 
 @router.get("/org/settings")
 async def get_org_settings(
@@ -262,7 +261,6 @@ async def get_org_settings(
         raise HTTPException(404)
     return {
         "name": tenant.name, "slug": tenant.slug, "plan": tenant.plan,
-        "enabled_industries": tenant.enabled_industries,
         "settings": tenant.settings or {},
     }
 
@@ -298,10 +296,8 @@ async def get_org_onboarding(
 ):
     """First-run cold-start state for the workspace 'Get started' checklist.
 
-    Gated to admin/owner — connecting sources + seeding prior work are
-    admin actions, so the checklist is the firm-setup surface they drive.
-    ``enabled_industries`` is returned so the FE can derive the
-    practice-areas step without a second call."""
+    Gated to admin/owner because connecting sources and seeding prior work
+    are firm-level setup actions."""
     require_org_role(auth, ["admin", "owner"])
     from cyrenza.models import TenantRow
     tenant = await session.get(TenantRow, auth.tenant_id)
@@ -310,7 +306,6 @@ async def get_org_onboarding(
     onb = (tenant.settings or {}).get("onboarding", {})
     return {
         "dismissed": bool(onb.get("dismissed", False)),
-        "enabled_industries": tenant.enabled_industries or [],
     }
 
 
@@ -337,45 +332,6 @@ async def update_org_onboarding(
     tenant.settings = current
     await session.commit()
     return {"dismissed": bool(onb.get("dismissed", False))}
-
-
-@router.post("/org/industries", status_code=201)
-async def add_industry(
-    request: Request,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    require_org_role(auth, ["owner"])
-    from cyrenza.models import TenantRow
-    body = await request.json()
-    industry = body.get("industry", "").strip().lower()
-    valid = {"business", "commercial_real_estate", "consulting", "finance", "insurance", "legal", "marketing", "residential_real_estate"}
-    if industry not in valid:
-        raise HTTPException(400, f"Invalid industry. Valid: {', '.join(sorted(valid))}")
-    tenant = await session.get(TenantRow, auth.tenant_id)
-    if industry not in (tenant.enabled_industries or []):
-        tenant.enabled_industries = (tenant.enabled_industries or []) + [industry]
-        await session.commit()
-    await log_activity(auth, "industry.added", "settings", details={"industry": industry}, db=session)
-    return {"enabled_industries": tenant.enabled_industries}
-
-
-@router.delete("/org/industries/{industry}", status_code=200)
-async def remove_industry(
-    industry: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    require_org_role(auth, ["owner"])
-    from cyrenza.models import TenantRow
-    tenant = await session.get(TenantRow, auth.tenant_id)
-    current = tenant.enabled_industries or []
-    if industry in current:
-        current.remove(industry)
-        tenant.enabled_industries = current
-        await session.commit()
-    await log_activity(auth, "industry.removed", "settings", details={"industry": industry}, db=session)
-    return {"enabled_industries": tenant.enabled_industries}
 
 
 # --- Activity Log ---

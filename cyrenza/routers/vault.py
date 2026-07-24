@@ -2,7 +2,7 @@
 
 import asyncio
 import base64
-from datetime import UTC
+from datetime import UTC, date
 from typing import Any
 
 import structlog
@@ -468,8 +468,8 @@ async def reindex_vault_file(
     session.add(pending)
     await session.commit()
 
-    from cyrenza.vault.ingestion_task import ingest_vault_file
     from cyrenza.observability.task_manager import spawn as _spawn_task
+    from cyrenza.vault.ingestion_task import ingest_vault_file
     _spawn_task("vault_ingest_file", ingest_vault_file(pending_id=pending.id))
 
     logger.info(
@@ -946,6 +946,20 @@ async def _effective_bulk_max(tenant_id: str, db) -> int:
     return settings.vault_bulk_upload_max
 
 
+def _optional_upload_date(value: Any, field_name: str) -> date | None:
+    raw = str(value or "").strip()
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as exc:
+        raise HTTPException(400, f"{field_name} must be an ISO date (YYYY-MM-DD)") from exc
+
+
+def _upload_bool(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 @router.post("/vault/upload")
 async def upload_vault_file(
     request: Request,
@@ -983,6 +997,44 @@ async def upload_vault_file(
     upload = form.get("file")
     if not upload:
         raise HTTPException(400, "No file provided")
+
+    deal_id = str(
+        request.query_params.get("deal_id") or form.get("deal_id") or ""
+    ).strip()
+    document_kind = str(
+        request.query_params.get("document_kind")
+        or form.get("document_kind")
+        or ""
+    ).strip()
+    if bool(deal_id) != bool(document_kind):
+        raise HTTPException(
+            400, "deal_id and document_kind must be provided together",
+        )
+
+    deal_target = None
+    deal_source_party = str(form.get("source_party") or "").strip() or None
+    deal_as_of_date = _optional_upload_date(form.get("as_of_date"), "as_of_date")
+    deal_effective_date = _optional_upload_date(
+        form.get("effective_date"), "effective_date",
+    )
+    deal_is_primary = _upload_bool(form.get("is_primary"))
+    if deal_id:
+        from cyrenza.cre.deal_documents import (
+            DealDocumentTargetNotFoundError,
+            validate_deal_document_target,
+        )
+        try:
+            deal_target = await validate_deal_document_target(
+                session,
+                tenant_id=auth.tenant_id,
+                workspace_id=workspace_id,
+                deal_id=deal_id,
+                document_kind=document_kind,
+            )
+        except DealDocumentTargetNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     # Resolve folder_id from query string (canonical) → form field
     # ``folder_id`` (canonical) → legacy aliases (shim, logged).
@@ -1098,12 +1150,35 @@ async def upload_vault_file(
             db=session,
         )
 
+    deal_document = None
+    if deal_target is not None:
+        from cyrenza.cre.deal_documents import link_vault_file_to_deal
+        deal_document, _ = await link_vault_file_to_deal(
+            session,
+            deal=deal_target,
+            vault_file_id=file_info.file_id,
+            document_kind=document_kind,
+            linked_by_user_id=auth.user_id,
+            source_party=deal_source_party,
+            as_of_date=deal_as_of_date,
+            effective_date=deal_effective_date,
+            is_primary=deal_is_primary,
+        )
+        file_info.deal_id = deal_target.id
+        file_info.deal_document_id = deal_document.id
+        file_info.document_kind = document_kind
+
     # Audit: log file upload.
     from cyrenza.security.audit import log_security_event
     await log_security_event(
         "file.uploaded", auth.tenant_id, auth.user_id,
         resource_type="vault_file", resource_id=file_info.file_id,
-        details={"filename": file_info.filename, "size": file_info.size_bytes},
+        details={
+            "filename": file_info.filename,
+            "size": file_info.size_bytes,
+            "deal_id": file_info.deal_id,
+            "document_kind": file_info.document_kind,
+        },
         db=session,
     )
 
@@ -1119,39 +1194,38 @@ async def upload_vault_file(
     )
     session.add(pending)
 
-    # Phase H Week 6 — fire async-work trigger when the upload lands
-    # on a matter-scoped folder. The hook resolves the matter and
-    # enqueues a vault_upload work item; the worker tick decides
-    # whether the new document changes anything on the workplan.
-    # No-op when the file isn't matter-scoped (entity_type / entity_id
-    # are nullable on VaultFileRow).
-    try:
-        from cyrenza.matters.event_hooks import maybe_enqueue_for_vault_file
-        from cyrenza.models import VaultFileRow
-        _file_row = await session.get(VaultFileRow, file_info.file_id)
-        if _file_row is not None:
-            await maybe_enqueue_for_vault_file(
-                tenant_id=auth.tenant_id,
-                entity_type=getattr(_file_row, "entity_type", None),
-                entity_id=getattr(_file_row, "entity_id", None),
-                file_id=file_info.file_id,
-                filename=file_info.filename,
-                workspace_id=workspace_id,
-                db=session,
-            )
-    # rationale: Phase H trigger is best-effort — must not crash the upload path
-    except Exception as _phase_h_err:
-        logger.debug(
-            "phase_h_vault_upload_trigger_failed",
-            file_id=file_info.file_id,
-            error=str(_phase_h_err)[:200],
-        )
-
     await session.commit()
 
-    from cyrenza.vault.ingestion_task import ingest_vault_file
     from cyrenza.observability.task_manager import spawn as _spawn_task
+    from cyrenza.vault.ingestion_task import ingest_vault_file
     _spawn_task("vault_ingest_file", ingest_vault_file(pending_id=pending.id))
+    if (
+        deal_document is not None
+        and document_kind in {
+            "rent_roll", "operating_statement", "lease", "lease_amendment",
+        }
+        and file_info.document_type in {"csv", "xlsx"}
+    ):
+        if document_kind == "rent_roll":
+            from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
+            _spawn_task(
+                "cre_rent_roll_ingest",
+                ingest_rent_roll_document(deal_document.id),
+            )
+        elif document_kind == "operating_statement":
+            from cyrenza.cre.operating_statement_ingestion import (
+                ingest_operating_statement_document,
+            )
+            _spawn_task(
+                "cre_operating_statement_ingest",
+                ingest_operating_statement_document(deal_document.id),
+            )
+        else:
+            from cyrenza.cre.lease_ingestion import ingest_lease_document
+            _spawn_task(
+                "cre_lease_ingest",
+                ingest_lease_document(deal_document.id),
+            )
 
     sem.release()
     logger.info(
@@ -1348,8 +1422,8 @@ async def bulk_upload_vault_files(
                 db=session,
             )
 
-    from cyrenza.vault.ingestion_task import ingest_vault_file
     from cyrenza.observability.task_manager import spawn as _spawn_task
+    from cyrenza.vault.ingestion_task import ingest_vault_file
     for pid in pending_ids:
         _spawn_task("vault_bulk_ingest", ingest_vault_file(pending_id=pid))
 

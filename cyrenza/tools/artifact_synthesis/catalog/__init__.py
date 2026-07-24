@@ -1,14 +1,4 @@
-"""Document catalog — Phase 7 Stage 0.
-
-One YAML per industry describes every document type that industry
-professionals actually produce, with enough structural detail for the
-Stage 2 template authors to write a SectionSpec tuple without further
-domain research.
-
-This package exposes a read-only loader (`load_catalog`) and a pydantic
-model (`CatalogEntry`). Stage 1 will wire the loader into the template
-registry; for Stage 0 we only need the data on disk and a sanity check.
-"""
+"""Read-only catalog of CRE work products."""
 
 from __future__ import annotations
 
@@ -21,20 +11,9 @@ import yaml
 
 _CATALOG_DIR = Path(__file__).parent
 
-# Phase 1 CRE refocus (2026-06): the breadth verticals (legal, insurance,
-# marketing, consulting, business) were archived to ``catalog/_archived/`` —
-# fully reversible, mirroring the agent/workflow shelving. Kept verticals:
-#   - commercial_real_estate — the core vertical
-#   - finance — the credit-memo adjacency (one live agent; its types are
-#     canonical in test_agent_catalog)
-#   - residential_real_estate — retained for the Sea Point CMA bellwether,
-#     whose ``cma`` type lives here (pare once a CRE bellwether replaces it)
-# Any addition here must also be reflected in
-# ``scripts/refresh_agents.py::PRIMARY_ARTIFACT_TYPE``.
+# Pure CRE reset: the live artifact catalog is commercial_real_estate only.
 INDUSTRIES: tuple[str, ...] = (
     "commercial_real_estate",
-    "finance",
-    "residential_real_estate",
 )
 
 
@@ -58,12 +37,6 @@ class CatalogEntry:
 
 
 def _parse_entry(industry: str, raw: dict[str, Any]) -> CatalogEntry:
-    # NOTE (2026-06-09, Phase 2a): `distinct_shape` was added to the required
-    # set but never backfilled into the catalog YAMLs — every entry across all
-    # verticals lacked it, so load_catalog() raised repo-wide (a latent bug,
-    # not from the Phase 1 shelve). It is now OPTIONAL and falls back to the
-    # entry's `notes` field, which already carries the "what makes this doc's
-    # shape distinct" content. See docs/runbooks/phase2_cre_spine.md.
     required = (
         "id", "name", "status", "default_audience",
         "typical_sections", "length_band",
@@ -95,7 +68,7 @@ def _parse_entry(industry: str, raw: dict[str, Any]) -> CatalogEntry:
 
 @lru_cache(maxsize=1)
 def load_catalog() -> dict[str, CatalogEntry]:
-    """Load and validate all 8 industry catalog files.
+    """Load and validate the live CRE catalog file.
 
     Returns a dict keyed on artifact_type id. Cached for process
     lifetime — catalog is immutable at runtime.
@@ -111,7 +84,11 @@ def load_catalog() -> dict[str, CatalogEntry]:
                 f"{path.name}: top-level must be a mapping with "
                 f"'document_types'"
             )
-        for raw in data["document_types"]:
+        raw_entries = [
+            *data["document_types"],
+            *data.get("additional_document_types", []),
+        ]
+        for raw in raw_entries:
             entry = _parse_entry(industry, raw)
             if entry.id in registry:
                 prior = registry[entry.id]

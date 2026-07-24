@@ -54,15 +54,15 @@ logger = structlog.get_logger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# A/B kill-switch (T-AE Phase 0 P0.6).
+# Controlled delegation switch for rehearsal and operational recovery.
 #
-# ContextVar lets the eval harness run the same prompt twice — once
+# ContextVar lets a controlled rehearsal run the same prompt twice — once
 # with delegation enabled, once with it disabled — to measure whether
 # agent-to-agent consultation actually improves artifact quality vs a
 # single-agent + long-context baseline. Harvey explicitly rejected
 # sub-agent architectures; our CONSULT-marker design is architecturally
-# clever but unvalidated. Without data, default-on across all verticals
-# is speculative.
+# useful for validating the CRE consultation path without changing the
+# production default.
 #
 # Semantics:
 #   * Default True — production behaviour unchanged.
@@ -70,8 +70,8 @@ logger = structlog.get_logger(__name__)
 #     ``status="delegation_disabled"`` and an empty answer. The caller
 #     handles the sub-question inline. No DB row, no consultation memory,
 #     no LLM call.
-#   * ContextVars propagate through asyncio tasks, so setting this on the
-#     eval-runner thread applies to all delegated calls spawned during
+#   * ContextVars propagate through asyncio tasks, so setting this on a
+#     rehearsal call applies to all delegated calls spawned during
 #     the agent's turn.
 # ---------------------------------------------------------------------------
 _DELEGATION_ENABLED: ContextVar[bool] = ContextVar(
@@ -82,8 +82,8 @@ _DELEGATION_ENABLED: ContextVar[bool] = ContextVar(
 def is_delegation_enabled() -> bool:
     """Return the current thread/task's delegation-enabled flag.
 
-    Production code reads True; the eval harness may read False
-    during the disabled-branch of an A/B run.
+    Production code reads True; controlled rehearsal code may read False
+    during a disabled-delegation comparison.
     """
     return _DELEGATION_ENABLED.get()
 
@@ -91,8 +91,8 @@ def is_delegation_enabled() -> bool:
 @contextmanager
 def delegation_disabled() -> Iterator[None]:
     """Context manager that disables agent-to-agent delegation for the
-    lifetime of the block. Used by the eval runner when producing the
-    ``use_delegation=False`` branch of an A/B run.
+    lifetime of the block. Used by controlled rehearsal code when producing
+    the ``use_delegation=False`` branch of a comparison.
 
     Nesting is safe — the previous value is restored on exit via the
     ContextVar token mechanism.
@@ -234,8 +234,8 @@ class DelegateAgentTool(BaseTool):
             record_invocation,
         )
 
-        # T-AE Phase 0 P0.6 — ContextVar kill-switch. The eval harness
-        # uses this to run the no-delegation branch of an A/B comparison
+        # ContextVar switch for the no-delegation branch of a controlled
+        # comparison
         # without touching production call sites. Short-circuits with
         # an ok result carrying status="delegation_disabled" so the
         # calling agent knows the consultation was bypassed and can
@@ -286,7 +286,7 @@ class DelegateAgentTool(BaseTool):
 
         start = perf_counter()
 
-        # --- Depth ceiling (unchanged semantics from Tranche 7). -----
+        # --- Delegation depth ceiling. --------------------------------
         max_depth = await _resolve_max_depth(ctx)
         from_agent = getattr(ctx, "_current_agent_id", None) or getattr(
             ctx, "agent_name", None,
@@ -552,36 +552,6 @@ class DelegateAgentTool(BaseTool):
             created_at=created_at,
         )
 
-        # --- Phase H — fire delegation_complete trigger on the matter. -
-        # When this delegation belongs to a matter-anchored chat, enqueue
-        # a delegation_complete trigger so the async loop can roll the
-        # answer into the workplan + decide whether to surface it. The
-        # hook fail-opens — a missing matter / DB hiccup never breaks the
-        # consultation itself.
-        try:
-            _ent_type = getattr(ctx, "_phase_h_entity_type", None)
-            _ent_id = getattr(ctx, "_phase_h_entity_id", None)
-            if _ent_type and _ent_id and status == "completed":
-                from cyrenza.matters.event_hooks import (
-                    maybe_enqueue_for_delegation_complete,
-                )
-                await maybe_enqueue_for_delegation_complete(
-                    tenant_id=ctx.tenant_id,
-                    entity_type=_ent_type,
-                    entity_id=_ent_id,
-                    delegation_id=consultation_id,
-                    from_agent=from_agent,
-                    to_agent=agent_id,
-                    db=ctx.db,
-                )
-        # rationale: hook is best-effort — consultation must complete
-        # even if matter-trigger enqueue fails
-        except Exception as _hook_err:
-            logger.debug(
-                "phase_h_delegation_complete_hook_failed",
-                error=str(_hook_err)[:200],
-            )
-
         # Thread into tool_results_this_turn under the
         # "agent_consultation" key so the artifact persistence layer
         # (_build_consultation_detail) and the renderer-metadata join
@@ -827,6 +797,7 @@ async def _run_delegated_loop(
                 delegation_depth=ctx.delegation_depth + 1,
                 conversation_id=ctx.conversation_id,
                 message_id=ctx.message_id,
+                deal_id=ctx.deal_id,
                 agent_prompt=system_prompt,
                 agent_registry=registry,
                 accumulated_text=response_text,
@@ -1166,7 +1137,7 @@ def _truncate(text: str, limit: int) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Depth + audit helpers (carried over from Tranche 7)
+# Depth and audit helpers
 # ---------------------------------------------------------------------------
 
 async def _resolve_max_depth(ctx: ToolContext) -> int:

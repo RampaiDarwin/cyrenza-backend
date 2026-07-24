@@ -183,91 +183,23 @@ class VaultSearchTool(BaseTool):
             )
 
         try:
-            # Phase H/I follow-on — matter-preferential retrieval.
-            # When the chat is matter-anchored and no folder scope is
-            # given, a two-pass search runs: matter-scoped first, then
-            # tenant-wide to fill. Same hybrid_search; explicit
-            # source-id constraint on pass 1.
-            from cyrenza.matters.retrieval_scoping import (
-                matter_context_from_tool_context,
-                matter_preferential_retrieve,
-                resolve_matter_source_ids,
-            )
             from cyrenza.tools.vault.hybrid_search import hybrid_search
-            ent_type, ent_id = matter_context_from_tool_context(ctx)
-            scope_stats: dict[str, int] | None = None
-
-            if ent_type and ent_id and not scope_folder_id:
-                matter_files = await resolve_matter_source_ids(
-                    tenant_id=ctx.tenant_id,
-                    entity_type=ent_type,
-                    entity_id=ent_id,
-                    db=ctx.db,
-                )
-
-                async def _matter_scoped(file_ids, k):
-                    return await hybrid_search(
-                        query=query,
-                        tenant_id=ctx.tenant_id,
-                        workspace_id=ctx.workspace_id,
-                        db=ctx.db,
-                        scope_source_ids=file_ids,
-                        document_type=doc_type,
-                        limit=k,
-                        semantic=semantic,
-                        semantic_min_score=semantic_min_score,
-                        auth=ctx,
-                        # Phase F — pass matter entity scope so walls
-                        # + ACL filter on both filename + semantic legs.
-                        entity_type=ent_type, entity_id=ent_id,
-                    )
-
-                async def _tenant_wide(k):
-                    return await hybrid_search(
-                        query=query,
-                        tenant_id=ctx.tenant_id,
-                        workspace_id=ctx.workspace_id,
-                        db=ctx.db,
-                        document_type=doc_type,
-                        limit=k,
-                        semantic=semantic,
-                        semantic_min_score=semantic_min_score,
-                        auth=ctx,
-                        # Phase F — even on the tenant-wide pass we
-                        # still resolve walls for the active entity
-                        # context so the user can't bypass a wall by
-                        # reading a tenant-wide neighbor file.
-                        entity_type=ent_type, entity_id=ent_id,
-                    )
-
-                results, scope_stats = await matter_preferential_retrieve(
-                    matter_source_ids=matter_files,
-                    top_k=limit,
-                    matter_scoped_fetch=_matter_scoped,
-                    tenant_wide_fetch=_tenant_wide,
-                    dedup_key=lambda r: (
-                        r.get("source_id") or r.get("file_id")
-                        or r.get("filename", "")
-                    ),
-                )
-            else:
-                results = await hybrid_search(
-                    query=query,
-                    tenant_id=ctx.tenant_id,
-                    workspace_id=ctx.workspace_id,
-                    db=ctx.db,
-                    scope_folder_id=scope_folder_id,
-                    document_type=doc_type,
-                    limit=limit,
-                    semantic=semantic,
-                    semantic_min_score=semantic_min_score,
-                    # Phase 7 B3: ACL helper needs caller identity.
-                    auth=ctx,
-                    # Phase F — entity_type/entity_id flow through even
-                    # when no matter scope is requested so walls bound
-                    # to the caller's active matter still apply.
-                    entity_type=ent_type, entity_id=ent_id,
-                )
+            deal_id = getattr(ctx, "deal_id", None)
+            ent_type = "deal" if deal_id else None
+            results = await hybrid_search(
+                query=query,
+                tenant_id=ctx.tenant_id,
+                workspace_id=ctx.workspace_id,
+                db=ctx.db,
+                scope_folder_id=scope_folder_id,
+                document_type=doc_type,
+                limit=limit,
+                semantic=semantic,
+                semantic_min_score=semantic_min_score,
+                auth=ctx,
+                entity_type=ent_type,
+                entity_id=deal_id,
+            )
 
             await record_invocation(
                 ctx=ctx, tool_name="vault_search",
@@ -301,11 +233,6 @@ class VaultSearchTool(BaseTool):
                 "results": results,
                 "total_found": len(results),
             }
-            if scope_stats is not None:
-                payload["scope"] = {
-                    "matter_preferential": True,
-                    **scope_stats,
-                }
             # Empty result → mark cache so subsequent same-conversation
             # calls short-circuit.
             if len(results) == 0:
@@ -329,7 +256,7 @@ class VaultSearchTool(BaseTool):
             # working log carries information beyond the bullet alone.
             _preview = _build_vault_search_preview(
                 results=results,
-                matter_preferential=scope_stats is not None,
+                deal_scoped=False,
             )
             return ToolResult.success(payload, preview_text=_preview)
         # rationale: vault search best-effort; wrapped by ToolResult.error at the outer boundary
@@ -345,7 +272,7 @@ class VaultSearchTool(BaseTool):
 
 def _build_vault_search_preview(
     *, results: list[dict[str, Any]],
-    matter_preferential: bool,
+    deal_scoped: bool,
 ) -> str | None:
     """Phase D (2026-05-15) — vault_search preview-text generator.
 
@@ -354,7 +281,7 @@ def _build_vault_search_preview(
         to the working log; the audit's "zero-hit vault search reads
         as a successful search" gap)
       * N hits → ``"N files · top: foo.pdf, bar.docx, baz.csv"``
-      * matter-preferential scope adds ``" (matter-scoped)"`` suffix
+      * deal scope adds ``" (deal-scoped)"`` suffix
 
     Returns ``None`` for any unexpected shape — the chip falls back
     to display_label only.
@@ -378,7 +305,7 @@ def _build_vault_search_preview(
         )
         if name:
             titles.append(str(name)[:32])
-    suffix = " (matter-scoped)" if matter_preferential else ""
+    suffix = " (deal-scoped)" if deal_scoped else ""
     if titles:
         return (
             f"{count} file" + ("s" if count != 1 else "")

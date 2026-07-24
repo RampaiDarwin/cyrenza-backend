@@ -23,9 +23,8 @@ async def _seed_povs(test_client) -> None:
             FirmKnowledgePOVRow(
                 id="pov-live",
                 tenant_id=TENANT,
-                industry="finance",
                 topic="leverage_tolerance",
-                pov_text="The firm underwrites LBOs to a 5.5x net-debt/EBITDA ceiling.",
+                pov_text="The firm caps stabilized acquisition leverage at 65% LTV.",
                 supporting_artifact_ids=[],
                 confidence=0.82,
                 generated_at=now - timedelta(days=2),
@@ -38,8 +37,7 @@ async def _seed_povs(test_client) -> None:
             FirmKnowledgePOVRow(
                 id="pov-draft",
                 tenant_id=TENANT,
-                industry="legal",
-                topic="indemnification_caps",
+                topic="tenant_credit_thresholds",
                 pov_text="Draft position pending admin review.",
                 supporting_artifact_ids=[],
                 confidence=0.5,
@@ -51,8 +49,7 @@ async def _seed_povs(test_client) -> None:
             FirmKnowledgePOVRow(
                 id="pov-super",
                 tenant_id=TENANT,
-                industry="finance",
-                topic="credit_spreads",
+                topic="exit_cap_assumptions",
                 pov_text="Superseded older stance.",
                 supporting_artifact_ids=[],
                 confidence=0.6,
@@ -79,7 +76,6 @@ async def test_detail_returns_live_pov(test_client):
     assert resp.status_code == 200
     body = resp.json()
     assert body["topic"] == "leverage_tolerance"
-    assert body["industry"] == "finance"
     assert body["supporting_artifacts"] == []
     assert body["supporting_artifact_count"] == 0
 
@@ -99,24 +95,23 @@ async def test_detail_404_for_superseded(test_client):
 async def test_tenant_isolation(test_client):
     await _seed_povs(test_client)
     # A different tenant's user sees none of test-tenant-456's POVs.
-    resp = await test_client.get(
-        "/v1/firm-knowledge/povs", headers=auth_headers(tenant_id="other-tenant-789")
-    )
+    resp = await test_client.get("/v1/firm-knowledge/povs", headers=auth_headers(tenant_id="other-tenant-789"))
     assert resp.status_code == 200
     assert resp.json() == []
 
 
-async def test_industry_filter(test_client):
+async def test_topic_filter(test_client):
     await _seed_povs(test_client)
-    finance = await test_client.get(
-        "/v1/firm-knowledge/povs?industry=finance", headers=auth_headers()
+    matching = await test_client.get(
+        "/v1/firm-knowledge/povs?topic=leverage_tolerance",
+        headers=auth_headers(),
     )
-    assert {p["id"] for p in finance.json()} == {"pov-live"}
-    # The only legal row is a draft → filtered out.
-    legal = await test_client.get(
-        "/v1/firm-knowledge/povs?industry=legal", headers=auth_headers()
+    assert {p["id"] for p in matching.json()} == {"pov-live"}
+    missing = await test_client.get(
+        "/v1/firm-knowledge/povs?topic=tenant_credit_thresholds",
+        headers=auth_headers(),
     )
-    assert legal.json() == []
+    assert missing.json() == []
 
 
 async def test_requires_auth(test_client):

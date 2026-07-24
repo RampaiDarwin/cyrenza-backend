@@ -68,13 +68,13 @@ class TestAggregateSanity:
     def test_production_agent_count(self):
         # STALE-EXPECTATION FIX (2026-07-02): the old assertion `len(YAMLS) == 80`
         # was doubly obsolete — it predated both the 160-agent expansion and the
-        # 2026-06 CRE-only refocus (see docs/CYRENZA_NORTH_STAR.md). The repo now
-        # ships a focused CRE deal-desk suite: 19 commercial_real_estate agents +
-        # 1 finance agent = 20 production specialists. `YAMLS` (used by the
+        # 2026-06 CRE-only reset. The repo now
+        # ships a focused CRE deal-desk suite: 19 commercial_real_estate agents.
+        # `YAMLS` (used by the
         # parametrized floor above) intentionally still includes archived/reference
         # YAMLs, so this tripwire counts the production subset explicitly.
-        assert len(PRODUCTION_YAMLS) == 20, (
-            "Production agent count drifted — expected 20 (19 CRE + 1 finance). "
+        assert len(PRODUCTION_YAMLS) == 19, (
+            "Production agent count drifted — expected 19 CRE agents. "
             f"Got {len(PRODUCTION_YAMLS)}: "
             f"{[p.relative_to(DEFINITIONS_ROOT).as_posix() for p in PRODUCTION_YAMLS]}"
         )

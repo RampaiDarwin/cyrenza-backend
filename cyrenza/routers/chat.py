@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from cyrenza.agents.registry import AgentRegistry
+from cyrenza.agents.registry import CRE_CONCIERGE_AGENT_ID, AgentRegistry
 from cyrenza.app_deps import AuthContext, get_current_user, get_redis, get_session
 from cyrenza.app_utils import SSEResponse, log_activity, require_workspace_member
 from cyrenza.config import get_settings
@@ -48,6 +48,16 @@ async def chat_completions(
 ):
     registry: AgentRegistry = request.app.state.agent_registry
 
+    if body.agent_id:
+        if body.agent_id != CRE_CONCIERGE_AGENT_ID:
+            raise HTTPException(
+                403,
+                "CRE specialists are internal skills; select cyrenza-concierge",
+            )
+        # The Concierge is the public identity. Internal routing still selects
+        # the best CRE skill for each turn.
+        body = body.model_copy(update={"agent_id": None})
+
     if body.workspace_id:
         # Chat completions create messages + artifacts in the workspace —
         # require EDITOR (above VIEWER read-only). Tenant admins bypass.
@@ -63,17 +73,54 @@ async def chat_completions(
         # invocations.
         if body.agent_id:
             from cyrenza.routers.agents import _resolve_agent_allowlist
-            enabled, disabled = await _resolve_agent_allowlist(
+            disabled = await _resolve_agent_allowlist(
                 auth, session, body.workspace_id,
             )
             allowed_ids = {
-                a.agent_id for a in registry.get_for_tenant(enabled, disabled)
+                a.agent_id for a in registry.get_for_tenant(disabled)
             }
             if body.agent_id not in allowed_ids:
                 raise HTTPException(
                     403,
                     f"Agent {body.agent_id!r} is disabled in this workspace",
                 )
+
+        if body.deal_id:
+            from cyrenza.models import DealRow
+
+            deal = await session.get(DealRow, body.deal_id)
+            if (
+                deal is None
+                or deal.tenant_id != auth.tenant_id
+                or deal.workspace_id != body.workspace_id
+            ):
+                raise HTTPException(404, "Deal not found")
+
+        if body.conversation_id:
+            from cyrenza.models import ConversationRow
+
+            conversation = await session.get(
+                ConversationRow, body.conversation_id,
+            )
+            if conversation is not None:
+                if (
+                    conversation.tenant_id != auth.tenant_id
+                    or conversation.workspace_id != body.workspace_id
+                    or conversation.user_id != auth.user_id
+                ):
+                    raise HTTPException(404, "Conversation not found")
+                if (
+                    body.deal_id is not None
+                    and conversation.deal_id != body.deal_id
+                ):
+                    raise HTTPException(
+                        409,
+                        "Conversation is already linked to a different deal",
+                    )
+                if body.deal_id is None and conversation.deal_id is not None:
+                    body = body.model_copy(
+                        update={"deal_id": conversation.deal_id},
+                    )
 
     # PR-I2: prompt-injection guard. Sanitises delimiter-like sequences
     # in the user message and audits any pattern hit. Defense-in-depth —

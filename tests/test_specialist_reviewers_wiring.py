@@ -1,14 +1,8 @@
 """Specialist reviewer wiring tests.
 
-Post the Phase 1 CRE refocus (2026-06) the live vertical reviewer is the
-commercial-real-estate specialist (with the generic ``system-reviewer`` as the
-fallback). The breadth-era vertical reviewers (legal / finance / insurance /
-consulting / marketing / business / residential) were shelved with their
-verticals; ``INDUSTRY_REVIEWER_AGENT_IDS`` still maps them as a reversible
-routing library, but their YAMLs are absent, so they fall through gracefully to
-the generic reviewer. This file proves the LIVE CRE vertical reviewer is on
-disk, well-formed, and wired; the CRE archetype specialists (underwriting /
-debt / asset-management) are covered in ``test_reviewer_archetypes``.
+The live vertical reviewer is the commercial-real-estate specialist, with the
+generic ``system-reviewer`` as the fallback. This file proves the CRE reviewer
+and its archetype specialists are on disk and wired.
 """
 
 from __future__ import annotations
@@ -73,28 +67,11 @@ class TestCommercialRealEstateReviewerWired:
 
 
 class TestIndustryMapCompleteness:
-    """The routing table retains all eight verticals as a reversible routing
-    library; the LIVE reviewer YAMLs are CRE + generic. Shelved verticals map to
-    an agent_id whose YAML is absent and fall through to the generic reviewer
-    (the fall-through is covered in test_reviewer_archetypes)."""
-
-    def test_routing_table_retains_all_verticals(self):
+    def test_routing_table_is_cre_only(self):
         from cyrenza.tools.artifact_synthesis.reviewer import (
             INDUSTRY_REVIEWER_AGENT_IDS,
         )
-        for vertical in (
-            "legal",
-            "finance",
-            "insurance",
-            "commercial_real_estate",
-            "residential_real_estate",
-            "consulting",
-            "marketing",
-            "business",
-        ):
-            assert vertical in INDUSTRY_REVIEWER_AGENT_IDS, (
-                f"INDUSTRY_REVIEWER_AGENT_IDS missing vertical: {vertical}"
-            )
+        assert set(INDUSTRY_REVIEWER_AGENT_IDS) == {"commercial_real_estate"}
 
     def test_live_verticals_have_reviewer_yamls_no_orphans(self):
         """The live verticals must have reviewer YAMLs on disk; shelved verticals

@@ -61,7 +61,7 @@ def test_firm_knowledge_block_directs_prose_incorporation() -> None:
     the heading-pattern; this guard prevents reintroduction."""
     out = build_system_prompt(_spec(), firm_knowledge_enabled=True)
     assert "INCORPORATE the firm's prior position INTO" in out
-    assert "the way a senior associate would" in out
+    assert "the way a senior CRE professional would" in out
     # Hard guard on the chatbot-shaped heading pattern.
     assert "Do NOT open with a labelled section like `## What we've done on this`" in out
 

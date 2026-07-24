@@ -1,5 +1,5 @@
 """
-URL validation — prevent SSRF in webhook registration and other user-supplied URLs.
+URL validation — prevent SSRF in user-supplied URLs.
 Blocks private IPs, link-local, loopback, and metadata service endpoints.
 """
 
@@ -14,7 +14,7 @@ from fastapi import HTTPException
 
 logger = structlog.get_logger(__name__)
 
-# IP ranges that must never be targeted by webhooks or external calls
+# IP ranges that must never be targeted by external calls
 _BLOCKED_NETWORKS = [
     ipaddress.ip_network("10.0.0.0/8"),       # Private
     ipaddress.ip_network("172.16.0.0/12"),     # Private
@@ -28,9 +28,9 @@ _BLOCKED_NETWORKS = [
 ]
 
 
-def validate_webhook_url(url: str) -> None:
+def validate_external_url(url: str) -> None:
     """
-    Validate a webhook URL is safe to deliver to.
+    Validate a user-supplied external URL is safe to call.
     Raises HTTPException(400) if the URL targets internal resources.
     """
     if not url:
@@ -40,16 +40,16 @@ def validate_webhook_url(url: str) -> None:
 
     # Scheme check
     if parsed.scheme not in ("http", "https"):
-        raise HTTPException(400, "Webhook URL must use http or https")
+        raise HTTPException(400, "URL must use http or https")
 
     # Hostname check
     hostname = parsed.hostname
     if not hostname:
-        raise HTTPException(400, "Webhook URL must include a hostname")
+        raise HTTPException(400, "URL must include a hostname")
 
     # Block obvious localhost aliases
     if hostname in ("localhost", "0.0.0.0", "127.0.0.1", "::1", "[::1]"):
-        raise HTTPException(400, "Webhook URL cannot target localhost")
+        raise HTTPException(400, "URL cannot target localhost")
 
     # Resolve hostname to IP and check against blocked ranges
     try:
@@ -59,13 +59,13 @@ def validate_webhook_url(url: str) -> None:
         for network in _BLOCKED_NETWORKS:
             if ip in network:
                 logger.warning(
-                    "webhook_ssrf_blocked",
+                    "external_url_ssrf_blocked",
                     url=url,
                     resolved_ip=resolved_ip,
                     blocked_network=str(network),
                 )
                 raise HTTPException(
-                    400, "Webhook URL cannot target private or internal networks"
+                    400, "URL cannot target private or internal networks"
                 )
 
     except socket.gaierror:
@@ -74,5 +74,5 @@ def validate_webhook_url(url: str) -> None:
         raise
     # rationale: input validator guard; rejects input on any validation error
     except Exception as e:
-        logger.warning("webhook_url_validation_error", url=url, error=str(e))
-        raise HTTPException(400, f"Invalid webhook URL: {str(e)[:100]}")
+        logger.warning("external_url_validation_error", url=url, error=str(e))
+        raise HTTPException(400, f"Invalid URL: {str(e)[:100]}")

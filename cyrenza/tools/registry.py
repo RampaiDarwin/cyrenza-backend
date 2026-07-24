@@ -98,8 +98,7 @@ class ToolRegistry:
 
         Used by the streaming layer (``_tool_execution.py`` + ``stream.py``)
         to suppress chip SSEs for internal-mechanism tools
-        (firm_knowledge_check, remember, calculator, delegate_agent,
-        update_matter_workplan, declare_*) per the 2026-05-11
+        (firm_knowledge_check, remember, calculator, delegate_agent)
         chip-visibility audit. The tool still executes; only the
         user-visible chip frame is suppressed.
         """
@@ -131,23 +130,17 @@ class ToolRegistry:
         agent_registry: Any = None,
         conversation_id: str | None = None,
         message_id: str | None = None,
+        deal_id: str | None = None,
         accumulated_text: str = "",
         agent_prompt: str = "",
         agent_name: str = "",
         agent_industry: str = "",
-        workflow_template_id: str | None = None,
+        artifact_template_id: str | None = None,
         tool_results_this_turn: dict | None = None,
         progress_queue: Any = None,
         tool_use_id: str | None = None,
-        phase_h_matter_id: str | None = None,
-        phase_h_entity_type: str | None = None,
-        phase_h_entity_id: str | None = None,
     ) -> ToolResult:
         """Execute a tool by ID with context.
-
-        `workflow_template_id` is set when the request was invoked via a
-        saved Cyrenza Workflow with an output_template_id binding. Used
-        by `create_artifact` to honor the workflow's bound template.
 
         `tool_results_this_turn` (T12.P1) is the turn-level log of
         compact tool-result projections populated by the agentic
@@ -172,27 +165,17 @@ class ToolRegistry:
             agent_registry=agent_registry,
             conversation_id=conversation_id,
             message_id=message_id,
+            deal_id=deal_id,
             accumulated_text=accumulated_text,
             agent_prompt=agent_prompt,
             agent_name=agent_name,
             agent_industry=agent_industry,
-            workflow_template_id=workflow_template_id,
+            artifact_template_id=artifact_template_id,
             tool_results_this_turn=tool_results_this_turn or {},
             progress_queue=progress_queue,
             _tool_use_id=tool_use_id,
             _tool_name_hint=tool_id,
         )
-        # Phase H Week 3 — matter id for the current turn (when the
-        # ChatRequest carried entity_type + entity_id and the matter
-        # resolver succeeded). The update_matter_workplan tool reads
-        # this so the agent can write to the workplan without being
-        # able to spoof a different matter.
-        if phase_h_matter_id:
-            ctx._phase_h_matter_id = phase_h_matter_id  # type: ignore[attr-defined]
-        if phase_h_entity_type:
-            ctx._phase_h_entity_type = phase_h_entity_type  # type: ignore[attr-defined]
-        if phase_h_entity_id:
-            ctx._phase_h_entity_id = phase_h_entity_id  # type: ignore[attr-defined]
         from cyrenza.observability.tracing import span as _span
         with _span("tool.execute", {
             "cyrenza.tool_name": tool_id,
@@ -221,18 +204,11 @@ def init_tool_registry() -> ToolRegistry:
     global _registry
 
     from cyrenza.tools.batch import BatchProcessTool
+    from cyrenza.tools.build_underwriting_model import BuildUnderwritingModelTool
     from cyrenza.tools.calculator import CalculatorTool
-
-    # Capability 4 — domain-native runtime-connector tools.
-    # BYO-credential; falls back to free public sources when the
-    # tenant has no subscription. Each tool's to_anthropic_tool()
-    # schema passes the registry's structural validator at register().
-    from cyrenza.tools.capiq_query import CapIQQueryTool
     from cyrenza.tools.costar_query import CoStarQueryTool
     from cyrenza.tools.create_artifact import CreateArtifactTool
-
-    # Tranche 9 9B: agent-facing watcher-setup tool.
-    from cyrenza.tools.create_watcher import CreateWatcherTool
+    from cyrenza.tools.deal_workspace import DealWorkspaceTool
     from cyrenza.tools.delegate_agent import DelegateAgentTool
 
     # Phase D (2026-05-15) — dialogue-control tools. Each emits a
@@ -264,13 +240,7 @@ def init_tool_registry() -> ToolRegistry:
     from cyrenza.tools.firm_knowledge_corpus_search import (
         FirmKnowledgeCorpusSearchTool,
     )
-
-    # Tranche 8 Loop C: agent-facing memory-save tool.
     from cyrenza.tools.remember import RememberTool
-
-    # Phase H Week 3 — write to the current matter's workplan
-    # (decisions, open items, blockers, deadlines, summary, next move).
-    from cyrenza.tools.update_matter_workplan import UpdateMatterWorkplanTool
 
     # Tier B1: corpus-scale analysis (100–10K docs via map-reduce).
     from cyrenza.tools.vault_analyze_corpus import VaultAnalyzeCorpusTool
@@ -293,19 +263,6 @@ def init_tool_registry() -> ToolRegistry:
     from cyrenza.tools.vault_search import VaultSearchTool
     from cyrenza.tools.web_fetch import WebFetchTool
     from cyrenza.tools.web_search import WebSearchTool
-    from cyrenza.tools.westlaw_query import WestlawQueryTool
-    # Phase D (2026-05-15) — ``DeclareMultiStagePlanTool`` +
-    # ``DeclareIncompleteTool`` were schema-validated control-flow
-    # directives registered as tools. The audit flagged that putting
-    # them on the model's tool choice set polluted the surface — a
-    # specialist deciding between vault_search and web_search doesn't
-    # benefit from also seeing declare_incomplete. They remain in
-    # ``cyrenza.tools.dynamic_response`` as importable classes for the
-    # legacy [PLAN:...]/[INCOMPLETE:...] marker handler path; new
-    # callers route directly via the dynamic-response handlers rather
-    # than dispatching through the tool registry.
-
-    from cyrenza.tools.build_underwriting_model import BuildUnderwritingModelTool
 
     _registry = ToolRegistry()
 
@@ -314,6 +271,7 @@ def init_tool_registry() -> ToolRegistry:
         WebFetchTool,
         CalculatorTool,
         BuildUnderwritingModelTool,
+        DealWorkspaceTool,
         VaultFetchFileTool,
         VaultFetchChunksTool,
         VaultFetchFolderTool,
@@ -325,15 +283,11 @@ def init_tool_registry() -> ToolRegistry:
         VaultAnalyzeFolderTool,
         VaultAnalyzeCorpusTool,
         RememberTool,
-        CreateWatcherTool,
         VaultEntitySearchTool,
         VaultCorpusClusterDetailsTool,
-        CapIQQueryTool,
-        WestlawQueryTool,
         CoStarQueryTool,
         FirmKnowledgeCheckTool,
         FirmKnowledgeCorpusSearchTool,
-        UpdateMatterWorkplanTool,
         # Phase D dialogue-control tools — all user_visible=False,
         # the affordance IS the surface (chip would clutter).
         AskUserTool,

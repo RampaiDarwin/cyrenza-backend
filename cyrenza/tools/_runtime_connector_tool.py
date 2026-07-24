@@ -1,13 +1,11 @@
-"""Capability 4 — shared tool base for runtime-connector tools.
+"""Shared tool base for runtime-connector tools.
 
-All three pilot tools (``capiq_query``, ``westlaw_query``,
-``costar_query``) share the same shape: take a query string, look
-up the tenant's credentials, run ``query_paid`` with cost guardrails
-OR ``query_free`` as fallback, return results in the unified
-web-search shape.
+CRE runtime connector tools take a query string, look up the tenant's
+credentials, run ``query_paid`` with cost guardrails OR ``query_free``
+as fallback, and return results in the unified web-search shape.
 
-This base class centralises that logic so each tool file is small
-and provider-specific (connector instance + tool metadata).
+This base class centralises that logic so provider-specific tool files
+stay small.
 """
 
 from __future__ import annotations
@@ -34,7 +32,7 @@ class RuntimeConnectorTool(BaseTool):
       * :attr:`connector` — a :class:`BaseRuntimeConnector` instance.
       * :attr:`_name`, :attr:`_description`, :attr:`_connector_id`.
       * :attr:`_input_description` — what the ``query`` field means
-        to this provider (e.g. "company name or ticker" for CapIQ).
+        to this provider.
     """
 
     connector: BaseRuntimeConnector

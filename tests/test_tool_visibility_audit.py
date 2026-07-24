@@ -32,9 +32,7 @@ EXPECTED_VISIBLE: frozenset[str] = frozenset({
     # Web — user wants to see what sites the agent hit
     "web_search",
     "web_fetch_url",
-    # Domain providers — external data, same trust signal as web
-    "capiq_query",
-    "westlaw_query",
+    # Domain provider — external CRE data, same trust signal as web
     "costar_query",
     # Vault + firm corpus (cross-source) — same trust signal as
     # vault_search: the user wants to see the agent searching their own
@@ -60,16 +58,14 @@ EXPECTED_VISIBLE: frozenset[str] = frozenset({
 EXPECTED_SILENT: frozenset[str] = frozenset({
     # Firm memory verification — Verification-Before-Denial mechanism
     "firm_knowledge_check",
+    # Active Deal status and diligence synchronization are internal actions.
+    "deal_workspace",
     # Memory write — surfaces on recall, not on save
     "remember",
-    # Proactive setup — the watcher firing IS the surface
-    "create_watcher",
     # Agent-to-agent coordination — CONSULT citations carry the surface
     "delegate_to_agent",
     # Internal computation — the number is the surface
     "calculator",
-    # Internal state writes — matter panel is the surface
-    "update_matter_workplan",
     # Phase D (2026-05-15) — dialogue-control tools. The affordance the
     # FE renders (choice / upload / next-step button) IS the surface —
     # rendering a chip alongside the affordance would clutter the
@@ -79,12 +75,6 @@ EXPECTED_SILENT: frozenset[str] = frozenset({
     "pause_at_checkpoint",
     "propose_next_step",
     "request_vault_upload",
-    # Phase D (2026-05-15) — ``declare_multi_stage_plan`` and
-    # ``declare_incomplete`` were demoted from the tool registry. They
-    # remain as importable classes in ``cyrenza.tools.dynamic_response``
-    # for the legacy [PLAN:...]/[INCOMPLETE:...] marker handler path
-    # but are no longer registered, so the visibility audit doesn't
-    # need to classify them.
 })
 
 

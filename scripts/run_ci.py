@@ -156,19 +156,13 @@ STANDARD_GATES: list[Gate] = [
         mirrors="unit-tests (Unit tests (mocked LLM))",
         tier="full",
         argv=_pytest(
-            'tests/ -m "not integration and not quality_beats and not replay_smoke '
-            'and not replay_full and not chaos and not real_db and not real_redis and not e2e" -q'
+            'tests/ -m "not integration and not chaos and not real_db '
+            'and not real_redis and not e2e" -q'
         ),
     ),
     Gate(
-        name="replay-smoke",
-        mirrors="replay-smoke (Replay corpus smoke)",
-        tier="full",
-        argv=_pytest("tests/replay_corpus/ -m replay_smoke -q"),
-    ),
-    Gate(
-        name="cma-bellwether",
-        mirrors="cma-bellwether (CMA bellwether (pipeline beat))",
+        name="cre-pipeline",
+        mirrors="cre-pipeline (CRE pipeline acceptance)",
         tier="full",
         argv=_pytest("tests/test_pipeline_beats.py -q"),
     ),

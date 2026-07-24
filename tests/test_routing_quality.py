@@ -2,7 +2,7 @@
 Agent routing quality regression suite.
 
 This is THE test that catches silent routing regressions. It runs the real
-`route_to_agent` against the real 80-agent registry with real embeddings
+`route_to_agent` against the real CRE registry with real embeddings
 and asserts every ground-truth query routes to an acceptable agent.
 
 =============================================================================
@@ -23,8 +23,7 @@ What gets tested
 2. The chosen agent belongs to `expected_industry`.
 3. The decision source is NOT "fallback" (every ground-truth query has a
    real correct answer; fallback means routing failed).
-4. All 8 industries are covered (defensive check against accidental
-   deletion).
+4. CRE coverage remains above the minimum acceptance floor.
 
 =============================================================================
 How to interpret failures
@@ -67,8 +66,7 @@ class TestGroundTruthCoverage:
     def test_minimum_pair_count(self):
         """Suite must carry a meaningful number of ground-truth pairs.
 
-        Re-scoped after the CRE refocus: the pre-pivot floor of 100 assumed
-        8 verticals. CRE alone carries the suite now, so the floor is 30.
+        The CRE-only ground-truth suite carries a minimum of 30 pairs.
         """
         assert len(ALL_GROUND_TRUTH) >= 30, (
             f"Ground truth has only {len(ALL_GROUND_TRUTH)} pairs — "
@@ -177,10 +175,9 @@ class TestQualityMetrics:
         permissive_tenant_context,
     ):
         """
-        Assert per-industry accuracy is >= 80% (every industry).
+        Assert CRE routing accuracy is >= 80%.
 
-        This catches cases where one industry systematically mis-routes
-        (e.g., marketing queries going to consulting) without tripping
+        This catches systematic CRE mis-routing without tripping
         individual pair assertions.
         """
         from cyrenza.agents.router import route_to_agent

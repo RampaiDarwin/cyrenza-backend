@@ -163,7 +163,7 @@ class TestDefaults:
 
 
 class TestNamingConvention:
-    """Enforce agent_id naming convention across all 80 production agents."""
+    """Enforce agent_id naming convention across the active CRE fleet."""
 
     def test_all_agent_ids_follow_convention(self, real_agent_registry):
         """Every agent_id: lowercase, hyphens only, no version suffix, no -agent infix."""

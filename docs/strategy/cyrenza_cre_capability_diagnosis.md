@@ -25,7 +25,7 @@ the model's intelligence, not by the engine.** The Lund Pointe tax-trap catch th
 happened because a capable model met a deep prompt — *not* because a gate guaranteed it. A weaker
 model, or a messier deal, could miss it, and nothing would stop the miss from shipping. **To own
 the moat, the depth has to move out of prose and into functions, gates, and a model engine.** That
-is exactly what Platform Phase 1 of the roadmap must build — this diagnosis makes it concrete.
+is exactly what the current CRE build must deliver; this diagnosis makes it concrete.
 
 ---
 
@@ -131,12 +131,12 @@ arithmetic on it is correct.** For a trust product, this is the deepest gap on t
 The XLSX renderer produces **formatted static tables with auto-SUM totals — not a formula engine.**
 No cell-reference linking, no live debt amortization/DSCR, no linked pro-forma, no in-workbook
 IRR/NPV, no sensitivity tables. And there is **no CRE underwriting-model template** at all (the one
-named `underwriting_memo` is insurance-domain). A real CRE deliverable is the memo *and* the live
+named `underwriting_memo` must be CRE-native). A real CRE deliverable is the memo *and* the live
 model; Cyrenza ships the memo.
 
 ---
 
-## Part III — The prioritized build list (this *is* Platform Phase 1, made concrete)
+## Part III — Prioritized CRE Build
 
 Ranked by impact on a signable deliverable:
 
@@ -167,8 +167,8 @@ Ranked by impact on a signable deliverable:
 
 ## How this changes the plan
 
-It doesn't reposition anything — it *sharpens Platform Phase 1 into a concrete build list.* The
-roadmap said "harden the spine to signable"; this diagnosis says exactly what that means: **items
+It does not reposition the product; it turns the CRE direction into a concrete build list. The
+goal is signable work, and this diagnosis says exactly what that means: **items
 1–3 are the signable gate** (deterministic math, a real variance register, honest extraction), item
 4 is the depth that makes the model-not-just-memo real, and item 5 is fast quality. The strategic
 thesis is unchanged and, if anything, reinforced: the field's memos are commodity; the depth

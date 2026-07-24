@@ -1,13 +1,12 @@
 """Worker-process entrypoint (T-AE Phase 0 P0.4).
 
-Runs the background loops — scheduler, connector sync engine, watcher
-tick, eval runner, firm-knowledge ingest drain, event-loop lag sampler
+Runs the background loops — scheduler, connector sync engine,
+firm-knowledge ingest drain, event-loop lag sampler
 — in a dedicated Cloud Run service separate from the request-path
 service that fronts customer traffic.
 
-Rationale: anchor-customer request load must not contend with Sunday
-2am weekly eval runs, per-minute watcher firings, or the 60-second
-scheduler tick. Splitting into two services from one image keeps the
+Rationale: anchor-customer request load must not contend with the
+60-second scheduler tick. Splitting into two services from one image keeps the
 deployment simple (one Dockerfile, one codebase) while giving each
 workload its own autoscaling profile.
 

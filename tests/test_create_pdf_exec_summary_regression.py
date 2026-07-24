@@ -33,7 +33,7 @@ _CONTENT = (
 def test_pdf_executive_summary_branch_renders_without_nameerror() -> None:
     assert len(_CONTENT.strip()) > 500  # ensure the professional path is taken
     pdf = _create_pdf(
-        title="Sea Point CMA",
+        title="Atlantic Quarter Valuation",
         content=_CONTENT,
         sections=[],
         branding={"company_name": "Cy Realty", "primary_color": "#1a73e8"},

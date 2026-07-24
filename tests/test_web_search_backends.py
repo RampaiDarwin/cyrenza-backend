@@ -121,25 +121,8 @@ class TestIndustryDefault:
         assert resolve_default_backend("") == "general"
         assert resolve_default_backend(None) == "general"
 
-    def test_finance_defaults_to_regulatory(self):
-        """Finance agents get SEC EDGAR routing by default — the
-        single most valuable specialist for 10-K / 10-Q / 8-K
-        research. Regression guard."""
-        assert resolve_default_backend("finance") == "regulatory"
-
-    def test_legal_defaults_to_regulatory(self):
-        """Legal agents hit the regulatory composite by default
-        (SEC EDGAR + Federal Register). A dedicated case-law
-        backend (e.g. CourtListener) will register its own intent
-        when the real integration ships; until then legal routes
-        through regulatory."""
-        assert resolve_default_backend("legal") == "regulatory"
-
-    def test_marketing_defaults_to_general(self):
-        """Marketing and every non-legal/finance industry default
-        to general. When a real news/trend-monitoring backend
-        ships, this test updates to reflect the new routing."""
-        assert resolve_default_backend("marketing") == "general"
+    def test_cre_defaults_to_general(self):
+        assert resolve_default_backend("commercial_real_estate") == "general"
 
 
 class TestToolSchemaEnum:

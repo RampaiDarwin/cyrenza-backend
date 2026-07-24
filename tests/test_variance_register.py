@@ -8,7 +8,7 @@ import asyncio
 
 import pytest
 
-from cyrenza.finance.variance_register import (
+from cyrenza.cre.variance_register import (
     Severity,
     build_register,
     reconcile_figure,

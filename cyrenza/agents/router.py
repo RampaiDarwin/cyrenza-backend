@@ -1,9 +1,4 @@
-"""
-Agent routing — the 7-phase hardened cascade.
-
-This module replaces the legacy "embedding OR LLM OR keyword" cascade with
-a deterministic, observable, tenant-safe router. See
-`.claude/plans/wise-booping-beacon.md` for the full design doc.
+"""Route Concierge requests to the appropriate CRE skill.
 
 =====================================================================
 Public API
@@ -26,8 +21,7 @@ Public API
 
   `TenantContext`
       Dataclass carrying everything routing needs to know about the
-      calling tenant (enabled_industries, disabled_agents,
-      workspace_industry, attachment_hint). Built by
+      calling firm (disabled_agents and workspace access). Built by
       stream.py::_resolve_agent and passed into route_to_agent.
 
 =====================================================================
@@ -38,11 +32,10 @@ The cascade
   Phase 1 — Pre-route shortcuts (explicit agent_id, conversation lock)
             [handled by caller BEFORE calling route_to_agent; the
             router itself only handles auto-routing]
-  Phase 2 — Tenant filter (enabled_industries, disabled_agents)
+  Phase 2 — Firm skill filter (disabled_agents)
             Compute index mask over the global embedding matrix.
   Phase 3 — Embedding routing (primary)
-            Masked cosine similarity; additive industry + attachment
-            biases; return top-K candidates.
+            Masked cosine similarity; return top-K candidates.
   Phase 4 — Decision gate (three-tier thresholds + relative margin)
   Phase 5 — LLM tiebreak (ONLY when gate says so)
             Structured output, few-shot prompt, "none" escape hatch,
@@ -57,13 +50,6 @@ Hard guarantees (all enforced by tests):
   - same (message, tenant) -> same agent_id, always (no iteration order)
   - any silent fallback increments a visible Prometheus counter
 
-=====================================================================
-Legacy v1 path
-=====================================================================
-
-The old cascade is preserved at `_route_v1_legacy` for shadow-mode
-comparison (Commit H). Both implementations run in parallel until the
-feature flag flips, at which point v1 is deleted.
 """
 from __future__ import annotations
 
@@ -87,8 +73,6 @@ from cyrenza.agents.routing_audit import (
 from cyrenza.agents.routing_confidence import (
     GateAction,
     GateThresholds,
-    apply_attachment_hint_bias,
-    apply_industry_bias,
     classify_confidence_tier,
     decide_gate,
 )
@@ -134,19 +118,16 @@ class TenantContext:
     """
 
     tenant_id: str
-    enabled_industries: list[str]  # empty = all industries allowed
     disabled_agents: list[str]  # agent_ids to exclude
     workspace_id: str | None = None
-    workspace_industry: str | None = None
     workspace_default_agent: str | None = None
-    attachment_industry_hint: str | None = None
     user_id: str | None = None
     conversation_id: str | None = None
     # Trace correlation — populated by stream.py::_build_tenant_context
     # so the routing audit row can be looked up from either the SSE
     # stream_id the client saw or the HTTP request_id in its response
-    # headers. Optional because non-stream call paths (eval harness,
-    # tests) do not carry them.
+    # headers. Optional because background and test call paths do not carry
+    # them.
     stream_id: str | None = None
     request_id: str | None = None
 
@@ -435,34 +416,6 @@ def _route_by_embedding(
 
     scores = _masked_similarity(query_vec, allowed_indices)
 
-    # Apply biases per row (industry + attachment hint), in place.
-    # Both biases are gated on minimum base score so noise doesn't win.
-    if tenant_ctx.workspace_industry or tenant_ctx.attachment_industry_hint:
-        for idx in allowed_indices:
-            s = scores[idx]
-            if s == -np.inf:
-                continue
-            aid = _embedding_agent_ids[int(idx)]
-            agent = registry.get(aid)
-            if agent is None:
-                continue
-            new_s = float(s)
-            if tenant_ctx.workspace_industry:
-                new_s = apply_industry_bias(
-                    new_s,
-                    is_industry_match=(agent.industry == tenant_ctx.workspace_industry),
-                    boost=settings_obj.routing_industry_bias_boost,
-                )
-            if tenant_ctx.attachment_industry_hint:
-                new_s = apply_attachment_hint_bias(
-                    new_s,
-                    is_hint_match=(
-                        agent.industry == tenant_ctx.attachment_industry_hint
-                    ),
-                    boost=settings_obj.routing_attachment_hint_boost,
-                )
-            scores[idx] = new_s
-
     # Top-K extraction. We fetch up to the weak-score candidate count so
     # LLM tiebreak has room to work if the gate calls for it.
     k = max(
@@ -483,14 +436,14 @@ def _route_by_embedding(
 _LLM_FEW_SHOT = """\
 Examples:
 
-User message: "Review this NDA and flag unusual termination clauses"
-{"agent_id": "contract-review", "reason": "NDA review, clause analysis"}
+User message: "Reconcile this rent roll against the leases"
+{"agent_id": "cre-rent-roll", "reason": "Rent-roll and lease reconciliation"}
 
-User message: "Build a DCF model for a SaaS with 40% growth"
-{"agent_id": "valuation-analysis", "reason": "DCF modeling, corporate valuation"}
+User message: "Underwrite this office acquisition at a 7.5% exit cap"
+{"agent_id": "cre-underwriting", "reason": "Acquisition underwriting"}
 
-User message: "My cat learned to type"
-{"agent_id": "none", "reason": "No agent handles pet content"}
+User message: "Draft the quarterly property performance review"
+{"agent_id": "cre-portfolio-management", "reason": "Asset performance review"}
 """
 
 
@@ -498,8 +451,6 @@ def _build_llm_prompt(
     message: str,
     candidates: list[CandidateAgent],
     registry: AgentRegistry,
-    workspace_industry: str | None,
-    attachment_hint: str | None,
 ) -> str:
     """
     Build the Gemini Flash prompt for tiebreak classification.
@@ -526,11 +477,6 @@ def _build_llm_prompt(
         lines.append(
             f"- {a.agent_id} ({a.industry}): {a.name} — {profile}"
         )
-    if workspace_industry:
-        lines.append("")
-        lines.append(f"Workspace industry hint: {workspace_industry}")
-    if attachment_hint:
-        lines.append(f"Attachment industry hint: {attachment_hint}")
     lines.append("")
     lines.append(f"User message: {message[:500]}")
     return "\n".join(lines)
@@ -604,8 +550,6 @@ async def _route_by_llm(
             message,
             candidates,
             registry,
-            tenant_ctx.workspace_industry,
-            tenant_ctx.attachment_industry_hint,
         )
 
         response_text = ""
@@ -713,7 +657,6 @@ def _build_allowed_indices(
     tenant filtering.
     """
     allowed_agents = registry.get_for_tenant(
-        enabled_industries=tenant_ctx.enabled_industries,
         disabled_agents=tenant_ctx.disabled_agents,
     )
     allowed_ids = {a.agent_id for a in allowed_agents}
@@ -832,11 +775,7 @@ def _build_fallback_decision(
         )
         if message.strip():
             try:
-                kw = _route_by_keywords_v1(
-                    message,
-                    allowed_agents,
-                    workspace_industry=tenant_ctx.workspace_industry,
-                )
+                kw = _route_by_keywords(message, allowed_agents)
             # rationale: keyword matcher is best-effort; any failure drops to alphabetic
             except Exception:
                 kw = None
@@ -935,37 +874,16 @@ async def route_to_agent(
     if not allowed_agents:
         _metrics.record_routing_misconfig(tenant_ctx.tenant_id)
         raise ValueError(
-            f"Tenant {tenant_ctx.tenant_id} has no enabled agents "
-            "(enabled_industries + disabled_agents filter is empty)"
+            f"Tenant {tenant_ctx.tenant_id} has no enabled CRE skills "
+            "(disabled_agents excludes every skill)"
         )
 
-    # Threshold snapshot: frozen for this decision; persisted to audit.
-    # PR7 — per-tenant overrides take precedence over the global
-    # settings. NULL columns fall through to settings, so a tenant
-    # can override only ``relative_margin`` without touching the
-    # rest. Cached 60s by routing_tuner so the per-request lookup
-    # is cheap.
-    tenant_overrides: dict[str, float | None] = {}
-    if db is not None:
-        try:
-            from cyrenza.learning.routing_tuner import (
-                get_tenant_threshold_overrides,
-            )
-            tenant_overrides = await get_tenant_threshold_overrides(
-                tenant_id=tenant_ctx.tenant_id, db=db,
-            )
-        # rationale: per-tenant override lookup best-effort; fall back to global on any failure
-        except Exception:
-            tenant_overrides = {}
+    # Freeze one routing-threshold snapshot for the decision and audit.
     thresholds = GateThresholds(
-        high=tenant_overrides.get("high_threshold")
-            or settings_obj.routing_high_threshold,
-        medium=tenant_overrides.get("medium_threshold")
-            or settings_obj.routing_medium_threshold,
-        noisy=tenant_overrides.get("noisy_threshold")
-            or settings_obj.routing_noisy_threshold,
-        relative_margin=tenant_overrides.get("relative_margin")
-            or settings_obj.routing_relative_margin,
+        high=settings_obj.routing_high_threshold,
+        medium=settings_obj.routing_medium_threshold,
+        noisy=settings_obj.routing_noisy_threshold,
+        relative_margin=settings_obj.routing_relative_margin,
     )
 
     # --- Empty after sanitization -> fallback (no routing signal) ---
@@ -1280,8 +1198,6 @@ def _record_and_audit(
         routing_confidence=decision.confidence,
         routing_latency_ms=round(total_ms, 2),
         confidence_tier=decision.confidence_tier,
-        workspace_industry=tenant_ctx.workspace_industry,
-        attachment_industry_hint=tenant_ctx.attachment_industry_hint,
         routing_version=_routing_version,
         candidates=decision.candidates,
         phase_latencies_ms=decision.phase_latencies_ms,
@@ -1290,17 +1206,11 @@ def _record_and_audit(
     persist_routing_decision(record)
 
 
-# =============================================================================
-# Legacy v1 path (kept for shadow-mode comparison, Commit H)
-# =============================================================================
-
-
-def _route_by_keywords_v1(
+def _route_by_keywords(
     message: str,
     agents: list[LoadedAgent],
-    workspace_industry: str | None = None,
 ) -> RouteDecision:
-    """Legacy keyword matcher. Preserved for shadow-mode comparison."""
+    """Deterministic fallback when embedding routing is unavailable."""
     message_lower = message.lower()
     message_words = set(re.findall(r"\b\w+\b", message_lower))
 
@@ -1318,9 +1228,6 @@ def _route_by_keywords_v1(
         tag_overlap = len(message_words & tags)
         score += tag_overlap * 0.3
 
-        if workspace_industry and agent.industry == workspace_industry:
-            score *= 1.2
-
         if score > best_score:
             best_score = score
             best_agent = agent
@@ -1333,7 +1240,7 @@ def _route_by_keywords_v1(
         agent_name=best_agent.name,
         industry=best_agent.industry,
         confidence=min(best_score, 1.0),
-        reason=f"v1 keyword score: {best_score:.3f}",
+        reason=f"keyword score: {best_score:.3f}",
         source="keyword",
         confidence_tier=(
             "high" if best_score >= 0.65 else "medium" if best_score >= 0.45 else "low"

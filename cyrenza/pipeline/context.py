@@ -177,7 +177,7 @@ class FragmentType(str, Enum):
 # deliberately *blends* the layers — firm work product and the user's own
 # profile/memory stay sticky under tight token budgets — rather than letting
 # raw relevance/recency decide the mix incidentally. Precise weight tuning
-# belongs to an eval pass (M3.1b); these are mild, defensible defaults. The
+# belongs to a future CRE tuning pass; these are mild, defensible defaults. The
 # ``agent_learned`` layer is reserved for M3.3 (lessons-as-recallable-memory)
 # and has no fragment source yet.
 # ---------------------------------------------------------------------------
@@ -206,7 +206,7 @@ _FRAGMENT_LAYER: dict[FragmentType, str] = {
 # out-weights personal memory in the contest — pre-fix individual (1.15)
 # sat ABOVE firm (1.10), so a stale user memory could beat a firm prior
 # memo / firm RAG chunk for a budget slot. These are defensible defaults;
-# pillar 8's context eval tunes them against real CRE turns.
+# future context tuning can tune them against real CRE turns.
 _LAYER_WEIGHT: dict[str, float] = {
     MEMORY_LAYER_FIRM: 1.20,
     MEMORY_LAYER_INDIVIDUAL: 1.10,
@@ -556,14 +556,12 @@ async def _fetch_workspace(
     tenant_id: str,
     db: AsyncSession,
 ) -> list[ContextFragment]:
-    """Fetch workspace context — industry, name, settings."""
+    """Fetch workspace name and description."""
     ws = await db.get(WorkspaceRow, workspace_id)
     if not ws or ws.tenant_id != tenant_id:
         return []
 
     parts = [f"Workspace: {ws.name}"]
-    if ws.industry:
-        parts.append(f"Industry: {ws.industry}")
     if ws.description:
         parts.append(f"Description: {ws.description}")
 
@@ -934,44 +932,18 @@ async def _fetch_rag_context(
     db: AsyncSession,
     agent_id: str | None = None,
 ) -> list[ContextFragment]:
-    """Fetch relevant RAG chunks with industry-aware domain boosting + optional HyDE.
-
-    M3.2 — the domain boost prefers the RUNNING agent's industry over the
-    workspace's. A firm spans 8 verticals, so a legal specialist working in a
-    finance-default workspace should recall legal-boosted firm memory, not
-    finance. Falls back to the workspace industry when no agent is supplied or
-    it can't be resolved."""
+    """Fetch relevant CRE RAG chunks with optional HyDE expansion."""
     if not query:
         return []
 
     try:
         from cyrenza.rag.query import semantic_search
 
-        # Domain for industry-aware scoring: the running agent's vertical takes
-        # precedence over the workspace default (M3.2).
-        workspace_industry = None
-        ws = await db.get(WorkspaceRow, workspace_id)
-        if ws:
-            workspace_industry = ws.industry
-
-        agent_industry = None
-        if agent_id:
-            try:
-                from cyrenza.agents.registry import get_registry
-                loaded = get_registry().get(agent_id)
-                if loaded is not None:
-                    agent_industry = loaded.industry
-            # rationale: industry boost is best-effort; fall back to workspace industry
-            except Exception:
-                agent_industry = None
-
-        effective_industry = agent_industry or workspace_industry
-
         results = await semantic_search(
             query=query,
             tenant_id=tenant_id,
             top_k=15,
-            domain=effective_industry,
+            domain="commercial_real_estate",
             min_score=0.25,
             use_parent_expansion=True,
         )
@@ -980,9 +952,8 @@ async def _fetch_rag_context(
         for r in results:
             score = r.get("score", 0.5)
 
-            # Industry boost: chunk domain matches the effective (agent-first) industry.
-            chunk_domain = r.get("domain", "")
-            if effective_industry and chunk_domain == effective_industry:
+            # Prefer CRE-tagged chunks over unclassified legacy content.
+            if r.get("domain", "") == "commercial_real_estate":
                 score = min(1.0, score * 1.15)
 
             fragments.append(ContextFragment(
@@ -1052,11 +1023,9 @@ async def _fetch_agent_lessons(
     agent_id: str | None = None,
     limit: int = 6,
 ) -> list[ContextFragment]:
-    """Fetch distilled agent-learned lessons (M3.3).
+    """Fetch approved firm lessons.
 
-    Lessons are the firm's "how we like our work done" — distilled from
-    mature ``learning/`` edit-clusters into ``memory_type='lesson'`` rows
-    (see :func:`cyrenza.learning.lesson_distiller.distill_lessons_for_tenant`).
+    Lessons are the firm's "how we like our work done" memory rows.
     They belong to the ``agent_learned`` memory layer (M3.1) and render
     under their own ``## FIRM LESSONS`` section so the agent reads the
     firm's standing preferences before producing work.

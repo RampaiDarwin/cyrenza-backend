@@ -407,7 +407,6 @@ def _stub_args(scenarios: list[_ToolScenario]) -> dict[str, Any]:
         "message_id": "m1",
         "accumulated_text": "",
         "system_prompt": "",
-        "workflow_context": None,
         "settings": SimpleNamespace(sse_heartbeat_interval=5.0),
         "tracer": None,
         "truncate_max_chars": 4000,

@@ -1,0 +1,379 @@
+"""Deal-native acquisition underwriting workflow acceptance tests."""
+from __future__ import annotations
+
+import io
+from unittest.mock import AsyncMock
+
+import pytest
+from openpyxl import load_workbook
+from sqlalchemy import func, select
+
+from tests.conftest import auth_headers
+
+
+async def _seed_underwriting_deal(test_client, *, material_variance=False) -> str:
+    from cyrenza.models import (
+        DealDocumentRow,
+        DealRow,
+        DealVarianceRow,
+        OperatingStatementLineRow,
+        PropertyRow,
+        RentRollEntryRow,
+        VaultFileRow,
+    )
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        property_row = PropertyRow(
+            id="property-underwriting-api",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            name="Lund Pointe Plaza",
+            asset_class="retail",
+            currency="ZAR",
+            created_by_user_id="test-user-123",
+        )
+        deal = DealRow(
+            id="deal-underwriting-api",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            property_id=property_row.id,
+            name="Lund Pointe Acquisition",
+            deal_type="acquisition",
+            stage="screening",
+            currency="ZAR",
+            target_price=30_000_000,
+            created_by_user_id="test-user-123",
+        )
+        rent_file = VaultFileRow(
+            id="file-underwriting-rent",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            filename="rent-roll.xlsx",
+            document_type="xlsx",
+            size_bytes=100,
+            storage_path="test/rent-roll.xlsx",
+            status="ready",
+            owner_id="test-user-123",
+        )
+        t12_file = VaultFileRow(
+            id="file-underwriting-t12",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            filename="t12.xlsx",
+            document_type="xlsx",
+            size_bytes=100,
+            storage_path="test/t12.xlsx",
+            status="ready",
+            owner_id="test-user-123",
+        )
+        rent_document = DealDocumentRow(
+            id="document-underwriting-rent",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            deal_id=deal.id,
+            vault_file_id=rent_file.id,
+            document_kind="rent_roll",
+            extraction_status="extracted",
+            is_primary=True,
+            linked_by_user_id="test-user-123",
+        )
+        t12_document = DealDocumentRow(
+            id="document-underwriting-t12",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            deal_id=deal.id,
+            vault_file_id=t12_file.id,
+            document_kind="operating_statement",
+            extraction_status="extracted",
+            is_primary=True,
+            linked_by_user_id="test-user-123",
+        )
+        session.add_all([
+            property_row, deal, rent_file, t12_file, rent_document, t12_document,
+        ])
+        await session.flush()
+        session.add_all([
+            RentRollEntryRow(
+                tenant_id="test-tenant-456",
+                deal_id=deal.id,
+                deal_document_id=rent_document.id,
+                record_key="suite-100",
+                suite="100",
+                tenant_name="MegaBank Corp",
+                occupancy_status="occupied",
+                rentable_area=4500,
+                area_unit="sqm",
+                base_rent_monthly=150000,
+                base_rent_annual=1800000,
+            ),
+            RentRollEntryRow(
+                tenant_id="test-tenant-456",
+                deal_id=deal.id,
+                deal_document_id=rent_document.id,
+                record_key="suite-101",
+                suite="101",
+                tenant_name="Local Dentist",
+                occupancy_status="occupied",
+                rentable_area=2500,
+                area_unit="sqm",
+                base_rent_monthly=75000,
+                base_rent_annual=900000,
+            ),
+            RentRollEntryRow(
+                tenant_id="test-tenant-456",
+                deal_id=deal.id,
+                deal_document_id=rent_document.id,
+                record_key="suite-102",
+                suite="102",
+                tenant_name=None,
+                occupancy_status="vacant",
+                rentable_area=1500,
+                area_unit="sqm",
+                market_rent_monthly=50000,
+            ),
+        ])
+        categories = {
+            "property_tax": 500000,
+            "insurance": 100000,
+            "utilities": 150000,
+            "repairs_maintenance": 200000,
+            "property_management": 100000,
+            "administrative": 100000,
+            "reserves": 50000,
+            "other_income": 200000,
+        }
+        session.add_all([
+            OperatingStatementLineRow(
+                tenant_id="test-tenant-456",
+                deal_id=deal.id,
+                deal_document_id=t12_document.id,
+                record_key=f"line-{position}",
+                line_item=category.replace("_", " ").title(),
+                normalized_category=category,
+                amount=amount,
+                normalized_amount=amount,
+                currency="ZAR",
+            )
+            for position, (category, amount) in enumerate(categories.items(), start=1)
+        ])
+        if material_variance:
+            session.add(DealVarianceRow(
+                tenant_id="test-tenant-456",
+                deal_id=deal.id,
+                category="lease_vs_rent_roll",
+                canonical_key="100:base_rent_monthly",
+                left_label="Lease rent",
+                right_label="Rent roll rent",
+                left_value={"value": "140000"},
+                right_value={"value": "150000"},
+                financial_impact=120000,
+                currency="ZAR",
+                materiality="material",
+                status="open",
+            ))
+        await session.commit()
+    return deal.id
+
+
+@pytest.mark.asyncio
+async def test_verified_deal_runs_scenarios_and_persists_live_model(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.models import (
+        ArtifactRow,
+        DealRow,
+        DealUnderwritingRunRow,
+        DealUnderwritingScenarioRow,
+    )
+
+    deal_id = await _seed_underwriting_deal(test_client)
+    stored = {}
+
+    async def _store(**kwargs):
+        stored.update(kwargs)
+        return "artifacts/test/model.xlsx", "https://signed/model.xlsx"
+
+    monkeypatch.setattr("cyrenza.vault.storage.store_artifact", _store)
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={"cap_rate": "0.08", "annual_rate": "0.09"},
+    )
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    assert payload["run"]["status"] == "completed"
+    assert payload["run"]["source_snapshot"]["rent_roll"][
+        "deal_document_id"
+    ] == "document-underwriting-rent"
+    scenarios = {row["scenario_name"]: row for row in payload["scenarios"]}
+    assert set(scenarios) == {"base", "downside", "upside"}
+    assert (
+        scenarios["downside"]["metrics"]["net_operating_income"]
+        < scenarios["base"]["metrics"]["net_operating_income"]
+        < scenarios["upside"]["metrics"]["net_operating_income"]
+    )
+    assert scenarios["base"]["metrics"]["binding_constraint"] in {
+        "LTV", "DSCR", "debt_yield",
+    }
+    assert payload["artifact"]["deal_id"] == deal_id
+    assert payload["artifact"]["format"] == "xlsx"
+    assert stored["filename"].endswith(".xlsx")
+    workbook = load_workbook(io.BytesIO(stored["content"]))
+    assert workbook["Model"]["B13"].value == "=MIN(LTVLoan,DSCRLoan,DYLoan)"
+    assert workbook.sheetnames == [
+        "Assumptions", "Model", "Sensitivity", "Scenario Summary", "Sources",
+    ]
+    assert workbook["Sources"]["B2"].value == "document-underwriting-rent"
+    assert workbook["Scenario Summary"]["A2"].value == "base"
+
+    run_id = payload["run"]["run_id"]
+    detail = await test_client.get(
+        f"/v1/deals/{deal_id}/underwriting/runs/{run_id}",
+        headers=auth_headers(),
+    )
+    assert detail.status_code == 200
+    assert len(detail.json()["scenarios"]) == 3
+    artifact_id = payload["artifact"]["artifact_id"]
+    artifact_response = await test_client.get(
+        f"/v1/artifacts/{artifact_id}", headers=auth_headers(),
+    )
+    assert artifact_response.status_code == 200
+    assert artifact_response.json()["workspace_id"] == "test-ws-001"
+    assert artifact_response.json()["deal_id"] == deal_id
+    workspace_artifacts = await test_client.get(
+        "/v1/workspaces/test-ws-001/artifacts?artifact_type=underwriting_model",
+        headers=auth_headers(),
+    )
+    assert workspace_artifacts.status_code == 200
+    assert workspace_artifacts.json()[0]["artifact_id"] == artifact_id
+    assert workspace_artifacts.json()[0]["deal_id"] == deal_id
+    provenance = await test_client.get(
+        f"/v1/artifacts/{artifact_id}/provenance", headers=auth_headers(),
+    )
+    assert provenance.status_code == 200
+    assert {row["detail"]["document_kind"] for row in provenance.json()} == {
+        "rent_roll", "operating_statement",
+    }
+    assert all(row["resolution_status"] == "resolved" for row in provenance.json())
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        run = await session.get(DealUnderwritingRunRow, run_id)
+        assert run.model_artifact_id == artifact_id
+        assert await session.scalar(
+            select(func.count()).select_from(DealUnderwritingScenarioRow)
+            .where(DealUnderwritingScenarioRow.underwriting_run_id == run_id)
+        ) == 3
+        artifact = await session.get(ArtifactRow, artifact_id)
+        assert artifact.conversation_id is None
+        deal = await session.get(DealRow, deal_id)
+        assert deal.stage == "underwriting"
+
+
+@pytest.mark.asyncio
+async def test_underwriting_readiness_failure_is_persisted(test_client) -> None:
+    from cyrenza.models import DealRow, DealUnderwritingRunRow, PropertyRow
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        property_row = PropertyRow(
+            id="property-not-ready",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            name="Incomplete Property",
+            asset_class="office",
+            currency="ZAR",
+            created_by_user_id="test-user-123",
+        )
+        deal = DealRow(
+            id="deal-not-ready",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            property_id=property_row.id,
+            name="Incomplete Acquisition",
+            deal_type="acquisition",
+            currency="ZAR",
+            created_by_user_id="test-user-123",
+        )
+        session.add_all([property_row, deal])
+        await session.commit()
+
+    response = await test_client.post(
+        "/v1/deals/deal-not-ready/underwriting/runs",
+        headers=auth_headers(),
+        json={"cap_rate": "0.08", "annual_rate": "0.09"},
+    )
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["code"] == "underwriting_not_ready"
+    failed = {
+        item["name"] for item in detail["readiness"]["checks"] if not item["passed"]
+    }
+    assert failed == {"rent_roll", "operating_statement", "purchase_price"}
+    async with factory() as session:
+        run = await session.get(DealUnderwritingRunRow, detail["run_id"])
+        assert run.status == "blocked"
+        assert run.completed_at is not None
+
+
+@pytest.mark.asyncio
+async def test_material_variance_requires_recorded_override(
+    test_client, monkeypatch,
+) -> None:
+    deal_id = await _seed_underwriting_deal(test_client, material_variance=True)
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={"cap_rate": "0.08", "annual_rate": "0.09"},
+    )
+    assert response.status_code == 409
+    readiness = response.json()["detail"]["readiness"]
+    assert readiness["open_material_variance_count"] == 1
+
+    monkeypatch.setattr(
+        "cyrenza.vault.storage.store_artifact",
+        AsyncMock(return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx")),
+    )
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={
+            "cap_rate": "0.08",
+            "annual_rate": "0.09",
+            "variance_override_reason": (
+                "Investment director accepted the lease as controlling evidence."
+            ),
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["run"]["readiness"]["open_material_variance_count"] == 1
+    assert "Analyst override accepted" in " ".join(response.json()["run"]["warnings"])
+
+
+@pytest.mark.asyncio
+async def test_extracted_document_with_empty_table_is_not_ready(test_client) -> None:
+    from cyrenza.models import RentRollEntryRow
+
+    deal_id = await _seed_underwriting_deal(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        rows = list((await session.scalars(
+            select(RentRollEntryRow).where(RentRollEntryRow.deal_id == deal_id)
+        )).all())
+        for row in rows:
+            await session.delete(row)
+        await session.commit()
+
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={"cap_rate": "0.08", "annual_rate": "0.09"},
+    )
+    assert response.status_code == 409
+    failed = {
+        item["name"]
+        for item in response.json()["detail"]["readiness"]["checks"]
+        if not item["passed"] and item["blocking"]
+    }
+    assert failed == {"rent_roll_rows"}

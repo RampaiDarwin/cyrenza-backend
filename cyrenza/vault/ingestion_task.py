@@ -177,12 +177,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 )
                 return
 
-            domain = ""
-            if file_row_entry and file_row_entry.workspace_id:
-                from cyrenza.models import WorkspaceRow
-                ws = await session.get(WorkspaceRow, file_row_entry.workspace_id)
-                if ws and ws.industry:
-                    domain = ws.industry
+            domain = "commercial_real_estate"
 
             # Phase H — thread the two-column classification through.
             # The connector / seeding caller stamped the classification
@@ -273,25 +268,6 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     )
                 else:
                     file_row_entry.indexing_error = None
-
-                # Tranche 9 9B — deadline extraction. Opt-in; the
-                # module short-circuits when disabled and when the
-                # content has no date-like strings.
-                try:
-                    from cyrenza.watchers.deadline_extraction import (
-                        extract_and_register_deadlines,
-                    )
-                    await extract_and_register_deadlines(
-                        file_row=file_row_entry,
-                        content=content, db=session,
-                    )
-                # rationale: ingestion is background + retriable; log + defer to the retry path
-                except Exception as _de_err:
-                    logger.debug(
-                        "deadline_extraction_skipped",
-                        file_id=pending.file_id,
-                        error=str(_de_err)[:200],
-                    )
 
                 # Tier C1 — entity-graph extraction. Regex pre-filter
                 # short-circuits docs with no obvious entity surface;
@@ -565,9 +541,9 @@ async def store_and_ingest(
     Phase H (2026-05-16) — connector implementations pass their
     per-resource classification through:
 
-      * Clio matter docs       → firm_knowledge_class='firm_generated'
-      * QBO historical reports → firm_knowledge_class='firm_authored_legacy'
-      * Westlaw opinions       → firm_knowledge_class='external_reference'
+      * Deal memos             → firm_knowledge_class='firm_generated'
+      * Legacy underwriting    → firm_knowledge_class='firm_authored_legacy'
+      * SEC filings/appraisals → firm_knowledge_class='external_reference'
 
     Default values match the safe ``user_upload`` /
     ``unclassified`` pair so callers that haven't been updated

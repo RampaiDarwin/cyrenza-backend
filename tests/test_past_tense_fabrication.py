@@ -35,7 +35,7 @@ def test_regex_matches_searched_the_vault():
 
 def test_regex_matches_found_items_in_vault():
     assert PAST_TENSE_FABRICATION_RE.search(
-        "I found three items in the vault that match this matter."
+        "I found three items in the vault that match this deal."
     )
 
 
@@ -54,7 +54,7 @@ def test_regex_matches_pulled_documents():
 def test_regex_matches_we_subject():
     """'We' is as valid a subject as 'I' for fabrication."""
     assert PAST_TENSE_FABRICATION_RE.search(
-        "We retrieved the indenture from the matter library."
+        "We retrieved the rent roll from the deal library."
     )
 
 

@@ -53,51 +53,11 @@ logger = structlog.get_logger(__name__)
 # the topics of the requested industry, so adding a new topic takes
 # effect immediately.
 TOPIC_TAXONOMY: dict[str, tuple[str, ...]] = {
-    "finance": (
-        "lbo_financing_climate",
-        "credit_spreads",
-        "leverage_tolerance",
-        "recession_risk_lens",
-        "sector_allocation_bias",
-    ),
-    "legal": (
-        "contract_boilerplate_preferences",
-        "litigation_risk_appetite",
-        "privacy_regulation_stance",
-        "ip_protection_posture",
-        "regulatory_change_reading",
-    ),
-    "insurance": (
-        "underwriting_appetite",
-        "claims_reserving_philosophy",
-        "catastrophe_exposure_view",
-        "reinsurance_strategy",
-    ),
     "commercial_real_estate": (
         "cap_rate_expectations",
         "tenant_credit_thresholds",
         "submarket_outlook",
         "financing_terms_stance",
-    ),
-    "residential_real_estate": (
-        "pricing_strategy",
-        "inventory_outlook",
-        "buyer_demand_read",
-    ),
-    "consulting": (
-        "engagement_shape_preferences",
-        "client_selection_criteria",
-        "deliverable_format_standards",
-    ),
-    "marketing": (
-        "channel_mix_philosophy",
-        "measurement_standards",
-        "creative_risk_tolerance",
-    ),
-    "business": (
-        "vendor_risk_posture",
-        "hr_policy_stance",
-        "compliance_intensity",
     ),
 }
 
@@ -120,7 +80,7 @@ _POV_SYSTEM_PROMPT = (
     "in its own deliverables over the last 90 days.\n\n"
     "RULES:\n"
     "- ONE paragraph per topic. 2-4 sentences. Name the stance, the "
-    "key reasoning driver, and the kind of deal/matter this stance "
+    "key reasoning driver, and the kind of deal/property this stance "
     "has shown up in.\n"
     "- Cite supporting artifact ids from the provided digest. Your "
     "output MUST reference ≥3 artifact ids per topic.\n"
@@ -170,7 +130,7 @@ async def _collect_digest_for_industry(
 ) -> list[ArtifactDigest]:
     """Pull up to ``max_artifacts`` recent artifacts for this
     (tenant, industry) in the window. Joins via ConversationRow.agent_id
-    prefix match so we can scope "finance agents" in one query.
+    prefix match so we can scope a family of CRE skills in one query.
 
     Industry assignment is inferred from the agent_id prefix — agent
     ids follow an ``<industry>-<slug>`` convention; an explicit
@@ -299,11 +259,7 @@ def _first_major_issue_description(review_issues) -> str:
         severity = (issue.get("severity") or "").lower()
         if severity not in {"major", "blocking"}:
             continue
-        desc = (
-            issue.get("description")
-            or issue.get("message")
-            or ""
-        )
+        desc = issue.get("description") or issue.get("message") or ""
         if isinstance(desc, str) and desc.strip():
             return desc.strip()
     return ""
@@ -408,11 +364,10 @@ async def _persist_candidates_with_supersede(
     session: AsyncSession,
     *,
     tenant_id: str,
-    industry: str,
     candidates: list[POVCandidate],
 ) -> int:
     """Insert candidates as draft rows. When an existing approved row
-    already covers the same (tenant, industry, topic), mark it
+    already covers the same (tenant, topic), mark it
     superseded and point the new row at it via ``supersedes_id``.
 
     Never auto-approves — admin review is required (draft-mode
@@ -426,7 +381,6 @@ async def _persist_candidates_with_supersede(
             select(FirmKnowledgePOVRow)
             .where(
                 FirmKnowledgePOVRow.tenant_id == tenant_id,
-                FirmKnowledgePOVRow.industry == industry,
                 FirmKnowledgePOVRow.topic == c.topic,
                 FirmKnowledgePOVRow.approved_at.isnot(None),
                 FirmKnowledgePOVRow.superseded_at.is_(None),
@@ -451,7 +405,6 @@ async def _persist_candidates_with_supersede(
             FirmKnowledgePOVRow(
                 id=str(uuid.uuid4()),
                 tenant_id=tenant_id,
-                industry=industry,
                 topic=c.topic,
                 pov_text=c.pov_text,
                 supporting_artifact_ids=list(c.supporting_artifact_ids),
@@ -532,7 +485,6 @@ async def synthesize_tenant_industry(
     written = await _persist_candidates_with_supersede(
         session,
         tenant_id=tenant_id,
-        industry=industry,
         candidates=candidates,
     )
     logger.info(

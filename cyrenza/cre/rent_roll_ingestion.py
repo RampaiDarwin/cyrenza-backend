@@ -1,0 +1,415 @@
+"""Deterministic CSV/XLSX rent-roll ingestion into reviewable CRE rows."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+
+import structlog
+from sqlalchemy import delete
+
+from cyrenza.cre.reconciliation import reconcile_deal_leases
+from cyrenza.cre.tables import replace_table_rows
+from cyrenza.models import (
+    DealDocumentRow,
+    DealRow,
+    DealVarianceRow,
+    RentRollEntryRow,
+    VaultFileRow,
+)
+from cyrenza.tools.vault.table_normalizer import parse_number
+
+logger = structlog.get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class RentRollIngestionResult:
+    status: str
+    row_count: int = 0
+    variance_count: int = 0
+    error: str | None = None
+
+
+async def ingest_rent_roll_document(
+    deal_document_id: str,
+    *,
+    session_factory=None,
+) -> RentRollIngestionResult:
+    """Populate normalized rows for one CSV/XLSX rent-roll document."""
+    if session_factory is None:
+        from cyrenza.db import get_session_factory
+        session_factory = get_session_factory()
+
+    try:
+        return await _ingest(deal_document_id, session_factory=session_factory)
+    # rationale: background ingestion records parser, storage, and DB failures on the source document
+    except Exception as exc:
+        logger.exception(
+            "cre_rent_roll_ingestion_failed",
+            deal_document_id=deal_document_id,
+            error=str(exc),
+        )
+        try:
+            async with session_factory() as session:
+                from cyrenza.db import grant_rls_system_access
+                await grant_rls_system_access(session)
+                document = await session.get(DealDocumentRow, deal_document_id)
+                if document is not None:
+                    document.extraction_status = "failed"
+                    metadata = dict(document.metadata_ or {})
+                    metadata["cre_extraction_error"] = str(exc)[:500]
+                    document.metadata_ = metadata
+                    await session.commit()
+        # rationale: failure-status persistence is best-effort and must preserve the ingestion error
+        except Exception:
+            pass
+        return RentRollIngestionResult(status="failed", error=str(exc)[:500])
+
+
+async def _ingest(deal_document_id: str, *, session_factory) -> RentRollIngestionResult:
+    from cyrenza.db import grant_rls_system_access
+    from cyrenza.tools.vault.tabular import read_tabular
+
+    async with session_factory() as session:
+        await grant_rls_system_access(session)
+        document = await session.get(DealDocumentRow, deal_document_id)
+        if document is None or document.document_kind != "rent_roll":
+            return RentRollIngestionResult(
+                status="failed", error="Rent-roll deal document not found",
+            )
+        file_row = await session.get(VaultFileRow, document.vault_file_id)
+        deal = await session.get(DealRow, document.deal_id)
+        if file_row is None or deal is None:
+            return RentRollIngestionResult(
+                status="failed", error="Deal or Vault source not found",
+            )
+        if file_row.document_type not in {"csv", "xlsx"}:
+            document.extraction_status = "requires_advanced"
+            await session.commit()
+            return RentRollIngestionResult(status="requires_advanced")
+
+        document.extraction_status = "processing"
+        await session.commit()
+        await grant_rls_system_access(session)
+
+        table = await read_tabular(
+            storage_path=file_row.storage_path,
+            storage_backend=file_row.storage_backend,
+            document_type=file_row.document_type,
+            max_rows=5000,
+        )
+        if table.get("error"):
+            raise RuntimeError(str(table["error"]))
+
+        normalized = table.get("normalized") or {}
+        headers = list(normalized.get("headers") or table.get("headers") or [])
+        source_rows = list(normalized.get("rows") or table.get("rows") or [])
+        mapping = _map_headers(headers)
+        if not _mapping_is_usable(mapping):
+            document.extraction_status = "needs_mapping"
+            metadata = dict(document.metadata_ or {})
+            metadata["cre_header_mapping"] = mapping
+            metadata["cre_extraction_error"] = "Required rent-roll columns were not recognized"
+            document.metadata_ = metadata
+            await session.commit()
+            return RentRollIngestionResult(
+                status="needs_mapping",
+                error="Required rent-roll columns were not recognized",
+            )
+
+        rows = _build_rows(
+            tenant_id=document.tenant_id,
+            deal_id=document.deal_id,
+            document_id=document.id,
+            headers=headers,
+            source_rows=source_rows,
+            mapping=mapping,
+            sheet_name=table.get("sheet"),
+        )
+        if not rows:
+            raise RuntimeError("No rent-roll records remained after normalization")
+
+        await replace_table_rows(
+            session,
+            tenant_id=document.tenant_id,
+            deal_id=document.deal_id,
+            document=document,
+            table_name="rent_roll",
+            rows=rows,
+        )
+        await session.execute(
+            delete(DealVarianceRow).where(
+                DealVarianceRow.tenant_id == document.tenant_id,
+                DealVarianceRow.deal_id == document.deal_id,
+                DealVarianceRow.source_document_id == document.id,
+                DealVarianceRow.category == "rent_roll_total_mismatch",
+            )
+        )
+        variances = _build_total_variances(
+            document=document,
+            currency=deal.currency,
+            totals_checks=list(normalized.get("totals_check") or []),
+        )
+        session.add_all(variances)
+        lease_variance_count = await reconcile_deal_leases(
+            session,
+            tenant_id=document.tenant_id,
+            deal_id=document.deal_id,
+            currency=deal.currency,
+        )
+        metadata = dict(document.metadata_ or {})
+        metadata.update({
+            "cre_header_mapping": mapping,
+            "cre_normalization_notes": list(normalized.get("notes") or []),
+            "cre_totals_check": list(normalized.get("totals_check") or []),
+            "cre_row_count": len(rows),
+            "cre_lease_reconciliation_variance_count": lease_variance_count,
+        })
+        metadata.pop("cre_extraction_error", None)
+        document.metadata_ = metadata
+        document.extraction_status = "extracted"
+        await session.commit()
+        return RentRollIngestionResult(
+            status="extracted",
+            row_count=len(rows),
+            variance_count=len(variances) + lease_variance_count,
+        )
+
+
+def _map_headers(headers: list[str]) -> dict[str, int]:
+    mapping: dict[str, int] = {}
+    for index, header in enumerate(headers):
+        key = _header_key(header)
+        tokens = set(key.split())
+        if not key:
+            continue
+        if key in {"unit", "unit no", "unit number", "suite", "suite no", "space"}:
+            mapping.setdefault("suite", index)
+        elif "tenant" in tokens and not ({"market", "allowance"} & tokens):
+            mapping.setdefault("tenant_name", index)
+        elif "guarantor" in tokens or "obligor" in tokens:
+            mapping.setdefault("guarantor_name", index)
+        elif "status" in tokens or "occupancy" in tokens:
+            mapping.setdefault("occupancy_status", index)
+        elif {"market", "rent"} <= tokens:
+            mapping.setdefault("market_rent_monthly", index)
+        elif "rent" in tokens and ({"annual", "yearly", "pa"} & tokens):
+            mapping.setdefault("base_rent_annual", index)
+        elif "rent" in tokens and ({"monthly", "month", "pm"} & tokens):
+            mapping.setdefault("base_rent_monthly", index)
+        elif key in {"rent", "base rent", "net rent", "net rental"}:
+            mapping.setdefault("base_rent_monthly", index)
+        elif (
+            {"area", "gla", "rsf", "sqft", "sqm", "m2", "sf"} & tokens
+            or "rentable area" in key
+        ):
+            mapping.setdefault("rentable_area", index)
+        elif "rent" in tokens and ({"commencement", "start"} & tokens):
+            mapping.setdefault("rent_commencement_date", index)
+        elif "lease" in tokens and ({"commencement", "start"} & tokens):
+            mapping.setdefault("lease_commencement_date", index)
+        elif {"expir", "expiration", "expiry", "end"} & tokens:
+            mapping.setdefault("lease_expiration_date", index)
+        elif {"recovery", "recoveries", "lease type", "expense type"} & {key, *tokens}:
+            mapping.setdefault("recovery_structure", index)
+        elif "escalat" in key or "rent step" in key:
+            mapping.setdefault("escalation_terms", index)
+        elif "deposit" in tokens:
+            mapping.setdefault("security_deposit", index)
+        elif {"concession", "concessions", "free rent"} & {key, *tokens}:
+            mapping.setdefault("concessions", index)
+        elif {"arrears", "delinquent", "delinquency"} & tokens:
+            mapping.setdefault("arrears", index)
+    return mapping
+
+
+def _mapping_is_usable(mapping: dict[str, int]) -> bool:
+    has_identity = "suite" in mapping or "tenant_name" in mapping
+    has_economics = bool({
+        "base_rent_monthly", "base_rent_annual", "rentable_area",
+        "lease_expiration_date",
+    } & mapping.keys())
+    return has_identity and has_economics
+
+
+def _build_rows(
+    *, tenant_id, deal_id, document_id, headers, source_rows, mapping, sheet_name,
+) -> list[RentRollEntryRow]:
+    result: list[RentRollEntryRow] = []
+    for position, source_row in enumerate(source_rows, start=1):
+        raw = {
+            str(headers[i]): source_row[i] if i < len(source_row) else ""
+            for i in range(len(headers))
+        }
+        suite = _cell(source_row, mapping.get("suite"))
+        tenant_name = _cell(source_row, mapping.get("tenant_name"))
+        if not suite and not tenant_name and not any(str(value).strip() for value in source_row):
+            continue
+        status = _occupancy_status(
+            _cell(source_row, mapping.get("occupancy_status")), tenant_name,
+        )
+        monthly = _decimal_cell(source_row, mapping.get("base_rent_monthly"))
+        annual = _decimal_cell(source_row, mapping.get("base_rent_annual"))
+        derived = False
+        if monthly is None and annual is not None:
+            monthly = annual / Decimal("12")
+            derived = True
+        elif annual is None and monthly is not None:
+            annual = monthly * Decimal("12")
+            derived = True
+        area_header = (
+            headers[mapping["rentable_area"]]
+            if "rentable_area" in mapping else ""
+        )
+        record_key = _record_key(position, suite, tenant_name, status)
+        result.append(RentRollEntryRow(
+            tenant_id=tenant_id,
+            deal_id=deal_id,
+            deal_document_id=document_id,
+            record_key=record_key,
+            suite=suite or None,
+            tenant_name=tenant_name or None,
+            guarantor_name=_cell(source_row, mapping.get("guarantor_name")) or None,
+            occupancy_status=status,
+            rentable_area=_decimal_cell(source_row, mapping.get("rentable_area")),
+            area_unit=_area_unit(area_header),
+            lease_commencement_date=_date_cell(
+                source_row, mapping.get("lease_commencement_date"),
+            ),
+            rent_commencement_date=_date_cell(
+                source_row, mapping.get("rent_commencement_date"),
+            ),
+            lease_expiration_date=_date_cell(
+                source_row, mapping.get("lease_expiration_date"),
+            ),
+            base_rent_monthly=monthly,
+            base_rent_annual=annual,
+            market_rent_monthly=_decimal_cell(
+                source_row, mapping.get("market_rent_monthly"),
+            ),
+            recovery_structure=_recovery_structure(
+                _cell(source_row, mapping.get("recovery_structure")),
+            ),
+            escalation_terms={
+                "raw": _cell(source_row, mapping.get("escalation_terms")),
+            } if "escalation_terms" in mapping else {},
+            security_deposit=_decimal_cell(source_row, mapping.get("security_deposit")),
+            concessions=_decimal_cell(source_row, mapping.get("concessions")),
+            arrears=_decimal_cell(source_row, mapping.get("arrears")),
+            source_locator={"sheet": sheet_name, "normalized_row": position},
+            raw_values=raw,
+            confidence=0.88 if derived else 0.94,
+        ))
+    return result
+
+
+def _build_total_variances(*, document, currency, totals_checks) -> list[DealVarianceRow]:
+    variances: list[DealVarianceRow] = []
+    for check in totals_checks:
+        if check.get("ties", True):
+            continue
+        stated = Decimal(str(check.get("stated") or 0))
+        computed = Decimal(str(check.get("computed") or 0))
+        difference = computed - stated
+        difference_percent = (
+            abs(difference) / abs(stated) * Decimal("100")
+            if stated else None
+        )
+        variances.append(DealVarianceRow(
+            tenant_id=document.tenant_id,
+            deal_id=document.deal_id,
+            source_document_id=document.id,
+            category="rent_roll_total_mismatch",
+            canonical_key=_header_key(str(check.get("column") or "total")),
+            left_label="Stated rent-roll total",
+            right_label="Recomputed rent-roll total",
+            left_value={"amount": str(stated), "column": check.get("column")},
+            right_value={"amount": str(computed), "column": check.get("column")},
+            difference_amount=difference,
+            difference_percent=difference_percent,
+            financial_impact=abs(difference),
+            currency=currency,
+            materiality=(
+                "material"
+                if difference_percent is not None and difference_percent >= Decimal("5")
+                else "review"
+            ),
+            status="open",
+        ))
+    return variances
+
+
+def _cell(row: list, index: int | None) -> str:
+    if index is None or index >= len(row):
+        return ""
+    return str(row[index] or "").strip()
+
+
+def _decimal_cell(row: list, index: int | None) -> Decimal | None:
+    value = parse_number(_cell(row, index))
+    return Decimal(str(value)) if value is not None else None
+
+
+def _date_cell(row: list, index: int | None) -> date | None:
+    raw = _cell(row, index)
+    if not raw:
+        return None
+    candidate = raw[:10]
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(candidate, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _occupancy_status(raw_status: str, tenant_name: str) -> str:
+    value = f"{raw_status} {tenant_name}".lower()
+    if "signed" in value and ("future" in value or "not commenced" in value):
+        return "signed_not_commenced"
+    if "holdover" in value or "month to month" in value:
+        return "holdover"
+    if "model" in value or "employee" in value:
+        return "model"
+    if "down" in value or "offline" in value:
+        return "down"
+    if "vacant" in value or "vacancy" in value or not tenant_name:
+        return "vacant"
+    return "occupied"
+
+
+def _recovery_structure(raw: str) -> str | None:
+    value = raw.lower().replace("-", " ").strip()
+    if not value:
+        return None
+    if "triple" in value or "nnn" in value:
+        return "nnn"
+    if "modified" in value or "semi gross" in value:
+        return "modified_gross"
+    if "full service" in value:
+        return "full_service"
+    if value in {"net", "double net", "single net"}:
+        return "net"
+    if "gross" in value:
+        return "gross"
+    return "other"
+
+
+def _area_unit(header: str) -> str | None:
+    value = header.lower()
+    if any(token in value for token in ("sqm", "m2", "m²")):
+        return "sqm"
+    if any(token in value for token in ("sqft", "sq ft", "sf", "rsf")):
+        return "sqft"
+    return None
+
+
+def _record_key(position: int, suite: str, tenant_name: str, status: str) -> str:
+    identity = "-".join(part for part in (suite, tenant_name, status) if part)
+    slug = re.sub(r"[^a-z0-9]+", "-", identity.lower()).strip("-")[:120]
+    return f"row-{position:04d}-{slug or 'record'}"
+
+
+def _header_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()

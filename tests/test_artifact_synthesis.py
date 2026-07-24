@@ -17,7 +17,7 @@ and deterministic — no live LLM keys.
 from __future__ import annotations
 
 import json
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -33,9 +33,9 @@ class TestSpec:
         from cyrenza.tools.artifact_synthesis import ArtifactType
 
         all_types = ArtifactType.all()
-        assert "investment_memo" in all_types
-        assert "cma" in all_types
-        assert "contract_review" in all_types
+        assert "cre_investment_memo" in all_types
+        assert "cre_valuation" in all_types
+        assert "lease_abstract" in all_types
         assert "report" in all_types  # generic fallback
         # No duplicates
         assert len(all_types) == len(set(all_types))
@@ -107,7 +107,7 @@ class TestSpec:
 
         typed = ArtifactSpec.from_tool_args({
             "title": "x", "format": "docx",
-            "artifact_type": "investment_memo",
+            "artifact_type": "cre_investment_memo",
         })
         assert typed.has_structured_input()
 
@@ -185,7 +185,7 @@ class TestTemplates:
             resolve_template,
         )
 
-        for t in ("investment_memo", "cma", "contract_review", "report"):
+        for t in ("cre_investment_memo", "cre_valuation", "lease_abstract", "report"):
             req = required_headings(t)
             template_headings = [s.heading for s in resolve_template(t)]
             assert set(req).issubset(set(template_headings))
@@ -206,10 +206,10 @@ class TestTemplates:
         )
 
         # Short-form named documents — legitimately brief by their nature.
-        SHORT_FORM = {"form_8k"}
+        short_form = {"form_8k"}
         for artifact_type in TEMPLATES.keys():
             m = template_min_words(artifact_type)
-            floor = 300 if artifact_type in SHORT_FORM else 1000
+            floor = 300 if artifact_type in short_form else 1000
             assert m >= floor, (
                 f"{artifact_type} sums to only {m} min words — too thin"
             )
@@ -235,11 +235,11 @@ class TestPrompts:
         from cyrenza.tools.artifact_synthesis.prompts import build_synthesis_messages
 
         spec = ArtifactSpec.from_tool_args({
-            "title": "Sea Point CMA",
+            "title": "Atlantic Quarter Valuation",
             "format": "docx",
-            "artifact_type": "cma",
+            "artifact_type": "cre_valuation",
             "audience": "client",
-            "domain": "residential_real_estate",
+            "domain": "commercial_real_estate",
             "findings": {
                 "key_metrics": [{"name": "R/sqm", "value": "R45,000"}],
             },
@@ -247,14 +247,17 @@ class TestPrompts:
         })
         sys_p, msgs = build_synthesis_messages(spec)
         combined = sys_p + "\n".join(m["content"] for m in msgs)
-        # Every CMA required heading must appear in the user prompt
+        # Every CRE valuation required heading must appear in the user prompt
         for heading in [
-            "Property Summary",
-            "Recommended Listing Price & Range",
-            "Comparable Sales Analysis",
-            "Market Conditions",
-            "Subject Property Adjustments",
-            "Pricing Strategy",
+            "Summary of Value",
+            "Property Description",
+            "Market Overview",
+            "Income Approach (DCF / Direct Cap)",
+            "Sales Comparison Approach",
+            "Cost Approach",
+            "Reconciliation",
+            "Assumptions and Limiting Conditions",
+            "Certification",
         ]:
             assert heading in combined
 
@@ -279,14 +282,13 @@ class TestPrompts:
 
         spec = ArtifactSpec.from_tool_args({
             "title": "x", "format": "docx",
-            "artifact_type": "investment_memo",
-            "domain": "finance",
+            "artifact_type": "cre_investment_memo",
+            "domain": "commercial_real_estate",
         })
         _, msgs = build_synthesis_messages(spec)
         combined = "\n".join(m["content"] for m in msgs)
-        assert "finance" in combined.lower()
-        # Finance domain guidance mentions multiples (x notation)
-        assert "multiples" in combined.lower() or "bps" in combined.lower()
+        assert "commercial_real_estate" in combined.lower()
+        assert "rent roll" in combined.lower() or "cap-rate" in combined.lower()
 
     def test_retry_messages_include_failure_reasons(self):
         from cyrenza.tools.artifact_synthesis import ArtifactSpec
@@ -436,12 +438,12 @@ class TestQualityGate:
 
         spec = ArtifactSpec.from_tool_args({
             "title": "x", "format": "docx",
-            "artifact_type": "investment_memo", "audience": "internal_peer",
+            "artifact_type": "cre_investment_memo", "audience": "internal_peer",
         })
         # Use "Risks and Mitigants" vs template's "Risks & Mitigants" — fuzzy match should accept.
         from cyrenza.tools.artifact_synthesis.templates import required_headings
         headings = [
-            h.replace("&", "and") for h in required_headings("investment_memo")
+            h.replace("&", "and") for h in required_headings("cre_investment_memo")
         ]
         sections = [(h, _rich_memo_body(500)) for h in headings]
         result = _make_result(sections)
@@ -558,11 +560,6 @@ class TestEngine:
             title="IC Memo",
             headings=headings,
             body_per_section=_rich_memo_body(700),
-        )
-        mock_resp = MagicMock(
-            raw_text=raw,
-            model_used="claude-opus-4-6",
-            input_tokens=500, output_tokens=3000, latency_ms=1200.0,
         )
         with patch(
             "cyrenza.tools.artifact_synthesis.engine.synthesize",
@@ -683,8 +680,9 @@ class TestCreateArtifactSchema:
         assert "content" in props
         assert "sections" in props
         # Artifact types include domain-specific ones
-        assert "investment_memo" in props["artifact_type"]["enum"]
-        assert "cma" in props["artifact_type"]["enum"]
+        assert "cre_investment_memo" in props["artifact_type"]["enum"]
+        assert "cre_valuation" in props["artifact_type"]["enum"]
+        assert "cma" not in props["artifact_type"]["enum"]
         # Audiences complete
         assert set(props["audience"]["enum"]) >= {
             "executive", "board", "client", "internal_peer", "regulator",
@@ -719,7 +717,7 @@ class TestShouldRunSynthesis:
 
         assert _should_run_synthesis({
             "title": "x", "format": "docx",
-            "artifact_type": "investment_memo",
+            "artifact_type": "cre_investment_memo",
         })
 
     def test_hand_authored_sections_opts_out(self):

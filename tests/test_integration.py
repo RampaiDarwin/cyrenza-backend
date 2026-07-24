@@ -83,7 +83,6 @@ async def live_db_session():
 
         tenant = TenantRow(
             id="test-tenant", name="Test Org", slug="test-org", plan="enterprise",
-            enabled_industries=["finance", "legal", "business"],
         )
         session.add(tenant)
 
@@ -132,7 +131,7 @@ class TestLiveChat:
         request = ChatRequest(
             message="What is a healthy current ratio for a manufacturing company? Answer in 2-3 sentences.",
             workspace_id="test-ws",
-            agent_id="finance-credit-memo",
+            agent_id="cre-credit-memo",
         )
 
         mock_redis = AsyncMock()
@@ -161,7 +160,7 @@ class TestLiveChat:
 
         # Verify agent attribution
         msg_start = next(e for e in parsed if e["event"] == "message_start")
-        assert msg_start["data"]["message"]["agent_id"] == "finance-credit-memo"
+        assert msg_start["data"]["message"]["agent_id"] == "cyrenza-concierge"
 
         # Verify actual content was generated
         text_deltas = [
@@ -225,7 +224,7 @@ class TestLiveToolUse:
         request = ChatRequest(
             message="Calculate the NPV of these cash flows: -1000, 300, 400, 500 at a 10% discount rate. Use the calculator tool.",
             workspace_id="test-ws",
-            agent_id="finance-credit-memo",
+            agent_id="cre-credit-memo",
         )
 
         mock_redis = AsyncMock()
@@ -275,7 +274,7 @@ class TestEventFormat:
         request = ChatRequest(
             message="Say hello in one sentence.",
             workspace_id="test-ws",
-            agent_id="finance-credit-memo",
+            agent_id="cre-credit-memo",
         )
 
         mock_redis = AsyncMock()

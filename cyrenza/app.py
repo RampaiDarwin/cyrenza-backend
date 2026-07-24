@@ -27,17 +27,19 @@ from cyrenza.routers import (
     chat,
     connectors,
     conversations,
+    cre_deals,
+    cre_decisions,
+    cre_precedents,
+    cre_tables,
+    cre_underwriting,
     firm_knowledge,
     firm_knowledge_reads,  # user-facing read surface over the moat
     gdpr,
     health,
     org,
-    schedules,
     templates,
     users,
     vault,
-    webhooks,
-    workflows,
     workspaces,
 )
 from cyrenza.routers import (
@@ -45,24 +47,6 @@ from cyrenza.routers import (
 )
 from cyrenza.routers import (
     citations as citations_router,  # 2026-05-20 — opaque citation-handle resolver
-)
-from cyrenza.routers import (
-    daily_brief as daily_brief_router,  # Capability 5 — proactive daily brief
-)
-from cyrenza.routers import (
-    eval as eval_router,  # Tranche 9 9A
-)
-from cyrenza.routers import (
-    matter_shares as matter_shares_router,  # Phase I (B) — external shares
-)
-from cyrenza.routers import (
-    matters as matters_router,  # Phase H Week 3 — matter dashboard endpoints
-)
-from cyrenza.routers import (
-    mcp as mcp_router,  # Phase I (2026-05-16) — Cyrenza-as-MCP-server
-)
-from cyrenza.routers import (
-    watchers as watchers_router,  # Tranche 9 9B
 )
 
 logger = structlog.get_logger(__name__)
@@ -210,12 +194,6 @@ async def lifespan(app: FastAPI):
         if settings.environment == "development":
             await _seed_dev_user()
 
-        # Phase G1 — seed the procedure-library catalog. Runs in every
-        # environment so prod ships with the same catalog as dev. Idempotent;
-        # safe to run on every boot. Failures degrade — logged, but never
-        # block startup, since the catalog endpoints fail-soft when empty.
-        await _seed_catalog_workflows()
-
         # Load agents. We attach to app.state for request-scoped lookup AND
         # bind the module-level singleton so background tasks (which don't
         # have access to app.state) can call ``get_registry()``.
@@ -248,20 +226,15 @@ async def lifespan(app: FastAPI):
         from cyrenza.tools.registry import init_tool_registry
         init_tool_registry()
 
-        # Phase 4 — startup-only tokenizer drift check. Logs the ratio
-        # of the legacy char/4 heuristic to the real tokeniser on a
-        # canonical audit-gate fixture. A ratio far from 1.0 means
-        # the thinking-vs-visible gate was likely false-positiving
-        # against itself. One line per boot, not per request.
+        # Startup-only tokenizer drift check.
         try:
             from cyrenza.llm.tokenizer import heuristic_vs_tokenizer_ratio
             _benchmark = (
-                "I reviewed the Sea Point CMA comps: six sales between "
-                "8.2M and 11.5M ZAR, median R/sqm 95200. The subject at "
-                "95sqm with partial sea view and 8th-floor placement "
-                "supports a listing of R10.8-11.2M, allowing 3-4% "
-                "negotiation room. Adjustments: +4% for floor level, "
-                "-2% for age (2012 vs 2018 median), +1% for partial sea."
+                "I reviewed the Atlantic Quarter underwriting: in-place NOI "
+                "is R15.7M and normalized NOI is R15.2M. At R185M, the "
+                "going-in cap rate is 8.2% and debt service coverage is "
+                "1.21x. The downside case stresses occupancy to 85% and "
+                "the exit cap rate to 9.5%."
             )
             _ratio = heuristic_vs_tokenizer_ratio(_benchmark)
             logger.info("tokenizer_drift_check", heuristic_over_tokenizer=round(_ratio, 3))
@@ -571,17 +544,12 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/v1")
     app.include_router(chat.router, prefix="/v1")
     app.include_router(conversations.router, prefix="/v1")
+    app.include_router(cre_decisions.router, prefix="/v1")
+    app.include_router(cre_deals.router, prefix="/v1")
+    app.include_router(cre_precedents.router, prefix="/v1")
+    app.include_router(cre_tables.router, prefix="/v1")
+    app.include_router(cre_underwriting.router, prefix="/v1")
     app.include_router(citations_router.router, prefix="/v1")
-    # Phase H Week 3 — matter dashboard endpoints (read-only).
-    # Writes to the workplan go through the chat pipeline's
-    # update_matter_workplan tool; there is deliberately no PATCH
-    # endpoint here in v1.
-    app.include_router(matters_router.router, prefix="/v1")
-    # Phase I (B) — matter shares: authenticated mgmt + public viewer.
-    app.include_router(
-        matter_shares_router.authenticated_router, prefix="/v1",
-    )
-    app.include_router(matter_shares_router.public_router)
     app.include_router(agents.router, prefix="/v1")
     app.include_router(users.router, prefix="/v1")
     app.include_router(workspaces.router, prefix="/v1")
@@ -591,32 +559,14 @@ def create_app() -> FastAPI:
     app.include_router(api_keys.router, prefix="/v1")
     app.include_router(org.router, prefix="/v1")
     app.include_router(admin.router, prefix="/v1")
-    # Platform-admin namespace consumed by the Cyrenza admin app
-    # (apps/admin/). Distinct from /v1/admin/* — see
-    # cyrenza/routers/platform/__init__.py docstring.
-    from cyrenza.routers import platform as platform_routers
-    app.include_router(platform_routers.router, prefix="/v1")
-    app.include_router(schedules.router, prefix="/v1")
-    app.include_router(webhooks.router, prefix="/v1")
     app.include_router(gdpr.router, prefix="/v1")
     app.include_router(templates.router, prefix="/v1")
-    app.include_router(workflows.router, prefix="/v1")
     app.include_router(connectors.router, prefix="/v1")
     # Tranche 8 — Firm Knowledge Moat admin surface.
     app.include_router(firm_knowledge.router, prefix="/v1")
-    # Tranche 9 9A — Eval leaderboard / ad-hoc runner.
-    app.include_router(eval_router.router, prefix="/v1")
-    # Tranche 9 9B — Watchers CRUD + firings feed.
-    app.include_router(watchers_router.router, prefix="/v1")
     app.include_router(batches_router.router, prefix="/v1")
-    # Capability 5 — daily-brief user endpoints (auth required, /v1).
-    app.include_router(daily_brief_router.router, prefix="/v1")
     # Firm-knowledge reads — user-facing view over the moat (auth, /v1).
     app.include_router(firm_knowledge_reads.router, prefix="/v1")
-    # Phase I (2026-05-16) — Cyrenza-as-MCP-server. POST /v1/mcp/messages
-    # (auth required via per-tenant API key) + GET /v1/mcp/manifest
-    # (unauthenticated discovery).
-    app.include_router(mcp_router.router)
 
     # Prometheus metrics endpoint
     if settings.metrics_enabled:
@@ -639,39 +589,6 @@ def create_app() -> FastAPI:
 # ---------------------------------------------------------------------------
 # Dev user seeding
 # ---------------------------------------------------------------------------
-
-async def _seed_catalog_workflows() -> None:
-    """Phase G1 — seed pre-shipped procedure-library workflows from
-    ``cyrenza/agents/catalog/**/*.yaml`` into the platform tenant.
-
-    Idempotent: safe to call on every boot. Per-YAML failures degrade
-    (logged and counted in the summary); a single bad file does not
-    abort the seed.
-    """
-    try:
-        from sqlalchemy import text
-
-        from cyrenza.db import _session_factory
-        from cyrenza.workflows.catalog_loader import seed_catalog_workflows
-
-        if not _session_factory:
-            return
-
-        is_postgres = "postgresql" in settings.database_url
-
-        async with _session_factory() as session:
-            async with session.begin():
-                if is_postgres:
-                    # Cross-tenant write into the platform tenant — needs
-                    # admin bypass since startup runs without a request
-                    # tenant context.
-                    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
-                summary = await seed_catalog_workflows(session)
-            logger.info("catalog_workflows_seeded", **summary)
-    # rationale: catalog seed best-effort; degraded startup preferred over boot failure
-    except Exception as e:
-        logger.warning(f"Catalog workflow seeding failed: {e}")
-
 
 async def _seed_dev_user() -> None:
     """Create dev tenant + user + workspace if they don't exist. Dev mode only."""
@@ -704,10 +621,6 @@ async def _seed_dev_user() -> None:
                     name="Cyrenza Dev",
                     slug="cyrenza-dev",
                     plan="enterprise",
-                    enabled_industries=[
-                        "business", "commercial_real_estate", "consulting", "finance",
-                        "insurance", "legal", "marketing", "residential_real_estate",
-                    ],
                 )
                 session.add(tenant)
 

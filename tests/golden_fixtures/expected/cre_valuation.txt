@@ -1,0 +1,28 @@
+# Atlantic Quarter CRE Valuation
+
+## Executive Summary
+
+Recommended value of R185,000,000 [PROV:c1:f-1:5] with a
+downside value of R168,000,000 and an upside value of R198,000,000
+[PROV:c2:f-1:6]. The conclusion reconciles income capitalization
+and comparable commercial transactions. Reuters reported sustained Cape
+Town office demand
+[WEB:3f1c3b95dec2:reuters.com:2026-04-18]. Knowledge-graph entry
+on the submarket [FACT:a1b2c3d4e5f6:google.com:knowledge_graph]
+confirms recent transaction activity.
+
+## Comparable Analysis
+
+Six office and mixed-use transactions ranged from R17,500 to R22,000
+per square metre. Adjustments for tenancy, condition, and location support
+the reconciled value [PROV:c1:f-1:5].
+
+## Risks
+
+Rising bond rates per Bloomberg [WEB:abc123def456:bloomberg.com:2026-04-18]
+may expand cap rates. Lease rollover and capital expenditure remain
+material valuation risks [ESTIMATE].
+
+## Sources
+
+(Sources appendix will be auto-appended by the renderer.)

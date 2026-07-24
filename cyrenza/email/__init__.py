@@ -1,7 +1,7 @@
 """Email delivery primitives — Capability 5 follow-up.
 
-Cyrenza's daily-brief composer produces a rendered email body; this
-module turns that body into an actual send. Two providers ship:
+Cyrenza's notification paths produce rendered email bodies; this module
+turns those bodies into actual sends. Two providers ship:
 
   * :class:`StubEmailProvider` — default. Logs a structured
     ``email_sent_stub`` event with the subject + body size.

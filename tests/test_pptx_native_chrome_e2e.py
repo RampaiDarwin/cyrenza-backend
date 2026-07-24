@@ -145,7 +145,7 @@ def test_pptx_table_cells_get_word_wrap_for_long_content():
         f"| Unit 12C | {long_cell} |\n"
     )
     spec = RenderSpec(
-        title="CMA", content=body, sections=[],
+        title="CRE Valuation", content=body, sections=[],
         professional_format=False,
     )
     blob = RENDERERS["pptx"].render(spec)

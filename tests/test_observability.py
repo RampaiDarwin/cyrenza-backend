@@ -15,7 +15,6 @@ from cyrenza.observability.circuit_breaker import (
 )
 from cyrenza.observability.metrics import (
     _METRICS_AVAILABLE,
-    record_artifact_citation_shadow_diff,
     record_artifact_fact_marker_resolved,
     record_artifact_firm_knowledge_ingest_outcome,
     # Remediation Phase 0 recorders
@@ -132,7 +131,6 @@ class TestMetrics:
         record_web_search_provider_error(provider="parallel_ai", error_class="timeout")
         record_web_search_rate_limit_block(reason="tenant_rpm")
         record_artifact_firm_knowledge_ingest_outcome(outcome="enqueued")
-        record_artifact_citation_shadow_diff(stage="render")
 
         from prometheus_client import generate_latest
         output = generate_latest()
@@ -145,7 +143,6 @@ class TestMetrics:
             b"cyrenza_web_search_provider_error_total",
             b"cyrenza_web_search_rate_limit_block_total",
             b"cyrenza_artifact_firm_knowledge_ingest_outcome_total",
-            b"cyrenza_artifact_citation_shadow_diff_total",
         ]
         for name in expected_names:
             assert name in output, f"Counter not visible in /metrics: {name!r}"

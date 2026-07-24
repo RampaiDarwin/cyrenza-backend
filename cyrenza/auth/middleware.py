@@ -115,7 +115,7 @@ async def get_current_user(
 
         # Tranche 4 PR-C: rate limits are split into two buckets.
         # Uploads get their own much-higher bucket since they're cheap
-        # per-request; chat / auth / api-keys / webhooks share the
+        # per-request; chat / auth / api-keys share the
         # legacy default bucket.
         _upload_prefixes = ("/v1/vault/upload",)
         _default_rate_limited_prefixes = (
@@ -123,7 +123,6 @@ async def get_current_user(
             "/v1/auth/login",
             "/v1/auth/signup",
             "/v1/api-keys",
-            "/v1/webhooks",
         )
         if any(request.url.path.startswith(p) for p in _upload_prefixes):
             await _check_upload_rate_limit(auth.user_id, auth.tenant_id)

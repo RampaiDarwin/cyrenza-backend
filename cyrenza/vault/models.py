@@ -21,3 +21,6 @@ class FileUploadResult:
     folder_id: str | None = None
     folder: str | None = None  # derived from folder_id's path
     created_at: datetime | None = None
+    deal_id: str | None = None
+    deal_document_id: str | None = None
+    document_kind: str | None = None

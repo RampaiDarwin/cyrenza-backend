@@ -117,53 +117,37 @@ class TestGetByIndustry:
 
 
 class TestGetForTenant:
-    def test_filters_by_enabled_industries(self, tmp_path):
-        _write_agent_yaml(tmp_path, "f.yaml", _base_agent(
-            agent_id="fin-agent", industry="finance",
+    def test_returns_only_cre_skills(self, tmp_path):
+        _write_agent_yaml(tmp_path, "cre.yaml", _base_agent(
+            agent_id="cre-agent", industry="commercial_real_estate",
         ))
-        _write_agent_yaml(tmp_path, "l.yaml", _base_agent(
-            agent_id="legal-agent", industry="legal",
+        _write_agent_yaml(tmp_path, "internal.yaml", _base_agent(
+            agent_id="reviewer", industry="_system",
         ))
 
         reg = AgentRegistry(str(tmp_path))
         reg.load()
 
-        result = reg.get_for_tenant(enabled_industries=["finance"])
+        result = reg.get_for_tenant()
         assert len(result) == 1
-        assert result[0].agent_id == "fin-agent"
+        assert result[0].agent_id == "cre-agent"
 
     def test_excludes_disabled_agents(self, tmp_path):
         _write_agent_yaml(tmp_path, "a.yaml", _base_agent(
-            agent_id="keep-me", industry="finance",
+            agent_id="keep-me", industry="commercial_real_estate",
         ))
         _write_agent_yaml(tmp_path, "b.yaml", _base_agent(
-            agent_id="drop-me", industry="finance",
+            agent_id="drop-me", industry="commercial_real_estate",
         ))
 
         reg = AgentRegistry(str(tmp_path))
         reg.load()
 
         result = reg.get_for_tenant(
-            enabled_industries=["finance"],
             disabled_agents=["drop-me"],
         )
         assert len(result) == 1
         assert result[0].agent_id == "keep-me"
-
-    def test_empty_industries_returns_all(self, tmp_path):
-        _write_agent_yaml(tmp_path, "a.yaml", _base_agent(
-            agent_id="agent-a", industry="finance",
-        ))
-        _write_agent_yaml(tmp_path, "b.yaml", _base_agent(
-            agent_id="agent-b", industry="legal",
-        ))
-
-        reg = AgentRegistry(str(tmp_path))
-        reg.load()
-
-        result = reg.get_for_tenant(enabled_industries=[])
-        assert len(result) == 2
-
 
 class TestInactiveAgentsExcluded:
     def test_inactive_status_skipped(self, tmp_path):

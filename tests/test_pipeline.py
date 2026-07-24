@@ -105,8 +105,22 @@ async def test_basic_message_produces_sse_stream(agent_registry, db_session, moc
 
     # Verify message_start has agent info
     msg_start = next(e for e in parsed if e["event"] == "message_start")
-    assert msg_start["data"]["message"]["agent_id"] == "test-analyst"
+    assert msg_start["data"]["message"]["agent_id"] == "cyrenza-concierge"
+    assert msg_start["data"]["message"]["agent_name"] == "Cyrenza"
     assert msg_start["data"]["message"]["role"] == "assistant"
+
+    from sqlalchemy import select
+
+    from cyrenza.models import ConversationRow, MessageRow
+
+    assistant = await db_session.scalar(
+        select(MessageRow).where(MessageRow.role == "assistant")
+    )
+    conversation = await db_session.get(ConversationRow, assistant.conversation_id)
+    assert assistant.agent_id == "cyrenza-concierge"
+    assert assistant.metadata_["agent_name"] == "Cyrenza"
+    assert assistant.metadata_["skill_id"] == "test-analyst"
+    assert conversation.agent_id == "cyrenza-concierge"
 
     # Verify text content was streamed
     text_deltas = [
@@ -206,7 +220,6 @@ async def test_auto_routing(agent_registry, auth_context):
 
     tenant_ctx = TenantContext(
         tenant_id="test-tenant",
-        enabled_industries=[],
         disabled_agents=[],
     )
 
@@ -214,17 +227,17 @@ async def test_auto_routing(agent_registry, auth_context):
         return [
             CandidateAgent(agent_id=top_id, score=0.82, industry=top_industry),
             CandidateAgent(
-                agent_id="general-assistant", score=0.32, industry="business",
+                agent_id="cre-underwriting", score=0.32, industry="commercial_real_estate",
             ),
         ], 5.0
 
-    # Finance query
+    # CRE credit query
     with (
         patch("cyrenza.agents.router.is_embeddings_ready", return_value=True),
         patch("cyrenza.agents.router._embedding_matrix", new=object()),
         patch(
             "cyrenza.agents.router._route_by_embedding",
-            return_value=_mock_result("test-analyst", "finance"),
+            return_value=_mock_result("test-analyst", "commercial_real_estate"),
         ),
     ):
         agent, decision = await route_to_agent(
@@ -232,7 +245,7 @@ async def test_auto_routing(agent_registry, auth_context):
             agent_registry,
             tenant_ctx=tenant_ctx,
         )
-    assert agent.industry == "finance"
+    assert agent.industry == "commercial_real_estate"
 
     # CRE query
     with (
@@ -437,7 +450,7 @@ async def test_error_produces_error_event(agent_registry, db_session, mock_redis
 async def test_artifact_in_pipeline_stream(agent_registry, db_session, mock_redis, auth_context):
     """Verify create_artifact tool call produces artifact SSE events.
 
-    This is the Sea Point CMA pattern: message → text → create_artifact → artifact events.
+    This is the CRE memo pattern: message → text → create_artifact → artifact events.
     """
     request = ChatRequest(
         message="Produce a credit analysis report for Acme Corp.",

@@ -109,9 +109,3 @@ on outage — it never blocks artifact delivery.
 For a single artifact stuck in failed-with-banner: there is no
 endpoint to override — the reviewer's verdict is the truth. The
 user re-generates the artifact to ship without the banner.
-
-## Cross-refs
-
-* [`docs/frontend/tranche-10-update.md`](../frontend/tranche-10-update.md) — FE contract.
-* [`cyrenza/agents/definitions/_system/reviewer.yaml`](../../cyrenza/agents/definitions/_system/reviewer.yaml) — reviewer prompt.
-* [`cyrenza/tools/artifact_synthesis/reviewer.py`](../../cyrenza/tools/artifact_synthesis/reviewer.py) — module.

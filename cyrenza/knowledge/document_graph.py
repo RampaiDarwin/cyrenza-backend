@@ -1,7 +1,7 @@
-"""Tier C1 — entity-graph retrieval for legal discovery.
+"""Entity-graph retrieval for CRE documents.
 
 During vault ingestion, a Haiku-tier classifier extracts mentions of
-people, organisations, contracts, matters, and jurisdictions from
+people, organisations, properties, tenants, sponsors, lenders, and contracts from
 each document. Mentions land in :class:`DocumentEntityMentionRow` as
 an adjacency list; the query helpers below answer:
 
@@ -11,10 +11,9 @@ an adjacency list; the query helpers below answer:
 * ``related_documents(doc_id, max_hops=2)`` — documents sharing
   entities with the given doc (graph traversal).
 
-Mirrors :mod:`cyrenza.watchers.deadline_extraction` exactly: regex
-pre-filter to skip LLM on obvious-no-entity docs, background-tier
-Haiku call, structured JSON output, best-effort (all failures →
-empty list + logged at debug).
+Uses a regex pre-filter to skip LLM on obvious-no-entity docs, a
+background-tier Haiku call, structured JSON output, and best-effort
+failure behavior (empty list + debug log).
 
 ACL: the query helpers join ``VaultFileRow`` and filter on
 ``tenant_id``; the caller layers per-user ACL via
@@ -47,13 +46,14 @@ _ENTITY_HINT_RE = re.compile(
     r"\b[A-Z][a-z]{1,}\s+[A-Z][a-z]{1,}\b"
     # OR legal-org suffix with preceding capitalised word
     r"|\b[A-Z][A-Za-z]+\s+(?:Inc|LLC|L\.?L\.?C\.?|Corp|Corporation|Ltd|LLP|PLC|GmbH|S\.A\.)\b"
-    # OR legal matter number ("Case No. 22-cv-1234")
-    r"|\b(?:Case|Matter|Docket)\s+(?:No\.?\s+)?[\dA-Z-]+\b",
+    # OR a CRE identifier.
+    r"|\b(?:Property|Deal|Lease|Loan)\s+(?:No\.?\s+)?[\dA-Z-]+\b",
 )
 
 # Accepted entity types. Anything else → "other".
 _ENTITY_TYPES = frozenset({
-    "person", "org", "contract", "matter", "jurisdiction",
+    "person", "organization", "property", "tenant", "sponsor", "lender",
+    "contract",
 })
 
 
@@ -85,16 +85,16 @@ def _normalise(text: str) -> str:
 
 
 _CLASSIFIER_SYSTEM = (
-    "You are an entity extractor for legal document discovery. Read "
-    "the document and extract every mentioned PERSON, ORGANISATION, "
-    "CONTRACT, MATTER (case/docket), or JURISDICTION. Ignore generic "
+    "You are an entity extractor for commercial real estate documents. Read "
+    "the document and extract every mentioned PERSON, ORGANIZATION, PROPERTY, "
+    "TENANT, SPONSOR, LENDER, or CONTRACT. Ignore generic "
     "nouns and boilerplate footer content.\n\n"
     "Return ONLY a fenced JSON array:\n"
     "```json\n"
     "[{\"entity_text\": \"Acme Corporation\","
     " \"entity_type\": \"org\", \"confidence\": 0.9}]\n"
     "```\n"
-    "Types: person | org | contract | matter | jurisdiction. "
+    "Types: person | organization | property | tenant | sponsor | lender | contract. "
     "Return `[]` when the doc has no substantive entities. "
     "Confidence 0.0–1.0; skip anything below 0.5."
 )

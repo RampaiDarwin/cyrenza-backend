@@ -74,24 +74,24 @@ _DENIAL_PRIOR_WORK_RE = re.compile(
     re.IGNORECASE,
 )
 
-# 2. "we have no prior work / no record / no previous matters on X"
+# 2. "we have no prior work / no record / no previous deals on X"
 _NO_PRIOR_OBJ = (
     r"no\s+(?:prior\s+|previous\s+|existing\s+|earlier\s+|past\s+)?"
-    r"(?:work|record|history|experience|precedent|matters?|deals?|"
-    r"cases?|engagements?|files?|memos?|analyses|opinions?)"
+    r"(?:work|record|history|experience|precedent|deals?|properties|"
+    r"files?|memos?|analyses|opinions?)"
 )
 _DENIAL_NO_PRIOR_RE = re.compile(
     rf"\b{_FIRM_SUBJECT}\s+(?:have|has|had)\s+{_NO_PRIOR_OBJ}\b",
     re.IGNORECASE,
 )
 
-# 3. Existence denials — "no such matter exists", "there is no record of X
+# 3. Existence denials — "no such deal exists", "there is no record of X
 #    in our files", "there are no prior deals involving Y".
 _DENIAL_EXISTENCE_RE = re.compile(
-    r"\bno\s+such\s+(?:matter|deal|case|engagement|client|record|file|"
+    r"\bno\s+such\s+(?:deal|property|record|file|"
     r"memo|analysis|opinion|precedent)\s+exists\b"
     r"|\bthere\s+(?:is|are)\s+no\s+(?:prior\s+|existing\s+|previous\s+)?"
-    r"(?:record|matters?|deals?|cases?|engagements?|work|history)\s+"
+    r"(?:record|deals?|properties|work|history)\s+"
     r"(?:of|for|on|involving|regarding|about)\b",
     re.IGNORECASE,
 )

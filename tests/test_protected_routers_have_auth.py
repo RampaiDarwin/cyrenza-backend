@@ -35,12 +35,6 @@ PUBLIC_ROUTES: set[str] = {
     "/v1/auth/dev-token",
     # OAuth callback uses CSRF state token, not a session JWT.
     "/v1/connectors/oauth/callback",
-    # Phase I (2026-05-16) — MCP server discovery endpoint.
-    # Unauthenticated by design (returns server identity +
-    # capabilities + tool surface for service-discovery tools +
-    # marketplace listings + health checks). The authenticated
-    # surface is /v1/mcp/messages.
-    "/v1/mcp/manifest",
 }
 
 

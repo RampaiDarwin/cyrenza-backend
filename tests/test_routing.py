@@ -7,7 +7,7 @@ public API. They use synthetic test agents from the `agent_registry` fixture
 
 All routing calls go through a `TenantContext` built with
 `make_permissive_tenant_context()` so tenant filtering is permissive by
-default (all industries allowed). For tenant-isolation tests see
+default (all CRE agents allowed). For tenant-isolation tests see
 `test_routing_tenant_isolation.py`.
 """
 
@@ -26,21 +26,17 @@ from cyrenza.agents.router import (
 
 def make_permissive_tenant_context(
     tenant_id: str = "test-tenant",
-    workspace_industry: str | None = None,
 ) -> TenantContext:
-    """Build a TenantContext that allows all industries and agents.
+    """Build a TenantContext that allows all CRE skills.
 
     Used by unit tests that don't care about tenant filtering. Real-world
     callers build this from the database; tests construct it directly.
     """
     return TenantContext(
         tenant_id=tenant_id,
-        enabled_industries=[],  # empty means "all industries allowed"
         disabled_agents=[],
         workspace_id="test-workspace",
-        workspace_industry=workspace_industry,
         workspace_default_agent=None,
-        attachment_industry_hint=None,
         user_id="test-user",
         conversation_id=None,
     )
@@ -56,7 +52,7 @@ def _mock_embed_return(top_agent_id: str, top_industry: str) -> list[CandidateAg
     return [
         CandidateAgent(agent_id=top_agent_id, score=0.82, industry=top_industry),
         CandidateAgent(
-            agent_id="general-assistant", score=0.32, industry="business",
+            agent_id="general-assistant", score=0.32, industry="commercial_real_estate",
         ),
     ]
 
@@ -68,12 +64,12 @@ class TestBasicRouting:
     environment has no OpenAI access and the 3 synthetic agents would
     not produce meaningful cosine similarity anyway. The realistic
     end-to-end routing quality is verified by `test_routing_quality.py`
-    against the real 80-agent registry.
+    against the real CRE registry.
     """
 
     @pytest.mark.asyncio
-    async def test_finance_query_routes_to_finance(self, agent_registry):
-        candidates = _mock_embed_return("test-analyst", "finance")
+    async def test_credit_query_routes_to_cre(self, agent_registry):
+        candidates = _mock_embed_return("test-analyst", "commercial_real_estate")
         with (
             patch(
                 "cyrenza.agents.router.is_embeddings_ready",
@@ -93,7 +89,7 @@ class TestBasicRouting:
                 agent_registry,
                 tenant_ctx=make_permissive_tenant_context(),
             )
-        assert agent.industry == "finance"
+        assert agent.industry == "commercial_real_estate"
         assert decision.agent_id == agent.agent_id
         assert decision.source == "embedding"
 
@@ -134,9 +130,7 @@ class TestBasicRouting:
         assert decision.agent_id == agent.agent_id
 
     @pytest.mark.asyncio
-    async def test_industry_bias_routes_to_biased_industry(self, agent_registry):
-        """When workspace industry is set AND mocked embedding is strong on
-        the biased agent, routing picks it."""
+    async def test_embedding_candidate_is_selected(self, agent_registry):
         candidates = _mock_embed_return("cre-valuation", "commercial_real_estate")
         with (
             patch(
@@ -152,14 +146,12 @@ class TestBasicRouting:
                 return_value=(candidates, 5.0),
             ),
         ):
-            agent_cre_bias, decision = await route_to_agent(
+            selected, decision = await route_to_agent(
                 "property valuation",
                 agent_registry,
-                tenant_ctx=make_permissive_tenant_context(
-                    workspace_industry="commercial_real_estate",
-                ),
+                tenant_ctx=make_permissive_tenant_context(),
             )
-        assert agent_cre_bias.industry == "commercial_real_estate"
+        assert selected.industry == "commercial_real_estate"
 
     @pytest.mark.asyncio
     async def test_empty_message_returns_fallback(self, agent_registry):
@@ -229,15 +221,17 @@ class TestAgentRegistry:
     def test_get_by_id(self, agent_registry):
         agent = agent_registry.get("test-analyst")
         assert agent is not None
-        assert agent.name == "Test Financial Analyst"
+        assert agent.name == "Test CRE Analyst"
 
     def test_get_missing_agent(self, agent_registry):
         assert agent_registry.get("nonexistent") is None
 
     def test_get_by_industry(self, agent_registry):
-        finance_agents = agent_registry.get_by_industry("finance")
-        assert len(finance_agents) == 1
-        assert finance_agents[0].agent_id == "test-analyst"
+        cre_agents = agent_registry.get_by_industry("commercial_real_estate")
+        assert len(cre_agents) == 3
+        assert {agent.agent_id for agent in cre_agents} == {
+            "test-analyst", "cre-valuation", "general-assistant",
+        }
 
     def test_list_all(self, agent_registry):
         all_agents = agent_registry.list_all()
@@ -245,7 +239,6 @@ class TestAgentRegistry:
 
     def test_industries(self, agent_registry):
         industries = agent_registry.industries
-        assert "finance" in industries
         assert "commercial_real_estate" in industries
 
 
@@ -265,7 +258,7 @@ class TestRoutingCascadeMocked:
             CandidateAgent(
                 agent_id="test-analyst",
                 score=0.82,
-                industry="finance",
+                industry="commercial_real_estate",
             ),
             CandidateAgent(
                 agent_id="cre-valuation",
@@ -309,7 +302,7 @@ class TestRoutingCascadeMocked:
             CandidateAgent(
                 agent_id="test-analyst",
                 score=0.75,
-                industry="finance",
+                industry="commercial_real_estate",
             ),
             CandidateAgent(
                 agent_id="cre-valuation",
@@ -367,12 +360,12 @@ class TestRoutingCascadeMocked:
             CandidateAgent(
                 agent_id="general-assistant",
                 score=0.15,
-                industry="business",
+                industry="commercial_real_estate",
             ),
             CandidateAgent(
                 agent_id="test-analyst",
                 score=0.10,
-                industry="finance",
+                industry="commercial_real_estate",
             ),
         ]
         # When LLM tiebreak picks one of the candidates, that wins.
@@ -419,12 +412,12 @@ class TestRoutingCascadeMocked:
             CandidateAgent(
                 agent_id="general-assistant",
                 score=0.15,
-                industry="business",
+                industry="commercial_real_estate",
             ),
             CandidateAgent(
                 agent_id="test-analyst",
                 score=0.10,
-                industry="finance",
+                industry="commercial_real_estate",
             ),
         ]
         with (
@@ -476,7 +469,7 @@ class TestRoutingCascadeMocked:
             CandidateAgent(
                 agent_id="test-analyst",
                 score=0.55,  # >= medium threshold (0.45) → degrade, don't fall back
-                industry="finance",
+                industry="commercial_real_estate",
             ),
             CandidateAgent(
                 agent_id="cre-valuation",
@@ -578,7 +571,7 @@ class TestFallbackIsDeterministic:
 
         ``cre-valuation`` sorts first alphabetically, so the pre-fix path sent
         every message there while embeddings were dead (the founder's "routing
-        always picks the same agent"). With finance keywords in the message,
+        always picks the same agent"). With CRE credit keywords in the message,
         the degraded path must still land on ``test-analyst``.
         """
         with (

@@ -1,22 +1,15 @@
-"""Per-tenant embedding budget — Phase 7 remediation H9.
+"""Per-firm daily budget for Vault embedding operations.
 
 Pre-remediation, an admin endpoint that reindexes all files in a
 workspace was unbounded: a 10 000-file vault would happily spend
-whatever it cost to embed every chunk. This module tracks per-tenant
-daily token consumption and can either observe-only or hard-reject
-requests that would exceed the configured cap.
-
-Ships with ``vault_embedding_budget_enforced=False`` for the initial
-rollout so we can dashboard the spend distribution across the fleet
-before turning the teeth on. Flip the flag (globally or per-tenant)
-when we've sized the caps to real usage.
+whatever it cost to embed every chunk. This module tracks daily token
+consumption and rejects requests that exceed the configured cap.
 
 API:
 
 * :func:`check_and_reserve` — pre-flight check called from
-  ``embed_batch``. Atomically increments ``tokens_used_today``. On
-  overrun raises :class:`EmbeddingBudgetExceeded` (when enforcement
-  is on) or just logs (when off).
+  ``embed_batch``. Atomically increments ``tokens_used_today`` and
+  raises :class:`EmbeddingBudgetExceeded` on overrun.
 * :func:`refund` — called when the API call fails so the tokens we
   reserved are returned to the budget.
 * :func:`reset_daily_budgets` — scheduler-called at UTC midnight.
@@ -39,8 +32,7 @@ logger = structlog.get_logger(__name__)
 
 
 class EmbeddingBudgetExceeded(RuntimeError):
-    """Raised when an embedding request would push a tenant over its
-    daily cap AND enforcement is enabled (``vault_embedding_budget_enforced``)."""
+    """Raised when an embedding request would exceed a firm's daily cap."""
 
 
 @dataclass(frozen=True)
@@ -51,7 +43,7 @@ class BudgetStatus:
     tokens_used_today: int
     daily_cap_tokens: int
     reset_at_utc: datetime
-    enforced: bool
+    enforced: bool = True
 
     @property
     def remaining_tokens(self) -> int:
@@ -114,23 +106,11 @@ async def check_and_reserve(
 ) -> None:
     """Pre-flight check + reservation.
 
-    * Enforced mode (``vault_embedding_budget_enforced=True``): raises
-      :class:`EmbeddingBudgetExceeded` when the reservation would
-      exceed the daily cap. Tokens are NOT reserved in that case —
-      the caller should surface a 429 upwards without any budget
-      mutation.
-    * Observe-only mode (flag False, the default on first rollout):
-      logs a ``embedding_budget_exceeded_observe_only`` warning but
-      still reserves. Dashboards can then show the consumption
-      distribution before we turn enforcement on.
+    Raises :class:`EmbeddingBudgetExceeded` when the reservation would
+    exceed the daily cap. Tokens are not reserved in that case.
     """
     if tokens_estimated <= 0:
         return
-
-    settings = get_settings()
-    enforced = bool(
-        getattr(settings, "vault_embedding_budget_enforced", False),
-    )
 
     row = await _get_or_create(db, tenant_id)
     # Scheduled daily reset happens at UTC midnight; this is a
@@ -149,19 +129,11 @@ async def check_and_reserve(
     projected = used_before + int(tokens_estimated)
 
     if projected > cap:
-        if enforced:
-            await db.rollback()
-            raise EmbeddingBudgetExceeded(
-                f"tenant {tenant_id}: daily embedding cap {cap} would "
-                f"be exceeded (used {used_before}, "
-                f"wanted {tokens_estimated})"
-            )
-        logger.warning(
-            "embedding_budget_exceeded_observe_only",
-            tenant_id=tenant_id,
-            tokens_used=used_before,
-            tokens_estimated=tokens_estimated,
-            daily_cap=cap,
+        await db.rollback()
+        raise EmbeddingBudgetExceeded(
+            f"tenant {tenant_id}: daily embedding cap {cap} would "
+            f"be exceeded (used {used_before}, "
+            f"wanted {tokens_estimated})"
         )
 
     row.tokens_used_today = projected
@@ -210,16 +182,13 @@ async def get_status(
     tenant_id: str, db: AsyncSession,
 ) -> BudgetStatus:
     """Read-only snapshot used by the admin endpoint."""
-    settings = get_settings()
     row = await _get_or_create(db, tenant_id)
     return BudgetStatus(
         tenant_id=tenant_id,
         tokens_used_today=int(row.tokens_used_today or 0),
         daily_cap_tokens=int(row.daily_cap_tokens or 0),
         reset_at_utc=_as_utc_aware(row.reset_at_utc),
-        enforced=bool(
-            getattr(settings, "vault_embedding_budget_enforced", False),
-        ),
+        enforced=True,
     )
 
 

@@ -7,8 +7,8 @@
 
 This model card discloses the AI models Cyrenza uses, how they are
 deployed, what controls customers have, and what assurances apply.
-Per-vertical overlays (e.g., `legal/model_card.md`) layer domain-
-specific considerations on top of this baseline.
+The commercial real estate model card layers domain-specific
+considerations on top of this baseline.
 
 ## Models in production
 
@@ -96,7 +96,6 @@ Useful for:
 - Existing customer enterprise agreement leveraged
 - Regional data-residency beyond Cyrenza defaults
 
-Documentation: `docs/enterprise/byo-inference.md`.
 
 ## Tenant-level controls
 
@@ -106,7 +105,7 @@ Customers can configure the following:
 |---|---|---|
 | Provider override | Tenant | Multi-provider fallback |
 | BYO VPC inference | Tenant | Off (Cyrenza-managed) |
-| Firm-knowledge auto-ingest | Tenant with industry defaults | Off for Legal / Finance / Insurance; On for CRE / Residential / Consulting / Business / Marketing (T-AE P0.2) |
+| Firm-knowledge auto-ingest | Tenant with industry defaults | On for commercial real estate; tenant override remains authoritative |
 | Data retention | Tenant | 90 days chat, indefinite vault (customer-controlled) |
 | Industry enablement | Tenant | Per signup selection |
 | Agent enablement | Tenant | All enabled, customer can disable |
@@ -147,26 +146,20 @@ Controls Cyrenza applies to every inference:
 - **Tenant isolation** via RLS on every row.
 - **Trace IDs** propagated via OpenTelemetry.
 
-## Model evaluations
+## Product validation
 
-Cyrenza operates a continuous model evaluation program:
-
-- **Per-agent eval datasets:** 10-20 prompts per agent with
-  expected elements + rubric. Runs weekly (Sunday 02:00).
-- **Reviewer drift monitoring:** `reviewer_drift_check()` 2σ
-  alert on reviewer pass-rate regression.
-- **Delegation A/B:** Weekly A/B on `delegate_agent` vs
-  single-agent path per vertical (T-AE P0.6).
-- **Judge score vs competitors:** Monthly blind evaluation on
-  50 prompts per vertical against named-competitor baselines.
+Cyrenza validates behavior through CRE transaction acceptance tests,
+artifact quality and provenance checks, tenant-isolation tests, and
+real PostgreSQL schema and RLS verification. Critical changes are tested
+against the complete document-to-decision workflow.
 
 ## Human oversight
 
 Cyrenza agents are professional-work-product tools. Human oversight
 is expected + encouraged:
 
-- **Attorney / advisor review:** Every artifact produced carries
-  disclaimers that it is a draft requiring professional review.
+- **Professional review:** Every artifact is a draft requiring review
+  by the responsible CRE professional.
 - **Reviewer architecture:** Specialist reviewer runs on every
   artifact before user receives it — flags major / blocking issues.
 - **Artifact audit trail:** Every artifact has full provenance —

@@ -36,7 +36,6 @@ class CoStarConnector(BaseRuntimeConnector):
     """CoStar Data Feed runtime connector."""
 
     connector_type = "runtime:costar"
-    industries = ("commercial_real_estate",)
     # CoStar is the cheapest per-call of the three ($0.20 per search)
     # but returns the richest single-query payload (property profile
     # + comparable sales). Daily cost adds up fast on a heavy agent

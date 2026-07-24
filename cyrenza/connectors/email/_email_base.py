@@ -208,7 +208,7 @@ class EmailConnectorBase(BaseConnector):
 
     Subclasses implement:
 
-      * ``connector_type`` / ``display_name`` / ``industries``
+      * ``connector_type`` / ``display_name``
         — connector metadata.
       * ``authenticate`` / ``test_connection`` /
         ``list_resources`` — provider-specific API integration.
@@ -225,16 +225,6 @@ class EmailConnectorBase(BaseConnector):
       4. Stages via ``_store_synced_file`` with the matching class.
       5. Tracks per-class counts in ``SyncResult.source_metadata``.
     """
-
-    @property
-    def industries(self) -> list[str]:
-        """Email is universal across industries — every vertical
-        uses email so every tenant can connect this."""
-        return [
-            "legal", "finance", "insurance", "consulting",
-            "marketing", "business", "commercial_real_estate",
-            "residential_real_estate",
-        ]
 
     async def get_firm_domains(self, ctx: ConnectorContext) -> set[str]:
         """Default firm-domain resolution: use the OAuth-authenticated

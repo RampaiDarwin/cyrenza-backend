@@ -1,0 +1,375 @@
+"""Deterministic CSV/XLSX lease-abstract ingestion for CRE deals."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+
+import structlog
+
+from cyrenza.cre.reconciliation import reconcile_lease_to_rent_roll
+from cyrenza.cre.tables import replace_table_rows
+from cyrenza.models import DealDocumentRow, DealRow, LeaseRecordRow, VaultFileRow
+from cyrenza.tools.vault.table_normalizer import parse_number
+
+logger = structlog.get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class LeaseIngestionResult:
+    status: str
+    row_count: int = 0
+    variance_count: int = 0
+    error: str | None = None
+
+
+async def ingest_lease_document(
+    deal_document_id: str,
+    *,
+    session_factory=None,
+) -> LeaseIngestionResult:
+    """Populate lease records and reconcile them against the primary rent roll."""
+    if session_factory is None:
+        from cyrenza.db import get_session_factory
+        session_factory = get_session_factory()
+    try:
+        return await _ingest(deal_document_id, session_factory=session_factory)
+    # rationale: background ingestion records parser, storage, and DB failures on the source document
+    except Exception as exc:
+        logger.exception(
+            "cre_lease_ingestion_failed",
+            deal_document_id=deal_document_id,
+            error=str(exc),
+        )
+        try:
+            async with session_factory() as session:
+                from cyrenza.db import grant_rls_system_access
+                await grant_rls_system_access(session)
+                document = await session.get(DealDocumentRow, deal_document_id)
+                if document is not None:
+                    document.extraction_status = "failed"
+                    metadata = dict(document.metadata_ or {})
+                    metadata["cre_extraction_error"] = str(exc)[:500]
+                    document.metadata_ = metadata
+                    await session.commit()
+        # rationale: failure-status persistence is best-effort and must preserve the ingestion error
+        except Exception:
+            pass
+        return LeaseIngestionResult(status="failed", error=str(exc)[:500])
+
+
+async def _ingest(deal_document_id: str, *, session_factory) -> LeaseIngestionResult:
+    from cyrenza.db import grant_rls_system_access
+    from cyrenza.tools.vault.tabular import read_tabular
+
+    async with session_factory() as session:
+        await grant_rls_system_access(session)
+        document = await session.get(DealDocumentRow, deal_document_id)
+        if document is None or document.document_kind not in {"lease", "lease_amendment"}:
+            return LeaseIngestionResult(
+                status="failed", error="Lease deal document not found",
+            )
+        file_row = await session.get(VaultFileRow, document.vault_file_id)
+        deal = await session.get(DealRow, document.deal_id)
+        if file_row is None or deal is None:
+            return LeaseIngestionResult(
+                status="failed", error="Deal or Vault source not found",
+            )
+        if file_row.document_type not in {"csv", "xlsx"}:
+            document.extraction_status = "requires_advanced"
+            await session.commit()
+            return LeaseIngestionResult(status="requires_advanced")
+
+        document.extraction_status = "processing"
+        await session.commit()
+        await grant_rls_system_access(session)
+        table = await read_tabular(
+            storage_path=file_row.storage_path,
+            storage_backend=file_row.storage_backend,
+            document_type=file_row.document_type,
+            max_rows=5000,
+        )
+        if table.get("error"):
+            raise RuntimeError(str(table["error"]))
+
+        normalized = table.get("normalized") or {}
+        headers = list(normalized.get("headers") or table.get("headers") or [])
+        source_rows = list(normalized.get("rows") or table.get("rows") or [])
+        mapping = _map_headers(headers)
+        if not _mapping_is_usable(mapping):
+            document.extraction_status = "needs_mapping"
+            metadata = dict(document.metadata_ or {})
+            metadata["cre_header_mapping"] = mapping
+            metadata["cre_extraction_error"] = (
+                "Required lease-abstract columns were not recognized"
+            )
+            document.metadata_ = metadata
+            await session.commit()
+            return LeaseIngestionResult(
+                status="needs_mapping",
+                error="Required lease-abstract columns were not recognized",
+            )
+
+        rows = _build_rows(
+            document=document,
+            headers=headers,
+            source_rows=source_rows,
+            mapping=mapping,
+            sheet_name=table.get("sheet"),
+        )
+        if not rows:
+            raise RuntimeError("No lease records remained after normalization")
+        await replace_table_rows(
+            session,
+            tenant_id=document.tenant_id,
+            deal_id=document.deal_id,
+            document=document,
+            table_name="lease",
+            rows=rows,
+        )
+        variances = await reconcile_lease_to_rent_roll(
+            session, document=document, currency=deal.currency,
+        )
+        metadata = dict(document.metadata_ or {})
+        metadata.update({
+            "cre_header_mapping": mapping,
+            "cre_normalization_notes": list(normalized.get("notes") or []),
+            "cre_row_count": len(rows),
+            "cre_reconciliation_variance_count": len(variances),
+        })
+        metadata.pop("cre_extraction_error", None)
+        document.metadata_ = metadata
+        document.extraction_status = "extracted"
+        await session.commit()
+        return LeaseIngestionResult(
+            status="extracted",
+            row_count=len(rows),
+            variance_count=len(variances),
+        )
+
+
+def _map_headers(headers: list[str]) -> dict[str, int]:
+    mapping: dict[str, int] = {}
+    for index, header in enumerate(headers):
+        key = _header_key(header)
+        tokens = set(key.split())
+        if not key:
+            continue
+        if key in {"unit", "unit no", "unit number", "suite", "suite no", "space"}:
+            mapping.setdefault("suite", index)
+        elif "tenant" in tokens and not ({"allowance", "improvement"} & tokens):
+            mapping.setdefault("tenant_name", index)
+        elif "guarantor" in tokens or "obligor" in tokens:
+            mapping.setdefault("guarantor_name", index)
+        elif key in {"record type", "lease record type", "document type"}:
+            mapping.setdefault("record_type", index)
+        elif "execution" in tokens or "signed date" in key:
+            mapping.setdefault("execution_date", index)
+        elif "rent" in tokens and ({"commencement", "start"} & tokens):
+            mapping.setdefault("rent_commencement_date", index)
+        elif ({"commencement", "commence"} & tokens) or key == "lease start":
+            mapping.setdefault("commencement_date", index)
+        elif {"expir", "expiration", "expiry", "termination", "end"} & tokens:
+            mapping.setdefault("expiration_date", index)
+        elif "rent" in tokens and ({"annual", "yearly", "pa"} & tokens):
+            mapping.setdefault("base_rent_annual", index)
+        elif "rent" in tokens and ({"monthly", "month", "pm", "current"} & tokens):
+            mapping.setdefault("base_rent_monthly", index)
+        elif key in {"rent", "base rent", "current rent"}:
+            mapping.setdefault("base_rent_monthly", index)
+        elif ({"area", "gla", "rsf", "sqft", "sqm", "m2", "sf"} & tokens):
+            mapping.setdefault("rentable_area", index)
+        elif {"recovery", "recoveries", "lease type", "expense type"} & {key, *tokens}:
+            mapping.setdefault("recovery_structure", index)
+        elif "escalat" in key or "rent step" in key:
+            mapping.setdefault("escalation", index)
+        elif "option" in tokens or "renewal" in tokens:
+            mapping.setdefault("options", index)
+        elif "deposit" in tokens:
+            mapping.setdefault("security_deposit", index)
+        elif {"concession", "concessions", "free rent"} & {key, *tokens}:
+            mapping.setdefault("concessions", index)
+        elif key in {"use", "permitted use", "use clause"}:
+            mapping.setdefault("use_clause", index)
+        elif "amendment" in tokens and ({"sequence", "number", "no"} & tokens):
+            mapping.setdefault("amendment_sequence", index)
+        elif key in {"current", "is current", "active"}:
+            mapping.setdefault("is_current", index)
+        elif {
+            "termination", "cotenant", "co tenancy", "rofo", "rofr",
+            "exclusive", "assignment", "subletting",
+        } & {key, *tokens}:
+            mapping.setdefault("critical_rights", index)
+    return mapping
+
+
+def _mapping_is_usable(mapping: dict[str, int]) -> bool:
+    has_identity = "tenant_name" in mapping or "suite" in mapping
+    has_terms = bool({
+        "expiration_date", "base_rent_monthly", "base_rent_annual",
+        "rentable_area", "recovery_structure",
+    } & mapping.keys())
+    return has_identity and has_terms
+
+
+def _build_rows(*, document, headers, source_rows, mapping, sheet_name):
+    result = []
+    for position, source_row in enumerate(source_rows, start=1):
+        tenant_name = _cell(source_row, mapping.get("tenant_name"))
+        suite = _cell(source_row, mapping.get("suite"))
+        if not tenant_name and not suite:
+            continue
+        monthly = _decimal_cell(source_row, mapping.get("base_rent_monthly"))
+        annual = _decimal_cell(source_row, mapping.get("base_rent_annual"))
+        if monthly is None and annual is not None:
+            monthly = annual / Decimal("12")
+        elif annual is None and monthly is not None:
+            annual = monthly * Decimal("12")
+        commencement = _date_cell(source_row, mapping.get("commencement_date"))
+        expiration = _date_cell(source_row, mapping.get("expiration_date"))
+        escalation = _cell(source_row, mapping.get("escalation"))
+        recovery_raw = _cell(source_row, mapping.get("recovery_structure"))
+        schedule = []
+        if monthly is not None or annual is not None:
+            schedule.append({
+                "start_date": str(document.effective_date or commencement or "") or None,
+                "end_date": str(expiration or "") or None,
+                "monthly_amount": str(monthly) if monthly is not None else None,
+                "annual_amount": str(annual) if annual is not None else None,
+                "escalation": escalation or None,
+            })
+        area_header = headers[mapping["rentable_area"]] if "rentable_area" in mapping else ""
+        raw = {
+            str(headers[i]): source_row[i] if i < len(source_row) else ""
+            for i in range(len(headers))
+        }
+        result.append(LeaseRecordRow(
+            tenant_id=document.tenant_id,
+            deal_id=document.deal_id,
+            deal_document_id=document.id,
+            record_key=_record_key(position, suite, tenant_name),
+            record_type=_record_type(
+                _cell(source_row, mapping.get("record_type")), document.document_kind,
+            ),
+            tenant_name=tenant_name or f"Unknown tenant ({suite})",
+            guarantor_name=_cell(source_row, mapping.get("guarantor_name")) or None,
+            suite=suite or None,
+            rentable_area=_decimal_cell(source_row, mapping.get("rentable_area")),
+            area_unit=_area_unit(area_header),
+            execution_date=_date_cell(source_row, mapping.get("execution_date")),
+            commencement_date=commencement,
+            rent_commencement_date=_date_cell(
+                source_row, mapping.get("rent_commencement_date"),
+            ),
+            expiration_date=expiration,
+            base_rent_schedule=schedule,
+            recovery_structure=_recovery_structure(recovery_raw),
+            recovery_terms={"raw": recovery_raw} if recovery_raw else {},
+            options=_summary_list(_cell(source_row, mapping.get("options"))),
+            critical_rights=_summary_dict(
+                _cell(source_row, mapping.get("critical_rights")),
+            ),
+            security_deposit=_decimal_cell(
+                source_row, mapping.get("security_deposit"),
+            ),
+            concessions=_summary_dict(
+                _cell(source_row, mapping.get("concessions")),
+            ),
+            use_clause=_cell(source_row, mapping.get("use_clause")) or None,
+            amendment_sequence=_int_cell(
+                source_row, mapping.get("amendment_sequence"),
+            ),
+            is_current=_bool_cell(source_row, mapping.get("is_current")),
+            source_locator={"sheet": sheet_name, "normalized_row": position},
+            raw_values=raw,
+            confidence=0.92,
+        ))
+    return result
+
+
+def _cell(row, index):
+    if index is None or index >= len(row):
+        return ""
+    return str(row[index] or "").strip()
+
+
+def _decimal_cell(row, index):
+    value = parse_number(_cell(row, index))
+    return Decimal(str(value)) if value is not None else None
+
+
+def _date_cell(row, index) -> date | None:
+    raw = _cell(row, index)
+    if not raw:
+        return None
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(raw[:10], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _int_cell(row, index) -> int:
+    value = parse_number(_cell(row, index))
+    return max(0, int(value or 0))
+
+
+def _bool_cell(row, index) -> bool:
+    if index is None:
+        return True
+    return _cell(row, index).lower() not in {"false", "no", "n", "0", "inactive", "expired"}
+
+
+def _record_type(raw: str, document_kind: str) -> str:
+    value = raw.lower()
+    if "amend" in value or document_kind == "lease_amendment":
+        return "amendment"
+    if "current" in value or "consolidat" in value:
+        return "current_effective"
+    return "base_lease"
+
+
+def _recovery_structure(raw: str) -> str | None:
+    value = raw.lower().replace("-", " ").strip()
+    if not value:
+        return None
+    if "triple" in value or "nnn" in value:
+        return "nnn"
+    if "modified" in value or "semi gross" in value:
+        return "modified_gross"
+    if "full service" in value:
+        return "full_service"
+    if value == "net" or "single net" in value:
+        return "net"
+    if "gross" in value:
+        return "gross"
+    return "other"
+
+
+def _area_unit(header: str) -> str | None:
+    value = header.lower()
+    if "sqm" in value or "m2" in value:
+        return "sqm"
+    if "sqft" in value or "sf" in value or "ft2" in value:
+        return "sqft"
+    return None
+
+
+def _summary_list(raw: str) -> list[dict]:
+    return [{"summary": raw}] if raw else []
+
+
+def _summary_dict(raw: str) -> dict:
+    return {"summary": raw} if raw else {}
+
+
+def _header_key(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", str(value).lower()).strip()
+
+
+def _record_key(position: int, suite: str, tenant_name: str) -> str:
+    identity = suite or tenant_name or "record"
+    slug = re.sub(r"[^a-z0-9]+", "-", identity.lower()).strip("-")[:120]
+    return f"lease-{position:04d}-{slug or 'record'}"

@@ -58,7 +58,7 @@ class TestSchemaFields:
         spec = AgentSpec(
             agent_id="test-agent",
             name="Test",
-            industry="finance",
+            industry="commercial_real_estate",
             persona={"title": "Senior Analyst", "years_experience": 10},
             narration_templates={"vault_search": "Let me pull {x}…"},
             collaboration_rules=["Rule 1", "Rule 2"],
@@ -79,7 +79,7 @@ class TestSchemaFields:
             AgentSpec(
                 agent_id="test",
                 name="Test",
-                industry="finance",
+                industry="commercial_real_estate",
                 narration_templates={"vault_search": ""},
                 few_shot_examples=[
                     FewShotExample(user="q", response="a"),
@@ -94,7 +94,7 @@ class TestSchemaFields:
             AgentSpec(
                 agent_id="test",
                 name="Test",
-                industry="finance",
+                industry="commercial_real_estate",
                 collaboration_rules=["valid rule", "   "],
                 few_shot_examples=[
                     FewShotExample(user="q", response="a"),
@@ -108,7 +108,7 @@ class TestFewShotMinimum:
         from cyrenza.agents.spec import AgentSpec
 
         with pytest.raises(Exception):
-            AgentSpec(agent_id="test", name="Test", industry="finance", few_shot_examples=[])
+            AgentSpec(agent_id="test", name="Test", industry="commercial_real_estate", few_shot_examples=[])
 
     def test_rejects_one_usable_example(self):
         from cyrenza.agents.spec import AgentSpec, FewShotExample
@@ -117,7 +117,7 @@ class TestFewShotMinimum:
             AgentSpec(
                 agent_id="test",
                 name="Test",
-                industry="finance",
+                industry="commercial_real_estate",
                 few_shot_examples=[
                     FewShotExample(user="q", response="a"),
                     FewShotExample(user="", response=""),  # not usable
@@ -130,7 +130,7 @@ class TestFewShotMinimum:
         spec = AgentSpec(
             agent_id="test",
             name="Test",
-            industry="finance",
+            industry="commercial_real_estate",
             few_shot_examples=[
                 FewShotExample(user="q1", response="a1"),
                 FewShotExample(user="q2", response="a2"),
@@ -146,7 +146,7 @@ class TestFewShotMinimum:
         spec = AgentSpec(
             agent_id="test",
             name="Test",
-            industry="finance",
+            industry="commercial_real_estate",
             few_shot_examples=[
                 FewShotExample(input="question 1", output={"summary": "structured"}),
                 FewShotExample(input="question 2", output={"summary": "another"}),
@@ -158,7 +158,7 @@ class TestFewShotMinimum:
 class TestRepoYamlValidation:
     def test_all_eighty_yamls_pass_validation(self):
         files = _all_agent_yamls()
-        assert len(files) == 20, f"expected 20 user-facing agent YAMLs (Phase 1 CRE refocus + Tier-1 wedge agents cre-credit-memo + cre-rent-roll), found {len(files)}"
+        assert len(files) == 19, f"expected 19 user-facing CRE agent YAMLs (pure CRE reset + Tier-1 wedge agents cre-credit-memo + cre-rent-roll), found {len(files)}"
 
         from cyrenza.agents.spec import AgentSpec
 
@@ -176,7 +176,7 @@ class TestRepoYamlValidation:
         )
 
     def test_every_yaml_has_persona_block_after_refresh(self):
-        """After Phase 2 refresh_agents.py ran, every YAML should carry a
+        """Every active YAML should carry a non-empty tool-usage guidance
         persona block. This guards against future additions skipping the
         refresh step."""
         files = _all_agent_yamls()
@@ -189,7 +189,7 @@ class TestRepoYamlValidation:
                 missing.append(str(f))
         assert not missing, (
             f"{len(missing)} agent(s) missing a persona.title — run "
-            f"scripts/refresh_agents.py:\n" + "\n".join(missing[:5])
+            "agent YAMLs:\n" + "\n".join(missing[:5])
         )
 
     def test_every_yaml_has_narration_templates(self):

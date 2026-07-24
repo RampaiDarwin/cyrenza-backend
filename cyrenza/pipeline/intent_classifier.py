@@ -8,7 +8,7 @@ and returns a structured :class:`IntentClassification`:
   ``analysis`` | ``chat``.
 * ``required_tools`` — the tools the agent MUST call to succeed.
 * ``artifact_expected`` — whether the user asked for a file-like
-  deliverable (memo, CMA, pitch, contract review, etc.).
+  deliverable (investment memo, valuation, lease abstract, etc.).
 * ``confidence`` — 0..1.
 
 The pipeline uses this output to set ``tool_choice`` on LLM calls:
@@ -73,7 +73,7 @@ _SYSTEM_PROMPT = (
     "  * required_tools: names from the AVAILABLE list this turn MUST "
     "call to succeed (empty list if none are strictly required)\n"
     "  * artifact_expected: true iff the user is asking for a deliverable "
-    "FILE (memo, CMA, contract review, report, spreadsheet, pitch, etc.)\n"
+    "FILE (investment memo, valuation, lease abstract, spreadsheet, etc.)\n"
     "  * confidence: 0..1\n\n"
     "Guidelines:\n"
     "  * Only list tools that are in the AVAILABLE list.\n"

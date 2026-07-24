@@ -71,7 +71,7 @@ async def test_slack_webhook_allows_public_host():
             text = "ok"
         return _Resp()
 
-    # Note: validate_webhook_url performs a real DNS lookup on hooks.slack.com,
+    # Note: validate_external_url performs a real DNS lookup on hooks.slack.com,
     # so this test requires network. Skip if unresolvable.
     import socket
     try:

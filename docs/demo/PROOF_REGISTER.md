@@ -10,4 +10,7 @@
 
 Checks per artifact: structural footnotes present, zero fabricated source refs, zero chat narration. Rent-roll workbook proven separately (6 structured sheets, 3/3 tenants grounded).
 
-The credit_memo bake (2026-06-12) is additionally server-side gate-verified: fabricated citations now flip `review_status` to `failed` via the post-synthesis resolution gates — `[PROV:...]` chunks against Weaviate AND `[FIRM:...]` artifact ids against the tenant's artifacts table (`validate_firm_markers`, added after a bake on a zero-artifact tenant rendered an invented "Firm prior work: art-nedbank-history" footnote). The registered exemplar is the gate-clean artifact from a turn in which the agent's first attempt was gate-failed and voluntarily re-done — the fail-visible loop working end to end. Bake harness: `scripts/bake_credit_memo_grounded.py`.
+The credit memo proof is server-side gate-verified: fabricated citations flip
+`review_status` to `failed` via the post-synthesis resolution gates. The
+registered exemplar is the gate-clean artifact from a turn in which the
+agent's first attempt was gate-failed and voluntarily re-done.
