@@ -93,10 +93,18 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
     )
     assert detail.status_code == 200
     assert detail.json()["property"]["property_id"] == property_row["property_id"]
-    assert detail.json()["summary"] == {
-        "document_count": 0,
-        "open_variance_count": 0,
+    summary = detail.json()["summary"]
+    assert summary["document_count"] == 0
+    assert summary["open_variance_count"] == 0
+    assert summary["deal_data_ready"] is False
+    assert summary["table_review"]["rent_roll"] == {
+        "total": 0,
+        "reviewed": 0,
+        "pending": 0,
+        "rejected": 0,
     }
+    assert summary["latest_underwriting"] is None
+    assert summary["final_decision"] is None
 
     updated = await test_client.patch(
         f"/v1/deals/{deal['deal_id']}",
@@ -253,10 +261,12 @@ async def test_deal_document_and_evidence_chain(test_client) -> None:
         f"/v1/deals/{deal['deal_id']}", headers=auth_headers(),
     )
     assert detail.status_code == 200
-    assert detail.json()["summary"] == {
-        "document_count": 1,
-        "open_variance_count": 1,
-    }
+    summary = detail.json()["summary"]
+    assert summary["document_count"] == 1
+    assert summary["documents_pending_extraction"] == 1
+    assert summary["documents_pending_review"] == 1
+    assert summary["open_variance_count"] == 1
+    assert summary["deal_data_ready"] is False
 
 
 @pytest.mark.asyncio

@@ -108,7 +108,41 @@ async def load_table_row(
     return row
 
 
+async def sync_document_review_status(
+    session,
+    *,
+    tenant_id: str,
+    table_name: str,
+    deal_document_id: str,
+) -> str:
+    """Keep a Deal document's review state consistent with its normalized rows."""
+    model = _TABLE_MODELS[table_name]
+    document = await session.get(DealDocumentRow, deal_document_id)
+    if document is None or document.tenant_id != tenant_id:
+        raise CreTableTargetNotFoundError("CRE source document not found")
+    statuses = list((await session.scalars(
+        select(model.review_status).where(
+            model.tenant_id == tenant_id,
+            model.deal_document_id == deal_document_id,
+        )
+    )).all())
+    if "rejected" in statuses:
+        review_status = "rejected"
+    elif not statuses or "unreviewed" in statuses:
+        review_status = "unreviewed"
+    elif "corrected" in statuses:
+        review_status = "corrected"
+    else:
+        review_status = "approved"
+    document.review_status = review_status
+    return review_status
+
+
 def mark_row_reviewed(row, *, user_id: str, review_status: str) -> None:
     row.review_status = review_status
-    row.reviewed_by_user_id = user_id
-    row.reviewed_at = datetime.now(UTC)
+    if review_status == "unreviewed":
+        row.reviewed_by_user_id = None
+        row.reviewed_at = None
+    else:
+        row.reviewed_by_user_id = user_id
+        row.reviewed_at = datetime.now(UTC)

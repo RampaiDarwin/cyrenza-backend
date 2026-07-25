@@ -21,6 +21,7 @@ from cyrenza.cre.tables import (
     load_table_row,
     mark_row_reviewed,
     replace_table_rows,
+    sync_document_review_status,
 )
 from cyrenza.models import (
     DealDocumentRow,
@@ -33,6 +34,7 @@ from cyrenza.models import (
 router = APIRouter(tags=["cre-tables"])
 
 ReviewStatus = Literal["unreviewed", "approved", "corrected", "rejected"]
+TableName = Literal["rent-roll", "operating-statement", "leases"]
 AreaUnit = Literal["sqm", "sqft"]
 RecoveryStructure = Literal[
     "gross", "modified_gross", "net", "nnn", "full_service", "other",
@@ -175,6 +177,11 @@ class LeaseReviewUpdate(_StrictModel):
     is_current: bool | None = None
 
 
+class BulkReviewUpdate(_StrictModel):
+    row_ids: list[str] = Field(..., min_length=1, max_length=5000)
+    review_status: Literal["approved", "rejected"]
+
+
 @router.put("/deals/{deal_id}/tables/rent-roll")
 async def replace_rent_roll(
     deal_id: str,
@@ -251,6 +258,12 @@ async def review_rent_roll_entry(
     row = await _load_row(session, auth, deal.id, "rent_roll", row_id)
     _apply_review_update(row, body, auth.user_id)
     await session.flush()
+    await sync_document_review_status(
+        session,
+        tenant_id=auth.tenant_id,
+        table_name="rent_roll",
+        deal_document_id=row.deal_document_id,
+    )
     await reconcile_deal_leases(
         session,
         tenant_id=auth.tenant_id,
@@ -327,6 +340,13 @@ async def review_operating_statement_line(
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
     row = await _load_row(session, auth, deal.id, "operating_statement", row_id)
     _apply_review_update(row, body, auth.user_id)
+    await session.flush()
+    await sync_document_review_status(
+        session,
+        tenant_id=auth.tenant_id,
+        table_name="operating_statement",
+        deal_document_id=row.deal_document_id,
+    )
     await session.commit()
     await session.refresh(row)
     return {"row": _serialize(row)}
@@ -405,6 +425,12 @@ async def review_lease_record(
     row = await _load_row(session, auth, deal.id, "lease", row_id)
     _apply_review_update(row, body, auth.user_id)
     await session.flush()
+    await sync_document_review_status(
+        session,
+        tenant_id=auth.tenant_id,
+        table_name="lease",
+        deal_document_id=row.deal_document_id,
+    )
     document = await session.get(DealDocumentRow, row.deal_document_id)
     if document is None:
         raise HTTPException(404, "Lease source document not found")
@@ -414,6 +440,77 @@ async def review_lease_record(
     await session.commit()
     await session.refresh(row)
     return {"row": _serialize(row)}
+
+
+@router.post("/deals/{deal_id}/tables/{table_name}/review")
+async def review_table_rows(
+    deal_id: str,
+    table_name: TableName,
+    body: BulkReviewUpdate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    """Apply one review decision atomically across selected CRE table rows."""
+    deal = await _load_deal(deal_id, auth, session, min_role="editor")
+    internal_name = {
+        "rent-roll": "rent_roll",
+        "operating-statement": "operating_statement",
+        "leases": "lease",
+    }[table_name]
+    if len(body.row_ids) != len(set(body.row_ids)):
+        raise HTTPException(400, "row_ids must be unique")
+
+    rows = [
+        await _load_row(session, auth, deal.id, internal_name, row_id)
+        for row_id in body.row_ids
+    ]
+    for row in rows:
+        mark_row_reviewed(
+            row,
+            user_id=auth.user_id,
+            review_status=body.review_status,
+        )
+
+    await session.flush()
+    for deal_document_id in {row.deal_document_id for row in rows}:
+        await sync_document_review_status(
+            session,
+            tenant_id=auth.tenant_id,
+            table_name=internal_name,
+            deal_document_id=deal_document_id,
+        )
+    if internal_name == "rent_roll":
+        await reconcile_deal_leases(
+            session,
+            tenant_id=auth.tenant_id,
+            deal_id=deal.id,
+            currency=deal.currency,
+        )
+    elif internal_name == "lease":
+        documents = {
+            row.deal_document_id: await session.get(
+                DealDocumentRow, row.deal_document_id,
+            )
+            for row in rows
+        }
+        for document in documents.values():
+            if document is None:
+                raise HTTPException(404, "Lease source document not found")
+            await reconcile_lease_to_rent_roll(
+                session,
+                document=document,
+                currency=deal.currency,
+            )
+
+    await session.commit()
+    for row in rows:
+        await session.refresh(row)
+    return {
+        "deal_id": deal.id,
+        "review_status": body.review_status,
+        "row_count": len(rows),
+        "rows": [_serialize(row) for row in rows],
+    }
 
 
 async def _load_deal(
@@ -460,6 +557,10 @@ def _ensure_unique_keys(keys: list[str]) -> None:
 def _apply_review_update(row, body: BaseModel, user_id: str) -> None:
     changes = body.model_dump(exclude_unset=True)
     review_status = changes.pop("review_status")
+    if review_status == "corrected" and not changes:
+        raise HTTPException(400, "A corrected row must include at least one changed field")
+    if changes and review_status != "corrected":
+        raise HTTPException(400, "Row values may only change with review_status=corrected")
     for field_name, value in changes.items():
         setattr(row, field_name, value)
     mark_row_reviewed(row, user_id=user_id, review_status=review_status)

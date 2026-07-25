@@ -106,6 +106,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
                 area_unit="sqm",
                 base_rent_monthly=150000,
                 base_rent_annual=1800000,
+                review_status="approved",
             ),
             RentRollEntryRow(
                 tenant_id="test-tenant-456",
@@ -119,6 +120,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
                 area_unit="sqm",
                 base_rent_monthly=75000,
                 base_rent_annual=900000,
+                review_status="approved",
             ),
             RentRollEntryRow(
                 tenant_id="test-tenant-456",
@@ -131,6 +133,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
                 rentable_area=1500,
                 area_unit="sqm",
                 market_rent_monthly=50000,
+                review_status="approved",
             ),
         ])
         categories = {
@@ -154,6 +157,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
                 amount=amount,
                 normalized_amount=amount,
                 currency="ZAR",
+                review_status="approved",
             )
             for position, (category, amount) in enumerate(categories.items(), start=1)
         ])
@@ -377,3 +381,30 @@ async def test_extracted_document_with_empty_table_is_not_ready(test_client) -> 
         if not item["passed"] and item["blocking"]
     }
     assert failed == {"rent_roll_rows"}
+
+
+@pytest.mark.asyncio
+async def test_unreviewed_normalized_rows_block_underwriting(test_client) -> None:
+    from cyrenza.models import RentRollEntryRow
+
+    deal_id = await _seed_underwriting_deal(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        row = await session.scalar(
+            select(RentRollEntryRow).where(RentRollEntryRow.deal_id == deal_id)
+        )
+        row.review_status = "unreviewed"
+        await session.commit()
+
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={"cap_rate": "0.08", "annual_rate": "0.09"},
+    )
+    assert response.status_code == 409
+    failed = {
+        item["name"]
+        for item in response.json()["detail"]["readiness"]["checks"]
+        if not item["passed"] and item["blocking"]
+    }
+    assert failed == {"rent_roll_review"}

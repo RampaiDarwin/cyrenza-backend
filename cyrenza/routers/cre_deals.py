@@ -19,7 +19,7 @@ from cyrenza.cre.deal_documents import (
 from cyrenza.cre.diligence import sync_material_variance_issues
 from cyrenza.cre.queries import (
     deal_code_exists,
-    deal_summary_counts,
+    deal_transaction_summary,
     fetch_deal_documents,
     fetch_deals,
     fetch_properties,
@@ -341,16 +341,13 @@ async def get_deal(
 ) -> dict[str, Any]:
     row = await _load_deal_or_404(deal_id, auth, session)
     property_row = await session.get(PropertyRow, row.property_id) if row.property_id else None
-    document_count, open_variance_count = await deal_summary_counts(
+    summary = await deal_transaction_summary(
         session, tenant_id=auth.tenant_id, deal_id=row.id,
     )
     return {
         "deal": _serialize_deal(row),
         "property": _serialize_property(property_row) if property_row else None,
-        "summary": {
-            "document_count": document_count,
-            "open_variance_count": open_variance_count,
-        },
+        "summary": summary,
     }
 
 

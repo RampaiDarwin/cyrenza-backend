@@ -4,10 +4,17 @@ from __future__ import annotations
 from sqlalchemy import func, select, update
 
 from cyrenza.models import (
+    DealDecisionPackageRow,
+    DealDiligenceIssueRow,
     DealDocumentRow,
+    DealInvestmentDecisionRow,
     DealRow,
+    DealUnderwritingRunRow,
     DealVarianceRow,
+    LeaseRecordRow,
+    OperatingStatementLineRow,
     PropertyRow,
+    RentRollEntryRow,
     VaultFileRow,
 )
 
@@ -85,23 +92,164 @@ async def deal_code_exists(
     return row_id is not None
 
 
-async def deal_summary_counts(
+async def deal_transaction_summary(
     session, *, tenant_id: str, deal_id: str,
-) -> tuple[int, int]:
-    document_count = await session.scalar(
-        select(func.count()).select_from(DealDocumentRow).where(
+) -> dict:
+    """Return the authoritative review and decision position for one Deal."""
+    document_rows = list((await session.scalars(
+        select(DealDocumentRow).where(
             DealDocumentRow.tenant_id == tenant_id,
             DealDocumentRow.deal_id == deal_id,
         )
-    )
-    open_variance_count = await session.scalar(
+    )).all())
+    table_review = {}
+    for name, model in (
+        ("rent_roll", RentRollEntryRow),
+        ("operating_statement", OperatingStatementLineRow),
+        ("leases", LeaseRecordRow),
+    ):
+        status_counts = dict((await session.execute(
+            select(model.review_status, func.count(model.id))
+            .where(model.tenant_id == tenant_id, model.deal_id == deal_id)
+            .group_by(model.review_status)
+        )).all())
+        total = sum(status_counts.values())
+        reviewed = (
+            status_counts.get("approved", 0)
+            + status_counts.get("corrected", 0)
+        )
+        table_review[name] = {
+            "total": total,
+            "reviewed": reviewed,
+            "pending": total - reviewed,
+            "rejected": status_counts.get("rejected", 0),
+        }
+
+    open_variance_count = int(await session.scalar(
         select(func.count()).select_from(DealVarianceRow).where(
             DealVarianceRow.tenant_id == tenant_id,
             DealVarianceRow.deal_id == deal_id,
             DealVarianceRow.status == "open",
         )
+    ) or 0)
+    open_material_variance_count = int(await session.scalar(
+        select(func.count()).select_from(DealVarianceRow).where(
+            DealVarianceRow.tenant_id == tenant_id,
+            DealVarianceRow.deal_id == deal_id,
+            DealVarianceRow.status == "open",
+            DealVarianceRow.materiality == "material",
+        )
+    ) or 0)
+    open_diligence_issue_count = int(await session.scalar(
+        select(func.count()).select_from(DealDiligenceIssueRow).where(
+            DealDiligenceIssueRow.tenant_id == tenant_id,
+            DealDiligenceIssueRow.deal_id == deal_id,
+            DealDiligenceIssueRow.status.in_({"open", "in_review"}),
+        )
+    ) or 0)
+    open_blocking_issue_count = int(await session.scalar(
+        select(func.count()).select_from(DealDiligenceIssueRow).where(
+            DealDiligenceIssueRow.tenant_id == tenant_id,
+            DealDiligenceIssueRow.deal_id == deal_id,
+            DealDiligenceIssueRow.status.in_({"open", "in_review"}),
+            DealDiligenceIssueRow.severity.in_({"critical", "high"}),
+        )
+    ) or 0)
+    latest_underwriting = await session.scalar(
+        select(DealUnderwritingRunRow)
+        .where(
+            DealUnderwritingRunRow.tenant_id == tenant_id,
+            DealUnderwritingRunRow.deal_id == deal_id,
+        )
+        .order_by(DealUnderwritingRunRow.created_at.desc())
+        .limit(1)
     )
-    return int(document_count or 0), int(open_variance_count or 0)
+    latest_package = await session.scalar(
+        select(DealDecisionPackageRow)
+        .where(
+            DealDecisionPackageRow.tenant_id == tenant_id,
+            DealDecisionPackageRow.deal_id == deal_id,
+        )
+        .order_by(DealDecisionPackageRow.created_at.desc())
+        .limit(1)
+    )
+    latest_decision = await session.scalar(
+        select(DealInvestmentDecisionRow)
+        .where(
+            DealInvestmentDecisionRow.tenant_id == tenant_id,
+            DealInvestmentDecisionRow.deal_id == deal_id,
+        )
+        .order_by(DealInvestmentDecisionRow.decided_at.desc())
+        .limit(1)
+    )
+    document_kinds = {row.document_kind for row in document_rows}
+    required_documents_extracted = all(
+        any(
+            row.document_kind == kind and row.extraction_status == "extracted"
+            for row in document_rows
+        )
+        for kind in ("rent_roll", "operating_statement")
+    )
+    required_tables_reviewed = all(
+        table_review[name]["total"] > 0 and table_review[name]["pending"] == 0
+        for name in ("rent_roll", "operating_statement")
+    )
+    leases_reviewed = (
+        "lease" not in document_kinds
+        and "lease_amendment" not in document_kinds
+    ) or (
+        table_review["leases"]["total"] > 0
+        and table_review["leases"]["pending"] == 0
+    )
+    return {
+        "document_count": len(document_rows),
+        "documents_pending_extraction": sum(
+            row.extraction_status not in {"extracted", "not_applicable"}
+            for row in document_rows
+        ),
+        "documents_pending_review": sum(
+            row.review_status not in {"approved", "corrected"}
+            for row in document_rows
+        ),
+        "table_review": table_review,
+        "open_variance_count": open_variance_count,
+        "open_material_variance_count": open_material_variance_count,
+        "open_diligence_issue_count": open_diligence_issue_count,
+        "open_blocking_issue_count": open_blocking_issue_count,
+        "deal_data_ready": (
+            required_documents_extracted
+            and required_tables_reviewed
+            and leases_reviewed
+            and open_material_variance_count == 0
+            and open_blocking_issue_count == 0
+        ),
+        "latest_underwriting": (
+            {
+                "run_id": latest_underwriting.id,
+                "status": latest_underwriting.status,
+                "model_artifact_id": latest_underwriting.model_artifact_id,
+                "completed_at": latest_underwriting.completed_at,
+            }
+            if latest_underwriting else None
+        ),
+        "latest_decision_package": (
+            {
+                "package_id": latest_package.id,
+                "status": latest_package.status,
+                "recommendation": latest_package.recommendation,
+                "memo_artifact_id": latest_package.memo_artifact_id,
+            }
+            if latest_package else None
+        ),
+        "final_decision": (
+            {
+                "decision_id": latest_decision.id,
+                "decision": latest_decision.decision,
+                "decided_at": latest_decision.decided_at,
+            }
+            if latest_decision else None
+        ),
+    }
 
 
 async def find_deal_document(

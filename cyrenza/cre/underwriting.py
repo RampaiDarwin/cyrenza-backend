@@ -33,6 +33,7 @@ from cyrenza.models import (
     DealUnderwritingRunRow,
     DealUnderwritingScenarioRow,
     DealVarianceRow,
+    LeaseRecordRow,
     OperatingStatementLineRow,
     RentRollEntryRow,
 )
@@ -211,25 +212,31 @@ async def _readiness(session, deal, documents, requested):
     ]
     warnings = []
     table_specs = (
-        ("rent_roll", RentRollEntryRow),
-        ("operating_statement", OperatingStatementLineRow),
+        ("rent_roll", RentRollEntryRow, [documents["rent_roll"]]),
+        (
+            "operating_statement",
+            OperatingStatementLineRow,
+            [documents["operating_statement"]],
+        ),
+        ("lease", LeaseRecordRow, documents["leases"]),
     )
-    for name, model in table_specs:
-        document = documents[name]
-        if document is None:
+    for name, model, source_documents in table_specs:
+        source_documents = [row for row in source_documents if row is not None]
+        if not source_documents:
             continue
+        document_ids = [row.id for row in source_documents]
         total_rows = int(await session.scalar(
             select(func.count()).select_from(model).where(
                 model.tenant_id == deal.tenant_id,
                 model.deal_id == deal.id,
-                model.deal_document_id == document.id,
+                model.deal_document_id.in_(document_ids),
             )
         ) or 0)
         review_pending = int(await session.scalar(
             select(func.count()).select_from(model).where(
                 model.tenant_id == deal.tenant_id,
                 model.deal_id == deal.id,
-                model.deal_document_id == document.id,
+                model.deal_document_id.in_(document_ids),
                 model.review_status.notin_({"approved", "corrected"}),
             )
         ) or 0)
@@ -242,13 +249,9 @@ async def _readiness(session, deal, documents, requested):
         checks.append(_check(
             f"{name}_review",
             review_pending == 0,
-            False,
+            True,
             f"{review_pending} {name.replace('_', ' ')} row(s) remain unreviewed.",
         ))
-        if review_pending:
-            warnings.append(
-                f"{review_pending} {name.replace('_', ' ')} row(s) remain unreviewed."
-            )
     if not documents["leases"]:
         warnings.append("No extracted lease abstracts are included in this run snapshot.")
     if material_variances and override:

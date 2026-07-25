@@ -215,7 +215,9 @@ def _statement_header_score(row: list) -> int:
     month_hits = sum(1 for value in values if _MONTH_RE.match(value))
     label_hits = sum(
         1 for value in values
-        if value in {"account", "account name", "description", "line item", "category"}
+        if value in {
+            "account", "account name", "description", "item", "line item", "category",
+        }
     )
     total_hits = sum(1 for value in values if any(token in value for token in _TOTAL_TOKENS))
     return month_hits + label_hits * 2 + total_hits
@@ -230,7 +232,9 @@ def _statement_layout(headers: list[str]) -> dict:
     ), None)
     line_item = next((
         index for index, value in enumerate(normalized)
-        if value in {"account", "account name", "description", "line item", "category"}
+        if value in {
+            "account", "account name", "description", "item", "line item", "category",
+        }
     ), None)
     if line_item is None:
         excluded = set(months)

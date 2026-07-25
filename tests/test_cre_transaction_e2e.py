@@ -43,7 +43,7 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             property_id=property_row.id,
             name="Harbour Exchange Acquisition",
             deal_type="acquisition",
-            stage="diligence",
+            stage="due_diligence",
             currency="ZAR",
             target_price=30_000_000,
             created_by_user_id="test-user-123",
@@ -200,6 +200,22 @@ async def test_acquisition_from_documents_to_firm_intelligence(
     assert statement_result.status == "extracted"
     assert lease_result.status == "extracted"
     assert lease_result.variance_count == 1
+
+    for table_name in ("rent-roll", "operating-statement", "leases"):
+        table = await test_client.get(
+            f"/v1/deals/deal-transaction-e2e/tables/{table_name}",
+            headers=auth_headers(),
+        )
+        assert table.status_code == 200
+        reviewed = await test_client.post(
+            f"/v1/deals/deal-transaction-e2e/tables/{table_name}/review",
+            headers=auth_headers(),
+            json={
+                "row_ids": [row["id"] for row in table.json()["rows"]],
+                "review_status": "approved",
+            },
+        )
+        assert reviewed.status_code == 200, reviewed.text
 
     sync = await test_client.post(
         "/v1/deals/deal-transaction-e2e/diligence/issues/sync",

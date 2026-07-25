@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -162,3 +163,57 @@ async def test_t12_ingestion_classifies_lines_and_ties_to_rent_roll(
         assert document.extraction_status == "extracted"
         assert document.metadata_["cre_statement_header_row"] == 1
         assert document.metadata_["cre_row_count"] == 4
+
+
+@pytest.mark.asyncio
+async def test_t12_ingestion_reads_real_cre_csv_with_title_rows(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.cre.operating_statement_ingestion import (
+        ingest_operating_statement_document,
+    )
+    from cyrenza.models import DealDocumentRow, OperatingStatementLineRow
+    from cyrenza.tools.vault.tabular import _parse_csv
+
+    deal_id, document_id = await _seed_statement_package(test_client)
+    source = (
+        Path(__file__).parents[1]
+        / "scripts"
+        / "slice2_docs"
+        / "atlantic_quarter_t12_operating_statement.csv"
+    )
+    parsed = _parse_csv(source.read_bytes(), max_rows=500)
+    monkeypatch.setattr(
+        "cyrenza.tools.vault.tabular.read_tabular",
+        AsyncMock(return_value=parsed),
+    )
+
+    factory = test_client._transport.app.state.session_factory_test
+    result = await ingest_operating_statement_document(
+        document_id, session_factory=factory,
+    )
+    assert result.status == "extracted"
+    assert result.row_count == 14
+
+    async with factory() as session:
+        lines = list((await session.scalars(
+            select(OperatingStatementLineRow).where(
+                OperatingStatementLineRow.deal_id == deal_id,
+            )
+        )).all())
+        categories = {line.normalized_category for line in lines}
+        assert {
+            "rental_income",
+            "recoveries",
+            "property_tax",
+            "insurance",
+            "net_operating_income",
+        }.issubset(categories)
+
+        document = await session.get(DealDocumentRow, document_id)
+        assert document.metadata_["cre_statement_header_row"] == 2
+        assert document.metadata_["cre_statement_layout"] == {
+            "line_item": 1,
+            "months": [],
+            "total": 2,
+        }

@@ -125,6 +125,69 @@ async def test_rent_roll_table_replace_list_and_review(test_client) -> None:
     assert reviewed.json()["row"]["base_rent_monthly"] == "455000.000000"
     assert reviewed.json()["row"]["reviewed_by_user_id"] == "test-user-123"
 
+    invalid_approval = await test_client.patch(
+        f"/v1/deals/{deal_id}/tables/rent-roll/{anchor['id']}",
+        headers=auth_headers(),
+        json={"review_status": "approved", "base_rent_monthly": "460000"},
+    )
+    assert invalid_approval.status_code == 400
+
+    remaining_ids = [
+        row["id"]
+        for row in table.json()["rows"]
+        if row["id"] != anchor["id"]
+    ]
+    bulk_reviewed = await test_client.post(
+        f"/v1/deals/{deal_id}/tables/rent-roll/review",
+        headers=auth_headers(),
+        json={"row_ids": remaining_ids, "review_status": "approved"},
+    )
+    assert bulk_reviewed.status_code == 200, bulk_reviewed.text
+    assert bulk_reviewed.json()["row_count"] == 1
+    assert bulk_reviewed.json()["rows"][0]["review_status"] == "approved"
+    assert bulk_reviewed.json()["rows"][0]["reviewed_by_user_id"] == "test-user-123"
+
+    documents_response = await test_client.get(
+        f"/v1/deals/{deal_id}/documents", headers=auth_headers(),
+    )
+    rent_document = next(
+        row for row in documents_response.json()["documents"]
+        if row["document_id"] == documents["rent_roll"]
+    )
+    assert rent_document["review_status"] == "corrected"
+
+    duplicate_ids = await test_client.post(
+        f"/v1/deals/{deal_id}/tables/rent-roll/review",
+        headers=auth_headers(),
+        json={
+            "row_ids": [remaining_ids[0], remaining_ids[0]],
+            "review_status": "approved",
+        },
+    )
+    assert duplicate_ids.status_code == 400
+
+    invalid_bulk_correction = await test_client.post(
+        f"/v1/deals/{deal_id}/tables/rent-roll/review",
+        headers=auth_headers(),
+        json={"row_ids": remaining_ids, "review_status": "corrected"},
+    )
+    assert invalid_bulk_correction.status_code == 422
+
+    rejected = await test_client.post(
+        f"/v1/deals/{deal_id}/tables/rent-roll/review",
+        headers=auth_headers(),
+        json={"row_ids": remaining_ids, "review_status": "rejected"},
+    )
+    assert rejected.status_code == 200
+    documents_response = await test_client.get(
+        f"/v1/deals/{deal_id}/documents", headers=auth_headers(),
+    )
+    rent_document = next(
+        row for row in documents_response.json()["documents"]
+        if row["document_id"] == documents["rent_roll"]
+    )
+    assert rent_document["review_status"] == "rejected"
+
 
 @pytest.mark.asyncio
 async def test_operating_statement_and_lease_tables(test_client) -> None:
