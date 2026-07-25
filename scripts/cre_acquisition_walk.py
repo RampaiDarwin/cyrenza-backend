@@ -3,7 +3,8 @@
 
 The walk uploads actual CSV sources through the public Vault API and waits for
 the production CRE parsers. It does not inject extraction results or write
-directly to transaction tables.
+directly to transaction tables. Every run creates an isolated acceptance tenant;
+it cannot write Deal or Firm Intelligence records into an existing firm.
 
 Run with the backend and its dependencies available:
 
@@ -21,11 +22,6 @@ import httpx
 BASE = os.environ.get("CYRENZA_BASE_URL", "http://localhost:8000").rstrip("/")
 DOCS_DIR = pathlib.Path(__file__).resolve().parent / "slice2_docs"
 PASSWORD = "AtlanticQuarter!2026"
-EXISTING_EMAIL = os.environ.get("CRE_WALK_EMAIL", "").strip()
-EXISTING_PASSWORD = os.environ.get("CRE_WALK_PASSWORD", "").strip()
-SEED_ONLY = os.environ.get("CRE_WALK_SEED_ONLY", "").strip().lower() in {
-    "1", "true", "yes",
-}
 EXTRACTION_TIMEOUT_S = int(os.environ.get("CRE_EXTRACTION_TIMEOUT", "120"))
 
 DOCUMENTS = (
@@ -183,34 +179,21 @@ def main() -> int:
     )
     try:
         _step("1. create firm and workspace")
-        if EXISTING_EMAIL and EXISTING_PASSWORD:
-            auth_response = _require(
-                client.post(
-                    "/v1/auth/login",
-                    json={
-                        "email": EXISTING_EMAIL,
-                        "password": EXISTING_PASSWORD,
-                    },
-                ),
-                200,
-                "authenticate existing CRE workspace",
-            )
-        else:
-            auth_response = _require(
-                client.post(
-                    "/v1/auth/signup",
-                    json={
-                        "email": email,
-                        "password": PASSWORD,
-                        "first_name": "Atlantic",
-                        "last_name": "Analyst",
-                        "tenant_name": f"Atlantic Quarter Acceptance {stamp}",
-                        "industries": ["commercial_real_estate"],
-                    },
-                ),
-                201,
-                "create CRE tenant",
-            )
+        auth_response = _require(
+            client.post(
+                "/v1/auth/signup",
+                json={
+                    "email": email,
+                    "password": PASSWORD,
+                    "first_name": "Atlantic",
+                    "last_name": "Analyst",
+                    "tenant_name": f"Atlantic Quarter Acceptance {stamp}",
+                    "industries": ["commercial_real_estate"],
+                },
+            ),
+            201,
+            "create isolated CRE acceptance tenant",
+        )
         headers = {"Authorization": f"Bearer {auth_response['access_token']}"}
         workspaces = _require(
             client.get("/v1/workspaces", headers=headers),
@@ -350,23 +333,6 @@ def main() -> int:
         if min(counts.values()) < 1:
             raise WalkError(f"Normalized CRE tables are incomplete: {counts}")
         print(f"  [PASS] normalized source tables: {counts}", flush=True)
-        if SEED_ONLY:
-            _require(
-                client.post(
-                    f"/v1/deals/{deal_id}/diligence/issues/sync",
-                    headers=headers,
-                ),
-                200,
-                "seed source-linked diligence issues",
-            )
-            print(
-                "\nACQUISITION REVIEW SEED READY\n"
-                f"  deal_id: {deal_id}\n"
-                f"  normalized rows: {counts}",
-                flush=True,
-            )
-            return 0
-
         _step("4. approve normalized source tables")
         _approve_source_tables(client, deal_id, headers)
 
