@@ -16,6 +16,7 @@ from cyrenza.models import (
     ArtifactRow,
     DealApprovalCheckpointRow,
     DealDecisionPackageRow,
+    DealDiligenceIssueRow,
     DealInvestmentDecisionRow,
     DealRow,
     DealUnderwritingRunRow,
@@ -33,6 +34,7 @@ class DecisionPackageResult:
     package: DealDecisionPackageRow
     checkpoints: list[DealApprovalCheckpointRow]
     artifact: ArtifactRow
+    underwriting_memo_artifact: ArtifactRow
 
 
 async def create_decision_package(
@@ -47,6 +49,10 @@ async def create_decision_package(
         raise DecisionPackageConflictError(
             "A completed underwriting run for this deal is required",
         )
+    if underwriting_run.review_status != "approved":
+        raise DecisionPackageConflictError(
+            "The underwriting run must be approved before creating a decision package",
+        )
     scenarios = list((await session.scalars(
         select(DealUnderwritingScenarioRow)
         .where(DealUnderwritingScenarioRow.underwriting_run_id == underwriting_run.id)
@@ -56,6 +62,23 @@ async def create_decision_package(
         raise DecisionPackageConflictError(
             "The underwriting run must contain base, downside, and upside scenarios",
         )
+    diligence_issues = list((await session.scalars(
+        select(DealDiligenceIssueRow)
+        .where(
+            DealDiligenceIssueRow.tenant_id == deal.tenant_id,
+            DealDiligenceIssueRow.deal_id == deal.id,
+        )
+        .order_by(
+            DealDiligenceIssueRow.severity.desc(),
+            DealDiligenceIssueRow.created_at,
+        )
+    )).all())
+    payload = _complete_decision_payload(
+        deal=deal,
+        payload=payload,
+        scenarios=scenarios,
+        diligence_issues=diligence_issues,
+    )
     package = DealDecisionPackageRow(
         tenant_id=deal.tenant_id,
         workspace_id=deal.workspace_id,
@@ -87,6 +110,14 @@ async def create_decision_package(
     session.add_all(checkpoints)
     await session.flush()
     try:
+        underwriting_memo = await _persist_underwriting_memo(
+            session,
+            deal=deal,
+            package=package,
+            underwriting_run=underwriting_run,
+            scenarios=scenarios,
+            diligence_issues=diligence_issues,
+        )
         artifact = await _persist_ic_memo(
             session,
             deal=deal,
@@ -94,6 +125,7 @@ async def create_decision_package(
             underwriting_run=underwriting_run,
             scenarios=scenarios,
             checkpoints=checkpoints,
+            diligence_issues=diligence_issues,
         )
     # rationale: package generation failures must persist on the durable package audit row
     except Exception as exc:
@@ -102,13 +134,17 @@ async def create_decision_package(
         await session.commit()
         raise
     package.memo_artifact_id = artifact.id
+    package.underwriting_memo_artifact_id = underwriting_memo.id
     package.status = "pending_approval"
     package.submitted_at = datetime.now(UTC)
     deal.stage = "committee"
     await session.commit()
     await session.refresh(package)
     return DecisionPackageResult(
-        package=package, checkpoints=checkpoints, artifact=artifact,
+        package=package,
+        checkpoints=checkpoints,
+        artifact=artifact,
+        underwriting_memo_artifact=underwriting_memo,
     )
 
 
@@ -248,6 +284,75 @@ async def finalize_investment_decision(
     return row
 
 
+def _complete_decision_payload(*, deal, payload, scenarios, diligence_issues):
+    scenario_by_name = {row.scenario_name: row for row in scenarios}
+    base = scenario_by_name["base"].metrics
+    downside = scenario_by_name["downside"].metrics
+    completed = dict(payload)
+    if not completed.get("executive_summary"):
+        completed["executive_summary"] = (
+            f"The approved underwriting for {deal.name} supports a "
+            f"{completed['recommendation']} recommendation. The base case produces "
+            f"year-one NOI of {deal.currency} {float(base.get('net_operating_income') or 0):,.0f}, "
+            f"levered IRR of {_percent(base.get('levered_irr'))}, and an equity multiple "
+            f"of {_multiple(base.get('equity_multiple'))}. The downside case produces "
+            f"levered IRR of {_percent(downside.get('levered_irr'))}."
+        )
+    if not completed.get("investment_thesis"):
+        completed["investment_thesis"] = [
+            (
+                f"The approved base case generates {_percent(base.get('levered_irr'))} "
+                f"levered IRR and {_multiple(base.get('equity_multiple'))} equity multiple."
+            ),
+            (
+                f"Year-one NOI of {deal.currency} "
+                f"{float(base.get('net_operating_income') or 0):,.0f} supports a "
+                f"{_percent(base.get('going_in_cap_rate'))} going-in yield."
+            ),
+        ]
+    if not completed.get("key_risks"):
+        issue_risks = [
+            {
+                "risk": issue.title,
+                "severity": issue.severity if issue.severity in {
+                    "low", "moderate", "high", "critical",
+                } else "moderate",
+                "mitigant": (
+                    issue.recommendation or issue.resolution
+                    or "Resolve or expressly accept the diligence issue before commitment."
+                ),
+            }
+            for issue in diligence_issues
+            if issue.status in {"open", "in_review"}
+        ]
+        completed["key_risks"] = issue_risks[:20] or [{
+            "risk": (
+                "Returns remain sensitive to the downside rent, vacancy, expense, "
+                "debt-rate, and exit-cap assumptions."
+            ),
+            "severity": "moderate",
+            "mitigant": (
+                "Retain the approved downside case as the minimum committee stress case."
+            ),
+        }]
+    if not completed.get("conditions"):
+        completed["conditions"] = [
+            issue.recommendation or f"Resolve diligence issue: {issue.title}."
+            for issue in diligence_issues
+            if issue.status in {"open", "in_review"}
+            and issue.severity in {"high", "critical"}
+        ][:20]
+    return completed
+
+
+def _percent(value):
+    return "N/A" if value is None else f"{float(value):.2%}"
+
+
+def _multiple(value):
+    return "N/A" if value is None else f"{float(value):.2f}x"
+
+
 async def _persist_ic_memo(
     session,
     *,
@@ -256,6 +361,7 @@ async def _persist_ic_memo(
     underwriting_run,
     scenarios,
     checkpoints,
+    diligence_issues,
 ):
     from cyrenza.vault.storage import store_artifact
 
@@ -268,6 +374,7 @@ async def _persist_ic_memo(
         underwriting_run=underwriting_run,
         scenarios=scenarios,
         checkpoints=checkpoints,
+        diligence_issues=diligence_issues,
     )
     storage_path, download_url = await store_artifact(
         artifact_id=artifact_id,
@@ -295,34 +402,98 @@ async def _persist_ic_memo(
             "underwriting_model_artifact_id": underwriting_run.model_artifact_id,
             "source_snapshot": underwriting_run.source_snapshot,
             "recommendation": package.recommendation,
+            "diligence_issue_count": len(diligence_issues),
         },
     )
     session.add(artifact)
     await session.flush()
-    for ordinal, (kind, source) in enumerate(
-        _snapshot_sources(underwriting_run.source_snapshot),
-    ):
-        session.add(ArtifactProvenanceRow(
-            artifact_id=artifact.id,
-            tenant_id=deal.tenant_id,
-            marker_id=f"deal-source:{source['deal_document_id']}",
-            source_file_id=source["vault_file_id"],
-            source_type="vault",
-            ordinal=ordinal,
-            resolution_status="resolved",
-            provenance_detail={
-                "document_kind": kind,
-                "deal_document_id": source["deal_document_id"],
-                "decision_package_id": package.id,
-                "underwriting_run_id": underwriting_run.id,
-            },
-        ))
+    claims = _decision_claims(package, scenarios, diligence_issues)
+    _persist_claim_provenance(
+        session,
+        artifact=artifact,
+        tenant_id=deal.tenant_id,
+        source_snapshot=underwriting_run.source_snapshot,
+        underwriting_run_id=underwriting_run.id,
+        decision_package_id=package.id,
+        claims=claims,
+    )
+    await session.flush()
+    return artifact
+
+
+async def _persist_underwriting_memo(
+    session,
+    *,
+    deal,
+    package,
+    underwriting_run,
+    scenarios,
+    diligence_issues,
+):
+    from cyrenza.vault.storage import store_artifact
+
+    title = f"{deal.name} - Underwriting Memo"
+    artifact_id = str(uuid.uuid4())
+    file_bytes = _build_underwriting_memo(
+        title=title,
+        deal=deal,
+        underwriting_run=underwriting_run,
+        scenarios=scenarios,
+        diligence_issues=diligence_issues,
+    )
+    storage_path, download_url = await store_artifact(
+        artifact_id=artifact_id,
+        filename=f"{_slugify(title)}.docx",
+        content=file_bytes,
+        tenant_id=deal.tenant_id,
+    )
+    artifact = ArtifactRow(
+        id=artifact_id,
+        tenant_id=deal.tenant_id,
+        conversation_id=None,
+        workspace_id=deal.workspace_id,
+        deal_id=deal.id,
+        title=title,
+        format="docx",
+        storage_path=storage_path,
+        size_bytes=len(file_bytes),
+        download_url=download_url,
+        artifact_type="underwriting_memo",
+        audience="internal",
+        review_status="not_reviewed",
+        metadata_={
+            "decision_package_id": package.id,
+            "underwriting_run_id": underwriting_run.id,
+            "underwriting_model_artifact_id": underwriting_run.model_artifact_id,
+            "source_snapshot": underwriting_run.source_snapshot,
+            "underwriting_review_status": underwriting_run.review_status,
+            "diligence_issue_count": len(diligence_issues),
+        },
+    )
+    session.add(artifact)
+    await session.flush()
+    _persist_claim_provenance(
+        session,
+        artifact=artifact,
+        tenant_id=deal.tenant_id,
+        source_snapshot=underwriting_run.source_snapshot,
+        underwriting_run_id=underwriting_run.id,
+        decision_package_id=package.id,
+        claims=_underwriting_claims(scenarios, diligence_issues),
+    )
     await session.flush()
     return artifact
 
 
 def _build_ic_memo(
-    *, title, deal, package, underwriting_run, scenarios, checkpoints,
+    *,
+    title,
+    deal,
+    package,
+    underwriting_run,
+    scenarios,
+    checkpoints,
+    diligence_issues,
 ) -> bytes:
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -376,6 +547,8 @@ def _build_ic_memo(
 
     document.add_heading("Conditions Precedent", level=1)
     _add_bullets(document, package.conditions or ["None proposed by the deal team."])
+    document.add_heading("Diligence Issue Summary", level=1)
+    _add_diligence_table(document, diligence_issues)
     document.add_heading("Open Review Items", level=1)
     _add_bullets(
         document,
@@ -421,6 +594,62 @@ def _build_ic_memo(
     return output.getvalue()
 
 
+def _build_underwriting_memo(
+    *, title, deal, underwriting_run, scenarios, diligence_issues,
+) -> bytes:
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Inches, Pt
+
+    document = Document()
+    section = document.sections[0]
+    section.top_margin = Inches(0.65)
+    section.bottom_margin = Inches(0.65)
+    document.styles["Normal"].font.name = "Aptos"
+    document.styles["Normal"].font.size = Pt(10)
+    heading = document.add_heading(title, 0)
+    heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    document.add_paragraph(
+        f"{deal.currency} | Approved run {underwriting_run.id}",
+    ).alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+    scenario_by_name = {row.scenario_name: row for row in scenarios}
+    document.add_heading("Underwriting Summary", level=1)
+    _add_scenario_table(document, scenario_by_name, deal.currency)
+    document.add_heading("Base Case Annual Cash Flow", level=1)
+    _add_cash_flow_table(
+        document,
+        scenario_by_name["base"].metrics.get("cash_flow") or [],
+        deal.currency,
+    )
+    document.add_heading("Debt Schedule", level=1)
+    _add_debt_table(
+        document,
+        scenario_by_name["base"].metrics.get("debt_schedule") or [],
+        deal.currency,
+    )
+    document.add_heading("Lease Rollover", level=1)
+    _add_rollover_table(
+        document,
+        scenario_by_name["base"].metrics.get("lease_rollover") or [],
+        deal.currency,
+    )
+    document.add_heading("Diligence Issue Summary", level=1)
+    _add_diligence_table(document, diligence_issues)
+    document.add_heading("Review Controls", level=1)
+    _add_bullets(document, [
+        f"Underwriting review: {underwriting_run.review_status}.",
+        f"Reviewed by: {underwriting_run.reviewed_by_user_id or 'Not recorded'}.",
+        f"Review note: {underwriting_run.review_note or 'None'}.",
+        *(underwriting_run.warnings or []),
+    ])
+    document.add_heading("Sources And Audit Trail", level=1)
+    _add_source_table(document, underwriting_run.source_snapshot)
+    output = io.BytesIO()
+    document.save(output)
+    return output.getvalue()
+
+
 def _add_scenario_table(document, scenarios, currency):
     table = document.add_table(rows=1, cols=4)
     table.style = "Table Grid"
@@ -438,6 +667,10 @@ def _add_scenario_table(document, scenarios, currency):
         ("debt_yield", "Debt Yield", "percent"),
         ("equity_required", "Equity Required", "money"),
         ("cash_on_cash", "Year 1 Cash-on-Cash", "percent"),
+        ("levered_irr", "Levered IRR", "percent"),
+        ("unlevered_irr", "Unlevered IRR", "percent"),
+        ("equity_multiple", "Equity Multiple", "ratio"),
+        ("gross_sale_price", "Gross Sale Price", "money"),
     )
     for key, label, kind in metric_labels:
         cells = table.add_row().cells
@@ -445,6 +678,223 @@ def _add_scenario_table(document, scenarios, currency):
         for index, name in enumerate(("base", "downside", "upside"), start=1):
             value = scenarios[name].metrics.get(key)
             cells[index].text = _format_metric(value, kind, currency)
+
+
+def _add_cash_flow_table(document, rows, currency):
+    table = document.add_table(rows=1, cols=6)
+    table.style = "Table Grid"
+    for cell, text in zip(
+        table.rows[0].cells,
+        ("Year", "NOI", "TI / LC / CapEx", "Debt Service", "Unlevered", "Levered"),
+        strict=True,
+    ):
+        cell.text = text
+    for row in rows:
+        cells = table.add_row().cells
+        costs = sum(float(row.get(key) or 0) for key in (
+            "tenant_improvements", "leasing_commissions", "recurring_capex",
+        ))
+        values = (
+            row.get("year"),
+            _format_metric(row.get("net_operating_income"), "money", currency),
+            _format_metric(costs, "money", currency),
+            _format_metric(row.get("debt_service"), "money", currency),
+            _format_metric(row.get("unlevered_cash_flow"), "money", currency),
+            _format_metric(row.get("levered_cash_flow"), "money", currency),
+        )
+        for cell, value in zip(cells, values, strict=True):
+            cell.text = str(value)
+
+
+def _add_debt_table(document, rows, currency):
+    table = document.add_table(rows=1, cols=6)
+    table.style = "Table Grid"
+    for cell, text in zip(
+        table.rows[0].cells,
+        ("Year", "Facility", "Opening", "Interest", "Principal", "Ending"),
+        strict=True,
+    ):
+        cell.text = text
+    for row in rows:
+        cells = table.add_row().cells
+        values = (
+            row.get("year"),
+            row.get("facility"),
+            _format_metric(row.get("opening_balance"), "money", currency),
+            _format_metric(row.get("interest"), "money", currency),
+            _format_metric(row.get("principal"), "money", currency),
+            _format_metric(row.get("ending_balance"), "money", currency),
+        )
+        for cell, value in zip(cells, values, strict=True):
+            cell.text = str(value)
+
+
+def _add_rollover_table(document, rows, currency):
+    table = document.add_table(rows=1, cols=6)
+    table.style = "Table Grid"
+    for cell, text in zip(
+        table.rows[0].cells,
+        ("Year", "Expiries", "Expiring Rent", "Downtime Loss", "TI", "LC"),
+        strict=True,
+    ):
+        cell.text = text
+    for row in rows:
+        cells = table.add_row().cells
+        values = (
+            row.get("year"),
+            row.get("expiring_lease_count"),
+            _format_metric(row.get("expiring_rent"), "money", currency),
+            _format_metric(row.get("downtime_loss"), "money", currency),
+            _format_metric(row.get("tenant_improvements"), "money", currency),
+            _format_metric(row.get("leasing_commissions"), "money", currency),
+        )
+        for cell, value in zip(cells, values, strict=True):
+            cell.text = str(value)
+
+
+def _add_diligence_table(document, issues):
+    table = document.add_table(rows=1, cols=5)
+    table.style = "Table Grid"
+    for cell, text in zip(
+        table.rows[0].cells,
+        ("Issue", "Severity", "Status", "Impact", "Recommendation"),
+        strict=True,
+    ):
+        cell.text = text
+    if not issues:
+        cells = table.add_row().cells
+        cells[0].text = "No diligence issues recorded."
+        return
+    for issue in issues:
+        cells = table.add_row().cells
+        values = (
+            issue.title,
+            issue.severity.title(),
+            issue.status.replace("_", " ").title(),
+            issue.impact or issue.description,
+            issue.recommendation or issue.resolution or "No action recorded.",
+        )
+        for cell, value in zip(cells, values, strict=True):
+            cell.text = str(value)
+
+
+def _add_source_table(document, snapshot):
+    table = document.add_table(rows=1, cols=3)
+    table.style = "Table Grid"
+    for cell, text in zip(
+        table.rows[0].cells,
+        ("Document Kind", "Deal Document ID", "Vault File ID"),
+        strict=True,
+    ):
+        cell.text = text
+    for kind, source in _snapshot_sources(snapshot):
+        cells = table.add_row().cells
+        cells[0].text = kind.replace("_", " ").title()
+        cells[1].text = source["deal_document_id"]
+        cells[2].text = source["vault_file_id"]
+
+
+def _underwriting_claims(scenarios, diligence_issues):
+    claims = []
+    keys = (
+        "net_operating_income", "max_loan", "levered_irr", "unlevered_irr",
+        "equity_multiple", "gross_sale_price", "ending_debt_balance",
+    )
+    for scenario in scenarios:
+        for key in keys:
+            claims.append({
+                "claim_key": f"{scenario.scenario_name}.{key}",
+                "claim_type": "calculation",
+                "value": scenario.metrics.get(key),
+            })
+    for issue in diligence_issues:
+        claims.append({
+            "claim_key": f"diligence.{issue.id}",
+            "claim_type": "diligence_issue",
+            "text": issue.title,
+            "value": issue.impact,
+            "sources": [
+                item for item in (issue.evidence or [])
+                if isinstance(item, dict) and item.get("vault_file_id")
+            ],
+        })
+    return claims
+
+
+def _decision_claims(package, scenarios, diligence_issues):
+    claims = _underwriting_claims(scenarios, diligence_issues)
+    claims.append({
+        "claim_key": "decision.executive_summary",
+        "claim_type": "analyst_claim",
+        "text": package.executive_summary,
+    })
+    for index, text in enumerate(package.investment_thesis, start=1):
+        claims.append({
+            "claim_key": f"decision.thesis.{index}",
+            "claim_type": "analyst_claim",
+            "text": text,
+        })
+    for index, risk in enumerate(package.key_risks, start=1):
+        claims.append({
+            "claim_key": f"decision.risk.{index}",
+            "claim_type": "risk",
+            "text": risk["risk"],
+            "value": risk.get("mitigant"),
+        })
+    for index, text in enumerate(package.conditions, start=1):
+        claims.append({
+            "claim_key": f"decision.condition.{index}",
+            "claim_type": "approval_condition",
+            "text": text,
+        })
+    return claims
+
+
+def _persist_claim_provenance(
+    session,
+    *,
+    artifact,
+    tenant_id,
+    source_snapshot,
+    underwriting_run_id,
+    decision_package_id,
+    claims,
+):
+    snapshot_sources = [
+        {
+            "document_kind": kind,
+            "deal_document_id": source["deal_document_id"],
+            "vault_file_id": source["vault_file_id"],
+        }
+        for kind, source in _snapshot_sources(source_snapshot)
+    ]
+    ordinal = 0
+    for claim_index, claim in enumerate(claims, start=1):
+        sources = claim.get("sources") or snapshot_sources
+        for source_index, source in enumerate(sources, start=1):
+            file_id = source.get("vault_file_id")
+            if not file_id:
+                continue
+            session.add(ArtifactProvenanceRow(
+                artifact_id=artifact.id,
+                tenant_id=tenant_id,
+                marker_id=f"claim:{claim_index}:{source_index}",
+                source_file_id=file_id,
+                source_type="vault",
+                ordinal=ordinal,
+                resolution_status="resolved",
+                provenance_detail={
+                    "claim_key": claim["claim_key"],
+                    "claim_type": claim["claim_type"],
+                    "claim_text": claim.get("text"),
+                    "claim_value": claim.get("value"),
+                    "document_kind": source.get("document_kind"),
+                    "deal_document_id": source.get("deal_document_id"),
+                    "underwriting_run_id": underwriting_run_id,
+                    "decision_package_id": decision_package_id,
+                },
+            ))
+            ordinal += 1
 
 
 def _format_metric(value, kind, currency):

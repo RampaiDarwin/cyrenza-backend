@@ -926,6 +926,9 @@ class DealDecisionPackageRow(Base):
     memo_artifact_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("artifacts.id", ondelete="SET NULL"), nullable=True,
     )
+    underwriting_memo_artifact_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("artifacts.id", ondelete="SET NULL"), nullable=True,
+    )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     submitted_by_user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id"), nullable=False,

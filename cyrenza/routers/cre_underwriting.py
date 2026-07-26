@@ -14,6 +14,7 @@ from cyrenza.app_utils import require_workspace_member
 from cyrenza.cre.underwriting import (
     UnderwritingReadinessError,
     execute_acquisition_underwriting,
+    refresh_underwriting_workbook_review,
 )
 from cyrenza.models import (
     ArtifactRow,
@@ -50,6 +51,25 @@ class UnderwritingRunRequest(BaseModel):
     upfront_capex: Decimal = Field(Decimal("0"), ge=0)
     financing_fees: Decimal = Field(Decimal("0"), ge=0)
     include_signed_not_commenced: bool = False
+    hold_years: int = Field(5, ge=1, le=15)
+    rent_growth_rate: Decimal = Field(Decimal("0.03"), ge=-Decimal("0.25"), le=Decimal("0.25"))
+    market_rent_growth_rate: Decimal = Field(Decimal("0.03"), ge=-Decimal("0.25"), le=Decimal("0.25"))
+    other_income_growth_rate: Decimal = Field(Decimal("0.03"), ge=-Decimal("0.25"), le=Decimal("0.25"))
+    expense_growth_rate: Decimal = Field(Decimal("0.04"), ge=-Decimal("0.25"), le=Decimal("0.25"))
+    renewal_probability: Decimal = Field(Decimal("0.65"), ge=0, le=1)
+    downtime_months: int = Field(6, ge=0, le=36)
+    tenant_improvements_per_area: Decimal = Field(Decimal("0"), ge=0)
+    leasing_commission_rate: Decimal = Field(Decimal("0.05"), ge=0, le=1)
+    recurring_capex_annual: Decimal = Field(Decimal("0"), ge=0)
+    exit_cap_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.25"))
+    sale_cost_rate: Decimal = Field(Decimal("0.02"), ge=0, le=Decimal("0.25"))
+    refinance_year: int | None = Field(None, ge=1, le=14)
+    refinance_ltv: Decimal = Field(Decimal("0.60"), gt=0, le=Decimal("0.95"))
+    refinance_cap_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.25"))
+    refinance_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.50"))
+    refinance_amort_years: int | None = Field(None, ge=1, le=50)
+    refinance_interest_only: bool = False
+    refinance_cost_rate: Decimal = Field(Decimal("0.01"), ge=0, le=Decimal("0.25"))
     variance_override_reason: str | None = Field(None, min_length=10, max_length=4000)
     diligence_override_reason: str | None = Field(None, min_length=10, max_length=4000)
     assumption_override_reason: str | None = Field(None, min_length=10, max_length=4000)
@@ -65,6 +85,14 @@ class UnderwritingRunRequest(BaseModel):
     upside_opex_delta: Decimal | None = Field(None, ge=0, lt=1)
     upside_cap_delta: Decimal | None = Field(None, ge=0, lt=1)
     upside_rate_delta: Decimal | None = Field(None, ge=0, le=Decimal("0.25"))
+    downside_growth_delta: Decimal = Field(Decimal("0.01"), ge=0, le=Decimal("0.25"))
+    downside_renewal_delta: Decimal = Field(Decimal("0.15"), ge=0, le=1)
+    downside_downtime_months: int = Field(3, ge=0, le=24)
+    downside_exit_cap_delta: Decimal = Field(Decimal("0.005"), ge=0, le=Decimal("0.10"))
+    upside_growth_delta: Decimal = Field(Decimal("0.005"), ge=0, le=Decimal("0.25"))
+    upside_renewal_delta: Decimal = Field(Decimal("0.10"), ge=0, le=1)
+    upside_downtime_months: int = Field(2, ge=0, le=24)
+    upside_exit_cap_delta: Decimal = Field(Decimal("0.0025"), ge=0, le=Decimal("0.10"))
 
     @model_validator(mode="after")
     def require_reason_for_source_overrides(self):
@@ -79,6 +107,12 @@ class UnderwritingRunRequest(BaseModel):
                     "assumption_override_reason is required when overriding "
                     "rent-roll or operating-statement assumptions"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def validate_refinance_timing(self):
+        if self.refinance_year is not None and self.refinance_year >= self.hold_years:
+            raise ValueError("refinance_year must be earlier than hold_years")
         return self
 
 
@@ -108,7 +142,7 @@ async def create_underwriting_run(
             session,
             deal=deal,
             user_id=auth.user_id,
-            requested=body.model_dump(exclude_none=True),
+            requested=body.model_dump(exclude_none=True, exclude_unset=True),
         )
     except UnderwritingReadinessError as exc:
         raise HTTPException(
@@ -185,6 +219,9 @@ async def review_underwriting_run(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
+    await require_workspace_member(
+        deal.workspace_id, auth, session, min_role="editor",
+    )
     run = await session.get(DealUnderwritingRunRow, run_id)
     if run is None or run.tenant_id != auth.tenant_id or run.deal_id != deal.id:
         raise HTTPException(404, "Underwriting run not found")
@@ -196,6 +233,11 @@ async def review_underwriting_run(
     run.review_note = (body.note or "").strip() or None
     run.reviewed_by_user_id = auth.user_id
     run.reviewed_at = datetime.now(UTC)
+    await refresh_underwriting_workbook_review(
+        session,
+        deal=deal,
+        run=run,
+    )
     await session.commit()
     await session.refresh(run)
     return {"run": _serialize_run(run)}

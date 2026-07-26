@@ -48,9 +48,9 @@ class CheckpointInput(_StrictModel):
 class DecisionPackageCreate(_StrictModel):
     underwriting_run_id: str = Field(..., min_length=1, max_length=36)
     recommendation: Literal["approve", "decline", "conditional"]
-    executive_summary: str = Field(..., min_length=50, max_length=10000)
-    investment_thesis: list[str] = Field(..., min_length=1, max_length=12)
-    key_risks: list[RiskInput] = Field(..., min_length=1, max_length=20)
+    executive_summary: str | None = Field(None, min_length=50, max_length=10000)
+    investment_thesis: list[str] = Field(default_factory=list, max_length=12)
+    key_risks: list[RiskInput] = Field(default_factory=list, max_length=20)
     conditions: list[str] = Field(default_factory=list, max_length=20)
     checkpoints: list[CheckpointInput] = Field(..., min_length=1, max_length=12)
 
@@ -109,6 +109,9 @@ async def submit_decision_package(
         "package": _serialize_package(result.package),
         "checkpoints": [_serialize_checkpoint(row) for row in result.checkpoints],
         "artifact": _serialize_artifact(result.artifact),
+        "underwriting_memo_artifact": _serialize_artifact(
+            result.underwriting_memo_artifact
+        ),
     }
 
 
@@ -154,11 +157,19 @@ async def get_decision_package(
         await session.get(ArtifactRow, package.memo_artifact_id)
         if package.memo_artifact_id else None
     )
+    underwriting_memo_artifact = (
+        await session.get(ArtifactRow, package.underwriting_memo_artifact_id)
+        if package.underwriting_memo_artifact_id else None
+    )
     return {
         "package": _serialize_package(package),
         "checkpoints": [_serialize_checkpoint(row) for row in checkpoints],
         "decision": _serialize_decision(decision) if decision else None,
         "artifact": _serialize_artifact(artifact) if artifact else None,
+        "underwriting_memo_artifact": (
+            _serialize_artifact(underwriting_memo_artifact)
+            if underwriting_memo_artifact else None
+        ),
     }
 
 
@@ -274,6 +285,7 @@ def _serialize_package(row):
         "key_risks": row.key_risks or [],
         "conditions": row.conditions or [],
         "memo_artifact_id": row.memo_artifact_id,
+        "underwriting_memo_artifact_id": row.underwriting_memo_artifact_id,
         "error": row.error,
         "submitted_by_user_id": row.submitted_by_user_id,
         "submitted_at": row.submitted_at,

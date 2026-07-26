@@ -62,6 +62,9 @@ async def _seed_completed_underwriting(test_client) -> tuple[str, str]:
             workspace_id="test-ws-001",
             deal_id=deal.id,
             status="completed",
+            review_status="approved",
+            reviewed_by_user_id="test-user-123",
+            reviewed_at=datetime.now(UTC),
             source_snapshot={
                 "rent_roll": {
                     "deal_document_id": "document-ic-rent-roll",
@@ -197,6 +200,10 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     artifact_id = payload["artifact"]["artifact_id"]
     assert payload["package"]["status"] == "pending_approval"
     assert payload["artifact"]["format"] == "docx"
+    assert payload["underwriting_memo_artifact"]["format"] == "docx"
+    assert payload["package"]["underwriting_memo_artifact_id"] == payload[
+        "underwriting_memo_artifact"
+    ]["artifact_id"]
     assert [row["status"] for row in payload["checkpoints"]] == ["pending", "pending"]
     memo = Document(io.BytesIO(stored["content"]))
     text = "\n".join(paragraph.text for paragraph in memo.paragraphs)
@@ -204,7 +211,7 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     assert "Underwriting Summary" in text
     assert "Approval Checkpoints" in text
     assert "Sources And Audit Trail" in text
-    assert len(memo.tables) == 4
+    assert len(memo.tables) == 5
 
     premature = await test_client.post(
         f"/v1/deals/{deal_id}/decision-packages/{package_id}/finalize",
@@ -279,6 +286,16 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     assert {row["detail"]["document_kind"] for row in provenance.json()} == {
         "rent_roll", "operating_statement",
     }
+    assert all(row["detail"]["claim_key"] for row in provenance.json())
+    assert all(row["open_url"].endswith("/signed-url") for row in provenance.json())
+    underwriting_provenance = await test_client.get(
+        f"/v1/artifacts/{payload['underwriting_memo_artifact']['artifact_id']}/provenance",
+        headers=auth_headers(),
+    )
+    assert underwriting_provenance.status_code == 200
+    assert {
+        row["detail"]["claim_type"] for row in underwriting_provenance.json()
+    } >= {"calculation"}
 
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
@@ -492,6 +509,62 @@ async def test_package_requires_completed_underwriting_run(test_client) -> None:
         },
     )
     assert response.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_package_requires_approval_and_can_generate_decision_content(
+    test_client, monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from cyrenza.models import DealUnderwritingRunRow
+
+    deal_id, run_id = await _seed_completed_underwriting(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        run = await session.get(DealUnderwritingRunRow, run_id)
+        run.review_status = "pending"
+        run.reviewed_by_user_id = None
+        run.reviewed_at = None
+        await session.commit()
+
+    minimal = {
+        "underwriting_run_id": run_id,
+        "recommendation": "conditional",
+        "checkpoints": [{
+            "name": "Investment Committee",
+            "assigned_user_id": "test-user-123",
+        }],
+    }
+    blocked = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages",
+        headers=auth_headers(),
+        json=minimal,
+    )
+    assert blocked.status_code == 409
+    assert "must be approved" in blocked.text
+
+    review = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs/{run_id}/review",
+        headers=auth_headers(),
+        json={"review_status": "approved", "note": "Approved for package generation."},
+    )
+    assert review.status_code == 200
+    monkeypatch.setattr(
+        "cyrenza.vault.storage.store_artifact",
+        AsyncMock(return_value=("artifacts/test/output", "https://signed/output")),
+    )
+    generated = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages",
+        headers=auth_headers(),
+        json=minimal,
+    )
+    assert generated.status_code == 201, generated.text
+    package = generated.json()["package"]
+    assert "approved underwriting" in package["executive_summary"].lower()
+    assert len(package["investment_thesis"]) >= 2
+    assert package["key_risks"]
+    assert generated.json()["underwriting_memo_artifact"]["artifact_id"]
 
 
 @pytest.mark.asyncio

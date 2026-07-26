@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+from datetime import date
 from unittest.mock import AsyncMock
 
 import pytest
@@ -74,6 +75,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
             deal_id=deal.id,
             vault_file_id=rent_file.id,
             document_kind="rent_roll",
+            as_of_date=date(2026, 6, 30),
             extraction_status="extracted",
             is_primary=True,
             linked_by_user_id="test-user-123",
@@ -106,6 +108,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
                 area_unit="sqm",
                 base_rent_monthly=150000,
                 base_rent_annual=1800000,
+                lease_expiration_date=date(2028, 6, 30),
                 review_status="approved",
             ),
             RentRollEntryRow(
@@ -120,6 +123,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
                 area_unit="sqm",
                 base_rent_monthly=75000,
                 base_rent_annual=900000,
+                lease_expiration_date=date(2030, 6, 30),
                 review_status="approved",
             ),
             RentRollEntryRow(
@@ -226,10 +230,24 @@ async def test_verified_deal_runs_scenarios_and_persists_live_model(
     workbook = load_workbook(io.BytesIO(stored["content"]))
     assert workbook["Model"]["B13"].value == "=MIN(LTVLoan,DSCRLoan,DYLoan)"
     assert workbook.sheetnames == [
-        "Assumptions", "Model", "Sensitivity", "Scenario Summary", "Sources",
+        "Assumptions", "Model", "Sensitivity", "Lease Rollover",
+        "Debt Schedule", "Cash Flow", "Scenario Summary",
+        "Assumption Provenance", "Sources", "Review",
     ]
     assert workbook["Sources"]["B2"].value == "document-underwriting-rent"
     assert workbook["Scenario Summary"]["A2"].value == "base"
+    assert workbook["Cash Flow"]["B3"].value == "=GPR_Annual"
+    assert workbook["Cash Flow"]["R2"].value.startswith("=-(PurchasePrice")
+    assert workbook["Debt Schedule"]["C2"].value == "=MaxLoan"
+    assert workbook["Lease Rollover"]["A2"].value == 2
+    assert workbook["Review"]["B3"].value == "pending"
+    assert len(scenarios["base"]["metrics"]["cash_flow"]) == 5
+    assert len(scenarios["base"]["metrics"]["debt_schedule"]) == 5
+    assert (
+        scenarios["downside"]["metrics"]["levered_irr"]
+        < scenarios["base"]["metrics"]["levered_irr"]
+        < scenarios["upside"]["metrics"]["levered_irr"]
+    )
 
     run_id = payload["run"]["run_id"]
     detail = await test_client.get(
@@ -460,9 +478,12 @@ async def test_underwriting_models_costs_io_and_rate_stress_and_locks_review(
     test_client, monkeypatch,
 ) -> None:
     deal_id = await _seed_underwriting_deal(test_client)
+    storage = AsyncMock(
+        return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx"),
+    )
     monkeypatch.setattr(
         "cyrenza.vault.storage.store_artifact",
-        AsyncMock(return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx")),
+        storage,
     )
     response = await test_client.post(
         f"/v1/deals/{deal_id}/underwriting/runs",
@@ -500,6 +521,8 @@ async def test_underwriting_models_costs_io_and_rate_stress_and_locks_review(
     assert review.status_code == 200, review.text
     assert review.json()["run"]["review_status"] == "approved"
     assert review.json()["run"]["reviewed_by_user_id"] == "test-user-123"
+    refreshed = load_workbook(io.BytesIO(storage.call_args.kwargs["content"]))
+    assert refreshed["Review"]["B3"].value == "approved"
     repeated = await test_client.post(
         f"/v1/deals/{deal_id}/underwriting/runs/{run_id}/review",
         headers=auth_headers(),

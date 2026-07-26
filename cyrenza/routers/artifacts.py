@@ -224,6 +224,10 @@ async def get_artifact_provenance(
             "source_type": r.source_type,
             "chunk_id": r.chunk_id,
             "source_file_id": r.source_file_id,
+            "open_url": (
+                f"/v1/vault/files/{r.source_file_id}/signed-url"
+                if r.source_file_id else None
+            ),
             "page": r.page,
             "line_range": r.line_range,
             "quoted_text": r.quoted_text,

@@ -277,6 +277,15 @@ async def test_acquisition_from_documents_to_firm_intelligence(
     assert underwriting.status_code == 201, underwriting.text
     run_id = underwriting.json()["run"]["run_id"]
     assert underwriting.json()["run"]["status"] == "completed"
+    underwriting_review = await test_client.post(
+        f"/v1/deals/deal-transaction-e2e/underwriting/runs/{run_id}/review",
+        headers=auth_headers(),
+        json={
+            "review_status": "approved",
+            "note": "Approved after source-table and diligence review.",
+        },
+    )
+    assert underwriting_review.status_code == 200
 
     package = await test_client.post(
         "/v1/deals/deal-transaction-e2e/decision-packages",
