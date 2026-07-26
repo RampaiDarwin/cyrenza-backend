@@ -1,11 +1,4 @@
-"""The underwriting-model workbook engine — live formulas, not static tables.
-
-The F-grade gap from the capability diagnosis: Cyrenza shipped the memo, never
-the model. These tests assert the workbook is a real model: named assumption
-cells, formula cells that reference them (mirroring cyrenza.cre.
-cre_underwriting definitions), and a live sensitivity grid — so changing an
-assumption in Excel re-prices the deal.
-"""
+"""The underwriting workbook stays live and aligned with deterministic CRE math."""
 import io
 
 import pytest
@@ -58,9 +51,9 @@ def test_model_formulas_mirror_the_library():
     # EGI = GPR + other - vacancy (effective_gross_income)
     assert formulas["Effective Gross Income"] == (
         "=GPR_Annual+OtherIncome-(GPR_Annual*VacancyRate)")
-    # mortgage constant = 12 x monthly payment factor (mortgage_constant)
+    # IO uses the coupon; amortizing debt uses the monthly payment factor.
     assert formulas["Mortgage constant (annual)"] == (
-        "=PMT(IntRate/12,AmortYears*12,-1)*12")
+        "=IF(InterestOnly,IntRate,PMT(IntRate/12,AmortYears*12,-1)*12)")
     # the three lender tests + min-of-three (size_loan)
     assert formulas["LTV test loan"] == "=MaxLTV*PurchasePrice"
     assert formulas["DSCR test loan"] == "=(NOI/MinDSCR)/MortgageConstant"
@@ -71,6 +64,9 @@ def test_model_formulas_mirror_the_library():
     assert formulas["Implied value at cap"] == "=NOI/CapRate"
     assert formulas["DSCR at max loan"] == "=NOI/DebtService"
     assert formulas["Debt yield at max loan"] == "=NOI/MaxLoan"
+    assert formulas["Equity required"] == (
+        "=PurchasePrice+ClosingCosts+UpfrontCapex+FinancingFees-MaxLoan"
+    )
     assert formulas["Cash-on-cash (year 1)"] == "=(NOI-DebtService)/Equity"
 
 

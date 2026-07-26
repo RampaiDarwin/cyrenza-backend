@@ -408,3 +408,142 @@ async def test_unreviewed_normalized_rows_block_underwriting(test_client) -> Non
         if not item["passed"] and item["blocking"]
     }
     assert failed == {"rent_roll_review"}
+
+
+@pytest.mark.asyncio
+async def test_source_assumption_overrides_require_and_record_reason(
+    test_client, monkeypatch,
+) -> None:
+    deal_id = await _seed_underwriting_deal(test_client)
+    rejected = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={
+            "cap_rate": "0.08",
+            "annual_rate": "0.09",
+            "gpr_annual": "4000000",
+        },
+    )
+    assert rejected.status_code == 422
+    assert "assumption_override_reason" in rejected.text
+
+    monkeypatch.setattr(
+        "cyrenza.vault.storage.store_artifact",
+        AsyncMock(return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx")),
+    )
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={
+            "cap_rate": "0.08",
+            "annual_rate": "0.09",
+            "gpr_annual": "4000000",
+            "assumption_override_reason": (
+                "Leasing team approved the signed forward rent schedule."
+            ),
+        },
+    )
+    assert response.status_code == 201, response.text
+    readiness = response.json()["run"]["readiness"]
+    assert readiness["assumption_overrides"] == {
+        "fields": ["gpr_annual"],
+        "reason": "Leasing team approved the signed forward rent schedule.",
+    }
+    assert readiness["assumption_sources"]["gpr_annual"] == {
+        "source": "analyst",
+        "source_deal_document_id": "document-underwriting-rent",
+    }
+
+
+@pytest.mark.asyncio
+async def test_underwriting_models_costs_io_and_rate_stress_and_locks_review(
+    test_client, monkeypatch,
+) -> None:
+    deal_id = await _seed_underwriting_deal(test_client)
+    monkeypatch.setattr(
+        "cyrenza.vault.storage.store_artifact",
+        AsyncMock(return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx")),
+    )
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={
+            "cap_rate": "0.08",
+            "annual_rate": "0.09",
+            "interest_only": True,
+            "closing_costs": "600000",
+            "upfront_capex": "900000",
+            "financing_fees": "300000",
+            "downside_rate_delta": "0.02",
+            "upside_rate_delta": "0.01",
+        },
+    )
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    scenarios = {row["scenario_name"]: row for row in payload["scenarios"]}
+    assert scenarios["base"]["assumptions"]["interest_only"] is True
+    assert scenarios["base"]["metrics"]["total_cost_basis"] == 31800000
+    assert scenarios["downside"]["assumptions"]["annual_rate"] == 0.11
+    assert scenarios["upside"]["assumptions"]["annual_rate"] == 0.08
+    assert (
+        scenarios["base"]["metrics"]["equity_required"]
+        == 31800000 - scenarios["base"]["metrics"]["max_loan"]
+    )
+    assert payload["run"]["review_status"] == "pending"
+
+    run_id = payload["run"]["run_id"]
+    review = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs/{run_id}/review",
+        headers=auth_headers(),
+        json={"review_status": "approved", "note": "Approved for IC circulation."},
+    )
+    assert review.status_code == 200, review.text
+    assert review.json()["run"]["review_status"] == "approved"
+    assert review.json()["run"]["reviewed_by_user_id"] == "test-user-123"
+    repeated = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs/{run_id}/review",
+        headers=auth_headers(),
+        json={"review_status": "rejected", "note": "Changed after prior approval."},
+    )
+    assert repeated.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_signed_not_commenced_lease_requires_explicit_stabilized_treatment(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.models import RentRollEntryRow
+
+    deal_id = await _seed_underwriting_deal(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        row = await session.scalar(select(RentRollEntryRow).where(
+            RentRollEntryRow.deal_id == deal_id,
+            RentRollEntryRow.record_key == "suite-101",
+        ))
+        row.occupancy_status = "signed_not_commenced"
+        await session.commit()
+    monkeypatch.setattr(
+        "cyrenza.vault.storage.store_artifact",
+        AsyncMock(return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx")),
+    )
+    current = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={"cap_rate": "0.08", "annual_rate": "0.09"},
+    )
+    stabilized = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={
+            "cap_rate": "0.08",
+            "annual_rate": "0.09",
+            "include_signed_not_commenced": True,
+        },
+    )
+    assert current.status_code == stabilized.status_code == 201
+    assert current.json()["run"]["assumptions"]["vacancy_rate"] > stabilized.json()[
+        "run"
+    ]["assumptions"]["vacancy_rate"]
+    assert current.json()["run"]["metrics"]["signed_not_commenced_count"] == 1
+    assert "treated as vacant" in " ".join(current.json()["run"]["warnings"])

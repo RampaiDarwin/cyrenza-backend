@@ -822,6 +822,16 @@ class DealUnderwritingRunRow(Base):
     status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="running", server_default="running",
     )
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending",
+    )
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
     source_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     assumptions: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     readiness: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
@@ -848,6 +858,7 @@ class DealUnderwritingRunRow(Base):
     __table_args__ = (
         Index("ix_underwriting_runs_deal_created", "deal_id", "created_at"),
         Index("ix_underwriting_runs_tenant_status", "tenant_id", "status"),
+        Index("ix_underwriting_runs_deal_review", "deal_id", "review_status"),
     )
 
 

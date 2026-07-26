@@ -1,11 +1,12 @@
 """Deal-native acquisition underwriting run APIs."""
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
@@ -28,8 +29,8 @@ class UnderwritingRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     purchase_price: Decimal | None = Field(None, gt=0)
-    cap_rate: Decimal = Field(..., gt=0, lt=1)
-    annual_rate: Decimal = Field(..., ge=0, lt=1)
+    cap_rate: Decimal = Field(..., gt=0, le=Decimal("0.25"))
+    annual_rate: Decimal = Field(..., gt=0, le=Decimal("0.50"))
     vacancy_rate: Decimal | None = Field(None, ge=0, lt=1)
     gpr_annual: Decimal | None = Field(None, ge=0)
     other_income: Decimal | None = Field(None, ge=0)
@@ -40,20 +41,58 @@ class UnderwritingRunRequest(BaseModel):
     opex_other: Decimal | None = Field(None, ge=0)
     mgmt_fee_rate: Decimal | None = Field(None, ge=0, lt=1)
     reserves: Decimal | None = Field(None, ge=0)
-    max_ltv: Decimal | None = Field(None, gt=0, le=1)
-    min_dscr: Decimal | None = Field(None, gt=0)
-    min_debt_yield: Decimal | None = Field(None, gt=0, lt=1)
+    max_ltv: Decimal | None = Field(None, gt=0, le=Decimal("0.95"))
+    min_dscr: Decimal | None = Field(None, ge=1)
+    min_debt_yield: Decimal | None = Field(None, gt=0, le=Decimal("0.50"))
     amort_years: int | None = Field(None, ge=1, le=50)
+    interest_only: bool = False
+    closing_costs: Decimal = Field(Decimal("0"), ge=0)
+    upfront_capex: Decimal = Field(Decimal("0"), ge=0)
+    financing_fees: Decimal = Field(Decimal("0"), ge=0)
+    include_signed_not_commenced: bool = False
     variance_override_reason: str | None = Field(None, min_length=10, max_length=4000)
     diligence_override_reason: str | None = Field(None, min_length=10, max_length=4000)
+    assumption_override_reason: str | None = Field(None, min_length=10, max_length=4000)
     downside_rent_delta: Decimal | None = Field(None, ge=0, lt=1)
+    downside_other_income_delta: Decimal | None = Field(None, ge=0, lt=1)
     downside_vacancy_delta: Decimal | None = Field(None, ge=0, lt=1)
     downside_opex_delta: Decimal | None = Field(None, ge=0, lt=1)
     downside_cap_delta: Decimal | None = Field(None, ge=0, lt=1)
+    downside_rate_delta: Decimal | None = Field(None, ge=0, le=Decimal("0.25"))
     upside_rent_delta: Decimal | None = Field(None, ge=0, lt=1)
+    upside_other_income_delta: Decimal | None = Field(None, ge=0, lt=1)
     upside_vacancy_delta: Decimal | None = Field(None, ge=0, lt=1)
     upside_opex_delta: Decimal | None = Field(None, ge=0, lt=1)
     upside_cap_delta: Decimal | None = Field(None, ge=0, lt=1)
+    upside_rate_delta: Decimal | None = Field(None, ge=0, le=Decimal("0.25"))
+
+    @model_validator(mode="after")
+    def require_reason_for_source_overrides(self):
+        source_fields = (
+            "gpr_annual", "other_income", "vacancy_rate", "opex_taxes",
+            "opex_insurance", "opex_utilities", "opex_maintenance",
+            "opex_other", "mgmt_fee_rate", "reserves",
+        )
+        if any(getattr(self, field) is not None for field in source_fields):
+            if not (self.assumption_override_reason or "").strip():
+                raise ValueError(
+                    "assumption_override_reason is required when overriding "
+                    "rent-roll or operating-statement assumptions"
+                )
+        return self
+
+
+class UnderwritingReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    review_status: Literal["approved", "rejected"]
+    note: str | None = Field(None, max_length=4000)
+
+    @model_validator(mode="after")
+    def require_rejection_note(self):
+        if self.review_status == "rejected" and len((self.note or "").strip()) < 10:
+            raise ValueError("A rejection note of at least 10 characters is required")
+        return self
 
 
 @router.post("/deals/{deal_id}/underwriting/runs", status_code=201)
@@ -137,6 +176,31 @@ async def get_underwriting_run(
     }
 
 
+@router.post("/deals/{deal_id}/underwriting/runs/{run_id}/review")
+async def review_underwriting_run(
+    deal_id: str,
+    run_id: str,
+    body: UnderwritingReviewRequest = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal = await _load_deal(deal_id, auth, session, min_role="editor")
+    run = await session.get(DealUnderwritingRunRow, run_id)
+    if run is None or run.tenant_id != auth.tenant_id or run.deal_id != deal.id:
+        raise HTTPException(404, "Underwriting run not found")
+    if run.status != "completed":
+        raise HTTPException(409, "Only completed underwriting runs may be reviewed")
+    if run.review_status != "pending":
+        raise HTTPException(409, "Underwriting run has already been reviewed")
+    run.review_status = body.review_status
+    run.review_note = (body.note or "").strip() or None
+    run.reviewed_by_user_id = auth.user_id
+    run.reviewed_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(run)
+    return {"run": _serialize_run(run)}
+
+
 async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
     deal = await session.get(DealRow, deal_id)
     if deal is None or deal.tenant_id != auth.tenant_id:
@@ -150,6 +214,10 @@ def _serialize_run(row):
         "run_id": row.id,
         "deal_id": row.deal_id,
         "status": row.status,
+        "review_status": row.review_status,
+        "review_note": row.review_note,
+        "reviewed_by_user_id": row.reviewed_by_user_id,
+        "reviewed_at": row.reviewed_at,
         "source_snapshot": row.source_snapshot or {},
         "assumptions": row.assumptions or {},
         "readiness": row.readiness or {},

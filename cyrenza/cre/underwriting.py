@@ -5,7 +5,7 @@ import io
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -80,14 +80,33 @@ async def execute_acquisition_underwriting(
         raise UnderwritingReadinessError(run.id, readiness)
 
     warnings: list[str] = list(readiness["warnings"])
-    inputs = await _derive_inputs(
+    inputs, assumption_sources, portfolio_metrics = await _derive_inputs(
         session,
         deal=deal,
         documents=documents,
         requested=requested,
         warnings=warnings,
     )
-    scenarios = _scenario_rows(run, deal, inputs, requested)
+    overridden_fields = sorted(
+        key for key, detail in assumption_sources.items()
+        if detail.get("source_deal_document_id")
+    )
+    readiness = {
+        **readiness,
+        "assumption_sources": assumption_sources,
+        "assumption_overrides": {
+            "fields": overridden_fields,
+            "reason": requested.get("assumption_override_reason"),
+        },
+        "overrides": {
+            "variance": requested.get("variance_override_reason"),
+            "diligence": requested.get("diligence_override_reason"),
+        },
+    }
+    run.readiness = readiness
+    scenarios = _scenario_rows(
+        run, deal, inputs, requested, portfolio_metrics=portfolio_metrics,
+    )
     run.assumptions = _json_numbers(inputs)
     run.metrics = scenarios[0].metrics
     run.warnings = warnings
@@ -297,12 +316,16 @@ async def _derive_inputs(session, *, deal, documents, requested, warnings):
             == documents["operating_statement"].id,
         )
     )).all())
-    occupied = [
+    current = [
         row for row in rent_rows
-        if row.occupancy_status in {"occupied", "signed_not_commenced", "holdover"}
+        if row.occupancy_status in {"occupied", "holdover"}
     ]
-    actual_rent = sum(
-        (Decimal(row.base_rent_annual or 0) for row in occupied), Decimal("0"),
+    future = [row for row in rent_rows if row.occupancy_status == "signed_not_commenced"]
+    current_rent = sum(
+        (Decimal(row.base_rent_annual or 0) for row in current), Decimal("0"),
+    )
+    future_rent = sum(
+        (Decimal(row.base_rent_annual or 0) for row in future), Decimal("0"),
     )
     vacant = [row for row in rent_rows if row.occupancy_status == "vacant"]
     vacant_market = sum(
@@ -313,10 +336,21 @@ async def _derive_inputs(session, *, deal, documents, requested, warnings):
         warnings.append(
             "Vacant rent-roll rows have no market rent; GPR excludes their potential rent."
         )
-    gpr = actual_rent + vacant_market
+    # Future leases are potential rent, but remain physically vacant until the
+    # analyst explicitly elects a stabilized treatment.
+    gpr = current_rent + future_rent + vacant_market
     total_area = sum((Decimal(row.rentable_area or 0) for row in rent_rows), Decimal("0"))
-    vacant_area = sum((Decimal(row.rentable_area or 0) for row in vacant), Decimal("0"))
+    vacancy_rows = vacant if requested.get("include_signed_not_commenced") else vacant + future
+    vacant_area = sum(
+        (Decimal(row.rentable_area or 0) for row in vacancy_rows), Decimal("0"),
+    )
     derived_vacancy = float(vacant_area / total_area) if total_area else 0.0
+    if future:
+        treatment = "stabilized" if requested.get("include_signed_not_commenced") else "vacant"
+        warnings.append(
+            f"{len(future)} signed-not-commenced lease(s) are treated as {treatment}; "
+            f"their annual contracted rent is {float(future_rent):,.2f}."
+        )
     by_category = _statement_totals(statement_rows)
     other_opex_categories = {
         "payroll", "security", "cleaning", "landscaping", "administrative",
@@ -357,6 +391,10 @@ async def _derive_inputs(session, *, deal, documents, requested, warnings):
         "min_debt_yield": float(_value(requested, "min_debt_yield", 0.10)),
         "annual_rate": float(requested["annual_rate"]),
         "amort_years": int(_value(requested, "amort_years", 20)),
+        "interest_only": bool(requested.get("interest_only", False)),
+        "closing_costs": float(requested.get("closing_costs", 0)),
+        "upfront_capex": float(requested.get("upfront_capex", 0)),
+        "financing_fees": float(requested.get("financing_fees", 0)),
     }
     for key in (
         "gpr_annual", "other_income", "opex_taxes", "opex_insurance",
@@ -365,7 +403,45 @@ async def _derive_inputs(session, *, deal, documents, requested, warnings):
         if requested.get(key) is not None:
             inputs[key] = float(requested[key])
     warnings.extend(_default_warnings(requested))
-    return inputs
+    source_document_ids = {
+        "rent_roll": documents["rent_roll"].id,
+        "operating_statement": documents["operating_statement"].id,
+    }
+    source_map = {
+        "gpr_annual": "rent_roll", "vacancy_rate": "rent_roll",
+        "other_income": "operating_statement", "opex_taxes": "operating_statement",
+        "opex_insurance": "operating_statement", "opex_utilities": "operating_statement",
+        "opex_maintenance": "operating_statement", "opex_other": "operating_statement",
+        "mgmt_fee_rate": "operating_statement", "reserves": "operating_statement",
+    }
+    assumption_sources = {}
+    for key, source in source_map.items():
+        if requested.get(key) is not None:
+            assumption_sources[key] = {
+                "source": "analyst",
+                "source_deal_document_id": source_document_ids[source],
+            }
+        else:
+            assumption_sources[key] = {
+                "source": source,
+                "deal_document_id": source_document_ids[source],
+            }
+    assumption_sources.update({
+        "purchase_price": {"source": "analyst" if requested.get("purchase_price") else "deal"},
+        "cap_rate": {"source": "analyst"},
+        "annual_rate": {"source": "analyst"},
+        "max_ltv": {"source": "analyst" if requested.get("max_ltv") else "default"},
+        "min_dscr": {"source": "analyst" if requested.get("min_dscr") else "default"},
+        "min_debt_yield": {
+            "source": "analyst" if requested.get("min_debt_yield") else "default",
+        },
+        "amort_years": {"source": "analyst" if requested.get("amort_years") else "default"},
+    })
+    return inputs, assumption_sources, _portfolio_metrics(
+        rent_rows,
+        as_of_date=documents["rent_roll"].as_of_date
+        or documents["rent_roll"].effective_date,
+    )
 
 
 def _statement_totals(rows):
@@ -386,9 +462,85 @@ def _statement_totals(rows):
     return totals
 
 
-def _scenario_rows(run, deal, base_inputs, requested):
+def _portfolio_metrics(rows, *, as_of_date=None):
+    as_of = as_of_date or datetime.now(UTC).date()
+    if isinstance(as_of, datetime):
+        as_of = as_of.date()
+    current = [
+        row for row in rows
+        if row.occupancy_status in {"occupied", "holdover"}
+    ]
+    total_area = sum((float(row.rentable_area or 0) for row in rows), 0.0)
+    occupied_area = sum((float(row.rentable_area or 0) for row in current), 0.0)
+    current_rent = sum((float(row.base_rent_annual or 0) for row in current), 0.0)
+    tenant_rent = {}
+    tenant_area = {}
+    for row in current:
+        tenant = (row.tenant_name or "Unidentified tenant").strip()
+        tenant_rent[tenant] = tenant_rent.get(tenant, 0.0) + float(
+            row.base_rent_annual or 0
+        )
+        tenant_area[tenant] = tenant_area.get(tenant, 0.0) + float(
+            row.rentable_area or 0
+        )
+    top_rent_tenant = max(tenant_rent, key=tenant_rent.get) if tenant_rent else None
+    top_area_tenant = max(tenant_area, key=tenant_area.get) if tenant_area else None
+    dated = [
+        row for row in current
+        if row.lease_expiration_date and row.lease_expiration_date > as_of
+    ]
+    dated_rent = sum((float(row.base_rent_annual or 0) for row in dated), 0.0)
+    weighted_days = sum(
+        float(row.base_rent_annual or 0) * (row.lease_expiration_date - as_of).days
+        for row in dated
+    )
+    market_rows = [row for row in rows if row.market_rent_monthly is not None]
+    metrics = {
+        "rent_roll_row_count": len(rows),
+        "current_lease_count": len(current),
+        "signed_not_commenced_count": sum(
+            row.occupancy_status == "signed_not_commenced" for row in rows
+        ),
+        "total_rentable_area": total_area,
+        "occupied_rentable_area": occupied_area,
+        "physical_occupancy": occupied_area / total_area if total_area else None,
+        "annual_in_place_rent": current_rent,
+        "market_rent_coverage": len(market_rows) / len(rows) if rows else None,
+        "top_tenant_by_rent": top_rent_tenant,
+        "top_tenant_rent_concentration": (
+            tenant_rent[top_rent_tenant] / current_rent
+            if top_rent_tenant and current_rent else None
+        ),
+        "top_tenant_by_area": top_area_tenant,
+        "top_tenant_area_concentration": (
+            tenant_area[top_area_tenant] / occupied_area
+            if top_area_tenant and occupied_area else None
+        ),
+        "walt_years_by_rent": (
+            weighted_days / dated_rent / 365.25
+            if dated_rent else None
+        ),
+    }
+    for months, days in ((12, 365), (24, 730), (36, 1096)):
+        expiring_rent = sum(
+            float(row.base_rent_annual or 0)
+            for row in current
+            if row.lease_expiration_date
+            and as_of < row.lease_expiration_date <= as_of + timedelta(days=days)
+        )
+        metrics[f"lease_expiry_rent_{months}m"] = expiring_rent
+        metrics[f"lease_expiry_exposure_{months}m"] = (
+            expiring_rent / current_rent if current_rent else None
+        )
+    return metrics
+
+
+def _scenario_rows(run, deal, base_inputs, requested, *, portfolio_metrics=None):
     downside = dict(base_inputs)
     downside["gpr_annual"] *= 1 - float(_value(requested, "downside_rent_delta", 0.05))
+    downside["other_income"] *= 1 - float(
+        _value(requested, "downside_other_income_delta", 0.05)
+    )
     downside["vacancy_rate"] = min(
         0.99,
         downside["vacancy_rate"]
@@ -398,9 +550,13 @@ def _scenario_rows(run, deal, base_inputs, requested):
         downside, 1 + float(_value(requested, "downside_opex_delta", 0.075)),
     )
     downside["cap_rate"] += float(_value(requested, "downside_cap_delta", 0.005))
+    downside["annual_rate"] += float(_value(requested, "downside_rate_delta", 0.01))
 
     upside = dict(base_inputs)
     upside["gpr_annual"] *= 1 + float(_value(requested, "upside_rent_delta", 0.05))
+    upside["other_income"] *= 1 + float(
+        _value(requested, "upside_other_income_delta", 0.03)
+    )
     upside["vacancy_rate"] = max(
         0.0,
         upside["vacancy_rate"]
@@ -413,6 +569,10 @@ def _scenario_rows(run, deal, base_inputs, requested):
         0.0001,
         upside["cap_rate"] - float(_value(requested, "upside_cap_delta", 0.0025)),
     )
+    upside["annual_rate"] = max(
+        0.0001,
+        upside["annual_rate"] - float(_value(requested, "upside_rate_delta", 0.0)),
+    )
     return [
         DealUnderwritingScenarioRow(
             tenant_id=deal.tenant_id,
@@ -420,7 +580,10 @@ def _scenario_rows(run, deal, base_inputs, requested):
             underwriting_run_id=run.id,
             scenario_name=name,
             assumptions=_json_numbers(inputs),
-            metrics=_json_numbers(_calculate_metrics(inputs)),
+            metrics=_json_numbers({
+                **(portfolio_metrics or {}),
+                **_calculate_metrics(inputs),
+            }),
         )
         for name, inputs in (("base", base_inputs), ("downside", downside), ("upside", upside))
     ]
@@ -438,6 +601,10 @@ def _calculate_metrics(inputs):
     )) + management
     noi = net_operating_income(egi, opex)
     ratio = expense_ratio(opex, egi) if egi else None
+    acquisition_costs = sum(inputs[key] for key in (
+        "closing_costs", "upfront_capex", "financing_fees",
+    ))
+    total_cost_basis = inputs["purchase_price"] + acquisition_costs
     base_metrics = {
         "effective_gross_income": egi,
         "management_fee": management,
@@ -447,6 +614,9 @@ def _calculate_metrics(inputs):
         "expense_ratio_warning": expense_ratio_flag(ratio) if ratio is not None else None,
         "going_in_cap_rate": cap_rate(noi, inputs["purchase_price"]),
         "implied_value": value_from_cap(noi, inputs["cap_rate"]),
+        "acquisition_costs": acquisition_costs,
+        "total_cost_basis": total_cost_basis,
+        "interest_only": inputs["interest_only"],
     }
     if noi <= 0:
         return {
@@ -454,18 +624,22 @@ def _calculate_metrics(inputs):
             "financeable": False,
             "binding_constraint": "unfinanceable",
             "max_loan": 0.0,
-            "equity_required": inputs["purchase_price"],
+            "equity_required": total_cost_basis,
+            "levered_cash_flow": noi,
         }
     sizing = size_loan(
         value=inputs["purchase_price"], noi=noi,
         max_ltv=inputs["max_ltv"], min_dscr=inputs["min_dscr"],
         min_debt_yield=inputs["min_debt_yield"],
         annual_rate=inputs["annual_rate"], amort_years=inputs["amort_years"],
+        interest_only=inputs["interest_only"],
     )
     debt_service = annual_debt_service(
         sizing.max_loan, inputs["annual_rate"], inputs["amort_years"],
+        inputs["interest_only"],
     )
-    equity = equity_required(inputs["purchase_price"], sizing.max_loan)
+    equity = equity_required(inputs["purchase_price"], sizing.max_loan, acquisition_costs)
+    levered_cash_flow = noi - debt_service
     return {
         **base_metrics,
         "financeable": True,
@@ -475,10 +649,15 @@ def _calculate_metrics(inputs):
         "max_loan": sizing.max_loan,
         "binding_constraint": sizing.binding_constraint,
         "annual_debt_service": debt_service,
+        "debt_constant": debt_service / sizing.max_loan if sizing.max_loan else None,
+        "actual_ltv": sizing.max_loan / inputs["purchase_price"],
         "dscr": dscr(noi, debt_service),
         "debt_yield": debt_yield(noi, sizing.max_loan),
         "equity_required": equity,
-        "cash_on_cash": cash_on_cash(noi, debt_service, equity),
+        "levered_cash_flow": levered_cash_flow,
+        "cash_on_cash": (
+            cash_on_cash(noi, debt_service, equity) if equity else None
+        ),
     }
 
 
@@ -553,13 +732,20 @@ def _add_deal_sheets(file_bytes, *, source_snapshot, scenarios):
     workbook = load_workbook(io.BytesIO(file_bytes))
     scenario_sheet = workbook.create_sheet("Scenario Summary")
     scenario_sheet.append([
-        "Scenario", "NOI", "Implied Value", "Max Loan", "Binding Constraint",
-        "DSCR", "Debt Yield", "Equity Required", "Cash-on-Cash",
+        "Scenario", "GPR", "Other Income", "Vacancy", "Cap Rate", "Debt Rate",
+        "NOI", "Implied Value", "Max Loan", "Binding Constraint", "DSCR",
+        "Debt Yield", "Equity Required", "Cash-on-Cash",
     ])
     for scenario in scenarios:
+        assumptions = scenario.assumptions
         metrics = scenario.metrics
         scenario_sheet.append([
             scenario.scenario_name,
+            assumptions.get("gpr_annual"),
+            assumptions.get("other_income"),
+            assumptions.get("vacancy_rate"),
+            assumptions.get("cap_rate"),
+            assumptions.get("annual_rate"),
             metrics.get("net_operating_income"),
             metrics.get("implied_value"),
             metrics.get("max_loan"),
@@ -571,7 +757,7 @@ def _add_deal_sheets(file_bytes, *, source_snapshot, scenarios):
         ])
     scenario_sheet.freeze_panes = "A2"
     scenario_sheet.column_dimensions["A"].width = 16
-    for column in "BCDEFGHI":
+    for column in "BCDEFGHIJKLMN":
         scenario_sheet.column_dimensions[column].width = 20
 
     source_sheet = workbook.create_sheet("Sources")

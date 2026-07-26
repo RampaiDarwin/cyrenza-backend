@@ -1,9 +1,6 @@
-"""The underwriting-model workbook engine — live formulas, not static tables.
+"""Build the live, formula-driven CRE underwriting workbook.
 
-The capability diagnosis graded document production F on exactly this: Cyrenza
-shipped the *memo* but never the *model* — the XLSX renderer emitted formatted
-static values, so an analyst couldn't change an assumption and watch the deal
-re-price. This module builds a real model:
+The workbook contains:
 
   * an **Assumptions** sheet where every input is a labeled, *named* cell
   * a **Model** sheet where every figure is a live Excel formula against those
@@ -13,10 +10,8 @@ re-price. This module builds a real model:
     equity and cash-on-cash
   * a **Sensitivity** sheet — a live two-way grid (cap rate x NOI delta)
 
-Change the vacancy assumption in Excel and the whole deal re-prices. The
-formulas encode the same math as :mod:`cyrenza.cre.financial_engine`, so
-the deterministic library and the workbook can never drift apart silently —
-the tests assert the formula text mirrors the library's definitions.
+Changing an assumption re-prices the deal. The formulas mirror
+:mod:`cyrenza.cre.financial_engine` and contract tests prevent drift.
 
 Self-contained; openpyxl only; no LLM, no I/O beyond returned bytes.
 """
@@ -52,12 +47,16 @@ _ASSUMPTIONS: list[tuple[str, str, str, float, str]] = [
     ("Management fee (% of EGI)", "MgmtFeeRate", "mgmt_fee_rate", 0.035, _PCT),
     ("Replacement reserves (annual)", "Reserves", "reserves", 8_021, _MONEY),
     ("Purchase price", "PurchasePrice", "purchase_price", 3_150_000, _MONEY),
+    ("Closing costs", "ClosingCosts", "closing_costs", 0, _MONEY),
+    ("Upfront capital expenditure", "UpfrontCapex", "upfront_capex", 0, _MONEY),
+    ("Financing fees", "FinancingFees", "financing_fees", 0, _MONEY),
     ("Going-in cap rate", "CapRate", "cap_rate", 0.05, _PCT),
     ("Max LTV", "MaxLTV", "max_ltv", 0.70, _PCT),
     ("Min DSCR", "MinDSCR", "min_dscr", 1.25, _RATIO),
     ("Min debt yield", "MinDebtYield", "min_debt_yield", 0.11, _PCT),
     ("Interest rate (annual)", "IntRate", "annual_rate", 0.065, _PCT),
     ("Amortization (years)", "AmortYears", "amort_years", 30, "0"),
+    ("Interest only", "InterestOnly", "interest_only", False, "General"),
 ]
 
 # Model rows: (label, formula, number_format). Formulas reference the defined
@@ -72,7 +71,8 @@ _MODEL_ROWS: list[tuple[str, str, str]] = [
     ("Net Operating Income", "=EGI-TotalOpex", _MONEY),
     ("Expense ratio (of EGI)", "=TotalOpex/EGI", _PCT),
     ("Implied value at cap", "=NOI/CapRate", _MONEY),
-    ("Mortgage constant (annual)", "=PMT(IntRate/12,AmortYears*12,-1)*12", "0.000000"),
+    ("Mortgage constant (annual)",
+     "=IF(InterestOnly,IntRate,PMT(IntRate/12,AmortYears*12,-1)*12)", "0.000000"),
     ("LTV test loan", "=MaxLTV*PurchasePrice", _MONEY),
     ("DSCR test loan", "=(NOI/MinDSCR)/MortgageConstant", _MONEY),
     ("Debt-yield test loan", "=NOI/MinDebtYield", _MONEY),
@@ -82,7 +82,8 @@ _MODEL_ROWS: list[tuple[str, str, str]] = [
     ("Annual debt service", "=MaxLoan*MortgageConstant", _MONEY),
     ("DSCR at max loan", "=NOI/DebtService", _RATIO),
     ("Debt yield at max loan", "=NOI/MaxLoan", _PCT),
-    ("Equity required", "=PurchasePrice-MaxLoan", _MONEY),
+    ("Equity required",
+     "=PurchasePrice+ClosingCosts+UpfrontCapex+FinancingFees-MaxLoan", _MONEY),
     ("Cash-on-cash (year 1)", "=(NOI-DebtService)/Equity", _PCT),
 ]
 
@@ -142,7 +143,7 @@ def build_underwriting_model(
     m.column_dimensions["A"].width = 30
     m.column_dimensions["B"].width = 18
     r = 3
-    for (label, formula, fmt), name in zip(_MODEL_ROWS, _MODEL_NAMES):
+    for (label, formula, fmt), name in zip(_MODEL_ROWS, _MODEL_NAMES, strict=True):
         m.cell(row=r, column=1, value=label).font = _HDR
         c = m.cell(row=r, column=2, value=formula)
         c.number_format = fmt
@@ -175,7 +176,7 @@ def build_underwriting_model(
         rc = s.cell(row=i, column=1, value=f"=CapRate+{cd}" if cd else "=CapRate")
         rc.number_format = _PCT
         rc.font = _HDR
-        for j, nd in enumerate(_SENS_NOI_STEPS, start=2):
+        for j, _nd in enumerate(_SENS_NOI_STEPS, start=2):
             col = get_column_letter(j)
             cell = s.cell(
                 row=i, column=j,
