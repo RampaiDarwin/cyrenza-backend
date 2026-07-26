@@ -7,9 +7,8 @@ from datetime import date, datetime
 from decimal import Decimal
 
 import structlog
-from sqlalchemy import delete
 
-from cyrenza.cre.reconciliation import reconcile_deal_leases
+from cyrenza.cre.reconciliation import reconcile_deal_leases, refresh_open_variances
 from cyrenza.cre.source_tables import (
     SUPPORTED_CRE_TABLE_TYPES,
     read_cre_table_candidates,
@@ -149,20 +148,19 @@ async def _ingest(deal_document_id: str, *, session_factory) -> RentRollIngestio
             table_name="rent_roll",
             rows=rows,
         )
-        await session.execute(
-            delete(DealVarianceRow).where(
-                DealVarianceRow.tenant_id == document.tenant_id,
-                DealVarianceRow.deal_id == document.deal_id,
-                DealVarianceRow.source_document_id == document.id,
-                DealVarianceRow.category == "rent_roll_total_mismatch",
-            )
-        )
-        variances = _build_total_variances(
+        generated_variances = _build_total_variances(
             document=document,
             currency=deal.currency,
             totals_checks=list(normalized.get("totals_check") or []),
         )
-        session.add_all(variances)
+        variances = await refresh_open_variances(
+            session,
+            tenant_id=document.tenant_id,
+            deal_id=document.deal_id,
+            source_document_id=document.id,
+            categories={"rent_roll_total_mismatch"},
+            generated=generated_variances,
+        )
         lease_variance_count = await reconcile_deal_leases(
             session,
             tenant_id=document.tenant_id,

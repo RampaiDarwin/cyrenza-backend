@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -180,6 +181,18 @@ async def test_lease_ingestion_reconciles_current_terms(test_client, monkeypatch
         assert document.extraction_status == "extracted"
         assert document.metadata_["cre_reconciliation_variance_count"] == 4
 
+        original_ids = {row.canonical_key: row.id for row in variances}
+        refreshed = await reconcile_lease_to_rent_roll(
+            session, document=document, currency="ZAR",
+        )
+        await session.commit()
+        assert {row.canonical_key: row.id for row in refreshed} == original_ids
+        expiration = next(
+            row for row in refreshed if row.canonical_key == "100:expiration_date"
+        )
+        assert expiration.financial_impact is not None
+        assert expiration.currency == "ZAR"
+
         rent_variance.status = "resolved"
         rent_variance.resolution = "Lease value accepted"
         await session.commit()
@@ -231,6 +244,46 @@ async def test_messy_cre_lease_aliases_normalize_from_real_csv(
         assert rows[0].recovery_structure == "nnn"
         assert rows[1].rentable_area == 625.5
         assert rows[1].recovery_structure == "modified_gross"
+
+
+def test_reconciliation_normalizes_suite_and_legal_tenant_names() -> None:
+    from cyrenza.cre.reconciliation import _compare_records, _match_rent_row
+
+    rent = SimpleNamespace(
+        id="rent-100",
+        suite="Suite 00100",
+        tenant_name="Harbour Foods Proprietary Limited",
+        rentable_area=None,
+        lease_expiration_date=None,
+        base_rent_monthly=None,
+        base_rent_annual=None,
+        recovery_structure=None,
+    )
+    lease = SimpleNamespace(
+        id="lease-100",
+        suite="100",
+        tenant_name="Harbour Foods (Pty) Ltd",
+        rentable_area=None,
+        expiration_date=None,
+        base_rent_schedule=[],
+        recovery_structure=None,
+    )
+    document = SimpleNamespace(
+        tenant_id="tenant", deal_id="deal", id="document", as_of_date=None,
+    )
+    assert _match_rent_row(lease, [rent], set()) is rent
+    assert _compare_records(document, lease, rent, "ZAR") == []
+
+
+def test_reconciliation_rejects_ambiguous_fuzzy_tenant_match() -> None:
+    from cyrenza.cre.reconciliation import _match_rent_row
+
+    lease = SimpleNamespace(suite=None, tenant_name="Harbour Foods")
+    rows = [
+        SimpleNamespace(id="north", suite=None, tenant_name="Harbour Foods North"),
+        SimpleNamespace(id="south", suite=None, tenant_name="Harbour Foods South"),
+    ]
+    assert _match_rent_row(lease, rows, set()) is None
 
 @pytest.mark.asyncio
 async def test_unrecognized_lease_abstract_requires_mapping(

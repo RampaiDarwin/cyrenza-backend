@@ -127,6 +127,7 @@ async def test_rent_roll_ingestion_populates_rows_and_total_variance(
         variance = await session.scalar(
             select(DealVarianceRow).where(DealVarianceRow.deal_id == deal_id)
         )
+        variance_id = variance.id
         assert variance.category == "rent_roll_total_mismatch"
         assert variance.materiality == "material"
         assert str(variance.financial_impact) == "15000.000000"
@@ -135,6 +136,33 @@ async def test_rent_roll_ingestion_populates_rows_and_total_variance(
         assert document.extraction_status == "extracted"
         assert document.metadata_["cre_header_mapping"]["suite"] == 0
         assert document.metadata_["cre_row_count"] == 3
+
+    refreshed = await ingest_rent_roll_document(
+        document_id, session_factory=factory,
+    )
+    assert refreshed.status == "extracted"
+    async with factory() as session:
+        variances = list((await session.scalars(
+            select(DealVarianceRow).where(DealVarianceRow.deal_id == deal_id)
+        )).all())
+        assert len(variances) == 1
+        assert variances[0].id == variance_id
+
+        variances[0].status = "resolved"
+        variances[0].resolution = "Reviewed and accepted."
+        await session.commit()
+
+    rerun = await ingest_rent_roll_document(
+        document_id, session_factory=factory,
+    )
+    assert rerun.status == "extracted"
+    async with factory() as session:
+        variances = list((await session.scalars(
+            select(DealVarianceRow).where(DealVarianceRow.deal_id == deal_id)
+        )).all())
+        assert len(variances) == 1
+        assert variances[0].id == variance_id
+        assert variances[0].status == "resolved"
 
 
 @pytest.mark.asyncio

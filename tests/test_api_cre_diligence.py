@@ -185,22 +185,85 @@ async def test_material_variance_promotes_to_diligence_issue(test_client) -> Non
     )
     issue = listed.json()["issues"][0]
     assert issue["source_variance_id"] == "material-variance"
-    assert issue["category"] == "data_reconciliation"
+    assert issue["category"] == "financial_reconciliation"
     assert issue["severity"] == "high"
     assert issue["description"] == (
         "Executed lease reports 125000; Rent roll reports 100000."
     )
-    assert issue["evidence"][1] == {
-        "type": "source_record",
-        "side": "left",
-        "record_type": "lease",
-        "record_id": "lease-evidence-record",
-        "deal_document_id": "lease-evidence-document",
-        "vault_file_id": "lease-evidence-file",
-        "document_kind": "lease",
-        "source_locator": {"page": 14, "table": 1, "normalized_row": 2},
+    assert issue["evidence"][0]["financial_impact"] == "300000.000000"
+    assert issue["evidence"][0]["left_value"]["lease_record_id"] == (
+        "lease-evidence-record"
+    )
+    assert issue["evidence"][1]["type"] == "source_record"
+    assert issue["evidence"][1]["side"] == "left"
+    assert issue["evidence"][1]["record_type"] == "lease"
+    assert issue["evidence"][1]["record_id"] == "lease-evidence-record"
+    assert issue["evidence"][1]["deal_document_id"] == "lease-evidence-document"
+    assert issue["evidence"][1]["vault_file_id"] == "lease-evidence-file"
+    assert issue["evidence"][1]["filename"] == "executed-lease.pdf"
+    assert issue["evidence"][1]["document_kind"] == "lease"
+    assert issue["evidence"][1]["source_locator"] == {
+        "page": 14, "table": 1, "normalized_row": 2,
     }
     assert issue["evidence"][2]["vault_file_id"] == "rent-evidence-file"
     assert issue["evidence"][2]["source_locator"] == {
         "sheet": "Rent Roll", "normalized_row": 12,
     }
+
+    issue_id = issue["issue_id"]
+    async with factory() as session:
+        variance = await session.get(DealVarianceRow, "material-variance")
+        variance.left_value = {
+            "value": "150000",
+            "lease_record_id": "lease-evidence-record",
+        }
+        variance.financial_impact = Decimal("600000")
+        await session.commit()
+
+    refreshed = await test_client.post(
+        f"/v1/deals/{deal_id}/diligence/issues/sync",
+        headers=auth_headers(),
+    )
+    assert refreshed.status_code == 200
+    assert refreshed.json()["changed"] == 1
+    listed = await test_client.get(
+        f"/v1/deals/{deal_id}/diligence/issues",
+        headers=auth_headers(),
+    )
+    issue = listed.json()["issues"][0]
+    assert issue["issue_id"] == issue_id
+    assert "150000" in issue["description"]
+    assert "600000.000000" in issue["impact"]
+
+    async with factory() as session:
+        variance = await session.get(DealVarianceRow, "material-variance")
+        variance.materiality = "review"
+        await session.commit()
+    demoted = await test_client.post(
+        f"/v1/deals/{deal_id}/diligence/issues/sync",
+        headers=auth_headers(),
+    )
+    assert demoted.status_code == 200
+    listed = await test_client.get(
+        f"/v1/deals/{deal_id}/diligence/issues?status=dismissed",
+        headers=auth_headers(),
+    )
+    assert listed.json()["issues"][0]["resolution"] == (
+        "Linked variance is no longer material after reconciliation."
+    )
+
+    async with factory() as session:
+        variance = await session.get(DealVarianceRow, "material-variance")
+        variance.materiality = "material"
+        await session.commit()
+    reopened = await test_client.post(
+        f"/v1/deals/{deal_id}/diligence/issues/sync",
+        headers=auth_headers(),
+    )
+    assert reopened.status_code == 200
+    listed = await test_client.get(
+        f"/v1/deals/{deal_id}/diligence/issues?status=open",
+        headers=auth_headers(),
+    )
+    assert listed.json()["issues"][0]["issue_id"] == issue_id
+    assert listed.json()["issues"][0]["resolution"] is None

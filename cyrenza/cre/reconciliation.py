@@ -4,8 +4,9 @@ from __future__ import annotations
 import re
 from datetime import date
 from decimal import Decimal
+from difflib import SequenceMatcher
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from cyrenza.models import (
     DealDocumentRow,
@@ -46,24 +47,6 @@ async def reconcile_lease_to_rent_roll(
     currency: str,
 ) -> list[DealVarianceRow]:
     """Replace lease-versus-rent-roll variances for one lease source."""
-    terminal_keys = set((await session.scalars(
-        select(DealVarianceRow.canonical_key).where(
-            DealVarianceRow.tenant_id == document.tenant_id,
-            DealVarianceRow.deal_id == document.deal_id,
-            DealVarianceRow.source_document_id == document.id,
-            DealVarianceRow.category == "lease_vs_rent_roll",
-            DealVarianceRow.status.in_({"resolved", "dismissed"}),
-        )
-    )).all())
-    await session.execute(
-        delete(DealVarianceRow).where(
-            DealVarianceRow.tenant_id == document.tenant_id,
-            DealVarianceRow.deal_id == document.deal_id,
-            DealVarianceRow.source_document_id == document.id,
-            DealVarianceRow.category == "lease_vs_rent_roll",
-            DealVarianceRow.status == "open",
-        )
-    )
     lease_rows = list((await session.scalars(
         select(LeaseRecordRow).where(
             LeaseRecordRow.tenant_id == document.tenant_id,
@@ -96,15 +79,12 @@ async def reconcile_lease_to_rent_roll(
         )
     )).all())
 
-    by_suite = _index_unique(rent_rows, lambda row: _identity(row.suite))
-    by_tenant = _index_unique(rent_rows, lambda row: _identity(row.tenant_name))
     matched_rent_ids: set[str] = set()
     variances: list[DealVarianceRow] = []
 
     for lease in lease_rows:
-        suite_match = by_suite.get(_identity(lease.suite))
-        rent = suite_match or by_tenant.get(_identity(lease.tenant_name))
-        if rent is None or rent.id in matched_rent_ids:
+        rent = _match_rent_row(lease, rent_rows, matched_rent_ids)
+        if rent is None:
             variances.append(_missing_rent_roll(document, lease, currency))
             continue
         matched_rent_ids.add(rent.id)
@@ -113,17 +93,21 @@ async def reconcile_lease_to_rent_roll(
     for rent in rent_rows:
         if rent.id not in matched_rent_ids:
             variances.append(_missing_lease(document, rent, currency))
-    variances = [
-        row for row in variances if row.canonical_key not in terminal_keys
-    ]
-    session.add_all(variances)
+    variances = await refresh_open_variances(
+        session,
+        tenant_id=document.tenant_id,
+        deal_id=document.deal_id,
+        source_document_id=document.id,
+        categories={"lease_vs_rent_roll"},
+        generated=variances,
+    )
     await session.flush()
     return variances
 
 
 def _compare_records(document, lease, rent, currency) -> list[DealVarianceRow]:
     variances = []
-    if _identity(lease.tenant_name) != _identity(rent.tenant_name):
+    if _tenant_identity(lease.tenant_name) != _tenant_identity(rent.tenant_name):
         variances.append(_variance(
             document, lease, rent, "tenant_name",
             lease.tenant_name, rent.tenant_name,
@@ -133,22 +117,26 @@ def _compare_records(document, lease, rent, currency) -> list[DealVarianceRow]:
         difference = Decimal(rent.rentable_area) - Decimal(lease.rentable_area)
         pct = _percent(difference, Decimal(lease.rentable_area))
         if abs(difference) > Decimal("1") and pct > Decimal("0.5"):
+            area_impact = _area_rent_impact(rent, difference)
             variances.append(_variance(
                 document, lease, rent, "rentable_area",
                 lease.rentable_area, rent.rentable_area,
                 difference=difference, difference_percent=pct,
+                financial_impact=area_impact,
                 materiality="material" if pct >= Decimal("2") else "review",
-                currency=None,
+                currency=currency if area_impact is not None else None,
             ))
     if lease.expiration_date and rent.lease_expiration_date:
         days = (rent.lease_expiration_date - lease.expiration_date).days
         if days:
+            term_impact = _term_rent_impact(lease, rent, days)
             variances.append(_variance(
                 document, lease, rent, "expiration_date",
                 lease.expiration_date, rent.lease_expiration_date,
                 difference=Decimal(days),
+                financial_impact=term_impact,
                 materiality="material" if abs(days) >= 30 else "review",
-                currency=None,
+                currency=currency if term_impact is not None else None,
             ))
     lease_rent = _current_monthly_rent(lease.base_rent_schedule, document.as_of_date)
     rent_roll_rent = (
@@ -193,13 +181,13 @@ def _variance(
     materiality,
     currency,
 ):
-    identity = lease.suite or lease.tenant_name
+    identity = _record_identity(lease.suite, lease.tenant_name)
     return DealVarianceRow(
         tenant_id=document.tenant_id,
         deal_id=document.deal_id,
         source_document_id=document.id,
         category="lease_vs_rent_roll",
-        canonical_key=f"{_identity(identity)}:{field}",
+        canonical_key=f"{identity}:{field}",
         left_label=f"Lease abstract: {field}",
         right_label=f"Rent roll: {field}",
         left_value={"value": _json_value(lease_value), "lease_record_id": lease.id},
@@ -214,12 +202,15 @@ def _variance(
 
 
 def _missing_rent_roll(document, lease, currency):
+    monthly_rent = _current_monthly_rent(lease.base_rent_schedule, document.as_of_date)
     return DealVarianceRow(
         tenant_id=document.tenant_id,
         deal_id=document.deal_id,
         source_document_id=document.id,
         category="lease_vs_rent_roll",
-        canonical_key=f"{_identity(lease.suite or lease.tenant_name)}:missing_rent_roll",
+        canonical_key=(
+            f"{_record_identity(lease.suite, lease.tenant_name)}:missing_rent_roll"
+        ),
         left_label="Lease abstract record",
         right_label="Rent roll record",
         left_value={
@@ -228,6 +219,7 @@ def _missing_rent_roll(document, lease, currency):
             "suite": lease.suite,
         },
         right_value={"missing": True},
+        financial_impact=abs(monthly_rent) * Decimal("12") if monthly_rent else None,
         currency=currency,
         materiality="material",
         status="open",
@@ -240,7 +232,9 @@ def _missing_lease(document, rent, currency):
         deal_id=document.deal_id,
         source_document_id=document.id,
         category="lease_vs_rent_roll",
-        canonical_key=f"{_identity(rent.suite or rent.tenant_name)}:missing_lease",
+        canonical_key=(
+            f"{_record_identity(rent.suite, rent.tenant_name)}:missing_lease"
+        ),
         left_label="Lease abstract record",
         right_label="Rent roll record",
         left_value={"missing": True},
@@ -274,22 +268,159 @@ def _current_monthly_rent(schedule: list, as_of_date: date | None) -> Decimal | 
     return candidate
 
 
-def _index_unique(rows, key_fn):
-    grouped = {}
-    duplicates = set()
-    for row in rows:
-        key = key_fn(row)
-        if not key:
-            continue
-        if key in grouped:
-            duplicates.add(key)
+async def refresh_open_variances(
+    session,
+    *,
+    tenant_id: str,
+    deal_id: str,
+    source_document_id: str,
+    categories: set[str],
+    generated: list[DealVarianceRow],
+) -> list[DealVarianceRow]:
+    """Refresh computed variances without changing stable open issue links."""
+    existing = list((await session.scalars(
+        select(DealVarianceRow).where(
+            DealVarianceRow.tenant_id == tenant_id,
+            DealVarianceRow.deal_id == deal_id,
+            DealVarianceRow.source_document_id == source_document_id,
+            DealVarianceRow.category.in_(categories),
+            DealVarianceRow.status == "open",
+        )
+    )).all())
+    terminal_keys = set((await session.execute(
+        select(DealVarianceRow.category, DealVarianceRow.canonical_key).where(
+            DealVarianceRow.tenant_id == tenant_id,
+            DealVarianceRow.deal_id == deal_id,
+            DealVarianceRow.source_document_id == source_document_id,
+            DealVarianceRow.category.in_(categories),
+            DealVarianceRow.status.in_({"resolved", "dismissed"}),
+        )
+    )).all())
+    generated = [
+        row for row in generated
+        if (row.category, row.canonical_key) not in terminal_keys
+    ]
+    return await _preserve_open_variances(
+        session, existing=existing, generated=generated,
+    )
+
+
+async def _preserve_open_variances(session, *, existing, generated):
+    existing_by_key: dict[tuple[str, str], DealVarianceRow] = {}
+    duplicate_existing: list[DealVarianceRow] = []
+    for row in existing:
+        key = (row.category, row.canonical_key or "")
+        if key in existing_by_key:
+            duplicate_existing.append(row)
         else:
-            grouped[key] = row
-    return {key: row for key, row in grouped.items() if key not in duplicates}
+            existing_by_key[key] = row
+
+    result: list[DealVarianceRow] = []
+    fields = (
+        "source_document_id", "category", "canonical_key", "left_field_id",
+        "right_field_id", "left_label", "right_label", "left_value",
+        "right_value", "difference_amount", "difference_percent",
+        "financial_impact", "currency", "materiality",
+    )
+    for candidate in generated:
+        key = (candidate.category, candidate.canonical_key or "")
+        current = existing_by_key.pop(key, None)
+        if current is None:
+            session.add(candidate)
+            result.append(candidate)
+            continue
+        for field in fields:
+            setattr(current, field, getattr(candidate, field))
+        result.append(current)
+
+    for stale in [*existing_by_key.values(), *duplicate_existing]:
+        await session.delete(stale)
+    return result
+
+
+def _match_rent_row(lease, rent_rows, matched_ids: set[str]):
+    available = [row for row in rent_rows if row.id not in matched_ids]
+    suite = _suite_identity(lease.suite)
+    if suite:
+        matches = [row for row in available if _suite_identity(row.suite) == suite]
+        if len(matches) == 1:
+            return matches[0]
+
+    tenant = _tenant_identity(lease.tenant_name)
+    if not tenant:
+        return None
+    exact = [row for row in available if _tenant_identity(row.tenant_name) == tenant]
+    if len(exact) == 1:
+        return exact[0]
+
+    scored = sorted(
+        [
+            (
+                SequenceMatcher(
+                    None, tenant, _tenant_identity(row.tenant_name),
+                ).ratio(),
+                row,
+            )
+            for row in available
+            if _tenant_identity(row.tenant_name)
+        ],
+        key=lambda item: item[0],
+    )
+    if not scored:
+        return None
+    best_score, best = scored[-1]
+    next_score = scored[-2][0] if len(scored) > 1 else 0.0
+    if best_score >= 0.92 and best_score - next_score >= 0.08:
+        return best
+    return None
 
 
 def _identity(value) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(value or "").lower())
+
+
+def _suite_identity(value) -> str:
+    normalized = re.sub(
+        r"\b(suite|unit|shop|office|premises|space|no|number)\b",
+        " ",
+        str(value or "").lower(),
+    )
+    parts = re.findall(r"[a-z]+|\d+", normalized)
+    return "".join(str(int(part)) if part.isdigit() else part for part in parts)
+
+
+def _tenant_identity(value) -> str:
+    normalized = str(value or "").lower().replace("&", " and ")
+    normalized = re.sub(r"\bt\s*/?\s*a\b.*$", "", normalized)
+    normalized = re.sub(
+        r"\b(proprietary limited|pty ltd|pty|limited|ltd|llc|incorporated|inc|"
+        r"close corporation|cc|plc|corporation|corp)\b",
+        " ",
+        normalized,
+    )
+    return _identity(normalized)
+
+
+def _record_identity(suite, tenant_name) -> str:
+    return _suite_identity(suite) or _tenant_identity(tenant_name) or "unknown"
+
+
+def _area_rent_impact(rent, difference: Decimal) -> Decimal | None:
+    area = Decimal(rent.rentable_area or 0)
+    annual_rent = Decimal(rent.base_rent_annual or 0)
+    if not area or not annual_rent:
+        return None
+    return abs(annual_rent / area * difference)
+
+
+def _term_rent_impact(lease, rent, days: int) -> Decimal | None:
+    monthly = _current_monthly_rent(lease.base_rent_schedule, None)
+    annual = monthly * Decimal("12") if monthly is not None else Decimal(
+        rent.base_rent_annual or 0
+    )
+    if not annual:
+        return None
+    return abs(annual * Decimal(days) / Decimal("365"))
 
 
 def _percent(difference: Decimal, baseline: Decimal) -> Decimal:

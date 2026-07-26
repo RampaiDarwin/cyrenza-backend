@@ -7,8 +7,9 @@ from datetime import timedelta
 from decimal import Decimal
 
 import structlog
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
+from cyrenza.cre.reconciliation import refresh_open_variances
 from cyrenza.cre.source_tables import (
     SUPPORTED_CRE_TABLE_TYPES,
     read_cre_table_candidates,
@@ -161,24 +162,23 @@ async def _ingest(deal_document_id: str, *, session_factory):
             table_name="operating_statement",
             rows=rows,
         )
-        await session.execute(
-            delete(DealVarianceRow).where(
-                DealVarianceRow.tenant_id == document.tenant_id,
-                DealVarianceRow.deal_id == document.deal_id,
-                DealVarianceRow.source_document_id == document.id,
-                DealVarianceRow.category.in_({
-                    "operating_statement_total_mismatch",
-                    "rent_roll_vs_operating_statement",
-                }),
-            )
-        )
-        variances = _total_variances(document, deal.currency, total_checks)
+        generated_variances = _total_variances(document, deal.currency, total_checks)
         rent_variance = await _rent_roll_variance(
             session, document=document, currency=deal.currency, statement_rows=rows,
         )
         if rent_variance is not None:
-            variances.append(rent_variance)
-        session.add_all(variances)
+            generated_variances.append(rent_variance)
+        variances = await refresh_open_variances(
+            session,
+            tenant_id=document.tenant_id,
+            deal_id=document.deal_id,
+            source_document_id=document.id,
+            categories={
+                "operating_statement_total_mismatch",
+                "rent_roll_vs_operating_statement",
+            },
+            generated=generated_variances,
+        )
         metadata = dict(document.metadata_ or {})
         metadata.update({
             "cre_statement_header_row": header_row,
