@@ -194,23 +194,38 @@ def _map_headers(headers: list[str]) -> dict[str, int]:
     for index, header in enumerate(headers):
         key = _header_key(header)
         tokens = set(key.split())
+        if "rental" in tokens:
+            tokens.add("rent")
         if not key:
             continue
-        if key in {"unit", "unit no", "unit number", "suite", "suite no", "space"}:
+        if key in {
+            "unit", "unit no", "unit number", "unit id", "suite", "suite no",
+            "space", "premises", "shop", "shop no", "office", "office no",
+        }:
             mapping.setdefault("suite", index)
-        elif "tenant" in tokens and not ({"market", "allowance"} & tokens):
+        elif ({"tenant", "lessee", "occupant"} & tokens) and not (
+            {"market", "allowance"} & tokens
+        ):
             mapping.setdefault("tenant_name", index)
         elif "guarantor" in tokens or "obligor" in tokens:
             mapping.setdefault("guarantor_name", index)
-        elif "status" in tokens or "occupancy" in tokens:
+        elif "status" in tokens or "occupancy" in tokens or {"occ", "vac"} <= tokens:
             mapping.setdefault("occupancy_status", index)
         elif {"market", "rent"} <= tokens:
             mapping.setdefault("market_rent_monthly", index)
         elif "rent" in tokens and ({"annual", "yearly", "pa"} & tokens):
             mapping.setdefault("base_rent_annual", index)
-        elif "rent" in tokens and ({"monthly", "month", "pm"} & tokens):
+        elif "rent" in tokens and (
+            {"monthly", "month", "pm"} & tokens
+            or "per month" in key
+            or "p m" in key
+        ):
             mapping.setdefault("base_rent_monthly", index)
-        elif key in {"rent", "base rent", "net rent", "net rental"}:
+        elif key in {
+            "rent", "base rent", "net rent", "net rental", "passing rent",
+            "passing rental", "contractual rent", "contractual rental",
+            "current rental",
+        }:
             mapping.setdefault("base_rent_monthly", index)
         elif (
             {"area", "gla", "rsf", "sqft", "sqm", "m2", "sf"} & tokens
@@ -394,12 +409,18 @@ def _date_cell(row: list, index: int | None) -> date | None:
     raw = _cell(row, index)
     if not raw:
         return None
-    candidate = raw[:10]
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y"):
-        try:
-            return datetime.strptime(candidate, fmt).date()
-        except ValueError:
-            continue
+    candidate = re.sub(r"\s+", " ", raw.replace(",", " ")).strip()
+    formats = (
+        "%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y",
+        "%d-%b-%y", "%d-%b-%Y", "%d %b %Y", "%d %B %Y", "%b %d %Y",
+        "%B %d %Y",
+    )
+    for value in (candidate, candidate[:10]):
+        for fmt in formats:
+            try:
+                return datetime.strptime(value, fmt).date()
+            except ValueError:
+                continue
     return None
 
 

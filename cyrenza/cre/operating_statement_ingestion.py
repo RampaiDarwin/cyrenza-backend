@@ -28,9 +28,13 @@ from cyrenza.tools.vault.table_normalizer import parse_number
 logger = structlog.get_logger(__name__)
 
 _MONTH_RE = re.compile(
-    r"^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)", re.I,
+    r"^(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|\d{4}[-/]\d{1,2}|\d{1,2}[-/]\d{4})",
+    re.I,
 )
-_TOTAL_TOKENS = {"total", "annual", "year", "t12", "trailing 12", "ytd"}
+_TOTAL_TOKENS = {
+    "total", "annual", "year", "t12", "ttm", "trailing 12",
+    "trailing twelve", "ytd", "amount", "actual",
+}
 
 
 @dataclass(frozen=True)

@@ -36,7 +36,7 @@ _RUFF_BASELINE: dict[str, int] = {
     "B007": 3,    # unused loop control variable
     "N814": 6,    # camelcase-imported-as-constant
     "UP017": 0,   # ratcheted 2026-07-02  # datetime.timezone.utc (in excluded files)
-    "B905": 6,    # zip-without-explicit-strict
+    "B905": 5,    # zip-without-explicit-strict
     "N802": 5,    # ratcheted 8->5, 2026-07-02 (mini-DSL scripts noqa'd)    # invalid-function-name
     "N803": 7,    # invalid-argument-name
     "N818": 7,    # error-suffix-on-exception-name

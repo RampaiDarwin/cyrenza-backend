@@ -166,11 +166,18 @@ def _map_headers(headers: list[str]) -> dict[str, int]:
     for index, header in enumerate(headers):
         key = _header_key(header)
         tokens = set(key.split())
+        if "rental" in tokens:
+            tokens.add("rent")
         if not key:
             continue
-        if key in {"unit", "unit no", "unit number", "suite", "suite no", "space"}:
+        if key in {
+            "unit", "unit no", "unit number", "unit id", "suite", "suite no",
+            "space", "premises", "shop", "shop no", "office", "office no",
+        }:
             mapping.setdefault("suite", index)
-        elif "tenant" in tokens and not ({"allowance", "improvement"} & tokens):
+        elif ({"tenant", "lessee", "occupant"} & tokens) and not (
+            {"allowance", "improvement"} & tokens
+        ):
             mapping.setdefault("tenant_name", index)
         elif "guarantor" in tokens or "obligor" in tokens:
             mapping.setdefault("guarantor_name", index)
@@ -186,13 +193,20 @@ def _map_headers(headers: list[str]) -> dict[str, int]:
             mapping.setdefault("expiration_date", index)
         elif "rent" in tokens and ({"annual", "yearly", "pa"} & tokens):
             mapping.setdefault("base_rent_annual", index)
-        elif "rent" in tokens and ({"monthly", "month", "pm", "current"} & tokens):
+        elif "rent" in tokens and (
+            {"monthly", "month", "pm", "current"} & tokens or "per month" in key
+        ):
             mapping.setdefault("base_rent_monthly", index)
-        elif key in {"rent", "base rent", "current rent"}:
+        elif key in {
+            "rent", "base rent", "current rent", "current rental", "passing rent",
+            "passing rental", "contractual rent", "contractual rental",
+        }:
             mapping.setdefault("base_rent_monthly", index)
         elif ({"area", "gla", "rsf", "sqft", "sqm", "m2", "sf"} & tokens):
             mapping.setdefault("rentable_area", index)
         elif {"recovery", "recoveries", "lease type", "expense type"} & {key, *tokens}:
+            mapping.setdefault("recovery_structure", index)
+        elif key in {"lease basis", "rent basis", "expense basis"}:
             mapping.setdefault("recovery_structure", index)
         elif "escalat" in key or "rent step" in key:
             mapping.setdefault("escalation", index)
@@ -335,11 +349,18 @@ def _date_cell(row, index) -> date | None:
     raw = _cell(row, index)
     if not raw:
         return None
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y"):
-        try:
-            return datetime.strptime(raw[:10], fmt).date()
-        except ValueError:
-            continue
+    candidate = re.sub(r"\s+", " ", raw.replace(",", " ")).strip()
+    formats = (
+        "%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y",
+        "%d-%b-%y", "%d-%b-%Y", "%d %b %Y", "%d %B %Y", "%b %d %Y",
+        "%B %d %Y",
+    )
+    for value in (candidate, candidate[:10]):
+        for fmt in formats:
+            try:
+                return datetime.strptime(value, fmt).date()
+            except ValueError:
+                continue
     return None
 
 

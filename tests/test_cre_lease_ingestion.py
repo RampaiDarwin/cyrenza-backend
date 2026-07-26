@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -193,6 +194,43 @@ async def test_lease_ingestion_reconciles_current_terms(test_client, monkeypatch
         assert len(all_variances) == 4
         assert sum(row.status == "resolved" for row in all_variances) == 1
 
+
+@pytest.mark.asyncio
+async def test_messy_cre_lease_aliases_normalize_from_real_csv(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.cre.lease_ingestion import ingest_lease_document
+    from cyrenza.models import LeaseRecordRow
+    from cyrenza.tools.vault.table_normalizer import normalize_table
+    from cyrenza.tools.vault.tabular import _parse_csv
+
+    deal_id, document_id = await _seed_lease_sources(test_client)
+    source = Path(__file__).parent / "fixtures" / "cre" / "messy_cape_lease_abstract.csv"
+    parsed = _parse_csv(source.read_bytes(), max_rows=500)
+    parsed["normalized"] = normalize_table([parsed["headers"], *parsed["rows"]])
+    monkeypatch.setattr(
+        "cyrenza.tools.vault.tabular.read_tabular",
+        AsyncMock(return_value=parsed),
+    )
+
+    factory = test_client._transport.app.state.session_factory_test
+    result = await ingest_lease_document(document_id, session_factory=factory)
+    assert result.status == "extracted"
+    assert result.row_count == 2
+
+    async with factory() as session:
+        rows = list((await session.scalars(
+            select(LeaseRecordRow)
+            .where(LeaseRecordRow.deal_id == deal_id)
+            .order_by(LeaseRecordRow.record_key)
+        )).all())
+        assert [row.suite for row in rows] == ["G01", "F02"]
+        assert rows[0].base_rent_schedule[0]["monthly_amount"] == "225000.0"
+        assert rows[0].commencement_date == date(2021, 6, 1)
+        assert rows[0].expiration_date == date(2031, 5, 31)
+        assert rows[0].recovery_structure == "nnn"
+        assert rows[1].rentable_area == 625.5
+        assert rows[1].recovery_structure == "modified_gross"
 
 @pytest.mark.asyncio
 async def test_unrecognized_lease_abstract_requires_mapping(

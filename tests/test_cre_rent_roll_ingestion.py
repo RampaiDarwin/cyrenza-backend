@@ -1,6 +1,8 @@
 """Deterministic deal-document to rent-roll table ingestion tests."""
 from __future__ import annotations
 
+from datetime import date
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -224,3 +226,46 @@ async def test_pdf_rent_roll_table_flows_into_review_rows(
         document = await session.get(DealDocumentRow, document_id)
         assert document.extraction_status == "extracted"
         assert document.metadata_["cre_extraction_quality"]["method"] == "digital"
+
+
+@pytest.mark.asyncio
+async def test_messy_cre_rent_roll_aliases_normalize_from_real_csv(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
+    from cyrenza.models import RentRollEntryRow
+    from cyrenza.tools.vault.table_normalizer import normalize_table
+    from cyrenza.tools.vault.tabular import _parse_csv
+
+    deal_id, document_id = await _seed_rent_roll_document(
+        test_client, document_type="csv",
+    )
+    source = Path(__file__).parent / "fixtures" / "cre" / "messy_cape_rent_roll.csv"
+    parsed = _parse_csv(source.read_bytes(), max_rows=500)
+    parsed["normalized"] = normalize_table([parsed["headers"], *parsed["rows"]])
+    monkeypatch.setattr(
+        "cyrenza.tools.vault.tabular.read_tabular",
+        AsyncMock(return_value=parsed),
+    )
+
+    factory = test_client._transport.app.state.session_factory_test
+    result = await ingest_rent_roll_document(document_id, session_factory=factory)
+    assert result.status == "extracted"
+    assert result.row_count == 3
+
+    async with factory() as session:
+        rows = list((await session.scalars(
+            select(RentRollEntryRow)
+            .where(RentRollEntryRow.deal_id == deal_id)
+            .order_by(RentRollEntryRow.record_key)
+        )).all())
+        assert [row.suite for row in rows] == ["G01", "F02", "F03"]
+        assert rows[0].tenant_name == "Harbour Foods (Pty) Ltd"
+        assert rows[0].base_rent_monthly == 225000
+        assert rows[0].lease_commencement_date == date(2021, 6, 1)
+        assert rows[0].lease_expiration_date == date(2031, 5, 31)
+        assert rows[0].recovery_structure == "nnn"
+        assert rows[1].rentable_area == 625.5
+        assert rows[1].base_rent_monthly == 112500
+        assert rows[2].occupancy_status == "vacant"
+        assert rows[2].market_rent_monthly == 69700

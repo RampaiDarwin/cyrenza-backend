@@ -28,7 +28,19 @@ async def read_cre_table_candidates(
         )
         if parsed.get("error"):
             raise RuntimeError(str(parsed["error"]))
-        return [parsed]
+        candidates = [parsed]
+        if file_row.document_type == "xlsx":
+            for sheet_name in parsed.get("other_sheets") or []:
+                sheet = await read_tabular(
+                    storage_path=file_row.storage_path,
+                    storage_backend=file_row.storage_backend,
+                    document_type=file_row.document_type,
+                    max_rows=max_rows,
+                    sheet_name=str(sheet_name),
+                )
+                if not sheet.get("error"):
+                    candidates.append(sheet)
+        return candidates
 
     from cyrenza.vault.reader import read_file_with_quality
 

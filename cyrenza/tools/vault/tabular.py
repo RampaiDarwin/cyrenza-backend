@@ -32,6 +32,7 @@ async def read_tabular(
     document_type: str,
     storage_backend: str | None = None,
     max_rows: int = DEFAULT_MAX_ROWS,
+    sheet_name: str | None = None,
 ) -> dict[str, Any]:
     """Read a csv/xlsx file and return structured rows.
 
@@ -58,7 +59,7 @@ async def read_tabular(
     if doc == "csv":
         result = _parse_csv(data, max_rows)
     elif doc in ("xlsx", "xls"):
-        result = _parse_xlsx(data, max_rows)
+        result = _parse_xlsx(data, max_rows, sheet_name=sheet_name)
     else:
         return {
             "error": f"Unsupported tabular type: {document_type!r}",
@@ -106,15 +107,17 @@ def _parse_csv(data: bytes, max_rows: int) -> dict[str, Any]:
 
     rows: list[list[str]] = []
     total = 0
+    width = len(headers)
     for r in rows_iter:
         total += 1
+        width = max(width, len(r))
         if len(rows) < max_rows:
-            # Pad / trim to header width so callers can zip reliably.
-            if len(r) < len(headers):
-                r = r + [""] * (len(headers) - len(r))
-            elif len(r) > len(headers):
-                r = r[:len(headers)]
-            rows.append(r)
+            rows.append(list(r))
+
+    # Broker exports often put a one-cell title above a much wider table. Do
+    # not let that title truncate the actual header and every data row.
+    headers += [""] * max(0, width - len(headers))
+    rows = [row + [""] * max(0, width - len(row)) for row in rows]
 
     return {
         "headers": headers,
@@ -126,7 +129,12 @@ def _parse_csv(data: bytes, max_rows: int) -> dict[str, Any]:
     }
 
 
-def _parse_xlsx(data: bytes, max_rows: int) -> dict[str, Any]:
+def _parse_xlsx(
+    data: bytes,
+    max_rows: int,
+    *,
+    sheet_name: str | None = None,
+) -> dict[str, Any]:
     """Parse XLSX bytes via openpyxl. Reads the first sheet by default
     and lists the other sheet names in the response."""
     try:
@@ -150,8 +158,14 @@ def _parse_xlsx(data: bytes, max_rows: int) -> dict[str, Any]:
             "truncated_rows": 0, "sheet": None, "other_sheets": [],
         }
 
-    primary = sheet_names[0]
-    other_sheets = sheet_names[1:]
+    if sheet_name is not None and sheet_name not in sheet_names:
+        return {
+            "error": f"XLSX sheet not found: {sheet_name!r}",
+            "headers": [], "rows": [], "sheet": None,
+            "other_sheets": sheet_names,
+        }
+    primary = sheet_name or sheet_names[0]
+    other_sheets = [name for name in sheet_names if name != primary]
     ws = wb[primary]
 
     iterator = ws.iter_rows(values_only=True)

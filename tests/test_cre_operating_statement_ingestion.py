@@ -217,3 +217,42 @@ async def test_t12_ingestion_reads_real_cre_csv_with_title_rows(
             "months": [],
             "total": 2,
         }
+
+
+@pytest.mark.asyncio
+async def test_messy_vertical_ttm_statement_accepts_accounting_formats(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.cre.operating_statement_ingestion import (
+        ingest_operating_statement_document,
+    )
+    from cyrenza.models import OperatingStatementLineRow
+    from cyrenza.tools.vault.tabular import _parse_csv
+
+    deal_id, document_id = await _seed_statement_package(test_client)
+    source = Path(__file__).parent / "fixtures" / "cre" / "messy_cape_t12.csv"
+    parsed = _parse_csv(source.read_bytes(), max_rows=500)
+    monkeypatch.setattr(
+        "cyrenza.tools.vault.tabular.read_tabular",
+        AsyncMock(return_value=parsed),
+    )
+
+    factory = test_client._transport.app.state.session_factory_test
+    result = await ingest_operating_statement_document(
+        document_id, session_factory=factory,
+    )
+    assert result.status == "extracted"
+    assert result.row_count == 9
+
+    async with factory() as session:
+        lines = list((await session.scalars(
+            select(OperatingStatementLineRow).where(
+                OperatingStatementLineRow.deal_id == deal_id,
+            )
+        )).all())
+        by_category = {line.normalized_category: line for line in lines}
+        assert by_category["rental_income"].normalized_amount == 4050000
+        assert by_category["recoveries"].normalized_amount == 720000
+        assert by_category["property_tax"].amount == -840000
+        assert by_category["property_tax"].normalized_amount == 840000
+        assert by_category["net_operating_income"].normalized_amount == 3405000

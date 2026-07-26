@@ -44,19 +44,36 @@ def parse_number(cell: str) -> float | None:
     """
     if cell is None:
         return None
-    s = str(cell).strip()
+    s = str(cell).replace("\u00a0", " ").strip()
     if not s:
+        return None
+    if s.lower() in {"-", "--", "n/a", "na", "nil", "none"}:
         return None
     neg = s.startswith("(") and s.endswith(")")
     s = s.strip("()").strip()
-    s = re.sub(r"^[\$£€]|^R(?=[\d\s.])", "", s).strip()
+    debit = bool(re.search(r"\s*dr\.?\s*$", s, re.I))
+    credit = bool(re.search(r"\s*cr\.?\s*$", s, re.I))
+    s = re.sub(r"\s*(dr|cr)\.?\s*$", "", s, flags=re.I).strip()
+    s = re.sub(r"^(zar|usd|eur|gbp)\s*", "", s, flags=re.I)
+    s = re.sub(r"^[\$£€]|^R(?=[\d\s.,])", "", s).strip()
+    s = re.sub(r"[\s*]+$", "", s)
     pct = s.endswith("%")
-    s = s.rstrip("%").replace(",", "").replace(" ", "")
+    s = s.rstrip("%").replace(" ", "")
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        decimal_comma = bool(re.search(r",\d{1,2}$", s))
+        s = s.replace(",", "." if decimal_comma else "")
     if not s or not re.fullmatch(r"-?\d+(\.\d+)?", s):
         return None
     val = float(s)
-    if neg:
+    if neg or debit:
         val = -val
+    elif credit:
+        val = abs(val)
     return val if not pct else val
 
 
@@ -120,7 +137,7 @@ def normalize_table(grid: list[list[str]]) -> dict[str, Any]:
         ):
             headers = [
                 (f"{a} {b}".strip() if a and b else (a or b))
-                for a, b in zip(headers, nxt_cells)
+                for a, b in zip(headers, nxt_cells, strict=False)
             ]
             body_start += 1
             merged_header = True
@@ -134,11 +151,15 @@ def normalize_table(grid: list[list[str]]) -> dict[str, Any]:
     totals_rows: list[list[str]] = []
     dropped_blank = 0
     forward_filled = 0
+    dropped_repeated_headers = 0
     for raw in grid[body_start:]:
         row = [str(c).strip() for c in raw]
         row = row[:width] + [""] * max(0, width - len(row))
         if _is_blank(row):
             dropped_blank += 1
+            continue
+        if _is_repeated_header(row, headers):
+            dropped_repeated_headers += 1
             continue
         first_filled = next((c for c in row if c), "")
         if _TOTAL_RE.match(first_filled):
@@ -150,6 +171,8 @@ def normalize_table(grid: list[list[str]]) -> dict[str, Any]:
         rows.append(row)
     if forward_filled:
         notes.append(f"forward-filled {forward_filled} merged identifier cell(s)")
+    if dropped_repeated_headers:
+        notes.append(f"dropped {dropped_repeated_headers} repeated header row(s)")
 
     # 4. Totals must tie: recompute every numeric stated total from the data.
     totals_check: list[dict[str, Any]] = []
@@ -189,6 +212,7 @@ def normalize_table(grid: list[list[str]]) -> dict[str, Any]:
         "merged_header": merged_header,
         "forward_filled": forward_filled,
         "dropped_blank": dropped_blank,
+        "dropped_repeated_headers": dropped_repeated_headers,
         "totals_rows": totals_rows,
         "totals_check": totals_check,
         "notes": notes,
@@ -204,7 +228,20 @@ def normalization_applies(result: dict[str, Any]) -> bool:
         or result.get("forward_filled")
         or result.get("totals_rows")
         or result.get("dropped_blank")
+        or result.get("dropped_repeated_headers")
     )
+
+
+def _is_repeated_header(row: list[str], headers: list[str]) -> bool:
+    comparable = [
+        (str(value).strip().lower(), str(header).strip().lower())
+        for value, header in zip(row, headers, strict=False)
+        if str(value).strip() and str(header).strip()
+    ]
+    if len(comparable) < 2:
+        return False
+    matches = sum(value == header for value, header in comparable)
+    return matches / len(comparable) >= 0.6
 
 
 __all__ = ["normalize_table", "normalization_applies", "parse_number"]
