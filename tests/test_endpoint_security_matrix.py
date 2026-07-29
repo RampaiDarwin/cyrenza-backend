@@ -147,7 +147,7 @@ def test_matrix_covers_a_reasonable_number_of_routes():
 # Every ``GET /v1/.../{id}`` must NOT return 200 when the path param is a
 # syntactically-valid id that was not seeded for the calling tenant.
 # Returning 200 means the endpoint is not applying a tenant filter to the
-# lookup — exactly the audit's #2 finding on ``/v1/agents/{agent_id}``.
+# lookup, which is a common tenant-isolation failure mode.
 # Acceptable responses are 404 (not found, scoped lookup miss), 403
 # (forbidden), or 4xx (validation). Anything 2xx is a leak.
 # --------------------------------------------------------------------------
@@ -178,10 +178,7 @@ _DETAIL_GET_ROUTES = _detail_get_routes()
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method,path", _DETAIL_GET_ROUTES)
 async def test_detail_endpoint_unseeded_id_does_not_leak_data(test_client, method, path):
-    """The audit's #2 finding (``/v1/agents/{agent_id}``) was that a
-    detail endpoint returned 200 with the agent's metadata for any
-    ``agent_id`` regardless of tenant scope. This gate catches that
-    shape: a 200 response that contains a non-empty single-object body.
+    """Catch detail endpoints that return substantive data for an unseeded ID.
 
     A 200 with an empty list (``[]``) or empty object (``{}``) is fine —
     list-style endpoints whose path param is a filter (e.g. admin

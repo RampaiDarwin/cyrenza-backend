@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # CRE — Compliance Narrative
 
 **Status:** DRAFT — awaiting outside counsel review

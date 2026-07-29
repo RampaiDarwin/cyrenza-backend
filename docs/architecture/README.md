@@ -1,0 +1,64 @@
+# Cyrenza Engineering Architecture
+
+This directory is the authoritative entry point for Cyrenza's product and
+technical architecture.
+
+Cyrenza is an enterprise commercial real estate work and execution platform
+powered by AI. It is not an AI platform with CRE labels. The product surface
+is Home, Deals, Vault, and Firm Intelligence. The backend may be sophisticated,
+but every production capability must directly support those surfaces, CRE
+execution, enterprise administration, or platform security.
+
+## Authority
+
+The documents below distinguish three states:
+
+- **Current**: implemented in production code and covered by identified tests.
+- **Target**: an approved architectural destination that still requires work.
+- **Claimable**: implemented, operationally exercised, and supported by current
+  evidence that can be shown to a customer or auditor.
+
+Target architecture is not a customer claim. Code is not operational evidence.
+No security, privacy, residency, availability, or compliance statement is
+claimable merely because it appears in a roadmap or design document.
+
+## Authoritative Documents
+
+1. [`enterprise_cre_platform.md`](./enterprise_cre_platform.md) defines the
+   product, engineering model, domain boundaries, and end-to-end transaction
+   flow.
+2. [`subsystem_disposition.md`](./subsystem_disposition.md) classifies major
+   backend surfaces as keep, simplify, replace, remove, or investigate.
+3. [`security_trust_architecture.md`](./security_trust_architecture.md) defines
+   identities, authorization, trust boundaries, privileged access, and the
+   security control model.
+4. [`document_intelligence.md`](./document_intelligence.md) defines secure
+   ingestion, OCR, extraction, review, and evidence requirements.
+5. [`retrieval_and_firm_intelligence.md`](./retrieval_and_firm_intelligence.md)
+   defines Deal retrieval, Vault search, RAG, and curated Firm Intelligence.
+6. [`deployment_and_operations.md`](./deployment_and_operations.md) defines the
+   deployable architecture, software supply chain, reliability, and operations.
+7. [`database_roles.md`](./database_roles.md) defines schema, runtime, worker,
+   and platform database privilege boundaries.
+8. [`phase_0_acceptance.md`](./phase_0_acceptance.md) records remaining Phase 0
+   decisions and the gate into implementation.
+
+The product-facing API boundary remains
+[`../api/four_section_contract.md`](../api/four_section_contract.md).
+
+## Superseded Material
+
+Older strategy, compliance, operations, and infrastructure documents remain
+useful as historical research. They are not authoritative when they conflict
+with this index. In particular:
+
+- `infrastructure_charter.md` records a prior AWS target, not deployed reality.
+- `data_residency_and_zdr.md` contains a mixture of current observations and
+  unimplemented deployment tiers.
+- `docs/compliance/_shared/platform_security_baseline.md` is a target control
+  catalogue, not evidence that the controls operate.
+- agent consultation, generic batch, corpus, memory, reviewer, and routing
+  runbooks are subject to the subsystem disposition review.
+
+These documents must be corrected, archived, or rewritten before being used in
+customer, procurement, or compliance material.

@@ -57,6 +57,7 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             size_bytes=2048,
             storage_path="test/transaction-rent-roll.xlsx",
             status="ready",
+            security_status="clean",
             owner_id="test-user-123",
         )
         statement_file = VaultFileRow(
@@ -68,6 +69,7 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             size_bytes=2048,
             storage_path="test/transaction-t12.xlsx",
             status="ready",
+            security_status="clean",
             owner_id="test-user-123",
         )
         lease_file = VaultFileRow(
@@ -80,6 +82,7 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             size_bytes=4096,
             storage_path="test/anchor-tenant-executed-lease.pdf",
             status="ready",
+            security_status="clean",
             owner_id="test-user-123",
         )
         rent_document = DealDocumentRow(

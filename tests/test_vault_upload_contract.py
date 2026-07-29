@@ -18,6 +18,7 @@ import io
 import pytest
 
 from tests.conftest import auth_headers
+from tests.vault_security_helpers import mark_vault_file_clean
 
 
 def _pdf(tag: str = "x") -> bytes:
@@ -111,6 +112,7 @@ class TestListWithFolderIdScope:
             headers=auth_headers(),
             files={"file": ("outside.pdf", io.BytesIO(_pdf("out")), "application/pdf")},
         )
+        await mark_vault_file_clean(test_client, resp_in.json()["file_id"])
 
         listing = await test_client.get(
             f"/v1/vault/files?workspace_id=test-ws-001&folder_id={fid}",
@@ -124,17 +126,19 @@ class TestListWithFolderIdScope:
     @pytest.mark.asyncio
     async def test_list_root_excludes_folder_files(self, test_client):
         fid = await _create_folder(test_client, "Sealed")
-        await test_client.post(
+        inside = await test_client.post(
             "/v1/vault/upload?workspace_id=test-ws-001",
             headers=auth_headers(),
             files={"file": ("inside.pdf", io.BytesIO(_pdf()), "application/pdf")},
             data={"folder_id": fid},
         )
-        await test_client.post(
+        root = await test_client.post(
             "/v1/vault/upload?workspace_id=test-ws-001",
             headers=auth_headers(),
             files={"file": ("rootlevel.pdf", io.BytesIO(_pdf()), "application/pdf")},
         )
+        await mark_vault_file_clean(test_client, inside.json()["file_id"])
+        await mark_vault_file_clean(test_client, root.json()["file_id"])
 
         # No folder_id => root only.
         listing = await test_client.get(

@@ -519,7 +519,6 @@ async def list_file_versions(
             break
 
     # Find all children of the root
-    root_id = current.id if current else file_id
     stmt = (
         select(VaultFileRow)
         .where(
@@ -585,8 +584,8 @@ async def update_vault_file(
     if not isinstance(body, dict):
         raise HTTPException(400, "Request body must be a JSON object")
 
-    _UNSET = object()
-    new_folder_id: str | None | object = _UNSET
+    unset = object()
+    new_folder_id: str | None | object = unset
 
     if "folder_id" in body:
         target = body["folder_id"]
@@ -642,7 +641,7 @@ async def update_vault_file(
             raise HTTPException(400, "'folder' must be a string or null")
 
     changed = False
-    if new_folder_id is not _UNSET:
+    if new_folder_id is not unset:
         if file_row.folder_id != new_folder_id:
             file_row.folder_id = new_folder_id  # type: ignore[assignment]
             changed = True
@@ -864,6 +863,8 @@ async def list_vault_files(
                 getattr(f, "indexing_status", None)
                 or ("indexed" if f.is_indexed else "pending")
             ),
+            security_status=f.security_status,
+            security_scanned_at=f.security_scanned_at,
             indexed_at=getattr(f, "indexed_at", None),
             error_message=getattr(f, "indexing_error", None),
             access_level=f.access_level or "workspace",
@@ -982,7 +983,7 @@ async def upload_vault_file(
     # Phase 7 B4: reject uploads while a GDPR purge is in flight.
     from cyrenza.security.purge_lock import is_purge_in_progress
     from cyrenza.vault import byte_budget as bb
-    from cyrenza.vault.storage import store_file
+    from cyrenza.vault.storage import stage_upload, store_staged_file
     if await is_purge_in_progress(session, auth.user_id):
         raise HTTPException(
             status_code=423,
@@ -1078,12 +1079,8 @@ async def upload_vault_file(
                 if rows:
                     folder_id = rows[0].id
 
-    # Pre-flight: read the file bytes once for the byte-budget check
-    # (we'd read them anyway in store_file). Reading twice would be
-    # wasteful; reading once and re-wrapping for store_file keeps the
-    # path single-pass.
-    content = await upload.read()
-    size_bytes = len(content)
+    staged = await stage_upload(upload)
+    size_bytes = staged.size_bytes
 
     # Tranche 5: byte-budget reservation. Raises HTTPException(429) on
     # overflow. The grant is committed after store_file succeeds.
@@ -1096,11 +1093,12 @@ async def upload_vault_file(
             db=session,
         )
     except bb.ByteBudgetExceeded as e:
+        await staged.cleanup()
         raise HTTPException(
             status_code=429,
             detail=e.to_response(),
             headers={"Retry-After": str(e.retry_after_seconds())},
-        )
+        ) from e
 
     # PR-C: per-user concurrency semaphore. Returns 429 with
     # Retry-After=5 if at the limit.
@@ -1109,6 +1107,7 @@ async def upload_vault_file(
         # Refund the byte budget — we never made it to storage.
         if grant is not None:
             await bb.refund_reservation(ledger_id=grant.ledger_id, db=session)
+        await staged.cleanup()
         raise HTTPException(
             status_code=429,
             detail=(
@@ -1118,15 +1117,9 @@ async def upload_vault_file(
             headers={"Retry-After": "5"},
         )
 
-    # Wrap the bytes back into something store_file can `await read()` on.
-    upload_replay = _ReplayUpload(
-        filename=upload.filename, content=content,
-        content_type=getattr(upload, "content_type", None),
-    )
-
     try:
-        file_info = await store_file(
-            file=upload_replay,
+        file_info = await store_staged_file(
+            staged=staged,
             tenant_id=auth.tenant_id,
             workspace_id=workspace_id,
             user_id=auth.user_id,
@@ -1140,6 +1133,8 @@ async def upload_vault_file(
             await bb.refund_reservation(ledger_id=grant.ledger_id, db=session)
         sem.release()
         raise
+    finally:
+        await staged.cleanup()
 
     # Commit the byte-budget reservation against the actual size.
     if grant is not None:
@@ -1163,6 +1158,7 @@ async def upload_vault_file(
             as_of_date=deal_as_of_date,
             effective_date=deal_effective_date,
             is_primary=deal_is_primary,
+            allow_quarantined=True,
         )
         file_info.deal_id = deal_target.id
         file_info.deal_document_id = deal_document.id
@@ -1199,34 +1195,6 @@ async def upload_vault_file(
     from cyrenza.observability.task_manager import spawn as _spawn_task
     from cyrenza.vault.ingestion_task import ingest_vault_file
     _spawn_task("vault_ingest_file", ingest_vault_file(pending_id=pending.id))
-    if (
-        deal_document is not None
-        and document_kind in {
-            "rent_roll", "operating_statement", "lease", "lease_amendment",
-        }
-        and file_info.document_type in {"csv", "xlsx", "pdf", "docx"}
-    ):
-        if document_kind == "rent_roll":
-            from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
-            _spawn_task(
-                "cre_rent_roll_ingest",
-                ingest_rent_roll_document(deal_document.id),
-            )
-        elif document_kind == "operating_statement":
-            from cyrenza.cre.operating_statement_ingestion import (
-                ingest_operating_statement_document,
-            )
-            _spawn_task(
-                "cre_operating_statement_ingest",
-                ingest_operating_statement_document(deal_document.id),
-            )
-        else:
-            from cyrenza.cre.lease_ingestion import ingest_lease_document
-            _spawn_task(
-                "cre_lease_ingest",
-                ingest_lease_document(deal_document.id),
-            )
-
     sem.release()
     logger.info(
         "vault_upload_completed",
@@ -1258,7 +1226,7 @@ async def bulk_upload_vault_files(
     """
     from cyrenza.security.purge_lock import is_purge_in_progress
     from cyrenza.vault import byte_budget as bb
-    from cyrenza.vault.storage import store_file
+    from cyrenza.vault.storage import stage_upload, store_staged_file
     if await is_purge_in_progress(session, auth.user_id):
         raise HTTPException(
             status_code=423,
@@ -1295,7 +1263,7 @@ async def bulk_upload_vault_files(
                 folder_id = legacy
 
     files = []
-    for key, value in form.multi_items():
+    for _key, value in form.multi_items():
         if hasattr(value, "filename") and value.filename:
             files.append(value)
 
@@ -1309,14 +1277,19 @@ async def bulk_upload_vault_files(
             f"Too many files ({len(files)}). Maximum {bulk_cap} per batch.",
         )
 
-    # Tranche 5: pre-flight byte-budget for the WHOLE batch. Read each
-    # file once, cache the bytes for the storage write below.
-    file_payloads: list[tuple[Any, bytes]] = []
+    # Stage each upload to bounded disk storage. The batch can be large,
+    # but API-worker memory remains bounded by one stream chunk.
+    file_payloads: list[tuple[Any, Any]] = []
     total_bytes = 0
-    for upload in files:
-        content = await upload.read()
-        file_payloads.append((upload, content))
-        total_bytes += len(content)
+    try:
+        for upload in files:
+            staged = await stage_upload(upload)
+            file_payloads.append((upload, staged))
+            total_bytes += staged.size_bytes
+    except BaseException:
+        for _, staged in file_payloads:
+            await staged.cleanup()
+        raise
 
     grant = None
     try:
@@ -1327,16 +1300,20 @@ async def bulk_upload_vault_files(
             db=session,
         )
     except bb.ByteBudgetExceeded as e:
+        for _, staged in file_payloads:
+            await staged.cleanup()
         raise HTTPException(
             status_code=429,
             detail=e.to_response(),
             headers={"Retry-After": str(e.retry_after_seconds())},
-        )
+        ) from e
 
     sem = _get_upload_semaphore(auth.tenant_id, auth.user_id)
     if not await _try_acquire_with_timeout(sem, timeout=0.05):
         if grant is not None:
             await bb.refund_reservation(ledger_id=grant.ledger_id, db=session)
+        for _, staged in file_payloads:
+            await staged.cleanup()
         raise HTTPException(
             status_code=429,
             detail="Too many concurrent uploads",
@@ -1351,14 +1328,10 @@ async def bulk_upload_vault_files(
     try:
         # Phase 7 M2: commit per-file. A failure on file N never rolls
         # back files 1..N-1.
-        for (upload, content) in file_payloads:
+        for upload, staged in file_payloads:
             try:
-                replay = _ReplayUpload(
-                    filename=upload.filename, content=content,
-                    content_type=getattr(upload, "content_type", None),
-                )
-                file_info = await store_file(
-                    file=replay,
+                file_info = await store_staged_file(
+                    staged=staged,
                     tenant_id=auth.tenant_id,
                     workspace_id=workspace_id,
                     user_id=auth.user_id,
@@ -1405,6 +1378,8 @@ async def bulk_upload_vault_files(
                 errors.append({"filename": upload.filename, "error": str(e)})
     finally:
         sem.release()
+        for _, staged in file_payloads:
+            await staged.cleanup()
 
     # Settle the byte-budget reservation. We reserved the full bulk
     # upfront; commit the bytes that actually persisted, refund the
@@ -1444,19 +1419,6 @@ async def bulk_upload_vault_files(
 # ---------------------------------------------------------------------------
 # Helpers used by the upload endpoints above.
 # ---------------------------------------------------------------------------
-
-class _ReplayUpload:
-    """Tiny shim that mimics FastAPI's ``UploadFile`` interface for the
-    bytes we already read. ``store_file`` calls ``.read()`` and reads
-    ``.filename`` / ``.content_type`` — no other surface area is needed."""
-
-    def __init__(self, *, filename: str, content: bytes, content_type=None):
-        self.filename = filename
-        self._content = content
-        self.content_type = content_type
-
-    async def read(self) -> bytes:
-        return self._content
 
 
 async def _try_acquire_with_timeout(

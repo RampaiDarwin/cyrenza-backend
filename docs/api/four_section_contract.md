@@ -1,7 +1,27 @@
 # Cyrenza Four-Section API Contract
 
+**Contract version:** 1
+**Status:** Authoritative product boundary; endpoint schemas remain subject to
+OpenAPI lock review.
+
 Cyrenza exposes one CRE product through four frontend sections. These are
 presentation boundaries, not separate backend products.
+
+## Contract Rules
+
+- Deals owns authoritative transaction state.
+- Vault owns source documents, versions, access and ingestion lifecycle.
+- Firm Intelligence contains approved reusable records, not raw retrieval
+  chunks or unreviewed Deal content.
+- Home may invoke authorized Deal and Vault actions but cannot create a second
+  copy of their state.
+- Every Deal identifier is resolved and authorized by the backend.
+- Material facts, calculations and claims return stable evidence references.
+- Mutations declare idempotency and approval requirements.
+- Long-running work returns a durable operation identifier and status.
+- Error responses use stable public codes and do not expose internals.
+- Additive changes remain in version 1; breaking changes require a versioned
+  migration plan.
 
 ## Home
 

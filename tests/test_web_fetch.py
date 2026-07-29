@@ -16,8 +16,10 @@ needed.
 from __future__ import annotations
 
 import inspect
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import HTTPException
 
 from cyrenza.tools.web_fetch import (
     WebFetchTool,
@@ -39,6 +41,10 @@ class TestURLValidation:
             ("ftp://host.example.com", False),
             ("javascript:alert(1)", False),
             ("gopher://old.net/1/", False),
+            ("http://127.0.0.1/private", False),
+            ("http://[::1]/private", False),
+            ("https://user:pass@example.com", False),
+            ("https://example.com:8443", False),
             ("", False),
             ("   ", False),
             ("not-a-url", False),
@@ -211,3 +217,101 @@ class TestValidationInExecute:
         )
         result = await WebFetchTool().execute({"url": ""}, ctx)
         assert result.is_error
+
+
+class _ResponseContext:
+    def __init__(self, *, status_code=200, headers=None, chunks=None):
+        self.status_code = status_code
+        self.headers = headers or {}
+        self._chunks = chunks or []
+
+    @property
+    def is_redirect(self):
+        return 300 <= self.status_code < 400
+
+    async def aiter_bytes(self):
+        for chunk in self._chunks:
+            yield chunk
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+
+class _ClientContext:
+    def __init__(self, responses):
+        self.responses = responses
+        self.streamed_urls = []
+
+    def stream(self, _method, url):
+        self.streamed_urls.append(url)
+        return self.responses[url]
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+
+class TestFetchNetworkBoundaries:
+    @pytest.mark.asyncio
+    async def test_redirect_destination_is_validated_before_request(self):
+        from cyrenza.tools.base import ToolContext
+
+        public = "https://example.com/article"
+        private = "http://169.254.169.254/latest/meta-data"
+        client = _ClientContext({
+            public: _ResponseContext(
+                status_code=302,
+                headers={"location": private},
+            ),
+        })
+
+        def _validate(url):
+            if url == private:
+                raise HTTPException(400, "URL cannot target private networks")
+
+        ctx = ToolContext(
+            tenant_id="tenant", user_id="user", workspace_id="workspace",
+            db=None, redis=None,  # type: ignore[arg-type]
+        )
+        with (
+            patch("cyrenza.tools.web_fetch.validate_external_url", side_effect=_validate),
+            patch("cyrenza.tools.web_fetch.httpx.AsyncClient", return_value=client),
+            patch("cyrenza.tools.web_fetch._cache_get", new=AsyncMock(return_value=None)),
+            patch("cyrenza.tools.web_fetch._check_web_search_rate_limit", new=AsyncMock()),
+        ):
+            result = await WebFetchTool().execute({"url": public}, ctx)
+
+        assert result.is_error
+        assert result.error_code == "permission_denied"
+        assert client.streamed_urls == [public]
+
+    @pytest.mark.asyncio
+    async def test_response_limit_is_enforced_while_streaming(self):
+        from cyrenza.tools.base import ToolContext
+        from cyrenza.tools.web_fetch import _MAX_RESPONSE_BYTES
+
+        url = "https://example.com/large"
+        client = _ClientContext({
+            url: _ResponseContext(
+                chunks=[b"x" * (_MAX_RESPONSE_BYTES // 2 + 1)] * 2,
+            ),
+        })
+        ctx = ToolContext(
+            tenant_id="tenant", user_id="user", workspace_id="workspace",
+            db=None, redis=None,  # type: ignore[arg-type]
+        )
+        with (
+            patch("cyrenza.tools.web_fetch.validate_external_url"),
+            patch("cyrenza.tools.web_fetch.httpx.AsyncClient", return_value=client),
+            patch("cyrenza.tools.web_fetch._cache_get", new=AsyncMock(return_value=None)),
+            patch("cyrenza.tools.web_fetch._check_web_search_rate_limit", new=AsyncMock()),
+        ):
+            result = await WebFetchTool().execute({"url": url}, ctx)
+
+        assert result.is_error
+        assert "exceeds" in result.error_message.lower()

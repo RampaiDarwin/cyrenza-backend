@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # CRE — Incident Response Plan
 
 **Status:** DRAFT — awaiting outside counsel review

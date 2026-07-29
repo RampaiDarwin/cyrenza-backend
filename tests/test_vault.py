@@ -98,8 +98,14 @@ class TestVaultReader:
 
         content = b"This is a test document.\n\nIt has multiple paragraphs."
 
-        with patch("cyrenza.vault.storage.read_file_bytes", new_callable=AsyncMock) as mock_read:
-            mock_read.return_value = content
+        from cyrenza.vault.parser_boundary import IsolatedTextResult
+        with patch(
+            "cyrenza.vault.parser_boundary.extract_text_isolated",
+            new=AsyncMock(return_value=IsolatedTextResult(
+                text=content.decode(), extraction_method="digital",
+                ocr_used=False, pages=(),
+            )),
+        ):
 
             text = await read_file_content("vault/test/doc.txt", "txt")
             assert "test document" in text
@@ -112,8 +118,14 @@ class TestVaultReader:
 
         csv_content = b"Name,Revenue,EBITDA\nCompA,100M,12M\nCompB,85M,10M"
 
-        with patch("cyrenza.vault.storage.read_file_bytes", new_callable=AsyncMock) as mock_read:
-            mock_read.return_value = csv_content
+        from cyrenza.vault.parser_boundary import IsolatedTextResult
+        with patch(
+            "cyrenza.vault.parser_boundary.extract_text_isolated",
+            new=AsyncMock(return_value=IsolatedTextResult(
+                text=csv_content.decode(), extraction_method="digital",
+                ocr_used=False, pages=(),
+            )),
+        ):
 
             text = await read_file_content("vault/test/data.csv", "csv")
             assert "CompA" in text
@@ -124,10 +136,15 @@ class TestVaultReader:
         """Test table extraction from CSV."""
         from cyrenza.vault.reader import extract_tables_from_file
 
-        csv_content = b"Metric,FY23,FY24\nRevenue,85M,92M\nEBITDA,12M,14M"
-
-        with patch("cyrenza.vault.storage.read_file_bytes", new_callable=AsyncMock) as mock_read:
-            mock_read.return_value = csv_content
+        with patch(
+            "cyrenza.vault.parser_boundary.extract_quality_isolated",
+            new=AsyncMock(return_value={
+                "tables": [{
+                    "headers": ["Metric", "FY23", "FY24"],
+                    "rows": [["Revenue", "85M", "92M"], ["EBITDA", "12M", "14M"]],
+                }],
+            }),
+        ):
 
             tables = await extract_tables_from_file("vault/test/data.csv", "csv")
             assert len(tables) == 1

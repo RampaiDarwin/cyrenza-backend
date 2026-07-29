@@ -201,67 +201,6 @@ class TestConsultationScopedMemory:
         # Consultation scope — always stored.
         assert _is_near_duplicate(new_content, existing, scope="consultation") is False
 
-    @pytest.mark.asyncio
-    async def test_consolidation_excludes_consultation_scope(self, db_session):
-        """Seed 12 consultation-scoped entity memories + 12 workspace-scoped
-        ones about the same entity. Run the scanner. Only the workspace
-        ones should be counted toward consolidation."""
-        from unittest.mock import AsyncMock, patch
-
-        from cyrenza.memory.consolidation import run_tenant_consolidation
-        from cyrenza.models import MemoryRow
-
-        # Workspace-scoped — should be consolidated.
-        for i in range(12):
-            db_session.add(MemoryRow(
-                id=str(uuid.uuid4()),
-                tenant_id="t1",
-                user_id="u1",
-                workspace_id="w1",
-                agent_id="finance",
-                content=f"Workspace fact {i} about Acme",
-                memory_type="entity",
-                importance=0.7,
-                entities=["Acme"],
-                scope="workspace",
-            ))
-        # Consultation-scoped — must be excluded.
-        for i in range(12):
-            db_session.add(MemoryRow(
-                id=str(uuid.uuid4()),
-                tenant_id="t1",
-                user_id="u1",
-                workspace_id="w1",
-                agent_id="finance",
-                content=f"Consultation exchange {i} about Acme",
-                memory_type="fact",
-                importance=0.8,
-                entities=["Acme"],
-                scope="consultation",
-                consultation_pair_key="finance:legal",
-            ))
-        await db_session.commit()
-
-        calls: list[dict] = []
-
-        async def _spy(*, tenant_id, user_id, entity_name, db):
-            calls.append({"entity": entity_name, "tenant_id": tenant_id})
-            return "consolidated-id"
-
-        with patch(
-            "cyrenza.memory.store.consolidate_entity_memories",
-            new=AsyncMock(side_effect=_spy),
-        ):
-            summary = await run_tenant_consolidation("t1", db_session)
-
-        # Exactly one consolidation fired (workspace bucket hit 12,
-        # which is ≥ MIN_LIVE_MEMORIES=10). The consultation bucket was
-        # never counted even though it also had 12 entries.
-        assert summary["consolidated"] == 1
-        assert len(calls) == 1
-        assert calls[0]["entity"] == "Acme"
-
-
 class TestRecallConsultationHistory:
     @pytest.mark.asyncio
     async def test_returns_rows_and_memories_for_pair(self, db_session):

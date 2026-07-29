@@ -165,20 +165,6 @@ def build_system_prompt(
     if system_prompt:
         parts.append(system_prompt.strip())
 
-    # Firm current thinking from approved
-    # FirmKnowledgePOVRow rows. Capability 3 synthesises a weekly
-    # per-firm stance on a closed CRE topic taxonomy; admin
-    # approval gates each POV. Before Phase B, approved POVs persisted
-    # but no reader pulled them into the prompt, so the table was
-    # write-only. The block renders alongside FIRM-SPECIFIC PREFERENCES
-    # because both describe firm-level binding context the agent must
-    # honour on every turn. Rendering is delegated to the retrieval
-    # module so the loader + renderer live next to each other.
-    from cyrenza.knowledge.retrieval import render_firm_pov_block
-    pov_block = render_firm_pov_block(firm_povs or [])
-    if pov_block:
-        parts.append(pov_block)
-
     # 2. Mission
     mission = agent_spec.get("mission")
     if mission:
@@ -872,10 +858,7 @@ def _render_preferred_positions_block(
     """Phase B (2026-05-15) — render ``FirmHouseStyleRow.preferred_positions``
     as a ``## FIRM PREFERRED POSITIONS`` system-prompt block.
 
-    Distinct from the synthesized FirmKnowledgePOVRow path
-    (rendered by ``render_firm_pov_block`` in
-    ``cyrenza.knowledge.retrieval``). Preferred-positions are
-    admin-authored, NOT LLM-synthesized — they're hard-pinned firm
+    Preferred positions are admin-authored, not synthesized. They are hard-pinned firm
     stances on specific drafting / venue / boilerplate questions.
 
     Accepts a list of dicts with ``topic``, ``position``, and

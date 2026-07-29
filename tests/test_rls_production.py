@@ -117,6 +117,25 @@ async def real_db():
                 "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public "
                 "TO cyrenza_test_app"
             ))
+            await conn.execute(text(
+                "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles "
+                "WHERE rolname = 'cyrenza_worker') THEN "
+                "CREATE ROLE cyrenza_worker LOGIN; END IF; END $$"
+            ))
+            await conn.execute(text(
+                "ALTER ROLE cyrenza_worker PASSWORD 'cyrenza_worker_test'"
+            ))
+            await conn.execute(text(
+                "GRANT USAGE ON SCHEMA public TO cyrenza_worker"
+            ))
+            await conn.execute(text(
+                "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES "
+                "IN SCHEMA public TO cyrenza_worker"
+            ))
+            await conn.execute(text(
+                "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public "
+                "TO cyrenza_worker"
+            ))
 
         app_url = make_url(url).set(
             username="cyrenza_test_app",
@@ -126,11 +145,15 @@ async def real_db():
         _register_rls_hooks(engine)
 
         session_factory = async_sessionmaker(engine, expire_on_commit=False)
+        worker_url = make_url(url).set(
+            username="cyrenza_worker",
+            password="cyrenza_worker_test",
+        ).render_as_string(hide_password=False)
+        worker_engine = create_async_engine(worker_url, pool_pre_ping=True)
+        worker_factory = async_sessionmaker(worker_engine, expire_on_commit=False)
 
-        async with session_factory() as session:
+        async with worker_factory() as session:
             async with session.begin():
-                # Seed runs with admin bypass — no tenant context yet.
-                await session.execute(text("SET LOCAL app.is_admin = 'true'"))
                 for tid in (TENANT_A, TENANT_B):
                     session.add(TenantRow(id=tid, name=tid, slug=tid, plan="enterprise"))
                     # Flush between parent and child rows so FKs (tenants.id,
@@ -179,6 +202,8 @@ async def real_db():
         clear_current_tenant()
         if engine is not None:
             await engine.dispose()
+        if "worker_engine" in locals():
+            await worker_engine.dispose()
         await owner_engine.dispose()
 
 
@@ -305,8 +330,8 @@ async def test_no_tenant_context_returns_zero_rows(real_db):
 
 
 @pytest.mark.asyncio
-async def test_admin_bypass_sees_all_rows(real_db):
-    """Admin context sees every row — the legitimate cross-tenant path."""
+async def test_application_settable_guc_cannot_bypass_rls(real_db):
+    """A custom setting controlled by application SQL grants no access."""
     from cyrenza.db import clear_current_tenant
     from cyrenza.models import MemoryRow
 
@@ -315,11 +340,9 @@ async def test_admin_bypass_sees_all_rows(real_db):
 
     async with session_factory() as session:
         async with session.begin():
-            await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+            await session.execute(text("SET LOCAL app.untrusted_flag = 'true'"))
             ids = await _query_ids(session, MemoryRow)
-            assert len(ids) == 2
-            assert any(i.endswith(TENANT_A) for i in ids)
-            assert any(i.endswith(TENANT_B) for i in ids)
+            assert ids == []
 
 
 @pytest.mark.asyncio

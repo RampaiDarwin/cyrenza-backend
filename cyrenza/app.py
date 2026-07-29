@@ -3,7 +3,6 @@ FastAPI application. One service, one process.
 Thin shell: lifespan, middleware, mount routers.
 """
 
-import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -19,7 +18,6 @@ from cyrenza.db import lifespan_db
 from cyrenza.exceptions import CyrenzaError, RateLimitError
 from cyrenza.routers import (
     admin,
-    agents,
     api_keys,
     artifacts,
     auth,
@@ -33,7 +31,6 @@ from cyrenza.routers import (
     cre_tables,
     cre_underwriting,
     firm_knowledge,
-    firm_knowledge_reads,  # user-facing read surface over the moat
     gdpr,
     health,
     org,
@@ -48,6 +45,7 @@ from cyrenza.routers import (
 from cyrenza.routers import (
     citations as citations_router,  # 2026-05-20 — opaque citation-handle resolver
 )
+from cyrenza.routers.platform import router as platform_router
 
 logger = structlog.get_logger(__name__)
 settings = get_settings()
@@ -87,6 +85,20 @@ async def lifespan(app: FastAPI):
     # without ever opening a database connection.
     from cyrenza.security.secret_guard import assert_production_secrets_configured
     assert_production_secrets_configured(settings)
+    if (
+        settings.environment not in {"development", "test"}
+        and settings.vault_malware_scan_mode == "clamav"
+    ):
+        from cyrenza.vault.malware import check_clamav_health
+
+        clamav_health = await check_clamav_health(settings)
+        logger.info(
+            "clamav_preflight_ok",
+            version=clamav_health.version,
+            signature_age_hours=round(
+                clamav_health.signature_age_seconds / 3600, 2,
+            ),
+        )
 
     # Remediation Phase 1.2: LOUD provider preflight. A deploy with no working
     # brain used to boot green and then fail every request (chat, routing,
@@ -151,44 +163,11 @@ async def lifespan(app: FastAPI):
                 f"{settings.database_url.split('://')[0] or 'unknown'}."
             )
 
-        if _engine and is_postgres and settings.run_migrations_on_boot:
-            # Remediation Phase 1.3: apply Alembic migrations on boot in EVERY
-            # environment, not just dev. Previously this was gated to
-            # `environment == "development"`, so PRODUCTION ran on whatever
-            # schema happened to already exist — the root cause behind the
-            # "DB doesn't connect properly / data gets wiped" class of failures
-            # (a model expecting a column the prod DB never got). One schema-
-            # evolution path (alembic) across dev + prod.
-            #
-            # Opt out with RUN_MIGRATIONS_ON_BOOT=false when a separate deploy
-            # step owns migrations (`python -m scripts.migrate`) — recommended
-            # for multi-instance rollouts, where running this once as a Cloud
-            # Run Job avoids N instances racing CREATE TABLE at boot. (A
-            # Postgres advisory lock to make in-app migration multi-instance-
-            # safe is deferred to Phase 7 — it needs real-PG validation.)
-            from pathlib import Path
-
-            from alembic.config import Config as _AlembicConfig
-
-            from alembic import command as _alembic_command
-
-            def _run_upgrade() -> None:
-                ini_path = Path(__file__).resolve().parent.parent / "alembic.ini"
-                cfg = _AlembicConfig(str(ini_path))
-                cfg.set_main_option("sqlalchemy.url", settings.database_url)
-                _alembic_command.upgrade(cfg, "head")
-
-            await asyncio.to_thread(_run_upgrade)
-            logger.info("alembic_upgrade_head_applied", environment=settings.environment)
-
-        # RLS policies apply in every environment that uses PostgreSQL —
-        # not just dev. The startup audit fails the boot if any expected
-        # policy is missing, so a misconfigured deploy never serves traffic.
+        # Runtime verifies schema security but never mutates it. Alembic and
+        # RLS policy creation belong to the separately privileged migration
+        # command. This check fails closed before serving traffic.
         if _engine and is_postgres:
-            from cyrenza.security.rls import apply_rls_policies
             from cyrenza.security.rls_audit import verify_rls_policies
-            rls_count = await apply_rls_policies(_engine)
-            logger.info("rls_policies_applied", count=rls_count)
             await verify_rls_policies(_engine)
 
         if settings.environment == "development":
@@ -409,7 +388,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Cyrenza",
         version="4.0.0",
-        description="Enterprise AI Agent Platform",
+        description="Enterprise commercial real estate work and execution platform",
         lifespan=lifespan,
     )
 
@@ -541,7 +520,8 @@ def create_app() -> FastAPI:
 
     # Mount routers
     app.include_router(health.router)
-    app.include_router(auth.router, prefix="/v1")
+    if settings.auth_provider == "local":
+        app.include_router(auth.router, prefix="/v1")
     app.include_router(chat.router, prefix="/v1")
     app.include_router(conversations.router, prefix="/v1")
     app.include_router(cre_decisions.router, prefix="/v1")
@@ -550,7 +530,6 @@ def create_app() -> FastAPI:
     app.include_router(cre_tables.router, prefix="/v1")
     app.include_router(cre_underwriting.router, prefix="/v1")
     app.include_router(citations_router.router, prefix="/v1")
-    app.include_router(agents.router, prefix="/v1")
     app.include_router(users.router, prefix="/v1")
     app.include_router(workspaces.router, prefix="/v1")
     app.include_router(vault.router, prefix="/v1")
@@ -559,14 +538,13 @@ def create_app() -> FastAPI:
     app.include_router(api_keys.router, prefix="/v1")
     app.include_router(org.router, prefix="/v1")
     app.include_router(admin.router, prefix="/v1")
+    app.include_router(platform_router, prefix="/v1")
     app.include_router(gdpr.router, prefix="/v1")
     app.include_router(templates.router, prefix="/v1")
     app.include_router(connectors.router, prefix="/v1")
     # Tranche 8 — Firm Knowledge Moat admin surface.
     app.include_router(firm_knowledge.router, prefix="/v1")
     app.include_router(batches_router.router, prefix="/v1")
-    # Firm-knowledge reads — user-facing view over the moat (auth, /v1).
-    app.include_router(firm_knowledge_reads.router, prefix="/v1")
 
     # Prometheus metrics endpoint
     if settings.metrics_enabled:
@@ -594,24 +572,17 @@ async def _seed_dev_user() -> None:
     """Create dev tenant + user + workspace if they don't exist. Dev mode only."""
     try:
         import bcrypt
-        from sqlalchemy import text
 
-        from cyrenza.db import _session_factory
+        from cyrenza.db import _session_factory, set_current_tenant
         from cyrenza.models import TenantRow, UserRow, WorkspaceRow
 
         if not _session_factory:
             return
 
-        is_postgres = "postgresql" in settings.database_url
+        set_current_tenant("dev-tenant")
 
         async with _session_factory() as session:
             async with session.begin():
-                if is_postgres:
-                    # Startup runs without a request tenant context; RLS is
-                    # active in every environment now, so the seed inserts
-                    # need admin bypass to pass the WITH CHECK predicate.
-                    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
-
                 existing = await session.get(TenantRow, "dev-tenant")
                 if existing:
                     return

@@ -181,8 +181,6 @@ async def _resolve_dev(session, text):
     from sqlalchemy import select
 
     from cyrenza.models import UserRow
-    if "postgresql" in str(session.bind.url):
-        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
     res = await session.execute(select(UserRow).where(UserRow.email == DEV_EMAIL))
     user = res.scalar_one_or_none()
     if not user:

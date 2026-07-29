@@ -207,16 +207,10 @@ async def test_vault_search_filename_leg_reverse_side_drops_alpha(
 
 
 @pytest.mark.asyncio
-async def test_vault_search_semantic_leg_post_filters_walled_files(
+async def test_vault_search_semantic_leg_filters_walled_files_before_query(
     db_session, mock_redis,
 ):
-    """Weaviate has no wall integration; a chunk match for helios will
-    come back to hybrid_search. The new post-filter must drop it before
-    it reaches the agent.
-
-    We mock semantic_search to return chunks for all three files —
-    that's the worst-case shape from Weaviate's perspective.
-    """
+    """The Weaviate query receives only source IDs authorized by SQL ACLs."""
     await _seed_tenant_users(db_session)
     await _seed_wall(db_session)
     await _seed_files(db_session)
@@ -224,10 +218,14 @@ async def test_vault_search_semantic_leg_post_filters_walled_files(
 
     # Mock semantic_search at the import site used by
     # _semantic_search_with_latency.
+    queried_source_ids = None
+
     async def _fake_semantic_search(
         *, query, tenant_id, top_k, source_ids, min_score,
     ):
-        return [
+        nonlocal queried_source_ids
+        queried_source_ids = list(source_ids)
+        candidates = [
             {
                 "source_id": "f-alpha",
                 "source_name": "alpha-offering-memorandum.pdf",
@@ -247,6 +245,7 @@ async def test_vault_search_semantic_leg_post_filters_walled_files(
                 "score": 0.80,
             },
         ]
+        return [row for row in candidates if row["source_id"] in source_ids]
 
     ctx = _ctx(
         db_session, mock_redis, user_id=USER_A,
@@ -256,12 +255,21 @@ async def test_vault_search_semantic_leg_post_filters_walled_files(
 
     with patch(
         "cyrenza.rag.query.semantic_search", _fake_semantic_search,
+    ), patch(
+        "cyrenza.tools.vault.hybrid_search._semantic_should_skip",
+        return_value=False,
     ):
         result = await tool.execute(
             {"query": "change of control", "semantic": True}, ctx,
         )
 
     assert not result.is_error, f"vault_search errored: {result}"
+    assert queried_source_ids is not None
+    assert "f-alpha" in queried_source_ids
+    assert "f-unscoped" in queried_source_ids
+    assert "f-helios" not in queried_source_ids, (
+        "WALL VIOLATION — unauthorized source ID reached Weaviate"
+    )
     ids = sorted(r["file_id"] for r in result.data["results"])
     assert "f-alpha" in ids
     assert "f-unscoped" in ids

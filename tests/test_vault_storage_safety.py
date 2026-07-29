@@ -21,8 +21,8 @@ from cyrenza import models as _models  # noqa: F401 — ensure mapper config
 
 class TestB2Atomicity:
     @pytest.mark.asyncio
-    async def test_happy_path_ends_at_ready_status(self, db_session, tmp_path):
-        """A successful upload leaves the row at status='ready'."""
+    async def test_happy_path_ends_in_quarantine(self, db_session, tmp_path):
+        """Durable storage is not equivalent to a clean security decision."""
         from unittest.mock import patch
 
         from cyrenza.vault.storage import store_file
@@ -50,9 +50,14 @@ class TestB2Atomicity:
         from cyrenza.models import VaultFileRow
         row = await db_session.get(VaultFileRow, result.file_id)
         assert row is not None
-        assert row.status == "ready"
+        assert row.status == "quarantined"
+        assert row.security_status == "pending"
+        assert row.indexing_status == "quarantined"
+        assert result.security_status == "pending"
         assert row.content_type == "application/pdf"
         assert row.storage_backend == "local"
+        assert row.storage_path.startswith("quarantine/vault/")
+        assert (tmp_path / row.storage_path).is_file()
 
     @pytest.mark.asyncio
     async def test_storage_failure_marks_row_failed(self, db_session, tmp_path):
@@ -63,7 +68,7 @@ class TestB2Atomicity:
         from cyrenza.vault.storage import store_file
 
         with patch("cyrenza.vault.storage.get_settings") as mock_settings, \
-             patch("cyrenza.vault.storage._store_local", side_effect=OSError("disk full")):
+             patch("cyrenza.vault.storage._store_local_file", side_effect=OSError("disk full")):
             mock_settings.return_value.storage_backend = "local"
             mock_settings.return_value.local_storage_path = str(tmp_path)
             mock_settings.return_value.max_file_size_mb = 50
@@ -88,6 +93,28 @@ class TestB2Atomicity:
         )).scalars().all()
         assert len(rows) == 1
         assert rows[0].status == "failed"
+
+    @pytest.mark.asyncio
+    async def test_clean_file_is_physically_promoted(self, tmp_path):
+        from unittest.mock import patch
+
+        from cyrenza.vault.storage import promote_quarantined_file
+
+        quarantine_path = "quarantine/vault/t1/ws1/f1/report.pdf"
+        source = tmp_path / quarantine_path
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"%PDF-1.4\nclean")
+
+        with patch("cyrenza.vault.storage.get_settings") as settings:
+            settings.return_value.storage_backend = "local"
+            settings.return_value.local_storage_path = str(tmp_path)
+            trusted_path = await promote_quarantined_file(
+                quarantine_path, backend="local",
+            )
+
+        assert trusted_path == "trusted/vault/t1/ws1/f1/report.pdf"
+        assert source.exists()
+        assert (tmp_path / trusted_path).read_bytes() == b"%PDF-1.4\nclean"
 
     @pytest.mark.asyncio
     async def test_pending_row_hidden_from_read(self, db_session):
@@ -210,6 +237,28 @@ class TestH5ContentValidation:
 
         row = await db_session.get(VaultFileRow, result.file_id)
         assert row.content_type == "application/pdf"
+
+
+class TestSeparatedObjectStorage:
+    def test_s3_paths_route_to_distinct_buckets(self):
+        from types import SimpleNamespace
+
+        from cyrenza.vault.storage import _s3_location
+
+        settings = SimpleNamespace(
+            s3_bucket="legacy",
+            s3_quarantine_bucket="quarantine",
+            s3_trusted_bucket="trusted",
+        )
+        assert _s3_location(
+            "quarantine/vault/t1/file.pdf", settings,
+        ) == ("quarantine", "vault/t1/file.pdf")
+        assert _s3_location(
+            "trusted/vault/t1/file.pdf", settings,
+        ) == ("trusted", "vault/t1/file.pdf")
+        assert _s3_location(
+            "artifacts/t1/memo.pdf", settings,
+        ) == ("legacy", "artifacts/t1/memo.pdf")
 
 
 # ---------------------------------------------------------------------------

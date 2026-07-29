@@ -205,10 +205,10 @@ class TestM12ParentChunkSourceValidation:
 
 class TestL2ImmutableAudit:
     @pytest.mark.asyncio
-    async def test_log_security_event_writes_immutable_flag(self, db_session):
+    async def test_log_security_event_writes_append_only_row(self, db_session):
         from sqlalchemy import select
 
-        from cyrenza.models import ActivityLogRow
+        from cyrenza.models import SecurityAuditEventRow
         from cyrenza.security.audit import log_security_event
 
         await log_security_event(
@@ -222,18 +222,18 @@ class TestL2ImmutableAudit:
         # flush happens inside; commit here so the select sees the row.
         await db_session.commit()
 
-        stmt = select(ActivityLogRow).where(
-            ActivityLogRow.action == "account.purged",
+        stmt = select(SecurityAuditEventRow).where(
+            SecurityAuditEventRow.event_type == "account.purged",
         )
         rows = list((await db_session.execute(stmt)).scalars().all())
         assert len(rows) == 1
-        assert rows[0].immutable is True
+        assert len(rows[0].event_hash) == 64
 
     @pytest.mark.asyncio
-    async def test_log_security_event_default_is_mutable(self, db_session):
+    async def test_log_security_event_is_never_mutable(self, db_session):
         from sqlalchemy import select
 
-        from cyrenza.models import ActivityLogRow
+        from cyrenza.models import SecurityAuditEventRow
         from cyrenza.security.audit import log_security_event
 
         await log_security_event(
@@ -243,12 +243,12 @@ class TestL2ImmutableAudit:
             db=db_session,
         )
         await db_session.commit()
-        stmt = select(ActivityLogRow).where(
-            ActivityLogRow.action == "file.uploaded",
+        stmt = select(SecurityAuditEventRow).where(
+            SecurityAuditEventRow.event_type == "file.uploaded",
         )
         rows = list((await db_session.execute(stmt)).scalars().all())
         assert len(rows) == 1
-        assert rows[0].immutable is False
+        assert len(rows[0].event_hash) == 64
 
     def test_purge_writes_immutable_account_purged(self):
         from pathlib import Path

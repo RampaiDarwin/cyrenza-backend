@@ -24,7 +24,6 @@ caller's ``try/finally`` so a crash mid-batch doesn't pin the counter
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC
 
 import structlog
 
@@ -61,76 +60,10 @@ class AdmissionResult:
     # (rejection path). Caller uses it for metric correlation only.
     slot_ttl_seconds: int | None = None
     projected_spend_usd: float | None = None
-    # Tier E5 — when a corpus-budget approval was consumed on this
-    # admission pass, the approval row's id is echoed here so the
-    # caller can record it on the CorpusRunRow for audit.
-    corpus_budget_approval_id: str | None = None
 
 
 def _batch_slot_key(tenant_id: str) -> str:
     return f"batch:tenant:{tenant_id}"
-
-
-async def _consume_corpus_budget_approval(
-    *, tenant_id: str, corpus_run_id: str | None, db,
-) -> tuple[str | None, float | None]:
-    """Tier E5 — find an active approval row for the tenant (matching
-    ``corpus_run_id`` when set, else any tenant-wide NULL row) and mark
-    it consumed. Returns ``(approval_id, budget_usd)`` on success,
-    ``(None, None)`` when no approval was found.
-
-    Best-effort: DB errors swallow to (None, None) so a broken lookup
-    falls back to the default cap check.
-    """
-    try:
-        from datetime import datetime
-
-        from sqlalchemy import select
-
-        from cyrenza.models import CorpusBudgetApprovalRow
-
-        now = datetime.now(UTC)
-        # Exact-match approval (corpus_run_id supplied and row has it)
-        # scans first; fall back to tenant-wide NULL approval.
-        stmt = select(CorpusBudgetApprovalRow).where(
-            CorpusBudgetApprovalRow.tenant_id == tenant_id,
-            CorpusBudgetApprovalRow.status == "active",
-            CorpusBudgetApprovalRow.expires_at > now,
-        ).order_by(
-            # Rows tied to a specific corpus_run_id sort before NULL
-            # ones, so a targeted approval is picked before a generic.
-            CorpusBudgetApprovalRow.corpus_run_id.is_(None).asc(),
-            CorpusBudgetApprovalRow.created_at.asc(),
-        )
-        rows = (await db.execute(stmt)).scalars().all()
-        chosen = None
-        for row in rows:
-            if row.corpus_run_id is None:
-                # Tenant-wide approval — accept.
-                chosen = row
-                break
-            if corpus_run_id and row.corpus_run_id == corpus_run_id:
-                # Run-specific approval that matches this run.
-                chosen = row
-                break
-        if chosen is None:
-            return (None, None)
-        chosen.status = "consumed"
-        chosen.consumed_at = now
-        # Lock in the corpus_run_id if the approval was tenant-wide —
-        # audit trail records which run actually used it.
-        if chosen.corpus_run_id is None and corpus_run_id:
-            chosen.corpus_run_id = corpus_run_id
-        await db.flush()
-        return (chosen.id, float(chosen.budget_usd))
-    # rationale: approval lookup is best-effort — a broken query falls
-    # back to the default cap path, never blocks admission wholesale.
-    except Exception as exc:
-        logger.debug(
-            "corpus_budget_approval_lookup_failed",
-            tenant_id=tenant_id, error=str(exc)[:200],
-        )
-        return (None, None)
 
 
 async def check_batch_admission(
@@ -200,60 +133,7 @@ async def check_batch_admission(
     )
     remaining_budget = max(0.0, status.limit_usd - status.spend_usd)
 
-    # Tier E5 — if the spend check would fail, look for an active
-    # corpus-budget approval that covers the projected cost and
-    # consume it. An active approval completely replaces the daily
-    # cap for this one admission; the approval's budget_usd acts as
-    # the new ceiling check (we still refuse if projected > approved).
-    corpus_budget_approval_id: str | None = None
     if status.limit_usd > 0 and projected_usd > remaining_budget:
-        approval_id, approved_budget = await _consume_corpus_budget_approval(
-            tenant_id=tenant_id, corpus_run_id=corpus_run_id, db=db,
-        )
-        if approval_id is not None and approved_budget is not None:
-            if projected_usd <= approved_budget:
-                corpus_budget_approval_id = approval_id
-                try:
-                    from cyrenza.observability.metrics import (
-                        record_corpus_budget_approval_consumed,
-                    )
-                    record_corpus_budget_approval_consumed(
-                        tenant_id=tenant_id,
-                    )
-                # rationale: metric emission best-effort
-                except Exception:
-                    pass
-                logger.info(
-                    "corpus_budget_override_applied",
-                    tenant_id=tenant_id,
-                    approval_id=approval_id,
-                    approved_usd=approved_budget,
-                    projected_usd=round(projected_usd, 2),
-                )
-            else:
-                # Approval exists but is too small. Treat as spend
-                # rejection — admin needs to issue a larger approval.
-                logger.info(
-                    "corpus_budget_approval_too_small",
-                    tenant_id=tenant_id, approval_id=approval_id,
-                    approved_usd=approved_budget,
-                    projected_usd=round(projected_usd, 2),
-                )
-                _record_rejection(REASON_SPEND)
-                return AdmissionResult(
-                    ok=False, reason=REASON_SPEND,
-                    message=(
-                        f"Approved corpus budget ${approved_budget:.2f} "
-                        f"is below the projected spend ${projected_usd:.2f}. "
-                        "Have an admin issue a larger approval."
-                    ),
-                    projected_spend_usd=round(projected_usd, 2),
-                )
-    if (
-        corpus_budget_approval_id is None
-        and status.limit_usd > 0
-        and projected_usd > remaining_budget
-    ):
         _record_rejection(REASON_SPEND)
         logger.info(
             "batch_admission_spend_projection_blocked",
@@ -327,7 +207,6 @@ async def check_batch_admission(
     return AdmissionResult(
         ok=True, slot_ttl_seconds=ttl,
         projected_spend_usd=round(projected_usd, 2),
-        corpus_budget_approval_id=corpus_budget_approval_id,
     )
 
 

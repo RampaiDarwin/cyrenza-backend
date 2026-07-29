@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Compliance Narrative for Hong Kong Commercial Real Estate Actors (Investors, Asset Managers, Estate Agents, Property Managers, HK REITs)
 
 **Status:** DRAFT (to be reviewed by Hong Kong solicitor specialised

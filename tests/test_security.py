@@ -16,7 +16,10 @@ class TestExternalURLValidation:
     def test_valid_https_url(self):
         from cyrenza.security.validators import validate_external_url
         # Should not raise for valid public URLs
-        with patch("socket.gethostbyname", return_value="93.184.216.34"):
+        with patch(
+            "socket.getaddrinfo",
+            return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+        ):
             validate_external_url("https://example.com/callback")
 
     def test_rejects_empty_url(self):
@@ -44,26 +47,38 @@ class TestExternalURLValidation:
 
     def test_rejects_private_ip_10(self):
         from cyrenza.security.validators import validate_external_url
-        with patch("socket.gethostbyname", return_value="10.0.0.1"):
+        with patch(
+            "socket.getaddrinfo",
+            return_value=[(2, 1, 6, "", ("10.0.0.1", 80))],
+        ):
             with pytest.raises(HTTPException) as exc_info:
                 validate_external_url("http://internal.service/callback")
             assert "private" in str(exc_info.value.detail).lower()
 
     def test_rejects_private_ip_172(self):
         from cyrenza.security.validators import validate_external_url
-        with patch("socket.gethostbyname", return_value="172.16.0.1"):
+        with patch(
+            "socket.getaddrinfo",
+            return_value=[(2, 1, 6, "", ("172.16.0.1", 80))],
+        ):
             with pytest.raises(HTTPException):
                 validate_external_url("http://internal.service/callback")
 
     def test_rejects_private_ip_192(self):
         from cyrenza.security.validators import validate_external_url
-        with patch("socket.gethostbyname", return_value="192.168.1.1"):
+        with patch(
+            "socket.getaddrinfo",
+            return_value=[(2, 1, 6, "", ("192.168.1.1", 80))],
+        ):
             with pytest.raises(HTTPException):
                 validate_external_url("http://internal.service/callback")
 
     def test_rejects_gcp_metadata(self):
         from cyrenza.security.validators import validate_external_url
-        with patch("socket.gethostbyname", return_value="169.254.169.254"):
+        with patch(
+            "socket.getaddrinfo",
+            return_value=[(2, 1, 6, "", ("169.254.169.254", 80))],
+        ):
             with pytest.raises(HTTPException):
                 validate_external_url("http://metadata.google.internal/computeMetadata/v1/")
 
@@ -71,10 +86,38 @@ class TestExternalURLValidation:
         import socket
 
         from cyrenza.security.validators import validate_external_url
-        with patch("socket.gethostbyname", side_effect=socket.gaierror("not found")):
+        with patch("socket.getaddrinfo", side_effect=socket.gaierror("not found")):
             with pytest.raises(HTTPException) as exc_info:
                 validate_external_url("https://nonexistent.invalid/callback")
             assert "resolve" in str(exc_info.value.detail).lower()
+
+    def test_rejects_when_any_resolved_address_is_private(self):
+        from cyrenza.security.validators import validate_external_url
+
+        with patch(
+            "socket.getaddrinfo",
+            return_value=[
+                (2, 1, 6, "", ("93.184.216.34", 443)),
+                (10, 1, 6, "", ("::1", 443, 0, 0)),
+            ],
+        ):
+            with pytest.raises(HTTPException):
+                validate_external_url("https://example.com/callback")
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://user:password@example.com/",
+            "https://example.com:8443/",
+            "http://[::1]/",
+            "http://100.64.0.1/",
+        ],
+    )
+    def test_rejects_unsafe_url_shapes(self, url):
+        from cyrenza.security.validators import validate_external_url
+
+        with pytest.raises(HTTPException):
+            validate_external_url(url)
 
 
 # =============================================================================

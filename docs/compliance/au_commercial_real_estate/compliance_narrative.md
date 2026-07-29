@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Compliance Narrative for Australian Commercial Real Estate Actors (Investors, Asset Managers, Agents, Property Managers, A-REITs)
 
 **Status:** DRAFT (to be reviewed by Australian solicitor specialised

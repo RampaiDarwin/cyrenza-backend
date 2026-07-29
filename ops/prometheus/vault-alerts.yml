@@ -1,0 +1,52 @@
+groups:
+  - name: cyrenza-vault-security
+    rules:
+      - alert: CyrenzaClamAVUnavailable
+        expr: cyrenza_clamav_healthy == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: vault
+        annotations:
+          summary: ClamAV is unavailable or failed its freshness check
+          runbook: Pause Vault promotion and restore ClamAV before retrying quarantined files.
+
+      - alert: CyrenzaClamAVSignaturesNearExpiry
+        expr: cyrenza_clamav_signature_age_seconds > 129600
+        for: 15m
+        labels:
+          severity: warning
+          service: vault
+        annotations:
+          summary: ClamAV signatures are older than 36 hours
+          runbook: Check freshclam connectivity and signature-volume health.
+
+      - alert: CyrenzaClamAVSignaturesExpired
+        expr: cyrenza_clamav_signature_age_seconds > 172800
+        for: 1m
+        labels:
+          severity: critical
+          service: vault
+        annotations:
+          summary: ClamAV signatures exceed the 48-hour acceptance limit
+          runbook: Keep files quarantined until signatures update and health is restored.
+
+      - alert: CyrenzaVaultMalwareScannerUnavailable
+        expr: increase(cyrenza_vault_malware_scan_total{outcome="unavailable"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+          service: vault
+        annotations:
+          summary: At least one Vault scan could not reach a clean decision
+          runbook: Inspect ClamAV health; affected ingestion rows remain quarantined and retry with backoff.
+
+      - alert: CyrenzaVaultMalwareScanLatencyHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(cyrenza_vault_malware_scan_duration_seconds_bucket[10m]))) > 10
+        for: 10m
+        labels:
+          severity: warning
+          service: vault
+        annotations:
+          summary: Vault malware scan p95 latency exceeds 10 seconds
+          runbook: Check ClamAV CPU, queue depth, file-size distribution and storage throughput.

@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Conformità per gli operatori italiani del settore immobiliare commerciale (investitori, gestori, agenti, amministratori)
 
 **Stato:** BOZZA (da rivedere prima della distribuzione ai clienti

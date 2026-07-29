@@ -474,15 +474,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # Tier E5 — corpus-budget approval override.
-    CORPUS_BUDGET_APPROVAL_CONSUMED_TOTAL = Counter(
-        "cyrenza_corpus_budget_approval_consumed_total",
-        "Corpus-budget approvals consumed at admission time "
-        "(tenant_id-labeled for per-tenant spend forensics)",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-
     # Tier E1 — per-cluster narrative pass.
     CORPUS_CLUSTER_NARRATIVE_TOTAL = Counter(
         "cyrenza_corpus_cluster_narrative_total",
@@ -1387,6 +1378,30 @@ try:
         registry=_REGISTRY,
     )
 
+    VAULT_MALWARE_SCAN_TOTAL = Counter(
+        "cyrenza_vault_malware_scan_total",
+        "Vault malware scan decisions",
+        ["engine", "outcome"],
+        registry=_REGISTRY,
+    )
+    VAULT_MALWARE_SCAN_DURATION_SECONDS = Histogram(
+        "cyrenza_vault_malware_scan_duration_seconds",
+        "Vault malware scan duration",
+        ["engine"],
+        buckets=[0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60],
+        registry=_REGISTRY,
+    )
+    CLAMAV_HEALTHY = Gauge(
+        "cyrenza_clamav_healthy",
+        "Whether the configured ClamAV daemon and signatures are healthy",
+        registry=_REGISTRY,
+    )
+    CLAMAV_SIGNATURE_AGE_SECONDS = Gauge(
+        "cyrenza_clamav_signature_age_seconds",
+        "Age of the ClamAV signature database",
+        registry=_REGISTRY,
+    )
+
     _METRICS_AVAILABLE = True
 
 except ImportError:
@@ -1401,6 +1416,24 @@ except ImportError:
 def record_request(method: str, endpoint: str, status: int) -> None:
     if _METRICS_AVAILABLE:
         REQUESTS_TOTAL.labels(method=method, endpoint=endpoint, status=str(status)).inc()
+
+
+def record_vault_malware_scan(
+    *, engine: str, outcome: str, duration_seconds: float,
+) -> None:
+    if _METRICS_AVAILABLE:
+        VAULT_MALWARE_SCAN_TOTAL.labels(
+            engine=engine[:32], outcome=outcome[:32],
+        ).inc()
+        VAULT_MALWARE_SCAN_DURATION_SECONDS.labels(
+            engine=engine[:32],
+        ).observe(duration_seconds)
+
+
+def record_clamav_health(*, healthy: bool, signature_age_seconds: float) -> None:
+    if _METRICS_AVAILABLE:
+        CLAMAV_HEALTHY.set(1 if healthy else 0)
+        CLAMAV_SIGNATURE_AGE_SECONDS.set(max(0.0, signature_age_seconds))
 
 
 def record_pipeline_duration(agent_id: str, duration_seconds: float) -> None:
@@ -2035,15 +2068,6 @@ def record_vault_entity_search(*, mode: str) -> None:
     if _METRICS_AVAILABLE:
         VAULT_ENTITY_SEARCH_TOTAL.labels(
             mode=(mode or "unknown")[:50],
-        ).inc()
-
-
-def record_corpus_budget_approval_consumed(*, tenant_id: str) -> None:
-    """Tick when the Tier E5 admission path consumes a
-    :class:`CorpusBudgetApprovalRow` in place of the daily spend cap."""
-    if _METRICS_AVAILABLE:
-        CORPUS_BUDGET_APPROVAL_CONSUMED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
         ).inc()
 
 

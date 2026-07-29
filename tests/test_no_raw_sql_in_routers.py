@@ -29,26 +29,19 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "_vault_upload_schema.py": 0,
     "admin/__init__.py": 0,
     "admin/_common.py": 0,
-    "admin/connectors.py": 1,
-    "admin/corpus_budgets.py": 1,
     "admin/embedding_budget.py": 3,
-    # Phase H.3 — historical-seeding admin endpoint; list_seed_jobs
-    # uses one session.execute for the filtered listing.
-    "admin/firm_knowledge_seed.py": 1,
-    "admin/firm_pov.py": 5,
-    "admin/quotas.py": 0,
+    "admin/quotas.py": 2,
     "admin/templates.py": 5,
-    "admin/tenants.py": 7,
+    "admin/tenants.py": 3,
     "admin/walls.py": 2,
-    "agents.py": 0,
-    "api_keys.py": 0,
+    "api_keys.py": 3,
     "artifacts.py": 4,  # G6 inline membership check refactored to use require_workspace_member helper (Wave 5 / Phase 1)
     # Phase D password-rotation flow added a 2-query session-revoke
     # sweep on top of the pre-existing 2 (refresh-token + user lookup).
     # 2026-05-20 — bumped 4→6 to reflect 2 additional typed queries on
     # this router; pre-existing drift from a prior change that landed
     # without ratcheting.
-    "auth.py": 6,
+    "auth.py": 3,
     "batches.py": 0,
     "billing.py": 0,
     "chat.py": 0,
@@ -73,6 +66,10 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     # one. A connectivity ping is not business SQL a typed helper can wrap.
     "health.py": 2,
     "org.py": 9,
+    "platform/__init__.py": 0,
+    "platform/_common.py": 1,
+    "platform/connectors.py": 1,
+    "platform/tenants.py": 4,
     "templates.py": 1,
     "users.py": 1,
     "vault.py": 7,

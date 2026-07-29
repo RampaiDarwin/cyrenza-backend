@@ -50,6 +50,7 @@ async def _seed_lease_sources(test_client) -> tuple[str, str]:
             size_bytes=100,
             storage_path="test/rent-roll.xlsx",
             status="ready",
+            security_status="clean",
             owner_id="test-user-123",
         )
         lease_file = VaultFileRow(
@@ -61,6 +62,7 @@ async def _seed_lease_sources(test_client) -> tuple[str, str]:
             size_bytes=100,
             storage_path="test/lease-abstract.xlsx",
             status="ready",
+            security_status="clean",
             owner_id="test-user-123",
         )
         rent_document = DealDocumentRow(

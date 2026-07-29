@@ -15,6 +15,7 @@ import io
 import pytest
 
 from tests.conftest import auth_headers
+from tests.vault_security_helpers import mark_vault_file_clean
 
 
 def _pdf_bytes(tag: str = "x") -> bytes:
@@ -163,8 +164,10 @@ class TestFolderList:
     @pytest.mark.asyncio
     async def test_list_includes_file_count(self, test_client):
         f = await _create_folder(test_client, "Stuff")
-        await _upload(test_client, folder_id=f["id"], filename="a.pdf")
-        await _upload(test_client, folder_id=f["id"], filename="b.pdf")
+        first = await _upload(test_client, folder_id=f["id"], filename="a.pdf")
+        second = await _upload(test_client, folder_id=f["id"], filename="b.pdf")
+        await mark_vault_file_clean(test_client, first["file_id"])
+        await mark_vault_file_clean(test_client, second["file_id"])
         resp = await test_client.get(
             "/v1/vault/folders?workspace_id=test-ws-001",
             headers=auth_headers(),

@@ -1,0 +1,1 @@
+<html><body><script>document.location = 'https://invalid.example'</script></body></html>

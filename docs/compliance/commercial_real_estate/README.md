@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Commercial Real Estate Vertical Compliance Pack
 
 **Status:** DRAFT — awaiting outside counsel review

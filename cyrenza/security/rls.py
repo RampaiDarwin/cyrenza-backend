@@ -1,6 +1,7 @@
 """
-PostgreSQL Row-Level Security (RLS) policies for multi-tenant isolation.
-Applied at startup. No-op for SQLite (test environment).
+PostgreSQL Row-Level Security policy definitions and migration helper.
+
+Policies are created by Alembic, never by the application runtime.
 
 Each tenant-scoped table gets a policy:
     USING (tenant_id = current_setting('app.current_tenant_id', true))
@@ -18,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 logger = structlog.get_logger(__name__)
 
 # All tables with a tenant_id column. Every entry gets a tenant-isolation
-# policy and an admin-bypass policy at startup. The list is mechanically
+# policy and fixed database-role policies. The list is mechanically
 # derived from `grep tenant_id cyrenza/models.py`; the CI integrity test
 # (tests/test_rls_audit.py) re-derives it and fails if these drift.
 _TENANT_SCOPED_TABLES = [
@@ -33,7 +34,6 @@ _TENANT_SCOPED_TABLES = [
     "connector_configs",
     "connector_sync_logs",
     "conversations",
-    "corpus_budget_approvals",
     "corpus_runs",
     "deal_documents",
     "deal_diligence_issues",
@@ -48,11 +48,9 @@ _TENANT_SCOPED_TABLES = [
     "document_entity_mentions",
     "extracted_field_sources",
     "extracted_fields",
-    "firm_knowledge_seed_jobs",
     "firm_intelligence_records",
     "firm_house_style",
     "firm_knowledge_ingest_queue",
-    "firm_knowledge_pov",
     "folder_classifications",
     "invitations",
     "lease_records",
@@ -63,6 +61,7 @@ _TENANT_SCOPED_TABLES = [
     "properties",
     "rent_roll_entries",
     "routing_decisions",
+    "security_audit_events",
     "streaming_message_snapshots",
     "tenant_embedding_budgets",
     "tenant_quotas",
@@ -73,10 +72,42 @@ _TENANT_SCOPED_TABLES = [
     "usage_events",
     "users",
     "vault_files",
+    "vault_document_pages",
     "vault_folders",
     "walls",
     "workspaces",
 ]
+
+_SYSTEM_DATABASE_ROLES = {
+    "identity": "cyrenza_identity",
+    "worker": "cyrenza_worker",
+    "platform": "cyrenza_platform",
+}
+
+# Identity can only discover credentials before tenant context is known.
+_IDENTITY_TABLES = {"api_keys", "invitations", "users"}
+
+# Platform access is deliberately limited to the data used by /v1/platform.
+_PLATFORM_TABLES = {
+    "connector_configs",
+    "connector_sync_logs",
+    "tenant_quotas",
+    "upload_byte_ledger",
+    "usage_events",
+    "users",
+}
+
+
+def expected_rls_policies() -> set[tuple[str, str]]:
+    expected: set[tuple[str, str]] = set()
+    for table in _TENANT_SCOPED_TABLES:
+        expected.add((table, f"{table}_tenant_isolation"))
+        expected.add((table, f"{table}_worker_access"))
+        if table in _IDENTITY_TABLES:
+            expected.add((table, f"{table}_identity_lookup"))
+        if table in _PLATFORM_TABLES:
+            expected.add((table, f"{table}_platform_access"))
+    return expected
 
 
 async def apply_rls_policies(engine: AsyncEngine) -> int:
@@ -105,33 +136,8 @@ async def apply_rls_policies(engine: AsyncEngine) -> int:
                     logger.debug("rls_table_not_found", table=table)
                     continue
 
-                # Enable RLS on the table
-                await conn.execute(text(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY"))
-
-                # Force RLS even for table owner (defense-in-depth)
-                await conn.execute(text(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY"))
-
-                # Drop existing policy if any (idempotent)
-                await conn.execute(text(
-                    f"DROP POLICY IF EXISTS {table}_tenant_isolation ON {table}"
-                ))
-
-                # Create tenant isolation policy
-                # current_setting('app.current_tenant_id', true) returns NULL if not set
-                # This means: if no tenant_id is set, NO rows are visible (safe default)
-                await conn.execute(text(
-                    f"CREATE POLICY {table}_tenant_isolation ON {table} "
-                    f"USING (tenant_id = current_setting('app.current_tenant_id', true))"
-                ))
-
-                # Admin bypass policy: when app.is_admin = 'true', all rows visible
-                await conn.execute(text(
-                    f"DROP POLICY IF EXISTS {table}_admin_bypass ON {table}"
-                ))
-                await conn.execute(text(
-                    f"CREATE POLICY {table}_admin_bypass ON {table} "
-                    f"USING (current_setting('app.is_admin', true) = 'true')"
-                ))
+                for statement in rls_policy_statements(table):
+                    await conn.execute(text(statement))
 
                 applied += 1
                 logger.debug("rls_policy_applied", table=table)
@@ -144,15 +150,43 @@ async def apply_rls_policies(engine: AsyncEngine) -> int:
     return applied
 
 
-async def set_admin_context(session) -> None:
-    """
-    Enable admin bypass for cross-tenant queries.
-    Must be called within an active transaction.
-    Use sparingly — only for admin endpoints and migrations.
-    """
-    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
-
-
-async def clear_admin_context(session) -> None:
-    """Revoke admin bypass. SET LOCAL auto-reverts at transaction end anyway."""
-    await session.execute(text("SET LOCAL app.is_admin = 'false'"))
+def rls_policy_statements(table: str) -> tuple[str, ...]:
+    """DDL statements applied by the separately privileged migration path."""
+    if table not in _TENANT_SCOPED_TABLES:
+        raise ValueError(f"Unknown tenant-scoped table: {table}")
+    statements = [
+        f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY",
+        f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY",
+        f"DROP POLICY IF EXISTS {table}_tenant_isolation ON {table}",
+        (
+            f"CREATE POLICY {table}_tenant_isolation ON {table} "
+            "FOR ALL "
+            "USING (tenant_id = current_setting('app.current_tenant_id', true)) "
+            "WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true))"
+        ),
+        f"DROP POLICY IF EXISTS {table}_admin_bypass ON {table}",
+        f"DROP POLICY IF EXISTS {table}_worker_access ON {table}",
+        (
+            f"CREATE POLICY {table}_worker_access ON {table} FOR ALL "
+            f"USING (current_user = '{_SYSTEM_DATABASE_ROLES['worker']}') "
+            f"WITH CHECK (current_user = '{_SYSTEM_DATABASE_ROLES['worker']}')"
+        ),
+    ]
+    if table in _IDENTITY_TABLES:
+        statements.extend((
+            f"DROP POLICY IF EXISTS {table}_identity_lookup ON {table}",
+            (
+                f"CREATE POLICY {table}_identity_lookup ON {table} FOR SELECT "
+                f"USING (current_user = '{_SYSTEM_DATABASE_ROLES['identity']}')"
+            ),
+        ))
+    if table in _PLATFORM_TABLES:
+        statements.extend((
+            f"DROP POLICY IF EXISTS {table}_platform_access ON {table}",
+            (
+                f"CREATE POLICY {table}_platform_access ON {table} FOR ALL "
+                f"USING (current_user = '{_SYSTEM_DATABASE_ROLES['platform']}') "
+                f"WITH CHECK (current_user = '{_SYSTEM_DATABASE_ROLES['platform']}')"
+            ),
+        ))
+    return tuple(statements)

@@ -7,11 +7,6 @@ over vault content when the query matches both.
 Primary entry point :func:`firm_knowledge_search` is called by
 ``firm_knowledge_check`` when the tenant has firm knowledge enabled. The boost
 is multiplicative on the hybrid score; default multiplier 1.25.
-
-Phase B (2026-05-15) adds :func:`load_firm_positions_for_agent` —
-the previously-write-only ``FirmKnowledgePOVRow`` is now read at
-prompt-assembly time so approved firm positions actually steer the
-agent. See ``cyrenza.pipeline.prompt._render_firm_positions_block``.
 """
 
 from __future__ import annotations
@@ -19,8 +14,6 @@ from __future__ import annotations
 from typing import Any
 
 import structlog
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.knowledge.policies import (
     FIRM_GENERATED_SOURCE_TYPE,
@@ -44,109 +37,6 @@ FIRM_GENERATED_BOOST = 1.25
 # with rich CRE POV coverage doesn't drown out the
 # rest of the prompt budget for an agent in a single industry.
 DEFAULT_POV_LIMIT_PER_AGENT = 8
-
-
-async def firm_pov_retrieve(
-    *,
-    tenant_id: str,
-    db: AsyncSession,
-    limit: int = DEFAULT_POV_LIMIT_PER_AGENT,
-) -> list[Any]:
-    """Return approved, non-superseded firm positions, newest first.
-
-    Tenant-isolated and approval-gated:
-      * ``approved_at`` must be set (drafts excluded)
-      * ``superseded_at`` must be NULL (only the current stance)
-      * filtered to the requested ``tenant_id``
-
-    Returns an empty list when the tenant has no approved POVs, the
-    or any infrastructure failure occurs — the
-    caller treats absence as "no positions to inject" rather than a
-    blocking error.
-    """
-    if not tenant_id:
-        return []
-    try:
-        from cyrenza.models import FirmKnowledgePOVRow
-
-        stmt = (
-            select(FirmKnowledgePOVRow)
-            .where(
-                FirmKnowledgePOVRow.tenant_id == tenant_id,
-                FirmKnowledgePOVRow.approved_at.isnot(None),
-                FirmKnowledgePOVRow.superseded_at.is_(None),
-            )
-            .order_by(FirmKnowledgePOVRow.approved_at.desc())
-            .limit(max(1, int(limit)))
-        )
-        result = await db.execute(stmt)
-        return list(result.scalars().all())
-    # rationale: prompt-assembly best-effort; firm-position absence must never block the turn
-    except Exception as exc:
-        logger.debug(
-            "firm_pov_retrieve_failed",
-            tenant_id=tenant_id,
-            error=str(exc)[:200],
-        )
-        return []
-
-
-def render_firm_pov_block(povs: list[Any]) -> str:
-    """Render approved ``FirmKnowledgePOVRow`` rows as a
-    ``## FIRM CURRENT THINKING`` system-prompt block.
-
-    Filters re-applied at render time so callers that pass an
-    unfiltered list still get safe output:
-      * topic + pov_text must be non-empty
-      * approved_at must be set, superseded_at must be NULL
-
-    Accepts ORM rows or duck-typed dicts. Empty list / no matches
-    → empty string so callers can append unconditionally.
-    """
-    if not povs:
-        return ""
-    applicable: list[tuple[str, str, float]] = []
-    for p in povs:
-        if isinstance(p, dict):
-            topic = (p.get("topic") or "").strip()
-            pov_text = (p.get("pov_text") or "").strip()
-            approved_at = p.get("approved_at")
-            superseded_at = p.get("superseded_at")
-            confidence = p.get("confidence")
-        else:
-            topic = (getattr(p, "topic", "") or "").strip()
-            pov_text = (getattr(p, "pov_text", "") or "").strip()
-            approved_at = getattr(p, "approved_at", None)
-            superseded_at = getattr(p, "superseded_at", None)
-            confidence = getattr(p, "confidence", None)
-        if not topic or not pov_text:
-            continue
-        if approved_at is None or superseded_at is not None:
-            continue
-        try:
-            conf = float(confidence) if confidence is not None else 0.0
-        # rationale: prompt assembly best-effort; missing confidence defaults to 0
-        except Exception:
-            conf = 0.0
-        applicable.append((topic, pov_text, conf))
-
-    if not applicable:
-        return ""
-
-    body_parts = [
-        "These are your firm's CURRENT THINKING — distilled from the "
-        "firm's recent professional work product and approved by a "
-        "tenant admin. Treat them as binding context: do not contradict "
-        "without surfacing the disagreement to the user. Cite via "
-        "``[FIRM:artifact_id:deal_or_topic]`` when relying on these "
-        "stances in a deliverable.",
-    ]
-    for i, (topic, pov_text, conf) in enumerate(applicable, 1):
-        confidence_suffix = f"  _(confidence {conf:.2f})_" if conf > 0 else ""
-        body_parts.append(f"\n{i}. **{topic}**:{confidence_suffix}")
-        body_parts.append(f"   {pov_text}")
-
-    return "\n## FIRM CURRENT THINKING\n" + "\n".join(body_parts)
 
 
 async def firm_knowledge_search(
@@ -213,13 +103,6 @@ async def firm_knowledge_search(
 
     # Over-fetch so we have enough room after discoverability filters
     # drop some hits. The 3x is cheap — same embed, same index.
-    raw = await store.search(
-        query_vector=query_vector,
-        tenant_id=tenant_id,
-        query_text=query_text,
-        top_k=top_k * 3,
-    )
-
     # Phase H — resolve which class set counts as "firm work" for
     # the gate + boost. Mode ``generated_only`` restricts to the
     # FIRM_GENERATED narrow set; ``all_firm`` (default) accepts the
@@ -228,6 +111,23 @@ async def firm_knowledge_search(
         firm_class_set = frozenset({FirmKnowledgeClass.FIRM_GENERATED.value})
     else:
         firm_class_set = FIRM_WORK_CLASSES
+
+    search_kwargs: dict[str, Any] = {}
+    if firm_only:
+        search_kwargs = {
+            "source_types": [FIRM_GENERATED_SOURCE_TYPE],
+            "firm_classes": sorted(firm_class_set),
+            "firm_visibility_user_id": user_id,
+            "firm_visibility_workspace_id": workspace_id,
+        }
+
+    raw = await store.search(
+        query_vector=query_vector,
+        tenant_id=tenant_id,
+        query_text=query_text,
+        top_k=top_k * 3,
+        **search_kwargs,
+    )
 
     results: list[dict[str, Any]] = []
     boosted_count = 0

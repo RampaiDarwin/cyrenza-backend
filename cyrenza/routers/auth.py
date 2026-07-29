@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from cyrenza.app_deps import get_redis, get_session, settings
+from cyrenza.app_deps import get_identity_session, get_redis, get_session, settings
 from cyrenza.app_utils import check_rate_limit
 from cyrenza.auth.models import LoginRequest, RefreshRequest, SignupRequest, TokenResponse
 
@@ -13,7 +13,7 @@ router = APIRouter(tags=["auth"])
 
 
 @router.get("/auth/dev-token", response_model=TokenResponse)
-async def dev_token(session=Depends(get_session)):
+async def dev_token(session=Depends(get_identity_session)):
     """Issue a short-lived dev token for the seeded `dev@cyrenza.com` user.
 
     Refuses outside `environment=development` so production never exposes a
@@ -23,17 +23,13 @@ async def dev_token(session=Depends(get_session)):
     if settings.environment != "development":
         raise HTTPException(404, "Not found")
 
-    from sqlalchemy import select, text
+    from sqlalchemy import select
 
     from cyrenza.auth.middleware import create_refresh_token, create_token
     from cyrenza.db import set_current_tenant
     from cyrenza.exceptions import InvalidTenantIDError
     from cyrenza.models import UserRow
     from cyrenza.security.tenant_id_format import validate_tenant_id
-
-    # Same cross-tenant lookup pattern login uses — the dev user owns a
-    # specific tenant we don't know in advance.
-    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
 
     stmt = select(UserRow).where(UserRow.email == "dev@cyrenza.com")
     result = await session.execute(stmt)
@@ -68,9 +64,9 @@ async def dev_token(session=Depends(get_session)):
 
 
 @router.post("/auth/login", response_model=TokenResponse)
-async def login(body: LoginRequest, session=Depends(get_session)):
+async def login(body: LoginRequest, session=Depends(get_identity_session)):
     import bcrypt
-    from sqlalchemy import select, text
+    from sqlalchemy import select
 
     from cyrenza.auth.middleware import create_refresh_token, create_token
     from cyrenza.db import set_current_tenant
@@ -85,12 +81,6 @@ async def login(body: LoginRequest, session=Depends(get_session)):
     await check_rate_limit(
         f"login:{body.email}", max_requests=_login_max_per_min, window_seconds=60
     )
-
-    # Login is inherently cross-tenant: the email is the only identifier and
-    # the tenant_id is what we are about to discover. Bypass RLS for this
-    # transaction so the lookup can see every tenant's users; the JWT issued
-    # below binds the caller to a single tenant from this point on.
-    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
 
     stmt = select(UserRow).where(UserRow.email == body.email)
     result = await session.execute(stmt)
@@ -136,7 +126,7 @@ async def login(body: LoginRequest, session=Depends(get_session)):
 
 
 @router.post("/auth/signup", response_model=TokenResponse, status_code=201)
-async def signup(body: SignupRequest, session=Depends(get_session)):
+async def signup(body: SignupRequest, session=Depends(get_identity_session)):
     import bcrypt
     from sqlalchemy.exc import IntegrityError
 
@@ -313,21 +303,16 @@ async def logout(body: RefreshRequest, all_sessions: bool = False):
 @router.post("/auth/accept-invite", status_code=201)
 async def accept_invite(
     body: __import__("cyrenza.auth.models", fromlist=["AcceptInviteRequest"]).AcceptInviteRequest,
-    session=Depends(get_session),
+    session=Depends(get_identity_session),
 ):
     import bcrypt
-    from sqlalchemy import select, text
+    from sqlalchemy import select
 
     from cyrenza.auth.middleware import create_refresh_token, create_token
     from cyrenza.db import set_current_tenant
     from cyrenza.exceptions import InvalidTenantIDError
     from cyrenza.models import InvitationRow, UserRow, WorkspaceRow
     from cyrenza.security.tenant_id_format import validate_tenant_id
-
-    # Invitation token is tenant-agnostic: we discover the tenant from the
-    # invitation row itself. Bypass RLS for the lookup; tenant context is
-    # set explicitly below before any tenant-scoped writes.
-    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
 
     stmt = select(InvitationRow).where(InvitationRow.token == body.token, InvitationRow.status == "pending")
     result = await session.execute(stmt)

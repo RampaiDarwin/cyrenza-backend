@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # CRE — Model Card (CRE Vertical Overlay)
 
 **Status:** DRAFT — awaiting outside counsel review

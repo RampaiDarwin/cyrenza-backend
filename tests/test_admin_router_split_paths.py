@@ -16,9 +16,6 @@ from __future__ import annotations
 
 EXPECTED_ROUTES: set[tuple[str, str]] = {
     # tenants.py
-    ("GET", "/admin/tenants"),
-    ("GET", "/admin/tenants/{tenant_id}/usage"),
-    ("POST", "/admin/tenants/{tenant_id}/quota"),
     ("PATCH", "/admin/tenants/{tenant_id}/spend-limit"),
     # quotas.py
     ("GET", "/admin/upload-budget"),
@@ -35,20 +32,6 @@ EXPECTED_ROUTES: set[tuple[str, str]] = {
     ("GET", "/admin/tenants/{tenant_id}/provider-override"),
     ("PUT", "/admin/tenants/{tenant_id}/provider-override"),
     ("DELETE", "/admin/tenants/{tenant_id}/provider-override"),
-    # corpus_budgets.py — per-tenant corpus-analyse byte/doc budgets
-    ("GET", "/admin/corpus-budgets"),
-    ("POST", "/admin/corpus-budgets"),
-    ("DELETE", "/admin/corpus-budgets/{approval_id}"),
-    # connectors.py — connector KEK rotation + envelope backfill
-    ("GET", "/admin/connectors/kek-status"),
-    ("POST", "/admin/connectors/rotate-kek"),
-    ("POST", "/admin/connectors/backfill-envelope"),
-    # firm_pov.py — firm-POV synthesis review queue
-    ("GET", "/admin/firm-pov"),
-    ("GET", "/admin/firm-pov/{pov_id}"),
-    ("PATCH", "/admin/firm-pov/{pov_id}"),
-    ("POST", "/admin/firm-pov/{pov_id}/approve"),
-    ("POST", "/admin/firm-pov/{pov_id}/reject"),
     # walls.py — ethical-wall (Chinese-wall) CRUD + membership
     ("GET", "/admin/walls"),
     ("POST", "/admin/walls"),
@@ -56,28 +39,28 @@ EXPECTED_ROUTES: set[tuple[str, str]] = {
     ("PATCH", "/admin/walls/{wall_id}"),
     ("DELETE", "/admin/walls/{wall_id}"),
     ("POST", "/admin/walls/{wall_id}/toggle"),
-    # firm_knowledge_seed.py — historical CRE work ingestion
-    ("GET", "/admin/firm-knowledge/seed"),
-    ("POST", "/admin/firm-knowledge/seed"),
-    ("GET", "/admin/firm-knowledge/seed/{job_id}"),
-    ("POST", "/admin/firm-knowledge/seed/{job_id}/approve"),
-    ("POST", "/admin/firm-knowledge/seed/{job_id}/reject"),
+    # firm_knowledge.py — Firm Intelligence administration
+    ("GET", "/admin/firm-knowledge/settings"),
+    ("PATCH", "/admin/firm-knowledge/settings"),
+    ("GET", "/admin/firm-knowledge/corpus"),
+    ("GET", "/admin/firm-knowledge/memories"),
+    ("POST", "/admin/firm-knowledge/artifact-templates"),
+    ("GET", "/admin/firm-knowledge/artifact-templates"),
+    ("PATCH", "/admin/firm-knowledge/artifact-templates/{template_id}/approve"),
+    ("DELETE", "/admin/firm-knowledge/artifact-templates/{template_id}"),
 }
 
 
 def _collect_admin_routes() -> set[tuple[str, str]]:
-    from cyrenza.routers.admin import router as admin_router
+    from cyrenza.app import create_app
 
+    schema = create_app().openapi()
     actual: set[tuple[str, str]] = set()
-    for route in admin_router.routes:
-        path = getattr(route, "path", None)
-        methods = getattr(route, "methods", None) or set()
-        if path is None or not methods:
+    for path, operations in schema["paths"].items():
+        if not path.startswith("/v1/admin/"):
             continue
-        for m in methods:
-            if m == "HEAD":
-                continue  # FastAPI auto-adds HEAD for GETs
-            actual.add((m, path))
+        for method in operations:
+            actual.add((method.upper(), path.removeprefix("/v1")))
     return actual
 
 
@@ -114,10 +97,10 @@ def test_app_mounts_admin_router_once():
     """Sanity check that app.py still wires the admin package in."""
     from cyrenza.app import create_app
 
-    app = create_app()
     admin_paths = {
-        getattr(r, "path", "") for r in app.routes
-        if getattr(r, "path", "").startswith("/v1/admin/")
+        path
+        for path in create_app().openapi()["paths"]
+        if path.startswith("/v1/admin/")
     }
     # Every expected route appears once under the /v1 prefix.
     expected_under_v1 = {f"/v1{p}" for _, p in EXPECTED_ROUTES}

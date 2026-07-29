@@ -5,7 +5,6 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
-from cyrenza.app_utils import require_admin
 from cyrenza.routers.admin._common import require_admin_role
 
 router = APIRouter()
@@ -14,24 +13,34 @@ router = APIRouter()
 @router.get("/admin/upload-budget")
 async def admin_upload_byte_budget(
     user_id: str,
-    tenant_id: str,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    """Return the current byte-budget headroom for a (user, tenant)
-    pair on both axes. Used by support to debug 429 responses on
-    /v1/vault/upload.
+    """Return upload-budget headroom for a user in the calling firm.
 
-    The ``axis`` field on the 429 response identifies which limit was
-    hit; this endpoint shows where each axis stands right now."""
-    require_admin(auth)
+    Tenant administrators cannot inspect another firm's users or budget.
+    """
+    require_admin_role(auth)
+    from sqlalchemy import select
+
+    from cyrenza.models import UserRow
+
+    user = (await session.execute(
+        select(UserRow).where(
+            UserRow.id == user_id,
+            UserRow.tenant_id == auth.tenant_id,
+        )
+    )).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(404, "User not found")
+
     from cyrenza.vault.byte_budget import get_status
     status = await get_status(
-        user_id=user_id, tenant_id=tenant_id, db=session,
+        user_id=user_id, tenant_id=auth.tenant_id, db=session,
     )
     return {
         "user_id": user_id,
-        "tenant_id": tenant_id,
+        "tenant_id": auth.tenant_id,
         "user_used_bytes": status.user_used,
         "user_cap_bytes": status.user_cap,
         "user_remaining_bytes": max(0, status.user_cap - status.user_used),
@@ -46,17 +55,30 @@ async def admin_upload_byte_budget(
 async def admin_upload_byte_budget_reset(
     request: Request,
     auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
 ):
-    """Admin escape hatch: clear a user's byte-budget window.
+    """Clear an upload-budget window for a user in the calling firm.
 
-    Body: ``{"user_id": "<id>"}``. Use sparingly — it skips the
-    sliding-window safety. Logged via the existing admin audit trail.
+    Body: ``{"user_id": "<id>"}``.
     """
-    require_admin(auth)
+    require_admin_role(auth)
     body = await request.json()
     user_id = body.get("user_id")
     if not user_id:
         raise HTTPException(400, "user_id is required")
+    from sqlalchemy import select
+
+    from cyrenza.models import UserRow
+
+    user = (await session.execute(
+        select(UserRow).where(
+            UserRow.id == user_id,
+            UserRow.tenant_id == auth.tenant_id,
+        )
+    )).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(404, "User not found")
+
     from cyrenza.vault.byte_budget import reset_user_window
     await reset_user_window(user_id=user_id)
     return {"status": "reset", "user_id": user_id}

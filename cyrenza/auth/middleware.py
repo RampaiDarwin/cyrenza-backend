@@ -37,6 +37,8 @@ class AuthContext:
     role: str = "user"
     scopes: list[str] | None = None
     request_id: str = ""
+    principal_type: str = "human"
+    credential_id: str = ""
 
 
 async def get_current_user(
@@ -67,7 +69,23 @@ async def get_current_user(
 
     # API key auth: tokens starting with cyrenza_sk_
     if token.startswith("cyrenza_sk_"):
-        return await _auth_via_api_key(token, request)
+        auth = await _auth_via_api_key(token, request)
+        from cyrenza.security.api_key_authorization import (
+            authorize_api_key_request,
+        )
+        authorize_api_key_request(
+            scopes=auth.scopes,
+            method=request.method,
+            path=request.url.path,
+        )
+        return auth
+
+    if settings.auth_provider == "auth0":
+        from cyrenza.auth.auth0 import authenticate_auth0_request
+
+        auth = await authenticate_auth0_request(token, request)
+        await _apply_request_rate_limits(auth, request)
+        return auth
 
     # JWT auth
     try:
@@ -91,7 +109,7 @@ async def get_current_user(
         try:
             tenant_id = validate_tenant_id(tenant_id)
         except InvalidTenantIDError:
-            raise HTTPException(401, "Invalid token: tenant_id format")
+            raise HTTPException(401, "Invalid token: tenant_id format") from None
 
         auth = AuthContext(
             user_id=user_id,
@@ -100,6 +118,7 @@ async def get_current_user(
             role=payload.get("role", "user"),
             scopes=payload.get("scopes"),
             request_id=getattr(request.state, "request_id", ""),
+            principal_type=payload.get("principal_type", "human"),
         )
 
         # Propagate tenant_id to database layer for RLS enforcement
@@ -117,25 +136,29 @@ async def get_current_user(
         # Uploads get their own much-higher bucket since they're cheap
         # per-request; chat / auth / api-keys share the
         # legacy default bucket.
-        _upload_prefixes = ("/v1/vault/upload",)
-        _default_rate_limited_prefixes = (
-            "/v1/chat/completions",
-            "/v1/auth/login",
-            "/v1/auth/signup",
-            "/v1/api-keys",
-        )
-        if any(request.url.path.startswith(p) for p in _upload_prefixes):
-            await _check_upload_rate_limit(auth.user_id, auth.tenant_id)
-        elif any(request.url.path.startswith(p) for p in _default_rate_limited_prefixes):
-            await _check_tenant_rate_limit(auth.tenant_id)
-            await _check_user_rate_limit(auth.user_id, auth.tenant_id)
+        await _apply_request_rate_limits(auth, request)
 
         return auth
 
     except jwt.ExpiredSignatureError:
-        raise HTTPException(401, "Token expired")
-    except jwt.InvalidTokenError as e:
-        raise HTTPException(401, f"Invalid token: {e}")
+        raise HTTPException(401, "Token expired") from None
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, "Invalid token") from None
+
+
+async def _apply_request_rate_limits(auth: AuthContext, request: Request) -> None:
+    upload_prefixes = ("/v1/vault/upload",)
+    default_prefixes = (
+        "/v1/chat/completions",
+        "/v1/auth/login",
+        "/v1/auth/signup",
+        "/v1/api-keys",
+    )
+    if any(request.url.path.startswith(prefix) for prefix in upload_prefixes):
+        await _check_upload_rate_limit(auth.user_id, auth.tenant_id)
+    elif any(request.url.path.startswith(prefix) for prefix in default_prefixes):
+        await _check_tenant_rate_limit(auth.tenant_id)
+        await _check_user_rate_limit(auth.user_id, auth.tenant_id)
 
 
 def create_token(
@@ -207,9 +230,9 @@ async def validate_refresh_token(token: str, redis: Redis) -> dict:
             options={"verify_exp": True},
         )
     except jwt.ExpiredSignatureError:
-        raise HTTPException(401, "Refresh token expired")
+        raise HTTPException(401, "Refresh token expired") from None
     except jwt.InvalidTokenError:
-        raise HTTPException(401, "Invalid refresh token")
+        raise HTTPException(401, "Invalid refresh token") from None
 
     if payload.get("type") != "refresh":
         raise HTTPException(401, "Not a refresh token")
@@ -298,22 +321,15 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
     verified against each matching row using the per-row ``key_hash_algo``
     column — bcrypt for keys minted since PR-I7, SHA256 for legacy rows.
     """
-    from sqlalchemy import select, text
+    from sqlalchemy import select
 
-    from cyrenza.db import _session_factory
+    from cyrenza.db import get_identity_session_factory
     from cyrenza.models import ApiKeyRow
     from cyrenza.security.api_key_crypto import verify_api_key
 
-    if not _session_factory:
-        raise HTTPException(500, "Database not available")
-
     key_prefix = raw_key[:20]
 
-    async with _session_factory() as session:
-        # API key auth is cross-tenant by construction: the key prefix is
-        # what discovers the owning tenant. Bypass RLS for the lookup;
-        # set_current_tenant is called below once tenant_id is resolved.
-        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+    async with get_identity_session_factory()() as session:
         stmt = select(ApiKeyRow).where(ApiKeyRow.key_prefix == key_prefix)
         candidates = (await session.execute(stmt)).scalars().all()
 
@@ -326,18 +342,23 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
         if not api_key:
             raise HTTPException(401, "Invalid API key")
 
-        # Check expiry
-        if api_key.expires_at and api_key.expires_at < datetime.now(UTC):
-            raise HTTPException(401, "API key expired")
+        if api_key.revoked_at is not None:
+            raise HTTPException(401, "API key revoked")
 
-        # Update last used
-        api_key.last_used_at = datetime.now(UTC)
-        await session.commit()
+        # Check expiry
+        expires_at = api_key.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if expires_at < datetime.now(UTC):
+            raise HTTPException(401, "API key expired")
 
         try:
             tenant_id = validate_tenant_id(api_key.tenant_id)
         except InvalidTenantIDError:
-            raise HTTPException(401, "Invalid API key: tenant_id format")
+            raise HTTPException(
+                401,
+                "Invalid API key: tenant_id format",
+            ) from None
 
         auth = AuthContext(
             user_id=api_key.user_id,
@@ -346,12 +367,39 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
             role="user",
             scopes=api_key.scopes,
             request_id=getattr(request.state, "request_id", ""),
+            principal_type="service",
+            credential_id=api_key.id,
         )
 
-        # Propagate tenant_id to database layer for RLS enforcement
-        from cyrenza.db import set_current_tenant
+        # Propagate tenant_id before writing usage state through the normal
+        # tenant-bound runtime identity. The pre-tenant identity connection is
+        # intentionally read-only.
+        from cyrenza.db import get_session_factory, set_current_tenant
         set_current_tenant(tenant_id)
         bind_tenant_context(tenant_id, api_key.user_id)
+
+        async with get_session_factory()() as runtime_session:
+            runtime_key = await runtime_session.get(ApiKeyRow, api_key.id)
+            if runtime_key is None:
+                raise HTTPException(401, "API key no longer available")
+            runtime_key.last_used_at = datetime.now(UTC)
+            from cyrenza.security.audit import log_security_event
+            await log_security_event(
+                "service_key.authenticated",
+                tenant_id,
+                api_key.user_id,
+                principal_type="service",
+                credential_id=api_key.id,
+                resource_type="api_key",
+                resource_id=api_key.id,
+                request_id=getattr(request.state, "request_id", "") or None,
+                details={
+                    "method": request.method,
+                    "path": request.url.path,
+                },
+                db=runtime_session,
+            )
+            await runtime_session.commit()
 
         # Per-tenant + per-user rate limiting
         if request.url.path == "/v1/chat/completions":
@@ -416,7 +464,7 @@ async def _check_tenant_rate_limit(tenant_id: str) -> None:
                 429,
                 "Rate limit exceeded",
                 headers={"Retry-After": str(window)},
-            )
+            ) from None
     except HTTPException:
         raise
     # rationale: defensive guard; failure is logged at this site, user path unaffected
@@ -427,7 +475,7 @@ async def _check_tenant_rate_limit(tenant_id: str) -> None:
                 429,
                 "Rate limit exceeded",
                 headers={"Retry-After": str(window)},
-            )
+            ) from None
 
 
 async def _check_user_rate_limit(user_id: str, tenant_id: str) -> None:
@@ -453,7 +501,7 @@ async def _check_user_rate_limit(user_id: str, tenant_id: str) -> None:
                 429,
                 f"User rate limit exceeded ({settings.user_rate_limit_rpm}/min)",
                 headers={"Retry-After": str(window)},
-            )
+            ) from None
     except HTTPException:
         raise
     # rationale: defensive guard; failure is logged at this site, user path unaffected
@@ -464,7 +512,7 @@ async def _check_user_rate_limit(user_id: str, tenant_id: str) -> None:
                 429,
                 f"User rate limit exceeded ({settings.user_rate_limit_rpm}/min)",
                 headers={"Retry-After": str(window)},
-            )
+            ) from None
 
 
 async def _resolve_upload_rpm(tenant_id: str) -> tuple[int, int]:
@@ -533,7 +581,7 @@ async def _check_upload_rate_limit(user_id: str, tenant_id: str) -> None:
                 429,
                 f"Tenant upload rate limit exceeded ({tenant_cap}/min)",
                 headers={"Retry-After": str(window)},
-            )
+            ) from None
 
         user_key = f"upload:user:{tenant_id}:{user_id}:{now_bucket}"
         user_count = await redis.incr(user_key)
@@ -544,7 +592,7 @@ async def _check_upload_rate_limit(user_id: str, tenant_id: str) -> None:
                 429,
                 f"User upload rate limit exceeded ({user_cap}/min)",
                 headers={"Retry-After": str(window)},
-            )
+            ) from None
     except HTTPException:
         raise
     # rationale: defensive guard; failure is logged at this site, user path unaffected
@@ -556,7 +604,7 @@ async def _check_upload_rate_limit(user_id: str, tenant_id: str) -> None:
                 429,
                 f"Tenant upload rate limit exceeded ({tenant_cap}/min)",
                 headers={"Retry-After": str(window)},
-            )
+            ) from None
         if not _inmem_rate_check(
             f"upload-user:{tenant_id}:{user_id}", user_cap, window,
         ):
@@ -564,7 +612,7 @@ async def _check_upload_rate_limit(user_id: str, tenant_id: str) -> None:
                 429,
                 f"User upload rate limit exceeded ({user_cap}/min)",
                 headers={"Retry-After": str(window)},
-            )
+            ) from None
 
 
 def _dev_user(request: Request) -> AuthContext:
@@ -575,7 +623,10 @@ def _dev_user(request: Request) -> AuthContext:
     try:
         tenant_id = validate_tenant_id(tenant_id)
     except InvalidTenantIDError:
-        raise HTTPException(401, "Invalid X-Tenant-ID header format")
+        raise HTTPException(
+            401,
+            "Invalid X-Tenant-ID header format",
+        ) from None
 
     # Propagate tenant_id to database layer for RLS enforcement
     from cyrenza.db import set_current_tenant

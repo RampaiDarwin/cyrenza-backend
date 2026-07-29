@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Conformidad para los actores españoles del sector inmobiliario terciario / comercial (inversores, gestoras, agentes inmobiliarios, administradores)
 
 **Estado:** BORRADOR (a revisar antes de la distribución a clientes

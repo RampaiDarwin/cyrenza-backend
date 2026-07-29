@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Conformité pour les acteurs français de l'immobilier d'entreprise (investisseurs, gestionnaires d'actifs, agents immobiliers, gestionnaires de biens)
 
 **Statut :** PROJET (à examiner avant diffusion aux clients par un

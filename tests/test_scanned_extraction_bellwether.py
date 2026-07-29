@@ -105,8 +105,7 @@ def test_scanned_rent_roll_ties_out_exactly():
     scanned = _rasterize_to_scan(digital)
 
     text = asyncio.run(_extract_content_from_bytes(scanned, "pdf", "roll_scan.pdf"))
-    if len(text.strip()) < 100:
-        pytest.skip("local Tesseract returned insufficient text for synthetic scan")
+    assert len(text.strip()) >= 100, "Tesseract returned insufficient rent-roll text"
 
     ids, total = _reconstruct_roll(text)
     missing = {u for u, *_ in UNITS} - ids
@@ -126,8 +125,7 @@ def test_degraded_scan_still_ties_out_at_120dpi():
     scanned = _rasterize_to_scan(digital, dpi=120, quality=60)
 
     text = asyncio.run(_extract_content_from_bytes(scanned, "pdf", "roll_scan_rough.pdf"))
-    if len(text.strip()) < 100:
-        pytest.skip("local Tesseract returned insufficient text for synthetic scan")
+    assert len(text.strip()) >= 100, "Tesseract returned insufficient degraded text"
 
     ids, total = _reconstruct_roll(text)
     assert len(ids) == len(UNITS), f"lost units at 120dpi: {len(ids)}/{len(UNITS)}"

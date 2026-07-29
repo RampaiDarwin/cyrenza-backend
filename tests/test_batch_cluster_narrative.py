@@ -535,63 +535,6 @@ class TestCorpusRunRowLifecycle:
         assert corpus_run.status == "failed"
         assert "pipeline exploded" in (corpus_run.last_error or "")
 
-    @pytest.mark.asyncio
-    async def test_approved_budget_stamped_onto_row(self):
-        """When admission consumes a corpus-budget approval, the row
-        records the approved spend for audit."""
-        from cyrenza.tools.batch.admission import AdmissionResult
-        from cyrenza.tools.batch.hierarchical import CorpusResult
-        from cyrenza.tools.vault_analyze_corpus import VaultAnalyzeCorpusTool
-
-        ctx = self._mk_ctx()
-        added_rows: list = []
-        ctx.db.add = MagicMock(side_effect=lambda r: added_rows.append(r))
-
-        admission = AdmissionResult(
-            ok=True, projected_spend_usd=120.0,
-            corpus_budget_approval_id="approval-42",
-        )
-
-        canned = CorpusResult(
-            total_documents=0, cluster_count=0, recursion_depth=1,
-            clusters=[], aggregate={"total_processed": 0,
-                                    "total_failed": 0,
-                                    "cluster_count": 0,
-                                    "themes": {"patterns": [], "anomalies": [],
-                                               "recommendations": []},
-                                    "numeric_field_presence": {},
-                                    "flag_count": 0, "top_flags": [],
-                                    "cluster_narratives": []},
-        )
-
-        with (
-            patch(
-                "cyrenza.tools.vault_analyze_corpus.check_batch_admission",
-                new_callable=AsyncMock, return_value=admission,
-            ),
-            patch(
-                "cyrenza.tools.vault_analyze_corpus.release_batch_slot",
-                new_callable=AsyncMock, return_value=None,
-            ),
-            patch(
-                "cyrenza.pipeline.sse_accumulator.initialise_meta",
-                new_callable=AsyncMock, return_value=True,
-            ),
-            patch(
-                "cyrenza.pipeline.sse_accumulator.finalise_meta",
-                new_callable=AsyncMock,
-            ),
-            patch(
-                "cyrenza.tools.batch.hierarchical.run_hierarchical_batch",
-                new_callable=AsyncMock, return_value=canned,
-            ),
-        ):
-            await VaultAnalyzeCorpusTool().execute(
-                {"file_ids": ["f1"], "instruction": "x"}, ctx,
-            )
-
-        assert added_rows[0].budget_usd_approved == 120.0
-
 
 # =============================================================================
 # ClusterResult.narrative default

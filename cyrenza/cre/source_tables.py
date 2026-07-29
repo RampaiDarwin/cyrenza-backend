@@ -5,6 +5,15 @@ from typing import Any
 
 from cyrenza.models import VaultFileRow
 
+
+def source_security_gate(file_row: VaultFileRow) -> tuple[bool, str]:
+    """Return whether a Vault source may enter CRE extraction."""
+    if file_row.status == "rejected" or file_row.security_status == "rejected":
+        return False, "rejected"
+    if file_row.status != "ready" or file_row.security_status != "clean":
+        return False, "quarantined"
+    return True, "clean"
+
 SUPPORTED_CRE_TABLE_TYPES = frozenset({"csv", "xlsx", "pdf", "docx"})
 
 

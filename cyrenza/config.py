@@ -83,14 +83,20 @@ class Settings(BaseSettings):
 
     # --- Database ---
     database_url: str = "postgresql+asyncpg://cyrenza:cyrenza@localhost:5432/cyrenza"
+    # Used only by Alembic and scripts/migrate.py. The application runtime
+    # never reads this setting. Empty falls back to database_url for local
+    # development and tests; deployed environments must supply a separately
+    # privileged migration identity when deployment work begins.
+    migration_database_url: str = ""
+    # Separate PostgreSQL identities. Local/test environments may leave these
+    # empty and share database_url; every deployed environment must provide
+    # distinct credentials whose grants match the named responsibility.
+    identity_database_url: str = ""
+    worker_database_url: str = ""
+    platform_database_url: str = ""
     db_pool_size: int = 10
     db_max_overflow: int = 20
     db_pool_timeout: int = 30
-    # remediation Phase 1.3: apply `alembic upgrade head` on boot in every
-    # environment (prod included). Set False when a separate deploy step /
-    # Cloud Run Job owns migrations (`python -m scripts.migrate`) — preferred
-    # for multi-instance rollouts.
-    run_migrations_on_boot: bool = True
 
     # --- Redis ---
     redis_url: str = "redis://localhost:6379/0"
@@ -109,8 +115,11 @@ class Settings(BaseSettings):
     # wire. Empty falls back to ``jwt_secret`` so dev / new deploys
     # work without an extra env var.
     citation_handle_secret: str = ""
+    auth_provider: Literal["local", "auth0"] = "local"
     auth0_domain: str = ""
     auth0_audience: str = ""
+    auth0_platform_org_id: str = ""
+    auth0_jwks_cache_seconds: int = 300
 
     # --- Platform-operator + dev-auth security (remediation Phase 0.1) ---
     # Platform-operator identity is SEPARATE from tenant role. Only the emails
@@ -243,12 +252,19 @@ class Settings(BaseSettings):
     # --- Object Storage ---
     storage_backend: str = "gcs"  # gcs | s3 | local
     gcs_bucket: str = ""
+    gcs_quarantine_bucket: str = ""
+    gcs_trusted_bucket: str = ""
     gcs_credentials_path: str = ""
     s3_bucket: str = ""
+    s3_quarantine_bucket: str = ""
+    s3_trusted_bucket: str = ""
+    s3_endpoint_url: str = ""
     s3_region: str = "us-east-1"
     s3_access_key: str = ""
     s3_secret_key: str = ""
     local_storage_path: str = "./data/vault"
+    local_quarantine_storage_path: str = ""
+    local_trusted_storage_path: str = ""
 
     # --- Web Search ---
     parallel_api_key: str = ""  # Primary: Parallel AI
@@ -503,8 +519,9 @@ class Settings(BaseSettings):
     # per design decision D2). Set to the sidecar egress proxy in
     # prod (e.g. http://egress-proxy.internal:3128). When empty,
     # web_fetch_url still works but SSRF guards fall back to the
-    # in-app scheme allowlist + max-redirects only. Keep it set in
-    # production; leave empty for local dev.
+    # in-app validation remains defense in depth, but deployed
+    # environments refuse startup without the proxy because DNS can
+    # change between application validation and connection.
     outbound_http_proxy: str | None = None
 
     # --- Tranche 4 PR-C: separate upload-bucket request-count limits ---
@@ -518,6 +535,11 @@ class Settings(BaseSettings):
     # Per-user concurrent-upload semaphore depth. Prevents one user
     # saturating the worker on disk/network egress.
     vault_concurrent_uploads_per_user: int = 8
+    vault_malware_scan_mode: Literal["structural", "clamav"] = "structural"
+    vault_clamav_host: str = ""
+    vault_clamav_port: int = 3310
+    vault_clamav_timeout_seconds: float = 30.0
+    vault_clamav_max_signature_age_hours: int = 48
 
     # --- Tranche 5: byte-budget rate limiter ---
     # Token-bucket style sliding window. Orthogonal to request-count.
@@ -566,6 +588,11 @@ class Settings(BaseSettings):
     # H1: chunk size for streamed downloads. 1 MB balances memory and
     # syscall overhead.
     vault_stream_chunk_bytes: int = 1 << 20
+    vault_parser_timeout_seconds: int = 120
+    vault_parser_memory_mb: int = 1024
+    vault_parser_max_output_mb: int = 100
+    vault_parser_isolation_mode: Literal["resource", "bubblewrap"] = "resource"
+    vault_parser_require_seccomp: bool = True
     # H4: deterministic UUIDs for Weaviate chunks so re-ingestion is
     # an idempotent upsert. Legacy chunks (non-deterministic UUIDs)
     # coexist until a reindex rewrites them.
@@ -613,13 +640,6 @@ class Settings(BaseSettings):
     # current agent. Cross-agent memories remain visible; only ranking is
     # nudged. Set to 1.0 to disable entirely.
     agent_scope_boost: float = 1.3
-    # Nightly consolidation job — merges 10+ memories about one entity
-    # into a single high-importance profile record.
-    memory_consolidation_enabled: bool = True
-    # Weekly user-profile synthesis job.
-    user_profile_sync_enabled: bool = True
-    # Interval between profile sync runs (in seconds). 7 days by default.
-    user_profile_sync_interval_seconds: int = 7 * 86_400
 
     # --- Reranking ---
     cohere_api_key: str = ""

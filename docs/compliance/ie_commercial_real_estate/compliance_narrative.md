@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Compliance Narrative for Irish Commercial Real Estate Actors (Investors, Asset Managers, Agents, Property Managers, Fund Vehicles)
 
 **Status:** DRAFT (to be reviewed by Irish solicitor specialised in

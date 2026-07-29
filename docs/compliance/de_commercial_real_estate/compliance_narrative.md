@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Konformität für deutsche Gewerbeimmobilien-Akteure (Investoren, Asset Manager, Makler, Property Manager)
 
 **Status:** ENTWURF (vor Verteilung an Kunden durch deutschen

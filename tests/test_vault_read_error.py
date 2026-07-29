@@ -36,7 +36,7 @@ class TestReaderRaises:
         from cyrenza.vault.reader import VaultReadError, read_file_content
 
         with patch(
-            "cyrenza.vault.storage.read_file_bytes",
+            "cyrenza.vault.parser_boundary.extract_text_isolated",
             new=AsyncMock(side_effect=FileNotFoundError("gone")),
         ):
             with pytest.raises(VaultReadError) as exc:
@@ -51,7 +51,7 @@ class TestReaderRaises:
         from cyrenza.vault.reader import VaultReadError, read_file_content
 
         with patch(
-            "cyrenza.vault.storage.read_file_bytes",
+            "cyrenza.vault.parser_boundary.extract_text_isolated",
             new=AsyncMock(side_effect=RuntimeError("S3 hiccup")),
         ):
             with pytest.raises(VaultReadError) as exc:

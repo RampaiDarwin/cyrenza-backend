@@ -130,14 +130,8 @@ async def hybrid_search(
         Force filename-only mode (used when breaker is open or
         tests want deterministic behaviour). Overrides ``semantic``.
     entity_type, entity_id:
-        Phase F (2026-05-15) — ethical-wall + entity-scope plumbing.
-        When provided, the filename leg uses
-        :func:`apply_vault_acl_with_walls` so confidential/restricted
-        files AND files whose entity_id is on a wall the caller
-        belongs to are dropped before they reach the agent. The
-        semantic leg (Weaviate, which has no wall integration) is
-        post-filtered by re-checking every returned file_id against
-        the same ACL+walls pipeline.
+        Ethical-wall and entity scope. Authorized source IDs are resolved
+        before semantic retrieval and rechecked after retrieval.
     """
     # Resolve scope_folder_id → list of allowed source_ids (if any).
     # Both paths need this same scoping.
@@ -184,6 +178,22 @@ async def hybrid_search(
     run_semantic = (not filename_only) and (not _semantic_should_skip())
     run_filename = (not semantic) or (not run_semantic)
 
+    semantic_source_ids = scope_source_ids
+    if run_semantic:
+        semantic_source_ids = await _resolve_authorized_semantic_source_ids(
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            db=db,
+            auth=auth,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            document_type=document_type,
+            scope_source_ids=scope_source_ids,
+        )
+        if not semantic_source_ids:
+            run_semantic = False
+            run_filename = not semantic
+
     tasks = []
     if run_filename:
         tasks.append(_filename_search(
@@ -196,7 +206,7 @@ async def hybrid_search(
     if run_semantic:
         tasks.append(_semantic_search_with_latency(
             query=query, tenant_id=tenant_id,
-            source_ids=scope_source_ids, min_score=semantic_min_score,
+            source_ids=semantic_source_ids, min_score=semantic_min_score,
             top_k=limit * 2,
         ))
 
@@ -377,6 +387,64 @@ async def _filename_search(
     return hits
 
 
+async def _resolve_authorized_semantic_source_ids(
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    db: AsyncSession,
+    auth: Any | None,
+    entity_type: str | None,
+    entity_id: str | None,
+    document_type: str | None,
+    scope_source_ids: list[str] | None,
+) -> list[str]:
+    """Resolve the complete authorized semantic corpus before retrieval."""
+    from cyrenza.vault.acl import (
+        _AclCaller,
+        apply_vault_acl,
+        apply_vault_acl_with_walls,
+    )
+
+    caller = auth or _AclCaller(
+        user_id="",
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        role="admin",
+    )
+    base = select(VaultFileRow)
+    if entity_type is not None and auth is not None:
+        stmt, py_filter = await apply_vault_acl_with_walls(
+            base,
+            caller,
+            db,
+            entity_type=entity_type,
+            entity_id=entity_id,
+        )
+    else:
+        stmt, py_filter = apply_vault_acl(base, caller)
+
+    stmt = stmt.where(
+        VaultFileRow.is_latest == True,  # noqa: E712
+        VaultFileRow.is_indexed == True,  # noqa: E712
+    )
+    if document_type:
+        stmt = stmt.where(VaultFileRow.document_type == document_type)
+    if scope_source_ids is not None:
+        stmt = stmt.where(VaultFileRow.id.in_(scope_source_ids))
+
+    try:
+        rows = (await db.execute(stmt)).scalars().all()
+    except Exception as exc:
+        logger.warning(
+            "vault_semantic_authorization_resolution_failed",
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            error=str(exc)[:200],
+        )
+        return []
+    return [str(row.id) for row in rows if py_filter(row)]
+
+
 async def _semantic_search_with_latency(
     *,
     query: str,
@@ -411,7 +479,7 @@ async def _semantic_search_with_latency(
     # relevance hits. The 300-char cap was the load-bearing reason
     # agents would search then quote unsourced — the snippet was too
     # thin to cite, and the follow-up fetch often didn't happen.
-    _SNIPPET_CHARS = 1200
+    snippet_chars = 1200
     best_by_file: dict[str, dict[str, Any]] = {}
     for r in results:
         fid = r.get("source_id")
@@ -422,8 +490,8 @@ async def _semantic_search_with_latency(
         if prev is None or score > prev["semantic_score"]:
             content = (r.get("content") or "").strip().replace("\n", " ")
             snippet = (
-                content[: _SNIPPET_CHARS - 1] + "…"
-                if len(content) > _SNIPPET_CHARS
+                content[: snippet_chars - 1] + "…"
+                if len(content) > snippet_chars
                 else content
             )
             # 2026-05-19 — prepend the [SRC:chunk_id:file_id:page]

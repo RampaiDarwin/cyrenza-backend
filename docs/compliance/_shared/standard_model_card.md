@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza Standard Model Card
 
 **Status:** DRAFT — awaiting outside counsel review

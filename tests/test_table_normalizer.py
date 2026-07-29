@@ -103,7 +103,7 @@ def test_clean_table_changes_nothing_worth_attaching():
 
 def test_wired_through_csv_parse():
     import asyncio
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import patch
 
     csv_bytes = "\n".join(",".join(r) for r in [
         ['"Deal Roll — May"', "", "", "", ""],
@@ -112,11 +112,15 @@ def test_wired_through_csv_parse():
         ["Total", "", "4500", "15000", "180000"],
     ]).encode()
 
-    from cyrenza.tools.vault import tabular
-    with patch.object(tabular, "read_file_bytes", create=True):
-        with patch("cyrenza.vault.storage.read_file_bytes", new=AsyncMock(return_value=csv_bytes)):
-            res = asyncio.run(tabular.read_tabular(
-                storage_path="x.csv", document_type="csv"))
+    from cyrenza.vault.parser_boundary import extract_tabular_isolated
+
+    async def chunks(*args, **kwargs):
+        yield csv_bytes
+
+    with patch("cyrenza.vault.storage.file_chunk_iterator", chunks):
+        res = asyncio.run(extract_tabular_isolated(
+            "trusted/x.csv", "csv", max_rows=500,
+        ))
     assert "normalized" in res
     assert res["normalized"]["headers"][0] == "Unit"
     assert res["normalized"]["totals_check"][0]["ties"] is True

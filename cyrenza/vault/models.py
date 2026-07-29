@@ -24,3 +24,4 @@ class FileUploadResult:
     deal_id: str | None = None
     deal_document_id: str | None = None
     document_kind: str | None = None
+    security_status: str = "pending"

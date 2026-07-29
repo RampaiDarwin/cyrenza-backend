@@ -1,0 +1,47 @@
+# Source control and local tooling
+.git
+.gitignore
+.github
+.claude
+.codex
+.agents
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python development state
+.venv
+venv
+__pycache__
+*.py[cod]
+*.egg-info
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.hypothesis
+.coverage
+htmlcov
+build
+dist
+
+# Non-runtime repository content
+data
+docs
+examples
+scripts
+tests
+tools
+
+# Editor and operating-system state
+.DS_Store
+.idea
+.vscode
+*.swp
+*.tmp
+*.log

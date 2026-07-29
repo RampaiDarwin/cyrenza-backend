@@ -16,9 +16,20 @@ depends_on = None
 
 def upgrade() -> None:
     from cyrenza.models import Base
+    from cyrenza.security.rls import (
+        _TENANT_SCOPED_TABLES,
+        rls_policy_statements,
+    )
 
     bind = op.get_bind()
     Base.metadata.create_all(bind=bind)
+    if bind.dialect.name == "postgresql":
+        for table in _TENANT_SCOPED_TABLES:
+            for statement in rls_policy_statements(table):
+                op.execute(statement)
+        from cyrenza.security.audit import append_only_audit_statements
+        for statement in append_only_audit_statements():
+            op.execute(statement)
 
 
 def downgrade() -> None:

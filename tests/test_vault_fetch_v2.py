@@ -100,10 +100,10 @@ async def test_file_tabular_mode_for_csv(db_session, monkeypatch):
     await _seed_file(db_session, fid="f-csv", doc_type="csv")
     monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
                         AsyncMock(return_value=None))
-    monkeypatch.setattr(
-        "cyrenza.vault.storage.read_file_bytes",
-        AsyncMock(return_value=b"Name,Revenue\nAcme,100M\nCorp,200M\n"),
-    )
+    async def chunks(*args, **kwargs):
+        yield b"Name,Revenue\nAcme,100M\nCorp,200M\n"
+
+    monkeypatch.setattr("cyrenza.vault.storage.file_chunk_iterator", chunks)
     monkeypatch.setattr("cyrenza.vault.storage.get_download_url",
                         AsyncMock(return_value="/download/f-csv"))
 

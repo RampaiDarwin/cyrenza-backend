@@ -1,124 +1,14 @@
-"""Tenant CRUD, quotas, and daily-spend limit endpoints."""
+"""Calling-firm settings. Cross-tenant operations live under /platform."""
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
-import sqlalchemy
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
-from cyrenza.app_utils import require_admin
 from cyrenza.routers.admin._common import require_admin_role
 
 router = APIRouter()
-
-
-@router.get("/admin/tenants")
-async def admin_list_tenants(
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    require_admin(auth)
-    from cyrenza.models import TenantRow, UsageEventRow, UserRow
-
-    stmt = select(TenantRow).order_by(TenantRow.created_at.desc()).limit(100)
-    result = await session.execute(stmt)
-    tenants = []
-
-    for t in result.scalars().all():
-        user_count = (await session.execute(
-            select(func.count(UserRow.id)).where(UserRow.tenant_id == t.id)
-        )).scalar() or 0
-
-        month_start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        token_sum = (await session.execute(
-            select(func.coalesce(func.sum(UsageEventRow.total_tokens), 0))
-            .where(UsageEventRow.tenant_id == t.id, UsageEventRow.created_at >= month_start)
-        )).scalar() or 0
-
-        tenants.append({
-            "tenant_id": t.id,
-            "name": t.name,
-            "plan": t.plan,
-            "is_active": t.is_active,
-            "user_count": user_count,
-            "tokens_this_month": token_sum,
-            "created_at": t.created_at,
-        })
-
-    return tenants
-
-
-@router.get("/admin/tenants/{tenant_id}/usage")
-async def admin_tenant_usage(
-    tenant_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    require_admin(auth)
-    from cyrenza.billing.usage import get_usage_summary
-    return await get_usage_summary(tenant_id=tenant_id, workspace_id=None, db=session)
-
-
-@router.post("/admin/tenants/{tenant_id}/quota")
-async def admin_set_quota(
-    tenant_id: str,
-    request: Request,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    """Set per-tenant quotas + Tranche 4/5 rate-limit overrides.
-
-    Accepted body fields (all optional — only present fields update):
-      * ``monthly_token_limit`` — LLM budget
-      * ``upload_rpm_override`` — request-count cap, /vault/upload bucket
-      * ``bulk_max_override`` — files per single bulk request
-      * ``upload_bytes_per_min_override`` — Tranche 5 byte budget cap
-
-    Set any override to ``null`` to revert to the system default.
-    """
-    require_admin(auth)
-    from cyrenza.models import TenantQuotaRow
-
-    body = await request.json()
-    monthly_limit = body.get("monthly_token_limit", 10_000_000)
-
-    existing = (await session.execute(
-        sqlalchemy.select(TenantQuotaRow).where(TenantQuotaRow.tenant_id == tenant_id)
-    )).scalar_one_or_none()
-
-    if existing:
-        existing.monthly_token_limit = monthly_limit
-        if "upload_rpm_override" in body:
-            existing.upload_rpm_override = body["upload_rpm_override"]
-        if "bulk_max_override" in body:
-            existing.bulk_max_override = body["bulk_max_override"]
-        if "upload_bytes_per_min_override" in body:
-            existing.upload_bytes_per_min_override = body[
-                "upload_bytes_per_min_override"
-            ]
-    else:
-        session.add(TenantQuotaRow(
-            tenant_id=tenant_id,
-            monthly_token_limit=monthly_limit,
-            upload_rpm_override=body.get("upload_rpm_override"),
-            bulk_max_override=body.get("bulk_max_override"),
-            upload_bytes_per_min_override=body.get(
-                "upload_bytes_per_min_override"
-            ),
-        ))
-    await session.commit()
-    return {
-        "status": "updated",
-        "monthly_token_limit": monthly_limit,
-        "upload_rpm_override": body.get("upload_rpm_override"),
-        "bulk_max_override": body.get("bulk_max_override"),
-        "upload_bytes_per_min_override": body.get(
-            "upload_bytes_per_min_override"
-        ),
-    }
 
 
 @router.patch("/admin/tenants/{tenant_id}/spend-limit")

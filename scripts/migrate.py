@@ -8,13 +8,11 @@ Run this BEFORE starting the service in a multi-instance rollout, then set
     python -m scripts.migrate            # upgrade to head (default)
     python -m scripts.migrate <rev>      # upgrade to a specific revision
 
-For single-instance / dev, the app also migrates on boot
-(``run_migrations_on_boot``, default True) so you don't strictly need this — but
-this is the canonical, race-free path for production.
+The application never migrates on boot. This command is the only supported
+schema mutation path.
 
-Reads the DB URL from ``DATABASE_URL`` (via cyrenza settings). Exits non-zero on
-failure so a CI / deploy step fails loudly instead of starting a service against
-an unmigrated schema (the "prod ran on whatever schema existed" root cause).
+Reads ``MIGRATION_DATABASE_URL`` when configured and falls back to
+``DATABASE_URL`` only for local development and tests.
 """
 from __future__ import annotations
 
@@ -33,11 +31,12 @@ def main(argv: list[str] | None = None) -> int:
     from alembic import command
     from cyrenza.config import get_settings
 
-    url = get_settings().database_url
+    settings = get_settings()
+    url = getattr(settings, "migration_database_url", "") or settings.database_url
     if "postgresql" not in url:
         scheme = url.split("://")[0] if "://" in url else url
         print(
-            f"[migrate] refusing to run: DATABASE_URL is not PostgreSQL ({scheme}://...). "
+            f"[migrate] refusing to run: migration URL is not PostgreSQL ({scheme}://...). "
             "Alembic migrations target Postgres (RLS is Postgres-only).",
             file=sys.stderr,
         )

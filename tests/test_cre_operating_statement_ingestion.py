@@ -49,6 +49,7 @@ async def _seed_statement_package(test_client) -> tuple[str, str]:
             size_bytes=1024,
             storage_path="test/rent-roll.xlsx",
             status="ready",
+            security_status="clean",
             owner_id="test-user-123",
         )
         rent_document = DealDocumentRow(
@@ -69,6 +70,7 @@ async def _seed_statement_package(test_client) -> tuple[str, str]:
             size_bytes=2048,
             storage_path="test/t12.xlsx",
             status="ready",
+            security_status="clean",
             owner_id="test-user-123",
         )
         statement_document = DealDocumentRow(

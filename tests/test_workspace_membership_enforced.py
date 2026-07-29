@@ -52,8 +52,6 @@ _RESOURCE_ID_PARAMS = frozenset({
 # endpoint that doesn't take workspace_id meaningfully" or similar.
 _WORKSPACE_MEMBERSHIP_EXEMPT: dict[str, str] = {
     # --- 2026-06-04: verified exemptions (admin-gated / self-scoped) ---
-    ("admin/firm_knowledge_seed.py", "create_and_stage_seed_job"):
-        "tenant-admin seed; gated by require_admin at function entry",
     # OAuth callback — workspace_id flows through Redis state,
     # validated against the original authorize call's tenant + workspace.
     ("connectors.py", "oauth_callback"):

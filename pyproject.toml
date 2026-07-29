@@ -89,6 +89,8 @@ markers = [
     "chaos: fault-injection tests for provider, tool, database, and circuit-breaker failures",
     "real_db: tests that need a real PostgreSQL instance (RLS enforcement, schema drift detector). Run via the rls-integration CI job; require CYRENZA_TEST_DB_URL or default to postgresql://postgres:postgres@localhost:5432/cyrenza_test.",
     "real_redis: tests that need a real Redis instance (rate-limit atomicity, pool exhaustion, outage fallback). Run via the rate-limit-integration CI job; require CYRENZA_TEST_REDIS_URL or default to redis://localhost:6379/15.",
+    "real_weaviate: tests that create isolated temporary collections in a live Weaviate instance.",
+    "vault_infra: combined PostgreSQL, S3-compatible storage, ClamAV, and OCR Vault boundary tests.",
     "e2e: full-stack CRE transaction proof against a running app and real infrastructure",
 ]
 filterwarnings = [

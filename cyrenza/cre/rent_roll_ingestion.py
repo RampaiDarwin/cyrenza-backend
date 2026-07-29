@@ -12,6 +12,7 @@ from cyrenza.cre.reconciliation import reconcile_deal_leases, refresh_open_varia
 from cyrenza.cre.source_tables import (
     SUPPORTED_CRE_TABLE_TYPES,
     read_cre_table_candidates,
+    source_security_gate,
     table_source_locator,
 )
 from cyrenza.cre.tables import replace_table_rows
@@ -42,8 +43,8 @@ async def ingest_rent_roll_document(
 ) -> RentRollIngestionResult:
     """Populate normalized rows for one CSV/XLSX rent-roll document."""
     if session_factory is None:
-        from cyrenza.db import get_session_factory
-        session_factory = get_session_factory()
+        from cyrenza.db import get_worker_session_factory
+        session_factory = get_worker_session_factory()
 
     try:
         return await _ingest(deal_document_id, session_factory=session_factory)
@@ -56,8 +57,6 @@ async def ingest_rent_roll_document(
         )
         try:
             async with session_factory() as session:
-                from cyrenza.db import grant_rls_system_access
-                await grant_rls_system_access(session)
                 document = await session.get(DealDocumentRow, deal_document_id)
                 if document is not None:
                     document.extraction_status = "failed"
@@ -72,9 +71,7 @@ async def ingest_rent_roll_document(
 
 
 async def _ingest(deal_document_id: str, *, session_factory) -> RentRollIngestionResult:
-    from cyrenza.db import grant_rls_system_access
     async with session_factory() as session:
-        await grant_rls_system_access(session)
         document = await session.get(DealDocumentRow, deal_document_id)
         if document is None or document.document_kind != "rent_roll":
             return RentRollIngestionResult(
@@ -86,6 +83,14 @@ async def _ingest(deal_document_id: str, *, session_factory) -> RentRollIngestio
             return RentRollIngestionResult(
                 status="failed", error="Deal or Vault source not found",
             )
+        source_allowed, security_state = source_security_gate(file_row)
+        if not source_allowed:
+            document.extraction_status = security_state
+            await session.commit()
+            return RentRollIngestionResult(
+                status=security_state,
+                error="Vault source has not passed security scanning",
+            )
         if file_row.document_type not in SUPPORTED_CRE_TABLE_TYPES:
             document.extraction_status = "requires_advanced"
             await session.commit()
@@ -93,7 +98,6 @@ async def _ingest(deal_document_id: str, *, session_factory) -> RentRollIngestio
 
         document.extraction_status = "processing"
         await session.commit()
-        await grant_rls_system_access(session)
 
         candidates = await read_cre_table_candidates(file_row, max_rows=5000)
         table = _select_table(candidates)

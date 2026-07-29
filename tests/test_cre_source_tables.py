@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import io
-from unittest.mock import AsyncMock
 
 import openpyxl
 import pytest
@@ -27,10 +26,10 @@ async def test_xlsx_candidates_include_tables_beyond_cover_sheet(monkeypatch) ->
     payload = io.BytesIO()
     workbook.save(payload)
 
-    monkeypatch.setattr(
-        "cyrenza.vault.storage.read_file_bytes",
-        AsyncMock(return_value=payload.getvalue()),
-    )
+    async def chunks(*args, **kwargs):
+        yield payload.getvalue()
+
+    monkeypatch.setattr("cyrenza.vault.storage.file_chunk_iterator", chunks)
     file_row = VaultFileRow(
         id="multi-sheet-source",
         tenant_id="test-tenant-456",

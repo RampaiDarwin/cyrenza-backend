@@ -41,22 +41,17 @@ async def sync_engine_loop(interval: int = 300) -> None:
 
 async def _check_and_sync() -> None:
     """Find due connector syncs and execute them."""
-    from sqlalchemy import and_, select, text
+    from sqlalchemy import and_, select
 
-    from cyrenza.db import _session_factory
+    from cyrenza.db import _worker_session_factory
     from cyrenza.models import ConnectorConfigRow
 
-    if not _session_factory:
+    if not _worker_session_factory:
         return
 
     now = datetime.now(UTC)
 
-    async with _session_factory() as session:
-        # Cross-tenant scan: this background loop walks every tenant to find
-        # due syncs, so RLS would hide everything without admin bypass.
-        # Each due connector is then handed to _execute_connector_sync which
-        # sets per-tenant context for its own work.
-        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+    async with _worker_session_factory() as session:
         stmt = select(ConnectorConfigRow).where(and_(
             ConnectorConfigRow.is_active == True,  # noqa: E712
             ConnectorConfigRow.sync_schedule.isnot(None),
@@ -103,24 +98,18 @@ async def _execute_connector_sync(connector_id: str) -> None:
     """Execute a single connector sync. Runs as a background task."""
     from cyrenza.connectors.crypto import decrypt_credentials
     from cyrenza.connectors.registry import get_connector_registry
-    from cyrenza.db import _session_factory, get_redis, set_current_tenant
+    from cyrenza.db import _worker_session_factory, get_redis, set_current_tenant
     from cyrenza.models import ConnectorConfigRow, ConnectorSyncLogRow
 
     settings = get_settings()
     started_at = datetime.now(UTC)
     start_mono = time.monotonic()
 
-    if not _session_factory:
+    if not _worker_session_factory:
         return
 
     try:
-        async with _session_factory() as session:
-            # Bootstrap lookup happens before we know the tenant; bypass RLS
-            # for this single read, then bind tenant context for everything
-            # downstream (subsequent queries on this session re-establish the
-            # tenant binding via the begin event hook).
-            from sqlalchemy import text
-            await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+        async with _worker_session_factory() as session:
             config_row = await session.get(ConnectorConfigRow, connector_id)
             if not config_row or not config_row.is_active:
                 return
@@ -215,7 +204,7 @@ async def _execute_connector_sync(connector_id: str) -> None:
         )
         # Try to log failure
         try:
-            async with _session_factory() as session:
+            async with _worker_session_factory() as session:
                 config_row = await session.get(ConnectorConfigRow, connector_id)
                 if config_row:
                     config_row.last_sync_status = "failed"

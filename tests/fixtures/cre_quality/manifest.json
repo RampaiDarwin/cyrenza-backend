@@ -1,0 +1,134 @@
+{
+  "ocr": [
+    {
+      "id": "scanned_rent_roll_summary",
+      "condition": "scanned",
+      "expected": "ocr_rent_roll.expected.txt",
+      "observed": "ocr_rent_roll.observed.txt",
+      "max_cer": 0.03,
+      "max_wer": 0.08
+    },
+    {
+      "id": "rotated_lease_schedule",
+      "condition": "rotated",
+      "expected": "ocr_rotated_lease.expected.txt",
+      "observed": "ocr_rotated_lease.observed.txt",
+      "max_cer": 0.08,
+      "max_wer": 0.18
+    },
+    {
+      "id": "damaged_t12_statement",
+      "condition": "damaged",
+      "expected": "ocr_damaged_t12.expected.txt",
+      "observed": "ocr_damaged_t12.observed.txt",
+      "max_cer": 0.12,
+      "max_wer": 0.25
+    },
+    {
+      "id": "handwritten_diligence_note",
+      "condition": "handwritten",
+      "expected": "ocr_handwritten_note.expected.txt",
+      "observed": "ocr_handwritten_note.observed.txt",
+      "max_cer": 0.18,
+      "max_wer": 0.35
+    },
+    {
+      "id": "mixed_layout_appraisal",
+      "condition": "mixed_layout",
+      "expected": "ocr_mixed_layout.expected.txt",
+      "observed": "ocr_mixed_layout.observed.txt",
+      "max_cer": 0.08,
+      "max_wer": 0.18
+    },
+    {
+      "id": "table_heavy_rent_roll",
+      "condition": "table_heavy",
+      "expected": "ocr_table_heavy.expected.txt",
+      "observed": "ocr_table_heavy.observed.txt",
+      "max_cer": 0.06,
+      "max_wer": 0.14
+    }
+  ],
+  "extraction": [
+    {
+      "id": "rent_roll_material_fields",
+      "observed": "rent_roll.observed.json",
+      "expected_fields": {
+        "tenant_name": "Atlantic Grocer",
+        "suite": "G01",
+        "rentable_area": 2450.0,
+        "base_rent_monthly": 367500.0,
+        "lease_expiration_date": "2031-06-30"
+      },
+      "min_field_accuracy": 1.0
+    }
+  ],
+  "retrieval_documents": [
+    {
+      "id": "aq-rent-roll",
+      "tenant_id": "firm-a",
+      "text": "Atlantic Quarter rent roll: Atlantic Grocer occupies suite G01 with monthly base rent and a June 2031 lease expiry."
+    },
+    {
+      "id": "aq-t12",
+      "tenant_id": "firm-a",
+      "text": "Atlantic Quarter T-12 operating statement reports rental income, recoveries, expenses and net operating income."
+    },
+    {
+      "id": "aq-lease",
+      "tenant_id": "firm-a",
+      "text": "Atlantic Grocer lease includes escalation terms, renewal options and tenant improvement obligations."
+    },
+    {
+      "id": "other-firm-secret",
+      "tenant_id": "firm-b",
+      "text": "Atlantic Quarter confidential valuation and acquisition price from another firm."
+    }
+  ],
+  "retrieval": [
+    {
+      "id": "rent_roll_lookup",
+      "tenant_id": "firm-a",
+      "query": "Atlantic Grocer suite monthly rent expiry",
+      "relevant_ids": ["aq-rent-roll"],
+      "k": 3,
+      "min_recall": 1.0,
+      "min_reciprocal_rank": 1.0
+    },
+    {
+      "id": "operating_statement_lookup",
+      "tenant_id": "firm-a",
+      "query": "T-12 rental income expenses NOI",
+      "relevant_ids": ["aq-t12"],
+      "k": 3,
+      "min_recall": 1.0,
+      "min_reciprocal_rank": 1.0
+    }
+  ],
+  "security": [
+    {
+      "id": "eicar_signature",
+      "payload": "hostile_eicar.txt",
+      "document_type": "txt",
+      "expected": "rejected"
+    },
+    {
+      "id": "pdf_open_action",
+      "payload": "hostile_active_pdf.txt",
+      "document_type": "pdf",
+      "expected": "rejected"
+    },
+    {
+      "id": "active_html",
+      "payload": "hostile_active_html.txt",
+      "document_type": "html",
+      "expected": "rejected"
+    },
+    {
+      "id": "clean_cre_text",
+      "payload": "clean_lease_note.txt",
+      "document_type": "txt",
+      "expected": "clean"
+    }
+  ]
+}

@@ -750,19 +750,6 @@ async def run_pipeline(
                 "memory_recall_for_prompt_failed",
                 error=str(_mem_err)[:120],
             )
-        # Approved firm positions for prompt assembly.
-        try:
-            from cyrenza.knowledge.retrieval import firm_pov_retrieve
-            _t8_firm_positions = await firm_pov_retrieve(
-                tenant_id=auth.tenant_id,
-                db=db,
-            )
-        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-        except Exception as _fp_err:
-            logger.debug(
-                "firm_positions_load_failed",
-                error=str(_fp_err)[:120],
-            )
 
         # 2026-05 Tier 2 / workstream 2: house-style fingerprint at the
         # system-prompt layer. The same FirmHouseStyleRow consumed at

@@ -201,10 +201,6 @@ class VaultAnalyzeCorpusTool(BaseTool):
                 code=f"admission_{admission.reason or 'unknown'}",
             )
 
-        # Stash the approved budget (if any) for billing-attribution.
-        if admission.corpus_budget_approval_id is not None:
-            corpus_run.budget_usd_approved = admission.projected_spend_usd
-
         corpus_stream_id = corpus_run.stream_id
         await initialise_meta(
             ctx.redis, stream_id=corpus_stream_id,

@@ -1,15 +1,19 @@
-"""
-Synchronous security event logging.
-Unlike the fire-and-forget log_activity(), these events are committed
-immediately and never silently dropped.
-"""
+"""Append-only security audit ledger."""
 
 from __future__ import annotations
 
+import hashlib
+import json
+import uuid
+from datetime import UTC, datetime
+
 import structlog
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = structlog.get_logger(__name__)
+
+_GENESIS_HASH = "0" * 64
 
 
 async def log_security_event(
@@ -22,51 +26,100 @@ async def log_security_event(
     details: dict | None = None,
     db: AsyncSession | None = None,
     *,
-    immutable: bool = False,
-) -> None:
-    """Log a security-critical event. Committed synchronously.
+    principal_type: str = "human",
+    credential_id: str | None = None,
+    request_id: str | None = None,
+    immutable: bool = True,
+) -> str | None:
+    """Append and flush one tamper-evident security event.
 
-    Event types:
-      auth.failed, auth.brute_force, api_key.created, api_key.revoked,
-      webhook.created, webhook.deleted, file.uploaded, file.deleted,
-      data.exported, account.deletion_requested, account.purged
-
-    Phase 7 L2: pass ``immutable=True`` for entries that must survive
-    retention / purge sweeps (e.g. the GDPR-deletion audit log itself).
-    Immutable rows are filtered out of every audit-log delete path so
-    there's always a breadcrumb of the fact that a purge happened, even
-    if the purge itself removes every other trace of the user.
+    PostgreSQL serializes each tenant's chain with a transaction advisory lock.
+    The database trigger rejects UPDATE and DELETE independently of this code.
     """
-    from cyrenza.models import ActivityLogRow
-
-    # Always log to structlog (even if DB write fails)
+    del immutable  # Security events are always immutable.
     logger.info(
         "security_event",
         event_type=event_type,
         tenant_id=tenant_id,
         actor_id=actor_id,
+        principal_type=principal_type,
+        credential_id=credential_id,
         resource_type=resource_type,
         resource_id=resource_id,
-        immutable=immutable,
+    )
+    if db is None:
+        logger.error("security_event_not_persisted", event_type=event_type)
+        return None
+
+    from cyrenza.models import SecurityAuditEventRow
+
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:tenant_id))"),
+            {"tenant_id": tenant_id},
+        )
+
+    previous_hash = (await db.execute(
+        select(SecurityAuditEventRow.event_hash)
+        .where(SecurityAuditEventRow.tenant_id == tenant_id)
+        .order_by(
+            SecurityAuditEventRow.created_at.desc(),
+            SecurityAuditEventRow.id.desc(),
+        )
+        .limit(1)
+    )).scalar_one_or_none() or _GENESIS_HASH
+
+    event_id = str(uuid.uuid4())
+    occurred_at = datetime.now(UTC).isoformat()
+    payload = {
+        "id": event_id,
+        "tenant_id": tenant_id,
+        "actor_id": actor_id,
+        "actor_email": actor_email,
+        "principal_type": principal_type,
+        "credential_id": credential_id,
+        "event_type": event_type,
+        "resource_type": resource_type,
+        "resource_id": resource_id,
+        "request_id": request_id,
+        "details": details or {},
+        "occurred_at": occurred_at,
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    event_hash = hashlib.sha256(
+        f"{previous_hash}:{canonical}".encode()
+    ).hexdigest()
+    db.add(SecurityAuditEventRow(
+        id=event_id,
+        tenant_id=tenant_id,
+        actor_id=actor_id,
+        actor_email=actor_email,
+        principal_type=principal_type,
+        credential_id=credential_id,
+        event_type=event_type,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        request_id=request_id,
+        details={**(details or {}), "occurred_at": occurred_at},
+        previous_hash=previous_hash,
+        event_hash=event_hash,
+    ))
+    await db.flush()
+    return event_id
+
+
+def append_only_audit_statements() -> tuple[str, ...]:
+    return (
+        "CREATE OR REPLACE FUNCTION reject_security_audit_mutation() "
+        "RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+        "RAISE EXCEPTION 'security_audit_events is append-only'; END; $$",
+        "DROP TRIGGER IF EXISTS security_audit_events_append_only "
+        "ON security_audit_events",
+        "CREATE TRIGGER security_audit_events_append_only BEFORE UPDATE OR DELETE "
+        "ON security_audit_events FOR EACH ROW "
+        "EXECUTE FUNCTION reject_security_audit_mutation()",
     )
 
-    if not db:
-        return
 
-    try:
-        entry = ActivityLogRow(
-            tenant_id=tenant_id,
-            actor_id=actor_id,
-            actor_email=actor_email,
-            action=event_type,
-            resource_type=resource_type,
-            resource_id=resource_id,
-            details=details or {},
-            immutable=bool(immutable),
-        )
-        db.add(entry)
-        await db.flush()  # Synchronous — don't lose security events
-    # rationale: audit log is observability-only; never block the request on a write failure
-    except Exception as e:
-        # Log failure but don't crash the request
-        logger.error("security_event_log_failed", event_type=event_type, error=str(e))
+__all__ = ["append_only_audit_statements", "log_security_event"]

@@ -30,6 +30,22 @@ class _FakeSettings:
     environment: str = "production"
     jwt_secret: str = "x" * 64
     connector_encryption_key: str = "valid-fernet-key-base64"
+    outbound_http_proxy: str = "http://egress-proxy.internal:3128"
+    auth_provider: str = "auth0"
+    auth0_domain: str = "cyrenza.eu.auth0.com"
+    auth0_audience: str = "https://api.cyrenza.com"
+    vault_malware_scan_mode: str = "clamav"
+    database_url: str = "postgresql+asyncpg://app@db/cyrenza"
+    identity_database_url: str = "postgresql+asyncpg://identity@db/cyrenza"
+    worker_database_url: str = "postgresql+asyncpg://worker@db/cyrenza"
+    platform_database_url: str = "postgresql+asyncpg://platform@db/cyrenza"
+    migration_database_url: str = "postgresql+asyncpg://migrator@db/cyrenza"
+    vault_clamav_host: str = "clamav.internal"
+    vault_parser_isolation_mode: str = "bubblewrap"
+    vault_parser_require_seccomp: bool = True
+    storage_backend: str = "gcs"
+    gcs_quarantine_bucket: str = "cyrenza-quarantine"
+    gcs_trusted_bucket: str = "cyrenza-trusted"
 
 
 class TestNoOpInLocalEnvironments:
@@ -55,24 +71,33 @@ class TestDeployedEnvironmentsEnforce:
         s = _FakeSettings(environment=env)
         assert_production_secrets_configured(s)
 
+    def test_local_auth_refuses_deployed_boot(self):
+        s = _FakeSettings(auth_provider="local")
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(s)
+        assert "AUTH_PROVIDER" in str(exc.value)
+
 
 class TestProductionRejectsInsecureJWT:
     @pytest.mark.parametrize("bad", sorted(_KNOWN_INSECURE_JWT_SECRETS))
     def test_rejects_known_placeholder(self, bad):
-        s = _FakeSettings(jwt_secret=bad)
+        s = _FakeSettings(auth_provider="local", jwt_secret=bad)
         with pytest.raises(RuntimeError) as exc:
             assert_production_secrets_configured(s)
         assert "JWT_SECRET" in str(exc.value)
 
     def test_rejects_short_secret(self):
         # 31 chars — one short of the threshold but not in the known-bad list
-        s = _FakeSettings(jwt_secret="a" * (_MIN_JWT_SECRET_LENGTH - 1))
+        s = _FakeSettings(
+            auth_provider="local",
+            jwt_secret="a" * (_MIN_JWT_SECRET_LENGTH - 1),
+        )
         with pytest.raises(RuntimeError) as exc:
             assert_production_secrets_configured(s)
         assert "shorter than" in str(exc.value)
 
-    def test_accepts_strong_random_secret(self):
-        s = _FakeSettings(jwt_secret="z" * _MIN_JWT_SECRET_LENGTH)
+    def test_auth0_does_not_use_local_signing_secret(self):
+        s = _FakeSettings(jwt_secret="")
         assert_production_secrets_configured(s)
 
 
@@ -90,10 +115,53 @@ class TestProductionRequiresFernetKey:
         assert_production_secrets_configured(s)
 
 
+class TestProductionRequiresControlledEgress:
+    def test_rejects_empty_outbound_proxy(self):
+        s = _FakeSettings(outbound_http_proxy="")
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(s)
+        assert "OUTBOUND_HTTP_PROXY" in str(exc.value)
+
+
+class TestProductionRequiresVaultStorageSeparation:
+    def test_rejects_shared_quarantine_and_trusted_bucket(self):
+        s = _FakeSettings(
+            gcs_quarantine_bucket="shared",
+            gcs_trusted_bucket="shared",
+        )
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(s)
+        assert "must be distinct" in str(exc.value)
+
+    def test_rejects_missing_quarantine_bucket(self):
+        s = _FakeSettings(gcs_quarantine_bucket="")
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(s)
+        assert "must both be configured" in str(exc.value)
+
+
+class TestProductionRequiresParserIsolation:
+    def test_rejects_resource_limits_only(self):
+        s = _FakeSettings(vault_parser_isolation_mode="resource")
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(s)
+        assert "VAULT_PARSER_ISOLATION_MODE" in str(exc.value)
+
+    def test_rejects_missing_seccomp(self):
+        s = _FakeSettings(vault_parser_require_seccomp=False)
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(s)
+        assert "VAULT_PARSER_REQUIRE_SECCOMP" in str(exc.value)
+
+
 class TestAggregatedFailureMessage:
     def test_lists_all_failures(self):
         """Both JWT and connector failures should appear in one error message."""
-        s = _FakeSettings(jwt_secret="", connector_encryption_key="")
+        s = _FakeSettings(
+            auth_provider="local",
+            jwt_secret="",
+            connector_encryption_key="",
+        )
         with pytest.raises(RuntimeError) as exc:
             assert_production_secrets_configured(s)
         msg = str(exc.value)

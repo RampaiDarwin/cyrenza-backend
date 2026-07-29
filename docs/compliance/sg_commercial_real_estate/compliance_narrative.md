@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Compliance Narrative for Singapore Commercial Real Estate Actors (Investors, Asset Managers, Agents, Property Managers, S-REITs)
 
 **Status:** DRAFT (to be reviewed by Singapore solicitor specialised

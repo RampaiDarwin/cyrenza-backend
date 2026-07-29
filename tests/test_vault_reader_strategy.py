@@ -68,8 +68,12 @@ class TestOcrPdfPagesDpi:
             captured_kwargs.append(kwargs)
             return MagicMock()
 
-        def _fake_get_text(**_kwargs):
-            return "high resolution text"
+        expected = "high resolution lease extraction with complete material terms " * 2
+
+        def _fake_get_text(*args, **_kwargs):
+            if args and args[0] == "words":
+                return [(10, 10, 100, 30, "lease", 0, 0, 0)]
+            return expected
 
         page = MagicMock()
         page.get_textpage_ocr = _fake_textpage_ocr
@@ -85,7 +89,7 @@ class TestOcrPdfPagesDpi:
                 doc, range(1), strategy="hi_fi",
             )
 
-        assert result == ["high resolution text"]
+        assert result == [expected]
         assert captured_kwargs[0]["dpi"] == 600
 
     @pytest.mark.asyncio

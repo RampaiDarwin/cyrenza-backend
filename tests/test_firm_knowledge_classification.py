@@ -362,8 +362,11 @@ async def test_firm_knowledge_search_firm_only_filters_out_external():
                    chunk_id="received"),
     ]
 
+    captured_search_kwargs = {}
+
     class _FakeStore:
         async def search(self, *args, **kwargs):
+            captured_search_kwargs.update(kwargs)
             return hits
 
     async def _fake_get_store():
@@ -388,3 +391,9 @@ async def test_firm_knowledge_search_firm_only_filters_out_external():
     assert chunk_ids == {"gen"}, (
         f"firm_only should drop external + received; got {chunk_ids}"
     )
+    assert captured_search_kwargs["source_types"] == [
+        FIRM_GENERATED_SOURCE_TYPE
+    ]
+    assert captured_search_kwargs["firm_classes"] == sorted(FIRM_WORK_CLASSES)
+    assert captured_search_kwargs["firm_visibility_user_id"] == "u"
+    assert captured_search_kwargs["firm_visibility_workspace_id"] == "w"

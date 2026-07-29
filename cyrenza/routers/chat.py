@@ -65,26 +65,6 @@ async def chat_completions(
             body.workspace_id, auth, session, min_role="editor",
         )
 
-        # Per-workspace agent allowlist enforcement. If the caller named
-        # a specific agent, ensure it's not disabled at the workspace
-        # tier (workspace settings.disabled_agents) or the tenant tier.
-        # Autonomous routing inside run_pipeline already filters via
-        # registry.get_for_tenant — this guard catches direct agent_id
-        # invocations.
-        if body.agent_id:
-            from cyrenza.routers.agents import _resolve_agent_allowlist
-            disabled = await _resolve_agent_allowlist(
-                auth, session, body.workspace_id,
-            )
-            allowed_ids = {
-                a.agent_id for a in registry.get_for_tenant(disabled)
-            }
-            if body.agent_id not in allowed_ids:
-                raise HTTPException(
-                    403,
-                    f"Agent {body.agent_id!r} is disabled in this workspace",
-                )
-
         if body.deal_id:
             from cyrenza.models import DealRow
 

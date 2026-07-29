@@ -69,10 +69,10 @@ async def ingest_vault_file(pending_id: str) -> None:
             pending_id=pending_id, error=str(e),
         )
         try:
-            from cyrenza.db import _session_factory
+            from cyrenza.db import _worker_session_factory
             from cyrenza.models import PendingIngestionRow
-            if _session_factory:
-                async with _session_factory() as session:
+            if _worker_session_factory:
+                async with _worker_session_factory() as session:
                     row = await session.get(PendingIngestionRow, pending_id)
                     if row is not None:
                         row.status = "dead_letter"
@@ -90,22 +90,19 @@ async def ingest_vault_file(pending_id: str) -> None:
 async def _ingest_vault_file_inner(pending_id: str) -> None:
     """Core ingestion body. See module docstring for the state machine
     and the wrapping exception handler in :func:`ingest_vault_file`."""
-    from cyrenza.db import _session_factory
+    from cyrenza.db import _worker_session_factory
     from cyrenza.models import PendingIngestionRow, VaultFileRow
     from cyrenza.rag.ingestion import ingest_document
     from cyrenza.rag.vector_store import VectorStoreUnavailable
-    from cyrenza.vault.reader import VaultReadError, read_file_content
+    from cyrenza.vault.parser_boundary import (
+        ParserBoundaryError,
+        extract_text_isolated,
+    )
 
-    if not _session_factory:
+    if not _worker_session_factory:
         return
 
-    async with _session_factory() as session:
-        # System path under FORCE RLS: the upload-request path inherits
-        # the tenant contextvar into this spawned task, but boot-drain /
-        # reconciler-requeue spawns have NO contextvar — without the
-        # grant their session.get() silently returns None (2026-06-13).
-        from cyrenza.db import grant_rls_system_access
-        await grant_rls_system_access(session)
+    async with _worker_session_factory() as session:
         pending = await session.get(PendingIngestionRow, pending_id)
         if not pending:
             return
@@ -128,19 +125,121 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
         pending.attempts += 1
 
         file_row_entry = await session.get(VaultFileRow, pending.file_id)
-        if file_row_entry:
+        if file_row_entry and file_row_entry.security_status == "clean":
             file_row_entry.indexing_status = "processing"
         await session.commit()
-        # SET LOCAL dies with the commit above — re-grant for the
-        # extraction + chunking queries that follow.
-        await grant_rls_system_access(session)
 
         try:
-            try:
-                content = await read_file_content(
-                    pending.storage_path, pending.document_type,
+            if file_row_entry and file_row_entry.security_status != "clean":
+                from sqlalchemy import select
+
+                from cyrenza.models import DealDocumentRow
+                from cyrenza.vault.malware import (
+                    MalwareScannerUnavailableError,
+                    UnsafeVaultFileError,
+                    scan_vault_object,
                 )
-            except VaultReadError as read_err:
+                from cyrenza.vault.storage import promote_quarantined_file
+
+                file_row_entry.security_status = "scanning"
+                await session.commit()
+                try:
+                    scan = await scan_vault_object(
+                        pending.storage_path,
+                        pending.document_type,
+                        backend=file_row_entry.storage_backend,
+                    )
+                except UnsafeVaultFileError as unsafe:
+                    message = str(unsafe)[:1000]
+                    file_row_entry.status = "rejected"
+                    file_row_entry.security_status = "rejected"
+                    file_row_entry.security_scan_error = message
+                    file_row_entry.security_scanned_at = datetime.now(UTC)
+                    file_row_entry.indexing_status = "failed"
+                    file_row_entry.indexing_error = "File rejected by security scan"
+                    pending.status = "dead_letter"
+                    pending.last_error = "security_rejected"
+                    pending.last_error_detail = message
+                    pending.completed_at = datetime.now(UTC)
+                    deal_documents = (
+                        await session.execute(
+                            select(DealDocumentRow).where(
+                                DealDocumentRow.vault_file_id == file_row_entry.id,
+                            )
+                        )
+                    ).scalars().all()
+                    for document in deal_documents:
+                        document.extraction_status = "rejected"
+                    await session.commit()
+                    logger.warning(
+                        "vault_security_rejected",
+                        file_id=pending.file_id,
+                        reason=message,
+                    )
+                    return
+                except MalwareScannerUnavailableError:
+                    file_row_entry.security_status = "pending"
+                    raise
+
+                quarantine_path = file_row_entry.storage_path
+                trusted_path = await promote_quarantined_file(
+                    file_row_entry.storage_path,
+                    backend=file_row_entry.storage_backend,
+                )
+                file_row_entry.storage_path = trusted_path
+                pending.storage_path = trusted_path
+                file_row_entry.status = "ready"
+                file_row_entry.security_status = "clean"
+                file_row_entry.security_scan_engine = scan.engine
+                file_row_entry.security_scan_error = None
+                file_row_entry.security_scanned_at = datetime.now(UTC)
+                file_row_entry.indexing_status = "processing"
+                deal_documents = (
+                    await session.execute(
+                        select(DealDocumentRow).where(
+                            DealDocumentRow.vault_file_id == file_row_entry.id,
+                            DealDocumentRow.extraction_status == "quarantined",
+                        )
+                    )
+                ).scalars().all()
+                for document in deal_documents:
+                    document.extraction_status = "pending"
+                await session.commit()
+                if quarantine_path != trusted_path:
+                    from cyrenza.vault.storage import delete_blob
+                    try:
+                        await delete_blob(
+                            quarantine_path,
+                            backend=file_row_entry.storage_backend,
+                        )
+                    # rationale: cleanup spans local, GCS, and S3 SDK errors;
+                    # the trusted commit must remain successful if cleanup fails
+                    except Exception as cleanup_error:
+                        logger.warning(
+                            "vault_quarantine_cleanup_failed",
+                            file_id=file_row_entry.id,
+                            error=str(cleanup_error)[:200],
+                        )
+                _schedule_cre_document_extraction(deal_documents)
+
+            try:
+                isolated = await extract_text_isolated(
+                    pending.storage_path,
+                    pending.document_type,
+                    backend=file_row_entry.storage_backend if file_row_entry else None,
+                )
+                content = isolated.text
+                extraction_method = isolated.extraction_method
+                if file_row_entry and isolated.pages:
+                    from cyrenza.vault.page_states import replace_page_states
+                    await replace_page_states(
+                        session,
+                        file_row=file_row_entry,
+                        extraction_method=extraction_method,
+                        pages=isolated.pages,
+                    )
+                    await session.flush()
+            except ParserBoundaryError as read_err:
                 # Broken file — straight to dead_letter (no retry helps
                 # a corrupt payload).
                 msg = str(read_err)[:1000]
@@ -260,8 +359,6 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 file_row_entry.chunk_count = chunk_count
                 file_row_entry.indexing_status = "indexed"
                 file_row_entry.indexed_at = datetime.now(UTC)
-                from cyrenza.vault import reader as _reader
-                extraction_method = getattr(_reader, "_last_extraction_method", "")
                 if isinstance(extraction_method, str) and extraction_method.endswith("_partial"):
                     file_row_entry.indexing_error = (
                         f"partial: {extraction_method} — content truncated at OCR budget"
@@ -343,6 +440,36 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
             await session.commit()
 
 
+def _schedule_cre_document_extraction(deal_documents) -> None:
+    """Start CRE extraction only after the Vault security decision is clean."""
+    from cyrenza.observability.task_manager import spawn
+
+    for document in deal_documents:
+        if document.document_kind == "rent_roll":
+            from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
+
+            spawn(
+                "cre_rent_roll_ingest",
+                ingest_rent_roll_document(document.id),
+            )
+        elif document.document_kind == "operating_statement":
+            from cyrenza.cre.operating_statement_ingestion import (
+                ingest_operating_statement_document,
+            )
+
+            spawn(
+                "cre_operating_statement_ingest",
+                ingest_operating_statement_document(document.id),
+            )
+        elif document.document_kind in {"lease", "lease_amendment"}:
+            from cyrenza.cre.lease_ingestion import ingest_lease_document
+
+            spawn(
+                "cre_lease_ingest",
+                ingest_lease_document(document.id),
+            )
+
+
 def _schedule_old_version_cleanup(*, parent_id: str, tenant_id: str) -> None:
     """Schedule an asyncio task that removes the parent version's
     Weaviate chunks.
@@ -392,17 +519,13 @@ async def retry_pending_ingestions() -> None:
     """
     from sqlalchemy import select
 
-    from cyrenza.db import _session_factory
+    from cyrenza.db import _worker_session_factory
     from cyrenza.models import PendingIngestionRow
 
-    if not _session_factory:
+    if not _worker_session_factory:
         return
 
-    async with _session_factory() as session:
-        # Boot-time drain runs with no tenant contextvar — system grant
-        # required or FORCE RLS returns zero rows (2026-06-13).
-        from cyrenza.db import grant_rls_system_access
-        await grant_rls_system_access(session)
+    async with _worker_session_factory() as session:
         now = datetime.now(UTC)
         stmt = select(PendingIngestionRow).where(
             PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
@@ -474,25 +597,22 @@ async def retry_stuck_ingestions(*, stuck_after_minutes: int = 15) -> int:
     error, pod restart mid-ingest) was never retried until the next deploy. This
     ticks it like the firm-knowledge drainer, but with a staleness guard
     (:func:`_ingestion_row_is_stuck`) so a 60s cadence can't double-ingest a file
-    that is still indexing. Self-contained (own session + RLS system grant).
+    that is still indexing. Self-contained on the worker database identity.
     Returns the number of rows re-fired.
     """
     from datetime import timedelta
 
     from sqlalchemy import select
 
-    from cyrenza.db import _session_factory, grant_rls_system_access
+    from cyrenza.db import _worker_session_factory
     from cyrenza.models import PendingIngestionRow
 
-    if not _session_factory:
+    if not _worker_session_factory:
         return 0
 
     now = datetime.now(UTC)
     stuck_before = now - timedelta(minutes=stuck_after_minutes)
-    async with _session_factory() as session:
-        # No tenant contextvar on the scheduler session — system grant required
-        # or FORCE RLS hides every row (same hazard the firm-knowledge drainer hit).
-        await grant_rls_system_access(session)
+    async with _worker_session_factory() as session:
         rows = (
             await session.execute(
                 select(PendingIngestionRow).where(
@@ -709,10 +829,10 @@ async def requeue_stuck_ingestions(
     """
     from sqlalchemy import select
 
-    from cyrenza.db import _session_factory
+    from cyrenza.db import _worker_session_factory
     from cyrenza.models import PendingIngestionRow
 
-    if not _session_factory:
+    if not _worker_session_factory:
         return 0
 
     now = datetime.now(UTC)
@@ -724,11 +844,7 @@ async def requeue_stuck_ingestions(
 
     stale_cutoff = now - timedelta(minutes=stale_after_minutes)
 
-    async with _session_factory() as session:
-        # Reconciler-cadence path — no tenant contextvar; same system
-        # grant requirement as the boot drain (2026-06-13).
-        from cyrenza.db import grant_rls_system_access
-        await grant_rls_system_access(session)
+    async with _worker_session_factory() as session:
         stmt = select(PendingIngestionRow).where(
             PendingIngestionRow.status.in_(["pending", "processing", "retrying"]),
             PendingIngestionRow.attempts < PendingIngestionRow.max_attempts,

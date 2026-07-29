@@ -108,7 +108,7 @@ async def test_deal_upload_metadata_is_validated_before_storage(test_client) -> 
 
 
 @pytest.mark.asyncio
-async def test_tabular_rent_roll_upload_schedules_structured_ingestion(
+async def test_tabular_rent_roll_upload_defers_extraction_until_security_clearance(
     test_client, monkeypatch,
 ) -> None:
     scheduled: list[str] = []
@@ -133,11 +133,12 @@ async def test_tabular_rent_roll_upload_schedules_structured_ingestion(
     )
     assert response.status_code == 200, response.text
     assert "vault_ingest_file" in scheduled
-    assert "cre_rent_roll_ingest" in scheduled
+    assert "cre_rent_roll_ingest" not in scheduled
+    assert response.json()["security_status"] == "pending"
 
 
 @pytest.mark.asyncio
-async def test_tabular_t12_upload_schedules_structured_ingestion(
+async def test_tabular_t12_upload_defers_extraction_until_security_clearance(
     test_client, monkeypatch,
 ) -> None:
     scheduled: list[str] = []
@@ -162,11 +163,12 @@ async def test_tabular_t12_upload_schedules_structured_ingestion(
     )
     assert response.status_code == 200, response.text
     assert "vault_ingest_file" in scheduled
-    assert "cre_operating_statement_ingest" in scheduled
+    assert "cre_operating_statement_ingest" not in scheduled
+    assert response.json()["security_status"] == "pending"
 
 
 @pytest.mark.asyncio
-async def test_tabular_lease_upload_schedules_abstraction(
+async def test_tabular_lease_upload_defers_extraction_until_security_clearance(
     test_client, monkeypatch,
 ) -> None:
     scheduled: list[str] = []
@@ -191,11 +193,12 @@ async def test_tabular_lease_upload_schedules_abstraction(
     )
     assert response.status_code == 200, response.text
     assert "vault_ingest_file" in scheduled
-    assert "cre_lease_ingest" in scheduled
+    assert "cre_lease_ingest" not in scheduled
+    assert response.json()["security_status"] == "pending"
 
 
 @pytest.mark.asyncio
-async def test_pdf_lease_is_scheduled_for_cre_extraction(
+async def test_pdf_lease_is_quarantined_before_cre_extraction(
     test_client, monkeypatch,
 ) -> None:
     scheduled: list[str] = []
@@ -223,5 +226,5 @@ async def test_pdf_lease_is_scheduled_for_cre_extraction(
         f"/v1/deals/{deal_id}/documents", headers=auth_headers(),
     )
     assert documents.status_code == 200
-    assert documents.json()["documents"][0]["extraction_status"] == "pending"
-    assert "cre_lease_ingest" in scheduled
+    assert documents.json()["documents"][0]["extraction_status"] == "quarantined"
+    assert "cre_lease_ingest" not in scheduled

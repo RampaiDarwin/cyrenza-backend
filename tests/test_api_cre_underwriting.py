@@ -55,6 +55,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
             size_bytes=100,
             storage_path="test/rent-roll.xlsx",
             status="ready",
+            security_status="clean",
             owner_id="test-user-123",
         )
         t12_file = VaultFileRow(
@@ -66,6 +67,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
             size_bytes=100,
             storage_path="test/t12.xlsx",
             status="ready",
+            security_status="clean",
             owner_id="test-user-123",
         )
         rent_document = DealDocumentRow(

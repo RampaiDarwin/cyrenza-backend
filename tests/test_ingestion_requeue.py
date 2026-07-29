@@ -66,7 +66,7 @@ def _patch_session_factory(db_session):
         async def __aexit__(self, *exc):
             return False
 
-    return patch("cyrenza.db._session_factory", _Factory())
+    return patch("cyrenza.db._worker_session_factory", _Factory())
 
 
 def _capture_spawns():

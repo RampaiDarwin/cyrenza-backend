@@ -5,7 +5,12 @@ Vault file storage — GCS, S3, or local filesystem.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import os
+import shutil
+import tempfile
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -39,9 +44,121 @@ EXTENSION_TO_TYPE = {
     ".webp": "image",
 }
 
+_QUARANTINE_PREFIX = "quarantine/"
+_TRUSTED_PREFIX = "trusted/"
+
+
+@dataclass(frozen=True)
+class StagedUpload:
+    """An untrusted upload staged on disk with bounded process memory."""
+
+    filename: str
+    path: Path
+    size_bytes: int
+    content_hash: str
+    content_head: bytes
+    content_type: str | None = None
+
+    async def cleanup(self) -> None:
+        try:
+            await asyncio.to_thread(self.path.unlink)
+        except FileNotFoundError:
+            pass
+
+
+async def stage_upload(file: Any) -> StagedUpload:
+    """Stream an UploadFile into a private temporary file.
+
+    Size enforcement and hashing happen incrementally. The complete payload is
+    never materialised in the API worker's memory.
+    """
+    from fastapi import HTTPException
+
+    from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
+
+    settings = get_settings()
+    try:
+        filename = sanitize_filename(file.filename or "untitled")
+    except UnsafeFilenameError as exc:
+        raise HTTPException(400, f"Invalid filename: {exc}") from exc
+
+    staging_root = Path(tempfile.gettempdir()) / "cyrenza-vault-quarantine"
+    await asyncio.to_thread(staging_root.mkdir, parents=True, exist_ok=True, mode=0o700)
+    fd, raw_path = tempfile.mkstemp(prefix="upload-", dir=staging_root)
+    os.close(fd)
+    path = Path(raw_path)
+    max_bytes = settings.max_file_size_mb * 1024 * 1024
+    configured_chunk_size = getattr(settings, "vault_stream_chunk_bytes", 1 << 20)
+    chunk_size = (
+        configured_chunk_size
+        if isinstance(configured_chunk_size, int) and configured_chunk_size > 0
+        else 1 << 20
+    )
+    digest = hashlib.sha256()
+    head = bytearray()
+    size_bytes = 0
+
+    try:
+        import aiofiles
+
+        async with aiofiles.open(path, "wb") as staged:
+            while True:
+                chunk = await file.read(chunk_size)
+                if not chunk:
+                    break
+                size_bytes += len(chunk)
+                if size_bytes > max_bytes:
+                    raise HTTPException(
+                        413,
+                        f"File exceeds maximum size of {settings.max_file_size_mb}MB",
+                    )
+                if len(head) < 8192:
+                    head.extend(chunk[: 8192 - len(head)])
+                digest.update(chunk)
+                await staged.write(chunk)
+                if len(chunk) < chunk_size:
+                    break
+        return StagedUpload(
+            filename=filename,
+            path=path,
+            size_bytes=size_bytes,
+            content_hash=digest.hexdigest(),
+            content_head=bytes(head),
+            content_type=getattr(file, "content_type", None),
+        )
+    except BaseException:
+        try:
+            await asyncio.to_thread(path.unlink)
+        except FileNotFoundError:
+            pass
+        raise
+
 
 async def store_file(
     file: Any,  # UploadFile from FastAPI
+    tenant_id: str,
+    workspace_id: str,
+    user_id: str,
+    folder_id: str | None,
+    db: AsyncSession,
+) -> FileUploadResult:
+    """Compatibility wrapper for callers that still provide UploadFile."""
+    staged = await stage_upload(file)
+    try:
+        return await store_staged_file(
+            staged=staged,
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            folder_id=folder_id,
+            db=db,
+        )
+    finally:
+        await staged.cleanup()
+
+
+async def store_staged_file(
+    staged: StagedUpload,
     tenant_id: str,
     workspace_id: str,
     user_id: str,
@@ -70,15 +187,11 @@ async def store_file(
     Supports versioning (same name in same folder → new version) and
     content-hash deduplication (identical bytes share a storage_path).
     """
-    import hashlib
-
     from fastapi import HTTPException
     from sqlalchemy import and_, select
 
     from cyrenza.security.file_validation import validate_file_content
     from cyrenza.vault.folders import get_folder_or_none
-    from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
-
     settings = get_settings()
 
     # Tranche 4: validate folder exists BEFORE any expensive work
@@ -88,21 +201,8 @@ async def store_file(
     folder = await get_folder_or_none(folder_id, tenant_id, workspace_id, db)
 
     # --- Phase 7 B1: filename sanitisation ---
-    raw_name = file.filename or "untitled"
-    try:
-        filename = sanitize_filename(raw_name)
-    except UnsafeFilenameError as e:
-        raise HTTPException(400, f"Invalid filename: {e}") from e
-
-    content = await file.read()
-    size_bytes = len(content)
-
-    # File size limit
-    max_bytes = settings.max_file_size_mb * 1024 * 1024
-    if size_bytes > max_bytes:
-        raise HTTPException(
-            413, f"File exceeds maximum size of {settings.max_file_size_mb}MB"
-        )
+    filename = staged.filename
+    size_bytes = staged.size_bytes
 
     # Detect document type from extension (legacy heuristic — H5 validates
     # the actual bytes against this claim).
@@ -111,7 +211,7 @@ async def store_file(
 
     # --- Phase 7 H5: magic-byte content validation ---
     try:
-        validate_file_content(content, doc_type, filename=filename)
+        validate_file_content(staged.content_head, doc_type, filename=filename)
     except ValueError as e:
         # Mismatch between declared extension and actual content bytes.
         raise HTTPException(400, str(e)) from e
@@ -119,13 +219,13 @@ async def store_file(
     # Detected MIME — carried on the DB row so downloads set Content-Type
     # from trusted data (M3). For text-like or unsupported types fall back
     # to an extension-driven lookup.
-    content_type = _detect_content_type(content, doc_type)
+    content_type = _detect_content_type(staged.content_head, doc_type)
 
     # Compute content hash for deduplication
-    content_hash = hashlib.sha256(content).hexdigest()
+    content_hash = staged.content_hash
 
     file_id = str(uuid.uuid4())
-    storage_path = f"vault/{tenant_id}/{workspace_id}/{file_id}/{filename}"
+    storage_path = f"{_QUARANTINE_PREFIX}vault/{tenant_id}/{workspace_id}/{file_id}/{filename}"
 
     # --- Deduplication check: same content already stored? ---
     dedup_stmt = select(VaultFileRow).where(and_(
@@ -209,11 +309,11 @@ async def store_file(
     if not dedup_hit:
         try:
             if selected_backend == "gcs":
-                await _store_gcs(storage_path, content, settings)
+                await _store_gcs_file(storage_path, staged.path, settings)
             elif selected_backend == "s3":
-                await _store_s3(storage_path, content, settings)
+                await _store_s3_file(storage_path, staged.path, settings)
             else:
-                await _store_local(storage_path, content, settings)
+                await _store_local_file(storage_path, staged.path, settings)
         # rationale: storage operation guard; typed StorageError raised at the outer boundary
         except Exception as e:
             # Flip status to 'failed'; don't delete the row — the
@@ -226,8 +326,12 @@ async def store_file(
             )
             raise
 
-    # --- Phase 7 B2 Step 3: flip to 'ready' so user-facing reads see it. ---
-    vault_file.status = "ready"
+    # The durable object remains unavailable until the ingestion worker records
+    # a clean malware decision. No read, OCR, extraction, or indexing path may
+    # treat ``quarantined`` as user-visible.
+    vault_file.status = "quarantined"
+    vault_file.security_status = "pending"
+    vault_file.indexing_status = "quarantined"
     await db.commit()
 
     return FileUploadResult(
@@ -239,6 +343,7 @@ async def store_file(
         folder_id=folder_id,
         folder=folder.path if folder is not None else None,
         created_at=vault_file.created_at,
+        security_status=vault_file.security_status,
     )
 
 
@@ -326,6 +431,64 @@ def _resolve_backend(backend: str | None) -> str:
     return backend.lower()
 
 
+def _configured_string(settings: Any, name: str) -> str:
+    value = getattr(settings, name, "")
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _gcs_location(path: str, settings: Any) -> tuple[str, str]:
+    if path.startswith(_QUARANTINE_PREFIX):
+        bucket = _configured_string(settings, "gcs_quarantine_bucket")
+        if bucket:
+            return bucket, path[len(_QUARANTINE_PREFIX):]
+    if path.startswith(_TRUSTED_PREFIX):
+        bucket = _configured_string(settings, "gcs_trusted_bucket")
+        if bucket:
+            return bucket, path[len(_TRUSTED_PREFIX):]
+    return settings.gcs_bucket, path
+
+
+def _s3_location(path: str, settings: Any) -> tuple[str, str]:
+    if path.startswith(_QUARANTINE_PREFIX):
+        bucket = _configured_string(settings, "s3_quarantine_bucket")
+        if bucket:
+            return bucket, path[len(_QUARANTINE_PREFIX):]
+    if path.startswith(_TRUSTED_PREFIX):
+        bucket = _configured_string(settings, "s3_trusted_bucket")
+        if bucket:
+            return bucket, path[len(_TRUSTED_PREFIX):]
+    return settings.s3_bucket, path
+
+
+def _s3_client(settings: Any):
+    import boto3
+
+    kwargs: dict[str, Any] = {
+        "region_name": settings.s3_region,
+        "aws_access_key_id": settings.s3_access_key,
+        "aws_secret_access_key": settings.s3_secret_key,
+    }
+    endpoint = _configured_string(settings, "s3_endpoint_url")
+    if endpoint:
+        from botocore.config import Config
+
+        kwargs["endpoint_url"] = endpoint
+        kwargs["config"] = Config(s3={"addressing_style": "path"})
+    return boto3.client("s3", **kwargs)
+
+
+def _local_full_path(path: str, settings: Any) -> Path:
+    if path.startswith(_QUARANTINE_PREFIX):
+        root = _configured_string(settings, "local_quarantine_storage_path")
+        if root:
+            return Path(root) / path[len(_QUARANTINE_PREFIX):]
+    if path.startswith(_TRUSTED_PREFIX):
+        root = _configured_string(settings, "local_trusted_storage_path")
+        if root:
+            return Path(root) / path[len(_TRUSTED_PREFIX):]
+    return Path(settings.local_storage_path) / path
+
+
 async def get_download_url(
     storage_path: str, *, backend: str | None = None,
 ) -> str:
@@ -398,6 +561,27 @@ async def delete_blob(
         return await _delete_local(storage_path, settings)
 
 
+async def promote_quarantined_file(
+    storage_path: str, *, backend: str | None = None,
+) -> str:
+    """Move a clean object from the quarantine namespace to trusted storage."""
+    if storage_path.startswith(_TRUSTED_PREFIX):
+        return storage_path
+    if not storage_path.startswith(_QUARANTINE_PREFIX):
+        raise ValueError("Vault object is outside the quarantine namespace")
+
+    trusted_path = _TRUSTED_PREFIX + storage_path[len(_QUARANTINE_PREFIX):]
+    settings = get_settings()
+    resolved = _resolve_backend(backend)
+    if resolved == "gcs":
+        await _promote_gcs(storage_path, trusted_path, settings)
+    elif resolved == "s3":
+        await _promote_s3(storage_path, trusted_path, settings)
+    else:
+        await _promote_local(storage_path, trusted_path, settings)
+    return trusted_path
+
+
 # ---------------------------------------------------------------------------
 # Storage backends — all I/O is non-blocking via asyncio.to_thread / aiofiles
 # ---------------------------------------------------------------------------
@@ -406,61 +590,110 @@ async def _store_gcs(path: str, content: bytes, settings: Any) -> None:
     def _sync():
         from google.cloud import storage as gcs
         client = gcs.Client()
-        bucket = client.bucket(settings.gcs_bucket)
-        blob = bucket.blob(path)
+        bucket_name, key = _gcs_location(path, settings)
+        bucket = client.bucket(bucket_name)
+        blob = bucket.blob(key)
         blob.upload_from_string(content)
     await asyncio.to_thread(_sync)
 
 
 async def _store_s3(path: str, content: bytes, settings: Any) -> None:
     def _sync():
-        import boto3
-        s3 = boto3.client(
-            "s3",
-            region_name=settings.s3_region,
-            aws_access_key_id=settings.s3_access_key,
-            aws_secret_access_key=settings.s3_secret_key,
-        )
-        s3.put_object(Bucket=settings.s3_bucket, Key=path, Body=content)
+        s3 = _s3_client(settings)
+        bucket, key = _s3_location(path, settings)
+        s3.put_object(Bucket=bucket, Key=key, Body=content)
     await asyncio.to_thread(_sync)
 
 
 async def _store_local(path: str, content: bytes, settings: Any) -> None:
     import aiofiles
     import aiofiles.os
-    full_path = Path(settings.local_storage_path) / path
+    full_path = _local_full_path(path, settings)
     await aiofiles.os.makedirs(str(full_path.parent), exist_ok=True)
     async with aiofiles.open(str(full_path), "wb") as f:
         await f.write(content)
+
+
+async def _store_gcs_file(path: str, source: Path, settings: Any) -> None:
+    def _sync() -> None:
+        from google.cloud import storage as gcs
+        client = gcs.Client()
+        bucket_name, key = _gcs_location(path, settings)
+        bucket = client.bucket(bucket_name)
+        bucket.blob(key).upload_from_filename(str(source))
+    await asyncio.to_thread(_sync)
+
+
+async def _store_s3_file(path: str, source: Path, settings: Any) -> None:
+    def _sync() -> None:
+        s3 = _s3_client(settings)
+        bucket, key = _s3_location(path, settings)
+        s3.upload_file(str(source), bucket, key)
+    await asyncio.to_thread(_sync)
+
+
+async def _store_local_file(path: str, source: Path, settings: Any) -> None:
+    destination = _local_full_path(path, settings)
+    await asyncio.to_thread(destination.parent.mkdir, parents=True, exist_ok=True)
+    await asyncio.to_thread(shutil.copyfile, source, destination)
+
+
+async def _promote_gcs(source: str, destination: str, settings: Any) -> None:
+    def _sync() -> None:
+        from google.cloud import storage as gcs
+        client = gcs.Client()
+        source_bucket_name, source_key = _gcs_location(source, settings)
+        destination_bucket_name, destination_key = _gcs_location(destination, settings)
+        source_bucket = client.bucket(source_bucket_name)
+        destination_bucket = client.bucket(destination_bucket_name)
+        source_blob = source_bucket.blob(source_key)
+        source_bucket.copy_blob(source_blob, destination_bucket, destination_key)
+    await asyncio.to_thread(_sync)
+
+
+async def _promote_s3(source: str, destination: str, settings: Any) -> None:
+    def _sync() -> None:
+        s3 = _s3_client(settings)
+        source_bucket, source_key = _s3_location(source, settings)
+        destination_bucket, destination_key = _s3_location(destination, settings)
+        s3.copy_object(
+            Bucket=destination_bucket,
+            CopySource={"Bucket": source_bucket, "Key": source_key},
+            Key=destination_key,
+        )
+    await asyncio.to_thread(_sync)
+
+
+async def _promote_local(source: str, destination: str, settings: Any) -> None:
+    source_path = _local_full_path(source, settings)
+    destination_path = _local_full_path(destination, settings)
+    await asyncio.to_thread(destination_path.parent.mkdir, parents=True, exist_ok=True)
+    await asyncio.to_thread(shutil.copyfile, source_path, destination_path)
 
 
 async def _read_gcs(path: str, settings: Any) -> bytes:
     def _sync():
         from google.cloud import storage as gcs
         client = gcs.Client()
-        bucket = client.bucket(settings.gcs_bucket)
-        blob = bucket.blob(path)
+        bucket_name, key = _gcs_location(path, settings)
+        bucket = client.bucket(bucket_name)
+        blob = bucket.blob(key)
         return blob.download_as_bytes()
     return await asyncio.to_thread(_sync)
 
 
 async def _read_s3(path: str, settings: Any) -> bytes:
     def _sync():
-        import boto3
-        s3 = boto3.client(
-            "s3",
-            region_name=settings.s3_region,
-            aws_access_key_id=settings.s3_access_key,
-            aws_secret_access_key=settings.s3_secret_key,
-        )
-        response = s3.get_object(Bucket=settings.s3_bucket, Key=path)
+        s3 = _s3_client(settings)
+        bucket, key = _s3_location(path, settings)
+        response = s3.get_object(Bucket=bucket, Key=key)
         return response["Body"].read()
     return await asyncio.to_thread(_sync)
 
 
 async def _read_local(path: str, settings: Any) -> bytes:
     import aiofiles
-    full_path = Path(settings.local_storage_path) / path
+    full_path = _local_full_path(path, settings)
     async with aiofiles.open(str(full_path), "rb") as f:
         return await f.read()
 
@@ -475,8 +708,9 @@ async def _delete_gcs(path: str, settings: Any) -> bool:
         from google.api_core.exceptions import NotFound
         from google.cloud import storage as gcs
         client = gcs.Client()
-        bucket = client.bucket(settings.gcs_bucket)
-        blob = bucket.blob(path)
+        bucket_name, key = _gcs_location(path, settings)
+        bucket = client.bucket(bucket_name)
+        blob = bucket.blob(key)
         try:
             blob.delete()
             return True
@@ -487,16 +721,11 @@ async def _delete_gcs(path: str, settings: Any) -> bool:
 
 async def _delete_s3(path: str, settings: Any) -> bool:
     def _sync() -> bool:
-        import boto3
         from botocore.exceptions import ClientError
-        s3 = boto3.client(
-            "s3",
-            region_name=settings.s3_region,
-            aws_access_key_id=settings.s3_access_key,
-            aws_secret_access_key=settings.s3_secret_key,
-        )
+        s3 = _s3_client(settings)
         try:
-            s3.delete_object(Bucket=settings.s3_bucket, Key=path)
+            bucket, key = _s3_location(path, settings)
+            s3.delete_object(Bucket=bucket, Key=key)
             return True
         except ClientError as e:
             if e.response.get("Error", {}).get("Code") == "NoSuchKey":
@@ -507,7 +736,7 @@ async def _delete_s3(path: str, settings: Any) -> bool:
 
 async def _delete_local(path: str, settings: Any) -> bool:
     import aiofiles.os
-    full_path = Path(settings.local_storage_path) / path
+    full_path = _local_full_path(path, settings)
     try:
         await aiofiles.os.remove(str(full_path))
         return True
@@ -546,7 +775,7 @@ async def file_chunk_iterator(
 
     if resolved == "local":
         import aiofiles
-        full_path = Path(settings.local_storage_path) / storage_path
+        full_path = _local_full_path(storage_path, settings)
         async with aiofiles.open(str(full_path), "rb") as f:
             while True:
                 chunk = await f.read(cs)
@@ -558,8 +787,9 @@ async def file_chunk_iterator(
     if resolved == "gcs":
         from google.cloud import storage as gcs
         client = gcs.Client()
-        bucket = client.bucket(settings.gcs_bucket)
-        blob = bucket.blob(storage_path)
+        bucket_name, key = _gcs_location(storage_path, settings)
+        bucket = client.bucket(bucket_name)
+        blob = bucket.blob(key)
 
         # Materialise blob size to drive the range-read loop. Small
         # overhead vs. one large download.
@@ -581,19 +811,10 @@ async def file_chunk_iterator(
         return
 
     if resolved == "s3":
-        import boto3
-
-        def _client():
-            return boto3.client(
-                "s3",
-                region_name=settings.s3_region,
-                aws_access_key_id=settings.s3_access_key,
-                aws_secret_access_key=settings.s3_secret_key,
-            )
-
         def _open():
-            s3 = _client()
-            return s3.get_object(Bucket=settings.s3_bucket, Key=storage_path)
+            s3 = _s3_client(settings)
+            bucket, key = _s3_location(storage_path, settings)
+            return s3.get_object(Bucket=bucket, Key=key)
 
         response = await asyncio.to_thread(_open)
         body = response["Body"]
@@ -628,8 +849,9 @@ async def _gcs_signed_url(path: str, settings: Any) -> str:
 
         from google.cloud import storage as gcs
         client = gcs.Client()
-        bucket = client.bucket(settings.gcs_bucket)
-        blob = bucket.blob(path)
+        bucket_name, key = _gcs_location(path, settings)
+        bucket = client.bucket(bucket_name)
+        blob = bucket.blob(key)
         return blob.generate_signed_url(expiration=timedelta(seconds=ttl))
     return await asyncio.to_thread(_sync)
 
@@ -639,16 +861,11 @@ async def _s3_signed_url(path: str, settings: Any) -> str:
     ttl = int(getattr(settings, "signed_url_ttl_seconds", 300) or 300)
 
     def _sync():
-        import boto3
-        s3 = boto3.client(
-            "s3",
-            region_name=settings.s3_region,
-            aws_access_key_id=settings.s3_access_key,
-            aws_secret_access_key=settings.s3_secret_key,
-        )
+        s3 = _s3_client(settings)
+        bucket, key = _s3_location(path, settings)
         return s3.generate_presigned_url(
             "get_object",
-            Params={"Bucket": settings.s3_bucket, "Key": path},
+            Params={"Bucket": bucket, "Key": key},
             ExpiresIn=ttl,
         )
     return await asyncio.to_thread(_sync)

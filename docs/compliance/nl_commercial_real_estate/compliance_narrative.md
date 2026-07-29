@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Compliance voor Nederlandse commercieel-vastgoed actoren (beleggers, vermogensbeheerders, makelaars, vastgoedbeheerders)
 
 **Status:** CONCEPT (vóór distributie aan klanten te beoordelen

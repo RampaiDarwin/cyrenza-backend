@@ -29,6 +29,12 @@ class Base(DeclarativeBase):
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
+_identity_engine: AsyncEngine | None = None
+_identity_session_factory: async_sessionmaker[AsyncSession] | None = None
+_worker_engine: AsyncEngine | None = None
+_worker_session_factory: async_sessionmaker[AsyncSession] | None = None
+_platform_engine: AsyncEngine | None = None
+_platform_session_factory: async_sessionmaker[AsyncSession] | None = None
 _redis: aioredis.Redis | None = None
 
 # ---------------------------------------------------------------------------
@@ -96,17 +102,16 @@ def _register_rls_hooks(engine: AsyncEngine) -> None:
 async def init_db() -> None:
     """Create engine and session factory. Called once at startup."""
     global _engine, _session_factory
+    global _identity_engine, _identity_session_factory
+    global _worker_engine, _worker_session_factory
+    global _platform_engine, _platform_session_factory
     settings = get_settings()
 
-    # SQLite doesn't support pool_size/max_overflow — use different config
-    if "sqlite" in settings.database_url:
-        _engine = create_async_engine(
-            settings.database_url,
-            echo=settings.debug,
-        )
-    else:
-        _engine = create_async_engine(
-            settings.database_url,
+    def _build_engine(url: str) -> AsyncEngine:
+        if "sqlite" in url:
+            return create_async_engine(url, echo=settings.debug)
+        return create_async_engine(
+            url,
             pool_size=settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
             pool_timeout=settings.db_pool_timeout,
@@ -120,18 +125,44 @@ async def init_db() -> None:
             pool_recycle=1800,
             echo=settings.debug,
         )
-    _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
 
-    # Register RLS hooks (no-op for SQLite)
+    _engine = _build_engine(settings.database_url)
+    _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
     _register_rls_hooks(_engine)
+
+    role_urls = {
+        "identity": settings.identity_database_url or settings.database_url,
+        "worker": settings.worker_database_url or settings.database_url,
+        "platform": settings.platform_database_url or settings.database_url,
+    }
+    _identity_engine = _build_engine(role_urls["identity"])
+    _worker_engine = _build_engine(role_urls["worker"])
+    _platform_engine = _build_engine(role_urls["platform"])
+    _identity_session_factory = async_sessionmaker(
+        _identity_engine, expire_on_commit=False,
+    )
+    _worker_session_factory = async_sessionmaker(
+        _worker_engine, expire_on_commit=False,
+    )
+    _platform_session_factory = async_sessionmaker(
+        _platform_engine, expire_on_commit=False,
+    )
 
 
 async def close_db() -> None:
     global _engine, _session_factory
-    if _engine:
-        await _engine.dispose()
-        _engine = None
-        _session_factory = None
+    global _identity_engine, _identity_session_factory
+    global _worker_engine, _worker_session_factory
+    global _platform_engine, _platform_session_factory
+    engines = (_engine, _identity_engine, _worker_engine, _platform_engine)
+    for engine in engines:
+        if engine is not None:
+            await engine.dispose()
+    _engine = _identity_engine = _worker_engine = _platform_engine = None
+    _session_factory = None
+    _identity_session_factory = None
+    _worker_session_factory = None
+    _platform_session_factory = None
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
@@ -139,31 +170,6 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
     assert _session_factory is not None, "Database not initialized. Call init_db() first."
     async with _session_factory() as session:
         yield session
-
-
-async def grant_rls_system_access(session: AsyncSession) -> None:
-    """``SET LOCAL app.is_admin = 'true'`` — the RLS admin-bypass GUC,
-    for TRUSTED SYSTEM PATHS ONLY (schedulers, queue drainers, boot
-    drains) that legitimately operate across tenants.
-
-    2026-06-13 root cause: every tenant-scoped table runs FORCE RLS,
-    and request paths get their tenant GUC from a contextvar the
-    engine's per-transaction ``begin`` hook propagates. Scheduler-side
-    sessions have NO contextvar, so their queries silently saw zero
-    rows — the firm-knowledge ingest drainer no-opped on every tick
-    since B10 shipped (live-caught: queue rows stuck ``pending`` with
-    0 attempts while the compounding demo's turn-2 found no prior
-    work). Same pattern as the existing system paths in ``app.py`` /
-    ``routers/auth.py``.
-
-    SET LOCAL is transaction-scoped — it cannot leak through the
-    connection pool, and it must be RE-GRANTED after any
-    ``session.commit()`` when the caller keeps querying. No-op on
-    SQLite (tests).
-    """
-    if _engine is None or "postgresql" not in str(_engine.url):
-        return
-    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
 
 
 def get_session_factory() -> async_sessionmaker[AsyncSession]:
@@ -175,6 +181,36 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
     """
     assert _session_factory is not None, "Database not initialized. Call init_db() first."
     return _session_factory
+
+
+def get_identity_session_factory() -> async_sessionmaker[AsyncSession]:
+    assert _identity_session_factory is not None, "Database not initialized"
+    return _identity_session_factory
+
+
+def get_worker_session_factory() -> async_sessionmaker[AsyncSession]:
+    assert _worker_session_factory is not None, "Database not initialized"
+    return _worker_session_factory
+
+
+def get_platform_session_factory() -> async_sessionmaker[AsyncSession]:
+    assert _platform_session_factory is not None, "Database not initialized"
+    return _platform_session_factory
+
+
+async def get_identity_session() -> AsyncGenerator[AsyncSession, None]:
+    async with get_identity_session_factory()() as session:
+        yield session
+
+
+async def get_worker_session() -> AsyncGenerator[AsyncSession, None]:
+    async with get_worker_session_factory()() as session:
+        yield session
+
+
+async def get_platform_session() -> AsyncGenerator[AsyncSession, None]:
+    async with get_platform_session_factory()() as session:
+        yield session
 
 
 async def init_redis() -> aioredis.Redis:

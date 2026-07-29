@@ -13,6 +13,7 @@ async def _seed_rent_roll_document(
     test_client,
     *,
     document_type: str = "xlsx",
+    security_status: str = "clean",
 ) -> tuple[str, str]:
     from cyrenza.models import DealDocumentRow, DealRow, PropertyRow, VaultFileRow
 
@@ -46,6 +47,7 @@ async def _seed_rent_roll_document(
             size_bytes=2048,
             storage_path="test/lund-pointe-rent-roll.xlsx",
             status="ready",
+            security_status=security_status,
             owner_id="test-user-123",
         )
         document = DealDocumentRow(
@@ -60,6 +62,30 @@ async def _seed_rent_roll_document(
         session.add_all([property_row, deal, vault_file, document])
         await session.commit()
     return deal.id, document.id
+
+
+@pytest.mark.asyncio
+async def test_rent_roll_extraction_rejects_uncleared_vault_source(
+    test_client,
+) -> None:
+    from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
+    from cyrenza.models import DealDocumentRow
+
+    _, document_id = await _seed_rent_roll_document(
+        test_client,
+        security_status="pending",
+    )
+    factory = test_client._transport.app.state.session_factory_test
+
+    result = await ingest_rent_roll_document(
+        document_id,
+        session_factory=factory,
+    )
+
+    assert result.status == "quarantined"
+    async with factory() as session:
+        document = await session.get(DealDocumentRow, document_id)
+        assert document.extraction_status == "quarantined"
 
 
 @pytest.mark.asyncio

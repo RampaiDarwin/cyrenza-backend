@@ -6,7 +6,7 @@ Database ORM models for Postgres.
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from typing import Any
@@ -108,6 +108,9 @@ class TenantRow(Base):
     slug: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     plan: Mapped[str] = mapped_column(String(50), default="starter")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    auth0_org_id: Mapped[str | None] = mapped_column(
+        String(255), unique=True, nullable=True,
+    )
     settings: Mapped[dict] = mapped_column(JSONB, default=dict)
     # T-AE Phase 0 P0.5 — provider-override config for "Bring Your Own
     # VPC inference". When NULL the tenant uses the platform's shared
@@ -1279,14 +1282,24 @@ class VaultFileRow(Base):
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     storage_path: Mapped[str] = mapped_column(String(1000), nullable=False)
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    # Phase 7 vault-remediation (Tranche 1 B2): two-phase commit status.
-    # `pending` = row written, storage write not yet confirmed.
-    # `ready`   = blob is durable; all user-facing reads filter on this.
-    # `failed`  = storage write failed; reconciler will sweep.
-    # Existing rows default to `ready` so the read path stays live after the
-    # migration without a manual backfill.
+    # Storage/trust state. Only ``ready`` is user-visible.
+    # pending -> quarantined -> ready
+    #                     \-> rejected
+    # pending may also become failed when durable storage fails.
     status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="ready", server_default="ready",
+    )
+    security_status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="pending", server_default="pending",
+    )
+    security_scan_engine: Mapped[str | None] = mapped_column(
+        String(64), nullable=True,
+    )
+    security_scan_error: Mapped[str | None] = mapped_column(
+        String(1000), nullable=True,
+    )
+    security_scanned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
     )
     # Phase 7 vault-remediation (Tranche 1 H5 + Tranche 2 M3): MIME detected
     # from magic bytes at upload; drives Content-Type on download.
@@ -1298,7 +1311,7 @@ class VaultFileRow(Base):
     chunk_count: Mapped[int] = mapped_column(Integer, default=0)
     is_indexed: Mapped[bool] = mapped_column(Boolean, default=False)
     # Phase 4 — explicit indexing state the frontend can surface.
-    # Values: "pending" | "processing" | "indexed" | "failed" | "unsupported"
+    # Values include quarantined, pending, processing, indexed, failed, unsupported.
     # `is_indexed` is kept for backwards-compat and is True iff indexing_status == "indexed".
     indexing_status: Mapped[str] = mapped_column(
         String(20), default="pending", nullable=False,
@@ -1370,6 +1383,55 @@ class VaultFileRow(Base):
             "ix_vault_files_tenant_entity",
             "tenant_id", "entity_type", "entity_id",
             postgresql_where=text("entity_type IS NOT NULL"),
+        ),
+    )
+
+
+class VaultDocumentPageRow(Base):
+    """Current page-level OCR and layout state for a trusted Vault file."""
+
+    __tablename__ = "vault_document_pages"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    vault_file_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("vault_files.id", ondelete="CASCADE"), nullable=False,
+    )
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    processing_state: Mapped[str] = mapped_column(String(24), nullable=False)
+    extraction_method: Mapped[str] = mapped_column(String(40), nullable=False)
+    extraction_version: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="reader-v2", server_default="reader-v2",
+    )
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    width: Mapped[float | None] = mapped_column(Float, nullable=True)
+    height: Mapped[float | None] = mapped_column(Float, nullable=True)
+    rotation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    text_length: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    layout_regions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "vault_file_id", "page_number", name="uq_vault_document_page_number",
+        ),
+        Index(
+            "ix_vault_document_pages_state",
+            "tenant_id", "processing_state", "updated_at",
         ),
     )
 
@@ -1790,7 +1852,19 @@ class ApiKeyRow(Base):
     name: Mapped[str] = mapped_column(String(100), default="")
     scopes: Mapped[list] = mapped_column(JSONB, default=list)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC) + timedelta(days=90),
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    rotated_from_key_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True,
+    )
+    replaced_by_key_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("api_keys.id", ondelete="SET NULL"), nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -1950,85 +2024,6 @@ class FolderClassificationRow(Base):
         Index(
             "ux_folder_classifications_tenant_folder",
             "tenant_id", "folder_id", unique=True,
-        ),
-    )
-
-
-class FirmKnowledgeSeedJobRow(Base):
-    """Historical Firm Intelligence seeding job.
-
-    An admin uploads a zip / S3 prefix / folder of legacy firm work
-    via ``POST /v1/admin/firm-knowledge/seed``. The endpoint streams
-    files through the standard ingestion pipeline with
-    ``firm_knowledge_class='firm_authored_legacy'`` and stages a
-    seed-job row tracking progress. Admin reviews + approves before
-    the chunks become discoverable (the staging step prevents
-    accidentally indexing a large confidential archive from a bulk drop).
-
-    Status lifecycle:
-      pending → processing → awaiting_approval → approved
-                                              ↘ rejected
-                          ↘ failed
-    """
-    __tablename__ = "firm_knowledge_seed_jobs"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
-    )
-    workspace_id: Mapped[str] = mapped_column(String(36), nullable=False)
-    created_by: Mapped[str] = mapped_column(String(36), nullable=False)
-    # pending | processing | awaiting_approval | approved | rejected | failed
-    status: Mapped[str] = mapped_column(
-        String(24), default="pending", server_default="pending",
-        nullable=False,
-    )
-    # The default classification applied to every file in the job.
-    # Admins can override per-file before approval if needed.
-    firm_knowledge_class: Mapped[str] = mapped_column(
-        String(32), nullable=False,
-        default="firm_authored_legacy",
-        server_default="firm_authored_legacy",
-    )
-    # Source kind: zip | s3_prefix | folder
-    source_kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    # Free-form source descriptor — S3 URI, folder name, etc.
-    source_descriptor: Mapped[str] = mapped_column(
-        String(1000), nullable=False,
-    )
-    # Progress counters — the ingest worker updates these as it
-    # streams files into the vault + queues them for chunking.
-    files_total: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", nullable=False,
-    )
-    files_processed: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", nullable=False,
-    )
-    files_failed: Mapped[int] = mapped_column(
-        Integer, default=0, server_default="0", nullable=False,
-    )
-    # Admin who approved/rejected + when, for audit.
-    reviewed_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    reviewed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    # Free-form audit log for per-file failures + admin notes.
-    error_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
-    note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(), onupdate=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        Index(
-            "ix_firm_knowledge_seed_jobs_status",
-            "tenant_id", "status",
         ),
     )
 
@@ -2332,79 +2327,6 @@ class CorpusRunRow(Base):
     )
 
 
-class CorpusBudgetApprovalRow(Base):
-    """Tier E5 — per-run LLM-spend approval for corpus-scale batches.
-
-    A 10K–100K document corpus run projects thousands of dollars in
-    LLM spend, which the default daily-spend cap ($50/tenant) rejects
-    many times over. This row is the admin's explicit "yes, this one
-    corpus run may spend up to $X" that the admission gate honours
-    in place of the daily cap.
-
-    Lifecycle:
-
-    * Admin posts ``POST /v1/admin/corpus-budgets`` with a
-      tenant_id + budget_usd. Row lands ``status='active'`` with a
-      7-day default expiry.
-    * First ``vault_analyze_corpus`` call from that tenant consumes
-      the row — admission gate flips ``status='consumed'`` and writes
-      ``consumed_at``. The row can't be used twice.
-    * Admin can ``DELETE`` a pending row to revoke — flips
-      ``status='revoked'``.
-    * After expiry, the admission path treats the row as inactive
-      (no explicit status flip needed; a background sweeper handles
-      eventual cleanup).
-
-    ``corpus_run_id`` is nullable: when set, the approval matches
-    exactly one run; when ``NULL``, any next corpus run from that
-    tenant consumes it. Most admin flows use the nullable form because
-    the corpus_run_id isn't known until the tool call lands.
-    """
-    __tablename__ = "corpus_budget_approvals"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), nullable=False, index=True,
-    )
-    # When set, limits consumption to that specific corpus run. NULL
-    # allows the next corpus run from the tenant to pick it up.
-    corpus_run_id: Mapped[str | None] = mapped_column(
-        String(36), nullable=True,
-    )
-    budget_usd: Mapped[float] = mapped_column(Float, nullable=False)
-    approved_by_user_id: Mapped[str] = mapped_column(
-        String(36), nullable=False,
-    )
-    # One of: active | consumed | expired | revoked.
-    status: Mapped[str] = mapped_column(
-        String(20), default="active", server_default="active",
-    )
-    expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False,
-    )
-    consumed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(), onupdate=func.now(), nullable=False,
-    )
-
-    __table_args__ = (
-        # Admission-path scan: "do I have an active approval for
-        # this tenant that hasn't expired?"
-        Index(
-            "ix_corpus_budget_approvals_active",
-            "tenant_id", "status", "expires_at",
-        ),
-    )
-
-
 class MemoryRow(Base):
     __tablename__ = "memories"
 
@@ -2598,6 +2520,40 @@ class ActivityLogRow(Base):
         Index("ix_activity_tenant_action", "tenant_id", "action"),
         Index("ix_activity_log_immutable", "tenant_id", "immutable"),
         Index("ix_activity_log_archived_at", "archived_at"),
+    )
+
+
+class SecurityAuditEventRow(Base):
+    """Append-only, hash-chained record of security-significant actions."""
+    __tablename__ = "security_audit_events"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False, index=True,
+    )
+    actor_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    actor_email: Mapped[str] = mapped_column(String(255), default="")
+    principal_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="human",
+    )
+    credential_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    event_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(50), default="")
+    resource_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    details: Mapped[dict] = mapped_column(JSONB, default=dict)
+    previous_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_security_audit_tenant_created", "tenant_id", "created_at"),
+        Index("ix_security_audit_credential", "credential_id", "created_at"),
+        Index("ix_security_audit_event_type", "tenant_id", "event_type"),
     )
 
 
@@ -2929,11 +2885,9 @@ class FirmHouseStyleRow(Base):
     preferred_voice: Mapped[str] = mapped_column(
         String(40), nullable=False, default="third_person_formal",
     )
-    # Capability 3 (migration 061) — admin-authored "firm favours X
-    # over Y" entries. Distinct from the LLM-synthesised POVs in
-    # :class:`FirmKnowledgePOVRow`: those are generated + reviewed;
-    # these are directly curated by a tenant admin and injected into
-    # system prompts. Free-form JSONB list of dicts — each entry is
+    # Admin-authored "firm favours X over Y" entries, directly curated
+    # by a tenant admin and injected into system prompts. Free-form JSONB
+    # list of dicts — each entry is
     # {topic: str, position: str, rationale: str | None}.
     preferred_positions: Mapped[list] = mapped_column(
         JSONB, nullable=False, default=list, server_default="[]",
@@ -2945,92 +2899,6 @@ class FirmHouseStyleRow(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(),
     )
-
-
-class FirmKnowledgePOVRow(Base):
-    """Capability 3 — synthesised "firm POV" rows (migration 060).
-
-    The audit surfaced that Cyrenza's firm_knowledge stack was
-    retrieval-only: every artifact is auto-ingested into a tenant
-    RAG index with a 1.25× relevance boost, but there is no
-    SYNTHESIS layer that produces "here is what this firm currently
-    believes about topic X". A firm's institutional memory should
-    compound; a search index on its own doesn't.
-
-    Each row is the firm's current stance on one topic inside one
-    industry. Rows are:
-
-      * Generated weekly by :mod:`cyrenza.knowledge.pov_synthesis`
-        for every (tenant, industry) pair with ≥10 ingestable
-        artifacts in a rolling 90-day window.
-      * Approved individually by a tenant admin before they become
-        retrieval-eligible. Unapproved POVs live in the table with
-        ``approved_at IS NULL`` and are invisible to prompt assembly.
-      * Superseded rather than overwritten when a fresh synthesis
-        produces a new stance on the same topic — prior rows keep
-        ``pov_text`` intact for the audit trail; ``superseded_at``
-        marks them non-current.
-
-    One "live" row per (tenant_id, topic) at any moment;
-    that invariant is enforced by the partial-unique index on the
-    table (where superseded_at IS NULL AND approved_at IS NOT NULL).
-
-    ``supporting_artifact_ids`` is the JSONB array of ArtifactRow
-    ids the synthesis cited. A POV must cite ≥3 artifacts for the
-    synthesis layer to persist it; the admin review screen surfaces
-    this evidence chain so approvals are defensible.
-    """
-    __tablename__ = "firm_knowledge_pov"
-
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("tenants.id"),
-        nullable=False, index=True,
-    )
-    # The synthesis module emits a closed CRE topic set so topics do not
-    # splinter across synonymous labels.
-    topic: Mapped[str] = mapped_column(String(128), nullable=False)
-    pov_text: Mapped[str] = mapped_column(Text, nullable=False)
-    supporting_artifact_ids: Mapped[list] = mapped_column(
-        JSONB, nullable=False, default=list, server_default="[]",
-    )
-    # Synthesis-time confidence (0..1). Computed from the number +
-    # quality + edit signal of supporting artifacts. Surfaced in the
-    # admin review UI; not part of retrieval ranking.
-    confidence: Mapped[float] = mapped_column(
-        Float, nullable=False, default=0.0, server_default="0.0",
-    )
-    generated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False,
-    )
-    # Approval gate. ``approved_at IS NULL`` ⇒ draft — retrieval hides it.
-    approved_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    approved_by: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    # Supersede chain: when a fresh synthesis replaces this POV, set
-    # superseded_at and the new row points back via supersedes_id.
-    superseded_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True,
-    )
-    supersedes_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    # Optional admin note attached at approval/rejection time.
-    admin_note: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-    __table_args__ = (
-        Index(
-            "ix_firm_knowledge_pov_tenant_topic",
-            "tenant_id", "topic",
-        ),
-        Index(
-            "ix_firm_knowledge_pov_approved",
-            "tenant_id", "approved_at",
-        ),
-    )
-
-
 
 
 class GdprPurgeLockRow(Base):
@@ -3353,16 +3221,6 @@ class MessageOut(BaseModel):
     created_at: datetime
 
 
-class AgentInfo(BaseModel):
-    agent_id: str
-    name: str
-    description: str
-    industry: str
-    archetype: str
-    tools: list[str]
-    status: str
-
-
 class VaultFileInfo(BaseModel):
     file_id: str
     filename: str
@@ -3379,6 +3237,8 @@ class VaultFileInfo(BaseModel):
     # Phase 4 — explicit indexing status for the frontend.
     # Values: pending | processing | indexed | failed | unsupported
     indexing_status: str = "pending"
+    security_status: str = "pending"
+    security_scanned_at: datetime | None = None
     indexed_at: datetime | None = None
     error_message: str | None = None
     # Access control — frontend renders icons based on these

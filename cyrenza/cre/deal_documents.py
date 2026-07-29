@@ -64,6 +64,7 @@ async def link_vault_file_to_deal(
     effective_date=None,
     is_primary: bool = False,
     metadata: dict | None = None,
+    allow_quarantined: bool = False,
 ) -> tuple[DealDocumentRow, VaultFileRow]:
     if document_kind not in VALID_DOCUMENT_KINDS:
         raise ValueError(f"Unsupported CRE document kind: {document_kind}")
@@ -73,7 +74,9 @@ async def link_vault_file_to_deal(
         or vault_file.tenant_id != deal.tenant_id
         or vault_file.workspace_id != deal.workspace_id
         or vault_file.deleted_at is not None
-        or vault_file.status != "ready"
+        or vault_file.status not in (
+            {"ready", "quarantined"} if allow_quarantined else {"ready"}
+        )
     ):
         raise DealDocumentTargetNotFoundError("Vault file not found")
 
@@ -104,6 +107,8 @@ async def link_vault_file_to_deal(
         metadata_=metadata or {},
         linked_by_user_id=linked_by_user_id,
     )
+    if vault_file.status == "quarantined":
+        row.extraction_status = "quarantined"
     if (
         document_kind in {
             "rent_roll", "operating_statement", "lease", "lease_amendment",

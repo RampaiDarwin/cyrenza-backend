@@ -1,9 +1,20 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Platform Security Baseline
 
-**Status:** DRAFT — awaiting outside counsel review
+**Status:** TARGET CONTROL CATALOGUE — NOT CURRENT ASSURANCE EVIDENCE
 **Owner:** CISO + General Counsel
 **Last updated:** 2026-04
 **Review cadence:** 12 months maximum; re-review on material control change.
+
+> **Do not provide this document to customers as evidence that the listed
+> controls operate.** The repository does not currently substantiate every
+> statement below, and some statements conflict with deployable
+> infrastructure. Each control must be rewritten as implemented, target, or
+> not applicable and linked to an owner, test or operational evidence ID
+> before it becomes claimable. See
+> `docs/architecture/README.md` and
+> `docs/architecture/security_trust_architecture.md`.
 
 This document describes the baseline security controls that apply
 across every vertical + every tenant on the Cyrenza platform.

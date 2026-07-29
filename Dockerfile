@@ -1,18 +1,33 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS builder
 
 WORKDIR /app
 
-# Install system deps for document processing
+# Compile dependencies only in the build stage.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python deps
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
 
-# Copy application
-COPY . .
+FROM python:3.12-slim AS runtime
+
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    ENTRYPOINT_MODE=all
+
+WORKDIR /app
+
+COPY --from=builder /opt/venv /opt/venv
+
+# Copy only runtime-owned source. The build context excludes local secrets,
+# tests, documentation, repository metadata, and development state.
+COPY cyrenza ./cyrenza
+COPY alembic ./alembic
+COPY alembic.ini ./alembic.ini
 
 # Deployment mode switch (T-AE Phase 0 P0.4).
 #
@@ -29,7 +44,12 @@ COPY . .
 # Production should deploy two Cloud Run services from this image,
 # one in api mode and one in worker mode. Default stays "all" for
 # back-compat with existing single-service deployments.
-ENV ENTRYPOINT_MODE=all
+RUN groupadd --system --gid 10001 cyrenza \
+    && useradd --system --uid 10001 --gid cyrenza --home-dir /nonexistent \
+        --shell /usr/sbin/nologin cyrenza \
+    && chown -R cyrenza:cyrenza /app
+
+USER 10001:10001
 
 EXPOSE 8000
 

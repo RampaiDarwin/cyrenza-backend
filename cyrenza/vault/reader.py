@@ -10,10 +10,14 @@ OCR fallback chain: digital text → Tesseract OCR → vision LLM (if configured
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import csv
 import io
 import json
+import re
+import tempfile
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -23,6 +27,8 @@ logger = structlog.get_logger(__name__)
 # Module-level extraction tracking for quality metadata
 _last_extraction_method: str = "raw_decode"
 _last_ocr_used: bool = False
+_last_ocr_page_regions: dict[int, list[dict[str, Any]]] = {}
+_last_page_text_lengths: dict[int, int] = {}
 
 # Minimum average chars per page to consider a PDF "digital" (not scanned)
 _SPARSE_TEXT_THRESHOLD = 50
@@ -74,6 +80,7 @@ async def read_file_content(
     document_type: str,
     pages: str | None = None,
     strategy: str | None = None,
+    storage_backend: str | None = None,
 ) -> str:
     """Read and extract text content from a stored file.
 
@@ -92,26 +99,32 @@ async def read_file_content(
             f"(supported: {sorted(_SUPPORTED_STRATEGIES)} or None)",
         )
 
-    from cyrenza.vault.storage import read_file_bytes
+    from cyrenza.vault.parser_boundary import (
+        ParserBoundaryError,
+        extract_text_isolated,
+    )
 
     try:
-        raw_bytes = await read_file_bytes(storage_path)
-    except FileNotFoundError:
-        # Phase 4: raise instead of returning a placeholder. The ingestion
-        # task previously accepted the placeholder string as content and
-        # marked the file as indexed. Raising routes us to
-        # indexing_status='failed' with the real reason.
-        raise VaultReadError(f"file_not_found: {storage_path}")
-    # rationale: document parser fallback; partial content beats no content
-    except Exception as e:
-        logger.error("file_read_failed", path=storage_path, error=str(e))
+        result = await extract_text_isolated(
+            storage_path,
+            document_type,
+            backend=storage_backend,
+            pages=pages,
+            strategy=strategy,
+        )
+        _last_extraction_method = result.extraction_method
+        _last_ocr_used = result.ocr_used
+        return result.text
+    except FileNotFoundError as exc:
+        raise VaultReadError(f"file_not_found: {storage_path}") from exc
+    except ParserBoundaryError as exc:
+        raise VaultReadError(f"parse_failed: {exc}") from exc
+    # rationale: storage providers expose unrelated SDK exception families;
+    # this public reader normalizes all of them into the VaultReadError contract
+    except Exception as exc:
         raise VaultReadError(
-            f"storage_read_failed: {type(e).__name__}: {e}"
-        ) from e
-
-    return await _extract_content_from_bytes(
-        raw_bytes, document_type, pages, strategy=strategy,
-    )
+            f"storage_read_failed: {type(exc).__name__}: {exc}"
+        ) from exc
 
 
 async def _extract_content_from_bytes(
@@ -122,7 +135,10 @@ async def _extract_content_from_bytes(
     strategy: str | None = None,
 ) -> str:
     """Extract text content from raw file bytes. Core dispatch logic."""
-    global _last_extraction_method, _last_ocr_used
+    global _last_extraction_method, _last_ocr_page_regions
+    global _last_ocr_used, _last_page_text_lengths
+    _last_ocr_page_regions = {}
+    _last_page_text_lengths = {}
     try:
         if document_type == "pdf":
             return await _extract_pdf(raw_bytes, pages, strategy=strategy)
@@ -187,20 +203,25 @@ async def read_file_with_quality(
     _last_extraction_method = "raw_decode"
     _last_ocr_used = False
 
-    from cyrenza.vault.storage import read_file_bytes
-
     try:
-        raw_bytes = await read_file_bytes(storage_path, backend=storage_backend)
-    except FileNotFoundError:
-        return {
-            "text": "[File not found in storage]", "tables": [],
-            "quality": {"method": "raw_decode", "confidence": 0.50,
-                        "ocr_used": False, "page_count": None,
-                        "char_count": 0, "has_tables": False},
-        }
-    # rationale: document parser fallback; partial content beats no content
+        from cyrenza.vault.parser_boundary import extract_quality_isolated
+
+        result = await extract_quality_isolated(
+            storage_path,
+            document_type,
+            backend=storage_backend,
+            pages=pages,
+        )
+        _last_extraction_method = str(
+            (result.get("quality") or {}).get("method") or "unknown"
+        )
+        _last_ocr_used = bool(
+            (result.get("quality") or {}).get("ocr_used")
+        )
+        return result
+    # rationale: quality reads return explicit failure metadata to tool callers
     except Exception as e:
-        logger.error("file_read_failed", path=storage_path, error=str(e))
+        logger.error("isolated_file_read_failed", path=storage_path, error=str(e))
         err = f"[Error reading file: {type(e).__name__}]"
         return {
             "text": err, "tables": [],
@@ -209,45 +230,6 @@ async def read_file_with_quality(
                         "char_count": len(err), "has_tables": False},
         }
 
-    # Single download, extract both content and tables from same bytes
-    text = await _extract_content_from_bytes(raw_bytes, document_type, pages)
-
-    tables: list[dict[str, Any]] = []
-    if document_type in ("pdf", "xlsx", "csv", "docx"):
-        try:
-            tables = _extract_tables_from_bytes(raw_bytes, document_type)
-        # rationale: document parser fallback; partial content beats no content
-        except Exception as e:
-            logger.error("table_extraction_failed", path=storage_path, error=str(e))
-
-    # Page count from same bytes (no re-download)
-    page_count = None
-    if document_type == "pdf":
-        try:
-            import fitz
-            doc = fitz.open(stream=raw_bytes, filetype="pdf")
-            page_count = len(doc)
-        # rationale: document parser fallback; partial content beats no content
-        except Exception:
-            pass
-
-    confidence_map = {
-        "digital": 0.95, "ocr_tesseract": 0.80,
-        "ocr_vision": 0.90, "raw_decode": 0.50,
-    }
-
-    return {
-        "text": text,
-        "tables": tables,
-        "quality": {
-            "method": _last_extraction_method,
-            "confidence": confidence_map.get(_last_extraction_method, 0.50),
-            "ocr_used": _last_ocr_used,
-            "page_count": page_count,
-            "char_count": len(text),
-            "has_tables": len(tables) > 0,
-        },
-    }
 
 
 async def extract_tables_from_file(
@@ -255,20 +237,14 @@ async def extract_tables_from_file(
     document_type: str,
 ) -> list[dict[str, Any]]:
     """Extract tables from a document. Returns list of {headers, rows} dicts."""
-    from cyrenza.vault.storage import read_file_bytes
-
     try:
-        raw_bytes = await read_file_bytes(storage_path)
+        from cyrenza.vault.parser_boundary import extract_quality_isolated
+
+        result = await extract_quality_isolated(storage_path, document_type)
+        return list(result.get("tables") or ())
     # rationale: document parser fallback; partial content beats no content
     except Exception as e:
         logger.error("table_read_failed", path=storage_path, error=str(e))
-        return []
-
-    try:
-        return _extract_tables_from_bytes(raw_bytes, document_type)
-    # rationale: document parser fallback; partial content beats no content
-    except Exception as e:
-        logger.error("table_extraction_failed", path=storage_path, error=str(e))
         return []
 
 
@@ -308,7 +284,9 @@ async def _extract_pdf(
     else:
         text_parts = []
         for page_num in page_range:
-            text_parts.append(_extract_pdf_page_text(doc[page_num]))
+            page_text = _extract_pdf_page_text(doc[page_num])
+            text_parts.append(page_text)
+            _last_page_text_lengths[page_num + 1] = len(page_text.strip())
         combined = "\n\n".join(text_parts)
         _last_extraction_method = "digital"
         avg_chars = len(combined.strip()) / max(len(page_range), 1)
@@ -394,7 +372,8 @@ async def _ocr_pdf_pages(
     scans, old faxes). The caller pays the extra CPU time because they
     already know the first pass was bad.
     """
-    global _last_extraction_method, _last_ocr_used
+    global _last_extraction_method, _last_ocr_page_regions
+    global _last_ocr_used, _last_page_text_lengths
 
     if not _ocr_available():
         # Try vision LLM fallback
@@ -411,6 +390,22 @@ async def _ocr_pdf_pages(
             page = doc[page_num]
             tp = page.get_textpage_ocr(language="eng", dpi=dpi, full=True)
             text = page.get_text(textpage=tp)
+            regions = [
+                {
+                    "bbox": [round(float(value), 2) for value in word[:4]],
+                    "text": str(word[4]).strip()[:1000],
+                    "confidence": None,
+                    "kind": "ocr_word",
+                }
+                for word in page.get_text("words", textpage=tp)
+                if str(word[4]).strip()
+            ]
+            if not _ocr_text_is_plausible(text):
+                rotated = await _ocr_page_at_best_rotation(page, dpi=dpi)
+                if rotated is not None:
+                    text, regions = rotated
+            _last_ocr_page_regions[page_num + 1] = regions
+            _last_page_text_lengths[page_num + 1] = len(text.strip())
             parts.append(text)
 
         if any(p.strip() for p in parts):
@@ -438,6 +433,135 @@ async def _ocr_pdf_pages(
         return await _vision_ocr_pdf_pages(
             doc, page_range, strategy=strategy,
         )
+
+
+def _ocr_text_is_plausible(text: str) -> bool:
+    compact = "".join(text.split())
+    # PyMuPDF's OCR can return a few high-confidence fragments from a ruled
+    # table while losing every data row. Treat low-information output as a
+    # failed first pass so the page-segmentation fallback gets a chance.
+    if len(compact) < 80:
+        return False
+    words = re.findall(r"[A-Za-z0-9][A-Za-z0-9$%,.\-/]{2,}", text)
+    covered = sum(len(word) for word in words)
+    return len(words) >= 8 and covered / len(compact) >= 0.45
+
+
+async def _ocr_page_at_best_rotation(
+    page: Any, *, dpi: int,
+) -> tuple[str, list[dict[str, Any]]] | None:
+    """Recover pixel-rotated pages by selecting the highest-confidence OCR."""
+    from PIL import Image
+
+    pixmap = page.get_pixmap(dpi=dpi, alpha=False)
+    image = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
+    best_score = -1.0
+    best_words: list[str] = []
+    best_regions: list[dict[str, Any]] = []
+
+    with tempfile.TemporaryDirectory(prefix="cyrenza-ocr-rotation-") as raw_dir:
+        root = Path(raw_dir)
+        for rotation in (0, 90, 180, 270):
+            candidate = image if rotation == 0 else image.rotate(
+                rotation, expand=True, fillcolor="white",
+            )
+            image_path = root / f"page-{rotation}.png"
+            await asyncio.to_thread(candidate.save, image_path, format="PNG")
+            process = await asyncio.create_subprocess_exec(
+                "tesseract",
+                str(image_path),
+                "stdout",
+                "--dpi",
+                str(dpi),
+                "--psm",
+                "3",
+                "-l",
+                "eng",
+                "tsv",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            stdout, _ = await process.communicate()
+            if process.returncode != 0:
+                continue
+            score = 0.0
+            words: list[str] = []
+            regions: list[dict[str, Any]] = []
+            for line in stdout.decode("utf-8", errors="replace").splitlines()[1:]:
+                columns = line.split("\t", 11)
+                if len(columns) != 12:
+                    continue
+                word = columns[11].strip()
+                try:
+                    confidence = float(columns[10])
+                except ValueError:
+                    continue
+                if word and confidence >= 0:
+                    words.append(word)
+                    score += confidence * max(1, len(word))
+                    left = float(columns[6])
+                    top = float(columns[7])
+                    width = float(columns[8])
+                    height = float(columns[9])
+                    bbox = _inverse_rotated_bbox(
+                        left,
+                        top,
+                        left + width,
+                        top + height,
+                        rotation=rotation,
+                        original_width=image.width,
+                        original_height=image.height,
+                    )
+                    scale_x = float(page.rect.width) / image.width
+                    scale_y = float(page.rect.height) / image.height
+                    regions.append({
+                        "bbox": [
+                            round(bbox[0] * scale_x, 2),
+                            round(bbox[1] * scale_y, 2),
+                            round(bbox[2] * scale_x, 2),
+                            round(bbox[3] * scale_y, 2),
+                        ],
+                        "text": word[:1000],
+                        "confidence": round(confidence / 100.0, 4),
+                        "kind": "ocr_word",
+                    })
+            if score > best_score:
+                best_score = score
+                best_words = words
+                best_regions = regions
+    if not best_words:
+        return None
+    return " ".join(best_words), best_regions
+
+
+def _inverse_rotated_bbox(
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    *,
+    rotation: int,
+    original_width: int,
+    original_height: int,
+) -> tuple[float, float, float, float]:
+    def inverse(x: float, y: float) -> tuple[float, float]:
+        if rotation == 90:
+            return original_width - y, x
+        if rotation == 180:
+            return original_width - x, original_height - y
+        if rotation == 270:
+            return y, original_height - x
+        return x, y
+
+    points = (
+        inverse(x0, y0),
+        inverse(x1, y0),
+        inverse(x0, y1),
+        inverse(x1, y1),
+    )
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    return min(xs), min(ys), max(xs), max(ys)
 
 
 async def _vision_ocr_pdf_pages(

@@ -120,6 +120,74 @@ jobs:
       - name: Run RLS integration tests
         run: pytest tests/ -m real_db --tb=short
 
+  vault-infrastructure:
+    name: Vault transaction (Postgres, MinIO, ClamAV)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cyrenza_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test
+      CYRENZA_TEST_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test
+      CYRENZA_TEST_S3_ENDPOINT: http://127.0.0.1:9000
+      CYRENZA_TEST_S3_ACCESS_KEY: cyrenza
+      CYRENZA_TEST_S3_SECRET_KEY: cyrenza-ci-vault-secret
+      CYRENZA_TEST_CLAMAV_HOST: 127.0.0.1
+      CYRENZA_TEST_CLAMAV_PORT: "3310"
+      CYRENZA_TEST_PARSER_ISOLATION: bubblewrap
+      CYRENZA_TEST_PARSER_SECCOMP: "1"
+      CYRENZA_VAULT_INFRA: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install parser and OCR isolation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap libseccomp2 tesseract-ocr fonts-dejavu-core
+      - name: Start pinned MinIO and ClamAV
+        run: |
+          docker run --detach --name cyrenza-minio --publish 9000:9000 \
+            --env MINIO_ROOT_USER="$CYRENZA_TEST_S3_ACCESS_KEY" \
+            --env MINIO_ROOT_PASSWORD="$CYRENZA_TEST_S3_SECRET_KEY" \
+            minio/minio:RELEASE.2025-07-23T15-54-02Z server /data
+          docker run --detach --name cyrenza-clamav --publish 3310:3310 \
+            clamav/clamav:1.4.5
+      - name: Wait for Vault dependencies
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:9000/minio/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          for attempt in $(seq 1 90); do
+            if printf 'zPING\0' | nc -w 2 127.0.0.1 3310 | tr -d '\0' | grep -q PONG; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:9000/minio/health/ready >/dev/null
+          printf 'zPING\0' | nc -w 2 127.0.0.1 3310 | tr -d '\0' | grep -q PONG
+      - name: Install application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Apply clean CRE baseline
+        run: python -m alembic upgrade head
+      - name: Run complete live Vault transaction
+        run: pytest tests/test_vault_infrastructure_e2e.py -m vault_infra -v --tb=short
+
   rate-limit-integration:
     # PR-I4: real-Redis rate-limit tests. The middleware's Redis-with-
     # in-memory-fallback path can't be validated against AsyncMock; this

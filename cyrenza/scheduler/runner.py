@@ -17,8 +17,6 @@ async def scheduler_loop(interval: int = 60) -> None:
     """
     logger.info("scheduler_started", interval=interval)
     last_purge_run = datetime.now(UTC)
-    last_consolidation_run = datetime.now(UTC)
-    last_profile_sync = datetime.now(UTC)
     # The 15-minute vault reconciler starts after service initialization so
     # the service has time to finish
     # startup before we start sweeping tables.
@@ -41,20 +39,6 @@ async def scheduler_loop(interval: int = 60) -> None:
             if (now - last_purge_run).total_seconds() >= 86400:
                 await _run_daily_purges()
                 last_purge_run = now
-
-            # Nightly memory consolidation.
-            if (now - last_consolidation_run).total_seconds() >= 86400:
-                await _run_memory_consolidation()
-                last_consolidation_run = now
-
-            # Weekly user profile sync.
-            from cyrenza.config import get_settings
-            profile_interval = getattr(
-                get_settings(), "user_profile_sync_interval_seconds", 7 * 86400,
-            )
-            if (now - last_profile_sync).total_seconds() >= profile_interval:
-                await _run_user_profile_sync()
-                last_profile_sync = now
 
             # Vault reconciliation runs every 15 minutes.
             # Sweeps orphan PENDING rows (B2) + expired purge locks (B4).
@@ -125,24 +109,18 @@ async def _run_batch_run_drainer() -> None:
     Session-per-tick, commit once, swallow any drainer-level error
     so one tick's bug doesn't kill the scheduler loop.
 
-    The drainer scans ``batch_runs`` across all tenants to find due
-    rows — this is cross-tenant by design. Admin bypass is set on
-    the session so RLS does not filter the scan to an empty set.
+    The drainer scans ``batch_runs`` across all tenants using the
+    dedicated worker database identity.
     Per-row processing inside ``drain_batch_runs`` still uses the
     row's ``tenant_id`` via ``OrchestratorContext`` for all queries,
     preserving tenant boundaries at the query level.
     """
     try:
-        from cyrenza.db import get_redis, get_session
-        from cyrenza.security.rls import set_admin_context
+        from cyrenza.db import get_redis, get_worker_session
         from cyrenza.tools.batch.worker import drain_batch_runs
         redis = get_redis()
-        async for session in get_session():
+        async for session in get_worker_session():
             try:
-                # Cross-tenant scan: needs admin bypass for the discovery query.
-                # Per-row processing inside the drainer uses row.tenant_id
-                # via OrchestratorContext for all tenant-scoped follow-up queries.
-                await set_admin_context(session)
                 processed = await drain_batch_runs(
                     session, redis, max_batch=5,
                 )
@@ -168,17 +146,12 @@ async def _run_firm_knowledge_ingest_drainer() -> None:
     :func:`drain_firm_knowledge_ingest_queue`; the catch here only
     guards against session / DB hand-off bugs."""
     try:
-        from cyrenza.db import get_session, grant_rls_system_access
+        from cyrenza.db import get_worker_session
         from cyrenza.knowledge.ingest import (
             drain_firm_knowledge_ingest_queue,
         )
-        async for session in get_session():
+        async for session in get_worker_session():
             try:
-                # Scheduler session has no tenant contextvar — without
-                # the system grant, FORCE RLS hid every queue row and
-                # this drainer silently no-opped on every tick
-                # (live-caught 2026-06-13: rows pending, 0 attempts).
-                await grant_rls_system_access(session)
                 processed = await drain_firm_knowledge_ingest_queue(
                     session, max_batch=25,
                 )
@@ -202,8 +175,8 @@ async def _run_firm_knowledge_ingest_drainer() -> None:
 async def _run_vault_ingest_drainer() -> None:
     """Periodically re-drain stuck vault ingestions.
 
-    ``retry_stuck_ingestions`` is self-contained (own session + RLS system
-    grant) and only re-fires genuinely-stuck rows (staleness-guarded), so
+    ``retry_stuck_ingestions`` is self-contained on the worker identity and
+    only re-fires genuinely-stuck rows (staleness-guarded), so
     ticking it every 60s can never double-ingest a file that is still indexing.
     """
     try:
@@ -225,12 +198,12 @@ async def _run_vault_reconciler() -> None:
 
     This also resets daily embedding budgets and sweeps orphan vectors.
     """
-    from cyrenza.db import _session_factory
-    if not _session_factory:
+    from cyrenza.db import _worker_session_factory
+    if not _worker_session_factory:
         return
 
     try:
-        async with _session_factory() as session:
+        async with _worker_session_factory() as session:
             # H9 — zero any tenant whose budget day has rolled over.
             try:
                 from cyrenza.rag.budget import reset_daily_budgets
@@ -272,14 +245,14 @@ async def _run_tool_audit_sweep() -> None:
     table bounded so dashboards stay fast.
     """
     from cyrenza.config import get_settings
-    from cyrenza.db import _session_factory
-    if not _session_factory:
+    from cyrenza.db import _worker_session_factory
+    if not _worker_session_factory:
         return
     try:
         max_age_hours = int(
             getattr(get_settings(), "tool_audit_retention_hours", 48) or 48
         )
-        async with _session_factory() as session:
+        async with _worker_session_factory() as session:
             from cyrenza.tools.tool_audit import sweep_old_audit_rows
             await sweep_old_audit_rows(session, max_age_hours=max_age_hours)
     # rationale: scheduler best-effort — one job's failure must not kill the tick loop
@@ -299,11 +272,11 @@ async def _run_byte_ledger_sweep() -> None:
 
     Errors are logged and swallowed — the loop must keep running.
     """
-    from cyrenza.db import _session_factory
-    if not _session_factory:
+    from cyrenza.db import _worker_session_factory
+    if not _worker_session_factory:
         return
     try:
-        async with _session_factory() as session:
+        async with _worker_session_factory() as session:
             from cyrenza.vault.byte_budget import sweep_orphan_reservations
             await sweep_orphan_reservations(session)
     # rationale: scheduler best-effort — one job's failure must not kill the tick loop
@@ -313,13 +286,13 @@ async def _run_byte_ledger_sweep() -> None:
 
 async def _run_daily_purges() -> None:
     """Run daily purges: soft-deleted vault files, artifacts, GDPR accounts."""
-    from cyrenza.db import _session_factory
-    if not _session_factory:
+    from cyrenza.db import _worker_session_factory
+    if not _worker_session_factory:
         return
 
     logger.info("daily_purges_started")
 
-    async with _session_factory() as session:
+    async with _worker_session_factory() as session:
         # 1. Purge soft-deleted vault files older than 30 days
         try:
             from datetime import timedelta
@@ -380,36 +353,6 @@ async def _run_daily_purges() -> None:
             logger.warning("memory_purge_failed", error=str(e))
 
         await session.commit()
-
-
-async def _run_firm_pov_synthesis() -> None:
-    """Capability 3 — sweep every (tenant, industry) pair, synthesise
-    the firm's current stance on each topic in the taxonomy, and
-    persist draft rows awaiting admin approval.
-
-    Cross-tenant by design (iterates tenants via admin bypass); every
-    write lands tagged with the correct tenant_id so downstream RLS
-    stays intact once an admin approves a POV and it enters retrieval.
-    """
-    from cyrenza.db import _session_factory
-    from cyrenza.security.rls import set_admin_context
-    if not _session_factory:
-        return
-    try:
-        async with _session_factory() as session:
-            await set_admin_context(session)
-            from cyrenza.knowledge.pov_synthesis import (
-                run_global_pov_synthesis,
-            )
-            written = await run_global_pov_synthesis(session)
-            logger.info(
-                "firm_pov_synthesis_complete", rows_written=written,
-            )
-    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
-    except Exception as e:
-        logger.warning(
-            "firm_pov_synthesis_failed", error=str(e)[:300],
-        )
 
 
 async def _purge_activity_logs(session) -> None:
@@ -542,41 +485,3 @@ async def _purge_expired_memories(session) -> None:
             default_retention_deleted=default_deleted,
             retention_days=days,
         )
-
-
-
-
-# ---------------------------------------------------------------------------
-# Phase 5 — memory hygiene jobs
-# ---------------------------------------------------------------------------
-
-
-async def _run_memory_consolidation() -> None:
-    """Run global memory consolidation across all tenants. Each tenant
-    with any live memories gets its own session; the driver bounds
-    concurrency internally so OpenAI quotas don't spike."""
-    from cyrenza.db import _session_factory
-    if not _session_factory:
-        return
-    try:
-        from cyrenza.memory.consolidation import run_global_consolidation
-        summary = await run_global_consolidation(_session_factory)
-        logger.info("scheduler_memory_consolidation", summary=summary)
-    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
-    except Exception as e:
-        logger.warning("scheduler_memory_consolidation_failed", error=str(e))
-
-
-async def _run_user_profile_sync() -> None:
-    """Run weekly user-profile synthesis across all users with enough
-    qualifying memories."""
-    from cyrenza.db import _session_factory
-    if not _session_factory:
-        return
-    try:
-        from cyrenza.memory.profile import run_global_profile_sync
-        summary = await run_global_profile_sync(_session_factory)
-        logger.info("scheduler_user_profile_sync", summary=summary)
-    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
-    except Exception as e:
-        logger.warning("scheduler_user_profile_sync_failed", error=str(e))
