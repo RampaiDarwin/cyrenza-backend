@@ -87,5 +87,6 @@ The first eligible implementation slice is cloud-independent:
 - [ ] Provision and verify the deny-by-default production egress proxy.
 - [x] Validate native tenant creation, isolated query/write behavior and
   deletion against live Weaviate using a temporary collection.
-- [ ] Rebuild the current local shared collections and validate vector backup
-  and restore.
+- [x] Rebuild the current local shared collections side by side and verify
+  tenant sets, UUIDs, properties, vectors and application-level isolation.
+- [ ] Validate vector backup and restore.

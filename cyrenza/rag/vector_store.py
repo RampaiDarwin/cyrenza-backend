@@ -11,9 +11,12 @@ from cyrenza.config import get_settings
 
 logger = structlog.get_logger(__name__)
 
-# Collection names
-COLLECTION_NAME = "CyrenzaDocuments"
-MEMORY_COLLECTION = "CyrenzaMemories"
+# Native-tenant collection names. The unversioned collections used a shared
+# shard and remain read-only rollback sources after migration.
+LEGACY_COLLECTION_NAME = "CyrenzaDocuments"
+LEGACY_MEMORY_COLLECTION = "CyrenzaMemories"
+COLLECTION_NAME = "CyrenzaDocumentsV2"
+MEMORY_COLLECTION = "CyrenzaMemoriesV2"
 
 # Properties for CyrenzaDocuments (original + Phase 4 forward-compat)
 _DOC_PROPERTIES = [
@@ -184,6 +187,7 @@ class VectorStore:
             if client is not None:
                 try:
                     client.close()
+                # rationale: third-party client cleanup must not mask the connection failure
                 except Exception:
                     pass
             logger.warning(f"Weaviate connection failed: {e}. RAG will be unavailable.")
@@ -282,6 +286,7 @@ class VectorStore:
                 return None
             try:
                 collection.tenants.create(tenant_id)
+            # rationale: Weaviate exposes concurrent tenant-creation races through multiple exception types
             except Exception:
                 # Concurrent first writes may race on tenant creation.
                 if not bool(collection.tenants.exists(tenant_id)):

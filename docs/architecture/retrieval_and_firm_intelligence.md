@@ -45,12 +45,15 @@ Intelligence queries apply class and tenant/workspace/creator visibility
 filters before vector retrieval. Existing post-retrieval checks remain as
 defense in depth.
 
-**Live validation:** a temporary collection test proves tenant creation,
-isolated writes and queries, tenant deletion, and survival of the remaining
-tenant. The test removes its temporary collection. The current local
-Cyrenza collections predate this contract and remain shared; they must be
-rebuilt intentionally. Backup, restore and failure-recovery behavior remain
-unproven.
+**Live validation:** the application uses the native-tenant
+`CyrenzaDocumentsV2` and `CyrenzaMemoriesV2` collections. The local legacy
+collections were migrated side by side and retained as read-only rollback
+sources. Verification compares tenant sets, UUIDs, properties, vectors and
+counts against those sources. A temporary collection test proves tenant
+creation, isolated writes and queries, tenant deletion, and survival of the
+remaining tenant. Application-level document and memory searches also prove
+that a source tenant's records are not returned through another tenant.
+Backup, restore and failure-recovery behavior remain unproven.
 
 ## Firm Intelligence
 

@@ -222,16 +222,27 @@ async def _extract_snippet(
 
     if row.is_indexed:
         try:
-            from cyrenza.rag.vector_store import get_vector_store
+            from cyrenza.rag.vector_store import (
+                COLLECTION_NAME,
+                get_vector_store,
+            )
             store = await get_vector_store()
             import weaviate.classes.query as wq
             filters = (
                 wq.Filter.by_property("tenant_id").equal(tenant_id)
                 & wq.Filter.by_property("source_id").equal(row.id)
             )
-            response = store._client.collections.get(
-                "CyrenzaDocuments"
-            ).query.fetch_objects(filters=filters, limit=1)
+            collection = store._tenant_collection(
+                COLLECTION_NAME,
+                tenant_id,
+                create=False,
+            )
+            if collection is None:
+                return None
+            response = collection.query.fetch_objects(
+                filters=filters,
+                limit=1,
+            )
             if response.objects:
                 text = (
                     response.objects[0].properties.get("content") or ""

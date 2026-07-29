@@ -38,6 +38,7 @@ from typing import Any
 
 import structlog
 from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import VaultFileRow, VaultFolderRow
@@ -434,7 +435,7 @@ async def _resolve_authorized_semantic_source_ids(
 
     try:
         rows = (await db.execute(stmt)).scalars().all()
-    except Exception as exc:
+    except SQLAlchemyError as exc:
         logger.warning(
             "vault_semantic_authorization_resolution_failed",
             tenant_id=tenant_id,

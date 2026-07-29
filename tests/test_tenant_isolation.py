@@ -62,6 +62,15 @@ def store() -> VectorStore:
 class TestVectorStoreAssertions:
 
     @pytest.mark.parametrize("bad_tid", [None, "", "   ", 0, False, 42])
+    def test_tenant_collection_rejects(self, store, bad_tid):
+        with pytest.raises(TenantIsolationError):
+            store._tenant_collection(
+                "CyrenzaDocumentsV2",
+                bad_tid,
+                create=False,
+            )
+
+    @pytest.mark.parametrize("bad_tid", [None, "", "   ", 0, False, 42])
     @pytest.mark.asyncio
     async def test_search_rejects(self, store, bad_tid):
         with pytest.raises(TenantIsolationError):

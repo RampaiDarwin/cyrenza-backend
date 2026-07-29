@@ -75,14 +75,16 @@ corpus evidence.
 - optional HyDE and model-based reranking
 - Vault, Firm Intelligence and memory-related retrieval behavior
 
-The code rejects legacy shared Weaviate collections. A live temporary
-collection test proves tenant creation, isolated query/write behavior, tenant
-deletion and survival of the remaining tenant. The current local
-`CyrenzaDocuments` and `CyrenzaMemories` collections are legacy shared
-collections and require an intentional rebuild. Backup and restore behavior
-is still unproven. No comprehensive golden retrieval benchmark yet proves that
-hierarchical chunks, HyDE, reranking, or entity-graph expansion improve CRE
-outcomes enough to retain them.
+The application now uses `CyrenzaDocumentsV2` and `CyrenzaMemoriesV2`, both
+with native Weaviate multi-tenancy. The local legacy collections were copied
+side by side, and all tenant sets, UUIDs, properties, vectors and per-tenant
+counts were verified. The legacy shared collections remain read-only rollback
+sources and are no longer used by application retrieval. Live tests prove
+tenant creation, isolated query/write behavior, tenant deletion, and
+application-level document and memory searches without cross-tenant matches.
+Backup and restore behavior is still unproven. No comprehensive golden
+retrieval benchmark yet proves that hierarchical chunks, HyDE, reranking, or
+entity-graph expansion improve CRE outcomes enough to retain them.
 
 ## Current Assistant
 

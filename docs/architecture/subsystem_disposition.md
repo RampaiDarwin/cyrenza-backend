@@ -25,7 +25,7 @@ sites, data ownership, and product value are proven.
 | Memory | Keep, narrow | conversation continuity and explicit user corrections only; autonomous consolidation and user profiling removed |
 | Generic knowledge package | Consolidate | approved artifact ingestion and retrieval power Firm Intelligence; legacy seed and synthetic POV surfaces removed |
 | RAG | Keep, simplify and benchmark | permission-first retrieval; retain enhancements only if measured |
-| Weaviate | Replace isolation model | native tenant isolation or an approved alternative |
+| Weaviate | Keep native tenant model | V2 document and memory collections use native physical tenant isolation; legacy shared collections are rollback-only |
 | Batch and corpus analysis | Keep internal, narrow | multi-document Deal and Vault review only; no independent product or corpus-budget administration |
 | Entity graph | Investigate | must prove CRE retrieval benefit against a benchmark |
 | HyDE and reranking | Investigate | disabled unless benchmarked improvement justifies cost and risk |

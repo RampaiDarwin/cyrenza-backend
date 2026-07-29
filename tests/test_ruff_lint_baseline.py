@@ -27,7 +27,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 # (count up) fail CI; reductions should be ratcheted down here. The long-lived
 # goal is for every entry to decay toward zero.
 _RUFF_BASELINE: dict[str, int] = {
-    "N806": 87,   # non-lowercase variable
+    "N806": 86,   # non-lowercase variable
     "B904": 19,   # raise-without-from
     "F841": 27,   # unused variable
     "F401": 11,   # unused import
@@ -36,10 +36,10 @@ _RUFF_BASELINE: dict[str, int] = {
     "B007": 1,    # unused loop control variable
     "N814": 6,    # camelcase-imported-as-constant
     "UP017": 0,   # ratcheted 2026-07-02  # datetime.timezone.utc (in excluded files)
-    "B905": 4,    # zip-without-explicit-strict
+    "B905": 3,    # zip-without-explicit-strict
     "N802": 5,    # ratcheted 8->5, 2026-07-02 (mini-DSL scripts noqa'd)    # invalid-function-name
     "N803": 7,    # invalid-argument-name
-    "N818": 7,    # error-suffix-on-exception-name
+    "N818": 6,    # error-suffix-on-exception-name
     "E701": 0,    # multiple-statements-on-one-line-colon
     "F821": 4,    # undefined-name
     "E731": 5,    # lambda-assignment

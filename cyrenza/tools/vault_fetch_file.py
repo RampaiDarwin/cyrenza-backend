@@ -256,10 +256,19 @@ class VaultFetchFileTool(BaseTool):
         try:
             import weaviate.classes.query as wq
 
-            from cyrenza.rag.vector_store import get_vector_store
+            from cyrenza.rag.vector_store import (
+                COLLECTION_NAME,
+                get_vector_store,
+            )
 
             store = await get_vector_store()
-            collection = store._client.collections.get("CyrenzaDocuments")
+            collection = store._tenant_collection(
+                COLLECTION_NAME,
+                ctx.tenant_id,
+                create=False,
+            )
+            if collection is None:
+                return ToolResult.error("Indexed content is unavailable")
             filters = (
                 wq.Filter.by_property("tenant_id").equal(ctx.tenant_id)
                 & wq.Filter.by_property("source_id").equal(file_id)
