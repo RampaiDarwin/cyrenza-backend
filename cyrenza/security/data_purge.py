@@ -112,6 +112,7 @@ async def execute_data_purge(
     # Phase 7 B4: serialise per-user purges.
     acquired = await acquire_purge_lock(
         db, user_id,
+        tenant_id=tenant_id,
         reason=f"data_purge tenant={tenant_id}",
     )
     if not acquired:
@@ -131,7 +132,7 @@ async def execute_data_purge(
         # eventually expire via the reconciler, but a prompt release
         # unblocks the user's uploads immediately.
         try:
-            await release_purge_lock(db, user_id)
+            await release_purge_lock(db, user_id, tenant_id=tenant_id)
         # rationale: cascading purge best-effort; partial purge logs incomplete records for retry
         except Exception as e:
             logger.warning(

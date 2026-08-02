@@ -19,7 +19,7 @@ class TestInvitations:
         assert resp.status_code == 201
         data = resp.json()
         assert data["email"] == "newuser@example.com"
-        assert "token" in data
+        assert "token" not in data
         assert "invitation_id" in data
 
     @pytest.mark.asyncio

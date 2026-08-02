@@ -1,0 +1,40 @@
+{
+  "environment": "development",
+  "auth0_tenant_domain": "cyrenza-dev.us.auth0.com",
+  "api_audience": "https://api.cyrenza.com",
+  "workspace_application_client_id": "wGl8coHsP1Xd3GYowBDq4ylhpvr2o8Aa",
+  "management_application_client_id": "3AFwmtQ4qYYQrGGn9WeE9shI7y90YsiL",
+  "management_scopes": [
+    "create:organization_discovery_domains",
+    "create:organization_invitations",
+    "create:organizations",
+    "delete:organization_invitations",
+    "delete:organization_members",
+    "delete:organizations"
+  ],
+  "firm": {
+    "display_name": "Cyrenza Development Firm",
+    "organization_id": "org_4r2lnwdm5hPgFSe0",
+    "verified_discovery_domain": "cyrenza.com",
+    "membership_mode": "invitation_only"
+  },
+  "connections": [
+    {
+      "id": "con_k7jtEYYoHWkwAeDf",
+      "name": "google-oauth2"
+    }
+  ],
+  "identity_validation": {
+    "human_owner_email": "darwin@cyrenza.com",
+    "administrative_contact_email": "mail@cyrenza.com",
+    "human_identity_provider": "google-oauth2",
+    "administrative_contact_is_application_user": false
+  },
+  "mfa": {
+    "policy": "always",
+    "enabled_factors": [
+      "otp",
+      "recovery-code"
+    ]
+  }
+}

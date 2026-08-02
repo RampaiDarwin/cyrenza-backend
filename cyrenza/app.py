@@ -170,7 +170,10 @@ async def lifespan(app: FastAPI):
             from cyrenza.security.rls_audit import verify_rls_policies
             await verify_rls_policies(_engine)
 
-        if settings.environment == "development":
+        if (
+            settings.environment == "development"
+            and settings.auth_provider == "local"
+        ):
             await _seed_dev_user()
 
         # Load agents. We attach to app.state for request-scoped lookup AND
@@ -520,8 +523,7 @@ def create_app() -> FastAPI:
 
     # Mount routers
     app.include_router(health.router)
-    if settings.auth_provider == "local":
-        app.include_router(auth.router, prefix="/v1")
+    app.include_router(auth.router, prefix="/v1")
     app.include_router(chat.router, prefix="/v1")
     app.include_router(conversations.router, prefix="/v1")
     app.include_router(cre_decisions.router, prefix="/v1")
@@ -619,7 +621,7 @@ async def _seed_dev_user() -> None:
                 )
                 session.add(workspace)
 
-            logger.info("Dev user seeded", email="dev@cyrenza.com", password="CyrenzaDev2026!")
+            logger.info("Dev user seeded", email="dev@cyrenza.com")
 
     # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
     except Exception as e:

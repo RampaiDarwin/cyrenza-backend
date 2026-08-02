@@ -14,8 +14,9 @@ from cyrenza.exceptions import RLSConfigError
 from cyrenza.security.rls import (
     _IDENTITY_TABLES,
     _PLATFORM_TABLES,
+    _RLS_PROTECTED_TABLES,
     _SYSTEM_DATABASE_ROLES,
-    _TENANT_SCOPED_TABLES,
+    _TENANT_ROOT_TABLES,
     expected_rls_policies,
 )
 
@@ -39,7 +40,7 @@ async def verify_rls_policies(engine: AsyncEngine) -> None:
             "LEFT JOIN pg_policies p "
             "ON p.schemaname = n.nspname AND p.tablename = c.relname "
             "WHERE n.nspname = 'public' AND c.relname = ANY(:tables)"
-        ), {"tables": list(_TENANT_SCOPED_TABLES)})
+        ), {"tables": list(_RLS_PROTECTED_TABLES)})
         rows = list(result)
 
     present = {
@@ -76,10 +77,13 @@ async def verify_rls_policies(engine: AsyncEngine) -> None:
         if row.policyname.endswith("_tenant_isolation"):
             if str(row.cmd).upper() != "ALL":
                 malformed.append(f"{row.tablename}.{row.policyname}:cmd")
+            tenant_column = _TENANT_ROOT_TABLES.get(
+                row.tablename, "tenant_id",
+            )
             if (
-                "tenant_id" not in qual
+                tenant_column not in qual
                 or "app.current_tenant_id" not in qual
-                or "tenant_id" not in check
+                or tenant_column not in check
                 or "app.current_tenant_id" not in check
             ):
                 malformed.append(f"{row.tablename}.{row.policyname}:predicate")
@@ -113,6 +117,6 @@ async def verify_rls_policies(engine: AsyncEngine) -> None:
 
     logger.info(
         "rls_audit_passed",
-        tables=len(_TENANT_SCOPED_TABLES),
+        tables=len(_RLS_PROTECTED_TABLES),
         policies=len(expected),
     )

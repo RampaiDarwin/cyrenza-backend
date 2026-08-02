@@ -138,6 +138,8 @@ async def init_db() -> None:
     _identity_engine = _build_engine(role_urls["identity"])
     _worker_engine = _build_engine(role_urls["worker"])
     _platform_engine = _build_engine(role_urls["platform"])
+    for role_engine in (_identity_engine, _worker_engine, _platform_engine):
+        _register_rls_hooks(role_engine)
     _identity_session_factory = async_sessionmaker(
         _identity_engine, expire_on_commit=False,
     )

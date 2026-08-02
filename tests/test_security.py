@@ -338,7 +338,7 @@ class TestRLS:
             "memories", "artifacts", "artifact_provenance", "deals",
             "deal_documents", "deal_diligence_issues",
             "tool_invocation_audit", "firm_knowledge_ingest_queue",
-            "connector_configs",
+            "connector_configs", "workspace_members",
         ):
             assert required in _TENANT_SCOPED_TABLES, f"{required} missing from RLS allowlist"
         # Sanity: deduplicated
@@ -346,7 +346,6 @@ class TestRLS:
         # Negative: parent / non-tenant-scoped tables stay out
         assert "tenants" not in _TENANT_SCOPED_TABLES
         assert "webhook_deliveries" not in _TENANT_SCOPED_TABLES
-        assert "workspace_members" not in _TENANT_SCOPED_TABLES
 
     @pytest.mark.asyncio
     async def test_apply_rls_noop_on_sqlite(self):

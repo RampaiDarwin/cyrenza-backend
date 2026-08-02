@@ -600,11 +600,13 @@ async def test_underwriting_precedents_respect_workspace_membership(test_client)
             owner_id="test-user-123",
         )
         membership = WorkspaceMemberRow(
+            tenant_id="test-tenant-456",
             workspace_id=shared_workspace.id,
             user_id=user.id,
             role="viewer",
         )
         personal_membership = WorkspaceMemberRow(
+            tenant_id="test-tenant-456",
             workspace_id="test-ws-001",
             user_id=user.id,
             role="viewer",

@@ -5,6 +5,7 @@ from sqlalchemy import delete, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import log_activity
+from cyrenza.config import get_settings
 
 router = APIRouter(tags=["users"])
 
@@ -48,7 +49,24 @@ async def update_current_user(
     allowed = {"username", "profile", "preferences"}
     for key in allowed:
         if key in body:
-            setattr(user, key, body[key])
+            value = body[key]
+            if key == "profile" and isinstance(value, dict):
+                current = dict(user.profile or {})
+                managed = set(current.get("identity_managed_fields", []))
+                for field in (
+                    "first_name",
+                    "last_name",
+                    "display_name",
+                    "avatar_url",
+                ):
+                    if field in value:
+                        managed.discard(field)
+                value = {
+                    **current,
+                    **value,
+                    "identity_managed_fields": sorted(managed),
+                }
+            setattr(user, key, value)
 
     await session.commit()
     return {"status": "updated"}
@@ -60,6 +78,11 @@ async def change_password(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
+    if get_settings().auth_provider == "auth0":
+        raise HTTPException(
+            409,
+            "Password management is handled by your firm's identity provider",
+        )
     import bcrypt
 
     from cyrenza.models import UserRow
@@ -99,6 +122,11 @@ async def delete_own_account(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
+    if get_settings().auth_provider == "auth0":
+        raise HTTPException(
+            409,
+            "Account deactivation must be completed by your firm administrator",
+        )
     import bcrypt
 
     from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
@@ -120,6 +148,7 @@ async def delete_own_account(
     tenant_ws = select(WorkspaceRow.id).where(WorkspaceRow.tenant_id == auth.tenant_id)
     await session.execute(
         delete(WorkspaceMemberRow).where(
+            WorkspaceMemberRow.tenant_id == auth.tenant_id,
             WorkspaceMemberRow.user_id == user.id,
             WorkspaceMemberRow.workspace_id.in_(tenant_ws),
         )

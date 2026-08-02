@@ -75,6 +75,7 @@ def test_empty_allowlist_fails_closed():
 
 EXPECTED_PLATFORM_ROUTES = {
     ("GET", "/platform/tenants"),
+    ("POST", "/platform/tenants"),
     ("GET", "/platform/tenants/{tenant_id}/usage"),
     ("POST", "/platform/tenants/{tenant_id}/quota"),
     ("GET", "/platform/connectors/kek-status"),

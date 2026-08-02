@@ -53,6 +53,7 @@ if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
     _hermetic_settings.anthropic_transport = "api"
     _hermetic_settings.embedding_provider = "openai"
     _hermetic_settings.local_model = ""
+    _hermetic_settings.auth_provider = "local"
 
 
 @pytest_asyncio.fixture
@@ -395,9 +396,11 @@ async def test_client(agent_registry):
     mock_redis.ping = AsyncMock(return_value=True)
 
     # Override FastAPI dependencies
+    from cyrenza.db import get_identity_session as _orig_get_identity_session
     from cyrenza.db import get_redis as _orig_get_redis
     from cyrenza.db import get_session as _orig_get_session
     app.dependency_overrides[_orig_get_session] = _test_get_session
+    app.dependency_overrides[_orig_get_identity_session] = _test_get_session
     app.dependency_overrides[_orig_get_redis] = lambda: mock_redis
 
     # Also patch module-level for code that imports directly (health endpoint)

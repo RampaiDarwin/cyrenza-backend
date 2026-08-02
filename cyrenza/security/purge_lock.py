@@ -65,6 +65,7 @@ async def acquire_purge_lock(
     db: AsyncSession,
     user_id: str,
     *,
+    tenant_id: str,
     lease_seconds: int = DEFAULT_LEASE_SECONDS,
     started_by_user_id: str | None = None,
     reason: str | None = None,
@@ -88,7 +89,12 @@ async def acquire_purge_lock(
     now = _now_utc()
     lease_expires = now + timedelta(seconds=lease_seconds)
 
-    existing = await db.get(GdprPurgeLockRow, user_id)
+    existing = (await db.execute(
+        select(GdprPurgeLockRow).where(
+            GdprPurgeLockRow.tenant_id == tenant_id,
+            GdprPurgeLockRow.user_id == user_id,
+        )
+    )).scalar_one_or_none()
     if existing is not None:
         if _as_utc_aware(existing.lease_expires_at) > now:
             # Held by another active purge.
@@ -99,6 +105,7 @@ async def acquire_purge_lock(
 
     row = GdprPurgeLockRow(
         user_id=user_id,
+        tenant_id=tenant_id,
         started_at=now,
         lease_expires_at=lease_expires,
         started_by_user_id=started_by_user_id,
@@ -126,21 +133,28 @@ async def acquire_purge_lock(
     return True
 
 
-async def release_purge_lock(db: AsyncSession, user_id: str) -> None:
+async def release_purge_lock(
+    db: AsyncSession, user_id: str, *, tenant_id: str,
+) -> None:
     """Release the purge lock for *user_id*.
 
     Always succeeds — idempotent over repeated calls and tolerates
     a non-existent lock (e.g. lease already reaped by the
     reconciler).
     """
-    stmt = delete(GdprPurgeLockRow).where(GdprPurgeLockRow.user_id == user_id)
+    stmt = delete(GdprPurgeLockRow).where(
+        GdprPurgeLockRow.tenant_id == tenant_id,
+        GdprPurgeLockRow.user_id == user_id,
+    )
     result = await db.execute(stmt)
     await db.commit()
     if int(result.rowcount or 0):
         logger.info("purge_lock_released", user_id=user_id)
 
 
-async def is_purge_in_progress(db: AsyncSession, user_id: str) -> bool:
+async def is_purge_in_progress(
+    db: AsyncSession, user_id: str, *, tenant_id: str,
+) -> bool:
     """True iff an unexpired purge lock exists for *user_id*.
 
     The read path on upload endpoints consults this before touching
@@ -150,7 +164,10 @@ async def is_purge_in_progress(db: AsyncSession, user_id: str) -> bool:
     try:
         stmt = (
             select(GdprPurgeLockRow)
-            .where(GdprPurgeLockRow.user_id == user_id)
+            .where(
+                GdprPurgeLockRow.tenant_id == tenant_id,
+                GdprPurgeLockRow.user_id == user_id,
+            )
             .limit(1)
         )
         row = (await db.execute(stmt)).scalar_one_or_none()

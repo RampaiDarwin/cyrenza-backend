@@ -56,6 +56,7 @@ async def real_db():
         TenantRow,
         UserRow,
         VaultFileRow,
+        WorkspaceMemberRow,
         WorkspaceRow,
     )
     from cyrenza.security.rls import apply_rls_policies
@@ -172,6 +173,11 @@ async def real_db():
                         owner_id=f"user-{tid}", is_personal=True,
                     ))
                     await session.flush()
+                    session.add(WorkspaceMemberRow(
+                        id=f"wm-{tid}", tenant_id=tid,
+                        workspace_id=f"ws-{tid}", user_id=f"user-{tid}",
+                        role="owner",
+                    ))
                     session.add(ConversationRow(
                         id=f"conv-{tid}", tenant_id=tid, user_id=f"user-{tid}",
                         workspace_id=f"ws-{tid}", title=f"conv {tid}",
@@ -225,21 +231,29 @@ async def test_select_returns_only_active_tenant_rows(real_db):
         ConversationRow,
         MemoryRow,
         MessageRow,
+        TenantRow,
         VaultFileRow,
+        WorkspaceMemberRow,
     )
 
     _engine, session_factory = real_db
 
     set_current_tenant(TENANT_A)
     async with session_factory() as session:
-        for model in (ConversationRow, MessageRow, MemoryRow, VaultFileRow):
+        for model in (
+            TenantRow, WorkspaceMemberRow, ConversationRow, MessageRow,
+            MemoryRow, VaultFileRow,
+        ):
             ids = await _query_ids(session, model)
             assert len(ids) == 1, f"{model.__name__}: leaked rows {ids}"
             assert ids[0].endswith(TENANT_A), f"{model.__name__}: wrong row {ids}"
 
     set_current_tenant(TENANT_B)
     async with session_factory() as session:
-        for model in (ConversationRow, MessageRow, MemoryRow, VaultFileRow):
+        for model in (
+            TenantRow, WorkspaceMemberRow, ConversationRow, MessageRow,
+            MemoryRow, VaultFileRow,
+        ):
             ids = await _query_ids(session, model)
             assert len(ids) == 1
             assert ids[0].endswith(TENANT_B)
@@ -319,14 +333,15 @@ async def test_delete_cannot_touch_other_tenant_rows(real_db):
 async def test_no_tenant_context_returns_zero_rows(real_db):
     """Without a tenant context set, RLS hides everything."""
     from cyrenza.db import clear_current_tenant
-    from cyrenza.models import MemoryRow
+    from cyrenza.models import MemoryRow, TenantRow, WorkspaceMemberRow
 
     _engine, session_factory = real_db
     clear_current_tenant()
 
     async with session_factory() as session:
-        ids = await _query_ids(session, MemoryRow)
-        assert ids == [], "Rows leaked with no tenant context"
+        for model in (TenantRow, WorkspaceMemberRow, MemoryRow):
+            ids = await _query_ids(session, model)
+            assert ids == [], f"{model.__name__} leaked with no tenant context"
 
 
 @pytest.mark.asyncio

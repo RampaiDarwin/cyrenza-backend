@@ -119,7 +119,17 @@ class Settings(BaseSettings):
     auth0_domain: str = ""
     auth0_audience: str = ""
     auth0_platform_org_id: str = ""
+    auth0_identity_claim: str = "https://api.cyrenza.com/identity"
     auth0_jwks_cache_seconds: int = 300
+    # A dedicated M2M application owns Organization invitation lifecycle.
+    # These credentials must not be shared with the browser application.
+    auth0_management_client_id: str = ""
+    auth0_management_client_secret: str = ""
+    auth0_application_client_id: str = ""
+    # Comma-separated Auth0 connection IDs approved for newly provisioned
+    # customer Organizations (for example Google Workspace or an enterprise
+    # SSO connection). Membership-on-login and public signup stay disabled.
+    auth0_organization_connection_ids: str = ""
 
     # --- Platform-operator + dev-auth security (remediation Phase 0.1) ---
     # Platform-operator identity is SEPARATE from tenant role. Only the emails

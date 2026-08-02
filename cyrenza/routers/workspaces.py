@@ -23,7 +23,7 @@ async def list_workspaces(
         select(WorkspaceRow)
         .where(
             WorkspaceRow.tenant_id == auth.tenant_id,
-            WorkspaceRow.is_active == True,
+            WorkspaceRow.is_active.is_(True),
         )
         .order_by(WorkspaceRow.created_at.desc())
     )
@@ -70,6 +70,7 @@ async def create_workspace(
     session.add(workspace)
 
     member = WorkspaceMemberRow(
+        tenant_id=auth.tenant_id,
         workspace_id=workspace_id,
         user_id=auth.user_id,
         role="owner",
@@ -173,6 +174,7 @@ async def list_workspace_members(
         select(WorkspaceMemberRow, UserRow)
         .join(UserRow, WorkspaceMemberRow.user_id == UserRow.id)
         .where(WorkspaceMemberRow.workspace_id == workspace_id)
+        .where(WorkspaceMemberRow.tenant_id == auth.tenant_id)
     )
     result = await session.execute(stmt)
     return [
@@ -221,6 +223,7 @@ async def add_workspace_member(
         raise HTTPException(404, "User not found in this organization")
 
     stmt = select(WorkspaceMemberRow).where(
+        WorkspaceMemberRow.tenant_id == auth.tenant_id,
         WorkspaceMemberRow.workspace_id == workspace_id,
         WorkspaceMemberRow.user_id == user.id,
     )
@@ -229,6 +232,7 @@ async def add_workspace_member(
         raise HTTPException(409, "User is already a member")
 
     member = WorkspaceMemberRow(
+        tenant_id=auth.tenant_id,
         workspace_id=workspace_id,
         user_id=user.id,
         role=role,

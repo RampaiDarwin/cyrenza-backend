@@ -1,0 +1,33 @@
+"""The checked-in Auth0 development contract is non-secret and unambiguous."""
+
+import json
+from pathlib import Path
+
+CONTRACT = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "auth0"
+    / "development_contract.json"
+)
+
+
+def test_development_contract_separates_contact_and_human_identity() -> None:
+    contract = json.loads(CONTRACT.read_text())
+    identity = contract["identity_validation"]
+
+    assert identity["human_owner_email"] == "darwin@cyrenza.com"
+    assert identity["administrative_contact_email"] == "mail@cyrenza.com"
+    assert identity["administrative_contact_is_application_user"] is False
+
+
+def test_development_contract_contains_no_secret_material() -> None:
+    content = CONTRACT.read_text().lower()
+    for forbidden in ("client_secret", "access_token", "refresh_token", "password"):
+        assert forbidden not in content
+
+
+def test_development_management_scope_set_is_exact() -> None:
+    from cyrenza.auth.auth0_management import REQUIRED_MANAGEMENT_SCOPES
+
+    contract = json.loads(CONTRACT.read_text())
+    assert set(contract["management_scopes"]) == REQUIRED_MANAGEMENT_SCOPES

@@ -69,6 +69,7 @@ async def _seed_workspace(
         if add_member_user_id is not None:
             session.add(
                 WorkspaceMemberRow(
+                    tenant_id=tenant_id,
                     workspace_id=workspace_id,
                     user_id=add_member_user_id,
                     role="member",

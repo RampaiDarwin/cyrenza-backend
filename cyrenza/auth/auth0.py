@@ -9,18 +9,23 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 import jwt
 from fastapi import HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.auth.middleware import AuthContext
 from cyrenza.config import Settings, get_settings
 from cyrenza.observability.log_context import bind_tenant_context
 
 PLATFORM_PERMISSION = "cyrenza:platform:operate"
+_PROFILE_FIELDS = ("first_name", "last_name", "display_name", "avatar_url")
+_LOGIN_TOUCH_INTERVAL = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -29,6 +34,11 @@ class Auth0Claims:
     organization_id: str
     email: str
     email_verified: bool
+    first_name: str
+    last_name: str
+    display_name: str
+    avatar_url: str
+    connection: str
     permissions: tuple[str, ...]
     token_id: str
 
@@ -38,6 +48,28 @@ def _issuer(settings: Settings) -> str:
     if not domain:
         raise RuntimeError("AUTH0_DOMAIN is required")
     return f"https://{domain}/"
+
+
+def _clean_text(value: Any, *, limit: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    return " ".join(value.strip().split())[:limit]
+
+
+def _clean_avatar_url(value: Any) -> str:
+    url = _clean_text(value, limit=2048)
+    if not url:
+        return ""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc or parsed.username:
+        return ""
+    return url
+
+
+def _identity_payload(payload: dict[str, Any], settings: Settings) -> dict[str, Any]:
+    claim_name = settings.auth0_identity_claim.strip()
+    identity = payload.get(claim_name) if claim_name else None
+    return identity if isinstance(identity, dict) else {}
 
 
 def validate_auth0_token(
@@ -79,11 +111,36 @@ def validate_auth0_token(
     if not isinstance(raw_permissions, list):
         raise HTTPException(401, "Invalid Auth0 permissions claim")
 
+    identity = _identity_payload(payload, settings)
     return Auth0Claims(
         subject=str(payload["sub"]),
         organization_id=organization_id,
-        email=str(payload.get("email") or ""),
-        email_verified=bool(payload.get("email_verified", False)),
+        email=_clean_text(
+            identity.get("email") or payload.get("email"),
+            limit=255,
+        ).lower(),
+        email_verified=bool(
+            identity.get("email_verified", payload.get("email_verified", False))
+        ),
+        first_name=_clean_text(
+            identity.get("given_name") or payload.get("given_name"),
+            limit=100,
+        ),
+        last_name=_clean_text(
+            identity.get("family_name") or payload.get("family_name"),
+            limit=100,
+        ),
+        display_name=_clean_text(
+            identity.get("name") or payload.get("name"),
+            limit=200,
+        ),
+        avatar_url=_clean_avatar_url(
+            identity.get("picture") or payload.get("picture"),
+        ),
+        connection=_clean_text(
+            identity.get("connection") or payload.get("connection"),
+            limit=100,
+        ),
         permissions=tuple(
             permission for permission in raw_permissions
             if isinstance(permission, str)
@@ -101,15 +158,30 @@ class Auth0JWKSCache:
         self._domain = ""
         self._lock = asyncio.Lock()
 
-    async def get(self, settings: Settings) -> dict[str, Any]:
+    async def get(
+        self,
+        settings: Settings,
+        *,
+        force_refresh: bool = False,
+    ) -> dict[str, Any]:
         domain = settings.auth0_domain.strip().removeprefix("https://").rstrip("/")
         now = time.monotonic()
-        if self._jwks is not None and self._domain == domain and now < self._expires_at:
+        if (
+            not force_refresh
+            and self._jwks is not None
+            and self._domain == domain
+            and now < self._expires_at
+        ):
             return self._jwks
 
         async with self._lock:
             now = time.monotonic()
-            if self._jwks is not None and self._domain == domain and now < self._expires_at:
+            if (
+                not force_refresh
+                and self._jwks is not None
+                and self._domain == domain
+                and now < self._expires_at
+            ):
                 return self._jwks
             if not domain:
                 raise RuntimeError("AUTH0_DOMAIN is required")
@@ -131,33 +203,224 @@ class Auth0JWKSCache:
 _jwks_cache = Auth0JWKSCache()
 
 
+def _profile_updates(
+    user_profile: dict[str, Any],
+    claims: Auth0Claims,
+) -> dict[str, Any]:
+    """Apply Auth0-managed profile fields without overwriting user edits."""
+    profile = dict(user_profile or {})
+    managed = {
+        field for field in profile.get("identity_managed_fields", [])
+        if field in _PROFILE_FIELDS
+    }
+    claim_values = {
+        "first_name": claims.first_name,
+        "last_name": claims.last_name,
+        "display_name": claims.display_name,
+        "avatar_url": claims.avatar_url,
+    }
+    for field, value in claim_values.items():
+        if value and (not profile.get(field) or field in managed):
+            profile[field] = value
+            managed.add(field)
+
+    profile["identity_provider"] = "auth0"
+    if claims.connection:
+        profile["identity_connection"] = claims.connection
+    profile["identity_managed_fields"] = sorted(managed)
+    return profile
+
+
+async def resolve_auth0_identity(
+    session: AsyncSession,
+    claims: Auth0Claims,
+) -> tuple[Any, Any, tuple[str, ...]]:
+    """Resolve a linked identity or claim a valid pending firm invitation."""
+    from cyrenza.models import (
+        InvitationRow,
+        TenantRow,
+        UserRow,
+        WorkspaceMemberRow,
+        WorkspaceRow,
+    )
+
+    tenant = (await session.execute(
+        select(TenantRow).where(TenantRow.auth0_org_id == claims.organization_id)
+    )).scalar_one_or_none()
+    if tenant is None:
+        raise HTTPException(403, "Auth0 organization is not registered in Cyrenza")
+    if not tenant.is_active:
+        raise HTTPException(403, "Cyrenza firm is inactive")
+
+    # The Organization lookup is deliberately unscoped so it can establish
+    # the tenant boundary. Bind that boundary to this already-open identity
+    # transaction before reading RLS-protected users or invitations.
+    from cyrenza.db import set_current_tenant
+
+    set_current_tenant(tenant.id)
+    bind = session.get_bind()
+    if bind.dialect.name == "postgresql":
+        await session.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": tenant.id},
+        )
+
+    user = (await session.execute(
+        select(UserRow).where(
+            UserRow.tenant_id == tenant.id,
+            UserRow.external_id == claims.subject,
+            UserRow.identity_provider == "auth0",
+        )
+    )).scalar_one_or_none()
+    events: list[str] = []
+
+    if user is None:
+        if not claims.email or not claims.email_verified:
+            raise HTTPException(403, "A verified invited email is required")
+        now = datetime.now(UTC)
+        invitation = (await session.execute(
+            select(InvitationRow)
+            .where(
+                InvitationRow.tenant_id == tenant.id,
+                func.lower(InvitationRow.email) == claims.email,
+                InvitationRow.status == "pending",
+                InvitationRow.expires_at >= now,
+            )
+            .order_by(InvitationRow.created_at.desc())
+            .limit(1)
+        )).scalar_one_or_none()
+        if invitation is None:
+            raise HTTPException(403, "Auth0 identity is not invited to this firm")
+
+        user = (await session.execute(
+            select(UserRow).where(
+                UserRow.tenant_id == tenant.id,
+                func.lower(UserRow.email) == claims.email,
+            )
+        )).scalar_one_or_none()
+        if user is not None and (
+            user.external_id not in (None, claims.subject)
+            or user.identity_provider not in (None, "auth0")
+        ):
+            raise HTTPException(409, "Invited email is linked to another identity")
+
+        if user is None:
+            user = UserRow(
+                tenant_id=tenant.id,
+                email=claims.email,
+                username=claims.email.split("@", 1)[0],
+                external_id=claims.subject,
+                identity_provider="auth0",
+                status="active",
+                role="admin" if invitation.role == "admin" else "user",
+                email_verified=True,
+                profile={},
+            )
+            session.add(user)
+        else:
+            if user.status not in ("pending", "active"):
+                raise HTTPException(403, "Cyrenza identity is inactive")
+            user.external_id = claims.subject
+            user.identity_provider = "auth0"
+            user.status = "active"
+            user.email_verified = True
+
+        invitation.status = "accepted"
+        invitation.accepted_at = now
+        events.append("identity.provisioned")
+
+        await session.flush()
+
+    if user.status != "active":
+        raise HTTPException(403, "Cyrenza identity is inactive")
+
+    workspace_ids = (await session.execute(
+        select(WorkspaceRow.id).where(
+            WorkspaceRow.tenant_id == tenant.id,
+            WorkspaceRow.is_active.is_(True),
+            WorkspaceRow.is_personal.is_(False),
+        )
+    )).scalars().all()
+    existing_workspace_ids = set((await session.execute(
+        select(WorkspaceMemberRow.workspace_id).where(
+            WorkspaceMemberRow.tenant_id == tenant.id,
+            WorkspaceMemberRow.user_id == user.id,
+            WorkspaceMemberRow.workspace_id.in_(workspace_ids),
+        )
+    )).scalars().all()) if workspace_ids else set()
+    workspace_role = (
+        "admin" if user.role in ("owner", "admin") else "editor"
+    )
+    for workspace_id in workspace_ids:
+        if workspace_id not in existing_workspace_ids:
+            session.add(WorkspaceMemberRow(
+                tenant_id=tenant.id,
+                workspace_id=workspace_id,
+                user_id=user.id,
+                role=workspace_role,
+            ))
+    if workspace_ids and existing_workspace_ids != set(workspace_ids):
+        events.append("identity.workspace_membership_provisioned")
+
+    updated_profile = _profile_updates(user.profile or {}, claims)
+    if updated_profile != (user.profile or {}):
+        user.profile = updated_profile
+        events.append("identity.profile_synced")
+
+    if claims.email_verified and claims.email:
+        if user.email.lower() != claims.email:
+            collision = (await session.execute(
+                select(UserRow.id).where(
+                    UserRow.tenant_id == tenant.id,
+                    func.lower(UserRow.email) == claims.email,
+                    UserRow.id != user.id,
+                )
+            )).scalar_one_or_none()
+            if collision is not None:
+                raise HTTPException(409, "Verified email belongs to another user")
+            user.email = claims.email
+            events.append("identity.email_synced")
+        user.email_verified = True
+
+    now = datetime.now(UTC)
+    if (
+        user.last_login_at is None
+        or now - user.last_login_at >= _LOGIN_TOUCH_INTERVAL
+    ):
+        user.last_login_at = now
+    await session.commit()
+    return user, tenant, tuple(events)
+
+
 async def authenticate_auth0_request(token: str, request: Request) -> AuthContext:
     """Authenticate Auth0 and resolve its subject to an active Cyrenza user."""
     from cyrenza.db import get_identity_session_factory, set_current_tenant
-    from cyrenza.models import TenantRow, UserRow
-
     settings = get_settings()
-    claims = validate_auth0_token(
-        token,
-        settings=settings,
-        jwks=await _jwks_cache.get(settings),
-    )
-    async with get_identity_session_factory()() as session:
-        result = await session.execute(
-            select(UserRow, TenantRow)
-            .join(TenantRow, TenantRow.id == UserRow.tenant_id)
-            .where(
-                TenantRow.auth0_org_id == claims.organization_id,
-                UserRow.external_id == claims.subject,
-                UserRow.identity_provider == "auth0",
-            )
+    jwks = await _jwks_cache.get(settings)
+    try:
+        claims = validate_auth0_token(token, settings=settings, jwks=jwks)
+    except HTTPException as exc:
+        # Auth0 can rotate signing keys before the bounded cache expires. Retry
+        # exactly once only when the presented kid is absent from the cache;
+        # malformed tokens and known-key signature failures remain immediate
+        # authentication failures.
+        try:
+            token_kid = jwt.get_unverified_header(token).get("kid")
+        except jwt.PyJWTError:
+            token_kid = None
+        known_kids = {
+            key.get("kid") for key in jwks.get("keys", [])
+            if isinstance(key, dict)
+        }
+        if exc.status_code != 401 or not token_kid or token_kid in known_kids:
+            raise
+        claims = validate_auth0_token(
+            token,
+            settings=settings,
+            jwks=await _jwks_cache.get(settings, force_refresh=True),
         )
-        row = result.one_or_none()
-        if row is None:
-            raise HTTPException(403, "Auth0 identity is not provisioned in Cyrenza")
-        user, tenant = row
-        if not tenant.is_active or user.status != "active":
-            raise HTTPException(403, "Cyrenza identity is inactive")
+    async with get_identity_session_factory()() as session:
+        user, tenant, identity_events = await resolve_auth0_identity(session, claims)
 
         principal_type = "human"
         if claims.organization_id == settings.auth0_platform_org_id:
@@ -177,6 +440,29 @@ async def authenticate_auth0_request(token: str, request: Request) -> AuthContex
         )
         set_current_tenant(tenant.id)
         bind_tenant_context(tenant.id, user.id)
+        if identity_events:
+            from cyrenza.db import get_session_factory
+            from cyrenza.security.audit import log_security_event
+
+            async with get_session_factory()() as audit_session:
+                for event_type in identity_events:
+                    await log_security_event(
+                        event_type,
+                        tenant.id,
+                        user.id,
+                        actor_email=user.email,
+                        principal_type=principal_type,
+                        credential_id=claims.token_id or None,
+                        resource_type="user",
+                        resource_id=user.id,
+                        request_id=auth.request_id or None,
+                        details={
+                            "auth0_org_id": claims.organization_id,
+                            "connection": claims.connection,
+                        },
+                        db=audit_session,
+                    )
+                await audit_session.commit()
         return auth
 
 
@@ -185,5 +471,6 @@ __all__ = [
     "Auth0JWKSCache",
     "PLATFORM_PERMISSION",
     "authenticate_auth0_request",
+    "resolve_auth0_identity",
     "validate_auth0_token",
 ]

@@ -52,6 +52,7 @@ _TENANT_SCOPED_TABLES = [
     "firm_house_style",
     "firm_knowledge_ingest_queue",
     "folder_classifications",
+    "gdpr_purge_locks",
     "invitations",
     "lease_records",
     "memories",
@@ -75,6 +76,7 @@ _TENANT_SCOPED_TABLES = [
     "vault_document_pages",
     "vault_folders",
     "walls",
+    "workspace_members",
     "workspaces",
 ]
 
@@ -84,23 +86,32 @@ _SYSTEM_DATABASE_ROLES = {
     "platform": "cyrenza_platform",
 }
 
+# The firm root row is tenant-owned but uses its primary key, not tenant_id,
+# as the RLS boundary.
+_TENANT_ROOT_TABLES = {"tenants": "id"}
+_RLS_PROTECTED_TABLES = tuple(_TENANT_SCOPED_TABLES) + tuple(_TENANT_ROOT_TABLES)
+
 # Identity can only discover credentials before tenant context is known.
-_IDENTITY_TABLES = {"api_keys", "invitations", "users"}
+_IDENTITY_TABLES = {"api_keys", "invitations", "tenants", "users"}
 
 # Platform access is deliberately limited to the data used by /v1/platform.
 _PLATFORM_TABLES = {
     "connector_configs",
     "connector_sync_logs",
     "tenant_quotas",
+    "tenants",
     "upload_byte_ledger",
     "usage_events",
     "users",
+    "invitations",
+    "security_audit_events",
+    "workspaces",
 }
 
 
 def expected_rls_policies() -> set[tuple[str, str]]:
     expected: set[tuple[str, str]] = set()
-    for table in _TENANT_SCOPED_TABLES:
+    for table in _RLS_PROTECTED_TABLES:
         expected.add((table, f"{table}_tenant_isolation"))
         expected.add((table, f"{table}_worker_access"))
         if table in _IDENTITY_TABLES:
@@ -123,7 +134,7 @@ async def apply_rls_policies(engine: AsyncEngine) -> int:
     applied = 0
 
     async with engine.begin() as conn:
-        for table in _TENANT_SCOPED_TABLES:
+        for table in _RLS_PROTECTED_TABLES:
             try:
                 # Check if table exists before applying
                 result = await conn.execute(text(
@@ -146,14 +157,18 @@ async def apply_rls_policies(engine: AsyncEngine) -> int:
             except Exception as e:
                 logger.warning("rls_policy_failed", table=table, error=str(e)[:200])
 
-    logger.info("rls_policies_applied", count=applied, total_tables=len(_TENANT_SCOPED_TABLES))
+    logger.info("rls_policies_applied", count=applied, total_tables=len(_RLS_PROTECTED_TABLES))
     return applied
 
 
 def rls_policy_statements(table: str) -> tuple[str, ...]:
     """DDL statements applied by the separately privileged migration path."""
-    if table not in _TENANT_SCOPED_TABLES:
+    if table not in _RLS_PROTECTED_TABLES:
         raise ValueError(f"Unknown tenant-scoped table: {table}")
+    tenant_column = _TENANT_ROOT_TABLES.get(table, "tenant_id")
+    tenant_predicate = (
+        f"{tenant_column} = current_setting('app.current_tenant_id', true)"
+    )
     statements = [
         f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY",
         f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY",
@@ -161,8 +176,8 @@ def rls_policy_statements(table: str) -> tuple[str, ...]:
         (
             f"CREATE POLICY {table}_tenant_isolation ON {table} "
             "FOR ALL "
-            "USING (tenant_id = current_setting('app.current_tenant_id', true)) "
-            "WITH CHECK (tenant_id = current_setting('app.current_tenant_id', true))"
+            f"USING ({tenant_predicate}) "
+            f"WITH CHECK ({tenant_predicate})"
         ),
         f"DROP POLICY IF EXISTS {table}_admin_bypass ON {table}",
         f"DROP POLICY IF EXISTS {table}_worker_access ON {table}",

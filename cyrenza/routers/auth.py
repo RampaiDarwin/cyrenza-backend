@@ -1,5 +1,6 @@
-"""Auth endpoints — login, signup, token refresh, accept invite."""
+"""Authentication and firm-onboarding endpoints."""
 
+import hashlib
 import uuid
 from datetime import UTC, datetime
 
@@ -7,9 +8,41 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from cyrenza.app_deps import get_identity_session, get_redis, get_session, settings
 from cyrenza.app_utils import check_rate_limit
-from cyrenza.auth.models import LoginRequest, RefreshRequest, SignupRequest, TokenResponse
+from cyrenza.auth.models import (
+    LoginRequest,
+    RefreshRequest,
+    SignupRequest,
+    TokenResponse,
+)
+from cyrenza.auth.onboarding import get_firm_invitation
 
 router = APIRouter(tags=["auth"])
+
+
+def _require_local_auth() -> None:
+    if (
+        settings.auth_provider != "local"
+        or settings.environment not in ("development", "test")
+    ):
+        raise HTTPException(404, "Not found")
+
+
+@router.get("/auth/invitations/{token}")
+async def inspect_auth0_invitation(
+    token: str,
+    session=Depends(get_identity_session),
+):
+    """Present the firm identity attached to a capability-bearing invite link."""
+    token_key = hashlib.sha256(token.encode()).hexdigest()
+    await check_rate_limit(
+        f"auth-invitation:{token_key}",
+        max_requests=30,
+        window_seconds=60,
+    )
+    invitation = await get_firm_invitation(session, token)
+    if invitation is None:
+        raise HTTPException(404, "Invitation not found")
+    return invitation
 
 
 @router.get("/auth/dev-token", response_model=TokenResponse)
@@ -20,7 +53,11 @@ async def dev_token(session=Depends(get_identity_session)):
     password-less login. Consumed by the admin app's auto-login on first
     page load and by the workspace app's dev preview routes.
     """
-    if settings.environment != "development":
+    if (
+        settings.environment != "development"
+        or settings.auth_provider != "local"
+        or not settings.allow_dev_auth
+    ):
         raise HTTPException(404, "Not found")
 
     from sqlalchemy import select
@@ -40,7 +77,7 @@ async def dev_token(session=Depends(get_identity_session)):
     try:
         login_tenant_id = validate_tenant_id(user.tenant_id)
     except InvalidTenantIDError:
-        raise HTTPException(500, "dev user has invalid tenant binding")
+        raise HTTPException(500, "dev user has invalid tenant binding") from None
 
     set_current_tenant(login_tenant_id)
     token = create_token(
@@ -65,6 +102,7 @@ async def dev_token(session=Depends(get_identity_session)):
 
 @router.post("/auth/login", response_model=TokenResponse)
 async def login(body: LoginRequest, session=Depends(get_identity_session)):
+    _require_local_auth()
     import bcrypt
     from sqlalchemy import select
 
@@ -89,7 +127,10 @@ async def login(body: LoginRequest, session=Depends(get_identity_session)):
     if not user:
         raise HTTPException(401, "Invalid email or password")
 
-    if not bcrypt.checkpw(body.password.encode(), user.password_hash.encode()):
+    if not user.password_hash or not bcrypt.checkpw(
+        body.password.encode(),
+        user.password_hash.encode(),
+    ):
         raise HTTPException(401, "Invalid email or password")
 
     if user.status != "active":
@@ -98,7 +139,7 @@ async def login(body: LoginRequest, session=Depends(get_identity_session)):
     try:
         login_tenant_id = validate_tenant_id(user.tenant_id)
     except InvalidTenantIDError:
-        raise HTTPException(401, "Account has invalid tenant binding")
+        raise HTTPException(401, "Account has invalid tenant binding") from None
 
     set_current_tenant(login_tenant_id)
 
@@ -127,6 +168,7 @@ async def login(body: LoginRequest, session=Depends(get_identity_session)):
 
 @router.post("/auth/signup", response_model=TokenResponse, status_code=201)
 async def signup(body: SignupRequest, session=Depends(get_identity_session)):
+    _require_local_auth()
     import bcrypt
     from sqlalchemy.exc import IntegrityError
 
@@ -195,7 +237,10 @@ async def signup(body: SignupRequest, session=Depends(get_identity_session)):
         await session.commit()
     except IntegrityError:
         await session.rollback()
-        raise HTTPException(400, "Unable to create account. Please check your details and try again.")
+        raise HTTPException(
+            400,
+            "Unable to create account. Please check your details and try again.",
+        ) from None
 
     token = create_token(
         user_id=user_id,
@@ -222,6 +267,7 @@ async def refresh_token(
     body: RefreshRequest,
     session=Depends(get_session),
 ):
+    _require_local_auth()
     from cyrenza.auth.middleware import create_refresh_token, create_token, validate_refresh_token
     from cyrenza.db import set_current_tenant
     from cyrenza.exceptions import InvalidTenantIDError
@@ -237,7 +283,10 @@ async def refresh_token(
     try:
         tenant_id = validate_tenant_id(raw_tenant_id)
     except InvalidTenantIDError:
-        raise HTTPException(401, "Invalid refresh token: tenant_id format")
+        raise HTTPException(
+            401,
+            "Invalid refresh token: tenant_id format",
+        ) from None
 
     set_current_tenant(tenant_id)
 
@@ -278,6 +327,7 @@ async def logout(body: RefreshRequest, all_sessions: bool = False):
     ``all_sessions=true`` additionally fires the access-token kill switch for
     the token's user (sign out everywhere).
     """
+    _require_local_auth()
     from cyrenza.auth.middleware import revoke_all_sessions, revoke_refresh_token
 
     revoked = await revoke_refresh_token(body.refresh_token, get_redis())
@@ -305,6 +355,7 @@ async def accept_invite(
     body: __import__("cyrenza.auth.models", fromlist=["AcceptInviteRequest"]).AcceptInviteRequest,
     session=Depends(get_identity_session),
 ):
+    _require_local_auth()
     import bcrypt
     from sqlalchemy import select
 
@@ -327,7 +378,7 @@ async def accept_invite(
     try:
         invite_tenant_id = validate_tenant_id(inv.tenant_id)
     except InvalidTenantIDError:
-        raise HTTPException(400, "Invitation has invalid tenant binding")
+        raise HTTPException(400, "Invitation has invalid tenant binding") from None
 
     set_current_tenant(invite_tenant_id)
 

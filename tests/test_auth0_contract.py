@@ -10,8 +10,14 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException
+from sqlalchemy import select
 
-from cyrenza.auth.auth0 import PLATFORM_PERMISSION, validate_auth0_token
+from cyrenza.auth.auth0 import (
+    PLATFORM_PERMISSION,
+    Auth0JWKSCache,
+    resolve_auth0_identity,
+    validate_auth0_token,
+)
 
 
 def _b64url(value: int) -> str:
@@ -23,6 +29,8 @@ def _b64url(value: int) -> str:
 class _Settings:
     auth0_domain: str = "tenant.eu.auth0.com"
     auth0_audience: str = "https://api.cyrenza.com"
+    auth0_identity_claim: str = "https://api.cyrenza.com/identity"
+    auth0_jwks_cache_seconds: int = 300
 
 
 @pytest.fixture
@@ -76,6 +84,47 @@ def test_valid_token_requires_and_returns_organization(auth0_signing_material):
     assert claims.permissions == ("deals:read",)
 
 
+def test_namespaced_identity_profile_is_normalized(auth0_signing_material):
+    private_key, jwks = auth0_signing_material
+    claims = validate_auth0_token(
+        _token(
+            private_key,
+            **{
+                "https://api.cyrenza.com/identity": {
+                    "email": " Analyst@Example.com ",
+                    "email_verified": True,
+                    "given_name": "  Ada ",
+                    "family_name": " Lovelace ",
+                    "name": " Ada   Lovelace ",
+                    "picture": "https://images.example.com/ada.jpg",
+                    "connection": "google-oauth2",
+                },
+            },
+        ),
+        settings=_Settings(),  # type: ignore[arg-type]
+        jwks=jwks,
+    )
+
+    assert claims.email == "analyst@example.com"
+    assert claims.email_verified is True
+    assert claims.first_name == "Ada"
+    assert claims.last_name == "Lovelace"
+    assert claims.display_name == "Ada Lovelace"
+    assert claims.avatar_url == "https://images.example.com/ada.jpg"
+    assert claims.connection == "google-oauth2"
+
+
+def test_insecure_avatar_url_is_ignored(auth0_signing_material):
+    private_key, jwks = auth0_signing_material
+    claims = validate_auth0_token(
+        _token(private_key, picture="http://images.example.com/ada.jpg"),
+        settings=_Settings(),  # type: ignore[arg-type]
+        jwks=jwks,
+    )
+
+    assert claims.avatar_url == ""
+
+
 def test_token_without_organization_is_rejected(auth0_signing_material):
     private_key, jwks = auth0_signing_material
     with pytest.raises(HTTPException) as exc:
@@ -99,3 +148,275 @@ def test_wrong_audience_is_rejected(auth0_signing_material):
 
 def test_platform_permission_name_is_stable():
     assert PLATFORM_PERMISSION == "cyrenza:platform:operate"
+
+
+@pytest.mark.asyncio
+async def test_pending_invitation_provisions_auth0_identity(
+    db_session,
+    auth0_signing_material,
+):
+    from cyrenza.db import clear_current_tenant, get_current_tenant
+    from cyrenza.models import (
+        InvitationRow,
+        TenantRow,
+        UserRow,
+        WorkspaceMemberRow,
+        WorkspaceRow,
+    )
+
+    tenant = TenantRow(
+        name="Example Firm",
+        slug="example-firm",
+        auth0_org_id="org_firm_1",
+    )
+    db_session.add(tenant)
+    await db_session.flush()
+    inviter = UserRow(
+        tenant_id=tenant.id,
+        email="owner@example.com",
+        username="owner",
+        status="active",
+        role="admin",
+    )
+    db_session.add(inviter)
+    await db_session.flush()
+    workspace = WorkspaceRow(
+        tenant_id=tenant.id,
+        name="Example Firm Workspace",
+        slug="example-firm-workspace",
+        owner_id=inviter.id,
+    )
+    db_session.add(workspace)
+    await db_session.flush()
+    invitation = InvitationRow(
+        tenant_id=tenant.id,
+        email="analyst@example.com",
+        role="member",
+        invited_by=inviter.id,
+        token="invitation-token",
+        expires_at=datetime.now(UTC) + timedelta(days=1),
+    )
+    db_session.add(invitation)
+    await db_session.commit()
+
+    private_key, jwks = auth0_signing_material
+    claims = validate_auth0_token(
+        _token(
+            private_key,
+            email_verified=True,
+            **{
+                "https://api.cyrenza.com/identity": {
+                    "email": "analyst@example.com",
+                    "email_verified": True,
+                    "given_name": "Ada",
+                    "family_name": "Lovelace",
+                    "name": "Ada Lovelace",
+                    "picture": "https://images.example.com/ada.jpg",
+                    "connection": "google-oauth2",
+                },
+            },
+        ),
+        settings=_Settings(),  # type: ignore[arg-type]
+        jwks=jwks,
+    )
+    user, resolved_tenant, events = await resolve_auth0_identity(
+        db_session,
+        claims,
+    )
+
+    assert resolved_tenant.id == tenant.id
+    assert user.external_id == "auth0|user-1"
+    assert user.identity_provider == "auth0"
+    assert user.profile["first_name"] == "Ada"
+    assert user.profile["last_name"] == "Lovelace"
+    assert user.profile["avatar_url"] == "https://images.example.com/ada.jpg"
+    assert invitation.status == "accepted"
+    assert get_current_tenant() == tenant.id
+    assert "identity.provisioned" in events
+    assert "identity.profile_synced" in events
+    assert "identity.workspace_membership_provisioned" in events
+    membership = (await db_session.execute(
+        select(WorkspaceMemberRow).where(
+            WorkspaceMemberRow.workspace_id == workspace.id,
+            WorkspaceMemberRow.user_id == user.id,
+        )
+    )).scalar_one()
+    assert membership.role == "editor"
+    clear_current_tenant()
+
+
+@pytest.mark.asyncio
+async def test_uninvited_auth0_identity_is_rejected(
+    db_session,
+    auth0_signing_material,
+):
+    from cyrenza.models import TenantRow
+
+    db_session.add(TenantRow(
+        name="Example Firm",
+        slug="example-firm",
+        auth0_org_id="org_firm_1",
+    ))
+    await db_session.commit()
+
+    private_key, jwks = auth0_signing_material
+    claims = validate_auth0_token(
+        _token(private_key, email_verified=True),
+        settings=_Settings(),  # type: ignore[arg-type]
+        jwks=jwks,
+    )
+    with pytest.raises(HTTPException) as exc:
+        await resolve_auth0_identity(db_session, claims)
+
+    assert exc.value.status_code == 403
+    assert "not invited" in exc.value.detail
+
+
+@pytest.mark.asyncio
+async def test_existing_auth0_identity_reconciles_firm_workspace_membership(
+    db_session,
+    auth0_signing_material,
+):
+    from cyrenza.models import (
+        TenantRow,
+        UserRow,
+        WorkspaceMemberRow,
+        WorkspaceRow,
+    )
+
+    tenant = TenantRow(
+        name="Example Firm",
+        slug="example-firm",
+        auth0_org_id="org_firm_1",
+    )
+    db_session.add(tenant)
+    await db_session.flush()
+    user = UserRow(
+        tenant_id=tenant.id,
+        email="analyst@example.com",
+        username="analyst",
+        external_id="auth0|user-1",
+        identity_provider="auth0",
+        status="active",
+        role="user",
+    )
+    db_session.add(user)
+    await db_session.flush()
+    workspace = WorkspaceRow(
+        tenant_id=tenant.id,
+        name="Example Firm Workspace",
+        slug="example-firm-workspace",
+        owner_id=user.id,
+    )
+    db_session.add(workspace)
+    await db_session.commit()
+
+    private_key, jwks = auth0_signing_material
+    claims = validate_auth0_token(
+        _token(private_key, email_verified=True),
+        settings=_Settings(),  # type: ignore[arg-type]
+        jwks=jwks,
+    )
+    resolved_user, _, events = await resolve_auth0_identity(db_session, claims)
+
+    membership = (await db_session.execute(
+        select(WorkspaceMemberRow).where(
+            WorkspaceMemberRow.workspace_id == workspace.id,
+            WorkspaceMemberRow.user_id == resolved_user.id,
+        )
+    )).scalar_one()
+    assert membership.role == "editor"
+    assert "identity.workspace_membership_provisioned" in events
+
+
+@pytest.mark.asyncio
+async def test_same_auth0_subject_resolves_by_organization(
+    db_session,
+    auth0_signing_material,
+):
+    from cyrenza.models import TenantRow, UserRow
+
+    firm_one = TenantRow(
+        name="Firm One",
+        slug="firm-one",
+        auth0_org_id="org_firm_1",
+    )
+    firm_two = TenantRow(
+        name="Firm Two",
+        slug="firm-two",
+        auth0_org_id="org_firm_2",
+    )
+    db_session.add_all([firm_one, firm_two])
+    await db_session.flush()
+    user_one = UserRow(
+        tenant_id=firm_one.id,
+        email="analyst@one.example",
+        username="analyst",
+        external_id="auth0|user-1",
+        identity_provider="auth0",
+        status="active",
+    )
+    user_two = UserRow(
+        tenant_id=firm_two.id,
+        email="analyst@two.example",
+        username="analyst",
+        external_id="auth0|user-1",
+        identity_provider="auth0",
+        status="active",
+    )
+    db_session.add_all([user_one, user_two])
+    await db_session.commit()
+
+    private_key, jwks = auth0_signing_material
+    claims = validate_auth0_token(
+        _token(private_key, org_id="org_firm_2"),
+        settings=_Settings(),  # type: ignore[arg-type]
+        jwks=jwks,
+    )
+    resolved_user, resolved_tenant, _events = await resolve_auth0_identity(
+        db_session,
+        claims,
+    )
+
+    assert resolved_tenant.id == firm_two.id
+    assert resolved_user.id == user_two.id
+
+
+@pytest.mark.asyncio
+async def test_jwks_cache_can_be_forced_to_refresh(monkeypatch):
+    responses = [
+        {"keys": [{"kid": "old-key"}]},
+        {"keys": [{"kid": "new-key"}]},
+    ]
+
+    class _Response:
+        def __init__(self, body):
+            self._body = body
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return self._body
+
+    class _Client:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def get(self, _url):
+            return _Response(responses.pop(0))
+
+    monkeypatch.setattr("cyrenza.auth.auth0.httpx.AsyncClient", lambda **_kwargs: _Client())
+    cache = Auth0JWKSCache()
+    settings = _Settings()
+
+    first = await cache.get(settings)  # type: ignore[arg-type]
+    cached = await cache.get(settings)  # type: ignore[arg-type]
+    rotated = await cache.get(settings, force_refresh=True)  # type: ignore[arg-type]
+
+    assert first == cached
+    assert first["keys"][0]["kid"] == "old-key"
+    assert rotated["keys"][0]["kid"] == "new-key"

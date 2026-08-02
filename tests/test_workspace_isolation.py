@@ -79,9 +79,11 @@ async def _add_member(
     workspace_id: str,
     user_id: str,
     role: str = WorkspaceRole.VIEWER.value,
+    tenant_id: str = "tenant-1",
 ) -> WorkspaceMemberRow:
     member = WorkspaceMemberRow(
         id=str(uuid.uuid4()),
+        tenant_id=tenant_id,
         workspace_id=workspace_id,
         user_id=user_id,
         role=role,

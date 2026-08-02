@@ -364,14 +364,14 @@ class TestB4PurgeLock:
     @pytest.mark.asyncio
     async def test_acquire_returns_true_first_time(self, db_session):
         from cyrenza.security.purge_lock import acquire_purge_lock
-        ok = await acquire_purge_lock(db_session, "user-1")
+        ok = await acquire_purge_lock(db_session, "user-1", tenant_id="t1")
         assert ok is True
 
     @pytest.mark.asyncio
     async def test_concurrent_acquire_second_returns_false(self, db_session):
         from cyrenza.security.purge_lock import acquire_purge_lock
-        first = await acquire_purge_lock(db_session, "user-2")
-        second = await acquire_purge_lock(db_session, "user-2")
+        first = await acquire_purge_lock(db_session, "user-2", tenant_id="t1")
+        second = await acquire_purge_lock(db_session, "user-2", tenant_id="t1")
         assert first is True
         assert second is False
 
@@ -381,9 +381,13 @@ class TestB4PurgeLock:
             acquire_purge_lock,
             release_purge_lock,
         )
-        assert await acquire_purge_lock(db_session, "user-3") is True
-        await release_purge_lock(db_session, "user-3")
-        assert await acquire_purge_lock(db_session, "user-3") is True
+        assert await acquire_purge_lock(
+            db_session, "user-3", tenant_id="t1",
+        ) is True
+        await release_purge_lock(db_session, "user-3", tenant_id="t1")
+        assert await acquire_purge_lock(
+            db_session, "user-3", tenant_id="t1",
+        ) is True
 
     @pytest.mark.asyncio
     async def test_expired_lease_reclaimed(self, db_session):
@@ -394,12 +398,15 @@ class TestB4PurgeLock:
 
         stale = GdprPurgeLockRow(
             user_id="user-stale",
+            tenant_id="t1",
             lease_expires_at=datetime.now(UTC) - timedelta(minutes=5),
         )
         db_session.add(stale)
         await db_session.commit()
 
-        ok = await acquire_purge_lock(db_session, "user-stale")
+        ok = await acquire_purge_lock(
+            db_session, "user-stale", tenant_id="t1",
+        )
         assert ok is True
 
     @pytest.mark.asyncio
@@ -409,11 +416,17 @@ class TestB4PurgeLock:
             is_purge_in_progress,
             release_purge_lock,
         )
-        assert await is_purge_in_progress(db_session, "user-4") is False
-        await acquire_purge_lock(db_session, "user-4")
-        assert await is_purge_in_progress(db_session, "user-4") is True
-        await release_purge_lock(db_session, "user-4")
-        assert await is_purge_in_progress(db_session, "user-4") is False
+        assert await is_purge_in_progress(
+            db_session, "user-4", tenant_id="t1",
+        ) is False
+        await acquire_purge_lock(db_session, "user-4", tenant_id="t1")
+        assert await is_purge_in_progress(
+            db_session, "user-4", tenant_id="t1",
+        ) is True
+        await release_purge_lock(db_session, "user-4", tenant_id="t1")
+        assert await is_purge_in_progress(
+            db_session, "user-4", tenant_id="t1",
+        ) is False
 
     @pytest.mark.asyncio
     async def test_execute_data_purge_rejects_when_locked(self, db_session):
@@ -424,7 +437,7 @@ class TestB4PurgeLock:
         from cyrenza.security.purge_lock import acquire_purge_lock
 
         # Simulate another purge already in progress.
-        await acquire_purge_lock(db_session, "user-busy")
+        await acquire_purge_lock(db_session, "user-busy", tenant_id="t1")
 
         with pytest.raises(PurgeLockHeldError):
             await execute_data_purge("user-busy", "t1", db_session)
@@ -437,10 +450,12 @@ class TestB4PurgeLock:
         db_session.add_all([
             GdprPurgeLockRow(
                 user_id="stale-A",
+                tenant_id="t1",
                 lease_expires_at=datetime.now(UTC) - timedelta(hours=1),
             ),
             GdprPurgeLockRow(
                 user_id="fresh-B",
+                tenant_id="t1",
                 lease_expires_at=datetime.now(UTC) + timedelta(hours=1),
             ),
         ])

@@ -14,6 +14,7 @@ import pytest
 from cyrenza.exceptions import RLSConfigError
 from cyrenza.security.rls import (
     _SYSTEM_DATABASE_ROLES,
+    _TENANT_ROOT_TABLES,
     expected_rls_policies,
 )
 from cyrenza.security.rls_audit import verify_rls_policies
@@ -46,7 +47,10 @@ def _row(table: str, policy: str) -> MagicMock:
     r.relforcerowsecurity = True
     if policy.endswith("_tenant_isolation"):
         r.cmd = "ALL"
-        r.qual = "tenant_id = current_setting('app.current_tenant_id', true)"
+        tenant_column = _TENANT_ROOT_TABLES.get(table, "tenant_id")
+        r.qual = (
+            f"{tenant_column} = current_setting('app.current_tenant_id', true)"
+        )
         r.with_check = r.qual
     elif policy.endswith("_identity_lookup"):
         r.cmd = "SELECT"

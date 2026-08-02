@@ -85,6 +85,10 @@ async def scheduler_loop(interval: int = 60) -> None:
             # Staleness-guarded so an in-flight index is never double-fired.
             await _run_vault_ingest_drainer()
 
+            # Auth0 outages must not leave provider memberships pending
+            # indefinitely after Cyrenza has revoked local access.
+            await _run_auth0_deprovisioning_drainer()
+
             # Tier A2 — batch_run recovery drainer (every 60s).
             # Picks up rows stuck in ``processing`` (pod crash) or
             # ``retrying`` (deterministic failure backing off) and
@@ -136,6 +140,34 @@ async def _run_batch_run_drainer() -> None:
     except Exception as e:
         logger.warning(
             "batch_run_drainer_failed", error=str(e)[:300],
+        )
+
+
+async def _run_auth0_deprovisioning_drainer() -> None:
+    """Retry bounded Auth0 membership removals with the worker identity."""
+    try:
+        from cyrenza.auth.deprovisioning import (
+            retry_pending_auth0_deprovisioning,
+        )
+        from cyrenza.db import get_worker_session
+
+        async for session in get_worker_session():
+            try:
+                processed = await retry_pending_auth0_deprovisioning(session)
+                if processed:
+                    logger.info(
+                        "auth0_deprovisioning_drained",
+                        processed=processed,
+                    )
+            finally:
+                await session.close()
+            break
+    # rationale: this maintenance job is best-effort and must never terminate
+    # the shared scheduler loop when Auth0 or its worker session is unavailable.
+    except Exception as exc:
+        logger.warning(
+            "auth0_deprovisioning_drainer_failed",
+            error=str(exc)[:300],
         )
 
 

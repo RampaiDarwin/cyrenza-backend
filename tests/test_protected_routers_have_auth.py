@@ -30,6 +30,9 @@ PUBLIC_ROUTES: set[str] = {
     # (The endpoint shipped in 183dce7 without this allowlist entry.)
     "/v1/auth/logout",
     "/v1/auth/accept-invite",
+    # Capability-bearing invitation inspection is rate-limited and returns
+    # only the onboarding context represented by the invitation token.
+    "/v1/auth/invitations/{token}",
     # Dev-only auto-login for admin + workspace dev preview routes.
     # Returns 404 outside environment=development.
     "/v1/auth/dev-token",

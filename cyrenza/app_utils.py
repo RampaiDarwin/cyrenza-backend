@@ -241,6 +241,7 @@ async def require_workspace_member(
     member_stmt = (
         select(WorkspaceMemberRow)
         .where(
+            WorkspaceMemberRow.tenant_id == auth.tenant_id,
             WorkspaceMemberRow.workspace_id == workspace_id,
             WorkspaceMemberRow.user_id == auth.user_id,
         )
@@ -293,7 +294,10 @@ async def list_user_visible_workspace_ids(
                     WorkspaceRow.is_personal.is_(False),
                     WorkspaceRow.id.in_(
                         select(WorkspaceMemberRow.workspace_id)
-                        .where(WorkspaceMemberRow.user_id == user_id)
+                        .where(
+                            WorkspaceMemberRow.tenant_id == tenant_id,
+                            WorkspaceMemberRow.user_id == user_id,
+                        )
                     ),
                 ),
             )

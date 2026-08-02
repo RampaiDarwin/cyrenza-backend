@@ -28,7 +28,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 # goal is for every entry to decay toward zero.
 _RUFF_BASELINE: dict[str, int] = {
     "N806": 86,   # non-lowercase variable
-    "B904": 19,   # raise-without-from
+    "B904": 14,   # raise-without-from
     "F841": 27,   # unused variable
     "F401": 11,   # unused import
     "E402": 17,   # module-import-not-at-top
@@ -44,7 +44,7 @@ _RUFF_BASELINE: dict[str, int] = {
     "F821": 4,    # undefined-name
     "E731": 5,    # lambda-assignment
     "E702": 0,    # multiple-statements-on-one-line-semicolon
-    "E712": 1,    # true-false-comparison
+    "E712": 0,    # true-false-comparison
     "E741": 2,    # ratcheted 3->2, 2026-07-02    # ambiguous-variable-name
     "B023": 1,    # function-uses-loop-variable
     "F811": 0,    # redefined-while-unused

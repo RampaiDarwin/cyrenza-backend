@@ -984,7 +984,9 @@ async def upload_vault_file(
     from cyrenza.security.purge_lock import is_purge_in_progress
     from cyrenza.vault import byte_budget as bb
     from cyrenza.vault.storage import stage_upload, store_staged_file
-    if await is_purge_in_progress(session, auth.user_id):
+    if await is_purge_in_progress(
+        session, auth.user_id, tenant_id=auth.tenant_id,
+    ):
         raise HTTPException(
             status_code=423,
             detail="Account data purge in progress; uploads are temporarily blocked.",
@@ -1227,7 +1229,9 @@ async def bulk_upload_vault_files(
     from cyrenza.security.purge_lock import is_purge_in_progress
     from cyrenza.vault import byte_budget as bb
     from cyrenza.vault.storage import stage_upload, store_staged_file
-    if await is_purge_in_progress(session, auth.user_id):
+    if await is_purge_in_progress(
+        session, auth.user_id, tenant_id=auth.tenant_id,
+    ):
         raise HTTPException(
             status_code=423,
             detail="Account data purge in progress; uploads are temporarily blocked.",
