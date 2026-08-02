@@ -126,6 +126,101 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
 
 
 @pytest.mark.asyncio
+async def test_deal_intake_atomically_creates_property_and_deal(test_client) -> None:
+    response = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Atlantic Quarter Acquisition",
+            "deal_code": "AQ-2026",
+            "deal_type": "acquisition",
+            "currency": "zar",
+            "target_price": "725000000",
+            "property": {
+                "name": "Atlantic Quarter",
+                "property_code": "AQ-CPT",
+                "asset_class": "mixed_use",
+                "address_line_1": "1 Atlantic Avenue",
+                "city": "Cape Town",
+                "region": "Western Cape",
+                "country_code": "za",
+                "gross_leasable_area": "28400",
+                "area_unit": "sqm",
+            },
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    assert payload["deal"]["property_id"] == payload["property"]["property_id"]
+    assert payload["property"]["property_code"] == "AQ-CPT"
+    assert payload["property"]["currency"] == "ZAR"
+    assert payload["property"]["address"]["country_code"] == "ZA"
+
+    detail = await test_client.get(
+        f"/v1/deals/{payload['deal']['deal_id']}", headers=auth_headers(),
+    )
+    assert detail.status_code == 200
+    assert detail.json()["property"]["name"] == "Atlantic Quarter"
+    assert detail.json()["summary"]["deal_data_ready"] is False
+
+
+@pytest.mark.asyncio
+async def test_deal_intake_rejects_ambiguous_property_source(test_client) -> None:
+    property_row = await _create_property(test_client)
+    response = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Ambiguous Acquisition",
+            "deal_type": "acquisition",
+            "property_id": property_row["property_id"],
+            "property": {
+                "name": "Another Property",
+                "asset_class": "office",
+            },
+        },
+    )
+    assert response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_failed_atomic_deal_intake_does_not_leave_orphan_property(test_client) -> None:
+    property_row = await _create_property(test_client)
+    await _create_deal(test_client, property_row["property_id"])
+
+    response = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Duplicate Code Acquisition",
+            "deal_code": "CAPE-HX-2026",
+            "deal_type": "acquisition",
+            "property": {
+                "name": "Should Not Persist",
+                "property_code": "NO-ORPHAN",
+                "asset_class": "industrial",
+            },
+        },
+    )
+    assert response.status_code == 409
+
+    properties = await test_client.get(
+        "/v1/properties",
+        params={"workspace_id": "test-ws-001"},
+        headers=auth_headers(),
+    )
+    assert properties.status_code == 200
+    assert all(
+        row["property_code"] != "NO-ORPHAN"
+        for row in properties.json()["properties"]
+    )
+
+
+@pytest.mark.asyncio
 async def test_deal_rejects_property_from_another_workspace(test_client) -> None:
     property_row = await _create_property(test_client)
     response = await test_client.post(

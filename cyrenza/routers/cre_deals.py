@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
@@ -112,11 +112,31 @@ class PropertyCreate(_StrictModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class DealPropertyCreate(_StrictModel):
+    """Property facts accepted as part of one authoritative Deal intake."""
+
+    name: str = Field(..., min_length=1, max_length=255)
+    asset_class: AssetClass
+    property_code: str | None = Field(None, max_length=80)
+    status: PropertyStatus = "active"
+    address_line_1: str | None = Field(None, max_length=255)
+    address_line_2: str | None = Field(None, max_length=255)
+    city: str | None = Field(None, max_length=120)
+    region: str | None = Field(None, max_length=120)
+    postal_code: str | None = Field(None, max_length=32)
+    country_code: str | None = Field(None, min_length=2, max_length=2)
+    gross_leasable_area: Decimal | None = Field(None, ge=0)
+    area_unit: Literal["sqm", "sqft"] | None = None
+    currency: str | None = Field(None, min_length=3, max_length=3)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
 class DealCreate(_StrictModel):
     workspace_id: str = Field(..., min_length=1, max_length=36)
     name: str = Field(..., min_length=1, max_length=255)
     deal_type: DealType
     property_id: str | None = Field(None, max_length=36)
+    property: DealPropertyCreate | None = None
     deal_code: str | None = Field(None, max_length=80)
     stage: DealStage = "intake"
     status: DealStatus = "active"
@@ -126,6 +146,12 @@ class DealCreate(_StrictModel):
     target_close_date: date | None = None
     assigned_user_id: str | None = Field(None, max_length=36)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def property_source_is_unambiguous(self) -> DealCreate:
+        if self.property_id and self.property:
+            raise ValueError("Provide either property_id or property, not both")
+        return self
 
 
 class DealUpdate(_StrictModel):
@@ -198,24 +224,13 @@ async def create_property(
     ):
         raise HTTPException(409, "Property code already exists in this workspace")
 
-    row = PropertyRow(
+    row = _build_property_row(
+        body,
         tenant_id=auth.tenant_id,
         workspace_id=body.workspace_id,
-        property_code=code,
-        name=body.name,
-        asset_class=body.asset_class,
-        status=body.status,
-        address_line_1=body.address_line_1,
-        address_line_2=body.address_line_2,
-        city=body.city,
-        region=body.region,
-        postal_code=body.postal_code,
-        country_code=body.country_code.upper() if body.country_code else None,
-        gross_leasable_area=body.gross_leasable_area,
-        area_unit=body.area_unit,
-        currency=body.currency.upper(),
-        metadata_=body.metadata,
         created_by_user_id=auth.user_id,
+        property_code=code,
+        default_currency="ZAR",
     )
     session.add(row)
     await session.commit()
@@ -267,6 +282,17 @@ async def create_deal(
         if property_row.workspace_id != body.workspace_id:
             raise HTTPException(400, "Property and deal must be in the same workspace")
 
+    inline_property_code = (
+        _clean_optional_code(body.property.property_code) if body.property else None
+    )
+    if inline_property_code and await property_code_exists(
+        session,
+        tenant_id=auth.tenant_id,
+        workspace_id=body.workspace_id,
+        property_code=inline_property_code,
+    ):
+        raise HTTPException(409, "Property code already exists in this workspace")
+
     code = _clean_optional_code(body.deal_code)
     if code and await deal_code_exists(
         session,
@@ -283,6 +309,18 @@ async def create_deal(
             or assigned_user.status != "active"
         ):
             raise HTTPException(400, "Assigned user must be active in this tenant")
+
+    if body.property:
+        property_row = _build_property_row(
+            body.property,
+            tenant_id=auth.tenant_id,
+            workspace_id=body.workspace_id,
+            created_by_user_id=auth.user_id,
+            property_code=inline_property_code,
+            default_currency=body.currency,
+        )
+        session.add(property_row)
+        await session.flush()
 
     row = DealRow(
         tenant_id=auth.tenant_id,
@@ -599,6 +637,36 @@ async def _load_deal_or_404(
 def _clean_optional_code(value: str | None) -> str | None:
     cleaned = (value or "").strip().upper()
     return cleaned or None
+
+
+def _build_property_row(
+    body: PropertyCreate | DealPropertyCreate,
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    created_by_user_id: str,
+    property_code: str | None,
+    default_currency: str,
+) -> PropertyRow:
+    return PropertyRow(
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        property_code=property_code,
+        name=body.name,
+        asset_class=body.asset_class,
+        status=body.status,
+        address_line_1=body.address_line_1,
+        address_line_2=body.address_line_2,
+        city=body.city,
+        region=body.region,
+        postal_code=body.postal_code,
+        country_code=body.country_code.upper() if body.country_code else None,
+        gross_leasable_area=body.gross_leasable_area,
+        area_unit=body.area_unit,
+        currency=(body.currency or default_currency).upper(),
+        metadata_=body.metadata,
+        created_by_user_id=created_by_user_id,
+    )
 
 
 def _serialize_property(row: PropertyRow) -> dict[str, Any]:
