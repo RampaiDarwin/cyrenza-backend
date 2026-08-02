@@ -28,9 +28,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Select, and_, or_
+from sqlalchemy import Select, and_, or_, select
 
-from cyrenza.models import VaultFileRow
+from cyrenza.models import VaultFileRow, WorkspaceMemberRow, WorkspaceRow
 
 
 @dataclass
@@ -223,21 +223,24 @@ async def apply_vault_acl_with_walls(
     caller = _caller_from(auth)
 
     wall_excluded: frozenset[str] = frozenset()
+    all_wall_excluded: frozenset[tuple[str, str]] = frozenset()
     if entity_type and caller.user_id and caller.tenant_id:
-        try:
-            from cyrenza.security.walls import excluded_entity_ids_for_user
-            wall_excluded = await excluded_entity_ids_for_user(
-                user_id=caller.user_id,
-                tenant_id=caller.tenant_id,
-                entity_type=entity_type,
-                db=db,
-            )
-        # rationale: walls fail-open on infrastructure errors; vault access
-        # doesn't 500 on a transient DB blip — entity-scope filter still applies.
-        except Exception:
-            wall_excluded = frozenset()
+        from cyrenza.security.walls import excluded_entity_ids_for_user
+        wall_excluded = await excluded_entity_ids_for_user(
+            user_id=caller.user_id,
+            tenant_id=caller.tenant_id,
+            entity_type=entity_type,
+            db=db,
+        )
+    elif caller.user_id and caller.tenant_id:
+        from cyrenza.security.walls import excluded_entities_for_user
+        all_wall_excluded = await excluded_entities_for_user(
+            user_id=caller.user_id,
+            tenant_id=caller.tenant_id,
+            db=db,
+        )
 
-    return apply_vault_acl(
+    acl_stmt, acl_filter = apply_vault_acl(
         stmt, auth,
         include_deleted=include_deleted,
         include_pending=include_pending,
@@ -245,3 +248,79 @@ async def apply_vault_acl_with_walls(
         entity_id=entity_id,
         wall_excluded_entity_ids=wall_excluded,
     )
+    if not all_wall_excluded:
+        return acl_stmt, acl_filter
+
+    def wall_filter(row: VaultFileRow) -> bool:
+        if not acl_filter(row):
+            return False
+        if not row.entity_type or not row.entity_id:
+            return True
+        return (str(row.entity_type), str(row.entity_id)) not in all_wall_excluded
+
+    return acl_stmt, wall_filter
+
+
+async def authorized_vault_files(
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    user_id: str,
+    db: Any,
+    requested_ids: list[str] | None = None,
+    indexed_only: bool = False,
+) -> list[VaultFileRow]:
+    """Resolve the exact Vault files a workspace user may retrieve.
+
+    Membership, tenant/workspace scope, file ACL, readiness, deletion state,
+    and every active ethical wall are evaluated before results leave SQL.
+    Infrastructure errors propagate so retrieval callers can fail closed.
+    """
+    workspace = (await db.execute(
+        select(WorkspaceRow).where(
+            WorkspaceRow.id == workspace_id,
+            WorkspaceRow.tenant_id == tenant_id,
+            WorkspaceRow.is_active.is_(True),
+        )
+    )).scalar_one_or_none()
+    if workspace is None:
+        return []
+
+    membership = (await db.execute(
+        select(WorkspaceMemberRow).where(
+            WorkspaceMemberRow.tenant_id == tenant_id,
+            WorkspaceMemberRow.workspace_id == workspace_id,
+            WorkspaceMemberRow.user_id == user_id,
+        )
+    )).scalar_one_or_none()
+    if workspace.owner_id != user_id and membership is None:
+        return []
+
+    role = "owner" if workspace.owner_id == user_id else (
+        "admin" if membership and membership.role in ("admin", "owner") else "member"
+    )
+    caller = _AclCaller(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        role=role,
+    )
+    stmt, py_filter = await apply_vault_acl_with_walls(
+        select(VaultFileRow), caller, db,
+    )
+    stmt = stmt.where(VaultFileRow.is_latest.is_(True))
+    if requested_ids is not None:
+        if not requested_ids:
+            return []
+        stmt = stmt.where(VaultFileRow.id.in_(requested_ids))
+    if indexed_only:
+        stmt = stmt.where(VaultFileRow.is_indexed.is_(True))
+
+    rows = (await db.execute(stmt)).scalars().all()
+    return [row for row in rows if py_filter(row)]
+
+
+async def authorized_vault_source_ids(**kwargs: Any) -> list[str]:
+    """Return authorized source IDs for permission-first vector search."""
+    rows = await authorized_vault_files(indexed_only=True, **kwargs)
+    return [str(row.id) for row in rows]

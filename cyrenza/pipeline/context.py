@@ -52,7 +52,6 @@ from cyrenza.models import (
     MemoryRow,
     MessageRow,
     UserRow,
-    VaultFileRow,
     WorkspaceRow,
 )
 
@@ -485,8 +484,28 @@ async def fetch_context_parallel(
             limit=memory_limit,
         )),
         _bounded("conversation", _fetch_conversation_history(conversation_id, tenant_id, query, db, workspace_id)),
-        _bounded("vault", _fetch_vault_documents(vault_file_ids, tenant_id, db, query)),
-        _bounded("rag", _fetch_rag_context(query, tenant_id, workspace_id, db, agent_id=agent_id)),
+        _bounded(
+            "vault",
+            _fetch_vault_documents(
+                vault_file_ids,
+                tenant_id,
+                workspace_id,
+                user_id,
+                db,
+                query,
+            ),
+        ),
+        _bounded(
+            "rag",
+            _fetch_rag_context(
+                query,
+                tenant_id,
+                workspace_id,
+                user_id,
+                db,
+                agent_id=agent_id,
+            ),
+        ),
         _bounded("lessons", _fetch_agent_lessons(tenant_id, db, agent_id=agent_id)),
         _bounded("artifacts", _fetch_artifacts(
             conversation_id, tenant_id, db, limit=artifact_limit,
@@ -720,6 +739,8 @@ async def _fetch_workspace_recent_conversations(
 async def _fetch_vault_documents(
     file_ids: list[str],
     tenant_id: str,
+    workspace_id: str,
+    user_id: str,
     db: AsyncSession,
     query: str = "",
 ) -> list[ContextFragment]:
@@ -733,12 +754,15 @@ async def _fetch_vault_documents(
     if not file_ids:
         return []
 
-    stmt = select(VaultFileRow).where(
-        VaultFileRow.id.in_(file_ids),
-        VaultFileRow.tenant_id == tenant_id,
+    from cyrenza.vault.acl import authorized_vault_files
+
+    rows = await authorized_vault_files(
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        user_id=user_id,
+        db=db,
+        requested_ids=file_ids,
     )
-    result = await db.execute(stmt)
-    rows = result.scalars().all()
 
     if not rows:
         return []
@@ -929,15 +953,26 @@ async def _fetch_rag_context(
     query: str,
     tenant_id: str,
     workspace_id: str,
+    user_id: str,
     db: AsyncSession,
     agent_id: str | None = None,
 ) -> list[ContextFragment]:
-    """Fetch relevant CRE RAG chunks with optional HyDE expansion."""
+    """Fetch CRE RAG chunks only from Vault sources the caller may read."""
     if not query:
         return []
 
     try:
         from cyrenza.rag.query import semantic_search
+        from cyrenza.vault.acl import authorized_vault_source_ids
+
+        source_ids = await authorized_vault_source_ids(
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            db=db,
+        )
+        if not source_ids:
+            return []
 
         results = await semantic_search(
             query=query,
@@ -945,6 +980,7 @@ async def _fetch_rag_context(
             top_k=15,
             domain="commercial_real_estate",
             min_score=0.25,
+            source_ids=source_ids,
             use_parent_expansion=True,
         )
 

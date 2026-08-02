@@ -278,12 +278,14 @@ async def test_firm_knowledge_search_all_firm_mode_accepts_legacy_and_generated(
     # Mock the tenant-settings fetch to enabled.
     class _Settings:
         enabled = True
+        discoverable_by = "tenant_wide"
         discoverability_default = "tenant_wide"
 
     async def _fake_settings(*args, **kwargs):
         return _Settings()
 
     with patch("cyrenza.rag.vector_store.get_vector_store", _fake_get_store), \
+         patch("cyrenza.vault.acl.authorized_vault_source_ids", return_value=[]), \
          patch.object(r, "get_tenant_settings", _fake_settings):
         results = await r.firm_knowledge_search(
             query_vector=[0.0] * 8, query_text="q",
@@ -292,13 +294,12 @@ async def test_firm_knowledge_search_all_firm_mode_accepts_legacy_and_generated(
         )
 
     by_id = {r_["chunk_id"]: r_ for r_ in results}
-    # All four hits should survive (the discoverability gate is open).
-    assert {"new_gen", "new_legacy", "legacy", "external"} <= set(by_id)
-    # Three firm-work hits got boosts; external didn't.
+    # Only firm-work hits survive the firm-only vector query. Ordinary Vault
+    # chunks must enter through the separately permission-filtered source query.
+    assert set(by_id) == {"new_gen", "new_legacy", "legacy"}
     assert by_id["new_gen"]["boost_applied"] is True
     assert by_id["new_legacy"]["boost_applied"] is True
     assert by_id["legacy"]["boost_applied"] is True
-    assert by_id["external"]["boost_applied"] is False
     # Per-class boost weights surface on the hit.
     assert by_id["new_gen"]["firm_knowledge_boost"] == 1.25
     assert by_id["new_legacy"]["firm_knowledge_boost"] == 1.10
@@ -329,12 +330,14 @@ async def test_firm_knowledge_search_generated_only_mode_excludes_legacy_class()
 
     class _Settings:
         enabled = True
+        discoverable_by = "tenant_wide"
         discoverability_default = "tenant_wide"
 
     async def _fake_settings(*args, **kwargs):
         return _Settings()
 
     with patch("cyrenza.rag.vector_store.get_vector_store", _fake_get_store), \
+         patch("cyrenza.vault.acl.authorized_vault_source_ids", return_value=[]), \
          patch.object(r, "get_tenant_settings", _fake_settings):
         results = await r.firm_knowledge_search(
             query_vector=[0.0] * 8, query_text="q",
@@ -343,9 +346,9 @@ async def test_firm_knowledge_search_generated_only_mode_excludes_legacy_class()
         )
 
     by_id = {r_["chunk_id"]: r_ for r_ in results}
-    # firm_generated still boosts; firm_authored_legacy doesn't.
+    # Strict mode excludes authored-legacy content at the query boundary.
     assert by_id["gen"]["boost_applied"] is True
-    assert by_id["legacy"]["boost_applied"] is False
+    assert "legacy" not in by_id
 
 
 @pytest.mark.asyncio

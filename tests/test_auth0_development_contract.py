@@ -31,3 +31,15 @@ def test_development_management_scope_set_is_exact() -> None:
 
     contract = json.loads(CONTRACT.read_text())
     assert set(contract["management_scopes"]) == REQUIRED_MANAGEMENT_SCOPES
+
+
+def test_development_contract_separates_firm_and_workforce() -> None:
+    contract = json.loads(CONTRACT.read_text())
+
+    assert contract["firm"]["organization_id"] != (
+        contract["workforce"]["organization_id"]
+    )
+    assert contract["workforce"]["operator_email"] == "darwin@cyrenza.com"
+    assert contract["workforce"]["required_permission"] == (
+        "cyrenza:platform:operate"
+    )

@@ -1,4 +1,4 @@
-"""Phase H.4 (2026-05-16) — cross-source unified retrieval.
+"""Permission-aware retrieval across Firm Intelligence sources.
 
 Pre-H.4 the agent's view of the corpus was fragmented:
 

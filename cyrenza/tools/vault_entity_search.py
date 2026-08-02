@@ -1,4 +1,4 @@
-"""Tier C1 — agent-facing entity-graph search.
+"""CRE entity-graph search across Vault documents.
 
 Three query modes, one tool. The agent picks one by passing the
 matching arg:

@@ -8,7 +8,11 @@ import pytest
 from fastapi import HTTPException
 
 from cyrenza.auth.middleware import AuthContext
-from cyrenza.auth.platform import require_platform_operator
+from cyrenza.auth.platform import (
+    PLATFORM_WORKFORCE_BOUNDARY,
+    is_platform_workforce,
+    require_platform_operator,
+)
 
 
 @dataclass
@@ -71,6 +75,66 @@ def test_empty_allowlist_fails_closed():
             auth,
             _Settings(platform_operator_emails=""),  # type: ignore[arg-type]
         )
+
+
+def test_platform_workforce_boundary_is_explicit_and_fail_closed():
+    class _Tenant:
+        settings = {"identity_boundary": PLATFORM_WORKFORCE_BOUNDARY}
+
+    assert is_platform_workforce(_Tenant()) is True
+    assert is_platform_workforce(object()) is False
+
+
+@pytest.mark.asyncio
+async def test_customer_tenant_lookup_rejects_platform_workforce(db_session):
+    from cyrenza.models import TenantRow
+    from cyrenza.routers.platform.tenants import _customer_tenant
+
+    workforce = TenantRow(
+        name="Cyrenza Workforce",
+        slug="cyrenza-workforce-boundary",
+        settings={"identity_boundary": PLATFORM_WORKFORCE_BOUNDARY},
+    )
+    customer = TenantRow(
+        name="Customer Firm",
+        slug="customer-firm-boundary",
+    )
+    db_session.add_all((workforce, customer))
+    await db_session.flush()
+
+    assert await _customer_tenant(db_session, customer.id) is customer
+    with pytest.raises(HTTPException) as exc:
+        await _customer_tenant(db_session, workforce.id)
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_platform_tenant_list_hides_workforce_boundary(db_session):
+    from cyrenza.models import TenantRow
+    from cyrenza.routers.platform.tenants import list_tenants
+
+    workforce = TenantRow(
+        name="Cyrenza Workforce",
+        slug="cyrenza-workforce-list",
+        settings={"identity_boundary": PLATFORM_WORKFORCE_BOUNDARY},
+    )
+    customer = TenantRow(
+        name="Visible Customer Firm",
+        slug="visible-customer-firm",
+    )
+    db_session.add_all((workforce, customer))
+    await db_session.flush()
+    operator = AuthContext(
+        user_id="workforce-user",
+        tenant_id=workforce.id,
+        email="operator@cyrenza.com",
+        role="operator",
+        principal_type="platform_operator",
+    )
+
+    result = await list_tenants(operator=operator, session=db_session)
+
+    assert [item["tenant_id"] for item in result] == [customer.id]
 
 
 EXPECTED_PLATFORM_ROUTES = {

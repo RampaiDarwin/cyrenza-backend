@@ -25,15 +25,17 @@ define what fields to extract per category.
 
 Rules:
 - Assign each document one of 4 roles:
-  * "target" — Documents to extract data FROM (CVs, contracts, claims, \
-    reports, applications). These are the work.
+  * "target" — CRE documents to extract data FROM (rent rolls, leases, \
+    operating statements, appraisals, offering memoranda). These are the work.
   * "reference" — Criteria, standards, or templates to screen AGAINST \
-    (job specs, policies, guidelines, rubrics, scorecards). NOT extracted.
+    (investment criteria, credit policy, underwriting guidance, approval \
+    templates). NOT extracted.
   * "context" — Background documents that change how targets should be \
-    interpreted (market reports, org charts, regulatory updates, benchmarks). \
+    interpreted (market reports, property histories, zoning materials, \
+    benchmarks). \
     NOT extracted.
   * "linking" — Documents that modify or amend a target (amendments, addenda, \
-    side letters, change orders, endorsements). Include "linked_to" with the \
+    side letters, change orders, estoppels). Include "linked_to" with the \
     file_ids they modify. NOT extracted standalone.
 - Group similar target documents together
 - Define extraction fields specific to each target category
@@ -63,8 +65,8 @@ Respond ONLY with valid JSON matching this structure:
 
 
 EXTRACTION_SYSTEM_PROMPT = """\
-You are a precise document data extractor. Extract structured data \
-from the document according to the provided schema.
+You are a precise commercial-real-estate document data extractor. Extract \
+structured data from the document according to the provided schema.
 
 Rules:
 - Extract ONLY what is explicitly stated in the document
@@ -108,8 +110,9 @@ Respond ONLY with valid JSON containing:
 
 
 INSIGHT_SYNTHESIS_PROMPT = """\
-You are a cross-document analyst. Analyze the batch processing results \
-below and identify patterns, anomalies, and actionable recommendations.
+You are a commercial-real-estate cross-document analyst. Analyze the batch \
+processing results below and identify patterns, anomalies, and actionable \
+recommendations.
 
 Respond ONLY with valid JSON:
 {{

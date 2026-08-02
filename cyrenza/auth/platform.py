@@ -7,6 +7,16 @@ from fastapi import Depends, HTTPException
 from cyrenza.auth.middleware import AuthContext, get_current_user
 from cyrenza.config import Settings, get_settings
 
+PLATFORM_WORKFORCE_BOUNDARY = "platform_workforce"
+
+
+def is_platform_workforce(tenant: object) -> bool:
+    settings = getattr(tenant, "settings", None)
+    return bool(
+        isinstance(settings, dict)
+        and settings.get("identity_boundary") == PLATFORM_WORKFORCE_BOUNDARY
+    )
+
 
 def _operator_emails(settings: Settings) -> frozenset[str]:
     return frozenset(
@@ -44,4 +54,9 @@ async def get_platform_operator(
     return auth
 
 
-__all__ = ["get_platform_operator", "require_platform_operator"]
+__all__ = [
+    "PLATFORM_WORKFORCE_BOUNDARY",
+    "get_platform_operator",
+    "is_platform_workforce",
+    "require_platform_operator",
+]

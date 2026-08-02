@@ -342,13 +342,12 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"Pending ingestion retry failed: {e}")
 
-        # Background loops (T-AE Phase 0 P0.4):
-        #   * "all"    — start scheduler + sync engine here (legacy).
+        # Background maintenance ownership:
+        #   * "all"    — start maintenance + connector sync here.
         #   * "worker" — start them here (this IS the worker process).
         #   * "api"    — skip; the sibling worker Cloud Run service
         #                owns the background loops so request-path
-        #                instances don't contend with Sunday 2am eval
-        #                runs or the 60s scheduler tick.
+        #                instances do not contend with maintenance work.
         from cyrenza.observability.task_manager import spawn as _spawn_task
         if should_start_background_loops(settings.entrypoint_mode):
             from cyrenza.scheduler.runner import scheduler_loop
@@ -372,8 +371,7 @@ async def lifespan(app: FastAPI):
                 entrypoint_mode=settings.entrypoint_mode,
             )
 
-        # Phase 4: event-loop lag sampler. Always on — observability is
-        # relevant in every deployment mode.
+        # Event-loop lag sampling is relevant in every deployment mode.
         from cyrenza.observability.metrics import event_loop_lag_sampler
         lag_task = _spawn_task(
             "event_loop_lag_sampler", event_loop_lag_sampler(interval=1.0),

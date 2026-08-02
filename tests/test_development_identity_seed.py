@@ -2,7 +2,6 @@
 
 from pathlib import Path
 
-
 SOURCE = (
     Path(__file__).resolve().parents[1]
     / "scripts"

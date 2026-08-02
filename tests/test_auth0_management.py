@@ -142,13 +142,11 @@ async def test_create_organization_is_invitation_only():
             {
                 "connection_id": "con_google",
                 "assign_membership_on_login": False,
-                "is_signup_enabled": False,
                 "show_as_button": True,
             },
             {
                 "connection_id": "con_enterprise",
                 "assign_membership_on_login": False,
-                "is_signup_enabled": False,
                 "show_as_button": True,
             },
         ],

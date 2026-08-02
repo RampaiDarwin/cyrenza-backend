@@ -84,20 +84,8 @@ async def firm_knowledge_search(
     don't need to branch on whether firm-knowledge is enabled.
     """
     settings = await get_tenant_settings(tenant_id=tenant_id, db=db)
-    if not settings.enabled and not firm_only:
-        # Not configured — firm-knowledge adds nothing; just run the
-        # standard search so callers get identical shape regardless.
-        from cyrenza.rag.vector_store import get_vector_store
-
-        store = await get_vector_store()
-        return await store.search(
-            query_vector=query_vector,
-            tenant_id=tenant_id,
-            query_text=query_text,
-            top_k=top_k,
-        )
-
     from cyrenza.rag.vector_store import get_vector_store
+    from cyrenza.vault.acl import authorized_vault_source_ids
 
     store = await get_vector_store()
 
@@ -112,22 +100,52 @@ async def firm_knowledge_search(
     else:
         firm_class_set = FIRM_WORK_CLASSES
 
-    search_kwargs: dict[str, Any] = {}
-    if firm_only:
-        search_kwargs = {
-            "source_types": [FIRM_GENERATED_SOURCE_TYPE],
-            "firm_classes": sorted(firm_class_set),
-            "firm_visibility_user_id": user_id,
-            "firm_visibility_workspace_id": workspace_id,
-        }
+    raw: list[dict[str, Any]] = []
+    if not firm_only:
+        source_ids = await authorized_vault_source_ids(
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            db=db,
+        )
+        if source_ids:
+            raw.extend(await store.search(
+                query_vector=query_vector,
+                tenant_id=tenant_id,
+                query_text=query_text,
+                top_k=top_k * 3,
+                source_ids=source_ids,
+            ))
 
-    raw = await store.search(
-        query_vector=query_vector,
-        tenant_id=tenant_id,
-        query_text=query_text,
-        top_k=top_k * 3,
-        **search_kwargs,
-    )
+    if settings.enabled or firm_only:
+        firm_hits = await store.search(
+            query_vector=query_vector,
+            tenant_id=tenant_id,
+            query_text=query_text,
+            top_k=top_k * 3,
+            source_types=[FIRM_GENERATED_SOURCE_TYPE],
+            firm_classes=sorted(firm_class_set),
+            firm_visibility_user_id=user_id,
+            firm_visibility_workspace_id=workspace_id,
+        )
+        raw.extend(
+            hit for hit in firm_hits
+            if hit.get("source_type") == FIRM_GENERATED_SOURCE_TYPE
+            or (hit.get("firm_knowledge_class") or "") in firm_class_set
+        )
+
+    deduplicated: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for hit in raw:
+        key = (
+            str(hit.get("chunk_id") or ""),
+            str(hit.get("source_id") or hit.get("content") or ""),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        deduplicated.append(hit)
+    raw = deduplicated
 
     results: list[dict[str, Any]] = []
     boosted_count = 0

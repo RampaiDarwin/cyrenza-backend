@@ -253,7 +253,7 @@ def init_tool_registry() -> ToolRegistry:
         VaultCorpusClusterDetailsTool,
     )
 
-    # Tier C1: entity-graph search (legal discovery).
+    # Entity-graph search across CRE parties, properties, leases, and documents.
     from cyrenza.tools.vault_entity_search import VaultEntitySearchTool
     from cyrenza.tools.vault_fetch_chunks import VaultFetchChunksTool
 

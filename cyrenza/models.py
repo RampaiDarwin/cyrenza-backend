@@ -1898,12 +1898,10 @@ class PendingIngestionRow(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     max_attempts: Mapped[int] = mapped_column(Integer, default=3)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Phase 4 — richer instrumentation. `last_error` stays for backwards compat
-    # (short, summarised message); `last_error_detail` carries the full trace.
+    # `last_error` is the summary; `last_error_detail` carries the full trace.
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Phase 7 vault-remediation (Tranche 3 M7): exponential backoff.
     # Worker filters `WHERE status IN ('pending','retrying') AND
     # (next_retry_at IS NULL OR next_retry_at <= now())`.
     next_retry_at: Mapped[datetime | None] = mapped_column(
@@ -1916,21 +1914,20 @@ class PendingIngestionRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (
-        # Phase 7 vault-remediation (Tranche 3 M7): worker's ready-to-run scan.
+        # Worker's ready-to-run scan.
         Index("ix_pending_ingestion_retry", "status", "next_retry_at"),
     )
 
 
 class FirmKnowledgeIngestRow(Base):
-    """Durable queue for firm-knowledge auto-ingest (Remediation
-    Phase 6 / B10).
+    """Durable queue for Firm Intelligence ingestion.
 
     Artifacts that complete synthesis are enqueued here instead of
     dispatched via ``asyncio.create_task``. The scheduler drains due
     rows on a 60s tick, calls ``cyrenza.knowledge.ingest.ingest_artifact``,
     and advances the row through ``processing`` → ``completed`` /
-    ``retrying`` / ``failed``. Retries use the webhook-dispatch
-    backoff (10s, 60s, 300s) up to ``max_attempts`` before the row
+    ``retrying`` / ``failed``. Retries use bounded exponential
+    backoff up to ``max_attempts`` before the row
     lands in the DLQ (status = ``failed``).
 
     Payload carries everything ``ingest_artifact`` needs; no FK to

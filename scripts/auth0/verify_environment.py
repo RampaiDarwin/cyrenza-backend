@@ -79,6 +79,13 @@ def _configuration_errors() -> list[str]:
                 "AUTH0_ORGANIZATION_CONNECTION_IDS does not match "
                 "development_contract.json"
             )
+        expected_platform_org = str(
+            contract.get("workforce", {}).get("organization_id") or ""
+        )
+        if settings.auth0_platform_org_id != expected_platform_org:
+            errors.append(
+                "AUTH0_PLATFORM_ORG_ID does not match development_contract.json"
+            )
     return errors
 
 

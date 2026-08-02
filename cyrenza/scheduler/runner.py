@@ -236,7 +236,7 @@ async def _run_vault_reconciler() -> None:
 
     try:
         async with _worker_session_factory() as session:
-            # H9 — zero any tenant whose budget day has rolled over.
+            # Reset embedding budgets whose accounting day has rolled over.
             try:
                 from cyrenza.rag.budget import reset_daily_budgets
                 reset = await reset_daily_budgets(session)
@@ -246,14 +246,20 @@ async def _run_vault_reconciler() -> None:
             except Exception as e:
                 logger.warning("embedding_budget_reset_failed", error=str(e))
 
-            # H3 — pull active tenants for the orphan-vector sweep.
+            # Platform workforce identities never own Vault vectors.
             tenant_ids: list[str] = []
             try:
                 from sqlalchemy import select
 
+                from cyrenza.auth.platform import is_platform_workforce
                 from cyrenza.models import TenantRow
-                result = await session.execute(select(TenantRow.id))
-                tenant_ids = [r[0] for r in result.all()]
+
+                result = await session.execute(select(TenantRow))
+                tenant_ids = [
+                    tenant.id
+                    for tenant in result.scalars().all()
+                    if not is_platform_workforce(tenant)
+                ]
             # rationale: scheduler best-effort — one job's failure must not kill the tick loop
             except Exception as e:
                 logger.warning("reconciler_tenant_list_failed", error=str(e))
@@ -269,7 +275,7 @@ async def _run_vault_reconciler() -> None:
 
 
 async def _run_tool_audit_sweep() -> None:
-    """Tranche 6: drop tool_invocation_audit rows older than the
+    """Drop tool invocation audit rows older than the
     configured retention window (``settings.tool_audit_retention_hours``,
     default 48).
 

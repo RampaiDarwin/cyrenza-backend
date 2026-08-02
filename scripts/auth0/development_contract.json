@@ -5,6 +5,7 @@
   "workspace_application_client_id": "wGl8coHsP1Xd3GYowBDq4ylhpvr2o8Aa",
   "management_application_client_id": "3AFwmtQ4qYYQrGGn9WeE9shI7y90YsiL",
   "management_scopes": [
+    "create:organization_connections",
     "create:organization_discovery_domains",
     "create:organization_invitations",
     "create:organizations",
@@ -16,6 +17,13 @@
     "display_name": "Cyrenza Development Firm",
     "organization_id": "org_4r2lnwdm5hPgFSe0",
     "verified_discovery_domain": "cyrenza.com",
+    "membership_mode": "invitation_only"
+  },
+  "workforce": {
+    "display_name": "Cyrenza Workforce",
+    "organization_id": "org_VkATrJPMNVMqE31w",
+    "operator_email": "darwin@cyrenza.com",
+    "required_permission": "cyrenza:platform:operate",
     "membership_mode": "invitation_only"
   },
   "connections": [

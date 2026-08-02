@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from cyrenza.app_deps import AuthContext, get_platform_session
-from cyrenza.auth.platform import get_platform_operator
+from cyrenza.auth.platform import get_platform_operator, is_platform_workforce
 from cyrenza.config import get_settings
 
 router = APIRouter(prefix="/tenants")
@@ -24,6 +24,15 @@ _FIRM_SLUG = re.compile(r"^[a-z0-9_-]{1,50}$")
 _AUTH0_CONNECTION_ID = re.compile(r"^con_[A-Za-z0-9]+$")
 _DOMAIN_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _PLANS = frozenset({"starter", "pro", "enterprise"})
+
+
+async def _customer_tenant(session, tenant_id: str):
+    from cyrenza.models import TenantRow
+
+    tenant = await session.get(TenantRow, tenant_id)
+    if tenant is None or is_platform_workforce(tenant):
+        raise HTTPException(404, "Firm not found")
+    return tenant
 
 
 class FirmProvisionRequest(BaseModel):
@@ -343,6 +352,8 @@ async def list_tenants(
     )
 
     for tenant in result.scalars().all():
+        if is_platform_workforce(tenant):
+            continue
         user_count = (await session.execute(
             select(func.count(UserRow.id)).where(UserRow.tenant_id == tenant.id)
         )).scalar() or 0
@@ -379,6 +390,7 @@ async def tenant_usage(
 ):
     from cyrenza.billing.usage import get_usage_summary
 
+    await _customer_tenant(session, tenant_id)
     result = await get_usage_summary(
         tenant_id=tenant_id,
         workspace_id=None,
@@ -401,6 +413,7 @@ async def set_tenant_quota(
 ):
     from cyrenza.models import TenantQuotaRow
 
+    await _customer_tenant(session, tenant_id)
     body = await request.json()
     monthly_limit = body.get("monthly_token_limit", 10_000_000)
     existing = (await session.execute(

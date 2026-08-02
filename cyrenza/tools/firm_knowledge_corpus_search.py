@@ -1,4 +1,4 @@
-"""Phase H.4 (2026-05-16) — cross-source unified-retrieval tool.
+"""Cross-source Firm Intelligence retrieval tool.
 
 Agent-facing wrapper around
 :func:`cyrenza.knowledge.corpus_aggregator.firm_knowledge_corpus_search`.

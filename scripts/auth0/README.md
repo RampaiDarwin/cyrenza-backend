@@ -41,9 +41,21 @@ Each tenant contains:
 7. Before cross-firm operations are enabled outside local development, a
    separate Cyrenza workforce Organization for platform operators.
 
+The development workforce boundary is bootstrapped once with:
+
+```bash
+.venv/bin/python scripts/auth0/bootstrap_workforce.py --confirm
+```
+
+The command is intentionally restricted to the clean development database and
+Darwin's work identity. After it succeeds, set the returned Organization ID as
+`AUTH0_PLATFORM_ORG_ID`, grant Darwin the API permission
+`cyrenza:platform:operate` in Auth0, and accept the Organization invitation.
+
 The machine-to-machine application has exactly:
 
 - `create:organizations`
+- `create:organization_connections`
 - `create:organization_discovery_domains`
 - `delete:organizations`
 - `create:organization_invitations`

@@ -13,6 +13,7 @@ from cyrenza.config import get_settings
 
 REQUIRED_MANAGEMENT_SCOPES = frozenset({
     "create:organizations",
+    "create:organization_connections",
     "create:organization_discovery_domains",
     "delete:organizations",
     "create:organization_invitations",
@@ -161,7 +162,6 @@ async def create_organization(
             {
                 "connection_id": connection_id,
                 "assign_membership_on_login": False,
-                "is_signup_enabled": False,
                 "show_as_button": True,
             }
             for connection_id in connection_ids

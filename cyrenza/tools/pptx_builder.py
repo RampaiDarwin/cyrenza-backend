@@ -1025,7 +1025,6 @@ class PPTXBuilder:
         """Fetch bytes for a logo or master reference. Accepts:
           * http(s)://...
           * vault://{file_id}
-          * local filesystem paths (tests)
         Returns None on any failure — callers must tolerate a missing asset.
         """
         if not url:
@@ -1035,11 +1034,6 @@ class PPTXBuilder:
                 return self._fetch_vault(url[len("vault://"):])
             if url.startswith(("http://", "https://")):
                 return self._fetch_http(url)
-            # Local path (tests + dev).
-            from pathlib import Path
-            p = Path(url)
-            if p.exists() and p.is_file():
-                return p.read_bytes()
             return None
         # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
@@ -1048,17 +1042,9 @@ class PPTXBuilder:
 
     def _fetch_http(self, url: str) -> bytes | None:
         try:
-            import httpx
+            from cyrenza.security.external_assets import fetch_external_asset
 
-            with httpx.Client(timeout=3.0) as client:
-                resp = client.get(url)
-                if resp.status_code == 200:
-                    return resp.content
-                logger.warning(
-                    "pptx_asset_http_status",
-                    url=url[:120], status=resp.status_code,
-                )
-                return None
+            return fetch_external_asset(url)
         # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
             logger.warning("pptx_asset_http_error", url=url[:120], error=str(e))

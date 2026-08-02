@@ -30,13 +30,10 @@ frequency warrants it.
 """
 from __future__ import annotations
 
-import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import WallRow
-
-logger = structlog.get_logger(__name__)
 
 
 async def excluded_entity_ids_for_user(
@@ -54,34 +51,21 @@ async def excluded_entity_ids_for_user(
 
     Returns an empty frozenset when:
       * the tenant has no walls configured for this entity_type,
-      * the user is not a member of any wall's two sides, or
-      * the DB lookup fails (fail-open on infrastructure errors so
-        the LLM hot path never 500s on a transient DB blip — walls
-        are a compliance hardening, not a correctness gate).
+      * the user is not a member of any wall's two sides.
 
-    The "fail-open on DB error" call matches the platform's other
-    security helpers — an infrastructure outage doesn't take down
-    access; it just loses the extra enforcement until DB recovers.
+    Database failures propagate. An authorization boundary must fail closed:
+    callers may return no results or fail the request, but must never treat an
+    unavailable wall registry as proof that no wall exists.
     """
     if not user_id or not tenant_id or not entity_type:
         return frozenset()
 
-    try:
-        stmt = select(WallRow).where(
-            WallRow.tenant_id == tenant_id,
-            WallRow.entity_type == entity_type,
-            WallRow.active.is_(True),
-        )
-        rows = (await db.execute(stmt)).scalars().all()
-    # rationale: walls enforcement is fail-open on infrastructure errors — audit logs
-    # carry the event, but the LLM hot path doesn't 500 on a transient DB blip.
-    except Exception as e:
-        logger.warning(
-            "walls_lookup_failed",
-            user_id=user_id, tenant_id=tenant_id,
-            entity_type=entity_type, error=str(e)[:200],
-        )
-        return frozenset()
+    stmt = select(WallRow).where(
+        WallRow.tenant_id == tenant_id,
+        WallRow.entity_type == entity_type,
+        WallRow.active.is_(True),
+    )
+    rows = (await db.execute(stmt)).scalars().all()
 
     excluded: set[str] = set()
     for wall in rows:
@@ -95,6 +79,39 @@ async def excluded_entity_ids_for_user(
             excluded.update(wall.side_a_entity_ids or [])
         # Not on either side — no exclusion from this wall.
 
+    return frozenset(excluded)
+
+
+async def excluded_entities_for_user(
+    *,
+    user_id: str,
+    tenant_id: str,
+    db: AsyncSession,
+) -> frozenset[tuple[str, str]]:
+    """Return every ``(entity_type, entity_id)`` hidden by active walls.
+
+    This form is used by corpus-wide Vault and retrieval operations where the
+    request is not already scoped to one Deal or other entity type. Database
+    failures propagate for the same fail-closed reason as the scoped resolver.
+    """
+    if not user_id or not tenant_id:
+        return frozenset()
+
+    stmt = select(WallRow).where(
+        WallRow.tenant_id == tenant_id,
+        WallRow.active.is_(True),
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+
+    excluded: set[tuple[str, str]] = set()
+    for wall in rows:
+        entity_type = str(wall.entity_type or "")
+        if not entity_type:
+            continue
+        if user_id in (wall.side_a_user_ids or []):
+            excluded.update((entity_type, str(value)) for value in (wall.side_b_entity_ids or []))
+        elif user_id in (wall.side_b_user_ids or []):
+            excluded.update((entity_type, str(value)) for value in (wall.side_a_entity_ids or []))
     return frozenset(excluded)
 
 
