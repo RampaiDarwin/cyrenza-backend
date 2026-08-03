@@ -43,3 +43,10 @@ def test_development_contract_separates_firm_and_workforce() -> None:
     assert contract["workforce"]["required_permission"] == (
         "cyrenza:platform:operate"
     )
+    assert contract["workforce_application_client_id"] != (
+        contract["workspace_application_client_id"]
+    )
+    assert contract["workforce"]["application_client_id"] == (
+        contract["workforce_application_client_id"]
+    )
+    assert contract["workforce"]["identity_connection"] == "google-oauth2"

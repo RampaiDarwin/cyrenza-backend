@@ -32,6 +32,7 @@ _LOGIN_TOUCH_INTERVAL = timedelta(minutes=15)
 class Auth0Claims:
     subject: str
     organization_id: str
+    authorized_party: str
     email: str
     email_verified: bool
     first_name: str
@@ -107,6 +108,26 @@ def validate_auth0_token(
     if not organization_id:
         raise HTTPException(401, "Auth0 Organization membership is required")
 
+    authorized_party = str(
+        payload.get("azp") or payload.get("client_id") or ""
+    ).strip()
+    if not authorized_party:
+        raise HTTPException(401, "Auth0 authorized party is required")
+    is_platform_token = (
+        bool(settings.auth0_platform_org_id)
+        and organization_id == settings.auth0_platform_org_id
+    )
+    expected_party = (
+        settings.auth0_platform_application_client_id
+        if is_platform_token
+        else settings.auth0_application_client_id
+    ).strip()
+    if not expected_party:
+        boundary = "platform" if is_platform_token else "workspace"
+        raise RuntimeError(f"Auth0 {boundary} application client ID is required")
+    if authorized_party != expected_party:
+        raise HTTPException(401, "Auth0 token was issued to an unauthorized client")
+
     raw_permissions = payload.get("permissions") or []
     if not isinstance(raw_permissions, list):
         raise HTTPException(401, "Invalid Auth0 permissions claim")
@@ -115,6 +136,7 @@ def validate_auth0_token(
     return Auth0Claims(
         subject=str(payload["sub"]),
         organization_id=organization_id,
+        authorized_party=authorized_party,
         email=_clean_text(
             identity.get("email") or payload.get("email"),
             limit=255,
@@ -234,6 +256,8 @@ def _profile_updates(
 async def resolve_auth0_identity(
     session: AsyncSession,
     claims: Auth0Claims,
+    *,
+    settings: Settings | None = None,
 ) -> tuple[Any, Any, tuple[str, ...]]:
     """Resolve a linked identity or claim a valid pending firm invitation."""
     from cyrenza.models import (
@@ -251,6 +275,16 @@ async def resolve_auth0_identity(
         raise HTTPException(403, "Auth0 organization is not registered in Cyrenza")
     if not tenant.is_active:
         raise HTTPException(403, "Cyrenza firm is inactive")
+
+    from cyrenza.auth.platform import is_platform_workforce
+
+    settings = settings or get_settings()
+    expected_workforce = (
+        bool(settings.auth0_platform_org_id)
+        and claims.organization_id == settings.auth0_platform_org_id
+    )
+    if is_platform_workforce(tenant) != expected_workforce:
+        raise HTTPException(403, "Auth0 Organization identity boundary mismatch")
 
     # The Organization lookup is deliberately unscoped so it can establish
     # the tenant boundary. Bind that boundary to this already-open identity
@@ -420,7 +454,11 @@ async def authenticate_auth0_request(token: str, request: Request) -> AuthContex
             jwks=await _jwks_cache.get(settings, force_refresh=True),
         )
     async with get_identity_session_factory()() as session:
-        user, tenant, identity_events = await resolve_auth0_identity(session, claims)
+        user, tenant, identity_events = await resolve_auth0_identity(
+            session,
+            claims,
+            settings=settings,
+        )
 
         principal_type = "human"
         if claims.organization_id == settings.auth0_platform_org_id:

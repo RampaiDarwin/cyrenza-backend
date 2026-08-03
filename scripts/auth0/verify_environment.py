@@ -32,6 +32,9 @@ def _configuration_errors() -> list[str]:
         "AUTH0_MANAGEMENT_CLIENT_ID": settings.auth0_management_client_id,
         "AUTH0_MANAGEMENT_CLIENT_SECRET": settings.auth0_management_client_secret,
         "AUTH0_APPLICATION_CLIENT_ID": settings.auth0_application_client_id,
+        "AUTH0_PLATFORM_APPLICATION_CLIENT_ID":
+            settings.auth0_platform_application_client_id,
+        "AUTH0_PLATFORM_ORG_ID": settings.auth0_platform_org_id,
         "AUTH0_ORGANIZATION_CONNECTION_IDS":
             settings.auth0_organization_connection_ids,
     }
@@ -60,12 +63,17 @@ def _configuration_errors() -> list[str]:
         "AUTH0_APPLICATION_CLIENT_ID": contract[
             "workspace_application_client_id"
         ],
+        "AUTH0_PLATFORM_APPLICATION_CLIENT_ID": contract[
+            "workforce_application_client_id"
+        ],
     }
     configured = {
         "AUTH0_DOMAIN": settings.auth0_domain,
         "AUTH0_AUDIENCE": settings.auth0_audience,
         "AUTH0_MANAGEMENT_CLIENT_ID": settings.auth0_management_client_id,
         "AUTH0_APPLICATION_CLIENT_ID": settings.auth0_application_client_id,
+        "AUTH0_PLATFORM_APPLICATION_CLIENT_ID":
+            settings.auth0_platform_application_client_id,
     }
     if settings.environment == "development":
         for name, value in expected.items():
@@ -85,6 +93,21 @@ def _configuration_errors() -> list[str]:
         if settings.auth0_platform_org_id != expected_platform_org:
             errors.append(
                 "AUTH0_PLATFORM_ORG_ID does not match development_contract.json"
+            )
+        expected_platform_client = str(
+            contract.get("workforce", {}).get("application_client_id") or ""
+        )
+        if expected_platform_client != contract["workforce_application_client_id"]:
+            errors.append(
+                "workforce application client IDs disagree in "
+                "development_contract.json"
+            )
+        if (
+            settings.auth0_platform_application_client_id
+            == settings.auth0_application_client_id
+        ):
+            errors.append(
+                "workspace and workforce Auth0 applications must be separate"
             )
     return errors
 

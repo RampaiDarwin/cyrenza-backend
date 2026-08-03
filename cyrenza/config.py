@@ -125,7 +125,11 @@ class Settings(BaseSettings):
     # These credentials must not be shared with the browser application.
     auth0_management_client_id: str = ""
     auth0_management_client_secret: str = ""
+    # Regular web application used only for customer-firm workspace sessions.
     auth0_application_client_id: str = ""
+    # Separate Auth0 application used only for Cyrenza workforce sessions.
+    # When unset, workforce access tokens fail closed.
+    auth0_platform_application_client_id: str = ""
     # Comma-separated Auth0 connection IDs approved for newly provisioned
     # customer Organizations (for example Google Workspace or an enterprise
     # SSO connection). Membership-on-login and public signup stay disabled.

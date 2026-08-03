@@ -3,6 +3,7 @@
   "auth0_tenant_domain": "cyrenza-dev.us.auth0.com",
   "api_audience": "https://api.cyrenza.com",
   "workspace_application_client_id": "wGl8coHsP1Xd3GYowBDq4ylhpvr2o8Aa",
+  "workforce_application_client_id": "1Yhexd5LIkrtU6vZKLrLZp2Flt9hXqUR",
   "management_application_client_id": "3AFwmtQ4qYYQrGGn9WeE9shI7y90YsiL",
   "management_scopes": [
     "create:organization_connections",
@@ -24,6 +25,8 @@
     "organization_id": "org_VkATrJPMNVMqE31w",
     "operator_email": "darwin@cyrenza.com",
     "required_permission": "cyrenza:platform:operate",
+    "application_client_id": "1Yhexd5LIkrtU6vZKLrLZp2Flt9hXqUR",
+    "identity_connection": "google-oauth2",
     "membership_mode": "invitation_only"
   },
   "connections": [

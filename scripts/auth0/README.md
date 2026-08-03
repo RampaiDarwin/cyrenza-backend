@@ -34,11 +34,14 @@ Each tenant contains:
 
 1. The Cyrenza API with Organization-aware access tokens.
 2. One regular web application for the Cyrenza workspace.
-3. One machine-to-machine application for firm identity lifecycle operations.
-4. The Post Login Action in `post_login_identity_claims.js`.
-5. Approved social or enterprise identity connections.
-6. One Auth0 Organization for each Cyrenza customer firm.
-7. Before cross-firm operations are enabled outside local development, a
+3. One native application for Cyrenza workforce operators. It is restricted to
+   Organization members, uses the approved workforce identity connection, and
+   may request only `cyrenza:platform:operate` from the Cyrenza API.
+4. One machine-to-machine application for firm identity lifecycle operations.
+5. The Post Login Action in `post_login_identity_claims.js`.
+6. Approved social or enterprise identity connections.
+7. One Auth0 Organization for each Cyrenza customer firm.
+8. Before cross-firm operations are enabled outside local development, a
    separate Cyrenza workforce Organization for platform operators.
 
 The development workforce boundary is bootstrapped once with:
@@ -51,6 +54,9 @@ The command is intentionally restricted to the clean development database and
 Darwin's work identity. After it succeeds, set the returned Organization ID as
 `AUTH0_PLATFORM_ORG_ID`, grant Darwin the API permission
 `cyrenza:platform:operate` in Auth0, and accept the Organization invitation.
+Set the workforce native application's client ID as
+`AUTH0_PLATFORM_APPLICATION_CLIENT_ID`. It must never equal the customer
+workspace application's `AUTH0_APPLICATION_CLIENT_ID`.
 
 The machine-to-machine application has exactly:
 

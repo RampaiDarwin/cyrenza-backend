@@ -34,6 +34,12 @@ class _FakeSettings:
     auth_provider: str = "auth0"
     auth0_domain: str = "cyrenza.eu.auth0.com"
     auth0_audience: str = "https://api.cyrenza.com"
+    auth0_application_client_id: str = "workspace-client"
+    auth0_platform_org_id: str = "org_workforce"
+    auth0_platform_application_client_id: str = "workforce-client"
+    auth0_management_client_id: str = "management-client"
+    auth0_management_client_secret: str = "management-secret"
+    auth0_organization_connection_ids: str = "con_google"
     vault_malware_scan_mode: str = "clamav"
     database_url: str = "postgresql+asyncpg://app@db/cyrenza"
     identity_database_url: str = "postgresql+asyncpg://identity@db/cyrenza"
@@ -76,6 +82,33 @@ class TestDeployedEnvironmentsEnforce:
         with pytest.raises(RuntimeError) as exc:
             assert_production_secrets_configured(s)
         assert "AUTH_PROVIDER" in str(exc.value)
+
+    @pytest.mark.parametrize(
+        ("field", "name"),
+        [
+            ("auth0_application_client_id", "AUTH0_APPLICATION_CLIENT_ID"),
+            ("auth0_platform_org_id", "AUTH0_PLATFORM_ORG_ID"),
+            (
+                "auth0_platform_application_client_id",
+                "AUTH0_PLATFORM_APPLICATION_CLIENT_ID",
+            ),
+            ("auth0_management_client_id", "AUTH0_MANAGEMENT_CLIENT_ID"),
+            (
+                "auth0_management_client_secret",
+                "AUTH0_MANAGEMENT_CLIENT_SECRET",
+            ),
+            (
+                "auth0_organization_connection_ids",
+                "AUTH0_ORGANIZATION_CONNECTION_IDS",
+            ),
+        ],
+    )
+    def test_auth0_boundary_configuration_is_required(self, field, name):
+        settings = _FakeSettings()
+        setattr(settings, field, "")
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(settings)
+        assert name in str(exc.value)
 
 
 class TestProductionRejectsInsecureJWT:

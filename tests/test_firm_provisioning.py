@@ -227,6 +227,7 @@ async def test_first_owner_invitation_activates_authoritative_owner(
     claims = Auth0Claims(
         subject="google-oauth2|owner-123",
         organization_id="org_owner_activation",
+        authorized_party="workspace-client",
         email="owner@example.com",
         email_verified=True,
         first_name="Ada",

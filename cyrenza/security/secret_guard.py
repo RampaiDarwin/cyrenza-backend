@@ -51,6 +51,18 @@ def assert_production_secrets_configured(settings: Settings) -> None:
             failures.append("AUTH0_DOMAIN is required")
         if not getattr(settings, "auth0_audience", ""):
             failures.append("AUTH0_AUDIENCE is required")
+        if not getattr(settings, "auth0_application_client_id", ""):
+            failures.append("AUTH0_APPLICATION_CLIENT_ID is required")
+        if not getattr(settings, "auth0_platform_org_id", ""):
+            failures.append("AUTH0_PLATFORM_ORG_ID is required")
+        if not getattr(settings, "auth0_platform_application_client_id", ""):
+            failures.append("AUTH0_PLATFORM_APPLICATION_CLIENT_ID is required")
+        if not getattr(settings, "auth0_management_client_id", ""):
+            failures.append("AUTH0_MANAGEMENT_CLIENT_ID is required")
+        if not getattr(settings, "auth0_management_client_secret", ""):
+            failures.append("AUTH0_MANAGEMENT_CLIENT_SECRET is required")
+        if not getattr(settings, "auth0_organization_connection_ids", ""):
+            failures.append("AUTH0_ORGANIZATION_CONNECTION_IDS is required")
     elif settings.jwt_secret in _KNOWN_INSECURE_JWT_SECRETS:
         failures.append(
             "JWT_SECRET is a known dev/placeholder value — set a strong "

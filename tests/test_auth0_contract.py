@@ -31,6 +31,9 @@ class _Settings:
     auth0_audience: str = "https://api.cyrenza.com"
     auth0_identity_claim: str = "https://api.cyrenza.com/identity"
     auth0_jwks_cache_seconds: int = 300
+    auth0_application_client_id: str = "workspace-client"
+    auth0_platform_org_id: str = "org_cyrenza_workforce"
+    auth0_platform_application_client_id: str = "workforce-client"
 
 
 @pytest.fixture
@@ -57,6 +60,7 @@ def _token(private_key, **overrides):
         "org_id": "org_firm_1",
         "iss": "https://tenant.eu.auth0.com/",
         "aud": "https://api.cyrenza.com",
+        "azp": "workspace-client",
         "iat": now,
         "exp": now + timedelta(minutes=5),
         "email": "analyst@example.com",
@@ -81,6 +85,7 @@ def test_valid_token_requires_and_returns_organization(auth0_signing_material):
 
     assert claims.subject == "auth0|user-1"
     assert claims.organization_id == "org_firm_1"
+    assert claims.authorized_party == "workspace-client"
     assert claims.permissions == ("deals:read",)
 
 
@@ -144,6 +149,49 @@ def test_wrong_audience_is_rejected(auth0_signing_material):
             settings=_Settings(),  # type: ignore[arg-type]
             jwks=jwks,
         )
+
+
+def test_token_from_unapproved_auth0_application_is_rejected(
+    auth0_signing_material,
+):
+    private_key, jwks = auth0_signing_material
+    with pytest.raises(HTTPException) as exc:
+        validate_auth0_token(
+            _token(private_key, azp="unapproved-client"),
+            settings=_Settings(),  # type: ignore[arg-type]
+            jwks=jwks,
+        )
+    assert exc.value.status_code == 401
+
+
+def test_workforce_token_requires_separate_auth0_application(
+    auth0_signing_material,
+):
+    private_key, jwks = auth0_signing_material
+    claims = validate_auth0_token(
+        _token(
+            private_key,
+            org_id="org_cyrenza_workforce",
+            azp="workforce-client",
+            permissions=[PLATFORM_PERMISSION],
+        ),
+        settings=_Settings(),  # type: ignore[arg-type]
+        jwks=jwks,
+    )
+    assert claims.authorized_party == "workforce-client"
+
+    with pytest.raises(HTTPException) as exc:
+        validate_auth0_token(
+            _token(
+                private_key,
+                org_id="org_cyrenza_workforce",
+                azp="workspace-client",
+                permissions=[PLATFORM_PERMISSION],
+            ),
+            settings=_Settings(),  # type: ignore[arg-type]
+            jwks=jwks,
+        )
+    assert exc.value.status_code == 401
 
 
 def test_platform_permission_name_is_stable():
@@ -270,6 +318,38 @@ async def test_uninvited_auth0_identity_is_rejected(
 
     assert exc.value.status_code == 403
     assert "not invited" in exc.value.detail
+
+
+@pytest.mark.asyncio
+async def test_customer_organization_cannot_resolve_to_workforce_tenant(
+    db_session,
+    auth0_signing_material,
+):
+    from cyrenza.auth.platform import PLATFORM_WORKFORCE_BOUNDARY
+    from cyrenza.models import TenantRow
+
+    db_session.add(TenantRow(
+        name="Misclassified Workforce",
+        slug="misclassified-workforce",
+        auth0_org_id="org_firm_1",
+        settings={"identity_boundary": PLATFORM_WORKFORCE_BOUNDARY},
+    ))
+    await db_session.commit()
+
+    private_key, jwks = auth0_signing_material
+    claims = validate_auth0_token(
+        _token(private_key, email_verified=True),
+        settings=_Settings(),  # type: ignore[arg-type]
+        jwks=jwks,
+    )
+    with pytest.raises(HTTPException) as exc:
+        await resolve_auth0_identity(
+            db_session,
+            claims,
+            settings=_Settings(),  # type: ignore[arg-type]
+        )
+    assert exc.value.status_code == 403
+    assert "boundary mismatch" in exc.value.detail
 
 
 @pytest.mark.asyncio
