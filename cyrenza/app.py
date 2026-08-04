@@ -359,7 +359,7 @@ async def lifespan(app: FastAPI):
         from cyrenza.observability.task_manager import spawn as _spawn_task
         if should_start_background_loops(settings.entrypoint_mode):
             from cyrenza.scheduler.runner import scheduler_loop
-            scheduler_task = _spawn_task(
+            _spawn_task(
                 "scheduler_loop", scheduler_loop(interval=60),
             )
             logger.info(
@@ -368,7 +368,7 @@ async def lifespan(app: FastAPI):
             )
 
             from cyrenza.connectors.sync_engine import sync_engine_loop
-            sync_engine_task = _spawn_task(
+            _spawn_task(
                 "connector_sync_engine",
                 sync_engine_loop(interval=settings.connector_sync_interval),
             )
@@ -381,7 +381,7 @@ async def lifespan(app: FastAPI):
 
         # Event-loop lag sampling is relevant in every deployment mode.
         from cyrenza.observability.metrics import event_loop_lag_sampler
-        lag_task = _spawn_task(
+        _spawn_task(
             "event_loop_lag_sampler", event_loop_lag_sampler(interval=1.0),
         )
 
@@ -638,7 +638,7 @@ async def _seed_dev_user() -> None:
 # Background tasks (extracted to cyrenza/vault/ingestion_task.py)
 # ---------------------------------------------------------------------------
 
-from cyrenza.vault.ingestion_task import (
+from cyrenza.vault.ingestion_task import (  # noqa: E402
     retry_pending_ingestions as _retry_pending_ingestions,
 )
 

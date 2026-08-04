@@ -14,7 +14,7 @@ that file's surface area. Everything here runs BEFORE the agentic loop:
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 
@@ -23,6 +23,9 @@ from cyrenza.auth.middleware import AuthContext
 from cyrenza.llm.providers import BlockDelta
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline.prompt import build_few_shot_messages
+
+if TYPE_CHECKING:
+    from cyrenza.agents.router import RouteDecision, TenantContext
 
 logger = structlog.get_logger(__name__)
 

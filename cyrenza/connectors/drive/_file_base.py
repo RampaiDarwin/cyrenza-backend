@@ -96,8 +96,6 @@ def classify_file_ownership(
     """
     firm_set = {d.strip().lower() for d in firm_domains if d}
     owner_dom = _domain_of(owner_email)
-    shared_dom = _domain_of(shared_by_email)
-
     if owner_dom and owner_dom in firm_set:
         return FileOwnership(direction="firm_owned", owner_domain=owner_dom)
     if owner_dom and owner_dom not in firm_set:

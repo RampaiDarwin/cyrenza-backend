@@ -207,7 +207,7 @@ class TestCreateExtractionPlanPriorPatterns:
             "cyrenza.tools.batch.planner._retrieve_prior_patterns",
             retrieval_mock,
         ):
-            plan = await create_extraction_plan(
+            await create_extraction_plan(
                 file_rows=file_rows,
                 user_instruction="x", agent_prompt="agent",
                 agent_industry="legal",

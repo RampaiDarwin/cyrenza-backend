@@ -65,7 +65,7 @@ _RATE_CACHE_TTL = 24 * 60 * 60
 _HTTP_TIMEOUT_SECONDS = 5.0
 
 
-class FxRateUnavailable(RuntimeError):
+class FxRateUnavailable(RuntimeError):  # noqa: N818 - established public API
     """The requested FX rate could not be resolved.
 
     Raised when:

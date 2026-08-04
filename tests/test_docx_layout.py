@@ -46,7 +46,7 @@ def _read_doc_xml(blob: bytes) -> ET.Element:
 # ---------------------------------------------------------------------------
 
 
-def test_section_break_emits_real_sectPr_element():
+def test_section_break_emits_real_sect_pr_element():
     doc = Document()
     chrome = DocxChrome(doc=doc)
     doc.add_paragraph("Before.")

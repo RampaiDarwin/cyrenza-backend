@@ -125,8 +125,7 @@ async def test_db_commit_happens_before_message_stop(
     pre_stop = [c for c in commit_indices if c < len(sse_events) - 1]
     assert pre_stop, (
         "No db.commit() fired before message_stop — the Phase 2 reorder "
-        "is not live. commit_indices=%r stop_idx=%d"
-        % (commit_indices, stop_idx)
+        f"is not live. commit_indices={commit_indices!r} stop_idx={stop_idx}"
     )
 
     # And the persisted row must exist.

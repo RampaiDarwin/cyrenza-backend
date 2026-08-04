@@ -112,19 +112,19 @@ def render_logo(builder: PPTXBuilder, slide) -> None:
     logs and continues on render failure."""
     if not builder._logo_bytes:
         return
-    Inches = builder._Inches
+    inches = builder._Inches
     try:
-        LOGO_H = Inches(0.5)
-        LOGO_PAD = Inches(0.3)
+        logo_h = inches(0.5)
+        logo_pad = inches(0.3)
         # Placeholder width; python-pptx respects aspect ratio when only height is given.
         pic = slide.shapes.add_picture(
             io.BytesIO(builder._logo_bytes),
-            builder.SW - LOGO_PAD - Inches(1.0),
-            LOGO_PAD,
-            height=LOGO_H,
+            builder.SW - logo_pad - inches(1.0),
+            logo_pad,
+            height=logo_h,
         )
         # Now re-align left edge given actual width.
-        pic.left = int(builder.SW - LOGO_PAD - pic.width)
+        pic.left = int(builder.SW - logo_pad - pic.width)
     # rationale: rendering best-effort; partial slide content beats no deliverable
     except Exception as e:
         logger.warning("pptx_logo_render_failed", error=str(e))
@@ -133,12 +133,12 @@ def render_logo(builder: PPTXBuilder, slide) -> None:
 def render_footer(builder: PPTXBuilder, slide, *, page_token: str) -> None:
     """Write the footer with a `{page_token}` placeholder we replace at
     finalize time once the total slide count is known."""
-    Inches, Pt = builder._Inches, builder._Pt
+    inches, points = builder._Inches, builder._Pt
     tb = slide.shapes.add_textbox(
-        Inches(0.5),
-        builder.SH - Inches(0.4),
-        builder.SW - Inches(1.0),
-        Inches(0.3),
+        inches(0.5),
+        builder.SH - inches(0.4),
+        builder.SW - inches(1.0),
+        inches(0.3),
     )
     p = tb.text_frame.paragraphs[0]
     p.alignment = builder._align("CENTER")
@@ -152,7 +152,7 @@ def render_footer(builder: PPTXBuilder, slide, *, page_token: str) -> None:
     r = p.add_run()
     r.text = footer_text
     r.font.name = builder.font_family
-    r.font.size = Pt(9)
+    r.font.size = points(9)
     r.font.color.rgb = builder.LIGHT
 
 
@@ -165,15 +165,15 @@ def branded_chrome(
 ) -> None:
     """Apply the common skeleton to a non-cover slide: title bar, logo,
     (page-number placeholder handled in finalize_footers)."""
-    Inches, Pt = builder._Inches, builder._Pt
+    inches, points = builder._Inches, builder._Pt
 
     # Title bar — colored rectangle + title text.
     builder._rect(slide, 0, 0, builder.SW, builder.TITLE_BAR_H, builder.primary_rgb)
     tb = slide.shapes.add_textbox(
         builder.MARGIN,
-        Inches(0.15),
-        builder.CW - Inches(1.0),  # leave room for logo
-        Inches(0.9),
+        inches(0.15),
+        builder.CW - inches(1.0),  # leave room for logo
+        inches(0.9),
     )
     tf = tb.text_frame
     tf.word_wrap = True
@@ -181,7 +181,7 @@ def branded_chrome(
     r = p.add_run()
     r.text = title
     r.font.name = builder.font_family
-    r.font.size = Pt(24)
+    r.font.size = points(24)
     r.font.bold = True
     r.font.color.rgb = builder.WHITE
 

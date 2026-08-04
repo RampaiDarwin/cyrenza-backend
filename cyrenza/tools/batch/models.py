@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 # Fields the extractor produces as meta / wrappers rather than as primary
@@ -23,7 +23,7 @@ EXTRACTED_META_FIELDS: frozenset[str] = frozenset({
 })
 
 
-class DocumentRole(str, Enum):
+class DocumentRole(StrEnum):
     """Role a document plays in a batch processing pipeline."""
 
     TARGET = "target"         # Documents to extract/analyze

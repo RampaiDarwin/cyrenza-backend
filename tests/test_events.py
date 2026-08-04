@@ -213,7 +213,7 @@ class TestSSEFormat:
     def test_to_sse_data_is_valid_json(self):
         evt = message_start(STREAM, "msg-1", "cy-analyst", "claude-sonnet-4.6")
         text = evt.to_sse().decode()
-        data_line = [l for l in text.split("\n") if l.startswith("data: ")][0]
+        data_line = [line for line in text.split("\n") if line.startswith("data: ")][0]
         payload = json.loads(data_line.removeprefix("data: "))
         assert "stream_id" in payload
         assert payload["stream_id"] == STREAM
@@ -293,7 +293,7 @@ class TestChoiceEvent:
         )
         text = evt.to_sse().decode()
         assert text.startswith("event: choice\n")
-        data_line = [l for l in text.split("\n") if l.startswith("data: ")][0]
+        data_line = [line for line in text.split("\n") if line.startswith("data: ")][0]
         payload = json.loads(data_line.removeprefix("data: "))
         assert payload["choice_id"] == "export_format"
         assert len(payload["options"]) == 2

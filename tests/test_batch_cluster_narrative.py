@@ -350,7 +350,6 @@ class TestNarrativeIntegration:
 
         # Narrative fired only for the successful cluster.
         assert summarise_mock.await_count == 1
-        by_id = {cr.cluster_id: cr for cr in result.clusters}
         # Failed cluster has no narrative.
         failed = [cr for cr in result.clusters if cr.error][0]
         assert failed.narrative == ""

@@ -278,13 +278,13 @@ def gen_zoning_analysis(output_path: Path) -> None:
 def gen_pro_forma_workbook(output_path: Path) -> None:
     """Development pro forma — sources & uses, monthly draw schedule, returns."""
     wb = Workbook()
-    HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-    HDR_FILL = PatternFill("solid", fgColor="1F4E78")
-    LBL = Font(name="Calibri", size=11, bold=True)
-    BODY = Font(name="Calibri", size=11)
-    TOTAL = Font(name="Calibri", size=11, bold=True)
-    TOTAL_FILL = PatternFill("solid", fgColor="DDEBF7")
-    CURRENCY = '_($* #,##0_);_($* (#,##0);_($* "—"_);_(@_)'
+    HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")  # noqa: N806
+    HDR_FILL = PatternFill("solid", fgColor="1F4E78")  # noqa: N806
+    LBL = Font(name="Calibri", size=11, bold=True)  # noqa: N806
+    BODY = Font(name="Calibri", size=11)  # noqa: N806
+    TOTAL = Font(name="Calibri", size=11, bold=True)  # noqa: N806
+    TOTAL_FILL = PatternFill("solid", fgColor="DDEBF7")  # noqa: N806
+    CURRENCY = '_($* #,##0_);_($* (#,##0);_($* "—"_);_(@_)'  # noqa: N806
 
     # Sources & Uses
     ws = wb.active

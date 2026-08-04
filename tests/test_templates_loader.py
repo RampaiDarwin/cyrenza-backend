@@ -7,6 +7,7 @@ lock the registry shape, backward-compat surface, and prompt wiring.
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import pytest
@@ -77,10 +78,10 @@ def test_library_has_no_non_cre_vertical_templates():
     """Pure CRE reset removed shelved vertical blueprints."""
     from cyrenza.tools.artifact_synthesis.templates import doc_meta
 
-    GENERIC_FALLBACKS = {"report", "memo", "analysis", "brief", "plan", "proposal"}
+    generic_fallbacks = {"report", "memo", "analysis", "brief", "plan", "proposal"}
     offenders = []
     for artifact_type in TEMPLATES:
-        if artifact_type in GENERIC_FALLBACKS:
+        if artifact_type in generic_fallbacks:
             continue
         meta = doc_meta(artifact_type)
         if meta is None or meta.vertical != "commercial_real_estate":
@@ -108,7 +109,7 @@ def test_all_artifact_types_helper_returns_sorted_ids():
 
 def test_section_spec_dataclass_is_frozen():
     s = SectionSpec(heading="H", min_words=100)
-    with pytest.raises(Exception):
+    with pytest.raises(FrozenInstanceError):
         s.heading = "changed"  # type: ignore[misc]
 
 

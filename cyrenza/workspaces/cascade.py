@@ -35,7 +35,7 @@ from cyrenza.models import VaultFileRow
 logger = structlog.get_logger(__name__)
 
 
-class WorkspaceNotEmpty(RuntimeError):
+class WorkspaceNotEmpty(RuntimeError):  # noqa: N818 - established public API
     """Raised by :func:`assert_workspace_empty_of_vault` when a
     candidate workspace still has live vault files.
 

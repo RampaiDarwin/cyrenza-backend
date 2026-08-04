@@ -94,31 +94,31 @@ def register(renderer: Renderer) -> Renderer:
 # Import side-effects register each format. Kept at the bottom so
 # circular imports stay benign — renderer modules can import from
 # this module for the protocol types.
-from . import (  # noqa: F401,E402 — import order matters for registration
+from . import (  # noqa: E402, F401 - import side effects register renderers
     csv as _csv,
 )
-from . import (
+from . import (  # noqa: E402, F401
     docx as _docx,
 )
-from . import (
+from . import (  # noqa: E402, F401
     html as _html,
 )
-from . import (
+from . import (  # noqa: E402, F401
     json as _json,
 )
-from . import (
+from . import (  # noqa: E402, F401
     markdown as _markdown,
 )
-from . import (
+from . import (  # noqa: E402, F401
     pdf as _pdf,
 )
-from . import (
+from . import (  # noqa: E402, F401
     pptx as _pptx,
 )
-from . import (
+from . import (  # noqa: E402, F401
     txt as _txt,
 )
-from . import (
+from . import (  # noqa: E402, F401
     xlsx as _xlsx,
 )
 

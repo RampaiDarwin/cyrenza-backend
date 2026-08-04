@@ -156,7 +156,7 @@ class TestConcurrencySemaphoreSettings:
             _upload_semaphores,
             gc_idle_upload_semaphores,
         )
-        sem = _get_upload_semaphore("t-gc", "u-gc")
+        _get_upload_semaphore("t-gc", "u-gc")
         assert ("t-gc", "u-gc") in _upload_semaphores
 
         # Force-age the idle marker.

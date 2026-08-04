@@ -1582,7 +1582,7 @@ def _create_docx(
 
     # ── Inline markdown parser ───────────────────────────────────
     # Parses: **bold**, *italic*, ***bold-italic***, `code`, [text](url)
-    _INLINE_RE = re.compile(
+    inline_re = re.compile(
         r'(\*\*\*(.+?)\*\*\*)'     # ***bold-italic***
         r'|(\*\*(.+?)\*\*)'         # **bold**
         r'|(\*(.+?)\*)'             # *italic*
@@ -1623,7 +1623,7 @@ def _create_docx(
     def _add_inline_runs_plain(paragraph, text: str) -> None:
         """Original inline-markdown parser without sentinel handling."""
         last_end = 0
-        for m in _INLINE_RE.finditer(text):
+        for m in inline_re.finditer(text):
             # Add plain text before this match
             if m.start() > last_end:
                 run = paragraph.add_run(text[last_end:m.start()])
@@ -1782,11 +1782,11 @@ def _create_docx(
                     run.font.name = "Courier New"
                     run.font.size = Pt(9)
                     run.font.color.rgb = RGBColor(0x33, 0x33, 0x33)
-                    pPr = para._p.get_or_add_pPr()
-                    shd = pPr.makeelement(qn("w:shd"), {
+                    paragraph_properties = para._p.get_or_add_pPr()
+                    shd = paragraph_properties.makeelement(qn("w:shd"), {
                         qn("w:val"): "clear", qn("w:color"): "auto", qn("w:fill"): "f5f5f5",
                     })
-                    pPr.append(shd)
+                    paragraph_properties.append(shd)
                     para.paragraph_format.left_indent = Cm(0.5)
                     para.paragraph_format.space_before = Pt(6)
                     para.paragraph_format.space_after = Pt(6)
@@ -1887,13 +1887,13 @@ def _create_docx(
                     run.font.size = Pt(9)
                     run.font.color.rgb = RGBColor(0x33, 0x33, 0x33)
                     # Gray background on paragraph
-                    pPr = para._p.get_or_add_pPr()
-                    shd = pPr.makeelement(qn("w:shd"), {
+                    paragraph_properties = para._p.get_or_add_pPr()
+                    shd = paragraph_properties.makeelement(qn("w:shd"), {
                         qn("w:val"): "clear",
                         qn("w:color"): "auto",
                         qn("w:fill"): "f5f5f5",
                     })
-                    pPr.append(shd)
+                    paragraph_properties.append(shd)
                     para.paragraph_format.left_indent = Cm(0.5)
                     para.paragraph_format.space_before = Pt(6)
                     para.paragraph_format.space_after = Pt(6)
@@ -2169,7 +2169,7 @@ def _create_pdf(
         from datetime import datetime as _dt_pdf
 
         from reportlab.platypus import PageBreak
-        from reportlab.platypus.flowables import HRFlowable as _HRF
+        from reportlab.platypus.flowables import HRFlowable
 
         # ── Cover Page ──────────────────────────────────────────
         story.append(Spacer(1, 2.5 * inch))
@@ -2179,7 +2179,7 @@ def _create_pdf(
         )
         story.append(Paragraph(_escape_html(title), cover_title_style))
         story.append(Spacer(1, 8))
-        story.append(_HRF(width="60%", thickness=2, color=primary_color))
+        story.append(HRFlowable(width="60%", thickness=2, color=primary_color))
         story.append(Spacer(1, 16))
 
         # Note: agent_name intentionally not rendered on the cover — the firm
@@ -2433,7 +2433,7 @@ def _create_pdf(
             i += 1
 
     if _use_professional_pdf and restructured_pdf:
-        from reportlab.platypus import PageBreak as _PB
+        from reportlab.platypus import PageBreak
 
         # ── Executive Summary (rendered after cover/TOC, before body) ──
         # Defined here (not in the cover/TOC block above) so the nested
@@ -2450,7 +2450,7 @@ def _create_pdf(
             )
             story.append(Spacer(1, 0.1 * inch))
             _parse_content_to_story(restructured_pdf["executive_summary"])
-            story.append(_PB())
+            story.append(PageBreak())
 
         # Main sections with page breaks before H1.
         # Phase G.2 — every heading routes through _emit_heading
@@ -2458,7 +2458,7 @@ def _create_pdf(
         for si, sec in enumerate(restructured_pdf["sections"]):
             if sec["title"]:
                 if sec["level"] == 1 and si > 0:
-                    story.append(_PB())
+                    story.append(PageBreak())
                 level = sec["level"] if sec["level"] <= 4 else 4
                 _emit_heading(sec["title"], level=level)
                 story.append(Spacer(1, 0.1 * inch))
@@ -2467,7 +2467,7 @@ def _create_pdf(
 
         # Appendices
         if restructured_pdf["appendix_sections"]:
-            story.append(_PB())
+            story.append(PageBreak())
             _emit_heading("Appendices", level=1)
             story.append(Spacer(1, 0.1 * inch))
             for app in restructured_pdf["appendix_sections"]:
@@ -2516,8 +2516,8 @@ def _create_pdf(
             appendix_labels as _appendix_labels,
         )
         _pdf_labels = _appendix_labels(locale)
-        from reportlab.platypus import PageBreak as _PB
-        story.append(_PB())
+        from reportlab.platypus import PageBreak
+        story.append(PageBreak())
         _emit_heading(_pdf_labels["footnotes"], level=1)
         story.append(Spacer(1, 0.1 * inch))
         footnote_style = ParagraphStyle(

@@ -181,7 +181,7 @@ def test_every_registered_tool_is_declared_by_some_agent() -> None:
     never invoke it.
 
     Tools that are universal (used by ALL agents implicitly, e.g. via
-    runtime registration) are exempted via the ``_UNIVERSAL_TOOLS``
+    runtime registration) are exempted via the ``universal_tools``
     allow-list below.
     """
     # Tools registered universally / via runtime injection rather
@@ -204,7 +204,7 @@ def test_every_registered_tool_is_declared_by_some_agent() -> None:
     #
     # Each allowlist entry below has a tracked TODO. The allowlist is
     # the official debt registry — every entry must have a follow-up.
-    _UNIVERSAL_TOOLS: set[str] = {
+    universal_tools: set[str] = {
         # CATEGORY A — name mismatch.
         # TODO(2026-05): ``WebFetchTool.name`` returns "web_fetch_url"
         # but agents declare "web_fetch". Pick one. Until then,
@@ -246,14 +246,14 @@ def test_every_registered_tool_is_declared_by_some_agent() -> None:
             # Couldn't parse the tool's name string; skip — separate
             # quality issue, not the gate's concern.
             continue
-        if tool_name in _UNIVERSAL_TOOLS:
+        if tool_name in universal_tools:
             continue
         if tool_name not in declared:
             failures.append(
                 f"{cls_name} (name='{tool_name}') is registered in "
                 f"tools/registry.py but no agent YAML declares it in "
                 f"its ``tools:`` block. Either declare it on an "
-                f"agent, add it to _UNIVERSAL_TOOLS with justification, "
+                f"agent, add it to universal_tools with justification, "
                 f"or delete the class + registration."
             )
 
@@ -301,9 +301,9 @@ def test_every_chat_request_field_is_read_somewhere() -> None:
     """
     # Boilerplate fields that Pydantic / FastAPI uses internally —
     # not user-visible and don't need a downstream reader.
-    _PYDANTIC_BOILERPLATE: set[str] = {"model_config"}
+    pydantic_boilerplate: set[str] = {"model_config"}
 
-    fields = _chat_request_fields() - _PYDANTIC_BOILERPLATE
+    fields = _chat_request_fields() - pydantic_boilerplate
     if not fields:
         pytest.skip(
             "Couldn't parse ChatRequest fields — regex didn't match. "

@@ -1,6 +1,8 @@
 """CRE quality-gate threshold tests."""
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
+
 import pytest
 
 from cyrenza.tools.artifact_synthesis.quality_gate import (
@@ -48,7 +50,7 @@ class TestResolveGateThresholds:
         """The dataclass is frozen — callers can't mutate the table in
         place and corrupt the defaults for other verticals."""
         t = resolve_gate_thresholds("commercial_real_estate")
-        with pytest.raises(Exception):  # FrozenInstanceError or AttributeError
+        with pytest.raises(FrozenInstanceError):
             t.narrative_ratio_min = 1.0  # type: ignore[misc]
 
 
@@ -136,7 +138,7 @@ class TestNarrativeRatioPerIndustry:
 
 class TestIndustryTableInvariants:
 
-    def test_all_entries_are_IndustryGateThresholds(self):
+    def test_all_entries_are_industry_gate_thresholds(self):
         from cyrenza.tools.artifact_synthesis.quality_gate import (
             _GATE_THRESHOLDS_BY_INDUSTRY,
         )

@@ -8,11 +8,11 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 
-class EventType(str, Enum):
+class EventType(StrEnum):
     MESSAGE_START = "message_start"
     CONTENT_BLOCK_START = "content_block_start"
     CONTENT_BLOCK_DELTA = "content_block_delta"
@@ -54,14 +54,14 @@ class EventType(str, Enum):
     AGENT_HANDOFF = "agent_handoff"
 
 
-class ContentBlockType(str, Enum):
+class ContentBlockType(StrEnum):
     TEXT = "text"
     THINKING = "thinking"
     TOOL_USE = "tool_use"
     ARTIFACT = "artifact"
 
 
-class StopReason(str, Enum):
+class StopReason(StrEnum):
     END_TURN = "end_turn"
     MAX_TOKENS = "max_tokens"
     TOOL_USE = "tool_use"
@@ -454,7 +454,7 @@ def safety_warning(stream_id: str, warning_type: str, message: str) -> StreamEve
     )
 
 
-def _DELETED_artifact_block_factories_2026_05_10() -> None:
+def _deleted_artifact_block_factories_2026_05_10() -> None:
     """The ``artifact_block_start`` and ``artifact_block_stop`` factory
     functions were removed 2026-05-10 along with their emit sites in
     ``_tool_execution.py`` and their FE consumers in

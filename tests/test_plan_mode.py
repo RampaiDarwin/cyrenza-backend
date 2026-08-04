@@ -142,7 +142,7 @@ class TestResolvePlanMode:
             is False
         )
 
-    def test_auto_low_routing_confidence_is_NOT_a_planning_trigger(self):
+    def test_auto_low_routing_confidence_is_not_a_planning_trigger(self):
         """Product audit (2026-06-07) — low routing confidence ALONE no
         longer triggers planning. Low confidence is the router's problem
         to solve (pick the right specialist), not a reason to make the user
@@ -544,7 +544,7 @@ class TestSchemaAcceptance:
         assert spec.plan_mode_policy == policy
 
     def test_agent_spec_rejects_invalid_policy(self):
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             AgentSpec(
                 agent_id="test",
                 name="Test",

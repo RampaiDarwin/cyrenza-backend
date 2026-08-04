@@ -15,8 +15,22 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any
+
+import structlog
+from sqlalchemy import and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from cyrenza.config import get_settings
+from cyrenza.models import (
+    ArtifactRow,
+    ConversationRow,
+    MemoryRow,
+    MessageRow,
+    UserRow,
+    WorkspaceRow,
+)
 
 # Phase 6 — degraded-mode signals propagate from deep helpers
 # (``_fetch_vault_documents``, ``pack_fragments_to_budget``,
@@ -40,20 +54,6 @@ def _mark_ctx_degraded(reason: str, **detail: Any) -> None:
     if not flags.get("reason"):
         flags["reason"] = reason
     flags.setdefault("detail", {}).update(detail)
-
-import structlog
-from sqlalchemy import and_, or_, select
-from sqlalchemy.ext.asyncio import AsyncSession
-
-from cyrenza.config import get_settings
-from cyrenza.models import (
-    ArtifactRow,
-    ConversationRow,
-    MemoryRow,
-    MessageRow,
-    UserRow,
-    WorkspaceRow,
-)
 
 logger = structlog.get_logger(__name__)
 
@@ -151,7 +151,7 @@ async def _try_write_ctx_cache(request_hash: str, compiled: CompiledContext) -> 
 # Data Structures
 # =============================================================================
 
-class FragmentType(str, Enum):
+class FragmentType(StrEnum):
     IDENTITY = "identity"
     WORKSPACE = "workspace"
     # Phase 5 — the user's synthesized identity profile (preferences +
@@ -237,7 +237,7 @@ _SACRED_CLIFF_FLOOR = 0.10
 _SACRED_TRUNCATE_NOTE = "\n[...truncated — fetch full content with the vault tools]"
 
 
-class PIIType(str, Enum):
+class PIIType(StrEnum):
     EMAIL = "email"
     PHONE = "phone"
     SSN = "ssn"
@@ -446,14 +446,6 @@ async def fetch_context_parallel(
     agents resuming a saved session can confidently deny something the
     firm previously committed to in the same conversation.
     """
-    settings = get_settings()
-    # North-star pillar 6 — budget is a tunable fraction of the live
-    # model window, not a hardcoded 0.5. Clamped to (0, 0.95] so a
-    # misconfig can't zero out context or starve the response reserve.
-    _frac = getattr(settings, "context_budget_fraction", 0.5) or 0.5
-    _frac = min(0.95, max(0.05, float(_frac)))
-    budget = token_budget or int(settings.model_context_window * _frac)
-
     is_resumed = await _is_resumed_session(conversation_id, tenant_id, db)
 
     semaphore = asyncio.Semaphore(10)
@@ -1265,8 +1257,6 @@ async def _process_inline_files(
         filename = file_data.get("filename", f"inline_file_{i}")
         content_type = file_data.get("content_type", "text/plain")
         content_b64 = file_data.get("content_base64", "")
-        declared_size = file_data.get("size_bytes", 0)
-
         if not content_b64:
             logger.warning("inline_file_empty", filename=filename)
             skipped += 1

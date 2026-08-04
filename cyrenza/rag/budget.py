@@ -31,7 +31,7 @@ from cyrenza.models import TenantEmbeddingBudgetRow
 logger = structlog.get_logger(__name__)
 
 
-class EmbeddingBudgetExceeded(RuntimeError):
+class EmbeddingBudgetExceeded(RuntimeError):  # noqa: N818 - established public API
     """Raised when an embedding request would exceed a firm's daily cap."""
 
 

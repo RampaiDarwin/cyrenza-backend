@@ -18,7 +18,7 @@ logger = structlog.get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 try:
-    from prometheus_client import REGISTRY, CollectorRegistry, Counter, Gauge, Histogram
+    from prometheus_client import REGISTRY, Counter, Gauge, Histogram
 
     _REGISTRY = REGISTRY
 

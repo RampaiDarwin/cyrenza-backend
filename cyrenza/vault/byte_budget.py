@@ -155,7 +155,7 @@ class ByteBudgetGrant:
     tenant_used_after: int
 
 
-class ByteBudgetExceeded(Exception):
+class ByteBudgetExceeded(Exception):  # noqa: N818 - established public API
     """Raised by :func:`check_and_reserve` when the request would
     overflow either the user's or tenant's window.
 
@@ -399,25 +399,14 @@ async def commit_reservation(
     # delta back to Redis so the user's window has accurate headroom.
     delta = row.bytes_reserved - actual_bytes
     if delta > 0:
-        try:
-            redis = get_redis()
-            # We can't easily ZREM-and-re-ADD a smaller member from
-            # Lua without overlapping ledger ids; simplest approach
-            # is to add a synthetic refund member with negative bytes.
-            # The check_and_reserve sum() would include it correctly
-            # because the regex allows "{id}:{number}" — but Lua's
-            # tonumber doesn't handle negative numbers in the way we
-            # parse. Pragmatic compromise: leave the original
-            # reservation in place and accept the small over-count
-            # for one window. Logged for visibility.
-            logger.info(
-                "byte_budget_partial_commit_overcounted",
-                ledger_id=ledger_id, reserved=row.bytes_reserved,
-                committed=actual_bytes, delta=delta,
-            )
-        # rationale: byte budget best-effort; degrade to default cap rather than block the upload
-        except Exception:
-            pass
+        # The rolling-window ledger deliberately retains the original
+        # reservation until expiry. This conservatively over-counts the
+        # unused delta without mutating an already admitted reservation.
+        logger.info(
+            "byte_budget_partial_commit_overcounted",
+            ledger_id=ledger_id, reserved=row.bytes_reserved,
+            committed=actual_bytes, delta=delta,
+        )
 
     await db.commit()
 

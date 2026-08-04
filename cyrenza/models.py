@@ -8,7 +8,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -29,50 +29,50 @@ from sqlalchemy import (
     func,
     text,
 )
-
-# Use JSON (works on both Postgres and SQLite) instead of postgresql.JSONB
-JSONB = JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from cyrenza.db import Base
+
+# Use JSON (works on both Postgres and SQLite) instead of postgresql.JSONB
+JSONB = JSON
 
 # =============================================================================
 # Enums
 # =============================================================================
 
-class UserStatus(str, Enum):
+class UserStatus(StrEnum):
     PENDING = "pending"
     ACTIVE = "active"
     SUSPENDED = "suspended"
     DEACTIVATED = "deactivated"
 
 
-class UserRole(str, Enum):
+class UserRole(StrEnum):
     USER = "user"
     ADMIN = "admin"
     SUPER_ADMIN = "super_admin"
 
 
-class WorkspaceRole(str, Enum):
+class WorkspaceRole(StrEnum):
     OWNER = "owner"
     ADMIN = "admin"
     EDITOR = "editor"
     VIEWER = "viewer"
 
 
-class MessageRole(str, Enum):
+class MessageRole(StrEnum):
     USER = "user"
     ASSISTANT = "assistant"
     SYSTEM = "system"
     TOOL = "tool"
 
 
-class ConversationStatus(str, Enum):
+class ConversationStatus(StrEnum):
     ACTIVE = "active"
     ARCHIVED = "archived"
 
 
-class ArtifactFormat(str, Enum):
+class ArtifactFormat(StrEnum):
     DOCX = "docx"
     PDF = "pdf"
     XLSX = "xlsx"
@@ -84,7 +84,7 @@ class ArtifactFormat(str, Enum):
     TXT = "txt"
 
 
-class DocumentType(str, Enum):
+class DocumentType(StrEnum):
     PDF = "pdf"
     DOCX = "docx"
     XLSX = "xlsx"

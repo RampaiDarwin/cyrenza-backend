@@ -17,6 +17,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 pytestmark = pytest.mark.real_db
@@ -276,7 +277,7 @@ async def test_insert_with_other_tenants_id_fails(real_db):
                 content="cross-tenant write attempt",
                 memory_type="fact", importance=0.5, entities=[],
             ))
-            with pytest.raises(Exception):
+            with pytest.raises(DBAPIError):
                 # WITH CHECK fails on commit (or earlier on flush)
                 await session.flush()
 

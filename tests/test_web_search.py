@@ -259,13 +259,13 @@ class TestConcurrencyBoundary:
         # INCR + EXPIRE shape the real helper relies on.
         counters: dict[str, int] = {}
 
-        class _FakeHTTPException(Exception):
+        class _FakeHTTPError(Exception):
             status_code = 429
 
         async def _fake_check(key, max_requests, window_seconds):
             counters[key] = counters.get(key, 0) + 1
             if counters[key] > max_requests:
-                raise _FakeHTTPException("too many")
+                raise _FakeHTTPError("too many")
 
         import cyrenza.app_utils as app_utils_mod
         monkeypatch.setattr(

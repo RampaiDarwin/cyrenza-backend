@@ -115,7 +115,7 @@ def render_table(
 ) -> None:
     if not rows:
         return
-    Inches, Pt = builder._Inches, builder._Pt
+    inches, points = builder._Inches, builder._Pt
     ncols = max(len(r) for r in rows)
     nrows = len(rows)
     # Python-pptx requires a rectangular table — pad short rows.
@@ -127,7 +127,7 @@ def render_table(
             x,
             y,
             w,
-            Inches(0.4) * nrows,
+            inches(0.4) * nrows,
         )
         tbl = tbl_shape.table
         for ri, row in enumerate(rect):
@@ -137,7 +137,7 @@ def render_table(
                 for para in cell.text_frame.paragraphs:
                     for run in para.runs:
                         run.font.name = builder.font_family
-                        run.font.size = Pt(11)
+                        run.font.size = points(11)
                         if ri == 0:
                             run.font.bold = True
                             run.font.color.rgb = builder.WHITE
@@ -164,20 +164,20 @@ def fmt_runs(
 ) -> None:
     """Add inline-markdown-formatted runs to a paragraph."""
     last = 0
-    Pt = builder._Pt
+    points = builder._Pt
     for m in _INLINE.finditer(text):
         if m.start() > last:
             r = para.add_run()
             r.text = text[last : m.start()]
             r.font.name = builder.font_family
-            r.font.size = Pt(size)
+            r.font.size = points(size)
             r.font.color.rgb = builder.DARK
             r.font.bold = bold
         if m.group(2):  # ***bold-italic***
             r = para.add_run()
             r.text = m.group(2)
             r.font.name = builder.font_family
-            r.font.size = Pt(size)
+            r.font.size = points(size)
             r.font.bold = True
             r.font.italic = True
             r.font.color.rgb = builder.DARK
@@ -185,27 +185,27 @@ def fmt_runs(
             r = para.add_run()
             r.text = m.group(4)
             r.font.name = builder.font_family
-            r.font.size = Pt(size)
+            r.font.size = points(size)
             r.font.bold = True
             r.font.color.rgb = builder.DARK
         elif m.group(6):  # *italic*
             r = para.add_run()
             r.text = m.group(6)
             r.font.name = builder.font_family
-            r.font.size = Pt(size)
+            r.font.size = points(size)
             r.font.italic = True
             r.font.color.rgb = builder.DARK
         elif m.group(8):  # `code`
             r = para.add_run()
             r.text = m.group(8)
             r.font.name = "Courier New"
-            r.font.size = Pt(size - 2)
+            r.font.size = points(size - 2)
             r.font.color.rgb = builder._RGBColor(0x88, 0x33, 0x33)
         elif m.group(10):  # [text](url)
             r = para.add_run()
             r.text = m.group(10)
             r.font.name = builder.font_family
-            r.font.size = Pt(size)
+            r.font.size = points(size)
             r.font.color.rgb = builder._RGBColor(0x1A, 0x73, 0xE8)
             r.font.underline = True
         last = m.end()
@@ -213,7 +213,7 @@ def fmt_runs(
         r = para.add_run()
         r.text = text[last:]
         r.font.name = builder.font_family
-        r.font.size = Pt(size)
+        r.font.size = points(size)
         r.font.color.rgb = builder.DARK
         r.font.bold = bold
 

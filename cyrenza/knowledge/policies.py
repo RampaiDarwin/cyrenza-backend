@@ -8,7 +8,7 @@ file in the knowledge package uses the same lookup path.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 import structlog
@@ -48,7 +48,7 @@ FIRM_GENERATED_SOURCE_TYPE = "firm_generated"
 
 
 # Provenance-source vocabulary — HOW the chunk entered the corpus.
-class ProvenanceSource(str, Enum):
+class ProvenanceSource(StrEnum):
     CYRENZA_ARTIFACT = "cyrenza_artifact"     # auto-indexed Cyrenza output
     USER_UPLOAD = "user_upload"               # vault drag-and-drop / API upload
     CONNECTOR_SYNC = "connector_sync"         # scheduled connector pull
@@ -58,7 +58,7 @@ PROVENANCE_SOURCES: tuple[str, ...] = tuple(s.value for s in ProvenanceSource)
 
 # Firm-knowledge-class vocabulary — WHAT KIND of content for citation
 # + denial-check semantics.
-class FirmKnowledgeClass(str, Enum):
+class FirmKnowledgeClass(StrEnum):
     # Cyrenza produced it from the firm's own analysis. The strongest
     # citation source (1.25x retrieval boost; counts as "firm prior
     # work" for the Verification-Before-Denial guardrail).
@@ -125,7 +125,7 @@ FIRM_KNOWLEDGE_BOOST_BY_CLASS: dict[str, float] = {
 QUALITY_LEVELS: tuple[str, ...] = ("high", "medium", "low")
 
 
-class FirmKnowledgeQuality(str, Enum):
+class FirmKnowledgeQuality(StrEnum):
     HIGH = "high"
     MEDIUM = "medium"
     LOW = "low"

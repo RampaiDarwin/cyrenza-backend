@@ -554,7 +554,7 @@ class MockVectorStore:
         vectors: list[list[float]],
         tenant_id: str,
     ) -> int:
-        for chunk, vector in zip(chunks, vectors):
+        for chunk, vector in zip(chunks, vectors, strict=True):
             self._documents.append({
                 **chunk,
                 "_vector": vector,

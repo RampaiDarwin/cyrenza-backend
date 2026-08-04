@@ -638,8 +638,6 @@ class GoogleProvider(LLMProvider):
         a specific tool pick is expressed via
         ``allowed_function_names``.
         """
-        settings = get_settings()
-
         # Tier F1 — Google has no Anthropic-style cache_control
         # mechanism we use here (context caching is a separate API
         # per follow-up plan). Collapse block-list to plain string

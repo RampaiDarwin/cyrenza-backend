@@ -32,11 +32,24 @@ def _c(code: str, s: str) -> str:
     return f"\033[{code}m{s}\033[0m"
 
 
-_GREEN = lambda s: _c("32", s)
-_RED = lambda s: _c("31", s)
-_YELLOW = lambda s: _c("33", s)
-_DIM = lambda s: _c("2", s)
-_BOLD = lambda s: _c("1", s)
+def _green(s: str) -> str:
+    return _c("32", s)
+
+
+def _red(s: str) -> str:
+    return _c("31", s)
+
+
+def _yellow(s: str) -> str:
+    return _c("33", s)
+
+
+def _dim(s: str) -> str:
+    return _c("2", s)
+
+
+def _bold(s: str) -> str:
+    return _c("1", s)
 
 
 async def _probe(model) -> dict[str, Any]:
@@ -77,7 +90,7 @@ async def main(only_models: list[str] | None = None) -> int:
         if not only_models or m.model_id in only_models
     ]
     if not targets:
-        print(_RED(f"No models matched {only_models!r}"))
+        print(_red(f"No models matched {only_models!r}"))
         return 2
 
     # API-key presence sanity check — dead keys show up as AuthFailedError
@@ -90,32 +103,32 @@ async def main(only_models: list[str] | None = None) -> int:
         "google": bool(s.google_api_key),
     }
     for prov, have in key_status.items():
-        marker = _GREEN("✓") if have else _RED("✗ MISSING")
+        marker = _green("✓") if have else _red("✗ MISSING")
         print(f"  {prov:10s} api_key: {marker}")
     print()
 
     # Fan out in parallel — each probe is bounded by the provider SDK's
     # own timeout; the slowest probe gates total wall clock.
-    print(_BOLD(f"Probing {len(targets)} model(s) in parallel..."))
+    print(_bold(f"Probing {len(targets)} model(s) in parallel..."))
     results = await asyncio.gather(*(_probe(m) for m in targets))
 
     # Summary table
     print()
     header = f"  {'PROVIDER':10s} {'MODEL':30s} {'STATUS':8s} {'LATENCY':>10s}  NOTE"
-    print(_BOLD(header))
-    print(_DIM("  " + "-" * (len(header) - 2)))
+    print(_bold(header))
+    print(_dim("  " + "-" * (len(header) - 2)))
 
     green = 0
     red = 0
     for r in sorted(results, key=lambda r: (r["provider"], r["model_id"])):
         if r["ok"]:
             green += 1
-            status = _GREEN("OK")
+            status = _green("OK")
             note = ""
         else:
             red += 1
-            status = _RED(r["error_class"] or "FAIL")
-            note = _DIM(r["error"] or "")
+            status = _red(r["error_class"] or "FAIL")
+            note = _dim(r["error"] or "")
         print(
             f"  {r['provider']:10s} {r['model_id']:30s} {status:8s} "
             f"{r['latency_ms']:>8.1f}ms  {note}"
@@ -123,30 +136,30 @@ async def main(only_models: list[str] | None = None) -> int:
 
     print()
     if red == 0:
-        print(_GREEN(f"✓ All {green} models healthy — demo should fly."))
+        print(_green(f"✓ All {green} models healthy — demo should fly."))
         return 0
 
     # Break down by provider so ops sees "all Anthropic dead" cleanly.
     by_provider: dict[str, list[dict]] = {}
     for r in results:
         by_provider.setdefault(r["provider"], []).append(r)
-    print(_BOLD("Breakdown by provider:"))
+    print(_bold("Breakdown by provider:"))
     for prov, rows in by_provider.items():
         ok = sum(1 for r in rows if r["ok"])
         total = len(rows)
         if ok == total:
-            print(f"  {prov}: {_GREEN(f'{ok}/{total} healthy')}")
+            print(f"  {prov}: {_green(f'{ok}/{total} healthy')}")
         elif ok == 0:
-            print(f"  {prov}: {_RED(f'0/{total} — PROVIDER DOWN')}")
+            print(f"  {prov}: {_red(f'0/{total} — PROVIDER DOWN')}")
         else:
-            print(f"  {prov}: {_YELLOW(f'{ok}/{total} partial — some models failing')}")
+            print(f"  {prov}: {_yellow(f'{ok}/{total} partial — some models failing')}")
 
     # Demo-readiness call: if at least one provider has one healthy
     # model, the fallback chain can rescue the turn.
     any_healthy = green > 0
     if any_healthy:
         print()
-        print(_YELLOW(
+        print(_yellow(
             "⚠ Some models failing but at least one provider is alive — "
             "fallback chain should rescue turns, but demo narration needs "
             "to know which flow routes around the dead provider."
@@ -154,7 +167,7 @@ async def main(only_models: list[str] | None = None) -> int:
         return 1
 
     print()
-    print(_RED(
+    print(_red(
         "✗ NO healthy model. Every provider is down or mis-configured. "
         "Do NOT start the demo until this clears."
     ))

@@ -76,7 +76,7 @@ def encrypt_credentials(
         payload = json.dumps(data, separators=(",", ":")).encode()
         return f.encrypt(payload).decode(), None, None
     except (ValueError, TypeError) as e:
-        raise ConnectorError(f"Invalid encryption key format: {e}")
+        raise ConnectorError(f"Invalid encryption key format: {e}") from e
 
 
 def decrypt_credentials(
@@ -119,13 +119,13 @@ def decrypt_credentials(
         f = Fernet(key.encode() if isinstance(key, str) else key)
         decrypted = f.decrypt(encrypted.encode())
         return json.loads(decrypted)
-    except InvalidToken:
+    except InvalidToken as exc:
         raise ConnectorError(
             "Failed to decrypt credentials — key may have been rotated. "
             "Reconnect the integration to re-authorize."
-        )
+        ) from exc
     except (ValueError, json.JSONDecodeError) as e:
-        raise ConnectorError(f"Credential decryption failed: {e}")
+        raise ConnectorError(f"Credential decryption failed: {e}") from e
 
 
 def generate_encryption_key() -> str:

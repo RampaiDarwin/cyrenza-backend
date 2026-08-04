@@ -148,7 +148,7 @@ class AgentRegistry:
             logger.warning(f"Agent definitions path does not exist: {base}")
             return
 
-        SKIP_DIRS = {
+        skip_dirs = {
             "_archetype_references",
             "_archive_history",
             "_archived",
@@ -161,7 +161,7 @@ class AgentRegistry:
         for ext in ("*.yaml", "*.yml"):
             for path in base.rglob(ext):
                 # Exclude authoring-only directories
-                if any(part in SKIP_DIRS for part in path.parts):
+                if any(part in skip_dirs for part in path.parts):
                     continue
                 yaml_files.append(path)
 
@@ -250,7 +250,7 @@ class AgentRegistry:
             return (0, 0)
 
         # Skip authoring-only directories (see load() for rationale)
-        SKIP_DIRS = {
+        skip_dirs = {
             "_archetype_references",
             "_archive_history",
             "_archived",
@@ -260,7 +260,7 @@ class AgentRegistry:
         yaml_files: list[Path] = []
         for ext in ("*.yaml", "*.yml"):
             for path in base.rglob(ext):
-                if any(part in SKIP_DIRS for part in path.parts):
+                if any(part in skip_dirs for part in path.parts):
                     continue
                 yaml_files.append(path)
 

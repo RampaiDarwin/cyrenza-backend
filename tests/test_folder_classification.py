@@ -16,6 +16,7 @@ import uuid
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 from cyrenza.models import (
     FolderClassificationRow,
@@ -112,7 +113,7 @@ async def test_folder_classification_unique_per_tenant_folder(db_session):
     await db_session.commit()
 
     # A second insert with the same (tenant, folder) pair must fail.
-    with pytest.raises(Exception):
+    with pytest.raises(IntegrityError):
         await _tag_folder(
             db_session, "f-once",
             firm_knowledge_class="firm_generated",

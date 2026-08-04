@@ -198,7 +198,7 @@ def test_golden(fixture_name: str, spec, fmt: str) -> None:
             act_text = normalised.decode("utf-8", errors="replace")
             exp_lines = exp_text.splitlines()
             act_lines = act_text.splitlines()
-            for i, (el, al) in enumerate(zip(exp_lines, act_lines)):
+            for i, (el, al) in enumerate(zip(exp_lines, act_lines, strict=False)):
                 if el != al:
                     pytest.fail(
                         f"golden drift in {fixture_name}.{fmt} at "
@@ -233,7 +233,7 @@ def test_every_format_has_fixture_coverage() -> None:
     characterisation protection)."""
     registered = set(supported_formats())
     covered: set[str] = set()
-    for name, _, fmt in _PARAMS:
+    for _name, _, fmt in _PARAMS:
         covered.add(fmt)
     missing = registered - covered
     assert not missing, (

@@ -12,7 +12,7 @@ This gate AST-walks the repo and fails on every bare ``create_task``
 call. To allowlist a legitimate non-fire-and-forget pattern (e.g.
 ``asyncio.create_task(coro)`` whose result is awaited via
 ``asyncio.gather`` or held in a manager-internal var), add a
-``# noqa: supervised — <reason>`` marker on the same line or the line
+``# supervised: <reason>`` marker on the same line or the line
 above.
 
 The task_manager module itself is exempt — it owns the canonical
@@ -27,7 +27,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CYRENZA_DIR = REPO_ROOT / "cyrenza"
-EXEMPT_MARKER = re.compile(r"#\s*noqa:\s*supervised")
+EXEMPT_MARKER = re.compile(r"#\s*supervised:")
 TASK_MANAGER_FILE = CYRENZA_DIR / "observability" / "task_manager.py"
 
 
@@ -70,6 +70,6 @@ def test_no_bare_create_task_outside_task_manager():
                 "cyrenza.observability.task_manager.spawn() so failures "
                 "tick cyrenza_background_task_failed_total. If this is a "
                 "result-awaited or gather-managed task, add a "
-                "`# noqa: supervised — <reason>` marker."
+                "`# supervised: <reason>` marker."
             )
     assert not failures, "Unsupervised-task gate failed:\n" + "\n".join(failures)

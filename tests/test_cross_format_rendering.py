@@ -62,7 +62,6 @@ def _read_docx_xml(blob: bytes, path: str) -> ET.Element:
 
 def _docx_all_text(blob: bytes) -> str:
     """Pull every visible text run from a DOCX."""
-    out: list[str] = []
     with zipfile.ZipFile(io.BytesIO(blob)) as z:
         with z.open("word/document.xml") as f:
             root = ET.fromstring(f.read())

@@ -241,14 +241,7 @@ class TestLiveToolUse:
 
         parsed = _parse_sse(events)
 
-        # Look for tool_use content block
-        tool_blocks = [
-            e for e in parsed
-            if e.get("event") == "content_block_start"
-            and e.get("data", {}).get("content_block", {}).get("type") == "tool_use"
-        ]
-
-        # Verify either tool was called or the agent calculated inline
+        # Verify the agent calculated or explained the result inline.
         text_deltas = [
             e["data"]["delta"]["text"]
             for e in parsed

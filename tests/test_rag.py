@@ -78,7 +78,8 @@ class TestChunkHierarchical:
         parents = [c for c in chunks if c.get("chunk_type") == "parent"]
         children = [c for c in chunks if c.get("chunk_type") == "child"]
         # Should have both parent and child chunks for sufficiently long text
-        assert len(chunks) >= 2
+        assert parents
+        assert children
 
     def test_domain_propagated(self):
         text = "Insurance policy terms and conditions with multiple clauses."

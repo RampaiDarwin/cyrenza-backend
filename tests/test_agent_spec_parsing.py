@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 DEFINITIONS_ROOT = Path("cyrenza/agents/definitions")
 
@@ -75,7 +76,7 @@ class TestSchemaFields:
     def test_narration_templates_reject_empty_values(self):
         from cyrenza.agents.spec import AgentSpec, FewShotExample
 
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             AgentSpec(
                 agent_id="test",
                 name="Test",
@@ -90,7 +91,7 @@ class TestSchemaFields:
     def test_collaboration_rules_reject_empty_entries(self):
         from cyrenza.agents.spec import AgentSpec, FewShotExample
 
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             AgentSpec(
                 agent_id="test",
                 name="Test",
@@ -107,13 +108,13 @@ class TestFewShotMinimum:
     def test_rejects_zero_examples(self):
         from cyrenza.agents.spec import AgentSpec
 
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             AgentSpec(agent_id="test", name="Test", industry="commercial_real_estate", few_shot_examples=[])
 
     def test_rejects_one_usable_example(self):
         from cyrenza.agents.spec import AgentSpec, FewShotExample
 
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             AgentSpec(
                 agent_id="test",
                 name="Test",

@@ -94,7 +94,6 @@ async def test_basic_message_produces_sse_stream(agent_registry, db_session, moc
 
     parsed = _parse_sse_events(events)
     event_types = [e["event"] for e in parsed]
-
     # Verify event lifecycle
     assert "message_start" in event_types
     assert "content_block_start" in event_types
@@ -178,8 +177,6 @@ async def test_tool_use_in_stream(agent_registry, db_session, mock_redis, auth_c
                 events.append(sse)
 
     parsed = _parse_sse_events(events)
-    event_types = [e["event"] for e in parsed]
-
     # 2026-05-11 — chip-visibility audit: calculator is now a SILENT
     # tool (internal computation, not user-visible evidence). The
     # tool still EXECUTES (verified via call_count == 2 below), but
@@ -508,8 +505,6 @@ async def test_artifact_in_pipeline_stream(agent_registry, db_session, mock_redi
                     events.append(sse)
 
     parsed = _parse_sse_events(events)
-    event_types = [e["event"] for e in parsed]
-
     # Must have tool_use content block for create_artifact
     tool_starts = [
         e for e in parsed

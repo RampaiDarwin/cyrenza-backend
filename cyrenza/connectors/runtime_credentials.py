@@ -76,7 +76,9 @@ async def load_credentials_for_tenant(
             return decrypt_credentials(row.credentials_encrypted)
         # rationale: cryptography lib raises a heterogeneous exception family (InvalidToken, ValueError, TypeError); we re-raise as a typed ConnectorError to preserve the surface contract
         except Exception as e:
-            raise ConnectorError(f"Failed to decrypt legacy credentials for {ctype}: {e}")
+            raise ConnectorError(
+                f"Failed to decrypt legacy credentials for {ctype}: {e}"
+            ) from e
     # Envelope-encrypted row.
     from cyrenza.connectors.crypto_envelope import (
         decrypt_credentials_envelope,

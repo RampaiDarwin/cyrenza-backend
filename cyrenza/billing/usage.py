@@ -14,13 +14,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.config import get_settings
+from cyrenza.llm.registry import get_pricing as _get_model_pricing
 from cyrenza.models import TenantQuotaRow, UsageEventRow, UsageSummaryResponse
 
 logger = structlog.get_logger(__name__)
-
-# Pricing comes from the model registry — single source of truth
-from cyrenza.llm.registry import get_pricing as _get_model_pricing
-
 
 async def check_tenant_quota(tenant_id: str, db: AsyncSession) -> None:
     """Pre-flight check: raise 429 if tenant has exceeded monthly token

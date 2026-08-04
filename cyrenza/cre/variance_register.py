@@ -26,10 +26,10 @@ Pure functions over plain data. Sources are identified by canonical names
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 
-class Severity(str, Enum):
+class Severity(StrEnum):
     OK = "ok"                    # within tolerance — recorded, not flagged
     INVESTIGATE = "investigate"  # beyond threshold — needs an explanation
     MATERIAL = "material"        # large enough to move price / kill trust

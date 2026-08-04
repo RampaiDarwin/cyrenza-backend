@@ -525,7 +525,7 @@ async def run_batch_pipeline(
     }
 
 
-class IntegrityGateFailure(Exception):
+class IntegrityGateFailure(Exception):  # noqa: N818 - established public API
     """Raised when the batch XLSX fails the integrity gate. Caller
     translates into ``ToolResult.error`` / ``BatchRunRow.status='failed'``.
     """

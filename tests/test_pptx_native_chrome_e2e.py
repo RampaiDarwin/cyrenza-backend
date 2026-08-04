@@ -76,7 +76,7 @@ def _slide_titles(prs: Presentation) -> list[str]:
 # ---------------------------------------------------------------------------
 
 
-def test_pptx_bullets_use_real_buChar_not_text_prefix():
+def test_pptx_bullets_use_real_bu_char_not_text_prefix():
     """A markdown bullet body must render with real OOXML
     ``<a:buChar/>`` on the paragraph properties, and the rendered
     text must NOT contain the leading ``"• "`` prefix."""

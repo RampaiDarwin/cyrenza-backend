@@ -271,8 +271,8 @@ async def execute_round_tool_calls(
                 "error_code": "routing_loop_ceiling",
                 "data": {},
                 "execution_time_ms": 0.0,
-                "to_content_string": lambda self: (
-                    f"Error (routing_loop_ceiling): {_routing.error_message}"
+                "to_content_string": lambda self, error_message=_routing.error_message: (
+                    f"Error (routing_loop_ceiling): {error_message}"
                 ),
             })()
             logger.warning(
@@ -535,7 +535,8 @@ async def execute_round_tool_calls(
         # of the parent generator propagates through the awaits in
         # the race loop; the BaseException branch cancels both the
         # exec task and the in-flight queue.get task to clean up.
-        _exec_task = asyncio.create_task(tool_registry.execute(  # noqa: supervised — raced with the progress-queue get; both cancelled in the BaseException branch
+        # supervised: raced with progress queue; both tasks are cancelled below
+        _exec_task = asyncio.create_task(tool_registry.execute(
             tool_id=tc["name"],
             args=tc["input"],
             tenant_id=auth.tenant_id,
@@ -722,12 +723,12 @@ async def execute_round_tool_calls(
         # should be served as an artifact, not raw tool output.
         # Note: tc is a shared reference between round_tool_calls and
         # all_tool_calls, so this mutation propagates to persistence.
-        MAX_PERSISTED_TOOL_RESULT_BYTES = 256 * 1024
+        max_persisted_tool_result_bytes = 256 * 1024
         full_output = result.to_content_string()
         full_size = len(full_output.encode("utf-8"))
-        if full_size > MAX_PERSISTED_TOOL_RESULT_BYTES:
+        if full_size > max_persisted_tool_result_bytes:
             # Truncate at byte boundary safely
-            truncated = full_output.encode("utf-8")[:MAX_PERSISTED_TOOL_RESULT_BYTES]
+            truncated = full_output.encode("utf-8")[:max_persisted_tool_result_bytes]
             # Drop incomplete trailing UTF-8 sequence
             persisted = truncated.decode("utf-8", errors="ignore")
             tc["result_truncated"] = True

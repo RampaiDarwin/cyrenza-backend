@@ -31,10 +31,10 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 
-class GateAction(str, Enum):
+class GateAction(StrEnum):
     """What the decision gate says to do with the current candidates."""
 
     ACCEPT_EMBEDDING = "accept_embedding"  # top is strong AND well-separated

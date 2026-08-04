@@ -312,7 +312,7 @@ async def cluster_documents(
 
     # Materialise clusters.
     clusters_dict: dict[int, list[str]] = {}
-    for fid, label in zip(preview_ids, labels):
+    for fid, label in zip(preview_ids, labels, strict=True):
         clusters_dict.setdefault(int(label), []).append(fid)
     clusters: list[list[str]] = list(clusters_dict.values())
 

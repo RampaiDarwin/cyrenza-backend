@@ -145,8 +145,8 @@ async def _execute_data_purge_body(
     user_id: str,
     tenant_id: str,
     db: AsyncSession,
-    ConversationRow, MessageRow, ArtifactRow, VaultFileRow,
-    MemoryRow, ApiKeyRow, UsageEventRow,
+    conversation_row, message_row, artifact_row, vault_file_row,
+    memory_row, api_key_row, usage_event_row,
 ) -> dict[str, int]:
     """Pre-Phase-7 body of ``execute_data_purge``, wrapped by the lock
     acquire/release layer above. Kept as a separate function so the
@@ -154,9 +154,9 @@ async def _execute_data_purge_body(
     counts: dict[str, int] = {}
 
     # 1. Delete messages (by user's conversations)
-    conv_ids_stmt = select(ConversationRow.id).where(
-        ConversationRow.user_id == user_id,
-        ConversationRow.tenant_id == tenant_id,
+    conv_ids_stmt = select(conversation_row.id).where(
+        conversation_row.user_id == user_id,
+        conversation_row.tenant_id == tenant_id,
     )
     conv_ids = [r[0] for r in (await db.execute(conv_ids_stmt)).all()]
 
@@ -168,7 +168,7 @@ async def _execute_data_purge_body(
         from cyrenza.vault.storage import delete_blob as _delete_blob
 
         artifact_rows = (await db.execute(
-            select(ArtifactRow).where(ArtifactRow.conversation_id.in_(conv_ids))
+            select(artifact_row).where(artifact_row.conversation_id.in_(conv_ids))
         )).scalars().all()
         blob_failures = 0
         for a in artifact_rows:
@@ -189,19 +189,19 @@ async def _execute_data_purge_body(
 
         # Delete artifacts linked to user's conversations
         result = await db.execute(
-            delete(ArtifactRow).where(ArtifactRow.conversation_id.in_(conv_ids))
+            delete(artifact_row).where(artifact_row.conversation_id.in_(conv_ids))
         )
         counts["artifacts"] = result.rowcount
 
         # Delete messages
         result = await db.execute(
-            delete(MessageRow).where(MessageRow.conversation_id.in_(conv_ids))
+            delete(message_row).where(message_row.conversation_id.in_(conv_ids))
         )
         counts["messages"] = result.rowcount
 
         # Delete conversations
         result = await db.execute(
-            delete(ConversationRow).where(ConversationRow.id.in_(conv_ids))
+            delete(conversation_row).where(conversation_row.id.in_(conv_ids))
         )
         counts["conversations"] = result.rowcount
 
@@ -210,9 +210,9 @@ async def _execute_data_purge_body(
     # successfully. Cascade to the vector store SYNCHRONOUSLY (awaited) before
     # deleting the Postgres rows, so no RAG chunks can survive the purge.
     vault_file_rows = (await db.execute(
-        select(VaultFileRow).where(
-            VaultFileRow.owner_id == user_id,
-            VaultFileRow.tenant_id == tenant_id,
+        select(vault_file_row).where(
+            vault_file_row.owner_id == user_id,
+            vault_file_row.tenant_id == tenant_id,
         )
     )).scalars().all()
     file_ids = [f.id for f in vault_file_rows]
@@ -230,7 +230,7 @@ async def _execute_data_purge_body(
             raise RuntimeError(
                 f"GDPR purge: vector store cascade failed for {len(file_ids)} "
                 f"files, aborting before Postgres delete: {e}"
-            )
+            ) from e
 
         # Phase 7 H7: delete vault storage blobs BEFORE the DB rows.
         # Per-file backend is honoured so tenants whose blobs are
@@ -255,9 +255,9 @@ async def _execute_data_purge_body(
         counts["vault_blobs_failed"] = vault_blob_failures
 
     result = await db.execute(
-        delete(VaultFileRow).where(
-            VaultFileRow.owner_id == user_id,
-            VaultFileRow.tenant_id == tenant_id,
+        delete(vault_file_row).where(
+            vault_file_row.owner_id == user_id,
+            vault_file_row.tenant_id == tenant_id,
         )
     )
     counts["vault_files"] = result.rowcount
@@ -277,23 +277,23 @@ async def _execute_data_purge_body(
 
     # 3. Delete memories
     result = await db.execute(
-        delete(MemoryRow).where(
-            MemoryRow.user_id == user_id,
-            MemoryRow.tenant_id == tenant_id,
+        delete(memory_row).where(
+            memory_row.user_id == user_id,
+            memory_row.tenant_id == tenant_id,
         )
     )
     counts["memories"] = result.rowcount
 
     # 4. Delete API keys
     result = await db.execute(
-        delete(ApiKeyRow).where(ApiKeyRow.user_id == user_id)
+        delete(api_key_row).where(api_key_row.user_id == user_id)
     )
     counts["api_keys"] = result.rowcount
 
     # 5. Anonymize usage events (keep for billing, remove user linkage)
     await db.execute(
-        update(UsageEventRow)
-        .where(UsageEventRow.user_id == user_id)
+        update(usage_event_row)
+        .where(usage_event_row.user_id == user_id)
         .values(user_id="[purged]")
     )
     counts["usage_anonymized"] = True

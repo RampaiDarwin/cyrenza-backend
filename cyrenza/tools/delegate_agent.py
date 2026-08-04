@@ -702,7 +702,7 @@ async def _run_delegated_loop(
     # Capability 6 — sentence-granularity batch size. Small enough to
     # feel live in the FE; large enough that we aren't flooding the
     # overflow-safe progress queue with single-token deltas.
-    _CHUNK_BATCH_CHARS = 80
+    chunk_batch_chars = 80
 
     async def _flush_chunk(buf: str) -> str:
         """Emit a batched chunk if the caller wired a callback. Returns
@@ -743,7 +743,7 @@ async def _run_delegated_loop(
                 if event.delta_type == "text_delta":
                     round_text += event.text
                     pending_chunk += event.text
-                    if len(pending_chunk) >= _CHUNK_BATCH_CHARS:
+                    if len(pending_chunk) >= chunk_batch_chars:
                         pending_chunk = await _flush_chunk(pending_chunk)
                 elif event.delta_type == "input_json_delta":
                     current_tool_input += event.partial_json

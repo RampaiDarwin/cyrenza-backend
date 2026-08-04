@@ -105,10 +105,6 @@ async def synthesize(
     # Ensure we never ask for more than the model supports.
     errors: list[str] = []
     last_raw: str = ""
-    last_model: str = ""
-    last_usage_in = 0
-    last_usage_out = 0
-    last_latency = 0.0
 
     for model in models_to_try:
       for parse_attempt in range(2):
@@ -120,11 +116,6 @@ async def synthesize(
                 max_tokens=min(out_cap, model.max_output_tokens),
             )
             last_raw = response.raw_text
-            last_model = response.model_used
-            last_usage_in = response.input_tokens
-            last_usage_out = response.output_tokens
-            last_latency = response.latency_ms
-
             parsed = _parse_synthesis_json(response.raw_text)
             sections = _to_sections(parsed)
             title = parsed.get("title") or spec.title

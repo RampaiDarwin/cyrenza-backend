@@ -18,7 +18,7 @@ import asyncio
 import re
 import uuid
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import structlog
 from redis.asyncio import Redis
@@ -73,6 +73,9 @@ from cyrenza.pipeline.events import (
 from cyrenza.pipeline.prompt import build_few_shot_messages, build_system_prompt
 from cyrenza.pipeline.prov_streaming import StreamCitationBuffer
 from cyrenza.tools.registry import get_tool_registry
+
+if TYPE_CHECKING:
+    from cyrenza.agents.router import RouteDecision, TenantContext
 
 logger = structlog.get_logger(__name__)
 
@@ -155,7 +158,7 @@ def _compact_tool_result_for_turn_log(
     # D8 budget — every field cap stays in a single constant so a
     # regression (raw snippet, 5KB title) shows up against the
     # projection-size test.
-    _SNIPPET_CAP = 200
+    snippet_cap = 200
 
     if tool_name == "web_search":
         for row in data.get("results") or []:
@@ -172,7 +175,7 @@ def _compact_tool_result_for_turn_log(
                 "url_hash": compute_url_hash(url),
                 "url": url,
                 "title": (row.get("title") or "")[:200],
-                "snippet": (row.get("snippet") or "")[:_SNIPPET_CAP],
+                "snippet": (row.get("snippet") or "")[:snippet_cap],
                 "published_at": row.get("date") or row.get("published_at"),
                 "domain": row.get("domain") or "",
                 "trust_tier": row.get("trust_tier"),
@@ -187,7 +190,7 @@ def _compact_tool_result_for_turn_log(
                 "url_hash": compute_url_hash(url),
                 "url": url,
                 "title": (data.get("title") or "")[:200],
-                "snippet": (data.get("text") or "")[:_SNIPPET_CAP],
+                "snippet": (data.get("text") or "")[:snippet_cap],
                 "published_at": data.get("published_at"),
                 "domain": data.get("domain") or "",
             })
@@ -212,7 +215,7 @@ def _compact_tool_result_for_turn_log(
                 "filename": (hit.get("filename") or "")[:200],
                 "page": int(hit.get("page") or 0),
                 "section_path": (hit.get("section_path") or "")[:200],
-                "preview": (hit.get("snippet") or "")[:_SNIPPET_CAP],
+                "preview": (hit.get("snippet") or "")[:snippet_cap],
             })
     elif tool_name == "vault_fetch_chunks":
         file_id = data.get("file_id") or ""
@@ -229,7 +232,7 @@ def _compact_tool_result_for_turn_log(
                 "filename": filename[:200],
                 "page": int(ch.get("page") or 0),
                 "section_path": (ch.get("section_path") or "")[:200],
-                "preview": (ch.get("content") or "")[:_SNIPPET_CAP],
+                "preview": (ch.get("content") or "")[:snippet_cap],
             })
     elif tool_name == "vault_fetch_file":
         # Two modes: ``single_file`` (no per-chunk granularity — synthetic
@@ -252,7 +255,7 @@ def _compact_tool_result_for_turn_log(
                 "filename": (data.get("filename") or "")[:200],
                 "page": 0,
                 "section_path": "whole document",
-                "preview": content_preview[:_SNIPPET_CAP],
+                "preview": content_preview[:snippet_cap],
             })
     return out
 
@@ -871,15 +874,15 @@ async def run_pipeline(
                 VaultFileRow as _VFile,
             )
             from cyrenza.models import (
-                VaultFolderRow as _VF,
+                VaultFolderRow,
             )
             _folders_stmt = (
-                _vsel(_VF)
+                _vsel(VaultFolderRow)
                 .where(
-                    _VF.workspace_id == request.workspace_id,
-                    _VF.tenant_id == auth.tenant_id,
-                    _VF.parent_id.is_(None),
-                    _VF.deleted_at.is_(None),
+                    VaultFolderRow.workspace_id == request.workspace_id,
+                    VaultFolderRow.tenant_id == auth.tenant_id,
+                    VaultFolderRow.parent_id.is_(None),
+                    VaultFolderRow.deleted_at.is_(None),
                 )
                 .limit(40)
             )
@@ -1272,7 +1275,7 @@ async def run_pipeline(
         )
         if _needs_title:
             _title_task_start = _time.monotonic()
-            # noqa: supervised — result awaited below; failure surfaces via _title_task.exception()
+            # supervised: awaited below; failures surface via task.exception()
             _title_task = asyncio.create_task(
                 _generate_title_inline(request.message, settings.anthropic_api_key)
             )
@@ -1280,7 +1283,7 @@ async def run_pipeline(
         # Timing for disconnect checks and heartbeats
         last_disconnect_check = _time.monotonic()
         last_heartbeat = _time.monotonic()
-        _DISCONNECT_CHECK_INTERVAL = 0.1  # 100ms
+        disconnect_check_interval = 0.1  # 100ms
 
         # T12.P1 — turn-level tool-result log. Populated after every
         # tool execution with a COMPACT projection (url_hash, title,
@@ -1558,7 +1561,7 @@ async def run_pipeline(
                     now = _time.monotonic()
 
                     # Periodic disconnect check for the active Home request.
-                    if http_request and (now - last_disconnect_check) >= _DISCONNECT_CHECK_INTERVAL:
+                    if http_request and (now - last_disconnect_check) >= disconnect_check_interval:
                         last_disconnect_check = now
                         if await http_request.is_disconnected():
                             logger.info("client_disconnected", stream_id=stream_id,
@@ -2661,7 +2664,7 @@ async def run_pipeline(
             # yields the SSE frames + a sentinel carrying updated
             # token + block_index state.
             from cyrenza.pipeline._finalization import (
-                ForcedCompletionOutcome as _FCO,
+                ForcedCompletionOutcome,
             )
             from cyrenza.pipeline._finalization import (
                 run_forced_completion_round as _run_fc,
@@ -2669,7 +2672,7 @@ async def run_pipeline(
             # Stash MAX_TOOL_ROUNDS on the agent object so the helper's
             # log line stays informative without inventing a parameter.
             agent._max_tool_rounds_for_log = MAX_TOOL_ROUNDS  # noqa: SLF001
-            _fc_outcome: _FCO | None = None
+            _fc_outcome: ForcedCompletionOutcome | None = None
             async for _fc_ev in _run_fc(
                 active_model_info=active_model_info,
                 system_prompt=system_prompt,
@@ -2691,7 +2694,7 @@ async def run_pipeline(
                 stream_with_fallback=stream_with_fallback,
                 tenant_id=auth.tenant_id,
             ):
-                if isinstance(_fc_ev, _FCO):
+                if isinstance(_fc_ev, ForcedCompletionOutcome):
                     _fc_outcome = _fc_ev
                     break
                 yield _fc_ev
@@ -2709,12 +2712,12 @@ async def run_pipeline(
         # this turn. Orphan markers get ``orphan=True`` on the
         # citation dict + tick cyrenza_stream_citation_orphan_total.
         from cyrenza.pipeline._finalization import (
-            CitationFlushOutcome as _CFO,
+            CitationFlushOutcome,
         )
         from cyrenza.pipeline._finalization import (
             flush_citation_buffer_with_orphan_detection as _flush_cit,
         )
-        _cit_outcome: _CFO | None = None
+        _cit_outcome: CitationFlushOutcome | None = None
         async for _cit_ev in _flush_cit(
             citation_buffer=citation_buffer,
             accumulated_text=accumulated_text,
@@ -2727,7 +2730,7 @@ async def run_pipeline(
             metrics=_metrics,
             tenant_id=auth.tenant_id,
         ):
-            if isinstance(_cit_ev, _CFO):
+            if isinstance(_cit_ev, CitationFlushOutcome):
                 _cit_outcome = _cit_ev
                 break
             yield _cit_ev
