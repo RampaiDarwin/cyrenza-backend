@@ -99,6 +99,14 @@ async def lifespan(app: FastAPI):
                 clamav_health.signature_age_seconds / 3600, 2,
             ),
         )
+    if settings.environment not in {"development", "test"}:
+        from cyrenza.vault.parser_boundary import validate_linux_parser_sandbox
+
+        sandbox_controls = await validate_linux_parser_sandbox()
+        logger.info(
+            "vault_parser_sandbox_preflight_ok",
+            controls=sorted(sandbox_controls),
+        )
 
     # Remediation Phase 1.2: LOUD provider preflight. A deploy with no working
     # brain used to boot green and then fail every request (chat, routing,

@@ -9,6 +9,7 @@ import shutil
 import signal
 import sys
 import tempfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +37,7 @@ def _parser_command(
     pages: str | None,
     strategy: str | None,
     isolation_mode: str,
+    environment: Mapping[str, str] | None = None,
 ) -> list[str]:
     worker = [
         sys.executable,
@@ -58,7 +60,22 @@ def _parser_command(
         raise ParserBoundaryError("bubblewrap parser isolation is unavailable")
 
     repository = Path(__file__).resolve().parents[2]
-    return [
+    resolved_work_dir = work_dir.resolve()
+    resolved_input_path = input_path.resolve()
+    resolved_output_path = output_path.resolve()
+    try:
+        resolved_input_path.relative_to(resolved_work_dir)
+        resolved_output_path.relative_to(resolved_work_dir)
+    except ValueError as exc:
+        raise ParserBoundaryError(
+            "parser input and output must stay inside the parser work directory"
+        ) from exc
+    if resolved_input_path.parent == resolved_output_path.parent:
+        raise ParserBoundaryError(
+            "bubblewrap parser input and output require separate directories"
+        )
+
+    command = [
         binary,
         "--die-with-parent",
         "--new-session",
@@ -72,11 +89,148 @@ def _parser_command(
         "--tmpfs", "/root",
         "--proc", "/proc",
         "--dev", "/dev",
-        "--bind", str(work_dir), str(work_dir),
+        # Restore only the application source after masking user homes. The
+        # runtime image contains no repository metadata or environment files.
+        "--ro-bind", str(repository), str(repository),
+        "--ro-bind", str(input_path), str(input_path),
+        "--bind", str(output_path.parent), str(output_path.parent),
         "--chdir", str(repository),
+        "--clearenv",
+    ]
+    for key, value in sorted((environment or {}).items()):
+        command.extend(("--setenv", key, value))
+    command.extend([
         "--",
         *worker,
-    ]
+    ])
+    return command
+
+
+def _restricted_environment(
+    settings,
+    *,
+    mode: str,
+    max_rows: int | None = None,
+    sheet_name: str | None = None,
+) -> dict[str, str]:
+    environment = {
+        key: value
+        for key, value in os.environ.items()
+        if key in {"PATH", "LANG", "LC_ALL", "TMPDIR", "TESSDATA_PREFIX"}
+    }
+    environment.update({
+        "CYRENZA_PARSER_MODE": mode,
+        "CYRENZA_PARSER_MEMORY_MB": str(settings.vault_parser_memory_mb),
+        "CYRENZA_PARSER_OUTPUT_MB": str(settings.vault_parser_max_output_mb),
+        "CYRENZA_PARSER_CPU_SECONDS": str(settings.vault_parser_timeout_seconds),
+        "CYRENZA_PARSER_MAX_ROWS": str(max_rows or 0),
+        "CYRENZA_PARSER_SHEET": sheet_name or "",
+        "CYRENZA_PARSER_REQUIRE_SECCOMP": (
+            "1" if getattr(settings, "vault_parser_require_seccomp", False) else "0"
+        ),
+    })
+    return environment
+
+
+async def _execute_worker(
+    *,
+    command: list[str],
+    output_path: Path,
+    environment: Mapping[str, str],
+    timeout_seconds: float,
+    max_output_bytes: int,
+) -> dict:
+    process = await asyncio.create_subprocess_exec(
+        *command,
+        cwd=str(Path(__file__).resolve().parents[2]),
+        env=dict(environment),
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        _, stderr = await asyncio.wait_for(
+            process.communicate(), timeout=timeout_seconds,
+        )
+    except TimeoutError as exc:
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+        await process.wait()
+        raise ParserBoundaryError("document parser timed out") from exc
+
+    if process.returncode != 0:
+        detail = stderr.decode("utf-8", errors="replace")[-1000:]
+        raise ParserBoundaryError(
+            f"document parser exited with code {process.returncode}: {detail}"
+        )
+    if not output_path.is_file() or output_path.stat().st_size > max_output_bytes:
+        raise ParserBoundaryError("document parser output is missing or too large")
+    try:
+        payload = json.loads(output_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ParserBoundaryError("document parser returned invalid output") from exc
+    if not isinstance(payload, dict):
+        raise ParserBoundaryError("document parser returned an invalid payload")
+    if payload.get("error"):
+        raise ParserBoundaryError(str(payload["error"])[:1000])
+    return payload
+
+
+async def validate_linux_parser_sandbox() -> dict[str, bool]:
+    """Prove the configured Linux parser boundary is enforcing its controls."""
+    settings = get_settings()
+    if not sys.platform.startswith("linux"):
+        raise ParserBoundaryError("parser sandbox validation requires Linux")
+    if getattr(settings, "vault_parser_isolation_mode", "resource") != "bubblewrap":
+        raise ParserBoundaryError("parser sandbox validation requires bubblewrap")
+    if not getattr(settings, "vault_parser_require_seccomp", False):
+        raise ParserBoundaryError("parser sandbox validation requires seccomp")
+
+    with tempfile.TemporaryDirectory(prefix="cyrenza-parser-probe-") as raw_dir:
+        work_dir = Path(raw_dir)
+        input_dir = work_dir / "input"
+        output_dir = work_dir / "output"
+        input_dir.mkdir(mode=0o700)
+        output_dir.mkdir(mode=0o700)
+        input_path = input_dir / "probe.bin"
+        output_path = output_dir / "probe.json"
+        input_path.write_bytes(b"cyrenza-parser-sandbox-probe")
+        input_path.chmod(0o400)
+
+        environment = _restricted_environment(settings, mode="sandbox_probe")
+        command = _parser_command(
+            work_dir=work_dir,
+            input_path=input_path,
+            output_path=output_path,
+            document_type="txt",
+            pages=None,
+            strategy=None,
+            isolation_mode="bubblewrap",
+            environment=environment,
+        )
+        payload = await _execute_worker(
+            command=command,
+            output_path=output_path,
+            environment=environment,
+            timeout_seconds=float(settings.vault_parser_timeout_seconds),
+            max_output_bytes=int(settings.vault_parser_max_output_mb) * 1024 * 1024,
+        )
+        required = (
+            "no_new_privs",
+            "seccomp_filter",
+            "network_denied",
+            "input_read_only",
+            "input_directory_read_only",
+            "output_directory_writable",
+        )
+        failed = [name for name in required if payload.get(name) is not True]
+        if failed:
+            raise ParserBoundaryError(
+                "parser sandbox controls failed: " + ", ".join(failed)
+            )
+        return {name: True for name in required}
 
 
 async def extract_text_isolated(
@@ -154,29 +308,31 @@ async def _run_isolated(
     settings = get_settings()
     with tempfile.TemporaryDirectory(prefix="cyrenza-parser-") as raw_dir:
         work_dir = Path(raw_dir)
-        input_path = work_dir / "input.bin"
-        output_path = work_dir / "output.json"
+        input_dir = work_dir / "input"
+        output_dir = work_dir / "output"
+        input_dir.mkdir(mode=0o700)
+        output_dir.mkdir(mode=0o700)
+        input_path = input_dir / "document.bin"
+        output_path = output_dir / "result.json"
+        max_input = int(getattr(settings, "max_file_size_mb", 100)) * 1024 * 1024
+        input_size = 0
         import aiofiles
         async with aiofiles.open(input_path, "wb") as destination:
             async for chunk in file_chunk_iterator(storage_path, backend=backend):
+                input_size += len(chunk)
+                if input_size > max_input:
+                    raise ParserBoundaryError(
+                        "trusted document exceeds the parser input limit"
+                    )
                 await destination.write(chunk)
+        input_path.chmod(0o400)
 
-        allowed_env = {
-            key: value
-            for key, value in os.environ.items()
-            if key in {"PATH", "LANG", "LC_ALL", "TMPDIR", "TESSDATA_PREFIX"}
-        }
-        allowed_env.update({
-            "CYRENZA_PARSER_MODE": mode,
-            "CYRENZA_PARSER_MEMORY_MB": str(settings.vault_parser_memory_mb),
-            "CYRENZA_PARSER_OUTPUT_MB": str(settings.vault_parser_max_output_mb),
-            "CYRENZA_PARSER_CPU_SECONDS": str(settings.vault_parser_timeout_seconds),
-            "CYRENZA_PARSER_MAX_ROWS": str(max_rows or 0),
-            "CYRENZA_PARSER_SHEET": sheet_name or "",
-            "CYRENZA_PARSER_REQUIRE_SECCOMP": (
-                "1" if getattr(settings, "vault_parser_require_seccomp", False) else "0"
-            ),
-        })
+        allowed_env = _restricted_environment(
+            settings,
+            mode=mode,
+            max_rows=max_rows,
+            sheet_name=sheet_name,
+        )
         command = _parser_command(
             work_dir=work_dir,
             input_path=input_path,
@@ -187,40 +343,16 @@ async def _run_isolated(
             isolation_mode=getattr(
                 settings, "vault_parser_isolation_mode", "resource",
             ),
+            environment=allowed_env,
         )
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            cwd=str(Path(__file__).resolve().parents[2]),
-            env=allowed_env,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
-        )
-        try:
-            _, stderr = await asyncio.wait_for(
-                process.communicate(),
-                timeout=float(settings.vault_parser_timeout_seconds),
-            )
-        except TimeoutError as exc:
-            if os.name == "posix":
-                os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
-            await process.wait()
-            raise ParserBoundaryError("document parser timed out") from exc
-
-        if process.returncode != 0:
-            detail = stderr.decode("utf-8", errors="replace")[-1000:]
-            raise ParserBoundaryError(
-                f"document parser exited with code {process.returncode}: {detail}"
-            )
         max_output = int(settings.vault_parser_max_output_mb) * 1024 * 1024
-        if not output_path.is_file() or output_path.stat().st_size > max_output:
-            raise ParserBoundaryError("document parser output is missing or too large")
-        payload = json.loads(output_path.read_text(encoding="utf-8"))
-        if payload.get("error"):
-            raise ParserBoundaryError(str(payload["error"])[:1000])
-        return payload
+        return await _execute_worker(
+            command=command,
+            output_path=output_path,
+            environment=allowed_env,
+            timeout_seconds=float(settings.vault_parser_timeout_seconds),
+            max_output_bytes=max_output,
+        )
 
 
 __all__ = [
@@ -229,4 +361,5 @@ __all__ = [
     "extract_quality_isolated",
     "extract_tabular_isolated",
     "extract_text_isolated",
+    "validate_linux_parser_sandbox",
 ]

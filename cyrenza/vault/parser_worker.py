@@ -8,6 +8,7 @@ import ctypes.util
 import errno
 import json
 import os
+import socket
 import sys
 from pathlib import Path
 
@@ -46,9 +47,15 @@ def _apply_linux_process_controls() -> None:
         blocked = (
             b"socket", b"socketpair", b"connect", b"bind", b"listen",
             b"accept", b"accept4", b"sendto", b"sendmsg", b"recvfrom",
-            b"recvmsg", b"ptrace", b"mount", b"umount2", b"pivot_root",
-            b"setns", b"unshare", b"bpf", b"kexec_load", b"keyctl",
-            b"add_key", b"request_key", b"perf_event_open",
+            b"recvmsg", b"sendmmsg", b"recvmmsg", b"ptrace",
+            b"process_vm_readv", b"process_vm_writev", b"mount", b"umount2",
+            b"pivot_root", b"chroot", b"setns", b"unshare", b"bpf",
+            b"kexec_load", b"init_module", b"finit_module", b"delete_module",
+            b"keyctl", b"add_key", b"request_key", b"perf_event_open",
+            b"open_by_handle_at", b"name_to_handle_at", b"userfaultfd",
+            b"io_uring_setup", b"io_uring_enter", b"io_uring_register",
+            b"fanotify_init", b"reboot", b"swapon", b"swapoff", b"iopl",
+            b"ioperm", b"acct", b"quotactl", b"mknod", b"mknodat",
         )
         for name in blocked:
             syscall = seccomp.seccomp_syscall_resolve_name(name)
@@ -87,6 +94,62 @@ def _apply_resource_limits() -> None:
         lower_soft_limit(resource.RLIMIT_AS, memory_bytes)
 
 
+def _sandbox_probe(input_path: Path, output_path: Path) -> dict[str, bool]:
+    libc = ctypes.CDLL(None, use_errno=True)
+    no_new_privs = libc.prctl(39, 0, 0, 0, 0) == 1  # PR_GET_NO_NEW_PRIVS
+    seccomp_filter = False
+    try:
+        status = Path("/proc/self/status").read_text(encoding="utf-8")
+        seccomp_filter = any(
+            line.strip() == "Seccomp:\t2" for line in status.splitlines()
+        )
+    except OSError:
+        pass
+
+    try:
+        network_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    except PermissionError:
+        network_denied = True
+    else:
+        network_denied = False
+        network_socket.close()
+
+    try:
+        with input_path.open("ab") as handle:
+            handle.write(b"blocked")
+    except OSError:
+        input_read_only = True
+    else:
+        input_read_only = False
+
+    readonly_probe = input_path.parent / "write-probe"
+    try:
+        readonly_probe.write_bytes(b"blocked")
+    except OSError:
+        input_directory_read_only = True
+    else:
+        input_directory_read_only = False
+        readonly_probe.unlink(missing_ok=True)
+
+    writable_probe = output_path.parent / "write-probe"
+    try:
+        writable_probe.write_bytes(b"allowed")
+        output_directory_writable = writable_probe.read_bytes() == b"allowed"
+    except OSError:
+        output_directory_writable = False
+    finally:
+        writable_probe.unlink(missing_ok=True)
+
+    return {
+        "no_new_privs": no_new_privs,
+        "seccomp_filter": seccomp_filter,
+        "network_denied": network_denied,
+        "input_read_only": input_read_only,
+        "input_directory_read_only": input_directory_read_only,
+        "output_directory_writable": output_directory_writable,
+    }
+
+
 def main() -> int:
     if len(sys.argv) != 6:
         return 64
@@ -98,10 +161,16 @@ def main() -> int:
     try:
         _apply_resource_limits()
         _apply_linux_process_controls()
+        mode = os.environ.get("CYRENZA_PARSER_MODE", "text")
+        if mode == "sandbox_probe":
+            output_path.write_text(
+                json.dumps(_sandbox_probe(input_path, output_path)),
+                encoding="utf-8",
+            )
+            return 0
         from cyrenza.vault import reader
 
         raw_bytes = input_path.read_bytes()
-        mode = os.environ.get("CYRENZA_PARSER_MODE", "text")
         if mode == "tabular":
             from cyrenza.tools.vault.tabular import _parse_csv, _parse_xlsx
 

@@ -23,6 +23,16 @@ WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
 
+# The Vault parser runs under bubblewrap with a libseccomp filter. Tesseract is
+# the local OCR fallback used for scanned CRE documents.
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    bubblewrap \
+    fonts-dejavu-core \
+    libseccomp2 \
+    tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+
 # Copy only runtime-owned source. The build context excludes local secrets,
 # tests, documentation, repository metadata, and development state.
 COPY cyrenza ./cyrenza

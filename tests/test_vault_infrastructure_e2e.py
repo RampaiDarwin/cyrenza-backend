@@ -72,7 +72,9 @@ class _Upload:
 
 
 @pytest.mark.asyncio
-async def test_live_upload_quarantine_scan_promote_ocr_and_download(monkeypatch):
+async def test_live_upload_quarantine_scan_promote_ocr_and_download(
+    monkeypatch, request,
+):
     database_url, endpoint, clamav_host, clamav_port = _require_environment()
 
     from cyrenza.config import Settings
@@ -86,6 +88,7 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(monkeypatch)
     )
     from cyrenza.vault.ingestion_task import ingest_vault_file
     from cyrenza.vault.malware import check_clamav_health
+    from cyrenza.vault.parser_boundary import validate_linux_parser_sandbox
     from cyrenza.vault.storage import (
         _s3_client,
         file_chunk_iterator,
@@ -125,9 +128,26 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(monkeypatch)
     client.create_bucket(Bucket=quarantine_bucket)
     client.create_bucket(Bucket=trusted_bucket)
 
+    def clean_test_buckets() -> None:
+        for bucket in (quarantine_bucket, trusted_bucket):
+            try:
+                objects = client.list_objects_v2(Bucket=bucket).get("Contents", [])
+                for item in objects:
+                    client.delete_object(Bucket=bucket, Key=item["Key"])
+                client.delete_bucket(Bucket=bucket)
+            except Exception:
+                # The primary failure is more useful than cleanup noise when an
+                # infrastructure service has already become unavailable.
+                pass
+
+    request.addfinalizer(clean_test_buckets)
+
     monkeypatch.setattr("cyrenza.vault.storage.get_settings", lambda: settings)
     monkeypatch.setattr("cyrenza.vault.malware.get_settings", lambda: settings)
     monkeypatch.setattr("cyrenza.vault.parser_boundary.get_settings", lambda: settings)
+    if settings.vault_parser_isolation_mode == "bubblewrap":
+        sandbox_controls = await validate_linux_parser_sandbox()
+        assert all(sandbox_controls.values())
     monkeypatch.setattr(
         "cyrenza.rag.ingestion.ingest_document",
         AsyncMock(return_value=1),
