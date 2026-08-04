@@ -649,21 +649,39 @@ async def _vision_ocr_pdf_pages(
 
 async def _extract_image_text(data: bytes) -> str:
     """Extract text from an image file via OCR."""
-    global _last_extraction_method, _last_ocr_used
+    global _last_extraction_method, _last_ocr_page_regions
+    global _last_ocr_used, _last_page_text_lengths
 
     try:
         import fitz
-        # Open image as a single-page PDF document
-        doc = fitz.open(stream=data, filetype="png")
+        # PyMuPDF detects the encoded image type from the stream, so PNG,
+        # JPEG, GIF and WebP uploads share the same evidence coordinate space.
+        doc = fitz.open(stream=data)
         page = doc[0]
 
         if _ocr_available():
             try:
                 tp = page.get_textpage_ocr(language="eng", dpi=300, full=True)
                 text = page.get_text(textpage=tp)
+                regions = [
+                    {
+                        "bbox": [round(float(value), 2) for value in word[:4]],
+                        "text": str(word[4]).strip()[:1000],
+                        "confidence": None,
+                        "kind": "ocr_word",
+                    }
+                    for word in page.get_text("words", textpage=tp)
+                    if str(word[4]).strip()
+                ]
+                if not _ocr_text_is_plausible(text):
+                    rotated = await _ocr_page_at_best_rotation(page, dpi=300)
+                    if rotated is not None:
+                        text, regions = rotated
                 if text.strip():
                     _last_extraction_method = "ocr_tesseract"
                     _last_ocr_used = True
+                    _last_ocr_page_regions[1] = regions
+                    _last_page_text_lengths[1] = len(text.strip())
                     return text
             # rationale: document parser fallback; partial content beats no content
             except Exception as e:
@@ -676,6 +694,18 @@ async def _extract_image_text(data: bytes) -> str:
             if text.strip():
                 _last_extraction_method = "ocr_vision"
                 _last_ocr_used = True
+                _last_ocr_page_regions[1] = [{
+                    "bbox": [
+                        0.0,
+                        0.0,
+                        round(float(page.rect.width), 2),
+                        round(float(page.rect.height), 2),
+                    ],
+                    "text": text.strip()[:1000],
+                    "confidence": None,
+                    "kind": "ocr_page",
+                }]
+                _last_page_text_lengths[1] = len(text.strip())
                 return text
 
         return "[Image file — OCR unavailable. Install Tesseract for text extraction.]"

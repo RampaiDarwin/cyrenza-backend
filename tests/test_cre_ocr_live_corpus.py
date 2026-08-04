@@ -100,6 +100,54 @@ def test_rotated_lease_schedule_recovers_material_terms():
     assert all(region["kind"] == "ocr_word" for region in regions)
 
 
+def test_direct_image_rent_roll_preserves_word_level_evidence():
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (1600, 900), "white")
+    draw = ImageDraw.Draw(image)
+    font = _font(_SANS_FONT, 52)
+    lines = [
+        "HARBOUR POINT RENT ROLL",
+        "TENANT NORTH QUAY MARKET",
+        "MONTHLY RENT R275,000",
+        "LEASE EXPIRY 30 JUNE 2032",
+    ]
+    for index, line in enumerate(lines):
+        draw.text((90, 100 + index * 150), line, fill="black", font=font)
+    payload = io.BytesIO()
+    image.save(payload, format="PNG")
+
+    from cyrenza.vault.parser_boundary import extract_text_isolated
+
+    async def chunks(*args, **kwargs):
+        yield payload.getvalue()
+
+    with patch("cyrenza.vault.storage.file_chunk_iterator", chunks):
+        result = asyncio.run(extract_text_isolated(
+            "trusted/direct-rent-roll.png", "image", backend="local",
+        ))
+
+    normalized = result.text.upper().replace(" ", "")
+    assert "HARBOURPOINTRENTROLL" in normalized
+    assert "275,000" in normalized
+    assert len(result.pages) == 1
+    page = result.pages[0]
+    assert page["state"] == "ocr_complete"
+    assert page["width"] > 0
+    assert page["height"] > 0
+    assert page["text_length"] > 50
+    assert page["layout_regions"]
+    assert any(
+        region["text"].upper().startswith("HARBOUR")
+        for region in page["layout_regions"]
+    )
+    assert all(
+        len(region["bbox"]) == 4
+        and region["kind"] == "ocr_word"
+        for region in page["layout_regions"]
+    )
+
+
 def test_low_contrast_damaged_t12_recovers_noi():
     from PIL import Image, ImageDraw, ImageFilter
 

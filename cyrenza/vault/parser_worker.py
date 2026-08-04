@@ -182,15 +182,19 @@ def main() -> int:
                     "extraction_version": "reader-v2",
                 })
         elif document_type == "image":
+            import fitz
+
+            image_document = fitz.open(stream=raw_bytes)
+            image_page = image_document[0]
             pages.append({
                 "page_number": 1,
                 "state": "ocr_complete" if reader._last_ocr_used else "ocr_required",
                 "confidence": 0.80 if reader._last_ocr_used else 0.0,
-                "width": None,
-                "height": None,
-                "rotation": 0,
-                "text_length": len(text),
-                "layout_regions": [],
+                "width": float(image_page.rect.width),
+                "height": float(image_page.rect.height),
+                "rotation": int(image_page.rotation),
+                "text_length": reader._last_page_text_lengths.get(1, len(text)),
+                "layout_regions": reader._last_ocr_page_regions.get(1, []),
                 "extraction_version": "reader-v2",
             })
         payload = {
