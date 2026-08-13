@@ -1,11 +1,13 @@
 """Artifact endpoints — download, preview, delete, versions."""
 
 from datetime import UTC, datetime
+from typing import Any, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
-from sqlalchemy import or_, select
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
@@ -24,6 +26,119 @@ _MIME_TYPES = {
     "html": "text/html",
     "txt": "text/plain",
 }
+
+
+class ArtifactMetadataResponse(BaseModel):
+    artifact_id: str
+    conversation_id: str | None = None
+    workspace_id: str | None = None
+    deal_id: str | None = None
+    message_id: str | None = None
+    title: str
+    format: str
+    size_bytes: int
+    version: int
+    is_latest: bool
+    parent_artifact_id: str | None = None
+    download_url: str | None = None
+    preview_url: str | None = None
+    has_preview: bool
+    created_at: datetime
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    review_status: str
+    reviewed_at: datetime | None = None
+    review_issues: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ArtifactPreviewResponse(BaseModel):
+    artifact_id: str
+    preview_url: str | None = None
+    format: str
+    title: str
+    has_preview: bool
+
+
+class ArtifactProvenanceResponse(BaseModel):
+    marker_id: str
+    ordinal: int
+    source_type: str
+    chunk_id: str | None = None
+    source_file_id: str | None = None
+    open_url: str | None = None
+    page: int | None = None
+    line_range: str | None = None
+    quoted_text: str | None = None
+    resolution_status: Literal[
+        "resolved",
+        "chunk_not_found",
+        "source_mismatch",
+        "validation_skipped",
+    ]
+    detail: dict[str, Any] | None = None
+
+
+class ArtifactVersionResponse(BaseModel):
+    artifact_id: str
+    title: str
+    format: str
+    version: int
+    is_latest: bool
+    size_bytes: int
+    created_at: datetime
+    preview_url: str | None = None
+
+
+class ArtifactRevisionTransitionResponse(BaseModel):
+    from_artifact_id: str
+    to_artifact_id: str
+    from_version: int
+    to_version: int
+    size_bytes_delta: int
+    quality_score_delta: float
+    review_status_transition: str
+    review_issue_count_delta: int
+    title_changed: bool
+
+
+class ArtifactRevisionDiffResponse(BaseModel):
+    artifact_id: str
+    chain_length: int
+    transitions: list[ArtifactRevisionTransitionResponse]
+
+
+class ConversationArtifactResponse(BaseModel):
+    artifact_id: str
+    title: str
+    format: str
+    version: int
+    size_bytes: int
+    download_url: str | None = None
+    preview_url: str | None = None
+    created_at: datetime
+
+
+class WorkspaceArtifactResponse(BaseModel):
+    artifact_id: str
+    conversation_id: str | None = None
+    workspace_id: str | None = None
+    deal_id: str | None = None
+    title: str
+    format: str
+    artifact_type: str | None = None
+    audience: str | None = None
+    review_status: str
+    version: int
+    size_bytes: int
+    download_url: str | None = None
+    preview_url: str | None = None
+    created_at: datetime
+
+
+class WorkspaceArtifactListResponse(BaseModel):
+    items: list[WorkspaceArtifactResponse]
+    total: int
+    limit: int
+    offset: int
 
 
 def _content_disposition(disposition: str, filename: str) -> str:
@@ -63,7 +178,9 @@ async def _artifact_workspace_id(session, artifact) -> str | None:
 
 
 
-@router.get("/artifacts/{artifact_id}")
+@router.get(
+    "/artifacts/{artifact_id}", response_model=ArtifactMetadataResponse,
+)
 async def get_artifact_metadata(
     artifact_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -187,7 +304,10 @@ async def view_artifact(
     )
 
 
-@router.get("/artifacts/{artifact_id}/provenance")
+@router.get(
+    "/artifacts/{artifact_id}/provenance",
+    response_model=list[ArtifactProvenanceResponse],
+)
 async def get_artifact_provenance(
     artifact_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -238,7 +358,9 @@ async def get_artifact_provenance(
     ]
 
 
-@router.get("/artifacts/{artifact_id}/preview")
+@router.get(
+    "/artifacts/{artifact_id}/preview", response_model=ArtifactPreviewResponse,
+)
 async def get_artifact_preview(
     artifact_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -316,7 +438,10 @@ async def delete_artifact(
     await session.commit()
 
 
-@router.get("/artifacts/{artifact_id}/versions")
+@router.get(
+    "/artifacts/{artifact_id}/versions",
+    response_model=list[ArtifactVersionResponse],
+)
 async def list_artifact_versions(
     artifact_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -369,7 +494,10 @@ async def list_artifact_versions(
     ]
 
 
-@router.get("/artifacts/{artifact_id}/revisions-diff")
+@router.get(
+    "/artifacts/{artifact_id}/revisions-diff",
+    response_model=ArtifactRevisionDiffResponse,
+)
 async def artifact_revisions_diff(
     artifact_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -440,7 +568,10 @@ async def artifact_revisions_diff(
     }
 
 
-@router.get("/conversations/{conversation_id}/artifacts")
+@router.get(
+    "/conversations/{conversation_id}/artifacts",
+    response_model=list[ConversationArtifactResponse],
+)
 async def list_conversation_artifacts(
     conversation_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -497,7 +628,10 @@ async def list_conversation_artifacts(
 # Visibility: deleted_at IS NULL AND is_latest == True (matches the per-
 # conversation endpoint's contract).
 
-@router.get("/workspaces/{workspace_id}/artifacts")
+@router.get(
+    "/workspaces/{workspace_id}/artifacts",
+    response_model=WorkspaceArtifactListResponse,
+)
 async def list_workspace_artifacts(
     workspace_id: str,
     artifact_type: str | None = Query(default=None),
@@ -527,35 +661,43 @@ async def list_workspace_artifacts(
     # tenant-admin bypass + role enforcement land here too.
     await require_workspace_member(workspace_id, auth, session, min_role="viewer")
 
+    conditions = [
+        or_(
+            ArtifactRow.workspace_id == workspace_id,
+            ConversationRow.workspace_id == workspace_id,
+        ),
+        ArtifactRow.tenant_id == auth.tenant_id,
+        ArtifactRow.deleted_at.is_(None),
+        ArtifactRow.is_latest == True,  # noqa: E712
+    ]
+    if artifact_type is not None:
+        conditions.append(ArtifactRow.artifact_type == artifact_type)
+    if audience is not None:
+        conditions.append(ArtifactRow.audience == audience)
+    if format is not None:
+        conditions.append(ArtifactRow.format == format)
+    if created_after is not None:
+        conditions.append(ArtifactRow.created_at >= created_after)
+    if created_before is not None:
+        conditions.append(ArtifactRow.created_at <= created_before)
+
     stmt = (
         select(ArtifactRow)
         .outerjoin(ConversationRow, ArtifactRow.conversation_id == ConversationRow.id)
-        .where(
-            or_(
-                ArtifactRow.workspace_id == workspace_id,
-                ConversationRow.workspace_id == workspace_id,
-            ),
-            ArtifactRow.tenant_id == auth.tenant_id,
-            ArtifactRow.deleted_at.is_(None),
-            ArtifactRow.is_latest == True,  # noqa: E712
-        )
+        .where(*conditions)
     )
-    if artifact_type is not None:
-        stmt = stmt.where(ArtifactRow.artifact_type == artifact_type)
-    if audience is not None:
-        stmt = stmt.where(ArtifactRow.audience == audience)
-    if format is not None:
-        stmt = stmt.where(ArtifactRow.format == format)
-    if created_after is not None:
-        stmt = stmt.where(ArtifactRow.created_at >= created_after)
-    if created_before is not None:
-        stmt = stmt.where(ArtifactRow.created_at <= created_before)
-
+    count_stmt = (
+        select(func.count(ArtifactRow.id))
+        .outerjoin(ConversationRow, ArtifactRow.conversation_id == ConversationRow.id)
+        .where(*conditions)
+    )
     stmt = stmt.order_by(ArtifactRow.created_at.desc()).limit(limit).offset(offset)
     result = await session.execute(stmt)
+    total = int((await session.execute(count_stmt)).scalar_one())
 
-    return [
-        {
+    return {
+        "items": [
+            {
             "artifact_id": a.id,
             "conversation_id": a.conversation_id,
             "workspace_id": a.workspace_id,
@@ -570,9 +712,13 @@ async def list_workspace_artifacts(
             "download_url": a.download_url,
             "preview_url": a.preview_url,
             "created_at": a.created_at,
-        }
-        for a in result.scalars().all()
-    ]
+            }
+            for a in result.scalars().all()
+        ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 # ---------------------------------------------------------------------------

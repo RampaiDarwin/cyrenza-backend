@@ -515,8 +515,9 @@ async def test_verified_deal_runs_scenarios_and_persists_live_model(
         headers=auth_headers(),
     )
     assert workspace_artifacts.status_code == 200
-    assert workspace_artifacts.json()[0]["artifact_id"] == artifact_id
-    assert workspace_artifacts.json()[0]["deal_id"] == deal_id
+    workspace_artifact_items = workspace_artifacts.json()["items"]
+    assert workspace_artifact_items[0]["artifact_id"] == artifact_id
+    assert workspace_artifact_items[0]["deal_id"] == deal_id
     provenance = await test_client.get(
         f"/v1/artifacts/{artifact_id}/provenance", headers=auth_headers(),
     )

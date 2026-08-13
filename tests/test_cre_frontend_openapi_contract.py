@@ -17,6 +17,16 @@ def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> 
         ("/v1/users/me", "get"): "UserProfileResponse",
         ("/v1/users/me", "put"): "UserProfileResponse",
         ("/v1/workspaces", "get"): None,
+        ("/v1/artifacts/{artifact_id}", "get"): "ArtifactMetadataResponse",
+        (
+            "/v1/artifacts/{artifact_id}/preview", "get",
+        ): "ArtifactPreviewResponse",
+        (
+            "/v1/artifacts/{artifact_id}/revisions-diff", "get",
+        ): "ArtifactRevisionDiffResponse",
+        (
+            "/v1/workspaces/{workspace_id}/artifacts", "get",
+        ): "WorkspaceArtifactListResponse",
         ("/v1/deals", "get"): "DealListResponse",
         ("/v1/deals/{deal_id}", "get"): "DealDetailResponse",
         ("/v1/deals/{deal_id}/brief", "get"): "DealBriefEnvelope",

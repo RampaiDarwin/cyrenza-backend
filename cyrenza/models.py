@@ -50,6 +50,7 @@ class UserStatus(StrEnum):
 class UserRole(StrEnum):
     USER = "user"
     ADMIN = "admin"
+    OWNER = "owner"
     SUPER_ADMIN = "super_admin"
 
 

@@ -26,7 +26,7 @@ class UserProfileResponse(BaseModel):
     email: str
     username: str | None = None
     status: Literal["pending", "active", "suspended", "deactivated"]
-    role: Literal["user", "admin", "super_admin"]
+    role: Literal["user", "admin", "owner", "super_admin"]
     profile: dict[str, Any]
     preferences: dict[str, Any]
     email_verified: bool

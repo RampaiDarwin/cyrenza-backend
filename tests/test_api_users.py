@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from cyrenza.models import UserRow
 from tests.conftest import auth_headers
 
 
@@ -25,6 +26,18 @@ class TestGetUserProfile:
     async def test_get_me_requires_auth(self, test_client):
         resp = await test_client.get("/v1/users/me")
         assert resp.status_code in (401, 403)
+
+    @pytest.mark.asyncio
+    async def test_get_me_supports_tenant_owner_role(self, test_client):
+        factory = test_client._transport.app.state.session_factory_test
+        async with factory() as session:
+            user = await session.get(UserRow, "test-user-123")
+            user.role = "owner"
+            await session.commit()
+
+        resp = await test_client.get("/v1/users/me", headers=auth_headers())
+        assert resp.status_code == 200
+        assert resp.json()["role"] == "owner"
 
 
 class TestUpdateUserProfile:

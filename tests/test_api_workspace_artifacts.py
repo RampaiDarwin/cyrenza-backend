@@ -170,7 +170,8 @@ async def test_list_workspace_artifacts_returns_only_workspace_scope(test_client
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    ids = {row["artifact_id"] for row in body}
+    assert body["total"] == 1
+    ids = {row["artifact_id"] for row in body["items"]}
     assert ids == {"art-a-1"}
 
 
@@ -304,7 +305,7 @@ async def test_list_workspace_artifacts_filters_by_artifact_type(test_client):
         headers=auth_headers(),
     )
     assert resp.status_code == 200, resp.text
-    rows = resp.json()
+    rows = resp.json()["items"]
     assert {r["artifact_id"] for r in rows} == {"art-val-1", "art-val-2"}
     assert all(r["artifact_type"] == "cre_valuation" for r in rows)
 
@@ -336,8 +337,12 @@ async def test_list_workspace_artifacts_pagination(test_client):
     )
     assert resp.status_code == 200, resp.text
     page1 = resp.json()
-    assert len(page1) == 2
-    assert [r["artifact_id"] for r in page1] == ["art-pag-4", "art-pag-3"]
+    assert page1["total"] == 5
+    assert page1["limit"] == 2
+    assert page1["offset"] == 0
+    assert [r["artifact_id"] for r in page1["items"]] == [
+        "art-pag-4", "art-pag-3",
+    ]
 
     # Page 2: next 2 (i=2, i=1).
     resp = await test_client.get(
@@ -346,7 +351,11 @@ async def test_list_workspace_artifacts_pagination(test_client):
     )
     assert resp.status_code == 200, resp.text
     page2 = resp.json()
-    assert [r["artifact_id"] for r in page2] == ["art-pag-2", "art-pag-1"]
+    assert page2["total"] == 5
+    assert page2["offset"] == 2
+    assert [r["artifact_id"] for r in page2["items"]] == [
+        "art-pag-2", "art-pag-1",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -371,7 +380,7 @@ async def test_list_workspace_artifacts_excludes_soft_deleted(test_client):
         headers=auth_headers(),
     )
     assert resp.status_code == 200, resp.text
-    ids = {r["artifact_id"] for r in resp.json()}
+    ids = {r["artifact_id"] for r in resp.json()["items"]}
     assert ids == {"art-live"}
 
 
@@ -409,6 +418,6 @@ async def test_list_workspace_artifacts_returns_only_latest_version(test_client)
         headers=auth_headers(),
     )
     assert resp.status_code == 200, resp.text
-    rows = resp.json()
+    rows = resp.json()["items"]
     assert {r["artifact_id"] for r in rows} == {"art-v2"}
     assert rows[0]["version"] == 2
