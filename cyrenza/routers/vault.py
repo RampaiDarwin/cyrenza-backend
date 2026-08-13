@@ -23,6 +23,7 @@ from cyrenza.models import (
     FolderInfo,
     FolderMutationResponse,
     VaultBulkUploadResponse,
+    VaultDealLinkInfo,
     VaultFileAccessResponse,
     VaultFileDetailResponse,
     VaultFileInfo,
@@ -898,7 +899,7 @@ async def update_vault_file(
     changed = False
     if new_folder_id is not unset:
         if file_row.folder_id != new_folder_id:
-            file_row.folder_id = new_folder_id  # type: ignore[assignment]
+            file_row.folder_id = new_folder_id
             changed = True
 
     if changed:
@@ -1195,7 +1196,7 @@ async def list_vault_files(
 
     folder_paths = await folder_paths_for_ids(session, folder_id_set)
 
-    deal_links_by_file: dict[str, list[dict[str, Any]]] = {}
+    deal_links_by_file: dict[str, list[VaultDealLinkInfo]] = {}
     page_file_ids = [file_row.id for file_row in page_rows]
     if page_file_ids:
         from cyrenza.vault.queries import deal_links_for_files
@@ -1207,21 +1208,21 @@ async def list_vault_files(
             file_ids=page_file_ids,
         )
         for document, deal, property_row in link_rows:
-            deal_links_by_file.setdefault(document.vault_file_id, []).append({
-                "deal_document_id": document.id,
-                "deal_id": deal.id,
-                "deal_name": deal.name,
-                "deal_type": deal.deal_type,
-                "property_id": property_row.id if property_row else None,
-                "property_name": property_row.name if property_row else None,
-                "document_kind": document.document_kind,
-                "source_party": document.source_party,
-                "as_of_date": document.as_of_date,
-                "effective_date": document.effective_date,
-                "is_primary": document.is_primary,
-                "extraction_status": document.extraction_status,
-                "review_status": document.review_status,
-            })
+            deal_links_by_file.setdefault(document.vault_file_id, []).append(VaultDealLinkInfo(
+                deal_document_id=document.id,
+                deal_id=deal.id,
+                deal_name=deal.name,
+                deal_type=deal.deal_type,
+                property_id=property_row.id if property_row else None,
+                property_name=property_row.name if property_row else None,
+                document_kind=document.document_kind,
+                source_party=document.source_party,
+                as_of_date=document.as_of_date,
+                effective_date=document.effective_date,
+                is_primary=document.is_primary,
+                extraction_status=document.extraction_status,
+                review_status=document.review_status,
+            ))
 
     files = [
         VaultFileInfo(
@@ -1338,10 +1339,19 @@ def _upload_bool(value: Any) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
+async def _close_multipart_uploads(request: Request):
+    """Close every Starlette UploadFile after an upload request completes."""
+    try:
+        yield
+    finally:
+        await request.close()
+
+
 @router.post("/vault/upload", response_model=VaultUploadResponse)
 async def upload_vault_file(
     request: Request,
     workspace_id: str = Query(...),
+    _close_uploads=Depends(_close_multipart_uploads),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
@@ -1418,11 +1428,12 @@ async def upload_vault_file(
 
     # Resolve folder_id from query string (canonical) → form field
     # ``folder_id`` (canonical) → legacy aliases (shim, logged).
-    folder_id = (
+    raw_folder_id = (
         request.query_params.get("folder_id")
         or form.get("folder_id")
         or form.get("folderId")
     )
+    folder_id = str(raw_folder_id) if raw_folder_id is not None else None
     if not folder_id:
         # Run alias shim only if no canonical id was found. Logs the
         # alias spelling so operators can see contract drift.
@@ -1589,6 +1600,7 @@ async def upload_vault_file(
 async def bulk_upload_vault_files(
     request: Request,
     workspace_id: str = Query(...),
+    _close_uploads=Depends(_close_multipart_uploads),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
@@ -1621,11 +1633,12 @@ async def bulk_upload_vault_files(
     form = await request.form()
 
     # folder_id resolution (same precedence as single-upload).
-    folder_id = (
+    raw_folder_id = (
         request.query_params.get("folder_id")
         or form.get("folder_id")
         or form.get("folderId")
     )
+    folder_id = str(raw_folder_id) if raw_folder_id is not None else None
     if not folder_id:
         legacy = extract_folder_param(
             request.query_params.get("folder"), form,

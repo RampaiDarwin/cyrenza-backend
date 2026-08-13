@@ -326,8 +326,8 @@ class HtmlRenderer:
         if pmap.consultation_records:
             _consult_meta = spec.consultation_metadata or {}
             _consult_li: list[str] = []
-            for rec in pmap.consultation_records:
-                _hit = _consult_meta.get(rec.consultation_id) or {}
+            for consultation_record in pmap.consultation_records:
+                _hit = _consult_meta.get(consultation_record.consultation_id) or {}
                 _sub_q = (_hit.get("sub_question") or "").strip()
                 _conf = _hit.get("confidence")
                 _dur = _hit.get("duration_ms")
@@ -359,13 +359,13 @@ class HtmlRenderer:
                     if extras_html_parts else ""
                 )
                 _consult_li.append(
-                    f'  <li id="consult-{rec.short_ref()}" '
-                    f'data-marker-id="{rec.marker_id}" '
-                    f'data-consultation-id="{_html.escape(rec.consultation_id)}">'
-                    f'[{rec.short_ref()}] '
-                    f'<span class="consult-to">{_html.escape(rec.to_agent)}</span> '
+                    f'  <li id="consult-{consultation_record.short_ref()}" '
+                    f'data-marker-id="{consultation_record.marker_id}" '
+                    f'data-consultation-id="{_html.escape(consultation_record.consultation_id)}">'
+                    f'[{consultation_record.short_ref()}] '
+                    f'<span class="consult-to">{_html.escape(consultation_record.to_agent)}</span> '
                     f'<span class="consult-from">'
-                    f"(requested by {_html.escape(rec.from_agent)})</span>"
+                    f"(requested by {_html.escape(consultation_record.from_agent)})</span>"
                     f"{extras_html}"
                     f"</li>"
                 )

@@ -222,7 +222,7 @@ async def insight_synthesis(
         # Tier F1 — cache the insight-synthesis system prompt. In the
         # pyramid reduce (E2) this runs once per cluster, so every
         # cluster after the first hits the Anthropic cache.
-        cacheable_system = system_prompt
+        cacheable_system: str | list[dict[str, Any]] = system_prompt
         if getattr(model, "supports_prompt_cache", False):
             from cyrenza.llm.cache_control import (
                 build_cacheable_system_prompt,

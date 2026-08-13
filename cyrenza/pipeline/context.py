@@ -21,6 +21,7 @@ from typing import Any
 import structlog
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from cyrenza.config import get_settings
 from cyrenza.models import (
@@ -1082,7 +1083,7 @@ async def _fetch_agent_lessons(
         from datetime import UTC, datetime
         now = datetime.now(UTC)
 
-        scope_clause = MemoryRow.entity_type.is_(None)
+        scope_clause: ColumnElement[bool] = MemoryRow.entity_type.is_(None)
         if agent_industry:
             scope_clause = or_(
                 MemoryRow.entity_type.is_(None),
@@ -1243,7 +1244,7 @@ async def _process_inline_files(
     """
     import base64
 
-    from cyrenza.vault.reader import _extract_content_from_bytes
+    from cyrenza.vault.parser_boundary import extract_bytes_isolated
 
     if not inline_files:
         return []
@@ -1336,7 +1337,7 @@ async def _process_inline_files(
         doc_type = _detect_document_type(content_type, filename)
 
         try:
-            text = await _extract_content_from_bytes(raw_bytes, doc_type)
+            text = (await extract_bytes_isolated(raw_bytes, doc_type)).text
         # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
         except Exception as e:
             logger.warning("inline_file_extract_failed", filename=filename, error=str(e))

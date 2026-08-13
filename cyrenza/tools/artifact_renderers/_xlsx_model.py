@@ -25,6 +25,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.worksheet import Worksheet
 
 _HDR = Font(bold=True, size=11)
 _TITLE = Font(bold=True, size=13)
@@ -139,6 +140,7 @@ def build_underwriting_model(
 
     # --- Assumptions sheet -------------------------------------------------
     ws = wb.active
+    assert isinstance(ws, Worksheet)
     ws.title = "Assumptions"
     ws["A1"] = title
     ws["A1"].font = _TITLE

@@ -10,6 +10,7 @@ import io
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 
 import structlog
@@ -40,7 +41,7 @@ async def generate_preview(
         is_image = False
 
         if format == "pdf":
-            preview_bytes = _preview_pdf(content)
+            preview_bytes = await asyncio.to_thread(_preview_pdf, content)
             is_image = preview_bytes is not None
         elif format in ("docx", "xlsx", "pptx"):
             # Partner-grade preview: render the REAL first page as a PNG via
@@ -121,29 +122,43 @@ async def generate_preview(
 
 
 def _preview_pdf(content: bytes) -> bytes | None:
-    """Render first page of PDF as PNG image."""
-    try:
-        import fitz  # PyMuPDF
+    """Render page one without loading a native PDF extension in the API."""
+    return _rasterize_pdf_page(content, dpi=150)
 
-        doc = fitz.open(stream=content, filetype="pdf")
-        if doc.page_count == 0:
+
+def _rasterize_pdf_page(content: bytes, *, dpi: int) -> bytes | None:
+    """Rasterise page one in a short-lived process at the requested DPI."""
+    with tempfile.TemporaryDirectory(prefix="cyrenza-preview-") as td:
+        source = os.path.join(td, "artifact.pdf")
+        output = os.path.join(td, "preview.png")
+        with open(source, "wb") as handle:
+            handle.write(content)
+        try:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "cyrenza.tools.artifact_preview_worker",
+                    source,
+                    output,
+                    str(dpi),
+                ],
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.debug("pdf_preview_worker_failed", error=str(exc)[:100])
             return None
-
-        page = doc[0]
-        # Render at 150 DPI for preview (balance quality vs size)
-        mat = fitz.Matrix(150 / 72, 150 / 72)
-        pix = page.get_pixmap(matrix=mat)
-        png_bytes = pix.tobytes("png")
-        doc.close()
-        return png_bytes
-
-    except ImportError:
-        logger.debug("pymupdf_not_available_for_preview")
-        return None
-    # rationale: preview generation best-effort; absence of preview is acceptable
-    except Exception as e:
-        logger.debug("pdf_preview_failed", error=str(e)[:100])
-        return None
+        if result.returncode != 0 or not os.path.isfile(output):
+            logger.debug(
+                "pdf_preview_worker_failed",
+                returncode=result.returncode,
+                error=result.stderr.decode("utf-8", errors="replace")[-200:],
+            )
+            return None
+        with open(output, "rb") as handle:
+            return handle.read()
 
 
 def _preview_office_png(content: bytes, format: str) -> bytes | None:
@@ -158,11 +173,6 @@ def _preview_office_png(content: bytes, format: str) -> bytes | None:
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if not soffice:
         return None
-    try:
-        import fitz  # PyMuPDF
-    except ImportError:
-        return None
-
     with tempfile.TemporaryDirectory() as td:
         src = os.path.join(td, f"artifact.{format}")
         with open(src, "wb") as fh:
@@ -189,17 +199,10 @@ def _preview_office_png(content: bytes, format: str) -> bytes | None:
             logger.debug("soffice_no_pdf_output", format=format)
             return None
         try:
-            doc = fitz.open(pdf_path)
-            if doc.page_count == 0:
-                doc.close()
-                return None
-            pix = doc[0].get_pixmap(matrix=fitz.Matrix(150 / 72, 150 / 72))
-            png_bytes = pix.tobytes("png")
-            doc.close()
-            return png_bytes
-        # rationale: preview generation best-effort; absence of preview is acceptable
-        except Exception as e:
-            logger.debug("office_png_rasterise_failed", format=format, error=str(e)[:120])
+            with open(pdf_path, "rb") as handle:
+                return _preview_pdf(handle.read())
+        except OSError as exc:
+            logger.debug("office_png_rasterise_failed", format=format, error=str(exc)[:120])
             return None
 
 
@@ -216,6 +219,9 @@ def _preview_text_fallback(content: bytes, format: str) -> bytes | None:
             import openpyxl
             wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True)
             ws = wb.active
+            if ws is None:
+                wb.close()
+                return None
             rows = []
             for i, row in enumerate(ws.iter_rows(values_only=True)):
                 if i >= 10:

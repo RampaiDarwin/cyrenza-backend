@@ -170,7 +170,7 @@ async def chat_completions(
                 ),
             )
 
-        pipeline_gen = run_pipeline(
+        pipeline_gen: AsyncIterator[bytes] = run_pipeline(
             request=body,
             auth=auth,
             registry=registry,

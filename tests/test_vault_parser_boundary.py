@@ -112,6 +112,34 @@ async def test_text_parser_runs_in_restricted_child_process():
 
 
 @pytest.mark.asyncio
+async def test_inline_bytes_use_restricted_child_process():
+    from cyrenza.vault.parser_boundary import extract_bytes_isolated
+
+    settings = SimpleNamespace(
+        max_file_size_mb=10,
+        vault_parser_timeout_seconds=30,
+        vault_parser_memory_mb=1024,
+        vault_parser_max_output_mb=10,
+    )
+    with patch("cyrenza.vault.parser_boundary.get_settings", return_value=settings):
+        result = await extract_bytes_isolated(
+            b"Atlantic Quarter in-place NOI is R42 million.", "txt",
+        )
+
+    assert result.text == "Atlantic Quarter in-place NOI is R42 million."
+    assert result.extraction_method == "digital"
+
+
+@pytest.mark.asyncio
+async def test_native_pdf_reader_fails_closed_in_api_process():
+    from cyrenza.vault.reader import VaultReadError, _extract_pdf
+
+    with patch.dict("os.environ", {}, clear=True):
+        with pytest.raises(VaultReadError, match="parser_boundary"):
+            await _extract_pdf(b"untrusted-pdf")
+
+
+@pytest.mark.asyncio
 async def test_parser_rejects_oversized_trusted_object_before_starting_child():
     from cyrenza.vault import parser_boundary
 
@@ -140,17 +168,21 @@ async def test_parser_rejects_oversized_trusted_object_before_starting_child():
 
 @pytest.mark.asyncio
 async def test_pdf_parser_returns_page_state_and_layout_regions():
-    import fitz
+    import io
+
+    from reportlab.pdfgen import canvas
 
     from cyrenza.vault.parser_boundary import extract_text_isolated
 
-    document = fitz.open()
-    page = document.new_page()
-    page.insert_text(
-        (72, 72),
+    buffer = io.BytesIO()
+    document = canvas.Canvas(buffer)
+    document.drawString(
+        72,
+        720,
         "Atlantic Quarter lease schedule with commencement, expiry, rent, and escalation terms.",
     )
-    payload = document.tobytes()
+    document.save()
+    payload = buffer.getvalue()
 
     async def chunks(*args, **kwargs):
         yield payload

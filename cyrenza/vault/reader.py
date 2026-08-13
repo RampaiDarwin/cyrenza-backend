@@ -15,6 +15,7 @@ import base64
 import csv
 import io
 import json
+import os
 import re
 import tempfile
 from pathlib import Path
@@ -34,6 +35,14 @@ _last_page_text_lengths: dict[int, int] = {}
 _SPARSE_TEXT_THRESHOLD = 50
 # Max pages to OCR (prevents runaway on huge scanned docs)
 _MAX_OCR_PAGES = 30
+
+
+def _require_parser_process() -> None:
+    """Fail closed before loading native document libraries in the API process."""
+    if os.environ.get("CYRENZA_PARSER_MODE") not in {"text", "quality"}:
+        raise VaultReadError(
+            "native document extraction must run through parser_boundary"
+        )
 
 
 def _ocr_truncation_banner(processed: int, total: int, reason: str) -> str:
@@ -265,8 +274,10 @@ async def _extract_pdf(
     """
     global _last_extraction_method, _last_ocr_used
 
+    _require_parser_process()
+
     try:
-        import fitz
+        import pymupdf as fitz
     except ImportError:
         return _extract_pdf_pdfplumber_fallback(data, pages)
 
@@ -280,7 +291,7 @@ async def _extract_pdf(
     # return the same thin text.
     if strategy == "hi_fi":
         combined = ""
-        avg_chars = 0
+        avg_chars = 0.0
     else:
         text_parts = []
         for page_num in page_range:
@@ -349,16 +360,22 @@ def _extract_pdf_pdfplumber_fallback(data: bytes, pages: str | None = None) -> s
 # ---------------------------------------------------------------------------
 
 def _ocr_available() -> bool:
-    """Check if Tesseract OCR is available via PyMuPDF."""
+    """Check OCR prerequisites without importing a native PDF library.
+
+    PyMuPDF is loaded only inside the isolated parser path. Importing it merely
+    to answer an availability question can load MuPDF into the API process and
+    has caused native-library collisions during test collection.
+    """
+    import importlib.util
+    import shutil
+
     from cyrenza.config import get_settings
     if not get_settings().ocr_enabled:
         return False
-    try:
-        import fitz
-        # PyMuPDF's OCR requires Tesseract — probe by checking the function exists
-        return hasattr(fitz.Page, "get_textpage_ocr")
-    except ImportError:
-        return False
+    return (
+        importlib.util.find_spec("pymupdf") is not None
+        and shutil.which("tesseract") is not None
+    )
 
 
 async def _ocr_pdf_pages(
@@ -652,8 +669,10 @@ async def _extract_image_text(data: bytes) -> str:
     global _last_extraction_method, _last_ocr_page_regions
     global _last_ocr_used, _last_page_text_lengths
 
+    _require_parser_process()
+
     try:
-        import fitz
+        import pymupdf as fitz
         # PyMuPDF detects the encoded image type from the stream, so PNG,
         # JPEG, GIF and WebP uploads share the same evidence coordinate space.
         doc = fitz.open(stream=data)
@@ -856,8 +875,9 @@ def _tables_from_xlsx(data: bytes) -> list[dict[str, Any]]:
 
 def _tables_from_pdf(data: bytes) -> list[dict[str, Any]]:
     """Extract tables from PDF using PyMuPDF find_tables (handles borderless)."""
+    _require_parser_process()
     try:
-        import fitz
+        import pymupdf as fitz
         doc = fitz.open(stream=data, filetype="pdf")
         tables = []
         for i in range(min(len(doc), 20)):

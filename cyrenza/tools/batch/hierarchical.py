@@ -272,18 +272,18 @@ async def cluster_documents(
 
     # Temporal branch — cheap, deterministic, no embedding IO.
     if clustering_mode == "temporal":
-        clusters = _temporal_cluster(ordered, target)
+        temporal_clusters = _temporal_cluster(ordered, target)
         # Cap at _CLUSTER_SIZE_CAP so downstream batch_process never
         # exceeds its 100-file ceiling — same invariant as the
         # semantic branch.
-        capped: list[list[str]] = []
-        for c in clusters:
+        temporal_capped: list[list[str]] = []
+        for c in temporal_clusters:
             if len(c) <= _CLUSTER_SIZE_CAP:
-                capped.append(c)
+                temporal_capped.append(c)
                 continue
             for i in range(0, len(c), _CLUSTER_SIZE_CAP):
-                capped.append(c[i:i + _CLUSTER_SIZE_CAP])
-        return [c for c in capped if c]
+                temporal_capped.append(c[i:i + _CLUSTER_SIZE_CAP])
+        return [c for c in temporal_capped if c]
 
     previews = await _load_previews(
         ordered, concurrency=settings.corpus_preview_read_concurrency,

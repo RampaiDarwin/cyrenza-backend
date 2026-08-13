@@ -155,16 +155,16 @@ class MarkdownRenderer:
             parts.append("\n\n## Consulted Specialists\n\n")
             _consult_meta = spec.consultation_metadata or {}
             _consult_lines: list[str] = []
-            for rec in pmap.consultation_records:
-                _hit = _consult_meta.get(rec.consultation_id) or {}
+            for consultation_record in pmap.consultation_records:
+                _hit = _consult_meta.get(consultation_record.consultation_id) or {}
                 _sub_q = (_hit.get("sub_question") or "").strip()
                 _conf = _hit.get("confidence")
                 _dur = _hit.get("duration_ms")
                 _caveats = _hit.get("caveats") or []
                 # Footnote body — primary attribution line + tag chips.
                 line = (
-                    f"[^c{rec.ordinal + 1}]: {rec.to_agent} "
-                    f"(requested by {rec.from_agent})"
+                    f"[^c{consultation_record.ordinal + 1}]: {consultation_record.to_agent} "
+                    f"(requested by {consultation_record.from_agent})"
                 )
                 extras: list[str] = []
                 if _sub_q:

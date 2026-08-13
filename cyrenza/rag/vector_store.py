@@ -341,6 +341,8 @@ class VectorStore:
                 tenant_id,
                 create=True,
             )
+            if collection is None:
+                raise VectorStoreUnavailable("tenant collection unavailable")
             stored = 0
             with collection.batch.dynamic() as batch:
                 for chunk, vector in zip(chunks, vectors, strict=True):
@@ -1132,6 +1134,8 @@ class VectorStore:
                     tenant_id,
                     create=True,
                 )
+                if collection is None:
+                    raise VectorStoreUnavailable("memory collection unavailable")
                 collection.data.insert(
                     properties={
                         "content": content,

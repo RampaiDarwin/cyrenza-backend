@@ -50,6 +50,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.config import get_settings
 from cyrenza.db import get_redis
+from cyrenza.db_typing import affected_rows
 from cyrenza.models import TenantQuotaRow, UploadByteLedgerRow
 
 logger = structlog.get_logger(__name__)
@@ -279,7 +280,8 @@ async def check_and_reserve(
 
     if redis is not None:
         try:
-            result = await redis.eval(
+            result = await redis.execute_command(
+                "EVAL",
                 _LUA_CHECK_AND_RESERVE,
                 2,
                 f"bytes:user:{user_id}",
@@ -432,7 +434,8 @@ async def refund_reservation(
     # naturally within the window.
     try:
         redis = get_redis()
-        await redis.eval(
+        await redis.execute_command(
+            "EVAL",
             _LUA_REFUND,
             2,
             f"bytes:user:{row.user_id}",
@@ -549,7 +552,7 @@ async def sweep_orphan_reservations(db: AsyncSession) -> int:
     now = datetime.now(UTC)
     expiry_cutoff = now - timedelta(minutes=5)
 
-    expired = (await db.execute(
+    expired_result = await db.execute(
         update(UploadByteLedgerRow)
         .where(
             and_(
@@ -558,15 +561,17 @@ async def sweep_orphan_reservations(db: AsyncSession) -> int:
             )
         )
         .values(status="expired", settled_at=now)
-    )).rowcount or 0
+    )
+    expired = affected_rows(expired_result)
 
     # Hard-delete ancient rows.
     delete_cutoff = now - timedelta(hours=24)
     from sqlalchemy import delete as sql_delete
-    deleted = (await db.execute(
+    deleted_result = await db.execute(
         sql_delete(UploadByteLedgerRow)
         .where(UploadByteLedgerRow.reserved_at < delete_cutoff)
-    )).rowcount or 0
+    )
+    deleted = affected_rows(deleted_result)
 
     await db.commit()
     if expired or deleted:

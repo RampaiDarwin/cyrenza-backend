@@ -69,21 +69,24 @@ async def _probe_embeddings(timeout: float = 5.0) -> dict:
         from cyrenza.rag.embeddings import async_embed_text, embeddings_configured
 
         if not embeddings_configured():
-            result = {"status": "down", "error": "no embeddings provider configured"}
+            health_result: dict[str, object] = {
+                "status": "down",
+                "error": "no embeddings provider configured",
+            }
         else:
             start = _time.monotonic()
             vec = await asyncio.wait_for(async_embed_text("health probe"), timeout=timeout)
-            result = {
+            health_result = {
                 "status": "up",
                 "dims": len(vec),
                 "latency_ms": round((_time.monotonic() - start) * 1000, 1),
             }
     # rationale: probe must never raise — a failed probe IS the signal (status=down)
     except Exception as e:
-        result = {"status": "down", "error": f"{type(e).__name__}: {str(e)[:140]}"}
+        health_result = {"status": "down", "error": f"{type(e).__name__}: {str(e)[:140]}"}
     _brain_probe_cache["ts"] = now
-    _brain_probe_cache["result"] = result
-    return {**result, "cached": False}
+    _brain_probe_cache["result"] = health_result
+    return {**health_result, "cached": False}
 
 
 @router.get("/health")
@@ -107,7 +110,7 @@ async def health(request: Request):
     try:
         start = _time.monotonic()
         redis = get_redis()
-        await redis.ping()
+        await redis.execute_command("PING")
         checks["redis"] = {"status": "up", "latency_ms": round((_time.monotonic() - start) * 1000, 1)}
     # rationale: health probe best-effort; single-dependency failure degrades overall status, not the probe itself
     except Exception as e:

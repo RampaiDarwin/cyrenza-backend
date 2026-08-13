@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import delete, func, or_, select
 
@@ -13,7 +14,7 @@ from cyrenza.models import (
     RentRollEntryRow,
 )
 
-_TABLE_MODELS = {
+_TABLE_MODELS: dict[str, Any] = {
     "rent_roll": RentRollEntryRow,
     "operating_statement": OperatingStatementLineRow,
     "lease": LeaseRecordRow,
@@ -42,7 +43,7 @@ _TABLE_SEARCH_FIELDS = {
         LeaseRecordRow.guarantor_name,
     ),
 }
-_TABLE_SORT_FIELDS = {
+_TABLE_SORT_FIELDS: dict[str, dict[str, Any]] = {
     "rent_roll": {
         "tenant_name": RentRollEntryRow.tenant_name,
         "suite": RentRollEntryRow.suite,

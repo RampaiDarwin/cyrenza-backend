@@ -246,11 +246,11 @@ class GoogleDriveConnector(FileConnectorBase):
                         ):
                             yield selected
                     else:
-                        selected = await self._fetch_one_file(
+                        selected_file = await self._fetch_one_file(
                             client=client, headers=headers, raw=raw,
                         )
-                        if selected is not None:
-                            yield selected
+                        if selected_file is not None:
+                            yield selected_file
                 return
 
             page_token: str | None = None

@@ -210,10 +210,11 @@ def main() -> int:
         )
         page_records: list[dict[str, object]] = []
         if document_type == "pdf":
-            import fitz
+            import pymupdf as fitz
 
             document = fitz.open(stream=raw_bytes, filetype="pdf")
-            for page_number, page in enumerate(document, start=1):
+            for page_number in range(1, document.page_count + 1):
+                page = document[page_number - 1]
                 native_text = page.get_text().strip()
                 if len(native_text) >= reader._SPARSE_TEXT_THRESHOLD:
                     state = "native_text"
@@ -251,7 +252,7 @@ def main() -> int:
                     "extraction_version": "reader-v2",
                 })
         elif document_type == "image":
-            import fitz
+            import pymupdf as fitz
 
             image_document = fitz.open(stream=raw_bytes)
             image_page = image_document[0]

@@ -81,10 +81,10 @@ async def get_firm_invitation(
 
     if invitation is None:
         return None
-    tenant = tenants_by_id.get(invitation.tenant_id)
-    if tenant is None or not tenant.is_active:
+    invited_tenant = tenants_by_id.get(invitation.tenant_id)
+    if invited_tenant is None or not invited_tenant.is_active:
         return None
-    await _bind_tenant(session, tenant.id)
+    await _bind_tenant(session, invited_tenant.id)
     status = invitation.status
     if status == "pending" and invitation.expires_at < datetime.now(UTC):
         status = "expired"
@@ -100,7 +100,7 @@ async def get_firm_invitation(
         or (inviter.email if inviter else "")
     )
     return {
-        **_firm_identity(tenant),
+        **_firm_identity(invited_tenant),
         "invited_email": invitation.email,
         "inviter_name": inviter_name,
         "role": invitation.role,

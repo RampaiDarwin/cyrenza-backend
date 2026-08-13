@@ -23,7 +23,7 @@ import re
 
 import pytest
 
-from cyrenza.vault.reader import _extract_content_from_bytes, _ocr_available
+from cyrenza.vault.reader import _ocr_available
 
 # The synthetic roll — 12 units, deliberately scan-hostile values (commas,
 # repeated digits, similar unit ids). Ground truth total: $11,940/mo.
@@ -68,19 +68,25 @@ def _build_digital_roll_pdf() -> bytes:
 
 def _rasterize_to_scan(pdf_bytes: bytes, dpi: int = 150, quality: int = 75) -> bytes:
     """Digital PDF -> image-only PDF (a true scan: zero text layer)."""
-    import fitz
+    from PIL import Image
 
-    src = fitz.open(stream=pdf_bytes, filetype="pdf")
-    out = fitz.open()
-    for page in src:
-        pix = page.get_pixmap(dpi=dpi)
-        jpg = pix.tobytes("jpeg", jpg_quality=quality)
-        p = out.new_page(width=page.rect.width, height=page.rect.height)
-        p.insert_image(page.rect, stream=jpg)
-    scanned = out.tobytes()
-    chk = fitz.open(stream=scanned, filetype="pdf")
-    assert sum(len(p.get_text()) for p in chk) == 0, "fixture must be a true scan"
-    return scanned
+    from cyrenza.tools.artifact_preview import _rasterize_pdf_page
+
+    rendered = _rasterize_pdf_page(pdf_bytes, dpi=dpi)
+    assert rendered is not None
+    image = Image.open(io.BytesIO(rendered)).convert("RGB")
+    jpeg = io.BytesIO()
+    image.save(jpeg, format="JPEG", quality=quality)
+    image = Image.open(io.BytesIO(jpeg.getvalue())).convert("RGB")
+    scanned = io.BytesIO()
+    image.save(scanned, format="PDF", resolution=dpi)
+    return scanned.getvalue()
+
+
+def _extract_scan(payload: bytes) -> str:
+    from cyrenza.vault.parser_boundary import extract_bytes_isolated
+
+    return asyncio.run(extract_bytes_isolated(payload, "pdf")).text
 
 
 def _reconstruct_roll(text: str) -> tuple[set[str], int]:
@@ -104,7 +110,7 @@ def test_scanned_rent_roll_ties_out_exactly():
     digital = _build_digital_roll_pdf()
     scanned = _rasterize_to_scan(digital)
 
-    text = asyncio.run(_extract_content_from_bytes(scanned, "pdf", "roll_scan.pdf"))
+    text = _extract_scan(scanned)
     assert len(text.strip()) >= 100, "Tesseract returned insufficient rent-roll text"
 
     ids, total = _reconstruct_roll(text)
@@ -124,7 +130,7 @@ def test_degraded_scan_still_ties_out_at_120dpi():
     digital = _build_digital_roll_pdf()
     scanned = _rasterize_to_scan(digital, dpi=120, quality=60)
 
-    text = asyncio.run(_extract_content_from_bytes(scanned, "pdf", "roll_scan_rough.pdf"))
+    text = _extract_scan(scanned)
     assert len(text.strip()) >= 100, "Tesseract returned insufficient degraded text"
 
     ids, total = _reconstruct_roll(text)

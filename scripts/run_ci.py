@@ -127,7 +127,28 @@ def _ruff_argv() -> list[str]:
     return [PYTHON, "-m", "ruff", "check", "cyrenza", "scripts", "tests"]
 
 
-# Standard PR-tier gates — these always run on --full and the first three on
+def _mypy_argv() -> list[str]:
+    """Use the project interpreter so declared stubs and SDKs are visible."""
+    return [PYTHON, "-m", "mypy", "cyrenza"]
+
+
+def _bandit_argv() -> list[str]:
+    return [PYTHON, "-m", "bandit", "-r", "cyrenza", "-q", "-ll"]
+
+
+def _pip_audit_argv() -> list[str]:
+    return [
+        PYTHON,
+        "-m",
+        "pip_audit",
+        "-r",
+        "requirements.txt",
+        "--progress-spinner",
+        "off",
+    ]
+
+
+# Standard PR-tier gates — these always run on --full and the fast subset on
 # --fast. Order matches the ci.yml job list (lint first, bellwether last).
 STANDARD_GATES: list[Gate] = [
     Gate(
@@ -135,6 +156,24 @@ STANDARD_GATES: list[Gate] = [
         mirrors="lint (Lint (ruff))",
         tier="fast",
         argv=_ruff_argv(),
+    ),
+    Gate(
+        name="type-check",
+        mirrors="lint (Mypy application type contract)",
+        tier="fast",
+        argv=_mypy_argv(),
+    ),
+    Gate(
+        name="security-scan",
+        mirrors="lint (Bandit medium/high security contract)",
+        tier="fast",
+        argv=_bandit_argv(),
+    ),
+    Gate(
+        name="dependency-audit",
+        mirrors="lint (Dependency vulnerability contract)",
+        tier="fast",
+        argv=_pip_audit_argv(),
     ),
     Gate(
         name="dormant-flag-gate",

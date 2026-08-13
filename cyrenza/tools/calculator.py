@@ -8,12 +8,13 @@ from __future__ import annotations
 import ast
 import math
 import operator
+from collections.abc import Callable
 from typing import Any
 
 from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
 
 # Safe operators
-_OPERATORS = {
+_OPERATORS: dict[type[ast.operator] | type[ast.unaryop], Callable[..., Any]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
     ast.Mult: operator.mul,
@@ -26,7 +27,7 @@ _OPERATORS = {
 }
 
 # Safe math functions available in expressions
-_MATH_FUNCS = {
+_MATH_FUNCS: dict[str, Callable[..., Any]] = {
     "abs": abs,
     "round": round,
     "min": min,

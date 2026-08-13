@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 
 import structlog
 
+from cyrenza.db_typing import affected_rows
+
 logger = structlog.get_logger(__name__)
 
 
@@ -381,7 +383,7 @@ async def _run_daily_purges() -> None:
                     VaultFileRow.deleted_at < cutoff,
                 )
             )
-            vault_purged = result.rowcount
+            vault_purged = affected_rows(result)
             logger.info("vault_purge_complete", purged=vault_purged)
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
@@ -397,7 +399,7 @@ async def _run_daily_purges() -> None:
                     ArtifactRow.deleted_at < cutoff,
                 )
             )
-            artifacts_purged = result.rowcount
+            artifacts_purged = affected_rows(result)
             logger.info("artifact_purge_complete", purged=artifacts_purged)
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
@@ -482,7 +484,7 @@ async def _purge_activity_logs(session) -> None:
             archive_sql,
             {"cutoff": cutoff, "archived_at": datetime.now(UTC)},
         )
-        archived_count = archive_result.rowcount or 0
+        archived_count = affected_rows(archive_result)
         await session.execute(delete_immutable_sql, {"cutoff": cutoff})
     # rationale: archive table may not exist on SQLite (tests) — fail-soft
     except Exception as e:
@@ -495,7 +497,7 @@ async def _purge_activity_logs(session) -> None:
             ActivityLogRow.created_at < cutoff,
         )
     )
-    deleted_count = deleted_result.rowcount or 0
+    deleted_count = affected_rows(deleted_result)
     logger.info(
         "activity_log_purge_complete",
         archived=archived_count,
@@ -536,7 +538,7 @@ async def _purge_expired_memories(session) -> None:
             MemoryRow.expires_at < now,
         )
     )
-    explicit_deleted = explicit_result.rowcount or 0
+    explicit_deleted = affected_rows(explicit_result)
 
     # 2. Default-retention sweep — gated on setting.
     default_deleted = 0
@@ -549,7 +551,7 @@ async def _purge_expired_memories(session) -> None:
                 MemoryRow.created_at < cutoff,
             )
         )
-        default_deleted = default_result.rowcount or 0
+        default_deleted = affected_rows(default_result)
 
     if explicit_deleted or default_deleted:
         logger.info(

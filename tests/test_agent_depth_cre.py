@@ -29,7 +29,8 @@ def _load_prompt(filename: str) -> str:
 
 class TestLeaseReviewDepth:
     @pytest.fixture(scope="class")
-    def prompt(self) -> str:
+    @classmethod
+    def prompt(cls) -> str:
         return _load_prompt("lease_review_v3.yaml")
 
     def test_accounting_standards_present(self, prompt):
@@ -62,7 +63,8 @@ class TestLeaseReviewDepth:
 
 class TestCREValuationDepth:
     @pytest.fixture(scope="class")
-    def prompt(self) -> str:
+    @classmethod
+    def prompt(cls) -> str:
         return _load_prompt("cre_valuation_v3.yaml")
 
     def test_professional_standards_present(self, prompt):
@@ -86,7 +88,8 @@ class TestCREValuationDepth:
 
 class TestCREUnderwritingDepth:
     @pytest.fixture(scope="class")
-    def prompt(self) -> str:
+    @classmethod
+    def prompt(cls) -> str:
         return _load_prompt("cre_underwriting_v3.yaml")
 
     def test_return_benchmarks_present(self, prompt):

@@ -478,6 +478,9 @@ async def run_pipeline(
     # Bound when the conversation is created/loaded below; initialise up
     # front so early best-effort blocks can test `conv` without UnboundLocalError.
     conv: ConversationRow | None = None
+    agent: LoadedAgent | None = None
+    compiled: Any | None = None
+    active_model_info: Any | None = None
     # HTTP-level request_id from the ASGI middleware. Threaded into
     # routing audit + MESSAGE_START so the debug-trace endpoint can
     # resolve from either id. Falls back to None in tests / non-HTTP
@@ -569,7 +572,10 @@ async def run_pipeline(
             from cyrenza.pipeline.intent_classifier import classify_intent
             _intent = await classify_intent(
                 user_message=request.message or "",
-                available_tools=[t.get("tool_id") for t in agent.tools if t.get("tool_id")],
+                available_tools=[
+                    tool_id for tool in agent.tools
+                    if isinstance((tool_id := tool.get("tool_id")), str)
+                ],
             )
             logger.info(
                 "intent_classified",
@@ -1340,7 +1346,7 @@ async def run_pipeline(
             # pre-turn intent. Only round 0 force-requires a tool; on
             # subsequent rounds the model handles follow-up reasoning
             # on the results it just got back, which should be free-form.
-            _round_tool_choice = None
+            _round_tool_choice: str | dict[str, str] | None = None
             # Anthropic API rejects tool_choice forcing when thinking is
             # enabled ("Thinking may not be enabled when tool_choice
             # forces tool use"). Skip the forcing in that case — intent
@@ -1906,7 +1912,7 @@ async def run_pipeline(
                                     from cyrenza.observability.metrics import (
                                         record_tool_json_parse_failed,
                                     )
-                                    record_tool_json_parse_failed(tool_name=current_tool_name)
+                                    record_tool_json_parse_failed(tool_name=current_tool_name or "unknown")
                                 # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                                 except Exception:
                                     pass
@@ -2006,7 +2012,7 @@ async def run_pipeline(
                                     from cyrenza.observability.metrics import (
                                         record_tool_json_parse_failed,
                                     )
-                                    record_tool_json_parse_failed(tool_name=current_tool_name)
+                                    record_tool_json_parse_failed(tool_name=current_tool_name or "unknown")
                                 # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                                 except Exception:
                                     pass
@@ -2625,7 +2631,7 @@ async def run_pipeline(
             )
             # Stash MAX_TOOL_ROUNDS on the agent object so the helper's
             # log line stays informative without inventing a parameter.
-            agent._max_tool_rounds_for_log = MAX_TOOL_ROUNDS  # noqa: SLF001
+            agent._max_tool_rounds_for_log = MAX_TOOL_ROUNDS  # type: ignore[attr-defined]  # noqa: B010
             _fc_outcome: ForcedCompletionOutcome | None = None
             async for _fc_ev in _run_fc(
                 active_model_info=active_model_info,
@@ -3354,16 +3360,16 @@ async def run_pipeline(
         _stream_completed = True
         # Persist whatever was accumulated before the error
         _partial = locals().get("accumulated_text", "")
-        if _partial:
+        if _partial and agent is not None:
             try:
                 await _persist(
                     db=db, auth=auth, request=request,
-                    agent=locals().get("agent"), conv=locals().get("conv"),
+                    agent=agent, conv=conv,
                     message_id=message_id, user_message=request.message,
                     assistant_text=_partial,
                     tool_calls=locals().get("all_tool_calls", []),
                     input_tokens=_in, output_tokens=_out,
-                    model_id=active_model_info.model_id if locals().get("active_model_info") else None,
+                    model_id=active_model_info.model_id if active_model_info is not None else None,
                     thinking_content=locals().get("accumulated_thinking") or None,
                     thinking_tokens=locals().get("total_thinking_tokens", 0),
                     provenance_records=locals().get("_prov"),
@@ -3371,8 +3377,8 @@ async def run_pipeline(
                     inline_citations=_t_citations or None,
                     stop_reason="timeout",
                     redactions=(
-                        locals().get("compiled").redaction_report
-                        if locals().get("compiled") is not None
+                        compiled.redaction_report
+                        if compiled is not None
                         else None
                     ) or None,
                     stream_id=stream_id,
@@ -3412,16 +3418,16 @@ async def run_pipeline(
         _stream_completed = True
         # Persist partial content if any was generated
         _partial = locals().get("accumulated_text", "")
-        if _partial:
+        if _partial and agent is not None:
             try:
                 await _persist(
                     db=db, auth=auth, request=request,
-                    agent=locals().get("agent"), conv=locals().get("conv"),
+                    agent=agent, conv=conv,
                     message_id=message_id, user_message=request.message,
                     assistant_text=_partial,
                     tool_calls=locals().get("all_tool_calls", []),
                     input_tokens=_in, output_tokens=_out,
-                    model_id=active_model_info.model_id if locals().get("active_model_info") else None,
+                    model_id=active_model_info.model_id if active_model_info is not None else None,
                     thinking_content=locals().get("accumulated_thinking") or None,
                     thinking_tokens=locals().get("total_thinking_tokens", 0),
                     provenance_records=locals().get("_prov"),
@@ -3429,8 +3435,8 @@ async def run_pipeline(
                     inline_citations=_e_citations or None,
                     stop_reason="error",
                     redactions=(
-                        locals().get("compiled").redaction_report
-                        if locals().get("compiled") is not None
+                        compiled.redaction_report
+                        if compiled is not None
                         else None
                     ) or None,
                     stream_id=stream_id,
@@ -3467,14 +3473,14 @@ async def run_pipeline(
                         tool_calls=locals().get("all_tool_calls", []),
                         input_tokens=locals().get("total_input_tokens", 0),
                         output_tokens=locals().get("total_output_tokens", 0),
-                        model_id=locals().get("active_model_info").model_id if locals().get("active_model_info") else None,
+                        model_id=active_model_info.model_id if active_model_info else None,
                         thinking_content=locals().get("accumulated_thinking") or None,
                         thinking_tokens=locals().get("total_thinking_tokens", 0),
                         inline_citations=_sn_citations or None,
                         stop_reason="disconnect",
                         redactions=(
-                            locals().get("compiled").redaction_report
-                            if locals().get("compiled") is not None
+                            compiled.redaction_report
+                            if compiled is not None
                             else None
                         ) or None,
                         stream_id=stream_id,

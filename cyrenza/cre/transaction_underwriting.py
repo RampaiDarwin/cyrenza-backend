@@ -148,7 +148,7 @@ async def refresh_transaction_workbook_review(session, *, deal, run):
 
 
 async def _source_snapshot(session, deal):
-    requirements = {
+    requirements_by_deal: dict[str, dict[str, tuple[str, ...]]] = {
         "development": {
             "construction_budget": ("construction_budget",),
         },
@@ -160,7 +160,8 @@ async def _source_snapshot(session, deal):
             "operating_statement": ("operating_statement",),
             "appraisal": ("appraisal",),
         },
-    }.get(deal.deal_type, {
+    }
+    requirements = requirements_by_deal.get(deal.deal_type, {
         "rent_roll": ("rent_roll",),
         "operating_statement": ("operating_statement",),
     })
@@ -437,7 +438,7 @@ async def _native_source_snapshot(session, deal) -> dict[str, Any]:
 
 
 async def _derive_native_assumptions(session, deal, values):
-    mapping = {
+    mapping: dict[str, tuple[str, dict[str, Any]]] = {
         "development": (
             "development-budget",
             {
@@ -857,6 +858,8 @@ async def _persist_workbook(session, *, deal, run, scenarios):
 def _build_workbook(deal, run, scenarios):
     workbook = Workbook()
     assumptions = workbook.active
+    if assumptions is None:
+        assumptions = workbook.create_sheet("Assumptions")
     assumptions.title = "Assumptions"
     assumptions.append([f"{deal.name} - {DEAL_ANALYSIS_TITLES[deal.deal_type]}"])
     assumptions.append(["Assumption", "Value"])

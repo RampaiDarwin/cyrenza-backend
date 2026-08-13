@@ -48,7 +48,7 @@ async def retry_pending_auth0_deprovisioning(
         if lifecycle.get("state") != "provider_removal_pending":
             continue
         tenant = await session.get(TenantRow, user.tenant_id)
-        if tenant is None or not tenant.auth0_org_id:
+        if tenant is None or not tenant.auth0_org_id or not user.external_id:
             continue
 
         attempted_at = datetime.now(UTC).isoformat()

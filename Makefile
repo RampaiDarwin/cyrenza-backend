@@ -99,10 +99,10 @@ walk: ## Walk Slice 1 end-to-end (signup->login->credit memo->persist->re-login)
 #   these targets enforce the same gates locally.
 #   Runbook: docs/runbooks/local_ci.md
 # ---------------------------------------------------------------------------
-ci: ## Run all PR-tier CI gates locally (lint, unit, replay-smoke, bellwether, gates)
+ci: ## Run all PR-tier CI gates locally (lint, types, security, unit, CRE acceptance)
 	$(PYTHON) scripts/run_ci.py --full
 
-ci-fast: ## Run the sub-30s pre-push subset (lint + dormant-flag + agent-produces)
+ci-fast: ## Run the fast pre-push subset (lint + types + security + contract gates)
 	$(PYTHON) scripts/run_ci.py --fast
 
 ci-list: ## Print the local-CI gate table (what runs, what is skipped + why)

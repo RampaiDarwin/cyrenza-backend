@@ -67,7 +67,7 @@ async def lifespan(app: FastAPI):
             # Phase 7 H2: redact signed-URL signatures from every log
             # record. Runs after exc_info so breadcrumb URLs inside
             # stack traces are also scrubbed.
-            scrub_signed_urls,
+            scrub_signed_urls,  # type: ignore[list-item]
             structlog.processors.JSONRenderer()
             if settings.log_format == "json"
             else structlog.dev.ConsoleRenderer(),

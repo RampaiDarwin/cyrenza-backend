@@ -157,7 +157,7 @@ def _extract_title_and_text(
     try:
         # trafilatura prefers a decoded string. It handles charset
         # sniffing internally for bytes input too.
-        import trafilatura  # type: ignore[import-not-found]
+        import trafilatura
         extracted = trafilatura.extract(
             html_bytes,
             include_comments=False,
@@ -183,7 +183,7 @@ def _extract_title_and_text(
         # html2text is a much simpler fallback. It won't strip nav
         # chrome, but it's better than nothing when trafilatura bails.
         try:
-            import html2text  # type: ignore[import-not-found]
+            import html2text
             converter = html2text.HTML2Text()
             converter.ignore_links = False
             converter.ignore_images = True

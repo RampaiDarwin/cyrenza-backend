@@ -34,6 +34,7 @@ import structlog
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cyrenza.db_typing import affected_rows
 from cyrenza.models import GdprPurgeLockRow
 
 logger = structlog.get_logger(__name__)
@@ -148,7 +149,7 @@ async def release_purge_lock(
     )
     result = await db.execute(stmt)
     await db.commit()
-    if int(result.rowcount or 0):
+    if affected_rows(result):
         logger.info("purge_lock_released", user_id=user_id)
 
 

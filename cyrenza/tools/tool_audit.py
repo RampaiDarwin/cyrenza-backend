@@ -187,7 +187,8 @@ async def sweep_old_audit_rows(db: AsyncSession, *, max_age_hours: int = 48) -> 
         .execution_options(synchronize_session=False)
     )
     await db.commit()
-    count = int(result.rowcount or 0)
+    from cyrenza.db_typing import affected_rows
+    count = affected_rows(result)
     if count:
         logger.info("tool_audit_sweep", deleted=count)
     return count

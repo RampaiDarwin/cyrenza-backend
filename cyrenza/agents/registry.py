@@ -396,9 +396,13 @@ def _load_agent_file(filepath: str | Path) -> LoadedAgent | None:
                 model_cfg[key] = arch_defaults[key]
         spec["model"] = model_cfg
 
+    loaded_name = spec.get("name")
+    if not isinstance(loaded_name, str) or not loaded_name.strip():
+        loaded_name = agent_id
+
     return LoadedAgent(
         agent_id=agent_id,
-        name=spec.get("name", agent_id),
+        name=loaded_name,
         description=spec.get("description", ""),
         version=spec.get("version", "1.0.0"),
         industry=spec.get("industry", "general"),

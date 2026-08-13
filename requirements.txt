@@ -67,7 +67,7 @@ matplotlib>=3.10.0
 Pillow>=12.3.0
 
 # Document parsing
-PyMuPDF>=1.24.0
+PyMuPDF==1.26.4
 pdfplumber>=0.11.0
 
 # Prometheus metrics
@@ -98,6 +98,17 @@ pytest-asyncio>=0.24.0
 aiosqlite>=0.20.0
 pytest-cov>=6.0.0
 ruff>=0.8.0
+mypy>=1.17.0
+bandit>=1.9.0
+pip-audit>=2.9.0
+types-aiofiles>=24.1.0
+types-cachetools>=5.5.0
+types-croniter>=3.0.0
+types-defusedxml>=0.7.0
+types-openpyxl>=3.1.5
+types-PyYAML>=6.0.12
+types-reportlab>=4.2.0
+lxml-stubs>=0.5.1
 
 # Security floors for runtime transitive dependencies. Keep these explicit so
 # a constrained resolver cannot select releases with known vulnerabilities.

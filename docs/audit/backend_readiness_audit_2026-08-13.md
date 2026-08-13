@@ -117,6 +117,14 @@ performance, and data-centre capacity.
 - held redis-py below its incompatible 8.x pool-default change after the real
   concurrency gate exposed immediate pool exhaustion, then re-proved the full
   Redis integration group.
+- eliminated the application typing backlog and made Mypy a required CI gate;
+- corrected pytest's class-scoped fixture deprecations and proved the affected
+  suite with warnings promoted to errors;
+- pinned PyMuPDF to the fixed supported release and enforced a process boundary
+  for PDFs, images, inline attachments, OCR, table extraction, and preview
+  rendering so native parser faults cannot terminate the API process;
+- made Ruff, Mypy, Bandit medium/high checks, and the dependency vulnerability
+  audit permanent pull-request gates.
 
 ## Verification evidence
 
@@ -137,7 +145,8 @@ run. It includes:
 
 Final post-upgrade results:
 
-- full non-external suite: 4,618 passed, 47 skipped, 45 deselected;
+- full warning-strict non-external suite: 4,622 passed, 45 skipped, 47
+  deselected;
 - clean PostgreSQL/Alembic/RLS group: 14 passed, 1 skipped;
 - real Redis group: 15 passed;
 - route security matrix: 583 passed across 197 `/v1` routes;
@@ -146,6 +155,10 @@ Final post-upgrade results:
 - CRE pipeline: 2 passed;
 - dependency audit: no known vulnerabilities;
 - Bandit: zero medium/high findings;
+- Mypy: zero findings across 331 application source files;
+- pytest deprecation warnings: zero in the warning-strict verified suite;
+- Bandit: zero medium/high findings, with low findings retained as reviewed
+  heuristics rather than release failures;
 - compilation, Ruff, dependency consistency, and diff integrity: passed;
 - clean single-process Docker image build and in-image 204-route import: passed.
 
@@ -170,17 +183,25 @@ These are not unfinished backend feature construction:
 6. Run calibrated live LLM/embedding routing with the intended paid credentials
    and quotas.
 
-## Known engineering debt
+## Engineering-debt disposition
 
-- Static typing is not yet a CI gate. A strict standalone mypy audit reports
-  56 findings across 26 files; nearly all are missing third-party stubs for
-  document, cloud, and spreadsheet libraries, plus one parser error in the
-  newest NumPy stub under the audit toolchain. This does not invalidate the
-  passing runtime suite, but type coverage should be made explicit in a later
-  hardening tranche rather than claimed as complete.
-- Low-severity Bandit heuristics remain for deliberate fail-open observability,
-  optional integrations, assertions, and controlled subprocess rendering.
-  The reviewed audit has zero medium- or high-severity findings.
+The concrete debt identified by this audit is closed: application typing is
+clean and gated, fixture deprecations are repaired, native document processing
+is isolated from the API process, dependency consistency is clean, and the
+security/dependency checks are repeatable CI contracts.
+
+Bandit's low-severity heuristic inventory is not being misrepresented as 205
+confirmed vulnerabilities. It consists primarily of deliberate best-effort
+cleanup/observability exception handling, runtime invariants, non-security
+randomness, and controlled subprocess calls. Medium and high findings are zero,
+and that threshold is now enforced. Suppressing every low heuristic solely to
+obtain a cosmetic zero would reduce the audit's future signal and is therefore
+not an engineering fix.
+
+The environment validations above remain open evidence requirements. They are
+not source-code debt: Auth0 sessions, provider entitlements, paid model keys,
+Linux kernel controls, and hosted infrastructure must be supplied and proved in
+their actual environments.
 
 ## Release decision
 

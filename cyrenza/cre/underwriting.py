@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import func, select
 
@@ -185,8 +186,8 @@ async def execute_acquisition_underwriting(
 
 
 async def _source_snapshot(session, deal):
-    documents = {}
-    snapshot = {}
+    documents: dict[str, Any] = {}
+    snapshot: dict[str, Any] = {}
     for kind in ("rent_roll", "operating_statement"):
         document = await session.scalar(
             select(DealDocumentRow)
@@ -557,7 +558,7 @@ async def _derive_inputs(session, *, deal, documents, requested, warnings):
 
 
 def _statement_totals(rows):
-    totals = {}
+    totals: dict[str, Decimal] = {}
     excluded = {
         "net_operating_income", "effective_gross_income", "total_revenue",
         "total_operating_expenses", "capital_expenditure", "debt_service",
@@ -585,8 +586,8 @@ def _portfolio_metrics(rows, *, as_of_date=None):
     total_area = sum((float(row.rentable_area or 0) for row in rows), 0.0)
     occupied_area = sum((float(row.rentable_area or 0) for row in current), 0.0)
     current_rent = sum((float(row.base_rent_annual or 0) for row in current), 0.0)
-    tenant_rent = {}
-    tenant_area = {}
+    tenant_rent: dict[str, float] = {}
+    tenant_area: dict[str, float] = {}
     for row in current:
         tenant = (row.tenant_name or "Unidentified tenant").strip()
         tenant_rent[tenant] = tenant_rent.get(tenant, 0.0) + float(
@@ -595,8 +596,8 @@ def _portfolio_metrics(rows, *, as_of_date=None):
         tenant_area[tenant] = tenant_area.get(tenant, 0.0) + float(
             row.rentable_area or 0
         )
-    top_rent_tenant = max(tenant_rent, key=tenant_rent.get) if tenant_rent else None
-    top_area_tenant = max(tenant_area, key=tenant_area.get) if tenant_area else None
+    top_rent_tenant = max(tenant_rent, key=lambda key: tenant_rent[key]) if tenant_rent else None
+    top_area_tenant = max(tenant_area, key=lambda key: tenant_area[key]) if tenant_area else None
     dated = [
         row for row in current
         if row.lease_expiration_date and row.lease_expiration_date > as_of
@@ -1269,7 +1270,7 @@ def _value(values, key, default):
 
 
 def _json_numbers(values):
-    result = {}
+    result: dict[str, object] = {}
     for key, value in values.items():
         if isinstance(value, Decimal):
             result[key] = str(value)

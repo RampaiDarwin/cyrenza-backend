@@ -34,6 +34,7 @@ import structlog
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cyrenza.db_typing import affected_rows
 from cyrenza.models import GdprPurgeLockRow, VaultFileRow
 
 logger = structlog.get_logger(__name__)
@@ -87,7 +88,7 @@ async def sweep_orphan_pending_rows(
     ).execution_options(synchronize_session=False)
     result = await db.execute(stmt)
     await db.commit()
-    deleted = int(result.rowcount or 0)
+    deleted = affected_rows(result)
     if deleted:
         logger.info(
             "vault_reconciler_orphan_pending_swept",
@@ -113,7 +114,7 @@ async def sweep_expired_purge_locks(db: AsyncSession) -> int:
     ).execution_options(synchronize_session=False)
     result = await db.execute(stmt)
     await db.commit()
-    deleted = int(result.rowcount or 0)
+    deleted = affected_rows(result)
     if deleted:
         logger.info(
             "vault_reconciler_expired_locks_swept",

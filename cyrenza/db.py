@@ -221,7 +221,7 @@ async def init_redis() -> aioredis.Redis:
     _redis = aioredis.from_url(settings.redis_url, decode_responses=True)
     # Test connection — log warning if Redis unavailable (rate limiting + refresh tokens will be disabled)
     try:
-        await _redis.ping()
+        await _redis.execute_command("PING")
     # rationale: defensive guard; failure is logged at this site, user path unaffected
     except Exception:
         import logging

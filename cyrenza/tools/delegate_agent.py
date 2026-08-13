@@ -1126,8 +1126,9 @@ async def _resolve_max_depth(ctx: ToolContext) -> int:
             TenantQuotaRow.tenant_id == ctx.tenant_id,
         )
         row = (await ctx.db.execute(stmt)).scalar_one_or_none()
-        if row and getattr(row, "delegation_max_depth_override", None):
-            override = int(row.delegation_max_depth_override)
+        override_value = getattr(row, "delegation_max_depth_override", None) if row else None
+        if override_value is not None:
+            override = int(override_value)
             if override > 0:
                 return override
     # rationale: delegation depth lookup falls back to global setting when quota row absent
@@ -1153,7 +1154,7 @@ def _safe_metric_depth_exceeded(
             record_delegation_depth_exceeded,
         )
         record_delegation_depth_exceeded(
-            from_agent=from_agent, to_agent=to_agent, tenant_id=tenant_id,
+            from_agent=from_agent, to_agent=to_agent, tenant_id=tenant_id or "unknown",
         )
     # rationale: metric emit best-effort
     except Exception:

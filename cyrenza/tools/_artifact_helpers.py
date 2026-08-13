@@ -404,9 +404,9 @@ def _create_xlsx(
             fit_to_page=ps.get("fit_to_page", True),
             print_title_rows=ps.get("print_title_rows", "1:1"),
             header_left=ps.get("header_left", ""),
-            header_center=ps.get(
+            header_center=str(ps.get(
                 "header_center", brand.get("company_name", "") or "",
-            ),
+            ) or ""),
             header_right=ps.get("header_right", title),
             footer_left=ps.get("footer_left", ""),
             footer_center=ps.get("footer_center", "Page &P of &N"),
@@ -460,6 +460,8 @@ def _create_xlsx(
     wb = openpyxl.Workbook()
     # Remove the default blank sheet — we'll add named ones below.
     default_sheet = wb.active
+    if default_sheet is None:
+        default_sheet = wb.create_sheet("Sheet")
 
     if table_data:
         sheets_data = table_data.get("sheets")

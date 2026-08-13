@@ -222,12 +222,12 @@ async def add_workspace_member(
     if not user:
         raise HTTPException(404, "User not found in this organization")
 
-    stmt = select(WorkspaceMemberRow).where(
+    member_stmt = select(WorkspaceMemberRow).where(
         WorkspaceMemberRow.tenant_id == auth.tenant_id,
         WorkspaceMemberRow.workspace_id == workspace_id,
         WorkspaceMemberRow.user_id == user.id,
     )
-    result = await session.execute(stmt)
+    result = await session.execute(member_stmt)
     if result.scalar_one_or_none():
         raise HTTPException(409, "User is already a member")
 

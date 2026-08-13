@@ -145,7 +145,7 @@ def _table_set_text_to_shape(table: Any) -> None:
                 tf = cell.text_frame
                 tf.word_wrap = True
                 try:
-                    tf.auto_size = MSO_AUTO_SIZE.TEXT_TO_SHAPE
+                    tf.auto_size = MSO_AUTO_SIZE.SHAPE_TO_FIT_TEXT
                 # rationale: auto-size is best-effort — some PPTX
                 # renderers don't honour the attr, fall back to
                 # word_wrap-only behavior.

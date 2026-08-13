@@ -235,15 +235,15 @@ class OneDriveConnector(FileConnectorBase):
                         parent_path = str(
                             (raw.get("parentReference") or {}).get("path") or ""
                         )
-                        selected = await self._fetch_one_file(
+                        selected_file = await self._fetch_one_file(
                             client=client,
                             headers=headers,
                             raw=raw,
                             folder_path=parent_path.split("root:", 1)[-1].strip("/"),
                             since=since,
                         )
-                        if selected is not None:
-                            yield selected
+                        if selected_file is not None:
+                            yield selected_file
                 return
 
             # Recursively walk the drive root.
@@ -299,13 +299,13 @@ class OneDriveConnector(FileConnectorBase):
                     ):
                         yield nf
                 elif raw.get("file"):
-                    nf = await self._fetch_one_file(
+                    fetched_file = await self._fetch_one_file(
                         client=client, headers=headers,
                         raw=raw, folder_path=folder_path,
                         since=since,
                     )
-                    if nf is not None:
-                        yield nf
+                    if fetched_file is not None:
+                        yield fetched_file
             next_link = payload.get("@odata.nextLink")
             if not next_link:
                 break

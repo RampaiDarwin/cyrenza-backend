@@ -181,6 +181,7 @@ class TestExtractPdfHiFi:
         """hi_fi means 'the digital pass was already bad on the
         first read' — don't re-run the same digital extraction. Go
         straight to OCR."""
+        import os
         import sys
 
         fake_fitz = MagicMock()
@@ -189,7 +190,8 @@ class TestExtractPdfHiFi:
         fake_fitz.open = MagicMock(return_value=doc)
 
         with (
-            patch.dict(sys.modules, {"fitz": fake_fitz}),
+            patch.dict(os.environ, {"CYRENZA_PARSER_MODE": "text"}),
+            patch.dict(sys.modules, {"pymupdf": fake_fitz}),
             patch(
                 "cyrenza.vault.reader._ocr_pdf_pages",
                 new_callable=AsyncMock,

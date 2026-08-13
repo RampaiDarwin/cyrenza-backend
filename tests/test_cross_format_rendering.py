@@ -95,11 +95,12 @@ def _xlsx_sheetnames(blob: bytes) -> list[str]:
 
 
 def _pdf_text(blob: bytes) -> str:
-    import fitz
+    import pdfplumber
+
     out: list[str] = []
-    with fitz.open(stream=blob, filetype="pdf") as pdf:
-        for page in pdf:
-            out.append(page.get_text())
+    with pdfplumber.open(io.BytesIO(blob)) as pdf:
+        for page in pdf.pages:
+            out.append(page.extract_text() or "")
     return "\n".join(out)
 
 

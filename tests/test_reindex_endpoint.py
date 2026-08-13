@@ -101,9 +101,9 @@ class TestReindexEndpointBehavior:
                 file_id=file_id, auth=auth, session=db_session,
             )
 
-        assert result["indexing_status"] == "pending"
-        assert result["file_id"] == file_id
-        assert result["pending_id"]
+        assert result.indexing_status == "pending"
+        assert result.file_id == file_id
+        assert result.pending_id
 
         # File status flipped.
         await db_session.refresh(file_row)

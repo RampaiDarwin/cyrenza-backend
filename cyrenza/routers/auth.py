@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from cyrenza.app_deps import get_identity_session, get_redis, get_session, settings
 from cyrenza.app_utils import check_rate_limit
 from cyrenza.auth.models import (
+    AcceptInviteRequest,
     LoginRequest,
     RefreshRequest,
     SignupRequest,
@@ -352,7 +353,7 @@ async def logout(body: RefreshRequest, all_sessions: bool = False):
 
 @router.post("/auth/accept-invite", status_code=201)
 async def accept_invite(
-    body: __import__("cyrenza.auth.models", fromlist=["AcceptInviteRequest"]).AcceptInviteRequest,
+    body: AcceptInviteRequest,
     session=Depends(get_identity_session),
 ):
     _require_local_auth()

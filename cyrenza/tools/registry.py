@@ -266,7 +266,7 @@ def init_tool_registry() -> ToolRegistry:
 
     _registry = ToolRegistry()
 
-    for tool_cls in [
+    tool_classes: tuple[type[BaseTool], ...] = (
         WebSearchTool,
         WebFetchTool,
         CalculatorTool,
@@ -295,7 +295,8 @@ def init_tool_registry() -> ToolRegistry:
         PauseAtCheckpointTool,
         ProposeNextStepTool,
         RequestVaultUploadTool,
-    ]:
+    )
+    for tool_cls in tool_classes:
         _registry.register(tool_cls())
 
     logger.info(f"Tool registry: {len(_registry._tools)} tools registered")

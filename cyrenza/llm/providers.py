@@ -321,6 +321,7 @@ class OpenAIProvider(LLMProvider):
             settings = get_settings()
             # Gemini free-tier via its OpenAI-compatible endpoint, keyed by
             # GOOGLE_API_KEY — one key var serves chat (here) + embeddings.
+            base_url: str | None
             if (getattr(settings, "chat_provider", "") or "").strip().lower() == "gemini":
                 base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
                 api_key = settings.google_api_key or ""
@@ -667,13 +668,13 @@ class GoogleProvider(LLMProvider):
                     if tool_choice == "any":
                         gemini_tool_config = types.ToolConfig(
                             function_calling_config=types.FunctionCallingConfig(
-                                mode="ANY",
+                                mode=types.FunctionCallingConfigMode.ANY,
                             )
                         )
                     elif tool_choice == "auto":
                         gemini_tool_config = types.ToolConfig(
                             function_calling_config=types.FunctionCallingConfig(
-                                mode="AUTO",
+                                mode=types.FunctionCallingConfigMode.AUTO,
                             )
                         )
                     elif (
@@ -683,7 +684,7 @@ class GoogleProvider(LLMProvider):
                     ):
                         gemini_tool_config = types.ToolConfig(
                             function_calling_config=types.FunctionCallingConfig(
-                                mode="ANY",
+                                mode=types.FunctionCallingConfigMode.ANY,
                                 allowed_function_names=[tool_choice["name"]],
                             )
                         )
@@ -894,18 +895,13 @@ async def _validated_stream(
     to providers. When None, providers default to auto-choice. Typed as
     Any because each provider normalises it to its native shape.
     """
-    # provider.stream() is an async generator function — calling it returns
-    # an async generator object directly (no await). But handle both cases
-    # defensively in case a provider returns a coroutine wrapping an iterator.
-    result = provider.stream(
+    # LLMProvider.stream has one contract: an async iterator. Keeping this
+    # explicit prevents coroutine/iterator ambiguity at every call site.
+    event_iter = provider.stream(
         model, system_prompt, messages, tools, temperature, max_tokens,
         thinking_budget=thinking_budget, thinking_effort=thinking_effort,
         tool_choice=tool_choice,
     )
-    if hasattr(result, "__anext__"):
-        event_iter: AsyncIterator[StreamEvent] = result  # type: ignore[assignment]
-    else:
-        event_iter = await result  # type: ignore[misc]
 
     # Timeout on first event — prevents a hanging provider from blocking indefinitely
     async with asyncio.timeout(30):

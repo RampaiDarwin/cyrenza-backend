@@ -9,6 +9,7 @@ import uuid
 from typing import Any
 
 import structlog
+from reportlab.platypus import Flowable
 
 from cyrenza.tools.artifact_synthesis.templates import all_artifact_types
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
@@ -1317,7 +1318,7 @@ def _strip_plan_and_checkpoint_headings(text: str) -> str:
 def _create_docx(
     title: str,
     content: str,
-    sections: list[dict],
+    sections: list[dict[str, Any]] | None,
     branding: dict | None = None,
     charts: list[dict] | None = None,
     agent_name: str = "",
@@ -1961,7 +1962,7 @@ def _create_docx(
 def _create_pdf(
     title: str,
     content: str,
-    sections: list[dict],
+    sections: list[dict[str, Any]] | None,
     branding: dict | None = None,
     charts: list[dict] | None = None,
     agent_name: str = "",
@@ -2118,7 +2119,7 @@ def _create_pdf(
     def _escape_html(text: str) -> str:
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
-    story = []
+    story: list[Flowable] = []
 
     _use_professional_pdf = (
         professional_format
@@ -2347,7 +2348,7 @@ def _create_pdf(
                             style_cmds.append(
                                 ("BACKGROUND", (0, row_idx), (-1, row_idx), HexColor("#f0f4ff"))
                             )
-                    table.setStyle(TableStyle(style_cmds))
+                    table.setStyle(TableStyle(style_cmds))  # type: ignore[arg-type]
                     story.append(table)
                     story.append(Spacer(1, 0.15 * inch))
                 continue
@@ -2540,7 +2541,7 @@ def _extract_bullet_lines(body: str) -> list[str]:
 def _create_pptx(
     title: str,
     content: str,
-    sections: list[dict],
+    sections: list[dict[str, Any]] | None,
     branding: dict | None = None,
     charts: list[dict] | None = None,
     agent_name: str = "",

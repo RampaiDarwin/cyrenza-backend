@@ -56,7 +56,7 @@ dependencies = [
     "Pillow>=12.3.0",
 
     # Document parsing
-    "PyMuPDF>=1.24.0",
+    "PyMuPDF==1.26.4",
     "pdfplumber>=0.11.0",
 
     # Web page text extraction
@@ -98,6 +98,17 @@ dev = [
     "aiosqlite>=0.20.0",
     "pytest-cov>=6.0.0",
     "ruff>=0.8.0",
+    "mypy>=1.17.0",
+    "bandit>=1.9.0",
+    "pip-audit>=2.9.0",
+    "types-aiofiles>=24.1.0",
+    "types-cachetools>=5.5.0",
+    "types-croniter>=3.0.0",
+    "types-defusedxml>=0.7.0",
+    "types-openpyxl>=3.1.5",
+    "types-PyYAML>=6.0.12",
+    "types-reportlab>=4.2.0",
+    "lxml-stubs>=0.5.1",
     # Property-based testing for SSE wire invariants.
     "hypothesis>=6.150.0",
 ]
@@ -122,12 +133,6 @@ markers = [
     "vault_infra: combined PostgreSQL, S3-compatible storage, ClamAV, and OCR Vault boundary tests.",
     "e2e: full-stack CRE transaction proof against a running app and real infrastructure",
 ]
-filterwarnings = [
-    "ignore:builtin type SwigPyPacked has no __module__ attribute:DeprecationWarning",
-    "ignore:builtin type SwigPyObject has no __module__ attribute:DeprecationWarning",
-    "ignore:builtin type swigvarlink has no __module__ attribute:DeprecationWarning",
-]
-
 [tool.ruff]
 target-version = "py311"
 line-length = 120
@@ -145,3 +150,37 @@ extend-immutable-calls = [
     "fastapi.Header", "fastapi.Cookie", "fastapi.Form", "fastapi.File",
     "fastapi.Security",
 ]
+
+[tool.mypy]
+python_version = "3.12"
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+show_error_codes = true
+
+# These optional/runtime SDKs do not publish complete typing metadata. Keep
+# their uncertainty at the adapter boundary while checking all Cyrenza code.
+[[tool.mypy.overrides]]
+module = [
+    "boto3",
+    "boto3.*",
+    "botocore",
+    "botocore.*",
+    "aiohttp",
+    "aiohttp.*",
+    "pymupdf",
+    "pymupdf.*",
+    "google.cloud",
+    "google.cloud.*",
+    "google.api_core",
+    "google.api_core.*",
+    "google.genai",
+    "google.genai.*",
+    "parallel",
+    "parallel.*",
+    "pptx",
+    "pptx.*",
+    "weaviate",
+    "weaviate.*",
+]
+ignore_missing_imports = true

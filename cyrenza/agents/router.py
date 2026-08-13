@@ -897,12 +897,12 @@ async def route_to_agent(
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
-        agent, decision = fb
+        fallback_agent, decision = fb
         decision.phase_latencies_ms = phase_latencies
         _record_and_audit(
             decision, sanitized, tenant_ctx, thresholds, t0,
         )
-        return agent, decision
+        return fallback_agent, decision
 
     # --- Phase 3: embedding routing ---
     candidates: list[CandidateAgent] = []
@@ -1066,7 +1066,7 @@ async def route_to_agent(
             )
             if fb is None:
                 raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
-            agent, decision = fb
+            fallback_agent, decision = fb
             decision.candidates = _serialize_candidates(candidates[:5])
             decision.phase_latencies_ms = phase_latencies
             # Record ambiguity for internal diagnostics.
@@ -1075,10 +1075,10 @@ async def route_to_agent(
             _record_and_audit(
                 decision, sanitized, tenant_ctx, thresholds, t0,
             )
-            return agent, decision
+            return fallback_agent, decision
 
-    agent = registry.get(final.agent_id)
-    if agent is None:
+    chosen_agent = registry.get(final.agent_id)
+    if chosen_agent is None:
         # Hot reload race: the registry no longer has this agent. Fall back.
         fb = _build_fallback_decision(
             registry,
@@ -1098,10 +1098,10 @@ async def route_to_agent(
     # Defense-in-depth: verify the chosen agent is in the allowed set.
     # Phase 2 guarantees this, but tenant filtering is critical enough
     # to double-check.
-    if agent.agent_id not in {a.agent_id for a in allowed_agents}:
+    if chosen_agent.agent_id not in {a.agent_id for a in allowed_agents}:
         logger.error(
             "routing_tenant_filter_violation",
-            chosen=agent.agent_id,
+            chosen=chosen_agent.agent_id,
             tenant_id=tenant_ctx.tenant_id,
         )
         fb = _build_fallback_decision(
@@ -1114,16 +1114,16 @@ async def route_to_agent(
         )
         if fb is None:
             raise ValueError(f"Tenant {tenant_ctx.tenant_id} has no allowed agents")
-        agent, decision = fb
+        fallback_agent, decision = fb
         decision.phase_latencies_ms = phase_latencies
         _record_and_audit(decision, sanitized, tenant_ctx, thresholds, t0)
-        return agent, decision
+        return fallback_agent, decision
 
     tier = classify_confidence_tier(final.score, thresholds)
     decision = RouteDecision(
-        agent_id=agent.agent_id,
-        agent_name=agent.name,
-        industry=agent.industry,
+        agent_id=chosen_agent.agent_id,
+        agent_name=chosen_agent.name,
+        industry=chosen_agent.industry,
         confidence=final.score,
         reason=reason,
         source=source,
@@ -1139,7 +1139,7 @@ async def route_to_agent(
         decision.is_ambiguous = True
 
     _record_and_audit(decision, sanitized, tenant_ctx, thresholds, t0)
-    return agent, decision
+    return chosen_agent, decision
 
 
 def _serialize_candidates(candidates: list[CandidateAgent]) -> list[dict]:

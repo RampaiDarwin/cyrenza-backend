@@ -332,7 +332,14 @@ class BaseTool(ABC):
                 return f"Parameter '{field_name}' cannot be empty"
 
         # Check types for provided values
-        type_map = {"string": str, "integer": int, "number": (int, float), "boolean": bool, "array": list, "object": dict}
+        type_map: dict[str, type | tuple[type, ...]] = {
+            "string": str,
+            "integer": int,
+            "number": (int, float),
+            "boolean": bool,
+            "array": list,
+            "object": dict,
+        }
 
         for field_name, value in args.items():
             if field_name not in properties:

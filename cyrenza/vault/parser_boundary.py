@@ -260,6 +260,62 @@ async def extract_text_isolated(
     )
 
 
+async def extract_bytes_isolated(
+    raw_bytes: bytes,
+    document_type: str,
+    *,
+    pages: str | None = None,
+    strategy: str | None = None,
+) -> IsolatedTextResult:
+    """Parse ephemeral bytes through the same child-process boundary as Vault.
+
+    Inline chat attachments are not persisted to object storage, but they are
+    still untrusted documents. Keeping this entry point here prevents native
+    PDF/OCR libraries from ever loading into the API process.
+    """
+    settings = get_settings()
+    max_input = int(getattr(settings, "max_file_size_mb", 100)) * 1024 * 1024
+    if len(raw_bytes) > max_input:
+        raise ParserBoundaryError("inline document exceeds the parser input limit")
+    with tempfile.TemporaryDirectory(prefix="cyrenza-parser-") as raw_dir:
+        work_dir = Path(raw_dir)
+        input_dir = work_dir / "input"
+        output_dir = work_dir / "output"
+        input_dir.mkdir(mode=0o700)
+        output_dir.mkdir(mode=0o700)
+        input_path = input_dir / "document.bin"
+        output_path = output_dir / "result.json"
+        input_path.write_bytes(raw_bytes)
+        input_path.chmod(0o400)
+
+        environment = _restricted_environment(settings, mode="text")
+        command = _parser_command(
+            work_dir=work_dir,
+            input_path=input_path,
+            output_path=output_path,
+            document_type=document_type,
+            pages=pages,
+            strategy=strategy,
+            isolation_mode=getattr(
+                settings, "vault_parser_isolation_mode", "resource",
+            ),
+            environment=environment,
+        )
+        payload = await _execute_worker(
+            command=command,
+            output_path=output_path,
+            environment=environment,
+            timeout_seconds=float(settings.vault_parser_timeout_seconds),
+            max_output_bytes=int(settings.vault_parser_max_output_mb) * 1024 * 1024,
+        )
+    return IsolatedTextResult(
+        text=str(payload.get("text") or ""),
+        extraction_method=str(payload.get("extraction_method") or "unknown"),
+        ocr_used=bool(payload.get("ocr_used")),
+        pages=tuple(payload.get("pages") or ()),
+    )
+
+
 async def extract_quality_isolated(
     storage_path: str,
     document_type: str,
@@ -360,6 +416,7 @@ async def _run_isolated(
 __all__ = [
     "IsolatedTextResult",
     "ParserBoundaryError",
+    "extract_bytes_isolated",
     "extract_quality_isolated",
     "extract_tabular_isolated",
     "extract_text_isolated",

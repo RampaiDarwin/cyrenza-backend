@@ -247,7 +247,7 @@ async def extract_all_documents(
 
                 # Build prompts — agent-driven analysis or generic field extraction
                 if agent_prompt:
-                    system_prompt = agent_prompt
+                    system_prompt: str | list[dict[str, Any]] = agent_prompt
                     user_content = build_analysis_extraction_prompt(
                         content=content,
                         schema=schema,
@@ -304,7 +304,7 @@ async def extract_all_documents(
                         build_cacheable_system_prompt,
                     )
                     system_prompt = build_cacheable_system_prompt(
-                        cached_prefix=system_prompt,
+                        cached_prefix=agent_prompt,
                     )
 
                 content_len = len(content)

@@ -175,9 +175,10 @@ async def _depth(folder: VaultFolderRow, db: AsyncSession) -> int:
             )
             return MAX_FOLDER_DEPTH + 1
         seen.add(current.parent_id)
-        current = await db.get(VaultFolderRow, current.parent_id)
-        if current is None:
+        parent: VaultFolderRow | None = await db.get(VaultFolderRow, current.parent_id)
+        if parent is None:
             return depth
+        current = parent
         depth += 1
     return depth
 
@@ -295,9 +296,10 @@ async def move_folder(
                 # potentially loop forever.
                 raise FolderCycle()
             seen.add(cursor.parent_id)
-            cursor = await db.get(VaultFolderRow, cursor.parent_id)
-            if cursor is None:
+            parent_cursor: VaultFolderRow | None = await db.get(VaultFolderRow, cursor.parent_id)
+            if parent_cursor is None:
                 break
+            cursor = parent_cursor
     else:
         new_parent = None
 
@@ -402,9 +404,9 @@ async def soft_delete_folder(
         )
     )
     files = (await db.execute(files_stmt)).scalars().all()
-    for f in files:
-        f.deleted_at = now
-        f.deleted_by = deleted_by
+    for file_row in files:
+        file_row.deleted_at = now
+        file_row.deleted_by = deleted_by
 
     await db.commit()
     logger.info(

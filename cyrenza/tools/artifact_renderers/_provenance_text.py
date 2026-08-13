@@ -228,15 +228,15 @@ def apply_provenance_text_pass(
         sections.append(f"## {_labels['consulted_specialists']}")
         sections.append("")
         _consult_meta = consultation_metadata or {}
-        for rec in pmap.consultation_records:
-            _hit = _consult_meta.get(rec.consultation_id) or {}
+        for consultation_record in pmap.consultation_records:
+            _hit = _consult_meta.get(consultation_record.consultation_id) or {}
             _sub_q = (_hit.get("sub_question") or "").strip()
             _conf = _hit.get("confidence")
             _dur = _hit.get("duration_ms")
             _caveats = _hit.get("caveats") or []
             line = (
-                f"[{rec.short_ref()}] {rec.to_agent} "
-                f"(requested by {rec.from_agent})"
+                f"[{consultation_record.short_ref()}] {consultation_record.to_agent} "
+                f"(requested by {consultation_record.from_agent})"
             )
             extras: list[str] = []
             if _sub_q:

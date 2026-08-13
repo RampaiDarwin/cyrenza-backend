@@ -28,32 +28,22 @@ def _font(path: str, size: int):
 
 
 def _to_image_pdf(image) -> bytes:
-    import fitz
-
     buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    document = fitz.open()
-    page = document.new_page(width=image.width, height=image.height)
-    page.insert_image(page.rect, stream=buffer.getvalue())
-    payload = document.tobytes()
-    check = fitz.open(stream=payload, filetype="pdf")
-    assert not check[0].get_text().strip()
-    return payload
+    image.convert("RGB").save(buffer, format="PDF", resolution=150)
+    return buffer.getvalue()
 
 
 def _to_multi_page_image_pdf(images) -> bytes:
-    import fitz
-
-    document = fitz.open()
-    for image in images:
-        buffer = io.BytesIO()
-        image.save(buffer, format="PNG")
-        page = document.new_page(width=image.width, height=image.height)
-        page.insert_image(page.rect, stream=buffer.getvalue())
-    payload = document.tobytes()
-    check = fitz.open(stream=payload, filetype="pdf")
-    assert all(not page.get_text().strip() for page in check)
-    return payload
+    buffer = io.BytesIO()
+    rgb_images = [image.convert("RGB") for image in images]
+    rgb_images[0].save(
+        buffer,
+        format="PDF",
+        resolution=150,
+        save_all=True,
+        append_images=rgb_images[1:],
+    )
+    return buffer.getvalue()
 
 
 def _ocr_result(payload: bytes):

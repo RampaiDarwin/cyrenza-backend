@@ -51,9 +51,12 @@ async def generate_xlsx(
     try:
         import openpyxl
         from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+        from openpyxl.worksheet.worksheet import Worksheet
 
         wb = openpyxl.Workbook()
         ws = wb.active
+        assert isinstance(ws, Worksheet)
         ws.title = "Extracted Data"
 
         # Collect all field names across results
@@ -100,11 +103,16 @@ async def generate_xlsx(
         # Auto-width columns (capped at 50)
         for col_cells in ws.columns:
             col_tuple = tuple(col_cells)
+            if not col_tuple:
+                continue
             max_len = 0
-            col_letter = col_tuple[0].column_letter
-            for cell in col_tuple:
-                if cell.value:
-                    max_len = max(max_len, len(str(cell.value)))
+            column_index = col_tuple[0].column
+            if column_index is None:
+                continue
+            col_letter = get_column_letter(column_index)
+            for column_cell in col_tuple:
+                if column_cell.value:
+                    max_len = max(max_len, len(str(column_cell.value)))
             ws.column_dimensions[col_letter].width = min(max_len + 2, 50)
 
         # Add risk assessment sheet if any results have it

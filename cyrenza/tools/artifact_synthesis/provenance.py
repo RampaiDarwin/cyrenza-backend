@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
 import structlog
@@ -654,7 +654,7 @@ class MarkerRegistry:
     def get(self, source_type: str) -> MarkerType | None:
         return self._entries.get(source_type)
 
-    def __iter__(self) -> Iterable[MarkerType]:
+    def __iter__(self) -> Iterator[MarkerType]:
         return iter(self._entries.values())
 
     def __contains__(self, source_type: str) -> bool:
@@ -871,13 +871,9 @@ def parse_provenance(text: str) -> ProvenanceMap:
                 pmap.records.append(record)
             ordinal += 1
 
-    pmap.by_marker = {
-        r.marker_id: r for r in (
-            *pmap.records, *pmap.web_records, *pmap.fact_records,
-            *pmap.consultation_records, *pmap.firm_records,
-            *pmap.costar_records,
-        )
-    }
+    pmap.by_marker = {}
+    for record in pmap.all_records():
+        pmap.by_marker[record.marker_id] = record
     return pmap
 
 
@@ -978,12 +974,12 @@ def _tick_orphan(render_format: str, marker_type: str) -> None:
 
 def replace_markers(
     text: str, pmap: ProvenanceMap, *,
-    formatter: callable | None = None,
-    web_formatter: callable | None = None,
-    fact_formatter: callable | None = None,
-    consultation_formatter: callable | None = None,
-    firm_formatter: callable | None = None,
-    domain_formatter: callable | None = None,
+    formatter: Callable[[ProvenanceRecord], str] | None = None,
+    web_formatter: Callable[[WebProvenanceRecord], str] | None = None,
+    fact_formatter: Callable[[FactProvenanceRecord], str] | None = None,
+    consultation_formatter: Callable[[ConsultationProvenanceRecord], str] | None = None,
+    firm_formatter: Callable[[FirmPriorProvenanceRecord], str] | None = None,
+    domain_formatter: Callable[[DomainNativeProvenanceRecord], str] | None = None,
     render_format: str = "unknown",
 ) -> str:
     """Replace every registered marker grammar in ``text`` with the
@@ -1068,6 +1064,8 @@ def replace_markers(
                 render_format=render_format,
             )
             return ORPHAN_SENTINEL
+        if not isinstance(rec, ProvenanceRecord):
+            return ORPHAN_SENTINEL
         return formatter(rec)
 
     def _sub_web(match: re.Match) -> str:
@@ -1088,6 +1086,8 @@ def replace_markers(
                 render_format=render_format,
             )
             return ORPHAN_SENTINEL
+        if not isinstance(rec, WebProvenanceRecord):
+            return ORPHAN_SENTINEL
         return web_formatter(rec)
 
     def _sub_fact(match: re.Match) -> str:
@@ -1107,6 +1107,8 @@ def replace_markers(
                 kind=kind,
                 render_format=render_format,
             )
+            return ORPHAN_SENTINEL
+        if not isinstance(rec, FactProvenanceRecord):
             return ORPHAN_SENTINEL
         # T11.P5 — tick the resolved-fact counter so dashboards can
         # chart knowledge-graph / answer-box / aggregate volumes.
@@ -1140,6 +1142,8 @@ def replace_markers(
                 render_format=render_format,
             )
             return ORPHAN_SENTINEL
+        if not isinstance(rec, ConsultationProvenanceRecord):
+            return ORPHAN_SENTINEL
         return consultation_formatter(rec)
 
     def _sub_firm(match: re.Match) -> str:
@@ -1157,6 +1161,8 @@ def replace_markers(
                 deal_id_or_topic=deal_id_or_topic,
                 render_format=render_format,
             )
+            return ORPHAN_SENTINEL
+        if not isinstance(rec, FirmPriorProvenanceRecord):
             return ORPHAN_SENTINEL
         return firm_formatter(rec)
 
@@ -1191,6 +1197,8 @@ def replace_markers(
                     qualifier=qualifier,
                     render_format=render_format,
                 )
+                return ORPHAN_SENTINEL
+            if not isinstance(rec, DomainNativeProvenanceRecord):
                 return ORPHAN_SENTINEL
             return domain_formatter(rec)
         return _sub

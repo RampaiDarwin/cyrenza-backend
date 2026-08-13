@@ -11,6 +11,7 @@ import structlog
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cyrenza.db_typing import affected_rows
 from cyrenza.security.audit import log_security_event
 
 logger = structlog.get_logger(__name__)
@@ -191,19 +192,19 @@ async def _execute_data_purge_body(
         result = await db.execute(
             delete(artifact_row).where(artifact_row.conversation_id.in_(conv_ids))
         )
-        counts["artifacts"] = result.rowcount
+        counts["artifacts"] = affected_rows(result)
 
         # Delete messages
         result = await db.execute(
             delete(message_row).where(message_row.conversation_id.in_(conv_ids))
         )
-        counts["messages"] = result.rowcount
+        counts["messages"] = affected_rows(result)
 
         # Delete conversations
         result = await db.execute(
             delete(conversation_row).where(conversation_row.id.in_(conv_ids))
         )
-        counts["conversations"] = result.rowcount
+        counts["conversations"] = affected_rows(result)
 
     # 2. Delete vault files (owned by user)
     # GDPR requires that data removal be complete before this function returns
@@ -260,7 +261,7 @@ async def _execute_data_purge_body(
             vault_file_row.tenant_id == tenant_id,
         )
     )
-    counts["vault_files"] = result.rowcount
+    counts["vault_files"] = affected_rows(result)
 
     # Tranche 4: cascade-delete folders owned by the purged user.
     # The FK is ON DELETE RESTRICT so we MUST delete files first
@@ -273,7 +274,7 @@ async def _execute_data_purge_body(
             VaultFolderRow.tenant_id == tenant_id,
         )
     )
-    counts["vault_folders"] = folder_result.rowcount or 0
+    counts["vault_folders"] = affected_rows(folder_result)
 
     # 3. Delete memories
     result = await db.execute(
@@ -282,13 +283,13 @@ async def _execute_data_purge_body(
             memory_row.tenant_id == tenant_id,
         )
     )
-    counts["memories"] = result.rowcount
+    counts["memories"] = affected_rows(result)
 
     # 4. Delete API keys
     result = await db.execute(
         delete(api_key_row).where(api_key_row.user_id == user_id)
     )
-    counts["api_keys"] = result.rowcount
+    counts["api_keys"] = affected_rows(result)
 
     # 5. Anonymize usage events (keep for billing, remove user linkage)
     await db.execute(

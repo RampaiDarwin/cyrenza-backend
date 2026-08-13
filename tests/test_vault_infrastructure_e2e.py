@@ -27,7 +27,6 @@ def _require_environment() -> tuple[str, str, str, str]:
 
 
 def _scanned_cre_pdf() -> bytes:
-    import fitz
     from PIL import Image, ImageDraw, ImageFont
 
     image = Image.new("RGB", (1700, 1000), "white")
@@ -45,13 +44,8 @@ def _scanned_cre_pdf() -> bytes:
     for index, line in enumerate(lines):
         draw.text((90, 100 + index * 160), line, fill="black", font=font)
     image_buffer = io.BytesIO()
-    image.save(image_buffer, format="PNG")
-    document = fitz.open()
-    page = document.new_page(width=image.width, height=image.height)
-    page.insert_image(page.rect, stream=image_buffer.getvalue())
-    payload = document.tobytes()
-    assert not fitz.open(stream=payload, filetype="pdf")[0].get_text().strip()
-    return payload
+    image.convert("RGB").save(image_buffer, format="PDF", resolution=150)
+    return image_buffer.getvalue()
 
 
 class _Upload:
