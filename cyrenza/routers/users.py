@@ -1,6 +1,10 @@
 """User profile endpoints — me, update, change password, delete account."""
 
+from datetime import datetime
+from typing import Any, Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 from sqlalchemy import delete, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
@@ -10,7 +14,43 @@ from cyrenza.config import get_settings
 router = APIRouter(tags=["users"])
 
 
-@router.get("/users/me")
+class UserProfileUpdate(BaseModel):
+    username: str | None = None
+    profile: dict[str, Any] | None = None
+    preferences: dict[str, Any] | None = None
+
+
+class UserProfileResponse(BaseModel):
+    user_id: str
+    tenant_id: str
+    email: str
+    username: str | None = None
+    status: Literal["pending", "active", "suspended", "deactivated"]
+    role: Literal["user", "admin", "super_admin"]
+    profile: dict[str, Any]
+    preferences: dict[str, Any]
+    email_verified: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+def _user_profile_response(user) -> dict[str, Any]:
+    return {
+        "user_id": user.id,
+        "tenant_id": user.tenant_id,
+        "email": user.email,
+        "username": user.username,
+        "status": user.status,
+        "role": user.role,
+        "profile": user.profile or {},
+        "preferences": user.preferences or {},
+        "email_verified": user.email_verified,
+        "created_at": user.created_at,
+        "updated_at": user.updated_at,
+    }
+
+
+@router.get("/users/me", response_model=UserProfileResponse)
 async def get_current_user_profile(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
@@ -19,37 +59,25 @@ async def get_current_user_profile(
     user = await session.get(UserRow, auth.user_id)
     if not user:
         raise HTTPException(404, "User not found")
-    return {
-        "user_id": user.id,
-        "tenant_id": user.tenant_id,
-        "email": user.email,
-        "username": user.username,
-        "status": user.status,
-        "role": user.role,
-        "profile": user.profile,
-        "preferences": user.preferences,
-        "email_verified": user.email_verified,
-        "created_at": user.created_at,
-    }
+    return _user_profile_response(user)
 
 
-@router.put("/users/me")
+@router.put("/users/me", response_model=UserProfileResponse)
 async def update_current_user(
-    request: Request,
+    body: UserProfileUpdate,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
     from cyrenza.models import UserRow
-    body = await request.json()
-
     user = await session.get(UserRow, auth.user_id)
     if not user:
         raise HTTPException(404, "User not found")
 
     allowed = {"username", "profile", "preferences"}
+    updates = body.model_dump(exclude_unset=True)
     for key in allowed:
-        if key in body:
-            value = body[key]
+        if key in updates:
+            value = updates[key]
             if key == "profile" and isinstance(value, dict):
                 current = dict(user.profile or {})
                 managed = set(current.get("identity_managed_fields", []))
@@ -69,7 +97,8 @@ async def update_current_user(
             setattr(user, key, value)
 
     await session.commit()
-    return {"status": "updated"}
+    await session.refresh(user)
+    return _user_profile_response(user)
 
 
 @router.post("/users/me/change-password")

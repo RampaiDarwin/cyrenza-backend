@@ -19,6 +19,7 @@ class TestGetUserProfile:
         assert data["tenant_id"] == "test-tenant-456"
         assert data["status"] == "active"
         assert data["role"] == "admin"
+        assert data["updated_at"]
 
     @pytest.mark.asyncio
     async def test_get_me_requires_auth(self, test_client):
@@ -36,7 +37,7 @@ class TestUpdateUserProfile:
             json={"preferences": {"theme": "dark", "language": "en"}},
         )
         assert resp.status_code == 200
-        assert resp.json()["status"] == "updated"
+        assert resp.json()["preferences"] == {"theme": "dark", "language": "en"}
 
     @pytest.mark.asyncio
     async def test_update_username(self, test_client):
@@ -46,6 +47,16 @@ class TestUpdateUserProfile:
             json={"username": "newname"},
         )
         assert resp.status_code == 200
+        assert resp.json()["username"] == "newname"
+
+
+def test_user_profile_openapi_contract_is_typed(test_client):
+    schema = test_client._transport.app.openapi()
+    for method in ("get", "put"):
+        response_schema = schema["paths"]["/v1/users/me"][method]["responses"][
+            "200"
+        ]["content"]["application/json"]["schema"]
+        assert response_schema["$ref"].endswith("/UserProfileResponse")
 
 
 class TestChangePassword:

@@ -14,6 +14,9 @@ def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> 
     spec = create_app().openapi()
     expected_refs = {
         ("/v1/deal-intakes", "post"): "DealIntakeDetailResponse",
+        ("/v1/users/me", "get"): "UserProfileResponse",
+        ("/v1/users/me", "put"): "UserProfileResponse",
+        ("/v1/workspaces", "get"): None,
         ("/v1/deals", "get"): "DealListResponse",
         ("/v1/deals/{deal_id}", "get"): "DealDetailResponse",
         ("/v1/deals/{deal_id}/brief", "get"): "DealBriefEnvelope",
@@ -49,6 +52,11 @@ def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> 
         ): "OutcomeComparisonListResponse",
     }
     for (path, method), model_name in expected_refs.items():
+        if path == "/v1/workspaces":
+            assert _response_schema(spec, path, method)["items"] == {
+                "$ref": "#/components/schemas/WorkspaceResponse",
+            }
+            continue
         assert _response_schema(spec, path, method) == {
             "$ref": f"#/components/schemas/{model_name}",
         }
