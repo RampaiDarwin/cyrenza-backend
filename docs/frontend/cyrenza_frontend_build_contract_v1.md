@@ -73,17 +73,18 @@ Routes must be durable, reload-safe, deep-linkable, and compatible with browser
 Back and Forward.
 
 ```text
-/workspace
-/workspace/deals
-/workspace/deals/new
-/workspace/deals/:dealId?view=brief
-/workspace/deals/:dealId?view=review
-/workspace/deals/:dealId?view=analysis
-/workspace/deals/:dealId?view=decision
-/workspace/vault
-/workspace/vault/folders/:folderId
-/workspace/firm-intelligence
-/workspace/firm-intelligence/:recordId
+/home
+/deals
+/deals/new
+/deals/:dealId?view=brief
+/deals/:dealId?view=review
+/deals/:dealId?view=analysis
+/deals/:dealId?view=decision
+/vault
+/vault/folders/:folderId
+/firm-intelligence
+/firm-intelligence/:recordId
+/settings/connectors
 ```
 
 The URL is authoritative for the current destination, Deal, and Deal view.
@@ -586,6 +587,9 @@ No firm precedent matches this search.
 
 - Use the authenticated BFF/API client. Never read an access token from browser
   storage to call Vault or download an Output.
+- Browser requests use the same-origin `/api/backend/v1` boundary. The frontend
+  must not construct a second direct-to-backend client for any of the four
+  product areas.
 - Use one authoritative active workspace context for every query and mutation.
 - Query keys include workspace and record identity.
 - Load Deal Brief first. Load Review tables, Analysis runs, Decision state, and

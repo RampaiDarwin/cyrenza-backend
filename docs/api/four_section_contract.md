@@ -1,6 +1,6 @@
 # Cyrenza Four-Section API Contract
 
-**Contract version:** 1
+**Contract version:** 2
 **Status:** Authoritative product boundary; endpoint schemas remain subject to
 OpenAPI lock review.
 
@@ -51,7 +51,8 @@ property, document count, and open-variance count. Supporting tabs use:
 - Leases: `/v1/deals/{deal_id}/tables/leases`
 - Reconciliation: `/v1/deals/{deal_id}/variances`
 - Diligence: `/v1/deals/{deal_id}/diligence/issues`
-- Underwriting: `/v1/deals/{deal_id}/underwriting/runs`
+- Analysis input contract: `/v1/deals/{deal_id}/analysis/input-schema`
+- Analysis runs: `/v1/deals/{deal_id}/analysis/runs`
 - Decision: `/v1/deals/{deal_id}/decision-packages`
 - Comparable precedents: `/v1/deals/{deal_id}/comparable-precedents`
 
@@ -59,6 +60,11 @@ The tabular product belongs inside a selected deal. It is how a professional
 reviews normalized rent-roll, operating-statement, and lease records against
 their source documents. Vault remains the file system; Deals owns reviewable
 transaction data.
+
+Deal- and asset-specific Review tables are discovered through
+`GET /v1/deals/{deal_id}/review-schema` and read through
+`GET /v1/deals/{deal_id}/review-tables/{table_name}`. The frontend must not
+invent table identifiers or use the retired `/underwriting/*` aliases.
 
 ## Vault
 
