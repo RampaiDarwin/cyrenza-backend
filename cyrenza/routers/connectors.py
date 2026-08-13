@@ -27,11 +27,6 @@ def _public_connector_type(connector_type: str) -> str:
     return connector_type.removeprefix("runtime:")
 
 
-def _require_admin_or_owner(auth: AuthContext) -> None:
-    if auth.role not in ("admin", "owner"):
-        raise HTTPException(403, "Only admins and owners can manage connectors")
-
-
 # ---------------------------------------------------------------------------
 # Request/Response models
 # ---------------------------------------------------------------------------
@@ -136,6 +131,10 @@ class ConnectorResourceListResponse(BaseModel):
     resources: list[ConnectorResourceResponse]
 
 
+class ConnectorOAuthAuthorizeResponse(BaseModel):
+    authorize_url: str
+
+
 # ---------------------------------------------------------------------------
 # Connector endpoints
 # ---------------------------------------------------------------------------
@@ -208,8 +207,6 @@ async def connect_api_key(
     session=Depends(get_session),
 ):
     """Connect an external system via API key."""
-    _require_admin_or_owner(auth)
-
     # Workspace membership enforcement — connecting an external data
     # source affects everyone in the workspace; require ADMIN role.
     await require_workspace_member(
@@ -302,7 +299,11 @@ async def connect_api_key(
     }
 
 
-@router.get("/connectors/{connector_type}/oauth/authorize")
+@router.get(
+    "/connectors/{connector_type}/oauth/authorize",
+    response_model=ConnectorOAuthAuthorizeResponse,
+    responses={302: {"description": "Redirect to the provider authorization page"}},
+)
 async def oauth_authorize(
     connector_type: str,
     workspace_id: str = Query(...),
@@ -322,8 +323,6 @@ async def oauth_authorize(
     ``response=json``: returns ``{"authorize_url": ...}`` for the SPA to open
     (popup), since the SPA can't attach its bearer token to a raw redirect.
     """
-    _require_admin_or_owner(auth)
-
     # Workspace membership enforcement — connecting via OAuth affects
     # everyone in the workspace; require ADMIN role.
     await require_workspace_member(workspace_id, auth, session, min_role="admin")
@@ -452,8 +451,6 @@ async def trigger_sync(
     session=Depends(get_session),
 ):
     """Manually trigger a connector sync."""
-    _require_admin_or_owner(auth)
-
     config_row = await session.get(ConnectorConfigRow, connector_id)
     if not config_row or config_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Connector not found")
@@ -491,8 +488,6 @@ async def patch_connector(
     session=Depends(get_session),
 ):
     """Update connector config, schedule, or status."""
-    _require_admin_or_owner(auth)
-
     config_row = await session.get(ConnectorConfigRow, connector_id)
     if not config_row or config_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Connector not found")
@@ -536,8 +531,6 @@ async def disconnect(
     session=Depends(get_session),
 ):
     """Disconnect a connector (soft delete)."""
-    _require_admin_or_owner(auth)
-
     config_row = await session.get(ConnectorConfigRow, connector_id)
     if not config_row or config_row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Connector not found")

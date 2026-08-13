@@ -75,7 +75,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "users.py": 1,
     "vault.py": 5,
     "word_addin.py": 0,
-    "workspaces.py": 4,
+    "workspaces.py": 0,
 }
 
 
