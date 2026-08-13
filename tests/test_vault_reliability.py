@@ -1,10 +1,8 @@
 """Vault reliability regression tests.
 
-Covers the 10 Tranche 3 fixes (M7 retry backoff + DLQ, M8 atomic
-reindex, M9 soft-delete filter, M10 workspace cascade stub, M11
-folder case normalisation, M12 parent chunk source validation, L1
-async exception handler, L2 immutable audit entries, L3 export format
-doc, L4 error-message consistency).
+Exercises Vault retry, reindex, deletion, folder, source-validation,
+audit, and export reliability boundaries. Historical tranche labels remain
+in individual test names for traceability.
 """
 
 from __future__ import annotations
@@ -79,7 +77,7 @@ class TestM8AtomicReindex:
 
 
 # ---------------------------------------------------------------------------
-# M10 — workspace cascade stub
+# M10 — workspace cascade
 # ---------------------------------------------------------------------------
 
 
@@ -165,7 +163,7 @@ class TestM11FolderNormalisation:
     machinery. The case-insensitive uniqueness behaviour those helpers
     enforced is now a constraint at the helper layer (``folders.create_folder``)
     and is covered by ``tests/test_vault_folders.py::test_duplicate_name_case_insensitive``.
-    The stub below documents the migration path; the tests survive in
+    The compatibility assertion below documents the migration path; tests remain in
     name only so the section number remains stable in PR review.
     """
 

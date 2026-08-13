@@ -7,12 +7,31 @@ create or delete templates. Listing templates is open to all authenticated
 users in the tenant so the chat UI can show "branded by template X" hints.
 """
 
+from datetime import datetime
+from typing import Any, Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 
 router = APIRouter(tags=["templates"])
+
+
+class ArtifactTemplateResponse(BaseModel):
+    template_id: str
+    name: str
+    format: Literal["docx", "pdf", "xlsx", "pptx"]
+    template_config: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    logo_url: str | None = None
+    header_text: str | None = None
+    footer_text: str | None = None
+    primary_color: str | None = None
+    secondary_color: str | None = None
+    font_family: str | None = None
+    master_pptx_url: str | None = None
 
 
 def _require_template_admin(auth: AuthContext) -> None:
@@ -38,7 +57,10 @@ _TEMPLATE_CONFIG_FIELDS = (
 )
 
 
-@router.post("/vault/templates", status_code=201)
+@router.post(
+    "/vault/templates", status_code=201,
+    response_model=ArtifactTemplateResponse,
+)
 async def create_template(
     request: Request,
     auth: AuthContext = Depends(get_current_user),
@@ -106,7 +128,7 @@ async def create_template(
     }
 
 
-@router.get("/vault/templates")
+@router.get("/vault/templates", response_model=list[ArtifactTemplateResponse])
 async def list_templates(
     format: str | None = None,
     auth: AuthContext = Depends(get_current_user),

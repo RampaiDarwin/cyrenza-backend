@@ -730,6 +730,13 @@ try:
         "(blocking-or-major issue with retry budget remaining).",
         registry=_REGISTRY,
     )
+    ARTIFACT_CONVICTION_PENALTY_TOTAL = Counter(
+        "cyrenza_artifact_conviction_penalty_total",
+        "Recommendation artifacts promoted to a failing review because "
+        "reviewer conviction was below the ship floor.",
+        ["score"],
+        registry=_REGISTRY,
+    )
     ARTIFACT_PROVENANCE_RECORDS_TOTAL = Counter(
         "cyrenza_artifact_provenance_records_total",
         "Total provenance records persisted across all artifacts. "
@@ -1018,19 +1025,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # A6. Times the reviewer fell back to the generic prompt because
-    # the industry-specialised reviewer YAML was missing from the
-    # registry. The generic reviewer is still the real reviewer — this
-    # just tracks specialist coverage. SLO: 0 in prod.
-    ARTIFACT_REVIEWER_FALLBACK_PROMPT_USED_TOTAL = Counter(
-        "cyrenza_artifact_reviewer_fallback_prompt_used_total",
-        "Reviewer invocations that used the inline fallback system "
-        "prompt (reviewer YAML missing from registry). Remediation "
-        "A6 replaces this with a load-time assertion; non-zero here "
-        "means a deploy is missing required agent definitions.",
-        registry=_REGISTRY,
-    )
-
     # B8. Reviewer returned a logically-contradictory verdict —
     # ``passed=false`` with no blocking/major issues (or vice versa).
     # Current handling silently recomputes; Phase 2b turns this into
@@ -1059,9 +1053,8 @@ try:
 
     # A2 / Phase 2a. Classified reviewer-path failures. This is the
     # baseline the Phase 2b unified-engine contract builds on.
-    # Classes: ``outage`` (LLM/network), ``parse_failed`` (malformed
-    # JSON), ``industry_specialist_missing`` (fallback to generic
-    # reviewer), ``contradiction`` (see B8).
+    # Classes: provider outage variants, ``parse_failed`` (malformed
+    # JSON), ``setup_error`` and ``contradiction`` (see B8).
     ARTIFACT_REVIEWER_FAILURE_CLASS_TOTAL = Counter(
         "cyrenza_artifact_reviewer_failure_class_total",
         "Reviewer-path failure attributions by class (Remediation A2 "
@@ -2378,6 +2371,14 @@ def record_artifact_reviewer_retry() -> None:
         ARTIFACT_REVIEWER_RETRIES_TOTAL.inc()
 
 
+def record_artifact_conviction_penalty(*, score: int) -> None:
+    """Count low-conviction recommendation promotion by bounded score."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_CONVICTION_PENALTY_TOTAL.labels(
+            score=str(max(0, min(10, int(score)))),
+        ).inc()
+
+
 def record_artifact_provenance_records(
     *, tenant_id: str, count: int,
 ) -> None:
@@ -2540,13 +2541,6 @@ def record_artifact_prov_marker_orphan(
         ).inc()
 
 
-def record_artifact_reviewer_fallback_prompt_used() -> None:
-    """A6 — reviewer ran with the inline 2-sentence fallback prompt
-    because the expected YAML was not in the registry. SLO: 0."""
-    if _METRICS_AVAILABLE:
-        ARTIFACT_REVIEWER_FALLBACK_PROMPT_USED_TOTAL.inc()
-
-
 def record_artifact_reviewer_verdict_contradiction() -> None:
     """B8 — reviewer returned passed=false with no blocking/major
     issues (or inverse). Tick both in Phase 1 (recomputed flip-to-pass)
@@ -2565,9 +2559,7 @@ def record_artifact_provenance_gate_exception(*, stage: str) -> None:
 
 
 def record_artifact_reviewer_failure_class(*, failure_class: str) -> None:
-    """A2 / Phase 2a — attribute reviewer-path failures to a class.
-    ``failure_class``: outage | parse_failed | industry_specialist_missing
-    | contradiction."""
+    """Attribute professional-review failures to a stable class."""
     if _METRICS_AVAILABLE:
         ARTIFACT_REVIEWER_FAILURE_CLASS_TOTAL.labels(
             **{"class": (failure_class or "unknown")[:32]},

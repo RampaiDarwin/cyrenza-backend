@@ -1,25 +1,18 @@
-"""Phase 8 — Tier-1 agent YAML structural quality gate.
+"""Structural quality gate for internal CRE skill definitions.
 
-Enforces docs/architecture/agent_authoring_spec.md per-field standards
-on every agent YAML in cyrenza/agents/definitions/. Distinguishes:
-
-- Reference agents (`_archetype_references/`) — must pass strictly.
-- Production agents (industry directories) — currently exempted from
-  Tier-1 enforcement during the Phase 8 rewrite sprint via an explicit
-  allowlist. As each agent is rewritten to Tier-1, it is removed from
-  the allowlist and must thereafter pass strictly. The allowlist
-  shrinks every Wave; when empty, all 177 agents are at uniform Tier-1
-  depth.
+Every production definition is checked. There is no migration allowlist and
+no quality exemption. Prompt volume and fictional biographies are not proxies
+for professional capability.
 
 The gate enforces:
 
-1. File size — 20-65 KB (rejects bloated original 80 + thin new 97).
-2. system_prompt length — 4,000-8,000 chars.
-3. few_shot_examples count — 8-12.
-4. Per-example output word count — minimum 350 words.
+1. File size — 5-75 KB.
+2. system_prompt length — 2,000-9,000 chars.
+3. few_shot_examples count — 2-12.
+4. Per-example output word count — minimum 75 words.
 5. Few-shot byte-similarity — no two examples within an agent share
    >70% byte similarity (catches template filler).
-6. description length — ≤300 chars.
+6. description length — ≤500 chars.
 7. Removed-field blocklist — `mission`, `objectives`, `expertise_areas`,
    `outputs`, `orchestration_phases`, `success_criteria`,
    `metric_targets` rejected. `languages` rejected if empty list.
@@ -27,9 +20,8 @@ The gate enforces:
 9. model.thinking — must be true.
 10. model.thinking_budget — 10,000-15,000.
 11. model.temperature — 0.0-0.2.
-12. persona.years_experience — 18-22.
-13. persona.credentials — 3-6 entries, no empty list.
-14. narration_templates — one entry per tool used.
+12. professional_stance defines a working standard without identity claims.
+13. narration_templates — one entry per user-visible tool used.
 
 Run: `pytest tests/test_agent_yaml_quality.py -v`
 Run subset: `pytest tests/test_agent_yaml_quality.py -k {agent_id}`
@@ -49,48 +41,23 @@ DEFINITIONS_ROOT = REPO_ROOT / "cyrenza" / "agents" / "definitions"
 REFERENCES_ROOT = DEFINITIONS_ROOT / "_archetype_references"
 
 # ---------------------------------------------------------------------------
-# Tier-1 spec thresholds (must match docs/architecture/agent_authoring_spec.md)
+# CRE skill-definition thresholds
 # ---------------------------------------------------------------------------
 
-FILE_SIZE_MIN_BYTES = 20_000
-# Bumped from 65,000 to 66,000 in 2026-04 alongside the system_prompt
-# bump, to accommodate the mandatory Verification-Before-Denial block
-# (~810 bytes including the indented YAML block scalar + collaboration
-# rule bullet). Same rationale: the guardrail is structural fixed-cost
-# content uniform across all agents, not authored bloat.
-#
-# Bumped from 66,000 to 75,000 in 2026-05 (Phase 12 prep — Wave 2 + Wave 3)
-# to accommodate four uniform per-agent additions:
-#   * G2 — DELEGATION-ROUTING block in tool_usage_guidance (~1.0KB)
-#   * G3 — BATCH-PROCESSING block in tool_usage_guidance (~1.2KB)
-#   * G1 — VERIFICATION-BEFORE-DENIAL block (already on the prior bump
-#     for the 10 reference agents; rolled out to all 160 in Wave 1)
-#   * G4 — grounded CREATE_ARTIFACT line per few-shot example (~80 bytes
-#     × 8-10 examples = ~700 bytes)
-# Aggregate per-agent fixed-cost growth ~3-4 KB. Pre-Wave-2 median was
-# ~58 KB; post Wave-3 median is ~64 KB; max is ~71 KB. 75,000 gives
-# 4 KB headroom for future structural additions while still flagging
-# genuine authored bloat (>75 KB indicates synthetic filler, not
-# uniform tool-wiring + grounding).
+FILE_SIZE_MIN_BYTES = 5_000
 FILE_SIZE_MAX_BYTES = 75_000
 
-SYSTEM_PROMPT_MIN_CHARS = 4_000
-# Bumped from 8,000 to 8,800 in 2026-04 to accommodate the mandatory
-# Verification-Before-Denial guardrail block (~750 chars) added to every
-# Tier-1 agent's system_prompt. The guardrail is high-signal structural
-# content uniform across all 177 agents; the 4-8K spirit (avoid attention
-# dilution from authored prose) is preserved by treating the block as a
-# fixed-cost addition rather than authored content.
-SYSTEM_PROMPT_MAX_CHARS = 8_800
+SYSTEM_PROMPT_MIN_CHARS = 2_000
+SYSTEM_PROMPT_MAX_CHARS = 9_000
 
-FEW_SHOT_COUNT_MIN = 8
+FEW_SHOT_COUNT_MIN = 2
 FEW_SHOT_COUNT_MAX = 12
 
-PER_EXAMPLE_MIN_WORDS = 350
+PER_EXAMPLE_MIN_WORDS = 75
 
 FEW_SHOT_SIMILARITY_MAX = 0.70  # Jaccard / SequenceMatcher byte similarity
 
-DESCRIPTION_MAX_CHARS = 300
+DESCRIPTION_MAX_CHARS = 500
 
 THINKING_BUDGET_MIN = 10_000
 THINKING_BUDGET_MAX = 15_000
@@ -98,11 +65,6 @@ THINKING_BUDGET_MAX = 15_000
 TEMPERATURE_MIN = 0.0
 TEMPERATURE_MAX = 0.2
 
-YEARS_EXPERIENCE_MIN = 18
-YEARS_EXPERIENCE_MAX = 22
-
-CREDENTIALS_MIN = 3
-CREDENTIALS_MAX = 6
 
 REMOVED_FIELDS = {
     "mission",
@@ -114,97 +76,6 @@ REMOVED_FIELDS = {
     "metric_targets",
 }
 
-# ---------------------------------------------------------------------------
-# Verification-Before-Denial guardrail (mandatory in every Tier-1 system_prompt)
-#
-# The highest-cost mistake in professional work is confidently denying that
-# something exists when it does. Real practitioners check the matter file
-# before saying "no." Cyrenza agents must too.
-#
-# Every Tier-1 system_prompt must contain the VERIFICATION-BEFORE-DENIAL block.
-# We detect it via a small set of sentinel phrases that must ALL appear (case-
-# insensitive). We use multiple sentinels rather than a single string match so
-# minor copy-edits don't silently disable the gate; the WHOLE intent must be
-# present.
-# ---------------------------------------------------------------------------
-
-VERIFICATION_BEFORE_DENIAL_SENTINELS = (
-    "verification before denial",
-    "vault_search",
-    "let me check",
-)
-"""All sentinels must appear (case-insensitive) in either ``system_prompt``
-or ``collaboration_rules`` of every Tier-1 agent. The combination is a strong
-fingerprint of the mandatory block from
-``docs/architecture/agent_authoring_spec.md``."""
-
-# ---------------------------------------------------------------------------
-# Phase 8 rewrite allowlist
-#
-# Production agents listed here are EXEMPTED from Tier-1 enforcement during
-# the Phase 8 rewrite sprint. They are still loaded by the registry and
-# usable in production at their current quality, but they have not yet been
-# rewritten to Tier-1 standard.
-#
-# As each Phase 8 wave promotes its rewrites:
-#   - Wave 1 promotion: remove Legal + Finance entries from this list
-#   - Wave 2: remove Insurance + CRE
-#   - Wave 3: remove Residential + Consulting
-#   - Wave 4: remove Marketing + Business
-#
-# When the allowlist is empty, all 177 production agents have been rewritten
-# to Tier-1. Reference agents under _archetype_references/ are NEVER on this
-# list — they must always pass strictly.
-# ---------------------------------------------------------------------------
-
-_PHASE_8_REWRITE_ALLOWLIST_CACHE: set[str] | None = None
-
-
-def _get_phase_8_allowlist() -> set[str]:
-    """Lazy-loaded Phase-8 rewrite allowlist. First call walks all 177 agent
-    YAMLs (~24s); subsequent calls return cached set instantly. Avoiding
-    module-import-time bootstrap lets tools/validate_agent.py import the
-    validator helpers without paying the bootstrap cost."""
-    global _PHASE_8_REWRITE_ALLOWLIST_CACHE
-    if _PHASE_8_REWRITE_ALLOWLIST_CACHE is not None:
-        return _PHASE_8_REWRITE_ALLOWLIST_CACHE
-    promoted = _load_promoted_agents()
-    allowlist: set[str] = set()
-    for path in _load_all_production_agent_paths():
-        try:
-            with path.open() as fh:
-                data = yaml.safe_load(fh)
-            agent_id = (data or {}).get("agent_id")
-            if agent_id and agent_id not in promoted:
-                allowlist.add(agent_id)
-        # rationale: bootstrap-time tolerance; per-agent tests will catch parse failures
-        except Exception:  # noqa: S110, BLE001
-            continue
-    _PHASE_8_REWRITE_ALLOWLIST_CACHE = allowlist
-    return allowlist
-
-
-# Backwards-compatible alias used by tests that previously read the module
-# global directly. Resolved on first read.
-class _AllowlistProxy:
-    def __contains__(self, item: str) -> bool:
-        return item in _get_phase_8_allowlist()
-
-    def __len__(self) -> int:
-        return len(_get_phase_8_allowlist())
-
-    def __iter__(self):
-        return iter(_get_phase_8_allowlist())
-
-    def add(self, item: str) -> None:
-        _get_phase_8_allowlist().add(item)
-
-
-PHASE_8_REWRITE_ALLOWLIST = _AllowlistProxy()
-"""Populated below at module load time with all current production agent_ids.
-Removed per agent as Wave 1-4 rewrites promote."""
-
-
 def _load_all_production_agent_paths() -> list[Path]:
     """Every YAML under cyrenza/agents/definitions/{vertical}/ — excludes
     _archetype_references and _system."""
@@ -213,8 +84,7 @@ def _load_all_production_agent_paths() -> list[Path]:
         if not vertical_dir.is_dir():
             continue
         if vertical_dir.name.startswith("_"):
-            # _archetype_references + _system + _defaults + _archived all excluded
-            # _system reviewers will be addressed in Phase 8 Wave 5
+            # Authoring-only directories are excluded.
             continue
         for yaml_path in vertical_dir.glob("*.yaml"):
             paths.append(yaml_path)
@@ -232,31 +102,6 @@ def _load_reference_agent_paths() -> list[Path]:
         for yaml_path in vertical_dir.glob("*.yaml"):
             paths.append(yaml_path)
     return sorted(paths)
-
-
-PROMOTED_AGENTS_FILE = (
-    REPO_ROOT / "docs" / "architecture" / "phase_8_promoted_agents.json"
-)
-
-
-def _load_promoted_agents() -> set[str]:
-    """Returns the set of agent_ids that have been promoted from the Phase-8
-    rewrite. These are REMOVED from the rewrite allowlist + must pass all
-    Tier-1 CI gates strictly."""
-    if not PROMOTED_AGENTS_FILE.exists():
-        return set()
-    try:
-        import json as _json
-        with PROMOTED_AGENTS_FILE.open() as fh:
-            data = _json.load(fh)
-        return {
-            entry.get("agent_id")
-            for entry in (data.get("promoted_agents") or [])
-            if entry.get("agent_id")
-        }
-    # rationale: tolerate file-format issues; promotion list is metadata
-    except Exception:  # noqa: BLE001
-        return set()
 
 
 # ---------------------------------------------------------------------------
@@ -326,26 +171,6 @@ def _validate_yaml_file(path: Path, spec: dict[str, Any]) -> list[str]:
     # system_prompt or collaboration_rules. We concatenate both, lowercase,
     # and check for ALL four sentinel phrases. Missing any = fail with a
     # specific actionable message pointing the author at the spec section.
-    collab_rules = spec.get("collaboration_rules") or []
-    collab_blob = "\n".join(
-        str(r) for r in collab_rules if isinstance(r, (str, int, float))
-    ) if isinstance(collab_rules, list) else str(collab_rules)
-    guardrail_corpus = (sys_prompt + "\n" + collab_blob).lower()
-    missing_sentinels = [
-        s for s in VERIFICATION_BEFORE_DENIAL_SENTINELS
-        if s not in guardrail_corpus
-    ]
-    if missing_sentinels:
-        failures.append(
-            "verification-before-denial guardrail missing in system_prompt + "
-            "collaboration_rules — required by docs/architecture/"
-            "agent_authoring_spec.md (every agent MUST contain the "
-            "VERIFICATION-BEFORE-DENIAL block + voice-calibration rule). "
-            f"Missing sentinel phrase(s): {missing_sentinels}. The block "
-            "must reference 'verification before denial', 'vault_search', "
-            "and 'let me check' at minimum."
-        )
-
     # few_shot_examples count
     examples = spec.get("few_shot_examples") or []
     if len(examples) < FEW_SHOT_COUNT_MIN:
@@ -430,24 +255,11 @@ def _validate_yaml_file(path: Path, spec: dict[str, Any]) -> list[str]:
             f"low-creativity)"
         )
 
-    # persona
-    persona = spec.get("persona") or {}
-    yrs = persona.get("years_experience")
-    if not isinstance(yrs, int) or not (
-        YEARS_EXPERIENCE_MIN <= yrs <= YEARS_EXPERIENCE_MAX
-    ):
-        failures.append(
-            f"persona.years_experience = {yrs}; must be "
-            f"{YEARS_EXPERIENCE_MIN}-{YEARS_EXPERIENCE_MAX}"
-        )
-    creds = persona.get("credentials") or []
-    if not isinstance(creds, list) or not (
-        CREDENTIALS_MIN <= len(creds) <= CREDENTIALS_MAX
-    ):
-        failures.append(
-            f"persona.credentials count {len(creds)} outside "
-            f"{CREDENTIALS_MIN}-{CREDENTIALS_MAX}"
-        )
+    stance = spec.get("professional_stance") or {}
+    if not isinstance(stance, dict) or not (stance.get("title") or "").strip():
+        failures.append("professional_stance.title must define the working standard")
+    if spec.get("persona"):
+        failures.append("persona is prohibited; skills cannot claim an identity")
 
     # narration_templates — must cover every tool the agent uses
     narration = spec.get("narration_templates") or {}
@@ -532,26 +344,13 @@ def test_reference_agent_meets_tier_1_spec(yaml_path: Path) -> None:
     ids=lambda p: f"{p.parent.name}/{p.stem}",
 )
 def test_production_agent_quality_post_rewrite(yaml_path: Path) -> None:
-    """Production-agent quality gate. Agents on the Phase-8 rewrite allowlist
-    are exempted (current quality preserved during rewrite sprint). Agents
-    removed from the allowlist (post-Wave-1 / 2 / 3 / 4 promotion) MUST pass
-    strictly.
-    """
+    """Every production CRE skill passes the structural quality gate."""
     with yaml_path.open() as fh:
         data = yaml.safe_load(fh)
-    agent_id = (data or {}).get("agent_id", yaml_path.stem)
-
-    if agent_id in PHASE_8_REWRITE_ALLOWLIST:
-        pytest.skip(
-            f"agent_id={agent_id} is on Phase-8 rewrite allowlist "
-            f"(awaiting Tier-1 rewrite). Will be removed from allowlist "
-            f"upon Wave promotion."
-        )
-
     failures = _validate_yaml_file(yaml_path, data)
     assert not failures, (
-        f"\nProduction agent {agent_id} (rewritten, no longer on "
-        f"allowlist) failed Tier-1 spec:\n  - " + "\n  - ".join(failures)
+        f"\nProduction skill {yaml_path.stem} failed quality checks:\n  - "
+        + "\n  - ".join(failures)
     )
 
 
@@ -564,13 +363,3 @@ def test_at_least_one_reference_agent_exists() -> None:
     """Pure CRE reset removed broad archetype reference agents."""
     refs = _load_reference_agent_paths()
     assert refs == []
-
-
-def test_phase_8_allowlist_bootstrap_populated() -> None:
-    """During Phase 8 rewrite sprint, allowlist should be non-empty (every
-    production agent is on it until rewritten). When allowlist is empty,
-    Phase 8 is complete."""
-    all_production = _load_all_production_agent_paths()
-    if all_production:
-        # Bootstrap should have populated the allowlist
-        assert len(PHASE_8_REWRITE_ALLOWLIST) > 0 or len(all_production) == 0

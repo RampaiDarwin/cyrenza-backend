@@ -1,4 +1,4 @@
-"""Deal-native acquisition underwriting run APIs."""
+"""Deal-native deterministic underwriting run APIs."""
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -11,11 +11,16 @@ from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
+from cyrenza.cre.transaction_underwriting import (
+    execute_transaction_underwriting,
+    refresh_transaction_workbook_review,
+)
 from cyrenza.cre.underwriting import (
     UnderwritingReadinessError,
     execute_acquisition_underwriting,
     refresh_underwriting_workbook_review,
 )
+from cyrenza.cre.underwriting_inputs import underwriting_input_schema
 from cyrenza.models import (
     ArtifactRow,
     DealRow,
@@ -30,8 +35,55 @@ class UnderwritingRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     purchase_price: Decimal | None = Field(None, gt=0)
-    cap_rate: Decimal = Field(..., gt=0, le=Decimal("0.25"))
-    annual_rate: Decimal = Field(..., gt=0, le=Decimal("0.50"))
+    cap_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.25"))
+    annual_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.50"))
+    property_value: Decimal | None = Field(None, gt=0)
+    current_debt_balance: Decimal | None = Field(None, ge=0)
+    requested_loan_amount: Decimal | None = Field(None, gt=0)
+    loan_term_years: int | None = Field(None, ge=1, le=50)
+    origination_fee_rate: Decimal = Field(Decimal("0.01"), ge=0, le=Decimal("0.10"))
+    land_cost: Decimal | None = Field(None, ge=0)
+    hard_costs: Decimal | None = Field(None, ge=0)
+    soft_costs: Decimal | None = Field(None, ge=0)
+    financing_costs: Decimal | None = Field(None, ge=0)
+    contingency_rate: Decimal = Field(Decimal("0.05"), ge=0, le=Decimal("0.50"))
+    developer_fee: Decimal = Field(Decimal("0"), ge=0)
+    stabilized_noi: Decimal | None = Field(None, gt=0)
+    stabilized_cap_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.25"))
+    construction_ltc: Decimal = Field(Decimal("0.65"), gt=0, le=Decimal("0.95"))
+    total_area: Decimal | None = Field(None, gt=0)
+    sale_price: Decimal | None = Field(None, gt=0)
+    sale_cost_rate: Decimal = Field(Decimal("0.02"), ge=0, le=Decimal("0.25"))
+    disposition_capex: Decimal = Field(Decimal("0"), ge=0)
+    taxes_on_sale: Decimal = Field(Decimal("0"), ge=0)
+    adjusted_cost_basis: Decimal | None = Field(None, ge=0)
+    rentable_area: Decimal | None = Field(None, gt=0)
+    term_months: int | None = Field(None, ge=1, le=600)
+    base_rent_monthly: Decimal | None = Field(None, ge=0)
+    annual_escalation_rate: Decimal = Field(
+        Decimal("0.03"), ge=-Decimal("0.25"), le=Decimal("0.50"),
+    )
+    free_rent_months: int = Field(0, ge=0, le=120)
+    recovery_income_monthly: Decimal = Field(Decimal("0"), ge=0)
+    landlord_operating_cost_monthly: Decimal = Field(Decimal("0"), ge=0)
+    tenant_improvement_allowance: Decimal = Field(Decimal("0"), ge=0)
+    leasing_commission: Decimal = Field(Decimal("0"), ge=0)
+    other_landlord_costs: Decimal = Field(Decimal("0"), ge=0)
+    discount_rate: Decimal = Field(Decimal("0.10"), ge=0, le=Decimal("0.50"))
+    existing_base_rent_monthly: Decimal | None = Field(None, ge=0)
+    outstanding_principal: Decimal | None = Field(None, gt=0)
+    accrued_interest: Decimal = Field(Decimal("0"), ge=0)
+    collateral_value: Decimal | None = Field(None, gt=0)
+    current_noi: Decimal | None = Field(None, ge=0)
+    current_annual_debt_service: Decimal | None = Field(None, gt=0)
+    modified_annual_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.50"))
+    modified_amort_years: int = Field(25, ge=1, le=50)
+    extension_months: int = Field(24, ge=1, le=120)
+    borrower_cash_contribution: Decimal = Field(Decimal("0"), ge=0)
+    enforcement_cost_rate: Decimal = Field(Decimal("0.08"), ge=0, le=Decimal("0.50"))
+    time_to_recovery_months: int = Field(18, ge=0, le=120)
+    recovery_discount_rate: Decimal = Field(Decimal("0.12"), ge=0, le=Decimal("0.50"))
+    guarantor_recovery: Decimal = Field(Decimal("0"), ge=0)
     vacancy_rate: Decimal | None = Field(None, ge=0, lt=1)
     gpr_annual: Decimal | None = Field(None, ge=0)
     other_income: Decimal | None = Field(None, ge=0)
@@ -62,7 +114,6 @@ class UnderwritingRunRequest(BaseModel):
     leasing_commission_rate: Decimal = Field(Decimal("0.05"), ge=0, le=1)
     recurring_capex_annual: Decimal = Field(Decimal("0"), ge=0)
     exit_cap_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.25"))
-    sale_cost_rate: Decimal = Field(Decimal("0.02"), ge=0, le=Decimal("0.25"))
     refinance_year: int | None = Field(None, ge=1, le=14)
     refinance_ltv: Decimal = Field(Decimal("0.60"), gt=0, le=Decimal("0.95"))
     refinance_cap_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.25"))
@@ -115,6 +166,12 @@ class UnderwritingRunRequest(BaseModel):
             raise ValueError("refinance_year must be earlier than hold_years")
         return self
 
+    @model_validator(mode="after")
+    def validate_lease_terms(self):
+        if self.term_months is not None and self.free_rent_months > self.term_months:
+            raise ValueError("free_rent_months cannot exceed term_months")
+        return self
+
 
 class UnderwritingReviewRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -129,7 +186,104 @@ class UnderwritingReviewRequest(BaseModel):
         return self
 
 
-@router.post("/deals/{deal_id}/underwriting/runs", status_code=201)
+class AnalysisInputFieldResponse(BaseModel):
+    name: str
+    label: str
+    kind: str
+    required: bool
+    default: Any | None = None
+    help_text: str | None = None
+
+
+class AnalysisInputSchemaResponse(BaseModel):
+    deal_id: str
+    engine: str
+    title: str
+    description: str
+    fields: list[AnalysisInputFieldResponse]
+
+
+class AnalysisRunResponse(BaseModel):
+    run_id: str
+    deal_id: str
+    status: str
+    review_status: str
+    review_note: str | None = None
+    reviewed_by_user_id: str | None = None
+    reviewed_at: datetime | None = None
+    source_snapshot: dict[str, Any]
+    assumptions: dict[str, Any]
+    readiness: dict[str, Any]
+    metrics: dict[str, Any]
+    warnings: list[Any]
+    variance_override_reason: str | None = None
+    model_artifact_id: str | None = None
+    error: str | None = None
+    created_by_user_id: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    created_at: datetime
+
+
+class AnalysisScenarioResponse(BaseModel):
+    scenario_id: str
+    scenario_name: Literal["base", "downside", "upside"]
+    assumptions: dict[str, Any]
+    metrics: dict[str, Any]
+
+
+class AnalysisArtifactResponse(BaseModel):
+    artifact_id: str
+    deal_id: str | None = None
+    title: str
+    format: str
+    size_bytes: int
+    download_url: str | None = None
+    metadata: dict[str, Any]
+
+
+class AnalysisRunDetailResponse(BaseModel):
+    run: AnalysisRunResponse
+    scenarios: list[AnalysisScenarioResponse]
+    artifact: AnalysisArtifactResponse | None = None
+
+
+class AnalysisRunListResponse(BaseModel):
+    count: int
+    runs: list[AnalysisRunResponse]
+
+
+class AnalysisRunEnvelope(BaseModel):
+    run: AnalysisRunResponse
+
+
+@router.get(
+    "/deals/{deal_id}/analysis/input-schema",
+    response_model=AnalysisInputSchemaResponse,
+)
+@router.get(
+    "/deals/{deal_id}/underwriting/input-schema",
+    include_in_schema=False,
+)
+async def get_underwriting_input_schema(
+    deal_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal = await _load_deal(deal_id, auth, session)
+    return {"deal_id": deal.id, **underwriting_input_schema(deal.deal_type)}
+
+
+@router.post(
+    "/deals/{deal_id}/analysis/runs",
+    status_code=201,
+    response_model=AnalysisRunDetailResponse,
+)
+@router.post(
+    "/deals/{deal_id}/underwriting/runs",
+    status_code=201,
+    include_in_schema=False,
+)
 async def create_underwriting_run(
     deal_id: str,
     body: UnderwritingRunRequest = Body(...),
@@ -138,10 +292,13 @@ async def create_underwriting_run(
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
     try:
-        result = await execute_acquisition_underwriting(
-            session,
-            deal=deal,
-            user_id=auth.user_id,
+        executor = (
+            execute_acquisition_underwriting
+            if deal.deal_type == "acquisition"
+            else execute_transaction_underwriting
+        )
+        result = await executor(
+            session, deal=deal, user_id=auth.user_id,
             requested=body.model_dump(exclude_none=True, exclude_unset=True),
         )
     except UnderwritingReadinessError as exc:
@@ -160,7 +317,14 @@ async def create_underwriting_run(
     }
 
 
-@router.get("/deals/{deal_id}/underwriting/runs")
+@router.get(
+    "/deals/{deal_id}/analysis/runs",
+    response_model=AnalysisRunListResponse,
+)
+@router.get(
+    "/deals/{deal_id}/underwriting/runs",
+    include_in_schema=False,
+)
 async def list_underwriting_runs(
     deal_id: str,
     limit: int = Query(50, ge=1, le=200),
@@ -180,7 +344,14 @@ async def list_underwriting_runs(
     return {"count": len(rows), "runs": [_serialize_run(row) for row in rows]}
 
 
-@router.get("/deals/{deal_id}/underwriting/runs/{run_id}")
+@router.get(
+    "/deals/{deal_id}/analysis/runs/{run_id}",
+    response_model=AnalysisRunDetailResponse,
+)
+@router.get(
+    "/deals/{deal_id}/underwriting/runs/{run_id}",
+    include_in_schema=False,
+)
 async def get_underwriting_run(
     deal_id: str,
     run_id: str,
@@ -210,7 +381,14 @@ async def get_underwriting_run(
     }
 
 
-@router.post("/deals/{deal_id}/underwriting/runs/{run_id}/review")
+@router.post(
+    "/deals/{deal_id}/analysis/runs/{run_id}/review",
+    response_model=AnalysisRunEnvelope,
+)
+@router.post(
+    "/deals/{deal_id}/underwriting/runs/{run_id}/review",
+    include_in_schema=False,
+)
 async def review_underwriting_run(
     deal_id: str,
     run_id: str,
@@ -233,11 +411,10 @@ async def review_underwriting_run(
     run.review_note = (body.note or "").strip() or None
     run.reviewed_by_user_id = auth.user_id
     run.reviewed_at = datetime.now(UTC)
-    await refresh_underwriting_workbook_review(
-        session,
-        deal=deal,
-        run=run,
-    )
+    if deal.deal_type == "acquisition":
+        await refresh_underwriting_workbook_review(session, deal=deal, run=run)
+    else:
+        await refresh_transaction_workbook_review(session, deal=deal, run=run)
     await session.commit()
     await session.refresh(run)
     return {"run": _serialize_run(run)}

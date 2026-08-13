@@ -1,0 +1,85 @@
+"""Frontend-facing OpenAPI contract for Cyrenza's CRE product surfaces."""
+from __future__ import annotations
+
+from cyrenza.app import create_app
+
+
+def _response_schema(spec: dict, path: str, method: str) -> dict:
+    responses = spec["paths"][path][method]["responses"]
+    response = responses.get("200") or responses.get("201")
+    return response["content"]["application/json"]["schema"]
+
+
+def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> None:
+    spec = create_app().openapi()
+    expected_refs = {
+        ("/v1/deal-intakes", "post"): "DealIntakeDetailResponse",
+        ("/v1/deals", "get"): "DealListResponse",
+        ("/v1/deals/{deal_id}", "get"): "DealDetailResponse",
+        ("/v1/deals/{deal_id}/brief", "get"): "DealBriefEnvelope",
+        ("/v1/deals/{deal_id}/review-schema", "get"): "ReviewSchemaResponse",
+        ("/v1/deals/{deal_id}/tables/rent-roll", "get"): "TableRowsResponse",
+        (
+            "/v1/deals/{deal_id}/review-tables/{table_name}",
+            "get",
+        ): "NativeReviewTableResponse",
+        (
+            "/v1/deals/{deal_id}/analysis/input-schema",
+            "get",
+        ): "AnalysisInputSchemaResponse",
+        ("/v1/deals/{deal_id}/analysis/runs", "get"): "AnalysisRunListResponse",
+        (
+            "/v1/deals/{deal_id}/decision-packages/{package_id}",
+            "get",
+        ): "DecisionPackageDetailResponse",
+        ("/v1/vault/files", "get"): "VaultFileListResponse",
+        ("/v1/vault/files/{file_id}", "get"): "VaultFileDetailResponse",
+        ("/v1/vault/upload", "post"): "VaultUploadResponse",
+        (
+            "/v1/firm-intelligence/records",
+            "get",
+        ): "FirmIntelligenceRecordListResponse",
+        (
+            "/v1/firm-intelligence/underwriting-precedents",
+            "get",
+        ): "UnderwritingPrecedentListResponse",
+        (
+            "/v1/firm-intelligence/outcome-comparisons",
+            "get",
+        ): "OutcomeComparisonListResponse",
+    }
+    for (path, method), model_name in expected_refs.items():
+        assert _response_schema(spec, path, method) == {
+            "$ref": f"#/components/schemas/{model_name}",
+        }
+
+
+def test_deal_taxonomy_and_public_vault_boundary_are_openapi_enforced() -> None:
+    schemas = create_app().openapi()["components"]["schemas"]
+    deal_types = schemas["DealResponse"]["properties"]["deal_type"]["enum"]
+    assert deal_types == [
+        "acquisition",
+        "refinance",
+        "debt_placement",
+        "development",
+        "lease_transaction",
+        "disposition",
+        "workout",
+        "asset_review",
+    ]
+
+    upload_fields = schemas["VaultUploadResponse"]["properties"]
+    file_fields = schemas["VaultFileDetailResponse"]["properties"]
+    core_review_fields = schemas["CoreReviewRowResponse"]["properties"]
+    assert "storage_path" not in upload_fields
+    assert "storage_path" not in file_fields
+    assert "tenant_id" not in core_review_fields
+    assert "deal_links" in file_fields
+
+
+def test_frontend_uses_canonical_analysis_routes_only() -> None:
+    paths = create_app().openapi()["paths"]
+    assert "/v1/deals/{deal_id}/analysis/runs" in paths
+    assert "/v1/deals/{deal_id}/analysis/input-schema" in paths
+    assert "/v1/deals/{deal_id}/underwriting/runs" not in paths
+    assert "/v1/deals/{deal_id}/underwriting/input-schema" not in paths

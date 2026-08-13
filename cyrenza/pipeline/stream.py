@@ -1112,55 +1112,8 @@ async def run_pipeline(
                     )
                 _thinking_budget = min(_thinking_budget, settings.max_thinking_budget)
 
-        # Emit routing decision — frontend can show which agent and why
-        from cyrenza.pipeline.events import (
-            agent_routed,
-            routing_ambiguous,
-        )
-        yield agent_routed(
-            stream_id,
-            agent_id=public_agent_id(agent),
-            agent_name=public_agent_name(agent),
-            industry=route_decision.industry,
-            confidence=route_decision.confidence,
-            reason=(
-                "Matched the appropriate CRE skill"
-                if is_cre_skill(agent) else route_decision.reason
-            ),
-            source=route_decision.source,
-            confidence_tier=getattr(route_decision, "confidence_tier", ""),
-            candidates=(
-                [] if is_cre_skill(agent)
-                else getattr(route_decision, "candidates", None)
-            ),
-            routing_version=getattr(route_decision, "routing_version", ""),
-        ).to_sse()
-
-        # 2026-05-11 — routing ambiguity is the router's problem, not
-        # the user's. The previous build emitted a ChoicePicker event
-        # asking the user to pick which specialist should handle the
-        # turn; that violates the "users never pick agents" rule.
-        # The router's deterministic fallback already fired on the
-        # ``agent_routed`` event above, the conversation continues
-        # without interrupting the user, and routing-confidence tuning
-        # is where genuinely ambiguous decisions get fixed — not at
-        # the per-turn UX surface.
-        #
-        # The legacy ``routing_ambiguous`` event is still emitted as
-        # telemetry only (no FE-facing choice) so admin dashboards
-        # can track low-confidence routing rate. Existing FE consumers
-        # of that event should treat it as an admin signal, not a
-        # user-facing affordance.
-        if getattr(route_decision, "is_ambiguous", False):
-            _candidates = (
-                [] if is_cre_skill(agent)
-                else (getattr(route_decision, "candidates", None) or [])
-            )
-            yield routing_ambiguous(
-                stream_id,
-                candidates=_candidates[:3],
-                routing_version=getattr(route_decision, "routing_version", ""),
-            ).to_sse()
+        # Capability selection is internal. Routing detail belongs in metrics
+        # and audit records, not in the user-facing stream.
 
         # Emit message_start
         _thinking_active = _thinking_budget is not None or _thinking_effort is not None
@@ -2252,8 +2205,9 @@ async def run_pipeline(
                     from cyrenza.pipeline.events import token_budget_warning
                     yield token_budget_warning(
                         stream_id,
+                        used_tokens=int(_llm_max),
+                        budget=int(_llm_max),
                         usage_pct=100,
-                        message="Response reached maximum output length. Some content may be truncated.",
                     ).to_sse()
 
                 # Silent truncation: max_tokens with zero visible output.

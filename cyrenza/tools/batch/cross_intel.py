@@ -99,7 +99,11 @@ def statistical_analysis(
         )
         if not kf:
             continue
-        h = hashlib.md5(str(kf).encode()).hexdigest()
+        # MD5 is used only as a fast, stable deduplication fingerprint. It is
+        # not a signature, credential, or integrity boundary.
+        h = hashlib.md5(
+            str(kf).encode(), usedforsecurity=False,
+        ).hexdigest()
         if h in seen_hashes:
             flags.append({"type": "potential_duplicate", "file_id": r.file_id,
                 "filename": r.filename, "duplicate_of": seen_hashes[h],

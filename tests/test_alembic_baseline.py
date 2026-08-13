@@ -59,7 +59,14 @@ async def alembic_applied_engine():
         # Run alembic upgrade head in a subprocess so env.py gets fresh
         # settings from the overridden DATABASE_URL (avoids the lru_cache
         # hazard on get_settings()).
-        env = {**os.environ, "DATABASE_URL": url}
+        # Pin both settings to the disposable database. A developer's .env may
+        # legitimately define MIGRATION_DATABASE_URL, which otherwise takes
+        # precedence over DATABASE_URL and would migrate the wrong database.
+        env = {
+            **os.environ,
+            "DATABASE_URL": url,
+            "MIGRATION_DATABASE_URL": url,
+        }
         result = subprocess.run(
             [sys.executable, "-m", "alembic", "upgrade", "head"],
             env=env,

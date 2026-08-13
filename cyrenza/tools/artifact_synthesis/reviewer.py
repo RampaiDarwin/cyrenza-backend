@@ -1,8 +1,7 @@
-"""Reviewer agent integration (Tranche 10 10A).
+"""Professional-output review for synthesised CRE artifacts.
 
-Runs the ``system-reviewer`` agent against every synthesised artifact
-between the integrity gate and storage. The reviewer returns a
-structured verdict — ``{passed, issues}``. The synthesis layer:
+Runs one code-owned review service after deterministic quality checks. The
+service returns ``{passed, issues}``, and the synthesis layer:
 
 * Ships immediately when ``passed=True``.
 * Retries synthesis ONCE when ``passed=False`` and at least one issue
@@ -11,9 +10,10 @@ structured verdict — ``{passed, issues}``. The synthesis layer:
 * Ships with a visible ``review_issues_banner`` payload when the
   retry also fails — better to ship with a flag than not at all.
 
-The module never raises. On reviewer outage / parse failure, the
-artifact ships with ``review_status='not_reviewed'`` and the reviewer
-metric ticks ``parse_failed=true``.
+This is an advisory output-quality pass. Extraction, evidence resolution,
+financial calculations, Deal readiness and approval remain authoritative in
+their deterministic domain services. Review outages fail open and are recorded
+as ``review_status='not_reviewed'``.
 """
 
 from __future__ import annotations
@@ -26,59 +26,15 @@ from typing import Any
 import structlog
 
 from cyrenza.config import get_settings
+from cyrenza.tools.artifact_synthesis.professional_review import (
+    build_professional_review_prompt,
+)
 
 logger = structlog.get_logger(__name__)
 
 
-REVIEWER_AGENT_ID = "system-reviewer"
-
-# CRE-only reviewer routing.
-INDUSTRY_REVIEWER_AGENT_IDS: dict[str, str] = {
-    "commercial_real_estate": "system-reviewer-commercial-re",
-}
-
-ARTIFACT_TYPE_TO_ARCHETYPE: dict[str, dict[str, str]] = {
-    "commercial_real_estate": {
-        "cre_investment_memo": "underwriting",
-        "cre_valuation": "underwriting",
-        "valuation": "underwriting",
-        "credit_analysis": "underwriting",
-        "credit_memo": "underwriting",
-        "cre_debt_placement": "debt",
-        "cre_workout_memo": "debt",
-        "underwriting_memo": "underwriting",
-        "lease_abstract": "asset_mgmt",
-        "asset_management_report": "asset_mgmt",
-        "asset_business_plan": "asset_mgmt",
-        "rent_roll_analysis": "asset_mgmt",
-        "cam_reconciliation_narrative": "asset_mgmt",
-        "development_feasibility_memo": "underwriting",
-        "construction_draw_analysis": "debt",
-        "due_diligence": "underwriting",
-        "offering_memorandum": "underwriting",
-        "cre_legal_transaction_memo": "underwriting",
-        "estoppel_certificate_review": "underwriting",
-        "rfp_response": "underwriting",
-    },
-}
-
-
-def _resolve_archetype(
-    industry: str | None, artifact_type: str | None,
-) -> str | None:
-    if not industry or not artifact_type:
-        return None
-    table = ARTIFACT_TYPE_TO_ARCHETYPE.get(industry.lower())
-    return table.get(artifact_type.lower()) if table else None
-
-class ReviewerSetupError(RuntimeError):
-    """Raised when the reviewer pipeline is misconfigured — specifically
-    when the generic ``system-reviewer`` YAML is not loadable from the
-    registry. Caught by :func:`review_artifact` and converted to a
-    fail-open ``ReviewerVerdict(passed=True, parse_failed=True)`` so
-    artifact delivery is never blocked, but the counter tick surfaces
-    the deploy bug.
-    """
+class ProfessionalReviewSetupError(RuntimeError):
+    """Raised when the professional-output review service cannot start."""
 
 
 class ReviewerContractError(RuntimeError):
@@ -94,15 +50,12 @@ class ReviewerContractError(RuntimeError):
 
 
 def _record_reviewer_failure_class(failure_class: str) -> None:
-    """Best-effort counter tick for Remediation A2 / Phase 2a reviewer
-    failure attribution. ``failure_class``:
-    outage_timeout | outage_network | outage_5xx | outage_other |
-    parse_failed | industry_specialist_missing | yaml_missing |
-    contradiction.
+    """Best-effort professional-review failure attribution.
 
-    PR4.G1 — the historical ``outage`` bucket is now split four ways
-    (timeout / network / 5xx / other) so a flapping provider is
-    distinguishable from a total outage on the same dashboard."""
+    ``failure_class``:
+    outage_timeout | outage_network | outage_5xx | outage_other |
+    parse_failed | setup_error | contradiction.
+    """
     try:
         from cyrenza.observability.metrics import (
             record_artifact_reviewer_failure_class,
@@ -154,84 +107,6 @@ def _classify_reviewer_outage(exc: BaseException) -> str:
     if isinstance(code, int) and 500 <= code < 600:
         return "outage_5xx"
     return "outage_other"
-
-
-def _pick_reviewer_agent_id(
-    industry: str | None,
-    artifact_type: str | None = None,
-) -> str:
-    """Resolve which reviewer YAML to load for this (industry, artifact_type).
-
-    Lookup order (T-AE Phase 0 P0.7):
-
-      1. ``system-reviewer-{industry}-{archetype}`` when the artifact_type
-         maps to an archetype in :data:`ARTIFACT_TYPE_TO_ARCHETYPE` AND
-         the archetype YAML is loaded in the registry.
-      2. the CRE vertical reviewer.
-      3. ``system-reviewer`` — the generic fallback.
-
-    The archetype layer is strictly additive — an archetype-specialist
-    that isn't loaded falls through quietly to the vertical reviewer
-    (no counter tick; that is expected during a phased archetype
-    rollout). A vertical specialist that isn't loaded DOES tick
-    ``industry_specialist_missing`` — that is a deploy bug, since every
-    vertical reviewer is supposed to ship by default.
-    """
-    if not industry:
-        return REVIEWER_AGENT_ID
-
-    try:
-        from cyrenza.agents.registry import get_registry
-        registry = get_registry()
-    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
-    except Exception:
-        registry = None
-
-    # Step 1 — archetype specialist (optional, graceful fallback).
-    archetype = _resolve_archetype(industry, artifact_type)
-    if archetype and registry is not None:
-        vertical_slug = INDUSTRY_REVIEWER_AGENT_IDS.get(industry, "").replace(
-            "system-reviewer-", "", 1,
-        )
-        if vertical_slug:
-            # agent_ids are hyphens-only (naming convention); hyphenate the
-            # archetype slug so archetype "asset_mgmt" -> "...-asset-mgmt".
-            archetype_slug = archetype.replace("_", "-")
-            archetype_agent_id = (
-                f"system-reviewer-{vertical_slug}-{archetype_slug}"
-            )
-            if registry.get(archetype_agent_id):
-                return archetype_agent_id
-            # Archetype specialist expected per the mapping but not
-            # loaded — this is NOT the same as industry_specialist_missing
-            # because the archetype layer is phased-rollout. Debug-log
-            # only; no counter tick (that would false-positive during
-            # the rollout).
-            logger.debug(
-                "reviewer_archetype_specialist_missing",
-                industry=industry,
-                artifact_type=artifact_type,
-                archetype=archetype,
-                expected_agent_id=archetype_agent_id,
-                falling_through_to=INDUSTRY_REVIEWER_AGENT_IDS.get(industry),
-            )
-
-    # Step 2 — vertical specialist.
-    specialised = INDUSTRY_REVIEWER_AGENT_IDS.get(industry)
-    if not specialised:
-        return REVIEWER_AGENT_ID
-    if registry is not None and registry.get(specialised):
-        return specialised
-
-    # Step 3 — generic fallback (vertical specialist missing).
-    _record_reviewer_failure_class("industry_specialist_missing")
-    logger.warning(
-        "reviewer_industry_specialist_missing",
-        industry=industry,
-        expected_agent_id=specialised,
-        using=REVIEWER_AGENT_ID,
-    )
-    return REVIEWER_AGENT_ID
 
 
 # Severity vocabulary — ordered low → high.
@@ -443,7 +318,8 @@ async def _one_reviewer_pass_with_tier(
             default_tier=tier,
             prior_firm_artifacts_summary=prior_firm_artifacts_summary,
         )
-    except ReviewerSetupError as e:
+    except ProfessionalReviewSetupError as e:
+        _record_reviewer_failure_class("setup_error")
         logger.error("reviewer_setup_error", error=str(e)[:300], tier=tier)
         return ReviewerVerdict(
             passed=True, parse_failed=True, reviewer_model="setup_error",
@@ -482,7 +358,9 @@ async def review_artifact(
     industry: str | None = None,
     prior_firm_artifacts_summary: str = "",
 ) -> ReviewerVerdict:
-    """Run the reviewer agent. Returns :class:`ReviewerVerdict` even
+    """Run the professional-output review service.
+
+    Returns :class:`ReviewerVerdict` even
     on failure — caller branches on ``parse_failed``.
 
     Chooses the reviewer tier per artifact type.
@@ -627,72 +505,26 @@ async def _call_reviewer(
     default_tier: str = "expert",
     prior_firm_artifacts_summary: str = "",
 ) -> tuple[str, str]:
-    """One reviewer pass. Returns (raw_text, model_used).
-
-    ``default_tier`` selects the reviewer tier when the loaded agent
-    YAML doesn't pin its own ``model_id``. R2 — caller passes the
-    tier resolved from the per-type map when the override flag is on;
-    pre-R2 behaviour (``expert``) is preserved when the flag is off."""
-    from cyrenza.agents.registry import get_registry
+    """Run one professional-output review pass."""
     from cyrenza.llm.providers import BlockDelta, stream_with_fallback
     from cyrenza.llm.registry import get_model, resolve_model
-    from cyrenza.pipeline.prompt import build_system_prompt
 
-    # Reviewers resolve their tier from the registry so concrete
-    # model-ID strings stay out of this file. Pre-R2: always
-    # ``expert``. R2: per-artifact-type map with ``expert`` pinned for
-    # high-stakes types, ``advanced`` for everything else.
-    _default_reviewer_model_id = resolve_model(default_tier).model_id
-
+    # The industry argument remains accepted while callers migrate, but this
+    # service is intentionally CRE-only and has no vertical routing layer.
+    _ = industry
     try:
-        registry = get_registry()
-    # rationale: reviewer fail-open contract; any failure degrades to review_status='not_reviewed'
+        model_id = resolve_model(default_tier).model_id
+        model = get_model(model_id)
+    # rationale: model registries can fail during startup; review is advisory
+    # and the caller must convert setup failure to not_reviewed.
     except Exception as exc:
-        _record_reviewer_failure_class("yaml_missing")
-        raise ReviewerSetupError(
-            "Agent registry is not loadable; system-reviewer YAML "
-            "cannot be resolved."
+        raise ProfessionalReviewSetupError(
+            f"Cannot resolve professional review model tier '{default_tier}'"
         ) from exc
 
-    system_prompt: str
-    model_id: str
+    system_prompt = build_professional_review_prompt(artifact_type)
     temperature = 0.0
     max_tokens = 2000
-
-    reviewer_agent_id = _pick_reviewer_agent_id(
-        industry, artifact_type=artifact_type,
-    )
-    agent = registry.get(reviewer_agent_id) if registry is not None else None
-    if agent is None:
-        # _pick_reviewer_agent_id already falls back to the generic
-        # ``system-reviewer`` when a specialist is missing. Reaching
-        # here means the GENERIC reviewer YAML is also missing — a
-        # deploy bug. Previously the module fell through to a tiny
-        # inline prompt that silently pretended to review; Remediation
-        # A6 replaces that with a typed error + counter tick so the
-        # artifact ships as ``not_reviewed`` (fail-open) rather than
-        # ``reviewed-but-by-a-toy``.
-        _record_reviewer_failure_class("yaml_missing")
-        raise ReviewerSetupError(
-            f"Reviewer agent '{reviewer_agent_id}' is not in the "
-            "registry. The generic 'system-reviewer' YAML at "
-            "cyrenza/agents/definitions/_system/reviewer.yaml MUST "
-            "be present for artifact review to function."
-        )
-    system_prompt = build_system_prompt(agent.spec, [], {})
-    model_cfg = agent.spec.get("model") or {}
-    model_id = (
-        model_cfg.get("model_id") if isinstance(model_cfg, dict) else None
-    ) or _default_reviewer_model_id
-    if isinstance(model_cfg, dict):
-        try:
-            temperature = float(model_cfg.get("temperature", 0.0))
-        except (TypeError, ValueError):
-            temperature = 0.0
-        try:
-            max_tokens = int(model_cfg.get("max_tokens", 2000))
-        except (TypeError, ValueError):
-            max_tokens = 2000
 
     user = _REVIEW_USER_TEMPLATE.format(
         artifact_type=artifact_type or "report",
@@ -705,13 +537,7 @@ async def _call_reviewer(
                "deal / property / topic — self-contradiction check is N/A)"
         )[:8_000],
     )
-    model = get_model(model_id)
-
-    # R1 — cache the reviewer system prompt. The specialist reviewer
-    # YAMLs are 6K+ chars (above the 4K cache threshold) and run on
-    # every artifact. build_cacheable_system_prompt no-ops on
-    # sub-threshold prefixes and on providers that don't advertise
-    # ``supports_prompt_cache``, so this is safe for any model.
+    # Cache the stable common prompt where the provider supports it.
     cacheable_system: Any = system_prompt
     if getattr(model, "supports_prompt_cache", False):
         from cyrenza.llm.cache_control import build_cacheable_system_prompt

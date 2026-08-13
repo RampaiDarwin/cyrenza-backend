@@ -2,7 +2,7 @@
 
 Covers:
 
-* reviewer.yaml loads as a system agent and is excluded from routing
+* professional review is independent from the skill registry
 * Reviewer module short-circuits when feature disabled
 * Output parsing — fenced JSON, missing fields, unknown severity
 * Verdict computation: passed=False whenever blocking/major present
@@ -18,7 +18,6 @@ import pytest
 
 from cyrenza.tools.artifact_synthesis.reviewer import (
     RETRY_TRIGGER_SEVERITY,
-    REVIEWER_AGENT_ID,
     SEVERITY_ORDER,
     ReviewerVerdict,
     ReviewIssue,
@@ -40,28 +39,12 @@ def test_retry_trigger_severity_is_major():
     assert RETRY_TRIGGER_SEVERITY == "major"
 
 
-def test_reviewer_agent_id_constant():
-    assert REVIEWER_AGENT_ID == "system-reviewer"
-
-
-def test_reviewer_yaml_loads_into_registry():
+def test_registry_has_no_reviewer_agents():
     from cyrenza.agents.registry import AgentRegistry
     r = AgentRegistry("cyrenza/agents/definitions")
     r.load()
-    agent = r.get("system-reviewer")
-    assert agent is not None
-    assert agent.industry == "_system"
-    assert agent.archetype == "reviewer"
-
-
-def test_reviewer_excluded_from_tenant_routing_pool():
-    from cyrenza.agents.registry import AgentRegistry
-    r = AgentRegistry("cyrenza/agents/definitions")
-    r.load()
-    pool = r.get_for_tenant()
-    assert all(a.agent_id != "system-reviewer" for a in pool)
-    # Direct lookup still works.
-    assert r.get("system-reviewer") is not None
+    assert r.count == 19
+    assert all(a.industry == "commercial_real_estate" for a in r.list_all())
 
 
 # ---------------------------------------------------------------

@@ -26,30 +26,6 @@ def _patch_empty_env_vars() -> None:
 _patch_empty_env_vars()
 
 
-# ---------------------------------------------------------------------------
-# Pure helpers — importable without instantiating the full Settings object.
-# Used by the app lifespan gate and by tests that verify the deployment-mode
-# branching.
-# ---------------------------------------------------------------------------
-
-
-def should_start_background_loops(entrypoint_mode: str) -> bool:
-    """Return True if the scheduler and connector sync engine should
-    start in this process.
-
-    Decided per ``entrypoint_mode`` (T-AE Phase 0 P0.4):
-
-      * ``"all"``    → True (legacy single-process mode)
-      * ``"worker"`` → True (this IS the worker service)
-      * ``"api"``    → False (the sibling worker service owns the loops)
-      * anything else → False (safer default; unknown modes don't
-        accidentally duplicate background work)
-
-    See :class:`Settings.entrypoint_mode` docstring for the full contract.
-    """
-    return entrypoint_mode in ("worker", "all")
-
-
 class Settings(BaseSettings):
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 
@@ -57,29 +33,11 @@ class Settings(BaseSettings):
     app_name: str = "cyrenza"
     environment: str = "development"
     debug: bool = False
-    host: str = "0.0.0.0"
+    # The API is intentionally container/network reachable; authentication and
+    # tenant isolation are enforced at the application and database boundaries.
+    host: str = "0.0.0.0"  # nosec B104
     port: int = 8000
     log_level: str = "info"
-
-    # --- Deployment mode (T-AE Phase 0 P0.4) ---
-    # Two-service deployment pattern:
-    #
-    #   "api"    — request-path only. HTTP handlers mounted. Scheduler,
-    #              connector sync engine, and ingest drain DO NOT run.
-    #              Intended for the Cloud Run service that fronts
-    #              customer traffic.
-    #   "worker" — background-path only. HTTP handlers are NOT mounted
-    #              (the FastAPI process exits immediately after
-    #              initialising the background loops). Intended for the
-    #              sibling Cloud Run service or any batch-style host.
-    #   "all"    — single-process mode. Everything runs in one FastAPI
-    #              process. Legacy default for dev + any single-instance
-    #              deployment where contention is not a concern.
-    #
-    # Production should run two services: one ``api`` and one ``worker``
-    # from the same image. Dev defaults to ``all`` so the existing
-    # ``uvicorn cyrenza.app:app`` workflow keeps working unchanged.
-    entrypoint_mode: Literal["api", "worker", "all"] = "all"
 
     # --- Database ---
     database_url: str = "postgresql+asyncpg://cyrenza:cyrenza@localhost:5432/cyrenza"
@@ -633,22 +591,6 @@ class Settings(BaseSettings):
     # --- Embedding Cache ---
     embedding_cache_maxsize: int = 10_000
 
-    # --- Email delivery (Capability 5 follow-up) ---
-    # One of ``"stub" | "smtp"``. Default stub logs "would have sent"
-    # events without any network activity; SMTP ships real messages via
-    # stdlib ``smtplib`` through any SMTP-speaking provider (SES SMTP,
-    # Postmark, Mailgun, internal relay). Missing SMTP settings while
-    # ``email_provider="smtp"`` falls back to the stub automatically with
-    # a structured warning log so deploys don't silently queue nothing.
-    email_provider: str = "stub"
-    email_smtp_host: str = ""
-    email_smtp_port: int = 587
-    email_smtp_user: str = ""
-    email_smtp_password: str = ""
-    email_smtp_starttls: bool = True
-    email_from_address: str = ""
-
-
     # --- Memory (Phase 5) ---
     # Multiplier applied to composite score when a memory matches the
     # current agent. Cross-agent memories remain visible; only ranking is
@@ -728,7 +670,7 @@ class Settings(BaseSettings):
 
     # --- Tranche 10 — Professional-Grade Deliverables (10B) ---
     # Editorial reviewer: always on. Every synthesised artifact passes
-    # through the system-reviewer agent before storage. Failed reviews
+    # through the CRE professional-output review service before storage.
     # trigger ONE retry with patch instructions; if the retry still
     # fails, the artifact ships with a visible banner of unresolved
     # issues. No flag — if you can't justify reviewing, don't ship.

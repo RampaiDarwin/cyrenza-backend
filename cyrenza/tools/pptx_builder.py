@@ -859,6 +859,9 @@ class PPTXBuilder:
     def _load_presentation(self, master_bytes: bytes | None):
         from pptx import Presentation
 
+        if master_bytes is None:
+            candidate = self.branding.get("_master_pptx_bytes")
+            master_bytes = candidate if isinstance(candidate, bytes) else None
         if master_bytes:
             try:
                 return Presentation(io.BytesIO(master_bytes))
@@ -1011,6 +1014,9 @@ class PPTXBuilder:
 
     def _resolve_logo(self) -> bytes | None:
         """Fetch the branding logo once; cache across instances."""
+        embedded = (self.branding or {}).get("_logo_bytes")
+        if isinstance(embedded, bytes):
+            return embedded
         url = (self.branding or {}).get("logo_url")
         if not url:
             return None
@@ -1051,20 +1057,9 @@ class PPTXBuilder:
             return None
 
     def _fetch_vault(self, file_id: str) -> bytes | None:
-        """Pull raw bytes for a vault file by id. Best-effort — returns None if
-        vault is unavailable or the id is unknown."""
-        try:
-            from cyrenza.vault.storage import read_file_bytes
-
-            # read_file_bytes accepts a storage_path. We can't easily resolve
-            # file_id → storage_path without a DB session here. The intended
-            # usage is `vault://<storage_path>` — callers that want file_id
-            # resolution should pre-resolve in the tool layer. Accept both.
-            return read_file_bytes(file_id)
-        # rationale: rendering best-effort; partial slide content beats no deliverable
-        except Exception as e:
-            logger.warning("pptx_asset_vault_error", ref=file_id[:120], error=str(e))
-            return None
+        """Vault assets must be pre-resolved by the async branding boundary."""
+        logger.warning("pptx_vault_asset_not_preresolved", ref=file_id[:120])
+        return None
 
     # -------------------------------------------------------------------
     # Markdown body rendering

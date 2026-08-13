@@ -1,7 +1,7 @@
 """Capability 4 — CoStar runtime connector.
 
 Paid path: CoStar Data Feed API — enterprise contract, tenant-supplied
-``api_key``. Stubbed at ``_costar_http`` for test surface.
+``api_key``. The HTTP boundary is isolated at ``_costar_http``.
 
 Free path: CoStar is uniquely hard to substitute — commercial-real-
 estate data has no canonical free API like SEC EDGAR or
@@ -10,9 +10,7 @@ CourtListener. The free fallback therefore delegates to the existing
 estate". Results aren't CoStar-grade but they're a citable starting
 point for tenants without a CoStar subscription.
 
-Design-partner rollout adds Reonomy / Crexi as additional free-
-tier fallbacks once their terms allow Cyrenza-scale automated
-queries.
+No other vendor is presented as a substitute for CoStar-grade evidence.
 """
 
 from __future__ import annotations
@@ -36,10 +34,7 @@ class CoStarConnector(BaseRuntimeConnector):
     """CoStar Data Feed runtime connector."""
 
     connector_type = "runtime:costar"
-    # CoStar is the cheapest per-call of the three ($0.20 per search)
-    # but returns the richest single-query payload (property profile
-    # + comparable sales). Daily cost adds up fast on a heavy agent
-    # turn so the guardrail still matters.
+    # Paid CRE queries remain behind the shared runtime cost guardrail.
     estimated_cost_per_query_usd = 0.20
 
     async def query_paid(

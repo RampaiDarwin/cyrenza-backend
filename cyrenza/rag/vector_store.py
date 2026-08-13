@@ -751,7 +751,7 @@ class VectorStore:
 
         dedup_ids = list(dict.fromkeys(chunk_ids))  # preserve order, drop dupes
 
-        def _sync() -> dict[str, dict[str, Any]]:
+        def _sync() -> dict[str, dict[str, Any]] | None:
             import weaviate.classes.query as wq
             collection = self._tenant_collection(
                 COLLECTION_NAME,

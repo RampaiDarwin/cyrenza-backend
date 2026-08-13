@@ -7,34 +7,19 @@
 
 Overlays [`../_shared/standard_model_card.md`](../_shared/standard_model_card.md).
 
-## 1. CRE agent roster
+## 1. Cyrenza and internal CRE skills
 
-| Agent | Archetype | Tier |
-|---|---|---|
-| cre-acquisition-pipeline | analysis | advanced |
-| cre-asset-intelligence | analysis | advanced |
-| cre-capital-markets | analysis | expert |
-| cre-investment-memo | draft | expert |
-| cre-portfolio-management | analysis | advanced |
-| cre-tenant-research | research | advanced |
-| cre-underwriting | analysis | expert |
-| cre-valuation | analysis | expert |
-| cre-zoning-compliance | research | advanced |
-| lease-review | review | advanced |
-| cre-waterfall-promote | modeling | expert |
-| cre-debt-placement | draft | expert |
-| cre-tax-abatement | analysis | expert |
+Cyrenza is the only assistant identity. Internal skill definitions support
+document intelligence, diligence, investment analysis, debt and capital,
+decision execution, asset operations, transaction lifecycle work and Firm
+Intelligence. Skill identities are not exposed as separate professionals.
 
-## 2. CRE specialist reviewers (T-AE P0.7)
+## 2. Professional output review
 
-- `system-reviewer-cre-underwriting` — underwriting memos,
-  valuation, investment thesis.
-- `system-reviewer-cre-debt` — debt placement, financing,
-  loan modification, refinance.
-- `system-reviewer-cre-asset-mgmt` — asset management,
-  leasing, property management, portfolio.
-- `system-reviewer-commercial-re` — vertical fallback.
-- `system-reviewer` — platform fallback.
+One code-owned CRE review service checks visible professional-output quality
+using an artifact-specific rubric. It is not an agent and does not authorize
+extraction, evidence, calculations, Deal readiness or approvals. Those remain
+with deterministic services and recorded professional decisions.
 
 ## 3. CRE-specific controls
 

@@ -1,6 +1,7 @@
 """Capture decision-derived CRE Firm Intelligence."""
 from __future__ import annotations
 
+from cyrenza.cre.taxonomy import DEAL_ANALYSIS_TITLES, DEAL_DECISION_LABELS
 from cyrenza.models import (
     DealDecisionPackageRow,
     DealInvestmentDecisionRow,
@@ -51,23 +52,30 @@ async def capture_decision_intelligence(
                 "conditions": list(decision.conditions or []),
                 "recommendation": package.recommendation,
             },
-            tags=["investment_committee", decision.decision],
+            tags=[
+                DEAL_DECISION_LABELS.get(deal.deal_type, "deal_decision")
+                .lower().replace(" ", "_"),
+                decision.decision,
+            ],
         ),
         FirmIntelligenceRecordRow(
             **shared,
             record_type="assumption",
-            title=f"{deal.name}: underwriting assumptions",
-            summary="Assumptions used for the authorized investment decision.",
+            title=(
+                f"{deal.name}: "
+                f"{DEAL_ANALYSIS_TITLES.get(deal.deal_type, 'Deal analysis').lower()} assumptions"
+            ),
+            summary="Assumptions used for the authorized Deal decision.",
             content=dict(underwriting.assumptions or {}),
-            tags=["underwriting", "assumptions"],
+            tags=["analysis", deal.deal_type, "assumptions"],
         ),
         FirmIntelligenceRecordRow(
             **shared,
             record_type="benchmark",
-            title=f"{deal.name}: underwriting metrics",
-            summary="Base underwriting metrics at the time of decision.",
+            title=f"{deal.name}: approved analysis metrics",
+            summary="Base analysis metrics at the time of decision.",
             content=dict(underwriting.metrics or {}),
-            tags=["underwriting", "metrics"],
+            tags=["analysis", deal.deal_type, "metrics"],
         ),
         FirmIntelligenceRecordRow(
             **shared,

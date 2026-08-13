@@ -129,6 +129,7 @@ async def test_create_organization_is_invitation_only():
         name="example-capital",
         display_name="Example Capital",
         connection_ids=("con_google", "con_enterprise"),
+        mfa_owner="identity_provider",
         logo_url="https://assets.example.com/logo.png",
     )
 
@@ -150,9 +151,23 @@ async def test_create_organization_is_invitation_only():
                 "show_as_button": True,
             },
         ],
-        "metadata": {"provisioned_by": "cyrenza"},
+        "metadata": {
+            "provisioned_by": "cyrenza",
+            "mfa_owner": "identity_provider",
+        },
         "branding": {"logo_url": "https://assets.example.com/logo.png"},
     }
+
+
+@pytest.mark.asyncio
+async def test_create_organization_rejects_unknown_mfa_owner():
+    with pytest.raises(ValueError, match="MFA owner"):
+        await auth0_management.create_organization(
+            name="example-capital",
+            display_name="Example Capital",
+            connection_ids=("con_google",),
+            mfa_owner="always",  # type: ignore[arg-type]
+        )
 
 
 @pytest.mark.asyncio

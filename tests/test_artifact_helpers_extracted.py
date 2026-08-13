@@ -134,6 +134,63 @@ class TestLoadBrandingAndTemplate:
         assert out.branding == {}
         assert out.template_row is None
 
+    async def test_vault_logo_is_resolved_to_bytes_with_tenant_boundary(self):
+        from cyrenza.models import VaultFileRow
+
+        tenant = MagicMock()
+        tenant.settings = {"branding": {"logo_url": "vault://logo-file"}}
+        logo = MagicMock(spec=VaultFileRow)
+        logo.tenant_id = "t-1"
+        logo.status = "ready"
+        logo.security_status = "clean"
+        logo.storage_path = "trusted/t-1/logo.png"
+        logo.storage_backend = "local"
+        ctx = _make_ctx()
+
+        async def get_row(_model, key):
+            return tenant if key == "t-1" else logo
+
+        ctx.db.get = AsyncMock(side_effect=get_row)
+        ctx.db.execute = AsyncMock(
+            return_value=MagicMock(scalar_one_or_none=lambda: None),
+        )
+        with patch(
+            "cyrenza.vault.storage.read_file_bytes",
+            new=AsyncMock(return_value=b"png-bytes"),
+        ) as read:
+            out = await load_branding_and_template(ctx, fmt="pptx")
+        assert out.branding["_logo_bytes"] == b"png-bytes"
+        read.assert_awaited_once_with(
+            "trusted/t-1/logo.png", backend="local",
+        )
+
+    async def test_cross_tenant_vault_logo_is_not_read(self):
+        from cyrenza.models import VaultFileRow
+
+        tenant = MagicMock()
+        tenant.settings = {"branding": {"logo_url": "vault://other-logo"}}
+        logo = MagicMock(spec=VaultFileRow)
+        logo.tenant_id = "t-other"
+        logo.status = "ready"
+        logo.security_status = "clean"
+        ctx = _make_ctx()
+
+        async def get_row(_model, key):
+            return tenant if key == "t-1" else logo
+
+        ctx.db.get = AsyncMock(side_effect=get_row)
+        ctx.db.execute = AsyncMock(
+            return_value=MagicMock(scalar_one_or_none=lambda: None),
+        )
+        with patch(
+            "cyrenza.vault.storage.read_file_bytes",
+            new=AsyncMock(),
+        ) as read:
+            out = await load_branding_and_template(ctx, fmt="pptx")
+        assert "logo_url" not in out.branding
+        assert "_logo_bytes" not in out.branding
+        read.assert_not_awaited()
+
 
 # ---------------------------------------------------------------------
 # PROV resolution

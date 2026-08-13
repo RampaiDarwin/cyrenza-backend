@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from cyrenza.cre.firm_intelligence import capture_decision_intelligence
 from cyrenza.cre.precedents import create_underwriting_precedent
+from cyrenza.cre.taxonomy import DEAL_ANALYSIS_TITLES, DEAL_DECISION_LABELS
 from cyrenza.models import (
     ArtifactProvenanceRow,
     ArtifactRow,
@@ -47,11 +48,11 @@ async def create_decision_package(
 ) -> DecisionPackageResult:
     if underwriting_run.deal_id != deal.id or underwriting_run.status != "completed":
         raise DecisionPackageConflictError(
-            "A completed underwriting run for this deal is required",
+            "A completed analysis run for this Deal is required",
         )
     if underwriting_run.review_status != "approved":
         raise DecisionPackageConflictError(
-            "The underwriting run must be approved before creating a decision package",
+            "The analysis run must be approved before creating a decision package",
         )
     scenarios = list((await session.scalars(
         select(DealUnderwritingScenarioRow)
@@ -60,7 +61,7 @@ async def create_decision_package(
     )).all())
     if {row.scenario_name for row in scenarios} != {"base", "downside", "upside"}:
         raise DecisionPackageConflictError(
-            "The underwriting run must contain base, downside, and upside scenarios",
+            "The analysis run must contain base, downside, and upside scenarios",
         )
     diligence_issues = list((await session.scalars(
         select(DealDiligenceIssueRow)
@@ -289,27 +290,19 @@ def _complete_decision_payload(*, deal, payload, scenarios, diligence_issues):
     base = scenario_by_name["base"].metrics
     downside = scenario_by_name["downside"].metrics
     completed = dict(payload)
+    analysis_title = DEAL_ANALYSIS_TITLES.get(deal.deal_type, "Deal analysis")
     if not completed.get("executive_summary"):
-        completed["executive_summary"] = (
-            f"The approved underwriting for {deal.name} supports a "
-            f"{completed['recommendation']} recommendation. The base case produces "
-            f"year-one NOI of {deal.currency} {float(base.get('net_operating_income') or 0):,.0f}, "
-            f"levered IRR of {_percent(base.get('levered_irr'))}, and an equity multiple "
-            f"of {_multiple(base.get('equity_multiple'))}. The downside case produces "
-            f"levered IRR of {_percent(downside.get('levered_irr'))}."
+        completed["executive_summary"] = _default_executive_summary(
+            deal=deal,
+            recommendation=completed["recommendation"],
+            analysis_title=analysis_title,
+            base=base,
+            downside=downside,
         )
     if not completed.get("investment_thesis"):
-        completed["investment_thesis"] = [
-            (
-                f"The approved base case generates {_percent(base.get('levered_irr'))} "
-                f"levered IRR and {_multiple(base.get('equity_multiple'))} equity multiple."
-            ),
-            (
-                f"Year-one NOI of {deal.currency} "
-                f"{float(base.get('net_operating_income') or 0):,.0f} supports a "
-                f"{_percent(base.get('going_in_cap_rate'))} going-in yield."
-            ),
-        ]
+        completed["investment_thesis"] = _default_decision_case(
+            deal=deal, base=base, downside=downside,
+        )
     if not completed.get("key_risks"):
         issue_risks = [
             {
@@ -327,12 +320,12 @@ def _complete_decision_payload(*, deal, payload, scenarios, diligence_issues):
         ]
         completed["key_risks"] = issue_risks[:20] or [{
             "risk": (
-                "Returns remain sensitive to the downside rent, vacancy, expense, "
-                "debt-rate, and exit-cap assumptions."
+                f"The {analysis_title.lower()} remains sensitive to the approved "
+                "downside assumptions and execution conditions."
             ),
             "severity": "moderate",
             "mitigant": (
-                "Retain the approved downside case as the minimum committee stress case."
+                "Retain the approved downside case as the minimum decision stress case."
             ),
         }]
     if not completed.get("conditions"):
@@ -345,12 +338,107 @@ def _complete_decision_payload(*, deal, payload, scenarios, diligence_issues):
     return completed
 
 
+def _decision_artifact_types(deal_type: str) -> tuple[str, str]:
+    return {
+        "acquisition": ("cre_investment_memo", "underwriting_memo"),
+        "refinance": ("cre_refinance_memo", "refinance_analysis_memo"),
+        "debt_placement": ("cre_credit_memo", "debt_sizing_memo"),
+        "development": ("cre_development_memo", "development_feasibility_memo"),
+        "lease_transaction": ("cre_lease_approval_memo", "lease_economics_memo"),
+        "disposition": ("cre_disposition_memo", "disposition_analysis_memo"),
+        "workout": ("cre_workout_memo", "workout_recovery_memo"),
+        "asset_review": ("cre_asset_strategy_memo", "asset_review_memo"),
+    }.get(deal_type, ("cre_decision_memo", "cre_analysis_memo"))
+
+
 def _percent(value):
     return "N/A" if value is None else f"{float(value):.2%}"
 
 
 def _multiple(value):
     return "N/A" if value is None else f"{float(value):.2f}x"
+
+
+def _default_executive_summary(
+    *, deal, recommendation, analysis_title, base, downside,
+) -> str:
+    metrics = _decision_metrics(deal.deal_type, base)
+    downside_metrics = _decision_metrics(deal.deal_type, downside)
+    return (
+        f"The approved {analysis_title.lower()} for {deal.name} supports a "
+        f"{recommendation} recommendation. The base case indicates "
+        f"{'; '.join(metrics)}. The downside case indicates "
+        f"{'; '.join(downside_metrics)}."
+    )
+
+
+def _default_decision_case(*, deal, base, downside) -> list[str]:
+    return [
+        f"Base case: {item}." for item in _decision_metrics(deal.deal_type, base)
+    ][:2] + [
+        f"Downside case: {item}."
+        for item in _decision_metrics(deal.deal_type, downside)[:1]
+    ]
+
+
+def _decision_metrics(deal_type: str, metrics: dict) -> list[str]:
+    definitions = {
+        "acquisition": (
+            ("levered_irr", "levered IRR", "percent"),
+            ("equity_multiple", "equity multiple", "ratio"),
+            ("net_operating_income", "year-one NOI", "number"),
+        ),
+        "refinance": (
+            ("recommended_loan", "recommended loan", "number"),
+            ("dscr", "DSCR", "ratio"),
+            ("net_proceeds", "net proceeds", "number"),
+        ),
+        "debt_placement": (
+            ("recommended_loan", "recommended loan", "number"),
+            ("dscr", "DSCR", "ratio"),
+            ("debt_yield", "debt yield", "percent"),
+        ),
+        "development": (
+            ("total_development_cost", "total development cost", "number"),
+            ("yield_on_cost", "yield on cost", "percent"),
+            ("development_spread", "development spread", "percent"),
+        ),
+        "lease_transaction": (
+            ("net_effective_rent_per_area_monthly", "net effective rent per area per month", "number"),
+            ("total_landlord_investment", "landlord investment", "number"),
+            ("net_present_value", "lease NPV", "number"),
+        ),
+        "disposition": (
+            ("gross_sale_price", "gross sale price", "number"),
+            ("net_sale_proceeds", "net sale proceeds", "number"),
+            ("exit_cap_rate", "exit cap rate", "percent"),
+        ),
+        "workout": (
+            ("preferred_strategy", "preferred strategy", "text"),
+            ("recovery_rate", "recovery rate", "percent"),
+            ("loss_severity", "loss severity", "percent"),
+        ),
+        "asset_review": (
+            ("implied_value", "implied value", "number"),
+            ("net_equity_value", "net equity value", "number"),
+            ("refinance_capacity", "refinance capacity", "number"),
+        ),
+    }.get(deal_type, ())
+    formatted = []
+    for key, label, kind in definitions:
+        value = metrics.get(key)
+        if value is None:
+            continue
+        if kind == "percent":
+            display = _percent(value)
+        elif kind == "ratio":
+            display = _multiple(value)
+        elif kind == "number":
+            display = f"{float(value):,.0f}"
+        else:
+            display = str(value).replace("_", " ")
+        formatted.append(f"{label} of {display}")
+    return formatted or ["the recorded base-case metrics"]
 
 
 async def _persist_ic_memo(
@@ -365,7 +453,8 @@ async def _persist_ic_memo(
 ):
     from cyrenza.vault.storage import store_artifact
 
-    title = f"{deal.name} - Investment Committee Package"
+    decision_label = DEAL_DECISION_LABELS.get(deal.deal_type, "Deal decision")
+    title = f"{deal.name} - {decision_label} Package"
     artifact_id = str(uuid.uuid4())
     file_bytes = _build_ic_memo(
         title=title,
@@ -393,7 +482,7 @@ async def _persist_ic_memo(
         storage_path=storage_path,
         size_bytes=len(file_bytes),
         download_url=download_url,
-        artifact_type="cre_investment_memo",
+        artifact_type=_decision_artifact_types(deal.deal_type)[0],
         audience="board",
         review_status="not_reviewed",
         metadata_={
@@ -432,7 +521,7 @@ async def _persist_underwriting_memo(
 ):
     from cyrenza.vault.storage import store_artifact
 
-    title = f"{deal.name} - Underwriting Memo"
+    title = f"{deal.name} - {DEAL_ANALYSIS_TITLES.get(deal.deal_type, 'Deal Analysis')} Memo"
     artifact_id = str(uuid.uuid4())
     file_bytes = _build_underwriting_memo(
         title=title,
@@ -458,7 +547,7 @@ async def _persist_underwriting_memo(
         storage_path=storage_path,
         size_bytes=len(file_bytes),
         download_url=download_url,
-        artifact_type="underwriting_memo",
+        artifact_type=_decision_artifact_types(deal.deal_type)[1],
         audience="internal",
         review_status="not_reviewed",
         metadata_={
@@ -513,7 +602,8 @@ def _build_ic_memo(
     heading = document.add_heading(title, 0)
     heading.alignment = WD_ALIGN_PARAGRAPH.CENTER
     subtitle = document.add_paragraph(
-        f"Investment Committee | {deal.currency} | Run {underwriting_run.id}",
+        f"{DEAL_DECISION_LABELS.get(deal.deal_type, 'Deal Decision')} | "
+        f"{deal.currency} | Run {underwriting_run.id}",
     )
     subtitle.alignment = WD_ALIGN_PARAGRAPH.CENTER
     document.add_heading("Recommendation", level=1)
@@ -523,14 +613,14 @@ def _build_ic_memo(
     document.add_paragraph(package.executive_summary)
 
     scenario_by_name = {row.scenario_name: row for row in scenarios}
-    document.add_heading("Underwriting Summary", level=1)
+    document.add_heading("Analysis Summary", level=1)
     _add_scenario_table(document, scenario_by_name, deal.currency)
     document.add_paragraph(
         "The live underwriting model is a separate linked XLSX artifact. "
         "This package presents the persisted outputs from the same run assumptions.",
     )
 
-    document.add_heading("Investment Thesis", level=1)
+    document.add_heading("Decision Case", level=1)
     _add_bullets(document, package.investment_thesis)
     document.add_heading("Key Risks And Mitigants", level=1)
     risk_table = document.add_table(rows=1, cols=3)
@@ -586,8 +676,9 @@ def _build_ic_memo(
         cells[1].text = source["deal_document_id"]
         cells[2].text = source["vault_file_id"]
     document.add_paragraph(
-        "This package is decision support. It does not execute or authorize an "
-        "investment. Final authority is recorded separately through the approval workflow.",
+        "This package is decision support. It does not execute or authorize a "
+        "transaction or asset decision. Final authority is recorded separately "
+        "through the approval workflow.",
     )
     output = io.BytesIO()
     document.save(output)
@@ -614,31 +705,25 @@ def _build_underwriting_memo(
     ).alignment = WD_ALIGN_PARAGRAPH.CENTER
 
     scenario_by_name = {row.scenario_name: row for row in scenarios}
-    document.add_heading("Underwriting Summary", level=1)
+    document.add_heading("Analysis Summary", level=1)
     _add_scenario_table(document, scenario_by_name, deal.currency)
-    document.add_heading("Base Case Annual Cash Flow", level=1)
-    _add_cash_flow_table(
-        document,
-        scenario_by_name["base"].metrics.get("cash_flow") or [],
-        deal.currency,
-    )
-    document.add_heading("Debt Schedule", level=1)
-    _add_debt_table(
-        document,
-        scenario_by_name["base"].metrics.get("debt_schedule") or [],
-        deal.currency,
-    )
-    document.add_heading("Lease Rollover", level=1)
-    _add_rollover_table(
-        document,
-        scenario_by_name["base"].metrics.get("lease_rollover") or [],
-        deal.currency,
-    )
+    cash_flow = scenario_by_name["base"].metrics.get("cash_flow") or []
+    if cash_flow:
+        document.add_heading("Base Case Annual Cash Flow", level=1)
+        _add_cash_flow_table(document, cash_flow, deal.currency)
+    debt_schedule = scenario_by_name["base"].metrics.get("debt_schedule") or []
+    if debt_schedule:
+        document.add_heading("Debt Schedule", level=1)
+        _add_debt_table(document, debt_schedule, deal.currency)
+    lease_rollover = scenario_by_name["base"].metrics.get("lease_rollover") or []
+    if lease_rollover:
+        document.add_heading("Lease Rollover", level=1)
+        _add_rollover_table(document, lease_rollover, deal.currency)
     document.add_heading("Diligence Issue Summary", level=1)
     _add_diligence_table(document, diligence_issues)
     document.add_heading("Review Controls", level=1)
     _add_bullets(document, [
-        f"Underwriting review: {underwriting_run.review_status}.",
+        f"Analysis review: {underwriting_run.review_status}.",
         f"Reviewed by: {underwriting_run.reviewed_by_user_id or 'Not recorded'}.",
         f"Review note: {underwriting_run.review_note or 'None'}.",
         *(underwriting_run.warnings or []),
@@ -671,8 +756,27 @@ def _add_scenario_table(document, scenarios, currency):
         ("unlevered_irr", "Unlevered IRR", "percent"),
         ("equity_multiple", "Equity Multiple", "ratio"),
         ("gross_sale_price", "Gross Sale Price", "money"),
+        ("recommended_loan", "Recommended Loan", "money"),
+        ("net_proceeds", "Net Proceeds", "money"),
+        ("total_development_cost", "Total Development Cost", "money"),
+        ("yield_on_cost", "Yield On Cost", "percent"),
+        ("development_spread", "Development Spread", "percent"),
+        ("net_effective_rent_per_area_monthly", "Net Effective Rent / Area / Month", "money"),
+        ("total_landlord_investment", "Landlord Investment", "money"),
+        ("net_present_value", "Net Present Value", "money"),
+        ("net_sale_proceeds", "Net Sale Proceeds", "money"),
+        ("preferred_strategy", "Preferred Strategy", "text"),
+        ("recovery_rate", "Recovery Rate", "percent"),
+        ("loss_severity", "Loss Severity", "percent"),
+        ("net_equity_value", "Net Equity Value", "money"),
+        ("refinance_capacity", "Refinance Capacity", "money"),
     )
     for key, label, kind in metric_labels:
+        if not any(
+            scenarios[name].metrics.get(key) is not None
+            for name in ("base", "downside", "upside")
+        ):
+            continue
         cells = table.add_row().cells
         cells[0].text = label
         for index, name in enumerate(("base", "downside", "upside"), start=1):
@@ -915,12 +1019,21 @@ def _add_bullets(document, values):
 
 
 def _snapshot_sources(snapshot):
-    for kind in ("rent_roll", "operating_statement"):
-        source = snapshot.get(kind)
-        if source:
-            yield kind, source
-    for source in snapshot.get("leases") or []:
-        yield "lease", source
+    for kind, source in (snapshot or {}).items():
+        if isinstance(source, list):
+            for item in source:
+                if isinstance(item, dict) and item.get("vault_file_id"):
+                    yield kind, item
+            continue
+        if not isinstance(source, dict):
+            continue
+        nested = source.get("sources") or []
+        if nested:
+            for item in nested:
+                if isinstance(item, dict) and item.get("vault_file_id"):
+                    yield item.get("document_kind") or kind, item
+        elif source.get("vault_file_id"):
+            yield source.get("document_kind") or kind, source
 
 
 def _slugify(value):

@@ -1,22 +1,12 @@
-"""Phase E — agent YAML lint.
+"""Production CRE skill YAML lint.
 
-Locks the Phase E (2026-05-15) contract:
-
-  * Every production specialist + reviewer YAML carries a non-empty
+  * Every production skill YAML carries a non-empty
     ``register:`` block with a first-person ``opening`` sentence
     (≥30 chars, contains an "I " / "I'll" / "I'd" / "I am" marker).
-  * Reviewer YAMLs are held to the same bar — they're agents too,
-    they should sound like collaborative peers reviewing work
-    product, not like grading rubrics.
-
-The audit's "160 textbooks → one firm with 160 specialists" framing
-is enforceable at the YAML level. Every agent YAML that ships
-production traffic must pass this test.
 
 The test scans the production agent tree (``cyrenza/agents/definitions``)
 minus the explicit non-production sub-trees (``_archive_history``,
-``_archetype_references``, ``_defaults``). The ``_system`` sub-tree
-holds the reviewer YAMLs — included; reviewers are agents too.
+``_archetype_references``, ``_defaults`` and ``_system``).
 
 A tiny allowlist exists for known exceptions (currently empty); add
 to it only with a one-line justification in the commit message.
@@ -40,6 +30,7 @@ _NON_PRODUCTION_DIRS = {
     "_archived",
     "_archetype_references",
     "_defaults",
+    "_system",
 }
 
 # Curated allowlist for known exceptions. Each entry needs a one-line
@@ -61,7 +52,7 @@ _FIRST_PERSON_RE = re.compile(
 
 def _iter_production_yaml_paths():
     """Yield every YAML path under ``cyrenza/agents/definitions`` that
-    represents a production specialist or reviewer."""
+    represents a production CRE skill."""
     if not DEFINITIONS.exists():
         return
     for path in DEFINITIONS.rglob("*.yaml"):

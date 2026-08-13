@@ -364,6 +364,11 @@ class WebSearchTool(BaseTool):
             )
             _backend_entry = BACKEND_REGISTRY.get("general")
             _requested_intent = "general"
+        if _backend_entry is None:
+            return ToolResult.error(
+                "No web-search backend is configured",
+                code=ErrorCode.PROVIDER,
+            )
         _backend = _requested_intent
 
         # T11.P1 — cache hop. Cache key is keyed on (query, backend,

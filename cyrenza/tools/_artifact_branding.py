@@ -83,6 +83,47 @@ async def load_branding_and_template(
     except Exception:
         pass
 
+    # Resolve tenant-authorized Vault branding while the async database and
+    # storage context is still available. The synchronous renderers receive
+    # bytes, never a coroutine or an unscoped storage path.
+    for reference_field, bytes_field in (
+        ("logo_url", "_logo_bytes"),
+        ("master_pptx_url", "_master_pptx_bytes"),
+    ):
+        reference = str(branding.get(reference_field) or "")
+        if not reference.startswith("vault://"):
+            continue
+        file_id = reference.removeprefix("vault://").strip()
+        if not file_id:
+            branding.pop(reference_field, None)
+            continue
+        try:
+            from cyrenza.models import VaultFileRow
+            from cyrenza.vault.storage import read_file_bytes
+
+            vault_file = await ctx.db.get(VaultFileRow, file_id)
+            if (
+                vault_file is None
+                or vault_file.tenant_id != ctx.tenant_id
+                or vault_file.status != "ready"
+                or vault_file.security_status != "clean"
+            ):
+                branding.pop(reference_field, None)
+                continue
+            branding[bytes_field] = await read_file_bytes(
+                vault_file.storage_path,
+                backend=vault_file.storage_backend,
+            )
+        # rationale: branding is optional across database, ACL, and object-storage failures; artifact rendering must continue unbranded
+        except Exception as exc:
+            logger.warning(
+                "artifact_branding_vault_asset_unavailable",
+                field=reference_field,
+                file_id=file_id,
+                error=str(exc)[:160],
+            )
+            branding.pop(reference_field, None)
+
     return BrandingResolution(branding=branding, template_row=template)
 
 

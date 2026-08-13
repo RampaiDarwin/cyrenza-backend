@@ -233,9 +233,15 @@ class TestConnectorRegistry:
         assert available[0]["connector_type"] == "stub"
 
     def test_global_registry_loads(self):
-        from cyrenza.connectors.registry import get_connector_registry
+        from cyrenza.connectors.registry import (
+            available_connector_catalog,
+            get_connector_registry,
+        )
         reg = get_connector_registry()
-        assert reg.count >= 1  # At least the built-in connectors
+        assert {
+            entry["connector_type"] for entry in available_connector_catalog()
+        } == {"gmail", "outlook", "google_drive", "onedrive", "costar"}
+        assert reg.count == 4
 
 
 # ---------------------------------------------------------------------------
@@ -299,16 +305,3 @@ class TestOAuthState:
         # Second use should fail
         with pytest.raises(ConnectorError, match="expired"):
             await validate_oauth_state(state, mock_redis)
-
-
-# ---------------------------------------------------------------------------
-# Adapter registry tests
-# ---------------------------------------------------------------------------
-
-
-class TestAdapterRegistry:
-
-    def test_global_adapter_registry_loads(self):
-        from cyrenza.adapters.registry import get_adapter_registry
-        reg = get_adapter_registry()
-        assert reg.count >= 1

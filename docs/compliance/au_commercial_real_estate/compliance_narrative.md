@@ -35,7 +35,7 @@ ten specialist agents (CRE Acquisition, CRE Underwriting, CRE Asset
 Management, Investment Memorandum, Lease Abstraction, Tenant Credit
 Analysis, Property Valuation, Market Analysis, Capital Markets
 Advisory, Portfolio Strategy) under the supervision of the
-specialist reviewer agent `system-reviewer-commercial-re`.
+CRE professional-output review service `cre-professional-output-review`.
 
 **Regulatory and professional reference framework:**
 
@@ -495,7 +495,7 @@ Australia does not have a binding AI Act. Key framework instruments:
   platform
 * PROV / WEB / FACT / CONSULT marker provenance supports
   transparency principle
-* Reviewer agent supports human-oversight principle
+* Professional-output review service supports human-oversight principle
 
 ### 9.3 Sector-Specific Considerations
 

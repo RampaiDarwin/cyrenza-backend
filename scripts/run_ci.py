@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -93,7 +94,15 @@ def _pytest(args: str) -> list[str]:
     dev box regardless of a stale .pytest_cache. The marker sets and target
     paths are identical to ci.yml.
     """
-    return [PYTHON, "-m", "pytest", *args.split(), "--tb=line", "-p", "no:cacheprovider"]
+    return [
+        PYTHON,
+        "-m",
+        "pytest",
+        *shlex.split(args),
+        "--tb=line",
+        "-p",
+        "no:cacheprovider",
+    ]
 
 
 # --------------------------------------------------------------------------- #

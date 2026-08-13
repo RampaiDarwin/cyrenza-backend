@@ -208,7 +208,7 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     memo = Document(io.BytesIO(stored["content"]))
     text = "\n".join(paragraph.text for paragraph in memo.paragraphs)
     assert "Recommendation" in text
-    assert "Underwriting Summary" in text
+    assert "Analysis Summary" in text
     assert "Approval Checkpoints" in text
     assert "Sources And Audit Trail" in text
     assert len(memo.tables) == 5
@@ -561,7 +561,7 @@ async def test_package_requires_approval_and_can_generate_decision_content(
     )
     assert generated.status_code == 201, generated.text
     package = generated.json()["package"]
-    assert "approved underwriting" in package["executive_summary"].lower()
+    assert "approved acquisition underwriting" in package["executive_summary"].lower()
     assert len(package["investment_thesis"]) >= 2
     assert package["key_risks"]
     assert generated.json()["underwriting_memo_artifact"]["artifact_id"]

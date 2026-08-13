@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import base64
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -212,6 +212,30 @@ class GmailConnector(EmailConnectorBase):
         q_string = " ".join(q_parts) or None
 
         async with httpx.AsyncClient(timeout=30) as client:
+            if resource_ids:
+                for resource_id in resource_ids:
+                    if resource_id.startswith("thread:"):
+                        thread_id = resource_id.removeprefix("thread:")
+                        thread_response = await client.get(
+                            f"{_GMAIL_API}/threads/{thread_id}",
+                            headers=headers,
+                            params={"format": "full"},
+                        )
+                        if thread_response.status_code != 200:
+                            continue
+                        for raw in (thread_response.json() or {}).get("messages") or []:
+                            yield _normalise_gmail_message(raw)
+                    else:
+                        message_id = resource_id.removeprefix("message:")
+                        message_response = await client.get(
+                            f"{_GMAIL_API}/messages/{message_id}",
+                            headers=headers,
+                            params={"format": "full"},
+                        )
+                        if message_response.status_code == 200:
+                            yield _normalise_gmail_message(message_response.json())
+                return
+
             page_token: str | None = None
             for _ in range(_GMAIL_MAX_PAGES):
                 params: dict = {"maxResults": _GMAIL_LIST_PAGE_SIZE}
@@ -254,7 +278,7 @@ class GmailConnector(EmailConnectorBase):
     # Helpers.
     # ------------------------------------------------------------------
 
-    def _auth_headers(self, credentials: dict) -> dict:
+    def _auth_headers(self, credentials: Mapping[str, Any]) -> dict[str, str]:
         access_token = (
             credentials.get("access_token")
             or credentials.get("token")

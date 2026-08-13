@@ -40,7 +40,7 @@ Acquisition, CRE Underwriting, CRE Asset Management, Investment
 Memorandum, Lease Abstraction, Tenant Credit Analysis, Property
 Valuation, Market Analysis, Capital Markets Advisory, Portfolio
 Strategy), sotto la supervisione dell'agente revisore specialistico
-`system-reviewer-commercial-re`.
+`cre-professional-output-review`.
 
 **Quadri normativi e professionali di riferimento:**
 
@@ -147,7 +147,7 @@ Gli agenti Cyrenza producono:
 documentale**. La redazione definitiva dell'atto pubblico, la sua
 firma e la sua trascrizione restano competenza esclusiva del
 notaio incaricato. Il revisore specialistico
-`system-reviewer-commercial-re` segnala come **issue bloccante**
+`cre-professional-output-review` segnala come **issue bloccante**
 qualsiasi memorandum che ometta il requisito dell'atto pubblico.
 
 ---
@@ -771,7 +771,7 @@ REA); building/condo administrators; developers; long-term holders.
   affect commercial-asset valuation
 * Heritage and landscape vincoli are pervasive in historic
   centres; due diligence essential
-* Specialist reviewer agent `system-reviewer-commercial-re`
+* CRE professional-output review service `cre-professional-output-review`
   enforces IT-specific blocking / major issues at synthesis time
 
 **Posture:**

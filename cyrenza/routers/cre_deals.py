@@ -7,24 +7,30 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
 from cyrenza.cre.deal_documents import (
     DealDocumentConflictError,
     DealDocumentTargetNotFoundError,
+    clear_deal_document_extraction,
     link_vault_file_to_deal,
+    schedule_deal_document_ingestion,
 )
 from cyrenza.cre.diligence import sync_material_variance_issues
+from cyrenza.cre.native_review_tables import has_native_table_for_document
 from cyrenza.cre.queries import (
+    deal_brief_read_model,
     deal_code_exists,
+    deal_list_signals,
     deal_transaction_summary,
     fetch_deal_documents,
-    fetch_deals,
+    fetch_deal_list,
     fetch_properties,
     property_code_exists,
 )
+from cyrenza.cre.taxonomy import DEAL_ANALYSIS_TITLES, DEAL_DECISION_LABELS
 from cyrenza.models import (
     DealDiligenceIssueRow,
     DealDocumentRow,
@@ -54,9 +60,11 @@ PropertyStatus = Literal["active", "under_contract", "owned", "disposed", "archi
 DealType = Literal[
     "acquisition",
     "refinance",
-    "development",
-    "disposition",
     "debt_placement",
+    "development",
+    "lease_transaction",
+    "disposition",
+    "workout",
     "asset_review",
 ]
 DealStage = Literal[
@@ -76,8 +84,12 @@ DocumentKind = Literal[
     "offering_memorandum",
     "rent_roll",
     "operating_statement",
+    "operating_metrics",
+    "unit_mix",
     "lease",
     "lease_amendment",
+    "lease_proposal",
+    "heads_of_terms",
     "tax_statement",
     "insurance",
     "appraisal",
@@ -85,7 +97,22 @@ DocumentKind = Literal[
     "property_condition",
     "title",
     "survey",
+    "zoning_report",
+    "purchase_sale_agreement",
+    "loan_agreement",
+    "loan_statement",
+    "lender_term_sheet",
+    "borrower_financials",
+    "default_notice",
+    "covenant_compliance",
+    "modification_proposal",
     "construction_budget",
+    "development_programme",
+    "draw_report",
+    "leasing_report",
+    "capital_plan",
+    "sale_bids",
+    "broker_correspondence",
     "other",
 ]
 
@@ -174,6 +201,17 @@ class DealDocumentCreate(_StrictModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class DealDocumentUpdate(_StrictModel):
+    document_kind: DocumentKind | None = None
+    source_party: str | None = Field(None, max_length=160)
+    as_of_date: date | None = None
+    effective_date: date | None = None
+    is_primary: bool | None = None
+    review_status: Literal[
+        "unreviewed", "approved", "corrected", "rejected",
+    ] | None = None
+
+
 class VarianceResolution(_StrictModel):
     status: Literal["resolved", "dismissed"]
     resolution: str = Field(..., min_length=1, max_length=4000)
@@ -198,7 +236,9 @@ class DiligenceIssueCreate(_StrictModel):
 class DiligenceIssueUpdate(_StrictModel):
     title: str | None = Field(None, min_length=1, max_length=255)
     severity: Literal["critical", "high", "medium", "low"] | None = None
-    status: Literal["open", "in_review", "resolved", "dismissed"] | None = None
+    status: Literal[
+        "open", "in_review", "resolved", "dismissed", "accepted_risk",
+    ] | None = None
     description: str | None = Field(None, min_length=1, max_length=10000)
     impact: str | None = Field(None, max_length=10000)
     recommendation: str | None = Field(None, max_length=10000)
@@ -208,7 +248,360 @@ class DiligenceIssueUpdate(_StrictModel):
     resolution: str | None = Field(None, max_length=10000)
 
 
-@router.post("/properties", status_code=201)
+class PropertyAddressResponse(BaseModel):
+    line_1: str | None = None
+    line_2: str | None = None
+    city: str | None = None
+    region: str | None = None
+    postal_code: str | None = None
+    country_code: str | None = None
+
+
+class PropertyResponse(BaseModel):
+    property_id: str
+    workspace_id: str
+    property_code: str | None = None
+    name: str
+    asset_class: AssetClass
+    status: PropertyStatus
+    address: PropertyAddressResponse
+    gross_leasable_area: Decimal | None = None
+    area_unit: Literal["sqm", "sqft"] | None = None
+    currency: str
+    metadata: dict[str, Any]
+    created_by_user_id: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class DealResponse(BaseModel):
+    deal_id: str
+    workspace_id: str
+    property_id: str | None = None
+    deal_code: str | None = None
+    name: str
+    deal_type: DealType
+    stage: DealStage
+    status: DealStatus
+    currency: str
+    target_price: Decimal | None = None
+    as_of_date: date | None = None
+    target_close_date: date | None = None
+    assigned_user_id: str | None = None
+    metadata: dict[str, Any]
+    created_by_user_id: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class DealCapabilitiesResponse(BaseModel):
+    workspace_role: Literal["viewer", "editor", "admin", "owner"]
+    can_create_deal: bool
+    can_edit_deal: bool
+    can_manage_documents: bool
+    can_review_tables: bool
+    can_manage_diligence: bool
+    can_run_underwriting: bool
+    can_review_underwriting: bool
+    can_run_analysis: bool
+    can_review_analysis: bool
+    can_prepare_decision: bool
+    can_decide_checkpoint: bool
+    can_finalize_decision: bool
+    can_record_outcome: bool
+    underwriting_engine: Literal[
+        "acquisition", "refinance", "debt_placement", "development",
+        "lease_transaction", "disposition", "workout", "asset_review",
+    ] | None = None
+    underwriting_unavailable_reason: str | None = None
+    analysis_title: str | None = None
+    decision_label: str | None = None
+
+
+class TableReviewPositionResponse(BaseModel):
+    total: int
+    reviewed: int
+    pending: int
+    rejected: int
+
+
+class LatestUnderwritingResponse(BaseModel):
+    run_id: str
+    status: str
+    model_artifact_id: str | None = None
+    completed_at: datetime | None = None
+
+
+class LatestDecisionPackageResponse(BaseModel):
+    package_id: str
+    status: str
+    recommendation: str
+    memo_artifact_id: str | None = None
+
+
+class FinalDecisionResponse(BaseModel):
+    decision_id: str
+    decision: Literal["approved", "declined", "conditional"]
+    decided_at: datetime
+
+
+class DealTransactionSummaryResponse(BaseModel):
+    document_count: int
+    documents_pending_extraction: int
+    documents_pending_review: int
+    table_review: dict[str, TableReviewPositionResponse]
+    open_variance_count: int
+    open_material_variance_count: int
+    open_diligence_issue_count: int
+    open_blocking_issue_count: int
+    deal_data_ready: bool
+    latest_underwriting: LatestUnderwritingResponse | None = None
+    latest_decision_package: LatestDecisionPackageResponse | None = None
+    final_decision: FinalDecisionResponse | None = None
+
+
+class PropertyMutationResponse(BaseModel):
+    property: PropertyResponse
+
+
+class PropertyListResponse(BaseModel):
+    count: int
+    properties: list[PropertyResponse]
+
+
+class DealMutationResponse(BaseModel):
+    deal: DealResponse
+    property: PropertyResponse | None = None
+    capabilities: DealCapabilitiesResponse
+
+
+class DealUpdateResponse(BaseModel):
+    deal: DealResponse
+    capabilities: DealCapabilitiesResponse
+
+
+class DealListPropertyResponse(BaseModel):
+    property_id: str
+    name: str
+    asset_class: AssetClass
+    city: str | None = None
+    region: str | None = None
+    country_code: str | None = None
+
+
+class DealListOwnerResponse(BaseModel):
+    user_id: str
+    name: str
+    email: str
+
+
+class DealListAttentionResponse(BaseModel):
+    total: int
+    material: int
+    open_material_variances: int
+    open_diligence_issues: int
+    open_blocking_issues: int
+    documents_needing_attention: int
+
+
+class DealListItemResponse(DealResponse):
+    property: DealListPropertyResponse | None = None
+    owner: DealListOwnerResponse | None = None
+    attention: DealListAttentionResponse
+    critical_date: date | None = None
+    critical_date_kind: Literal["target_close", "diligence_due"] | None = None
+    latest_activity_at: datetime
+
+
+class DealListResponse(BaseModel):
+    count: int
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    deals: list[DealListItemResponse]
+    capabilities: DealCapabilitiesResponse
+
+
+class DealOperatingSnapshotResponse(BaseModel):
+    occupancy: float | None = None
+    reported_noi: Decimal | None = None
+    rebuilt_noi: Decimal | None = None
+    gross_leasable_area: Decimal | None = None
+    area_unit: str | None = None
+
+
+class DealEvidenceReadinessResponse(BaseModel):
+    ready: bool
+    document_count: int
+    documents_pending_extraction: int
+    documents_pending_review: int
+    open_material_variance_count: int
+    open_blocking_issue_count: int
+    missing_evidence: list[str]
+
+
+class DealNextActionResponse(BaseModel):
+    code: str
+    label: str
+    environment: Literal["review", "analysis", "decision"]
+    blocking: bool
+
+
+class DealBriefResponse(BaseModel):
+    headline_metrics: dict[str, Any]
+    operating_snapshot: DealOperatingSnapshotResponse
+    investment_case: str | None = None
+    material_risks: list[Any]
+    evidence_readiness: DealEvidenceReadinessResponse
+    unresolved_assumptions: list[Any]
+    current_recommendation: str | None = None
+    approval_position: dict[str, Any]
+    next_actions: list[DealNextActionResponse]
+
+
+class DealDetailResponse(BaseModel):
+    deal: DealResponse
+    property: PropertyResponse | None = None
+    summary: DealTransactionSummaryResponse
+    brief: DealBriefResponse
+    capabilities: DealCapabilitiesResponse
+
+
+class DealBriefEnvelope(BaseModel):
+    deal: DealResponse
+    property: PropertyResponse | None = None
+    brief: DealBriefResponse
+    capabilities: DealCapabilitiesResponse
+
+
+class DealDocumentResponse(BaseModel):
+    document_id: str
+    deal_id: str
+    vault_file_id: str
+    filename: str
+    file_format: str
+    file_version: int
+    document_kind: DocumentKind
+    source_party: str | None = None
+    as_of_date: date | None = None
+    effective_date: date | None = None
+    extraction_status: str
+    review_status: str
+    is_primary: bool
+    metadata: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+
+class DealDocumentEnvelope(BaseModel):
+    document: DealDocumentResponse
+
+
+class DealDocumentListResponse(BaseModel):
+    count: int
+    documents: list[DealDocumentResponse]
+
+
+class DealVarianceSideResponse(BaseModel):
+    label: str
+    value: Any
+
+
+class DealVarianceResponse(BaseModel):
+    variance_id: str
+    deal_id: str
+    source_document_id: str | None = None
+    category: str
+    canonical_key: str | None = None
+    left: DealVarianceSideResponse
+    right: DealVarianceSideResponse
+    difference_amount: Decimal | None = None
+    difference_percent: Decimal | None = None
+    financial_impact: Decimal | None = None
+    currency: str | None = None
+    materiality: str
+    status: Literal["open", "resolved", "dismissed"]
+    resolution: str | None = None
+    resolved_by_user_id: str | None = None
+    resolved_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class DealVarianceEnvelope(BaseModel):
+    variance: DealVarianceResponse
+
+
+class DealVarianceListResponse(BaseModel):
+    count: int
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    variances: list[DealVarianceResponse]
+
+
+class DiligenceOwnerResponse(BaseModel):
+    user_id: str
+    name: str | None = None
+    email: str
+
+
+class DiligenceCapabilitiesResponse(BaseModel):
+    can_edit: bool
+    can_assign: bool
+    can_resolve: bool
+    can_dismiss: bool
+    can_accept_risk: bool
+    can_reopen: bool
+
+
+class DiligenceIssueResponse(BaseModel):
+    issue_id: str
+    deal_id: str
+    source_variance_id: str | None = None
+    title: str
+    category: str
+    severity: Literal["critical", "high", "medium", "low"]
+    status: Literal[
+        "open", "in_review", "resolved", "dismissed", "accepted_risk",
+    ]
+    description: str
+    impact: str | None = None
+    recommendation: str | None = None
+    evidence: list[dict[str, Any]]
+    owner_user_id: str | None = None
+    owner: DiligenceOwnerResponse | None = None
+    due_date: date | None = None
+    resolution: str | None = None
+    resolved_by_user_id: str | None = None
+    resolved_at: datetime | None = None
+    created_by_user_id: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    capabilities: DiligenceCapabilitiesResponse
+
+
+class DiligenceIssueEnvelope(BaseModel):
+    issue: DiligenceIssueResponse
+
+
+class DiligenceIssueListResponse(BaseModel):
+    count: int
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    issues: list[DiligenceIssueResponse]
+
+
+class DiligenceSyncResponse(BaseModel):
+    deal_id: str
+    changed: int
+
+
+@router.post("/properties", status_code=201, response_model=PropertyMutationResponse)
 async def create_property(
     body: PropertyCreate = Body(...),
     auth: AuthContext = Depends(get_current_user),
@@ -238,7 +631,7 @@ async def create_property(
     return {"property": _serialize_property(row)}
 
 
-@router.get("/properties")
+@router.get("/properties", response_model=PropertyListResponse)
 async def list_properties(
     workspace_id: str = Query(..., min_length=1),
     status: PropertyStatus | None = Query(None),
@@ -259,7 +652,7 @@ async def list_properties(
     return {"count": len(rows), "properties": [_serialize_property(row) for row in rows]}
 
 
-@router.get("/properties/{property_id}")
+@router.get("/properties/{property_id}", response_model=PropertyMutationResponse)
 async def get_property(
     property_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -269,13 +662,15 @@ async def get_property(
     return {"property": _serialize_property(row)}
 
 
-@router.post("/deals", status_code=201)
+@router.post("/deals", status_code=201, response_model=DealMutationResponse)
 async def create_deal(
     body: DealCreate = Body(...),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    await require_workspace_member(body.workspace_id, auth, session, min_role="editor")
+    member = await require_workspace_member(
+        body.workspace_id, auth, session, min_role="editor",
+    )
     property_row = None
     if body.property_id:
         property_row = await _load_property_or_404(body.property_id, auth, session)
@@ -345,33 +740,94 @@ async def create_deal(
     return {
         "deal": _serialize_deal(row),
         "property": _serialize_property(property_row) if property_row else None,
+        "capabilities": _serialize_deal_capabilities(member, row.deal_type),
     }
 
 
-@router.get("/deals")
+@router.get("/deals", response_model=DealListResponse)
 async def list_deals(
     workspace_id: str = Query(..., min_length=1),
     stage: DealStage | None = Query(None),
-    status: DealStatus | None = Query(None),
+    status: DealStatus | None = Query("active"),
+    all_statuses: bool = Query(False),
     property_id: str | None = Query(None),
-    limit: int = Query(100, ge=1, le=200),
+    deal_type: DealType | None = Query(None),
+    asset_class: AssetClass | None = Query(None),
+    owner_user_id: str | None = Query(None, max_length=36),
+    q: str | None = Query(None, min_length=2, max_length=120),
+    attention_only: bool = Query(False),
+    critical_from: date | None = Query(None),
+    critical_to: date | None = Query(None),
+    sort: Literal[
+        "latest_activity", "critical_date", "name", "target_price",
+    ] = Query("latest_activity"),
+    order: Literal["asc", "desc"] = Query("desc"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
-    rows = await fetch_deals(
+    if critical_from and critical_to and critical_from > critical_to:
+        raise HTTPException(422, "critical_from cannot exceed critical_to")
+    member = await require_workspace_member(
+        workspace_id, auth, session, min_role="viewer",
+    )
+    total, rows = await fetch_deal_list(
         session,
         tenant_id=auth.tenant_id,
         workspace_id=workspace_id,
         stage=stage,
-        status=status,
+        status=None if all_statuses else status,
         property_id=property_id,
+        deal_type=deal_type,
+        asset_class=asset_class,
+        owner_user_id=owner_user_id,
+        q=q,
+        attention_only=attention_only,
+        critical_from=critical_from,
+        critical_to=critical_to,
+        sort=sort,
+        order=order,
+        offset=offset,
         limit=limit,
     )
-    return {"count": len(rows), "deals": [_serialize_deal(row) for row in rows]}
+    deal_ids = [deal.id for deal, _property in rows]
+    signals = await deal_list_signals(
+        session,
+        tenant_id=auth.tenant_id,
+        deal_ids=deal_ids,
+    )
+    owner_ids = {
+        deal.assigned_user_id for deal, _property in rows
+        if deal.assigned_user_id
+    }
+    owners = list((await session.scalars(
+        select(UserRow).where(
+            UserRow.tenant_id == auth.tenant_id,
+            UserRow.id.in_(owner_ids),
+        ),
+    )).all()) if owner_ids else []
+    owners_by_id = {owner.id: owner for owner in owners}
+    return {
+        "count": len(rows),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(rows) < total,
+        "deals": [
+            _serialize_deal_list_item(
+                deal,
+                property_row,
+                owners_by_id.get(deal.assigned_user_id),
+                signals.get(deal.id, {}),
+            )
+            for deal, property_row in rows
+        ],
+        "capabilities": _serialize_deal_capabilities(member),
+    }
 
 
-@router.get("/deals/{deal_id}")
+@router.get("/deals/{deal_id}", response_model=DealDetailResponse)
 async def get_deal(
     deal_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -382,14 +838,58 @@ async def get_deal(
     summary = await deal_transaction_summary(
         session, tenant_id=auth.tenant_id, deal_id=row.id,
     )
+    brief = await deal_brief_read_model(
+        session,
+        tenant_id=auth.tenant_id,
+        deal=row,
+        property_row=property_row,
+        summary=summary,
+    )
+    member = await require_workspace_member(
+        row.workspace_id, auth, session, min_role="viewer",
+    )
     return {
         "deal": _serialize_deal(row),
         "property": _serialize_property(property_row) if property_row else None,
         "summary": summary,
+        "brief": brief,
+        "capabilities": _serialize_deal_capabilities(member, row.deal_type),
     }
 
 
-@router.patch("/deals/{deal_id}")
+@router.get("/deals/{deal_id}/brief", response_model=DealBriefEnvelope)
+async def get_deal_brief(
+    deal_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    row = await _load_deal_or_404(deal_id, auth, session)
+    property_row = (
+        await session.get(PropertyRow, row.property_id)
+        if row.property_id else None
+    )
+    summary = await deal_transaction_summary(
+        session, tenant_id=auth.tenant_id, deal_id=row.id,
+    )
+    brief = await deal_brief_read_model(
+        session,
+        tenant_id=auth.tenant_id,
+        deal=row,
+        property_row=property_row,
+        summary=summary,
+    )
+    member = await require_workspace_member(
+        row.workspace_id, auth, session, min_role="viewer",
+    )
+    return {
+        "deal": _serialize_deal(row),
+        "property": _serialize_property(property_row) if property_row else None,
+        "brief": brief,
+        "capabilities": _serialize_deal_capabilities(member, row.deal_type),
+    }
+
+
+@router.patch("/deals/{deal_id}", response_model=DealUpdateResponse)
 async def update_deal(
     deal_id: str,
     body: DealUpdate = Body(...),
@@ -404,10 +904,20 @@ async def update_deal(
         setattr(row, field_name, value)
     await session.commit()
     await session.refresh(row)
-    return {"deal": _serialize_deal(row)}
+    member = await require_workspace_member(
+        row.workspace_id, auth, session, min_role="editor",
+    )
+    return {
+        "deal": _serialize_deal(row),
+        "capabilities": _serialize_deal_capabilities(member, row.deal_type),
+    }
 
 
-@router.post("/deals/{deal_id}/documents", status_code=201)
+@router.post(
+    "/deals/{deal_id}/documents",
+    status_code=201,
+    response_model=DealDocumentEnvelope,
+)
 async def link_deal_document(
     deal_id: str,
     body: DealDocumentCreate = Body(...),
@@ -437,11 +947,14 @@ async def link_deal_document(
         raise HTTPException(409, str(exc)) from exc
     await session.commit()
     await session.refresh(row)
-    _schedule_document_ingestion(row, vault_file)
+    schedule_deal_document_ingestion(row, vault_file)
     return {"document": _serialize_deal_document(row, vault_file)}
 
 
-@router.get("/deals/{deal_id}/documents")
+@router.get(
+    "/deals/{deal_id}/documents",
+    response_model=DealDocumentListResponse,
+)
 async def list_deal_documents(
     deal_id: str,
     document_kind: DocumentKind | None = Query(None),
@@ -461,13 +974,96 @@ async def list_deal_documents(
     }
 
 
-@router.get("/deals/{deal_id}/variances")
+@router.patch(
+    "/deals/{deal_id}/documents/{document_id}",
+    response_model=DealDocumentEnvelope,
+)
+async def update_deal_document(
+    deal_id: str,
+    document_id: str,
+    body: DealDocumentUpdate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal = await _load_deal_or_404(deal_id, auth, session, min_role="editor")
+    row = await session.get(DealDocumentRow, document_id)
+    if (
+        row is None
+        or row.tenant_id != auth.tenant_id
+        or row.deal_id != deal.id
+    ):
+        raise HTTPException(404, "Deal document not found")
+    old_kind = row.document_kind
+    changes = body.model_dump(exclude_unset=True)
+    new_kind = changes.get("document_kind", old_kind)
+    make_primary = changes.get("is_primary") is True
+    if make_primary:
+        from cyrenza.cre.queries import clear_primary_document
+        await clear_primary_document(
+            session,
+            tenant_id=auth.tenant_id,
+            deal_id=deal.id,
+            document_kind=new_kind,
+        )
+    for field_name, value in changes.items():
+        setattr(row, field_name, value)
+    if new_kind != old_kind:
+        await clear_deal_document_extraction(session, document_id=row.id)
+        row.extraction_status = (
+            "pending"
+            if new_kind in {
+                "rent_roll", "operating_statement", "lease", "lease_amendment",
+            } or has_native_table_for_document(new_kind)
+            else "not_applicable"
+        )
+        row.review_status = "unreviewed"
+        metadata = dict(row.metadata_ or {})
+        metadata.pop("cre_extraction_error", None)
+        metadata.pop("cre_native_table_mappings", None)
+        metadata.pop("cre_native_table_counts", None)
+        row.metadata_ = metadata
+    await session.commit()
+    await session.refresh(row)
+    vault_file = await session.get(VaultFileRow, row.vault_file_id)
+    if vault_file is None:
+        raise HTTPException(409, "Canonical Vault file no longer exists")
+    if new_kind != old_kind:
+        schedule_deal_document_ingestion(row, vault_file)
+    return {"document": _serialize_deal_document(row, vault_file)}
+
+
+@router.delete("/deals/{deal_id}/documents/{document_id}", status_code=204)
+async def unlink_deal_document(
+    deal_id: str,
+    document_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> None:
+    deal = await _load_deal_or_404(deal_id, auth, session, min_role="editor")
+    row = await session.get(DealDocumentRow, document_id)
+    if (
+        row is None
+        or row.tenant_id != auth.tenant_id
+        or row.deal_id != deal.id
+    ):
+        raise HTTPException(404, "Deal document not found")
+    await clear_deal_document_extraction(session, document_id=row.id)
+    await session.delete(row)
+    await session.commit()
+
+
+@router.get(
+    "/deals/{deal_id}/variances",
+    response_model=DealVarianceListResponse,
+)
 async def list_deal_variances(
     deal_id: str,
     status: Literal["open", "resolved", "dismissed"] | None = Query("open"),
     materiality: Literal["material", "review", "unassessed"] | None = Query(None),
     category: str | None = Query(None, max_length=48),
-    limit: int = Query(200, ge=1, le=1000),
+    q: str | None = Query(None, min_length=2, max_length=120),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
@@ -482,13 +1078,35 @@ async def list_deal_variances(
         stmt = stmt.where(DealVarianceRow.materiality == materiality)
     if category:
         stmt = stmt.where(DealVarianceRow.category == category)
+    if q:
+        search = f"%{q}%"
+        stmt = stmt.where(or_(
+            DealVarianceRow.canonical_key.ilike(search),
+            DealVarianceRow.left_label.ilike(search),
+            DealVarianceRow.right_label.ilike(search),
+            DealVarianceRow.resolution.ilike(search),
+        ))
+    total = int(await session.scalar(
+        select(func.count()).select_from(stmt.order_by(None).subquery()),
+    ) or 0)
     rows = list((await session.scalars(
-        stmt.order_by(DealVarianceRow.created_at.desc()).limit(limit)
+        stmt.order_by(DealVarianceRow.created_at.desc())
+        .offset(offset).limit(limit)
     )).all())
-    return {"count": len(rows), "variances": [_serialize_variance(row) for row in rows]}
+    return {
+        "count": len(rows),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(rows) < total,
+        "variances": [_serialize_variance(row) for row in rows],
+    }
 
 
-@router.patch("/deals/{deal_id}/variances/{variance_id}")
+@router.patch(
+    "/deals/{deal_id}/variances/{variance_id}",
+    response_model=DealVarianceEnvelope,
+)
 async def resolve_deal_variance(
     deal_id: str,
     variance_id: str,
@@ -512,7 +1130,11 @@ async def resolve_deal_variance(
     return {"variance": _serialize_variance(row)}
 
 
-@router.post("/deals/{deal_id}/diligence/issues", status_code=201)
+@router.post(
+    "/deals/{deal_id}/diligence/issues",
+    status_code=201,
+    response_model=DiligenceIssueEnvelope,
+)
 async def create_diligence_issue(
     deal_id: str,
     body: DiligenceIssueCreate = Body(...),
@@ -520,7 +1142,7 @@ async def create_diligence_issue(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal_or_404(deal_id, auth, session, min_role="editor")
-    await require_workspace_member(
+    member = await require_workspace_member(
         deal.workspace_id, auth, session, min_role="editor",
     )
     await _validate_issue_owner(body.owner_user_id, auth, session)
@@ -534,18 +1156,33 @@ async def create_diligence_issue(
     session.add(row)
     await session.commit()
     await session.refresh(row)
-    return {"issue": _serialize_issue(row)}
+    owner = await session.get(UserRow, row.owner_user_id) if row.owner_user_id else None
+    return {"issue": _serialize_issue(row, member=member, owner=owner)}
 
 
-@router.get("/deals/{deal_id}/diligence/issues")
+@router.get(
+    "/deals/{deal_id}/diligence/issues",
+    response_model=DiligenceIssueListResponse,
+)
 async def list_diligence_issues(
     deal_id: str,
-    status: Literal["open", "in_review", "resolved", "dismissed"] | None = Query(None),
+    status: Literal[
+        "open", "in_review", "resolved", "dismissed", "accepted_risk",
+    ] | None = Query(None),
     severity: Literal["critical", "high", "medium", "low"] | None = Query(None),
+    category: str | None = Query(None, max_length=48),
+    owner_user_id: str | None = Query(None, max_length=36),
+    q: str | None = Query(None, min_length=2, max_length=120),
+    due_before: date | None = Query(None),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal_or_404(deal_id, auth, session)
+    member = await require_workspace_member(
+        deal.workspace_id, auth, session, min_role="viewer",
+    )
     stmt = select(DealDiligenceIssueRow).where(
         DealDiligenceIssueRow.tenant_id == auth.tenant_id,
         DealDiligenceIssueRow.deal_id == deal.id,
@@ -554,16 +1191,58 @@ async def list_diligence_issues(
         stmt = stmt.where(DealDiligenceIssueRow.status == status)
     if severity:
         stmt = stmt.where(DealDiligenceIssueRow.severity == severity)
+    if category:
+        stmt = stmt.where(DealDiligenceIssueRow.category == category)
+    if owner_user_id:
+        stmt = stmt.where(DealDiligenceIssueRow.owner_user_id == owner_user_id)
+    if due_before:
+        stmt = stmt.where(DealDiligenceIssueRow.due_date <= due_before)
+    if q:
+        search = f"%{q}%"
+        stmt = stmt.where(or_(
+            DealDiligenceIssueRow.title.ilike(search),
+            DealDiligenceIssueRow.description.ilike(search),
+            DealDiligenceIssueRow.impact.ilike(search),
+            DealDiligenceIssueRow.recommendation.ilike(search),
+        ))
+    total = int(await session.scalar(
+        select(func.count()).select_from(stmt.order_by(None).subquery()),
+    ) or 0)
     rows = list((await session.scalars(
         stmt.order_by(
             DealDiligenceIssueRow.status,
             DealDiligenceIssueRow.created_at.desc(),
-        )
+        ).offset(offset).limit(limit)
     )).all())
-    return {"count": len(rows), "issues": [_serialize_issue(row) for row in rows]}
+    owner_ids = {row.owner_user_id for row in rows if row.owner_user_id}
+    owners = list((await session.scalars(
+        select(UserRow).where(
+            UserRow.tenant_id == auth.tenant_id,
+            UserRow.id.in_(owner_ids),
+        ),
+    )).all()) if owner_ids else []
+    owners_by_id = {owner.id: owner for owner in owners}
+    return {
+        "count": len(rows),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(rows) < total,
+        "issues": [
+            _serialize_issue(
+                row,
+                member=member,
+                owner=owners_by_id.get(row.owner_user_id),
+            )
+            for row in rows
+        ],
+    }
 
 
-@router.patch("/deals/{deal_id}/diligence/issues/{issue_id}")
+@router.patch(
+    "/deals/{deal_id}/diligence/issues/{issue_id}",
+    response_model=DiligenceIssueEnvelope,
+)
 async def update_diligence_issue(
     deal_id: str,
     issue_id: str,
@@ -572,27 +1251,39 @@ async def update_diligence_issue(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal_or_404(deal_id, auth, session, min_role="editor")
+    member = await require_workspace_member(
+        deal.workspace_id, auth, session, min_role="editor",
+    )
     row = await session.get(DealDiligenceIssueRow, issue_id)
     if row is None or row.tenant_id != auth.tenant_id or row.deal_id != deal.id:
         raise HTTPException(404, "Diligence issue not found")
     changes = body.model_dump(exclude_unset=True)
+    if changes.get("status") == "accepted_risk":
+        await require_workspace_member(
+            deal.workspace_id, auth, session, min_role="admin",
+        )
     await _validate_issue_owner(changes.get("owner_user_id"), auth, session)
     for field_name, value in changes.items():
         setattr(row, field_name, value)
-    if row.status in {"resolved", "dismissed"}:
+    if row.status in {"resolved", "dismissed", "accepted_risk"}:
         if not row.resolution:
             raise HTTPException(400, "Resolution is required to close an issue")
         row.resolved_by_user_id = auth.user_id
         row.resolved_at = datetime.now(UTC)
     elif "status" in changes:
+        row.resolution = None
         row.resolved_by_user_id = None
         row.resolved_at = None
     await session.commit()
     await session.refresh(row)
-    return {"issue": _serialize_issue(row)}
+    owner = await session.get(UserRow, row.owner_user_id) if row.owner_user_id else None
+    return {"issue": _serialize_issue(row, member=member, owner=owner)}
 
 
-@router.post("/deals/{deal_id}/diligence/issues/sync")
+@router.post(
+    "/deals/{deal_id}/diligence/issues/sync",
+    response_model=DiligenceSyncResponse,
+)
 async def sync_diligence_issues(
     deal_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -717,6 +1408,123 @@ def _serialize_deal(row: DealRow) -> dict[str, Any]:
     }
 
 
+def _serialize_deal_list_item(
+    deal: DealRow,
+    property_row: PropertyRow | None,
+    owner: UserRow | None,
+    signals: dict[str, Any],
+) -> dict[str, Any]:
+    open_material_variances = int(
+        signals.get("open_material_variance_count") or 0,
+    )
+    open_diligence = int(signals.get("open_diligence_issue_count") or 0)
+    open_blocking = int(signals.get("open_blocking_issue_count") or 0)
+    document_attention = int(
+        signals.get("documents_needing_attention_count") or 0,
+    )
+    critical_dates = []
+    if deal.target_close_date:
+        critical_dates.append((deal.target_close_date, "target_close"))
+    if signals.get("next_diligence_due_date"):
+        critical_dates.append((
+            signals["next_diligence_due_date"], "diligence_due",
+        ))
+    critical_date, critical_kind = (
+        min(critical_dates, key=lambda item: item[0])
+        if critical_dates else (None, None)
+    )
+    child_activity = signals.get("latest_child_activity_at")
+    latest_activity = (
+        max(deal.updated_at, child_activity)
+        if child_activity else deal.updated_at
+    )
+    owner_profile = owner.profile if owner and isinstance(owner.profile, dict) else {}
+    owner_name = (
+        owner_profile.get("full_name")
+        or owner_profile.get("name")
+        or (owner.username if owner else None)
+        or (owner.email if owner else None)
+    )
+    return {
+        **_serialize_deal(deal),
+        "property": {
+            "property_id": property_row.id,
+            "name": property_row.name,
+            "asset_class": property_row.asset_class,
+            "city": property_row.city,
+            "region": property_row.region,
+            "country_code": property_row.country_code,
+        } if property_row else None,
+        "owner": {
+            "user_id": owner.id,
+            "name": owner_name,
+            "email": owner.email,
+        } if owner else None,
+        "attention": {
+            "total": open_material_variances + open_diligence + document_attention,
+            "material": open_material_variances + open_blocking,
+            "open_material_variances": open_material_variances,
+            "open_diligence_issues": open_diligence,
+            "open_blocking_issues": open_blocking,
+            "documents_needing_attention": document_attention,
+        },
+        "critical_date": critical_date,
+        "critical_date_kind": critical_kind,
+        "latest_activity_at": latest_activity,
+    }
+
+
+def _serialize_deal_capabilities(
+    member: Any,
+    deal_type: str | None = None,
+) -> dict[str, Any]:
+    """Return workspace-role actions; endpoint rules remain authoritative."""
+    role = str(getattr(member, "role", None) or "owner").lower()
+    if role not in {"viewer", "editor", "admin", "owner"}:
+        role = "viewer"
+    role_rank = {"viewer": 1, "editor": 2, "admin": 3, "owner": 4}[role]
+    can_edit = role_rank >= 2
+    can_administer_decision = role_rank >= 3
+    supported_engines = {
+        "acquisition", "refinance", "debt_placement", "development",
+        "lease_transaction", "disposition", "workout", "asset_review",
+    }
+    underwriting_engine = deal_type if deal_type in supported_engines else None
+    underwriting_unavailable_reason = (
+        None if deal_type is None or underwriting_engine is not None
+        else f"No deterministic underwriting engine is registered for {deal_type}."
+    )
+    can_run_analysis = can_edit and (
+        deal_type is None or underwriting_engine is not None
+    )
+    return {
+        "workspace_role": role,
+        "can_create_deal": can_edit,
+        "can_edit_deal": can_edit,
+        "can_manage_documents": can_edit,
+        "can_review_tables": can_edit,
+        "can_manage_diligence": can_edit,
+        "can_run_underwriting": can_run_analysis,
+        "can_review_underwriting": can_run_analysis,
+        "can_run_analysis": can_run_analysis,
+        "can_review_analysis": can_run_analysis,
+        "can_prepare_decision": can_edit and (
+            deal_type is None or underwriting_engine is not None
+        ),
+        "can_decide_checkpoint": can_edit,
+        "can_finalize_decision": can_administer_decision,
+        "can_record_outcome": can_edit,
+        "underwriting_engine": underwriting_engine,
+        "underwriting_unavailable_reason": underwriting_unavailable_reason,
+        "analysis_title": (
+            DEAL_ANALYSIS_TITLES.get(deal_type) if deal_type else None
+        ),
+        "decision_label": (
+            DEAL_DECISION_LABELS.get(deal_type) if deal_type else None
+        ),
+    }
+
+
 def _serialize_deal_document(
     row: DealDocumentRow, vault_file: VaultFileRow,
 ) -> dict[str, Any]:
@@ -779,7 +1587,27 @@ async def _validate_issue_owner(
         raise HTTPException(400, "Issue owner must be active in this tenant")
 
 
-def _serialize_issue(row: DealDiligenceIssueRow) -> dict[str, Any]:
+def _serialize_issue(
+    row: DealDiligenceIssueRow,
+    *,
+    member: Any | None = None,
+    owner: UserRow | None = None,
+) -> dict[str, Any]:
+    role = str(getattr(member, "role", None) or "owner").lower()
+    role_rank = {"viewer": 1, "editor": 2, "admin": 3, "owner": 4}.get(
+        role, 1,
+    )
+    can_edit = role_rank >= 2
+    is_closed = row.status in {
+        "resolved", "dismissed", "accepted_risk",
+    }
+    owner_profile = owner.profile if owner and isinstance(owner.profile, dict) else {}
+    owner_name = (
+        owner_profile.get("full_name")
+        or owner_profile.get("name")
+        or (owner.username if owner else None)
+        or (owner.email if owner else None)
+    )
     return {
         "issue_id": row.id,
         "deal_id": row.deal_id,
@@ -793,6 +1621,11 @@ def _serialize_issue(row: DealDiligenceIssueRow) -> dict[str, Any]:
         "recommendation": row.recommendation,
         "evidence": row.evidence or [],
         "owner_user_id": row.owner_user_id,
+        "owner": {
+            "user_id": owner.id,
+            "name": owner_name,
+            "email": owner.email,
+        } if owner else None,
         "due_date": row.due_date,
         "resolution": row.resolution,
         "resolved_by_user_id": row.resolved_by_user_id,
@@ -800,27 +1633,12 @@ def _serialize_issue(row: DealDiligenceIssueRow) -> dict[str, Any]:
         "created_by_user_id": row.created_by_user_id,
         "created_at": row.created_at,
         "updated_at": row.updated_at,
+        "capabilities": {
+            "can_edit": can_edit,
+            "can_assign": can_edit,
+            "can_resolve": can_edit and not is_closed,
+            "can_dismiss": can_edit and not is_closed,
+            "can_accept_risk": role_rank >= 3 and not is_closed,
+            "can_reopen": can_edit and is_closed,
+        },
     }
-
-
-def _schedule_document_ingestion(
-    document: DealDocumentRow, vault_file: VaultFileRow,
-) -> None:
-    from cyrenza.cre.source_tables import SUPPORTED_CRE_TABLE_TYPES
-    if vault_file.document_type not in SUPPORTED_CRE_TABLE_TYPES:
-        return
-    from cyrenza.observability.task_manager import spawn
-    if document.document_kind == "rent_roll":
-        from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
-        spawn("cre_rent_roll_ingest", ingest_rent_roll_document(document.id))
-    elif document.document_kind == "operating_statement":
-        from cyrenza.cre.operating_statement_ingestion import (
-            ingest_operating_statement_document,
-        )
-        spawn(
-            "cre_operating_statement_ingest",
-            ingest_operating_statement_document(document.id),
-        )
-    elif document.document_kind in {"lease", "lease_amendment"}:
-        from cyrenza.cre.lease_ingestion import ingest_lease_document
-        spawn("cre_lease_ingest", ingest_lease_document(document.id))

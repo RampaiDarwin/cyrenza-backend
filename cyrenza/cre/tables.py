@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, or_, select
 
+from cyrenza.cre.deal_documents import sync_deal_document_review_status
 from cyrenza.models import (
     DealDocumentRow,
     LeaseRecordRow,
@@ -21,6 +22,53 @@ _ALLOWED_DOCUMENT_KINDS = {
     "rent_roll": {"rent_roll"},
     "operating_statement": {"operating_statement"},
     "lease": {"lease", "lease_amendment"},
+}
+_TABLE_SEARCH_FIELDS = {
+    "rent_roll": (
+        RentRollEntryRow.record_key,
+        RentRollEntryRow.suite,
+        RentRollEntryRow.tenant_name,
+        RentRollEntryRow.guarantor_name,
+    ),
+    "operating_statement": (
+        OperatingStatementLineRow.record_key,
+        OperatingStatementLineRow.line_item,
+        OperatingStatementLineRow.normalized_category,
+    ),
+    "lease": (
+        LeaseRecordRow.record_key,
+        LeaseRecordRow.suite,
+        LeaseRecordRow.tenant_name,
+        LeaseRecordRow.guarantor_name,
+    ),
+}
+_TABLE_SORT_FIELDS = {
+    "rent_roll": {
+        "tenant_name": RentRollEntryRow.tenant_name,
+        "suite": RentRollEntryRow.suite,
+        "rentable_area": RentRollEntryRow.rentable_area,
+        "lease_expiration_date": RentRollEntryRow.lease_expiration_date,
+        "base_rent_annual": RentRollEntryRow.base_rent_annual,
+        "review_status": RentRollEntryRow.review_status,
+        "confidence": RentRollEntryRow.confidence,
+    },
+    "operating_statement": {
+        "line_item": OperatingStatementLineRow.line_item,
+        "normalized_category": OperatingStatementLineRow.normalized_category,
+        "amount": OperatingStatementLineRow.amount,
+        "normalized_amount": OperatingStatementLineRow.normalized_amount,
+        "period_end": OperatingStatementLineRow.period_end,
+        "review_status": OperatingStatementLineRow.review_status,
+        "confidence": OperatingStatementLineRow.confidence,
+    },
+    "lease": {
+        "tenant_name": LeaseRecordRow.tenant_name,
+        "suite": LeaseRecordRow.suite,
+        "rentable_area": LeaseRecordRow.rentable_area,
+        "expiration_date": LeaseRecordRow.expiration_date,
+        "review_status": LeaseRecordRow.review_status,
+        "confidence": LeaseRecordRow.confidence,
+    },
 }
 
 
@@ -80,7 +128,13 @@ async def fetch_table_rows(
     table_name: str,
     deal_document_id: str | None = None,
     review_status: str | None = None,
-) -> list:
+    filters: dict | None = None,
+    q: str | None = None,
+    sort: str,
+    order: str,
+    offset: int,
+    limit: int,
+) -> tuple[int, list]:
     model = _TABLE_MODELS[table_name]
     stmt = select(model).where(
         model.tenant_id == tenant_id,
@@ -90,7 +144,24 @@ async def fetch_table_rows(
         stmt = stmt.where(model.deal_document_id == deal_document_id)
     if review_status:
         stmt = stmt.where(model.review_status == review_status)
-    return list((await session.scalars(stmt.order_by(model.created_at, model.id))).all())
+    for field_name, value in (filters or {}).items():
+        if value is not None:
+            stmt = stmt.where(getattr(model, field_name) == value)
+    if q:
+        search = f"%{q}%"
+        stmt = stmt.where(or_(*(
+            field.ilike(search) for field in _TABLE_SEARCH_FIELDS[table_name]
+        )))
+    total = int(await session.scalar(
+        select(func.count()).select_from(stmt.order_by(None).subquery()),
+    ) or 0)
+    sort_column = _TABLE_SORT_FIELDS[table_name][sort]
+    direction = sort_column.asc() if order == "asc" else sort_column.desc()
+    direction = direction.nulls_last()
+    rows = list((await session.scalars(
+        stmt.order_by(direction, model.id).offset(offset).limit(limit),
+    )).all())
+    return total, rows
 
 
 async def load_table_row(
@@ -115,27 +186,16 @@ async def sync_document_review_status(
     table_name: str,
     deal_document_id: str,
 ) -> str:
-    """Keep a Deal document's review state consistent with its normalized rows."""
-    model = _TABLE_MODELS[table_name]
-    document = await session.get(DealDocumentRow, deal_document_id)
-    if document is None or document.tenant_id != tenant_id:
-        raise CreTableTargetNotFoundError("CRE source document not found")
-    statuses = list((await session.scalars(
-        select(model.review_status).where(
-            model.tenant_id == tenant_id,
-            model.deal_document_id == deal_document_id,
+    """Keep a source consistent across its core and native Review tables."""
+    del table_name  # retained for the stable service contract
+    try:
+        return await sync_deal_document_review_status(
+            session,
+            tenant_id=tenant_id,
+            deal_document_id=deal_document_id,
         )
-    )).all())
-    if "rejected" in statuses:
-        review_status = "rejected"
-    elif not statuses or "unreviewed" in statuses:
-        review_status = "unreviewed"
-    elif "corrected" in statuses:
-        review_status = "corrected"
-    else:
-        review_status = "approved"
-    document.review_status = review_status
-    return review_status
+    except LookupError as exc:
+        raise CreTableTargetNotFoundError(str(exc)) from exc
 
 
 def mark_row_reviewed(row, *, user_id: str, review_status: str) -> None:

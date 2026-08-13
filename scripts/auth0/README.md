@@ -38,11 +38,34 @@ Each tenant contains:
    Organization members, uses the approved workforce identity connection, and
    may request only `cyrenza:platform:operate` from the Cyrenza API.
 4. One machine-to-machine application for firm identity lifecycle operations.
-5. The Post Login Action in `post_login_identity_claims.js`.
+5. The Post Login Actions in `post_login_mfa_policy.js` and
+   `post_login_identity_claims.js`.
 6. Approved social or enterprise identity connections.
 7. One Auth0 Organization for each Cyrenza customer firm.
 8. Before cross-firm operations are enabled outside local development, a
    separate Cyrenza workforce Organization for platform operators.
+
+## Authentication And MFA Ownership
+
+Cyrenza uses one authentication authority per Organization. Enterprise
+connections such as Google Workspace, Microsoft Entra ID, Okta, SAML, and OIDC
+own primary authentication and MFA for their users. Auth0 brokers that verified
+identity into Cyrenza and must not add a duplicate OTP challenge.
+
+The Auth0 tenant-wide MFA policy is `Never`. The Post Login Action in
+`post_login_mfa_policy.js` enforces the Organization metadata written during
+provisioning:
+
+- `mfa_owner=identity_provider`: do not add an Auth0 MFA challenge.
+- `mfa_owner=auth0`: require an enrolled Auth0 factor and allow remembered
+  browsers.
+- missing or unknown metadata: deny login instead of silently weakening MFA.
+
+The Cyrenza workforce Organization uses `mfa_owner=auth0`. Customer firms using
+federated enterprise identity use `mfa_owner=identity_provider`. A firm using an
+Auth0-managed database or passwordless connection must use `mfa_owner=auth0`.
+OTP is a recovery-compatible factor, not the default experience; WebAuthn or a
+platform authenticator is preferred for Auth0-managed MFA.
 
 The development workforce boundary is bootstrapped once with:
 
@@ -79,7 +102,7 @@ operator. It performs one governed transaction:
 1. Validate the firm name, unique slug, owner work email, discovery domains,
    plan, logo, and approved Auth0 connection IDs.
 2. Create the Auth0 Organization with automatic membership and public signup
-   disabled.
+   disabled, including its explicit MFA owner.
 3. Register each discovery domain as pending and return its Auth0 DNS TXT
    verification instructions. A domain cannot route login until Auth0 verifies
    the DNS record.

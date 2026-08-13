@@ -58,8 +58,12 @@ class RiskFinding:
     annual_impact: float | None = None   # signed vs underwritten NOI (overstatement > 0)
     value_at_cap_impact: float | None = None
 
-    def to_row(self) -> dict:
-        out = {"code": self.code, "severity": self.severity, "message": self.message}
+    def to_row(self) -> dict[str, str | float]:
+        out: dict[str, str | float] = {
+            "code": self.code,
+            "severity": self.severity,
+            "message": self.message,
+        }
         if self.annual_impact is not None:
             out["annual_impact"] = round(self.annual_impact, 2)
         if self.value_at_cap_impact is not None:

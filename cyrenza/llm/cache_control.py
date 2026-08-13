@@ -112,6 +112,8 @@ def cacheable_system_blocks(
     Caching is Anthropic-only; OpenAI / Google never reach this — their
     providers flatten via :func:`coerce_system_prompt_to_text`.
     """
+    if system_prompt is None:
+        return ""
     if not isinstance(system_prompt, str) or not system_prompt.strip():
         return system_prompt
 

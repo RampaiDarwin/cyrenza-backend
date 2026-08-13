@@ -105,6 +105,24 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
     }
     assert summary["latest_underwriting"] is None
     assert summary["final_decision"] is None
+    brief = detail.json()["brief"]
+    assert brief["headline_metrics"] == {}
+    assert brief["evidence_readiness"]["ready"] is False
+    assert brief["evidence_readiness"]["missing_evidence"] == [
+        "rent_roll", "operating_statement",
+    ]
+    assert [action["code"] for action in brief["next_actions"]] == [
+        "add_missing_evidence", "run_analysis",
+    ]
+    focused_brief = await test_client.get(
+        f"/v1/deals/{deal['deal_id']}/brief", headers=auth_headers(),
+    )
+    assert focused_brief.status_code == 200
+    assert focused_brief.json()["brief"] == brief
+    capabilities = detail.json()["capabilities"]
+    assert capabilities["workspace_role"] == "owner"
+    assert capabilities["can_review_tables"] is True
+    assert capabilities["can_finalize_decision"] is True
 
     updated = await test_client.patch(
         f"/v1/deals/{deal['deal_id']}",
@@ -123,6 +141,146 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
     assert listed.status_code == 200
     assert listed.json()["count"] == 1
     assert listed.json()["deals"][0]["deal_id"] == deal["deal_id"]
+    assert listed.json()["capabilities"]["can_create_deal"] is True
+
+
+@pytest.mark.asyncio
+async def test_deal_openapi_uses_named_response_contracts(test_client) -> None:
+    schema = test_client._transport.app.openapi()
+
+    detail_schema = schema["paths"]["/v1/deals/{deal_id}"]["get"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]
+    list_schema = schema["paths"]["/v1/deals"]["get"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]
+
+    assert detail_schema["$ref"].endswith("/DealDetailResponse")
+    assert list_schema["$ref"].endswith("/DealListResponse")
+
+
+@pytest.mark.asyncio
+async def test_deal_list_is_a_paginated_cre_read_model(test_client) -> None:
+    from datetime import date
+
+    from cyrenza.models import (
+        DealDiligenceIssueRow,
+        DealDocumentRow,
+        DealRow,
+        DealVarianceRow,
+        VaultFileRow,
+    )
+
+    property_row = await _create_property(test_client)
+    deal = await _create_deal(test_client, property_row["property_id"])
+    factory = _session_factory_from(test_client)
+    async with factory() as session:
+        deal_row = await session.get(DealRow, deal["deal_id"])
+        deal_row.assigned_user_id = "test-user-123"
+        deal_row.target_close_date = date(2026, 9, 30)
+        vault_file = VaultFileRow(
+            id="deal-list-pending-file",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            filename="Pending Environmental Report.pdf",
+            document_type="pdf",
+            size_bytes=100,
+            storage_path="test/pending-environmental.pdf",
+            status="ready",
+            security_status="clean",
+            owner_id="test-user-123",
+        )
+        document = DealDocumentRow(
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            deal_id=deal_row.id,
+            vault_file_id=vault_file.id,
+            document_kind="environmental",
+            extraction_status="pending",
+            review_status="unreviewed",
+            linked_by_user_id="test-user-123",
+        )
+        variance = DealVarianceRow(
+            tenant_id="test-tenant-456",
+            deal_id=deal_row.id,
+            category="operating_statement",
+            canonical_key="net_operating_income",
+            left_label="Reported NOI",
+            right_label="Rebuilt NOI",
+            left_value={"value": 10_000_000},
+            right_value={"value": 9_000_000},
+            materiality="material",
+            status="open",
+        )
+        issue = DealDiligenceIssueRow(
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            deal_id=deal_row.id,
+            title="Environmental report remains outstanding",
+            category="environmental",
+            severity="high",
+            status="open",
+            description="The Phase I environmental report is not available.",
+            due_date=date(2026, 8, 15),
+        )
+        session.add_all([vault_file, document, variance, issue])
+        await session.commit()
+
+    listed = await test_client.get(
+        "/v1/deals",
+        headers=auth_headers(),
+        params={
+            "workspace_id": "test-ws-001",
+            "q": "Harbour Exchange",
+            "deal_type": "acquisition",
+            "asset_class": "office",
+            "owner_user_id": "test-user-123",
+            "attention_only": True,
+            "critical_from": "2026-08-01",
+            "critical_to": "2026-10-01",
+            "offset": 0,
+            "limit": 1,
+        },
+    )
+    assert listed.status_code == 200, listed.text
+    payload = listed.json()
+    assert payload["count"] == 1
+    assert payload["total"] == 1
+    assert payload["offset"] == 0
+    assert payload["limit"] == 1
+    assert payload["has_more"] is False
+    item = payload["deals"][0]
+    assert item["property"] == {
+        "property_id": property_row["property_id"],
+        "name": "Harbour Exchange",
+        "asset_class": "office",
+        "city": "Cape Town",
+        "region": None,
+        "country_code": "ZA",
+    }
+    assert item["owner"]["name"] == "testuser"
+    assert item["attention"] == {
+        "total": 3,
+        "material": 2,
+        "open_material_variances": 1,
+        "open_diligence_issues": 1,
+        "open_blocking_issues": 1,
+        "documents_needing_attention": 1,
+    }
+    assert item["critical_date"] == "2026-08-15"
+    assert item["critical_date_kind"] == "diligence_due"
+    assert item["latest_activity_at"]
+
+    invalid_period = await test_client.get(
+        "/v1/deals",
+        headers=auth_headers(),
+        params={
+            "workspace_id": "test-ws-001",
+            "critical_from": "2026-10-01",
+            "critical_to": "2026-08-01",
+        },
+    )
+    assert invalid_period.status_code == 422
 
 
 @pytest.mark.asyncio

@@ -446,15 +446,8 @@ class DelegateAgentTool(BaseTool):
             if target_tool_ids else None
         )
 
-        # Compute consultation_id BEFORE the loop. The id is
-        # deterministic over (tenant, from, to, sub_question,
-        # created_at); we freeze created_at here and reuse it at
-        # persistence time so the agent_handoff event carries the
-        # same id as the persisted row. (The pre-Phase-D start/delta/
-        # stop streaming emits that used to live here were removed
-        # 2026-06-12 — the methods never existed on ToolContext and
-        # every call AttributeError'd into a best-effort pass; the
-        # post-completion agent_handoff bridge is the live surface.)
+        # The consultation identifier is deterministic over the request and
+        # reused by persistence and provenance.
         created_at = datetime.now(UTC)
         consultation_id = _compute_consultation_id(
             tenant_id=ctx.tenant_id,
@@ -526,9 +519,7 @@ class DelegateAgentTool(BaseTool):
                 f"Consulted agent '{agent_id}' returned empty response"
             )
 
-        # ``consultation_id`` was computed pre-loop so the persisted
-        # row and the agent_handoff event share the same id. No
-        # recomputation here.
+        # ``consultation_id`` was computed before execution and is reused here.
         duration_ms = int((perf_counter() - start) * 1000)
         tokens_used = int(loop_result.input_tokens + loop_result.output_tokens)
 
@@ -609,14 +600,6 @@ class DelegateAgentTool(BaseTool):
 
         # --- Return envelope. ----------------------------------------
         marker = f"[CONSULT:{consultation_id}:{from_agent}:{agent_id}]"
-        # Phase D (2026-05-15) — emit a structured ``agent_handoff``
-        # payload alongside the standard return shape. The dialogue-
-        # bridge hook in ``_tool_execution`` reads ``_agent_handoff``
-        # and emits an ``agent_handoff`` SSE event so the FE renders
-        # the consultation as a nested sub-thread under the calling
-        # assistant message rather than a plain "another tool ran"
-        # bullet. Failure to emit is non-fatal — the persisted
-        # AgentConsultationRow remains the durable record.
         return ToolResult.success({
             "agent_id": agent_id,
             "agent_name": target.name,
@@ -628,20 +611,6 @@ class DelegateAgentTool(BaseTool):
             "caveats": consultation.caveats,
             "tokens_used": tokens_used,
             "status": status,
-            "_agent_handoff": {
-                "consultation_id": consultation_id,
-                "from_agent_id": from_agent,
-                "to_agent_id": agent_id,
-                "from_agent_name": from_agent,
-                "to_agent_name": target.name or agent_id,
-                "sub_question": sub_question,
-                "answer_summary": consultation.answer or "",
-                "confidence": consultation.confidence,
-                "caveats": list(consultation.caveats or []),
-                "evidence_marker_ids": list(consultation.sources or []),
-                "tokens_used": tokens_used,
-                "status": status,
-            },
         })
 
 

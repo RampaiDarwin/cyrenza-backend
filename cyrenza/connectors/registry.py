@@ -13,6 +13,14 @@ from cyrenza.connectors.base import BaseConnector
 
 logger = structlog.get_logger(__name__)
 
+_COSTAR_CATALOG_ENTRY = {
+    "connector_type": "costar",
+    "display_name": "CoStar",
+    "auth_method": "api_key",
+    "required_scopes": [],
+    "capability": "runtime_cre_data",
+}
+
 
 class ConnectorRegistry:
     """Registry of available connector types."""
@@ -91,7 +99,10 @@ def _safe_register(module_path: str, class_name: str) -> None:
         import importlib
         mod = importlib.import_module(module_path)
         cls = getattr(mod, class_name)
-        _registry.register(cls)
+        registry = _registry
+        if registry is None:
+            raise RuntimeError("Connector registry is not initialized")
+        registry.register(cls)
     except (ImportError, AttributeError) as e:
         logger.debug("connector_registration_skipped", module=module_path, error=str(e)[:200])
 
@@ -102,3 +113,12 @@ def get_connector_registry() -> ConnectorRegistry:
     if _registry is None:
         _registry = init_connector_registry()
     return _registry
+
+
+def available_connector_catalog() -> list[dict[str, Any]]:
+    """Return the exact five CRE-relevant connected sources."""
+    sync_sources = [
+        {**entry, "capability": "deal_evidence"}
+        for entry in get_connector_registry().list_available()
+    ]
+    return [*sync_sources, dict(_COSTAR_CATALOG_ENTRY)]

@@ -1,6 +1,7 @@
 """CRE investment-committee package, approval, and decision APIs."""
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
@@ -79,7 +80,99 @@ class FinalDecision(_StrictModel):
         return self
 
 
-@router.post("/deals/{deal_id}/decision-packages", status_code=201)
+class DecisionPackageResponse(BaseModel):
+    package_id: str
+    deal_id: str
+    underwriting_run_id: str
+    status: str
+    recommendation: Literal["approve", "decline", "conditional"]
+    executive_summary: str
+    investment_thesis: list[str]
+    key_risks: list[RiskInput]
+    conditions: list[str]
+    memo_artifact_id: str | None = None
+    underwriting_memo_artifact_id: str | None = None
+    error: str | None = None
+    submitted_by_user_id: str | None = None
+    submitted_at: datetime | None = None
+    finalized_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ApprovalCheckpointResponse(BaseModel):
+    checkpoint_id: str
+    sequence: int
+    name: str
+    required_role: str | None = None
+    assigned_user_id: str | None = None
+    status: Literal["pending", "approved", "declined", "conditional"]
+    decision_note: str | None = None
+    conditions: list[str]
+    decided_by_user_id: str | None = None
+    decided_at: datetime | None = None
+
+
+class InvestmentDecisionResponse(BaseModel):
+    decision_id: str
+    decision_package_id: str
+    underwriting_run_id: str
+    decision: Literal["approved", "declined", "conditional"]
+    rationale: str
+    conditions: list[str]
+    decided_by_user_id: str
+    decided_at: datetime
+
+
+class DecisionArtifactResponse(BaseModel):
+    artifact_id: str
+    deal_id: str | None = None
+    title: str
+    format: str
+    size_bytes: int
+    download_url: str | None = None
+    metadata: dict[str, Any]
+
+
+class DecisionCapabilitiesResponse(BaseModel):
+    can_edit_package: bool
+    can_submit: bool
+    can_decide_checkpoint: bool
+    can_finalize: bool
+    can_record_outcome: bool
+
+
+class DecisionPackageDetailResponse(BaseModel):
+    package: DecisionPackageResponse
+    checkpoints: list[ApprovalCheckpointResponse]
+    decision: InvestmentDecisionResponse | None = None
+    artifact: DecisionArtifactResponse | None = None
+    underwriting_memo_artifact: DecisionArtifactResponse | None = None
+    capabilities: DecisionCapabilitiesResponse
+
+
+class DecisionPackageListResponse(BaseModel):
+    count: int
+    packages: list[DecisionPackageResponse]
+
+
+class CheckpointDecisionResponse(BaseModel):
+    package: DecisionPackageResponse
+    checkpoint: ApprovalCheckpointResponse
+    capabilities: DecisionCapabilitiesResponse
+
+
+class FinalDecisionResponse(BaseModel):
+    package: DecisionPackageResponse
+    decision: InvestmentDecisionResponse
+    capabilities: DecisionCapabilitiesResponse
+
+
+@router.post(
+    "/deals/{deal_id}/decision-packages",
+    status_code=201,
+    response_model=DecisionPackageDetailResponse,
+)
 async def submit_decision_package(
     deal_id: str,
     body: DecisionPackageCreate = Body(...),
@@ -105,17 +198,31 @@ async def submit_decision_package(
         )
     except DecisionPackageConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
+    member = await require_workspace_member(
+        deal.workspace_id, auth, session, min_role="editor",
+    )
     return {
         "package": _serialize_package(result.package),
         "checkpoints": [_serialize_checkpoint(row) for row in result.checkpoints],
+        "decision": None,
         "artifact": _serialize_artifact(result.artifact),
         "underwriting_memo_artifact": _serialize_artifact(
             result.underwriting_memo_artifact
         ),
+        "capabilities": _decision_capabilities(
+            member=member,
+            user_id=auth.user_id,
+            package=result.package,
+            checkpoints=result.checkpoints,
+            decision=None,
+        ),
     }
 
 
-@router.get("/deals/{deal_id}/decision-packages")
+@router.get(
+    "/deals/{deal_id}/decision-packages",
+    response_model=DecisionPackageListResponse,
+)
 async def list_decision_packages(
     deal_id: str,
     limit: int = Query(50, ge=1, le=200),
@@ -135,7 +242,10 @@ async def list_decision_packages(
     return {"count": len(rows), "packages": [_serialize_package(row) for row in rows]}
 
 
-@router.get("/deals/{deal_id}/decision-packages/{package_id}")
+@router.get(
+    "/deals/{deal_id}/decision-packages/{package_id}",
+    response_model=DecisionPackageDetailResponse,
+)
 async def get_decision_package(
     deal_id: str,
     package_id: str,
@@ -143,7 +253,7 @@ async def get_decision_package(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session)
-    await require_workspace_member(
+    member = await require_workspace_member(
         deal.workspace_id, auth, session, min_role="viewer",
     )
     package = await _load_package(package_id, deal, auth, session)
@@ -170,11 +280,19 @@ async def get_decision_package(
             _serialize_artifact(underwriting_memo_artifact)
             if underwriting_memo_artifact else None
         ),
+        "capabilities": _decision_capabilities(
+            member=member,
+            user_id=auth.user_id,
+            package=package,
+            checkpoints=checkpoints,
+            decision=decision,
+        ),
     }
 
 
 @router.patch(
     "/deals/{deal_id}/decision-packages/{package_id}/checkpoints/{checkpoint_id}",
+    response_model=CheckpointDecisionResponse,
 )
 async def decide_checkpoint(
     deal_id: str,
@@ -211,13 +329,26 @@ async def decide_checkpoint(
     await session.commit()
     await session.refresh(package)
     await session.refresh(checkpoint)
+    member = await require_workspace_member(
+        deal.workspace_id, auth, session, min_role="editor",
+    )
     return {
         "package": _serialize_package(package),
         "checkpoint": _serialize_checkpoint(checkpoint),
+        "capabilities": _decision_capabilities(
+            member=member,
+            user_id=auth.user_id,
+            package=package,
+            checkpoints=checkpoints,
+            decision=None,
+        ),
     }
 
 
-@router.post("/deals/{deal_id}/decision-packages/{package_id}/finalize")
+@router.post(
+    "/deals/{deal_id}/decision-packages/{package_id}/finalize",
+    response_model=FinalDecisionResponse,
+)
 async def finalize_decision_package(
     deal_id: str,
     package_id: str,
@@ -240,9 +371,20 @@ async def finalize_decision_package(
     except DecisionPackageConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
     await session.refresh(package)
+    checkpoints = await _checkpoints(session, package.id)
+    member = await require_workspace_member(
+        deal.workspace_id, auth, session, min_role="admin",
+    )
     return {
         "package": _serialize_package(package),
         "decision": _serialize_decision(decision),
+        "capabilities": _decision_capabilities(
+            member=member,
+            user_id=auth.user_id,
+            package=package,
+            checkpoints=checkpoints,
+            decision=decision,
+        ),
     }
 
 
@@ -271,6 +413,31 @@ async def _checkpoints(session, package_id):
         .where(DealApprovalCheckpointRow.decision_package_id == package_id)
         .order_by(DealApprovalCheckpointRow.sequence)
     )).all())
+
+
+def _decision_capabilities(
+    *, member, user_id, package, checkpoints, decision,
+) -> dict[str, bool]:
+    role = str(getattr(member, "role", None) or "viewer").lower()
+    rank = {"viewer": 1, "editor": 2, "admin": 3, "owner": 4}.get(
+        role, 1,
+    )
+    pending_for_user = any(
+        row.status == "pending" and row.assigned_user_id == user_id
+        for row in checkpoints
+    )
+    final_exists = decision is not None
+    return {
+        "can_edit_package": rank >= 2 and package.status == "draft",
+        "can_submit": rank >= 2 and package.status == "draft",
+        "can_decide_checkpoint": rank >= 2 and pending_for_user,
+        "can_finalize": (
+            rank >= 3
+            and package.status == "ready_for_decision"
+            and not final_exists
+        ),
+        "can_record_outcome": rank >= 2 and final_exists,
+    }
 
 
 def _serialize_package(row):

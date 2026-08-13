@@ -1,9 +1,4 @@
-"""Phase 2 — AgentSpec schema tests.
-
-Covers the tightened validator (min 2 few-shot) and the new optional fields
-(persona, narration_templates, collaboration_rules). Also runs every YAML
-in the repo through AgentSpec to catch drift at merge time.
-"""
+"""Internal CRE skill schema tests."""
 
 from __future__ import annotations
 
@@ -17,13 +12,7 @@ DEFINITIONS_ROOT = Path("cyrenza/agents/definitions")
 
 
 def _all_agent_yamls() -> list[Path]:
-    """Return only USER-FACING agent YAMLs.
-
-    Tranche 10: agents under ``_system/`` are internal (e.g.
-    ``system-reviewer``) and don't carry the same schema requirements
-    as the customer-facing fleet — no narration_templates, no
-    persona, etc. Skip them in fleet-iteration tests.
-    """
+    """Return production CRE skill definitions only."""
     _skip = {"_system", "_archive_history", "_archetype_references",
              "_defaults", "_archived"}
     return sorted(
@@ -33,25 +22,20 @@ def _all_agent_yamls() -> list[Path]:
 
 
 class TestSchemaFields:
-    def test_persona_model_parses(self):
-        from cyrenza.agents.spec import Persona
+    def test_professional_stance_model_parses(self):
+        from cyrenza.agents.spec import ProfessionalStance
 
-        p = Persona(
-            title="Senior Analyst",
-            years_experience=12,
-            credentials=["CFA"],
+        p = ProfessionalStance(
+            title="Institutional CRE analysis",
             voice="peer-to-peer",
         )
-        assert p.title == "Senior Analyst"
-        assert p.years_experience == 12
+        assert p.title == "Institutional CRE analysis"
 
-    def test_persona_tolerates_missing_fields(self):
-        from cyrenza.agents.spec import Persona
+    def test_professional_stance_tolerates_missing_fields(self):
+        from cyrenza.agents.spec import ProfessionalStance
 
-        p = Persona()  # all defaults
+        p = ProfessionalStance()
         assert p.title == ""
-        assert p.years_experience is None
-        assert p.credentials == []
 
     def test_agentspec_accepts_new_fields(self):
         from cyrenza.agents.spec import AgentSpec, FewShotExample
@@ -60,7 +44,7 @@ class TestSchemaFields:
             agent_id="test-agent",
             name="Test",
             industry="commercial_real_estate",
-            persona={"title": "Senior Analyst", "years_experience": 10},
+            professional_stance={"title": "Institutional CRE analysis"},
             narration_templates={"vault_search": "Let me pull {x}…"},
             collaboration_rules=["Rule 1", "Rule 2"],
             few_shot_examples=[
@@ -68,8 +52,8 @@ class TestSchemaFields:
                 FewShotExample(user="q2", response="a2"),
             ],
         )
-        assert spec.persona is not None
-        assert spec.persona.title == "Senior Analyst"
+        assert spec.professional_stance is not None
+        assert spec.professional_stance.title == "Institutional CRE analysis"
         assert spec.narration_templates["vault_search"].startswith("Let me pull")
         assert len(spec.collaboration_rules) == 2
 
@@ -176,21 +160,21 @@ class TestRepoYamlValidation:
             f"{len(errors)} YAML(s) failed validation:\n" + "\n".join(errors[:5])
         )
 
-    def test_every_yaml_has_persona_block_after_refresh(self):
-        """Every active YAML should carry a non-empty tool-usage guidance
-        persona block. This guards against future additions skipping the
-        refresh step."""
+    def test_every_yaml_has_professional_stance_without_persona_claims(self):
         files = _all_agent_yamls()
         missing: list[str] = []
         for f in files:
             with open(f) as fh:
                 spec = yaml.safe_load(fh) or {}
-            p = spec.get("persona") or {}
-            if not isinstance(p, dict) or not p.get("title"):
+            stance = spec.get("professional_stance") or {}
+            if not isinstance(stance, dict) or not stance.get("title"):
                 missing.append(str(f))
+            assert "persona" not in spec, f"{f} contains a fictional persona"
+            assert "years_experience" not in stance
+            assert "credentials" not in stance
         assert not missing, (
-            f"{len(missing)} agent(s) missing a persona.title — run "
-            "agent YAMLs:\n" + "\n".join(missing[:5])
+            f"{len(missing)} skill(s) missing professional_stance.title:\n"
+            + "\n".join(missing[:5])
         )
 
     def test_every_yaml_has_narration_templates(self):

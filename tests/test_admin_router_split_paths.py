@@ -28,10 +28,6 @@ EXPECTED_ROUTES: set[tuple[str, str]] = {
     ("DELETE", "/admin/templates/overrides/{artifact_type}"),
     ("GET", "/admin/templates/house-style"),
     ("PUT", "/admin/templates/house-style"),
-    # tenants.py — provider-override (region/compliance pinning, migration 064)
-    ("GET", "/admin/tenants/{tenant_id}/provider-override"),
-    ("PUT", "/admin/tenants/{tenant_id}/provider-override"),
-    ("DELETE", "/admin/tenants/{tenant_id}/provider-override"),
     # walls.py — ethical-wall (Chinese-wall) CRUD + membership
     ("GET", "/admin/walls"),
     ("POST", "/admin/walls"),

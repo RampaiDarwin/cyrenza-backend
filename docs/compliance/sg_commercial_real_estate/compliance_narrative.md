@@ -35,7 +35,7 @@ ten specialist agents (CRE Acquisition, CRE Underwriting, CRE Asset
 Management, Investment Memorandum, Lease Abstraction, Tenant Credit
 Analysis, Property Valuation, Market Analysis, Capital Markets
 Advisory, Portfolio Strategy) under the supervision of the
-specialist reviewer agent `system-reviewer-commercial-re`.
+CRE professional-output review service `cre-professional-output-review`.
 
 **Regulatory and professional reference framework:**
 
@@ -431,7 +431,7 @@ Key framework instruments:
   governance for MAS-regulated tenants
 * PROV / WEB / FACT / CONSULT marker provenance supports
   transparency requirement
-* Reviewer agent supports human-oversight expectation
+* Professional-output review service supports human-oversight expectation
 
 ### 9.3 Sector-Specific Considerations
 

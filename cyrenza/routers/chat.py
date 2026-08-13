@@ -52,7 +52,7 @@ async def chat_completions(
         if body.agent_id != CRE_CONCIERGE_AGENT_ID:
             raise HTTPException(
                 403,
-                "CRE specialists are internal skills; select cyrenza-concierge",
+                "CRE skills are internal; Cyrenza selects them automatically",
             )
         # The Concierge is the public identity. Internal routing still selects
         # the best CRE skill for each turn.

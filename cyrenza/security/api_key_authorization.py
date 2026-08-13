@@ -29,7 +29,6 @@ _BLOCKED_PREFIXES = (
     "/v1/gdpr",
     "/v1/billing",
     "/v1/connectors",
-    "/v1/adapters",
     "/v1/batches",
 )
 

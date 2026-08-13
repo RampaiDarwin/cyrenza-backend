@@ -1,6 +1,6 @@
 """Phase 2 — prompt-builder injection tests.
 
-Verify build_system_prompt wires the GLOBAL_PREAMBLE, persona block,
+Verify build_system_prompt wires the Cyrenza contract, professional stance,
 narration block, and collaboration rules into the final prompt without
 regressing the Phase 1 artifact-creation block.
 """
@@ -59,37 +59,34 @@ class TestGlobalPreamble:
         assert "findings" in out
 
 
-class TestPersonaBlock:
-    def test_persona_renders_role_and_credentials(self):
+class TestProfessionalStanceBlock:
+    def test_stance_renders_without_credentials(self):
         from cyrenza.pipeline.prompt import build_system_prompt
 
-        spec = _minimal_spec(persona={
-            "title": "Senior Financial Analyst",
-            "years_experience": 12,
-            "credentials": ["CFA", "MBA"],
+        spec = _minimal_spec(professional_stance={
+            "title": "Institutional CRE financial analysis",
             "voice": "quantitative",
         })
         out = build_system_prompt(spec)
-        assert "## ROLE & CREDENTIALS" in out
-        assert "Senior Financial Analyst" in out
-        assert "12 years" in out
-        assert "CFA" in out
+        assert "## PROFESSIONAL STANCE" in out
+        assert "Institutional CRE financial analysis" in out
+        assert "Credentials:" not in out
 
-    def test_persona_missing_fields_degrade_gracefully(self):
+    def test_stance_missing_fields_degrades_gracefully(self):
         from cyrenza.pipeline.prompt import build_system_prompt
 
         # Only title
-        spec = _minimal_spec(persona={"title": "Senior Advisor"})
+        spec = _minimal_spec(professional_stance={"title": "CRE advisory"})
         out = build_system_prompt(spec)
-        assert "Senior Advisor" in out
+        assert "CRE advisory" in out
         # Still has the section header since at least one field populated
-        assert "## ROLE & CREDENTIALS" in out
+        assert "## PROFESSIONAL STANCE" in out
 
-    def test_no_persona_means_no_role_block(self):
+    def test_no_stance_means_no_stance_block(self):
         from cyrenza.pipeline.prompt import build_system_prompt
 
         out = build_system_prompt(_minimal_spec())
-        assert "## ROLE & CREDENTIALS" not in out
+        assert "## PROFESSIONAL STANCE" not in out
 
 
 class TestNarrationBlock:
@@ -152,16 +149,16 @@ class TestCollaborationRules:
 
 
 class TestOrderingInvariants:
-    def test_preamble_before_persona_before_system_prompt(self):
+    def test_contract_before_stance_before_system_prompt(self):
         from cyrenza.pipeline.prompt import build_system_prompt
 
         spec = _minimal_spec(
-            persona={"title": "Senior Analyst", "years_experience": 15},
+            professional_stance={"title": "CRE analysis"},
             system_prompt="UNIQUE_SYSTEM_TOKEN",
         )
         out = build_system_prompt(spec)
         i_preamble = out.index("OPERATING PRINCIPLES")
-        i_persona = out.index("## ROLE & CREDENTIALS")
+        i_persona = out.index("## PROFESSIONAL STANCE")
         i_prompt = out.index("UNIQUE_SYSTEM_TOKEN")
         assert i_preamble < i_persona < i_prompt
 

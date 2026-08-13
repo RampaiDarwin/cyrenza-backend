@@ -1,4 +1,4 @@
-"""Phase 8 — Per-vertical vocabulary discipline CI gate.
+"""CRE skill vocabulary-discipline gate.
 
 Enforces that every agent in a vertical includes a minimum number of
 canonical terms-of-art from the vertical's whitelist
@@ -19,8 +19,7 @@ routing_profile + few_shot_examples.
 Sub-specialty agents typically include 20-30+ tokens; broader agents
 may include 12-20.
 
-Reference agents must pass strictly. Production agents on Phase-8
-rewrite allowlist are skipped (same allowlist as test_agent_yaml_quality.py).
+Every production skill is checked.
 
 Run: `pytest tests/test_agent_vocabulary_discipline.py -v`
 """
@@ -43,10 +42,7 @@ SKIP_DIRS = {"_archetype_references", "_archive_history", "_archived", "_default
 
 
 def _load_vocab_whitelist(vertical: str) -> dict[str, Any] | None:
-    """Load vocabulary whitelist for a vertical. Returns None if not yet
-    authored (Phase 8 ships whitelists per vertical incrementally;
-    until a vertical's whitelist exists, vocabulary discipline is not
-    enforced for that vertical)."""
+    """Load the vocabulary whitelist for a vertical when present."""
     vocab_file = VOCAB_ROOT / f"{vertical}.json"
     if not vocab_file.exists():
         return None
@@ -113,15 +109,12 @@ def _validate_vocab_for_agent(yaml_path: Path) -> list[str]:
 
     industry = data.get("industry", "")
     if not industry or industry.startswith("_"):
-        # _system reviewer YAMLs not subject to vertical-vocab discipline;
-        # they have their own review-vocabulary requirements.
+        # Non-production definitions are not subject to CRE vocabulary checks.
         return []
 
     whitelist = _load_vocab_whitelist(industry)
     if whitelist is None:
-        # Vocab whitelist not yet authored for this vertical; skip
-        # discipline enforcement until whitelist ships (Phase 8 staged
-        # rollout).
+        # A vertical without a declared vocabulary contract is not checked.
         return []
 
     minimum = whitelist.get("minimum_token_coverage", 12)
@@ -166,68 +159,6 @@ def _load_all_production_agent_paths() -> list[Path]:
     return sorted(paths)
 
 
-PROMOTED_AGENTS_FILE = (
-    REPO_ROOT / "docs" / "architecture" / "phase_8_promoted_agents.json"
-)
-
-
-def _load_promoted_agents() -> set[str]:
-    if not PROMOTED_AGENTS_FILE.exists():
-        return set()
-    try:
-        import json as _json
-        with PROMOTED_AGENTS_FILE.open() as fh:
-            data = _json.load(fh)
-        return {
-            entry.get("agent_id")
-            for entry in (data.get("promoted_agents") or [])
-            if entry.get("agent_id")
-        }
-    # rationale: tolerate file-format issues; promotion list is metadata
-    except Exception:  # noqa: BLE001
-        return set()
-
-
-_PHASE_8_REWRITE_ALLOWLIST_CACHE: set[str] | None = None
-
-
-def _get_phase_8_allowlist() -> set[str]:
-    """Lazy-loaded Phase-8 rewrite allowlist. First call walks all 177 agent
-    YAMLs (~24s); subsequent calls return cached set. Avoiding module-import
-    bootstrap lets tools/validate_agent.py import validators fast."""
-    global _PHASE_8_REWRITE_ALLOWLIST_CACHE
-    if _PHASE_8_REWRITE_ALLOWLIST_CACHE is not None:
-        return _PHASE_8_REWRITE_ALLOWLIST_CACHE
-    promoted = _load_promoted_agents()
-    allowlist: set[str] = set()
-    for path in _load_all_production_agent_paths():
-        try:
-            with path.open() as fh:
-                data = yaml.safe_load(fh)
-            aid = (data or {}).get("agent_id")
-            if aid and aid not in promoted:
-                allowlist.add(aid)
-        # rationale: bootstrap-time tolerance; per-agent test will catch parse failures
-        except Exception:  # noqa: S110, BLE001
-            continue
-    _PHASE_8_REWRITE_ALLOWLIST_CACHE = allowlist
-    return allowlist
-
-
-class _AllowlistProxy:
-    def __contains__(self, item: str) -> bool:
-        return item in _get_phase_8_allowlist()
-
-    def __len__(self) -> int:
-        return len(_get_phase_8_allowlist())
-
-    def __iter__(self):
-        return iter(_get_phase_8_allowlist())
-
-
-PHASE_8_REWRITE_ALLOWLIST = _AllowlistProxy()
-
-
 @pytest.mark.parametrize(
     "yaml_path",
     _load_reference_agent_paths(),
@@ -247,15 +178,6 @@ def test_reference_agent_vocab_discipline(yaml_path: Path) -> None:
     ids=lambda p: f"{p.parent.name}/{p.stem}",
 )
 def test_production_agent_vocab_discipline(yaml_path: Path) -> None:
-    """Production-agent vocabulary discipline. Agents on the Phase-8
-    rewrite allowlist are exempted; rewritten agents must pass strictly."""
-    with yaml_path.open() as fh:
-        data = yaml.safe_load(fh)
-    agent_id = (data or {}).get("agent_id", yaml_path.stem)
-    if agent_id in PHASE_8_REWRITE_ALLOWLIST:
-        pytest.skip(
-            f"agent_id={agent_id} on Phase-8 rewrite allowlist; will be "
-            f"removed upon Wave promotion."
-        )
+    """Every production CRE skill passes vocabulary discipline."""
     failures = _validate_vocab_for_agent(yaml_path)
     assert not failures, "\n".join(failures)

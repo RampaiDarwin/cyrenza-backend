@@ -112,26 +112,6 @@ class TenantRow(Base):
         String(255), unique=True, nullable=True,
     )
     settings: Mapped[dict] = mapped_column(JSONB, default=dict)
-    # T-AE Phase 0 P0.5 — provider-override config for "Bring Your Own
-    # VPC inference". When NULL the tenant uses the platform's shared
-    # LLM providers (Anthropic / OpenAI / Google). When present, the
-    # LLM call path routes through the tenant-specified endpoint first
-    # before falling back to the shared chain. Unlocks federal + top-5
-    # legal conversations where SaaS inference is not acceptable.
-    #
-    # Schema (enforced by TenantProviderOverride pydantic model in
-    # cyrenza.llm.tenant_provider_override):
-    #   {
-    #     "provider": "azure_openai" | "anthropic_bedrock" |
-    #                 "vertex_ai" | "openai" | "anthropic",
-    #     "endpoint_url": "https://...",
-    #     "credential_ref": "secret://tenant-{id}/llm-api-key",
-    #     "model_id_map": {"claude-opus-4-6": "gpt-5.4-turbo", ...},
-    #     "fallback_to_shared": true | false
-    #   }
-    provider_override_config: Mapped[dict | None] = mapped_column(
-        JSONB, nullable=True,
-    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -321,6 +301,135 @@ class DealRow(Base):
         Index("ix_deals_workspace_stage", "workspace_id", "stage"),
         Index("ix_deals_property_status", "property_id", "status"),
         Index("ix_deals_tenant_updated", "tenant_id", "updated_at"),
+    )
+
+
+class DealIntakeRow(Base):
+    """Durable pre-Deal workspace for a package awaiting confirmation."""
+    __tablename__ = "deal_intakes"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="draft", server_default="draft",
+    )
+    source_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="local", server_default="local",
+    )
+    proposal: Mapped[dict] = mapped_column(JSONB, default=dict)
+    document_summary: Mapped[dict] = mapped_column(JSONB, default=dict)
+    attention_items: Mapped[list] = mapped_column(JSONB, default=list)
+    processing_errors: Mapped[list] = mapped_column(JSONB, default=list)
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    confirmed_deal_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="SET NULL"), nullable=True,
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "workspace_id", "created_by_user_id", "idempotency_key",
+            name="uq_deal_intake_idempotency",
+        ),
+        Index("ix_deal_intakes_workspace_status", "workspace_id", "status"),
+    )
+
+
+class DealIntakeFileRow(Base):
+    """One canonical Vault file selected into a pre-Deal intake."""
+    __tablename__ = "deal_intake_files"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    intake_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_intakes.id", ondelete="CASCADE"), nullable=False,
+    )
+    vault_file_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("vault_files.id", ondelete="CASCADE"), nullable=False,
+    )
+    source_provider: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="local", server_default="local",
+    )
+    source_reference: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    source_path: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    document_kind: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    classification_confidence: Mapped[Decimal | None] = mapped_column(
+        Numeric(5, 4), nullable=True,
+    )
+    is_duplicate: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+    )
+    requires_confirmation: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+    )
+    attention_reason: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("intake_id", "vault_file_id", name="uq_deal_intake_file"),
+        Index("ix_deal_intake_files_intake_kind", "intake_id", "document_kind"),
+    )
+
+
+class DealIntakeEventRow(Base):
+    """Replayable event stream for a Deal intake."""
+    __tablename__ = "deal_intake_events"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    intake_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_intakes.id", ondelete="CASCADE"), nullable=False,
+    )
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("intake_id", "sequence", name="uq_deal_intake_event_sequence"),
+        Index("ix_deal_intake_events_intake_sequence", "intake_id", "sequence"),
     )
 
 
@@ -819,6 +928,65 @@ class LeaseRecordRow(Base):
         Index("ix_lease_records_deal_tenant", "deal_id", "tenant_name"),
         Index("ix_lease_records_deal_current", "deal_id", "is_current"),
         Index("ix_lease_records_deal_review", "deal_id", "review_status"),
+    )
+
+
+class DealReviewTableRow(Base):
+    """One validated row in a transaction- or asset-native CRE Review table."""
+    __tablename__ = "deal_review_table_rows"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    deal_document_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    table_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    record_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    source_locator: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    raw_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unreviewed", server_default="unreviewed",
+    )
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "deal_id", "table_name", "record_key",
+            name="uq_deal_review_table_record",
+        ),
+        Index(
+            "ix_deal_review_rows_table_status",
+            "deal_id", "table_name", "review_status",
+        ),
+        Index(
+            "ix_deal_review_rows_document",
+            "deal_document_id", "table_name",
+        ),
     )
 
 
@@ -1488,6 +1656,10 @@ class VaultFolderRow(Base):
     # permission enforcement can reuse the same code path.
     access_level: Mapped[str] = mapped_column(String(20), default="workspace")
     allowed_users: Mapped[list] = mapped_column(JSONB, default=list)
+    # Stable identity for system-created Property and Deal folders. Display
+    # names cannot be identifiers because separate CRE records may share them.
+    entity_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    entity_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(),
     )
@@ -1505,6 +1677,19 @@ class VaultFolderRow(Base):
         ),
         Index(
             "ix_vault_folders_workspace_path", "workspace_id", "path",
+        ),
+        Index(
+            "ux_vault_folders_workspace_entity",
+            "workspace_id", "entity_type", "entity_id",
+            unique=True,
+            postgresql_where=text(
+                "entity_type IS NOT NULL AND entity_id IS NOT NULL "
+                "AND deleted_at IS NULL"
+            ),
+            sqlite_where=text(
+                "entity_type IS NOT NULL AND entity_id IS NOT NULL "
+                "AND deleted_at IS NULL"
+            ),
         ),
     )
 
@@ -3240,6 +3425,24 @@ class MessageOut(BaseModel):
     created_at: datetime
 
 
+class VaultDealLinkInfo(BaseModel):
+    """One CRE relationship attached to a canonical Vault file."""
+
+    deal_document_id: str
+    deal_id: str
+    deal_name: str
+    deal_type: str
+    property_id: str | None = None
+    property_name: str | None = None
+    document_kind: str
+    source_party: str | None = None
+    as_of_date: date | None = None
+    effective_date: date | None = None
+    is_primary: bool = False
+    extraction_status: str
+    review_status: str
+
+
 class VaultFileInfo(BaseModel):
     file_id: str
     filename: str
@@ -3263,6 +3466,10 @@ class VaultFileInfo(BaseModel):
     # Access control — frontend renders icons based on these
     access_level: str = "workspace"  # workspace | restricted | confidential
     allowed_users: list[str] = Field(default_factory=list)
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    entity_type: str | None = None
+    entity_id: str | None = None
+    deal_links: list[VaultDealLinkInfo] = Field(default_factory=list)
     created_at: datetime
 
 
@@ -3279,12 +3486,160 @@ class FolderInfo(BaseModel):
     name: str
     path: str  # materialised, '/' separator
     parent_id: str | None = None
+    parent: str | None = None  # deprecated alias of parent_id
     workspace_id: str
     file_count: int = 0
     subfolder_count: int = 0
     owner_id: str
     access_level: str = "workspace"
     created_at: datetime | None = None
+
+
+class FolderMutationResponse(BaseModel):
+    id: str
+    name: str
+    path: str
+    parent_id: str | None = None
+    workspace_id: str
+
+
+class VaultBreadcrumbInfo(BaseModel):
+    folder_id: str
+    name: str
+
+
+class FolderDetailResponse(FolderInfo):
+    updated_at: datetime | None = None
+    breadcrumbs: list[VaultBreadcrumbInfo] = Field(default_factory=list)
+
+
+class VaultFileDetailResponse(BaseModel):
+    file_id: str
+    filename: str
+    document_type: str
+    content_type: str | None = None
+    size_bytes: int
+    folder_id: str | None = None
+    folder: str | None = None
+    workspace_id: str
+    owner_id: str
+    status: str
+    indexing_status: str
+    indexed_at: datetime | None = None
+    error_message: str | None = None
+    access_level: str
+    allowed_users: list[str] = Field(default_factory=list)
+    version: int
+    is_latest: bool
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    entity_type: str | None = None
+    entity_id: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    deal_links: list[VaultDealLinkInfo] = Field(default_factory=list)
+
+
+class VaultFileMutationResponse(BaseModel):
+    file_id: str
+    filename: str
+    folder_id: str | None = None
+    folder: str | None = None
+    workspace_id: str
+
+
+class VaultFileAccessResponse(BaseModel):
+    file_id: str
+    access_level: str
+    allowed_users: list[str] = Field(default_factory=list)
+
+
+class VaultTrashFileResponse(BaseModel):
+    file_id: str
+    filename: str
+    size_bytes: int
+    folder_id: str | None = None
+    folder: str | None = None
+    deleted_at: datetime
+    deleted_by: str | None = None
+    purge_at: datetime
+
+
+class VaultFileRestoreResponse(BaseModel):
+    status: str
+    message: str | None = None
+    file_id: str | None = None
+    folder_id: str | None = None
+    restored_to_root: bool = False
+
+
+class VaultFolderRestoreResponse(BaseModel):
+    status: str
+    message: str | None = None
+    folder_id: str | None = None
+    restored_folder_count: int = 0
+    restored_file_count: int = 0
+    restored_to_root: bool = False
+
+
+class VaultReindexResponse(BaseModel):
+    file_id: str
+    pending_id: str
+    indexing_status: str
+    message: str
+
+
+class VaultFileVersionResponse(BaseModel):
+    file_id: str
+    filename: str
+    version: int
+    is_latest: bool
+    size_bytes: int
+    created_at: datetime
+    content_hash: str | None = None
+
+
+class VaultUploadResponse(BaseModel):
+    """Public upload result; internal object-storage paths never cross the API."""
+
+    file_id: str
+    filename: str
+    document_type: str
+    size_bytes: int
+    folder_id: str | None = None
+    folder: str | None = None
+    created_at: datetime | None = None
+    deal_id: str | None = None
+    deal_document_id: str | None = None
+    document_kind: str | None = None
+    security_status: str
+
+
+class VaultBulkUploadItemResponse(BaseModel):
+    file_id: str
+    filename: str
+    document_type: str
+    size_bytes: int
+    status: str
+
+
+class VaultBulkUploadErrorResponse(BaseModel):
+    filename: str
+    error: Any
+
+
+class VaultBulkUploadResponse(BaseModel):
+    uploaded: int
+    failed: int
+    results: list[VaultBulkUploadItemResponse]
+    errors: list[VaultBulkUploadErrorResponse]
+
+
+class VaultSignedURLResponse(BaseModel):
+    file_id: str
+    signed_url: str
+    token: str
+    expires_at: int
+    ttl_seconds: int
 
 
 class FolderCreateRequest(BaseModel):

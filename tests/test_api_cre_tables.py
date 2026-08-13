@@ -66,6 +66,112 @@ async def _setup_deal_documents(test_client) -> tuple[str, dict[str, str]]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("asset_class", "expected_views", "absent_views", "primary_measure"),
+    [
+        (
+            "retail",
+            {"documents", "rent-roll", "operating-statement", "leases", "reconciliation", "diligence"},
+            set(),
+            "area",
+        ),
+        (
+            "multifamily",
+            {"documents", "rent-roll", "operating-statement", "leases", "multifamily-unit-mix", "reconciliation", "diligence"},
+            set(),
+            "units",
+        ),
+        (
+            "hospitality",
+            {"documents", "operating-statement", "hospitality-performance", "reconciliation", "diligence"},
+            {"rent-roll", "leases"},
+            "keys",
+        ),
+        (
+            "land",
+            {"documents", "reconciliation", "diligence"},
+            {"rent-roll", "operating-statement", "leases"},
+            "land_area",
+        ),
+    ],
+)
+async def test_review_schema_is_asset_class_specific_and_buildable(
+    test_client, asset_class, expected_views, absent_views, primary_measure,
+) -> None:
+    property_response = await test_client.post(
+        "/v1/properties",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": f"{asset_class.title()} Review Property",
+            "asset_class": asset_class,
+        },
+    )
+    assert property_response.status_code == 201, property_response.text
+    deal_response = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "property_id": property_response.json()["property"]["property_id"],
+            "name": f"{asset_class.title()} Acquisition",
+            "deal_type": "acquisition",
+        },
+    )
+    deal_id = deal_response.json()["deal"]["deal_id"]
+    response = await test_client.get(
+        f"/v1/deals/{deal_id}/review-schema",
+        headers=auth_headers(),
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    views = {view["id"] for view in payload["views"]}
+    assert views == expected_views
+    assert not views.intersection(absent_views)
+    assert payload["primary_measure"] == primary_measure
+    assert payload["review_focus"]
+    for view in payload["views"]:
+        if view["kind"] != "table":
+            continue
+        assert view["columns"]
+        assert all(column["key"] for column in view["columns"])
+        assert any(column["key"] == "review_status" for column in view["columns"])
+
+
+@pytest.mark.asyncio
+async def test_multifamily_review_contract_uses_cre_unit_fields(test_client) -> None:
+    property_response = await test_client.post(
+        "/v1/properties",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Harbour Residential",
+            "asset_class": "multifamily",
+        },
+    )
+    deal_response = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "property_id": property_response.json()["property"]["property_id"],
+            "name": "Harbour Residential Acquisition",
+            "deal_type": "acquisition",
+        },
+    )
+    response = await test_client.get(
+        f"/v1/deals/{deal_response.json()['deal']['deal_id']}/review-schema",
+        headers=auth_headers(),
+    )
+    rent_roll = next(view for view in response.json()["views"] if view["id"] == "rent-roll")
+    assert rent_roll["label"] == "Unit rent roll"
+    assert {column["key"] for column in rent_roll["columns"]} >= {
+        "suite", "occupancy_status", "base_rent_monthly",
+        "market_rent_monthly", "concessions", "arrears",
+    }
+
+
+@pytest.mark.asyncio
 async def test_rent_roll_table_replace_list_and_review(test_client) -> None:
     deal_id, documents = await _setup_deal_documents(test_client)
     replaced = await test_client.put(
@@ -108,8 +214,35 @@ async def test_rent_roll_table_replace_list_and_review(test_client) -> None:
     )
     assert table.status_code == 200
     assert table.json()["row_count"] == 2
+    assert table.json()["total"] == 2
+    assert table.json()["has_more"] is False
     anchor = next(row for row in table.json()["rows"] if row["suite"] == "100")
     assert anchor["source_locator"] == {"sheet": "Rent Roll", "row": 12}
+
+    first_page = await test_client.get(
+        f"/v1/deals/{deal_id}/tables/rent-roll",
+        headers=auth_headers(),
+        params={"limit": 1, "sort": "suite", "order": "asc"},
+    )
+    assert first_page.status_code == 200, first_page.text
+    assert first_page.json()["row_count"] == 1
+    assert first_page.json()["total"] == 2
+    assert first_page.json()["has_more"] is True
+    assert first_page.json()["rows"][0]["suite"] == "100"
+
+    searched = await test_client.get(
+        f"/v1/deals/{deal_id}/tables/rent-roll",
+        headers=auth_headers(),
+        params={
+            "occupancy_status": "occupied",
+            "q": "Anchor Retail",
+            "sort": "base_rent_annual",
+            "order": "desc",
+        },
+    )
+    assert searched.status_code == 200, searched.text
+    assert searched.json()["total"] == 1
+    assert searched.json()["rows"][0]["tenant_name"] == "Anchor Retail (Pty) Ltd"
 
     reviewed = await test_client.patch(
         f"/v1/deals/{deal_id}/tables/rent-roll/{anchor['id']}",

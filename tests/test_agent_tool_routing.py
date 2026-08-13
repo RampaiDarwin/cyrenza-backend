@@ -14,12 +14,7 @@ INDUSTRIES = ("commercial_real_estate",)
 
 
 def _yaml_files() -> list[Path]:
-    """User-facing agent YAMLs only.
-
-    Tranche 10: agents under ``_system/`` are internal (e.g.
-    ``system-reviewer``) and don't share the routing matrix /
-    canonical-template requirements.
-    """
+    """Production CRE skill definitions only."""
     return sorted(
         p for p in AGENT_ROOT.rglob("*.yaml")
         if p.is_file()
@@ -113,19 +108,7 @@ def test_regen_script_is_idempotent():
 
 
 def test_full_roster_loads_via_registry():
-    """The registry loads the active roster with no YAML errors.
-
-    Roster (pure CRE reset): 19 user-facing CRE agents incl. the two
-    Tier-1 wedge agents + 5 ``_system`` reviewers = 24 loaded. The
-    reviewer set was cut from 35 to 5 (generic +
-    CRE-vertical + 3 CRE archetypes: underwriting / debt / asset_mgmt);
-    the 30 shelved-vertical reviewers live under
-    ``_system/_archived/`` (the loader skips ``_archived``). The other
-    7 verticals' agents are archived under ``definitions/_archived/``.
-    Production callers filter via ``get_for_tenant`` which excludes
-    ``_system`` agents, leaving the 19 user-facing CRE agents.
-    The active registry contains the CRE specialists and internal reviewers.
-    """
+    """The registry contains only the 19 internal CRE skills."""
     from cyrenza.agents.registry import AgentRegistry
     r = AgentRegistry(definitions_path="cyrenza/agents/definitions")
     r.load()
@@ -133,7 +116,7 @@ def test_full_roster_loads_via_registry():
     # 19 = 17 legacy CRE + the two Tier-1 wedge agents added 2026-06-10
     # (cre-credit-memo, cre-rent-roll).
     assert len(user_facing) == 19, f"expected 19 user-facing, got {len(user_facing)}"
-    assert r.count == 24, f"expected 24 loaded (19 user-facing + 5 reviewers), got {r.count}"
+    assert r.count == 19, f"expected 19 internal CRE skills, got {r.count}"
 
 
 def _tool_ids(agent) -> set[str]:

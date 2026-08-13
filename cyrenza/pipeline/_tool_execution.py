@@ -869,51 +869,6 @@ async def execute_round_tool_calls(
             except Exception:
                 pass
 
-        # Phase D (2026-05-15) — agent-handoff bridge. When
-        # delegate_to_agent completes, it stashes an ``_agent_handoff``
-        # payload on result.data so the pipeline can emit a structured
-        # ``agent_handoff`` SSE event. The FE renders this as a
-        # nested sub-thread under the calling assistant message —
-        # multi-agent collaboration as a first-class UX surface rather
-        # than a plain "another tool ran" bullet. Failure to emit is
-        # non-fatal; AgentConsultationRow remains the durable record.
-        try:
-            from cyrenza.pipeline.events import agent_handoff_event
-            _handoff = (
-                (getattr(result, "data", None) or {}).get("_agent_handoff")
-                if not result.is_error else None
-            )
-            if isinstance(_handoff, dict):
-                _handoff_evt = agent_handoff_event(
-                    stream_id=stream_id,
-                    consultation_id=str(_handoff.get("consultation_id") or ""),
-                    from_agent_id=str(_handoff.get("from_agent_id") or ""),
-                    to_agent_id=str(_handoff.get("to_agent_id") or ""),
-                    from_agent_name=str(_handoff.get("from_agent_name") or ""),
-                    to_agent_name=str(_handoff.get("to_agent_name") or ""),
-                    sub_question=str(_handoff.get("sub_question") or ""),
-                    answer_summary=str(_handoff.get("answer_summary") or ""),
-                    confidence=_handoff.get("confidence"),
-                    caveats=list(_handoff.get("caveats") or []),
-                    evidence_marker_ids=list(
-                        _handoff.get("evidence_marker_ids") or [],
-                    ),
-                    tokens_used=_handoff.get("tokens_used"),
-                    status=str(_handoff.get("status") or "completed"),
-                )
-                yield _handoff_evt.to_sse()
-        # rationale: handoff bridge is advisory; AgentConsultationRow is the durable record
-        except Exception as _handoff_err:
-            try:
-                import structlog as _sl
-                _sl.get_logger(__name__).debug(
-                    "agent_handoff_emit_failed",
-                    error=str(_handoff_err)[:200],
-                )
-            # rationale: tool execution wrapper — failure routed to ToolResult.error at the outer boundary; inner branches log + degrade
-            except Exception:
-                pass
-
         # Phase H.8 persistence fix: bake the rendered display_label
         # into the persisted tool-call entry so the FE's post-completion
         # render path (conversation detail / /tool-calls timeline)

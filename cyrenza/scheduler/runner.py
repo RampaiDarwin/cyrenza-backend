@@ -78,6 +78,11 @@ async def scheduler_loop(interval: int = 60) -> None:
             # tick drains due rows with retry and dead-letter handling.
             await _run_firm_knowledge_ingest_drainer()
 
+            # A process exit after a connected Deal-intake selection commits
+            # cannot run the task-local exception handler. Recover stale rows
+            # so the browser can safely retry the same selection.
+            await _run_connected_intake_recovery()
+
             # Retry vault ingestions that stalled after the boot-time pass.
             # A
             # PendingIngestionRow that stalled AFTER boot (transient embed error,
@@ -140,6 +145,36 @@ async def _run_batch_run_drainer() -> None:
     except Exception as e:
         logger.warning(
             "batch_run_drainer_failed", error=str(e)[:300],
+        )
+
+
+async def _run_connected_intake_recovery() -> None:
+    """Recover connected Deal-intake jobs abandoned by a process exit."""
+    try:
+        from cyrenza.cre.connected_intake import (
+            recover_interrupted_connected_intakes,
+        )
+        from cyrenza.db import get_worker_session
+
+        async for session in get_worker_session():
+            try:
+                recovered = await recover_interrupted_connected_intakes(
+                    session,
+                    stale_before=datetime.now(UTC) - timedelta(hours=1),
+                )
+                if recovered:
+                    logger.warning(
+                        "connected_intakes_recovered",
+                        count=recovered,
+                    )
+            finally:
+                await session.close()
+            break
+    # rationale: scheduler best-effort — one recovery boundary must not stop other jobs
+    except Exception as e:
+        logger.warning(
+            "connected_intake_recovery_failed",
+            error=str(e)[:300],
         )
 
 

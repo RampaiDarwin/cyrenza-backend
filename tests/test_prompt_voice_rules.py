@@ -97,7 +97,7 @@ def test_block_present_with_full_context() -> None:
     """All optional context blocks supplied — voice block must survive."""
     out = build_system_prompt(
         _minimal_spec(
-            persona={"name": "Specialist", "role": "Reviewer"},
+            professional_stance={"title": "CRE professional review"},
             mission="Be helpful",
             tool_usage_guidance="Use tools wisely.",
             collaboration_rules=["Be direct.", "Cite sources."],

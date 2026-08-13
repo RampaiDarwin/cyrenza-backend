@@ -1,6 +1,6 @@
 # Runbook — Routing Fallback Storm
 
-**Owns:** the agent routing layer (`cyrenza/agents/router.py`, `cyrenza/agents/routing_confidence.py`). The LLM-tiebreak fallback that used to live in a separate `_router_llm.py` module is now folded into `cyrenza/agents/router.py`.
+**Owns:** internal CRE capability selection (`cyrenza/agents/router.py`, `cyrenza/agents/routing_confidence.py`).
 
 **Risk class:** high severity, high visibility. Routing is the user's first impression of the platform. When it goes wrong, every prompt feels broken — even if the rest of the system is fine. The 2026-05 fix made every uncertain case escalate to the LLM tiebreak; the only legitimate fallback path is "embedding service down AND LLM tiebreak also down" (the dual-outage scenario, which is rare). A fallback **storm** — many requests hitting the alphabetic-first safety net — is therefore always a bug.
 
@@ -10,9 +10,9 @@ The pre-fix bug was: low-confidence prompts deterministically routed to "actuari
 
 ## Symptoms
 
-* Customers report "the wrong agent answered" repeatedly across different conversation topics
-* The same agent (often alphabetically-first within a vertical) appears as the chosen agent at unusually high frequency in the agent-mix dashboard
-* SSE `agent_routed` events show `source=fallback` rather than `source=embedding` or `source=llm_tiebreak`
+* Customers report that Cyrenza repeatedly applies the wrong CRE capability
+* One skill appears at unusually high frequency in internal routing metrics
+* Routing audit rows show `source=fallback` rather than `source=embedding` or `source=llm_tiebreak`
 * Routing decisions show `confidence_tier=low` on most turns
 
 ## Signals
@@ -26,7 +26,7 @@ The pre-fix bug was: low-confidence prompts deterministically routed to "actuari
   * `routing_llm_tiebreak_failed` — LLM tiebreak path failed; routing escalated to fallback
   * `embedding_health_degraded` — pre-checks before routing detected embedding service issues
 * **Dashboards**
-  * Per-tenant agent mix — sudden concentration on one agent_id is the canary
+  * Per-tenant skill mix — sudden concentration on one internal skill is the canary
   * Routing audit table `routing_audit_row` — full decision trace for any single conversation
 
 ---
@@ -80,9 +80,11 @@ The pre-fix bug was: low-confidence prompts deterministically routed to "actuari
 
 * **If neither A nor B and fallback is still firing**: this is a regression in routing logic. Pull the routing audit rows and look for `decision_reason='no candidates'` cases — that should be impossible unless the agent registry is empty. Confirm the registry loaded correctly at startup:
   ```bash
-  curl -s http://localhost:8000/health | jq '.agent_registry.count'
+  curl -s http://localhost:8000/health | jq '.cre_skills_loaded'
   ```
-  Should be ~195. If it's 0 or low, the registry didn't load — see deploy logs for `agent_registry_load_failed`.
+  Check `cre_skills_loaded`; production should report 19 until consolidation
+  reduces or replaces the current skill definitions. If it is 0 or low, inspect
+  startup logs for registry load failures.
 
 ---
 
@@ -90,7 +92,7 @@ The pre-fix bug was: low-confidence prompts deterministically routed to "actuari
 
 * **Embedding restored**: routing returns to embedding-primary within seconds; fallback rate drops to baseline.
 * **LLM tiebreak restored**: routing flow returns to normal. If the threshold was lowered for containment, restore it.
-* **Registry issue**: redeploy with verified registry load. Existing conversations stay on whatever agent they got; new conversations route correctly once the registry reloads.
+* **Registry issue**: restart with a verified registry. New turns select from the restored skill set.
 
 ---
 
@@ -98,8 +100,8 @@ The pre-fix bug was: low-confidence prompts deterministically routed to "actuari
 
 * [ ] Did the smart fallback (top-embedding-score) fire as expected, or did it land on alphabetic-first? Alphabetic-first is the safety net; it firing more than rare = the design's wrong, escalate to engineering.
 * [ ] Was the LLM tiebreak escalation path exercised? The routing-confidence design says every uncertain case must hit LLM tiebreak — confirm that held.
-* [ ] How many conversations got mis-routed? Sample 10 from `routing_audit` during the incident window and judge whether the chosen agent was reasonable.
-* [ ] Did `routing_ambiguous` SSE events fire for genuinely ambiguous prompts (multi-agent disambiguation UI)? If not, that's a UX gap.
-* [ ] Are there agents whose `routing_profile` text needs improvement? A pattern of low-confidence routing on the same prompt class often points to weak profile text on the receiving agent.
+* [ ] How many conversations selected the wrong capability? Sample 10 audit rows and evaluate the internal skill decision.
+* [ ] Did ambiguous selections remain internal and fail safely without asking the user to choose a skill?
+* [ ] Are there skills whose `routing_profile` needs improvement? Repeated low confidence on one prompt class usually indicates weak capability metadata.
 * [ ] Update this runbook with any diagnostic that wasn't already documented.
 * [ ] If the fallback path fired more than 100 times during the incident, file a postmortem-grade investigation of cosine-score distribution.

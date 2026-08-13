@@ -84,7 +84,9 @@ def _parser_command(
         "--unshare-uts",
         "--unshare-pid",
         "--ro-bind", "/", "/",
-        "--tmpfs", "/tmp",
+        # This is a private tmpfs inside the isolated bubblewrap mount
+        # namespace, not a shared host temporary directory.
+        "--tmpfs", "/tmp",  # nosec B108
         "--tmpfs", "/home",
         "--tmpfs", "/root",
         "--proc", "/proc",

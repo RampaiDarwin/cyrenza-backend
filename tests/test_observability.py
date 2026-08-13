@@ -21,7 +21,6 @@ from cyrenza.observability.metrics import (
     record_artifact_prov_marker_orphan,
     record_artifact_provenance_gate_exception,
     record_artifact_reviewer_failure_class,
-    record_artifact_reviewer_fallback_prompt_used,
     record_artifact_reviewer_verdict_contradiction,
     record_pipeline_duration,
     record_provider_error,
@@ -124,7 +123,6 @@ class TestMetrics:
         # Tick each recorder exactly once.
         record_artifact_prov_marker_orphan(format="docx", marker_type="prov")
         record_artifact_prov_marker_orphan(format="html", marker_type="web")
-        record_artifact_reviewer_fallback_prompt_used()
         record_artifact_reviewer_verdict_contradiction()
         record_artifact_provenance_gate_exception(stage="coverage")
         record_artifact_reviewer_failure_class(failure_class="outage")
@@ -136,7 +134,6 @@ class TestMetrics:
         output = generate_latest()
         expected_names = [
             b"cyrenza_artifact_prov_marker_orphan_total",
-            b"cyrenza_artifact_reviewer_fallback_prompt_used_total",
             b"cyrenza_artifact_reviewer_verdict_contradiction_total",
             b"cyrenza_artifact_provenance_gate_exception_total",
             b"cyrenza_artifact_reviewer_failure_class_total",

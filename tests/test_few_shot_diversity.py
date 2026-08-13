@@ -1,4 +1,4 @@
-"""Phase 8 — Few-shot scenario diversity CI gate.
+"""CRE skill few-shot scenario-diversity gate.
 
 Enforces that an agent's few-shot examples cover topically-distinct
 workflow scenarios. Catches the failure mode where an agent's examples
@@ -13,8 +13,7 @@ Note: byte-similarity is enforced separately by test_agent_yaml_quality
 (catches verbatim-template filler). This test catches semantic-template
 filler — different vocabulary but same workflow framework.
 
-Reference agents must pass strictly. Production agents on Phase-8
-rewrite allowlist are skipped.
+Every production skill is checked.
 
 Run: `pytest tests/test_few_shot_diversity.py -v`
 """
@@ -143,68 +142,6 @@ def _load_all_production_agent_paths() -> list[Path]:
     return sorted(paths)
 
 
-PROMOTED_AGENTS_FILE = (
-    REPO_ROOT / "docs" / "architecture" / "phase_8_promoted_agents.json"
-)
-
-
-def _load_promoted_agents() -> set[str]:
-    if not PROMOTED_AGENTS_FILE.exists():
-        return set()
-    try:
-        import json as _json
-        with PROMOTED_AGENTS_FILE.open() as fh:
-            data = _json.load(fh)
-        return {
-            entry.get("agent_id")
-            for entry in (data.get("promoted_agents") or [])
-            if entry.get("agent_id")
-        }
-    # rationale: tolerate file-format issues; promotion list is metadata
-    except Exception:  # noqa: BLE001
-        return set()
-
-
-_PHASE_8_REWRITE_ALLOWLIST_CACHE: set[str] | None = None
-
-
-def _get_phase_8_allowlist() -> set[str]:
-    """Lazy-loaded Phase-8 rewrite allowlist. First call walks all 177 agent
-    YAMLs (~24s); subsequent calls return cached set. Avoiding module-import
-    bootstrap lets tools/validate_agent.py import validators fast."""
-    global _PHASE_8_REWRITE_ALLOWLIST_CACHE
-    if _PHASE_8_REWRITE_ALLOWLIST_CACHE is not None:
-        return _PHASE_8_REWRITE_ALLOWLIST_CACHE
-    promoted = _load_promoted_agents()
-    allowlist: set[str] = set()
-    for path in _load_all_production_agent_paths():
-        try:
-            with path.open() as fh:
-                data = yaml.safe_load(fh)
-            aid = (data or {}).get("agent_id")
-            if aid and aid not in promoted:
-                allowlist.add(aid)
-        # rationale: bootstrap-time tolerance; per-agent test will catch parse failures
-        except Exception:  # noqa: S110, BLE001
-            continue
-    _PHASE_8_REWRITE_ALLOWLIST_CACHE = allowlist
-    return allowlist
-
-
-class _AllowlistProxy:
-    def __contains__(self, item: str) -> bool:
-        return item in _get_phase_8_allowlist()
-
-    def __len__(self) -> int:
-        return len(_get_phase_8_allowlist())
-
-    def __iter__(self):
-        return iter(_get_phase_8_allowlist())
-
-
-PHASE_8_REWRITE_ALLOWLIST = _AllowlistProxy()
-
-
 @pytest.mark.parametrize(
     "yaml_path",
     _load_reference_agent_paths(),
@@ -222,14 +159,6 @@ def test_reference_agent_few_shot_diversity(yaml_path: Path) -> None:
     ids=lambda p: f"{p.parent.name}/{p.stem}",
 )
 def test_production_agent_few_shot_diversity(yaml_path: Path) -> None:
-    """Rewritten production agents must have diverse few-shot examples."""
-    with yaml_path.open() as fh:
-        data = yaml.safe_load(fh)
-    agent_id = (data or {}).get("agent_id", yaml_path.stem)
-    if agent_id in PHASE_8_REWRITE_ALLOWLIST:
-        pytest.skip(
-            f"agent_id={agent_id} on Phase-8 rewrite allowlist; will be "
-            f"removed upon Wave promotion."
-        )
+    """Every production CRE skill has diverse examples."""
     failures = _validate_few_shot_diversity(yaml_path)
     assert not failures, "\n".join(failures)

@@ -36,7 +36,7 @@ Underwriting, CRE Asset Management, Investment Memorandum, Lease
 Abstraction, Tenant Credit Analysis, Property Valuation, Market
 Analysis, Capital Markets Advisory, Portfolio Strategy), sous la
 supervision de l'agent réviseur spécialisé
-`system-reviewer-commercial-re`.
+`cre-professional-output-review`.
 
 **Cadres réglementaires et professionnels visés :**
 
@@ -110,7 +110,7 @@ Les agents Cyrenza produisent :
 **IMPORTANT :** Cyrenza est un outil de **préparation documentaire**.
 La rédaction définitive de l'acte authentique, sa signature et son
 dépôt restent du ressort exclusif du notaire mandaté. Le réviseur
-spécialisé `system-reviewer-commercial-re` marque comme **issue
+spécialisé `cre-professional-output-review` marque comme **issue
 bloquante** tout mémorandum oubliant l'obligation d'acte authentique.
 
 ---
@@ -626,7 +626,7 @@ property managers; developers; long-term holders.
 * Statut des baux commerciaux is the single most outcome-
   determinative regime in French CRE; valuation hinges on
   indemnité d'éviction analysis
-* Specialist reviewer agent `system-reviewer-commercial-re`
+* CRE professional-output review service `cre-professional-output-review`
   enforces FR-specific blocking / major issues at synthesis time
 
 **Posture:**

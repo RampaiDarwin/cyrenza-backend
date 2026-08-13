@@ -151,3 +151,29 @@ def assert_production_secrets_configured(settings: Settings) -> None:
             "Production startup refused — insecure secret configuration:\n  - "
             + "\n  - ".join(failures)
         )
+
+
+def assert_development_auth0_database_roles(settings: Settings) -> None:
+    """Reject inherited legacy database settings in local Auth0 development."""
+    if settings.environment != "development" or settings.auth_provider != "auth0":
+        return
+
+    database_urls = {
+        "DATABASE_URL": settings.database_url,
+        "IDENTITY_DATABASE_URL": settings.identity_database_url,
+        "WORKER_DATABASE_URL": settings.worker_database_url,
+        "PLATFORM_DATABASE_URL": settings.platform_database_url,
+        "MIGRATION_DATABASE_URL": settings.migration_database_url,
+    }
+    missing = [name for name, value in database_urls.items() if not value]
+    if missing:
+        raise RuntimeError(
+            "Development Auth0 startup refused: dedicated database URLs are "
+            "missing: " + ", ".join(missing)
+        )
+    if len(set(database_urls.values())) != len(database_urls):
+        raise RuntimeError(
+            "Development Auth0 startup refused: inherited legacy database "
+            "settings collapsed Cyrenza's runtime, identity, worker, platform, "
+            "and migration roles. Start the backend with `make slice1-app`."
+        )

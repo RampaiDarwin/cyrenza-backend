@@ -1,15 +1,12 @@
 """Phase D — dialogue-control tools regression suite.
 
-Locks the contract for the five tools introduced in Phase D
-(2026-05-15) and the ``agent_handoff`` SSE event surface:
+Locks the contract for the five structured dialogue tools:
 
   * ``ask_user`` — clarification with text / yes_no / choice
   * ``present_options`` — structured A/B/N branching decision
   * ``pause_at_checkpoint`` — mid-execution pause for confirmation
   * ``propose_next_step`` — one-click affordance for a proposed step
   * ``request_vault_upload`` — structured file-upload affordance
-  * ``agent_handoff_event`` — first-class consultation SSE event
-
 Each dialogue tool must:
   * Reject malformed input with a typed ``VALIDATION`` error
   * Return a ``_dialogue_directive`` payload shaped for the
@@ -29,7 +26,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from cyrenza.pipeline.events import EventType, agent_handoff_event
 from cyrenza.tools.base import ErrorCode
 from cyrenza.tools.dialogue_tools import (
     DIRECTIVE_ASK,
@@ -385,48 +381,3 @@ async def test_request_vault_upload_rejects_empty_reason():
     tool = RequestVaultUploadTool()
     result = await tool.execute({"reason": ""}, _ctx())
     assert result.is_error
-
-
-# ---------------------------------------------------------------------------
-# agent_handoff event factory
-# ---------------------------------------------------------------------------
-
-
-async def test_agent_handoff_event_carries_consultation_metadata():
-    evt = agent_handoff_event(
-        stream_id="stream-1",
-        consultation_id="abc123",
-        from_agent_id="cre-investment-memo",
-        to_agent_id="credit-risk",
-        from_agent_name="CRE Investment Memo",
-        to_agent_name="Credit Risk",
-        sub_question="Is the DSCR sweep active at 1.25x?",
-        answer_summary="Yes — sweep triggers cash blocking.",
-        confidence=0.85,
-        caveats=["Lender-specific"],
-        evidence_marker_ids=["WEB:abc", "PROV:def"],
-        tokens_used=420,
-        status="completed",
-    )
-    assert evt.event_type == EventType.AGENT_HANDOFF
-    assert evt.data["consultation_id"] == "abc123"
-    assert evt.data["from_agent_id"] == "cre-investment-memo"
-    assert evt.data["to_agent_id"] == "credit-risk"
-    assert evt.data["confidence"] == 0.85
-    assert evt.data["caveats"] == ["Lender-specific"]
-    assert evt.data["evidence_marker_ids"] == ["WEB:abc", "PROV:def"]
-    assert evt.data["tokens_used"] == 420
-    assert evt.data["status"] == "completed"
-
-
-async def test_agent_handoff_event_sse_round_trip():
-    evt = agent_handoff_event(
-        stream_id="s2",
-        consultation_id="c2",
-        from_agent_id="from-x",
-        to_agent_id="to-y",
-    )
-    raw = evt.to_sse()
-    decoded = raw.decode()
-    assert decoded.startswith("event: agent_handoff\n")
-    assert "\"consultation_id\": \"c2\"" in decoded

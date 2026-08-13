@@ -148,14 +148,13 @@ class RouteDecision:
 
     The `confidence` field is the RAW cosine similarity (or 1.0 for
     explicit/continuation/workspace_default decisions). The
-    `confidence_tier` field is the UI-facing label.
+    `confidence_tier` field is an internal observability label.
 
-    The `candidates` field holds the top-5 alternatives with their
-    scores. Frontend can surface them; audit table persists them.
+    The `candidates` field holds the top-5 alternatives with their scores for
+    audit and routing diagnostics. It is not part of the product interface.
 
-    The `is_ambiguous` flag tells the stream pipeline to emit a
-    `routing_ambiguous` SSE event so the frontend can surface a
-    disambiguation UI.
+    The `is_ambiguous` flag records a low-confidence internal selection. The
+    user is never asked to choose a skill.
     """
 
     agent_id: str
@@ -235,7 +234,7 @@ def compute_agent_embeddings(
         mark_embeddings_degraded("embed_fn not provided")
         return
 
-    agents = registry.list_all()
+    agents = registry.list_skills()
     if not agents:
         mark_embeddings_degraded("no agents loaded in registry")
         return
@@ -1070,8 +1069,7 @@ async def route_to_agent(
             agent, decision = fb
             decision.candidates = _serialize_candidates(candidates[:5])
             decision.phase_latencies_ms = phase_latencies
-            # Mark ambiguous if no workspace default was used — the caller
-            # can then emit a routing_ambiguous SSE event.
+            # Record ambiguity for internal diagnostics.
             if decision.source != "workspace_default":
                 decision.is_ambiguous = True
             _record_and_audit(
@@ -1136,9 +1134,8 @@ async def route_to_agent(
     )
 
     if degraded:
-        # Top embedding match accepted because the router LLM was unavailable —
-        # flag for an optional disambiguation UI (the caller may emit a
-        # routing_ambiguous SSE event).
+        # Top embedding match accepted because the router LLM was unavailable;
+        # retain the degraded signal for internal diagnostics.
         decision.is_ambiguous = True
 
     _record_and_audit(decision, sanitized, tenant_ctx, thresholds, t0)
@@ -1146,7 +1143,7 @@ async def route_to_agent(
 
 
 def _serialize_candidates(candidates: list[CandidateAgent]) -> list[dict]:
-    """Serialize candidates for the SSE event + audit table."""
+    """Serialize candidates for the internal routing audit."""
     return [
         {
             "agent_id": c.agent_id,

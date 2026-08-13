@@ -1,7 +1,7 @@
 """Reviewable rent-roll, operating-statement and lease table APIs."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -10,10 +10,21 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
+from cyrenza.cre.native_tables import (
+    NativeReviewTableConflictError,
+    NativeReviewTableNotFoundError,
+    fetch_native_rows,
+    load_native_row,
+    load_native_source_document,
+    replace_native_rows,
+    review_native_row,
+    sync_native_document_review_status,
+)
 from cyrenza.cre.reconciliation import (
     reconcile_deal_leases,
     reconcile_lease_to_rent_roll,
 )
+from cyrenza.cre.review_schemas import review_schema
 from cyrenza.cre.tables import (
     CreTableTargetNotFoundError,
     fetch_table_rows,
@@ -28,6 +39,7 @@ from cyrenza.models import (
     DealRow,
     LeaseRecordRow,
     OperatingStatementLineRow,
+    PropertyRow,
     RentRollEntryRow,
 )
 
@@ -182,7 +194,205 @@ class BulkReviewUpdate(_StrictModel):
     review_status: Literal["approved", "rejected"]
 
 
-@router.put("/deals/{deal_id}/tables/rent-roll")
+class NativeReviewRowInput(_StrictModel):
+    record_key: str = Field(..., min_length=1, max_length=160)
+    values: dict[str, Any]
+    source_locator: dict[str, Any] = Field(default_factory=dict)
+    raw_values: dict[str, Any] = Field(default_factory=dict)
+    confidence: float | None = Field(None, ge=0, le=1)
+
+
+class NativeReviewTableReplace(_StrictModel):
+    deal_document_id: str | None = Field(None, max_length=36)
+    rows: list[NativeReviewRowInput] = Field(..., min_length=1, max_length=5000)
+
+
+class NativeReviewRowUpdate(_StrictModel):
+    review_status: ReviewStatus
+    values: dict[str, Any] | None = None
+
+
+class ReviewColumnResponse(BaseModel):
+    key: str
+    label: str
+    kind: str
+    editable: bool
+    required: bool = False
+
+
+class ReviewViewResponse(BaseModel):
+    id: str
+    label: str
+    kind: Literal["system", "table"]
+    required_for_analysis: bool = False
+    columns: list[ReviewColumnResponse] = Field(default_factory=list)
+
+
+class ReviewSchemaResponse(BaseModel):
+    deal_id: str
+    asset_class: str
+    deal_type: str
+    primary_measure: str
+    required_evidence: list[str]
+    review_focus: list[str]
+    views: list[ReviewViewResponse]
+
+
+class CoreReviewRowResponse(BaseModel):
+    id: str
+    deal_id: str
+    deal_document_id: str
+    record_key: str
+    suite: str | None = None
+    tenant_name: str | None = None
+    guarantor_name: str | None = None
+    occupancy_status: str | None = None
+    rentable_area: Decimal | None = None
+    area_unit: str | None = None
+    lease_commencement_date: date | None = None
+    rent_commencement_date: date | None = None
+    lease_expiration_date: date | None = None
+    base_rent_monthly: Decimal | None = None
+    base_rent_annual: Decimal | None = None
+    market_rent_monthly: Decimal | None = None
+    recovery_structure: str | None = None
+    escalation_terms: dict[str, Any] | None = None
+    security_deposit: Decimal | None = None
+    concessions: Decimal | dict[str, Any] | None = None
+    arrears: Decimal | None = None
+    additional_income: dict[str, Any] | None = None
+    option_summary: dict[str, Any] | None = None
+    statement_basis: str | None = None
+    period_start: date | None = None
+    period_end: date | None = None
+    line_item: str | None = None
+    normalized_category: str | None = None
+    amount: Decimal | None = None
+    currency: str | None = None
+    is_recurring: bool | None = None
+    normalization_adjustment: Decimal | None = None
+    normalized_amount: Decimal | None = None
+    normalization_reason: str | None = None
+    record_type: str | None = None
+    execution_date: date | None = None
+    commencement_date: date | None = None
+    expiration_date: date | None = None
+    base_rent_schedule: list[dict[str, Any]] | None = None
+    recovery_terms: dict[str, Any] | None = None
+    options: list[dict[str, Any]] | None = None
+    critical_rights: dict[str, Any] | None = None
+    use_clause: str | None = None
+    amendment_sequence: int | None = None
+    supersedes_record_id: str | None = None
+    is_current: bool | None = None
+    source_locator: dict[str, Any]
+    raw_values: dict[str, Any]
+    confidence: float | None = None
+    review_status: ReviewStatus
+    reviewed_by_user_id: str | None = None
+    reviewed_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class TableRowsResponse(BaseModel):
+    deal_id: str
+    row_count: int
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    rows: list[CoreReviewRowResponse]
+
+
+class CoreReviewReplaceResponse(BaseModel):
+    deal_id: str
+    deal_document_id: str
+    row_count: int
+    variance_count: int | None = None
+
+
+class CoreReviewRowEnvelope(BaseModel):
+    row: CoreReviewRowResponse
+
+
+class CoreBulkReviewResponse(BaseModel):
+    deal_id: str
+    review_status: Literal["approved", "rejected"]
+    row_count: int
+    rows: list[CoreReviewRowResponse]
+
+
+class NativeReviewRowResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    row_id: str
+    deal_id: str
+    deal_document_id: str | None = None
+    table_name: str
+    record_key: str
+    source_locator: dict[str, Any]
+    raw_values: dict[str, Any]
+    confidence: float | None = None
+    review_status: ReviewStatus
+    reviewed_by_user_id: str | None = None
+    reviewed_at: datetime | None = None
+    created_by_user_id: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class NativeReviewTableResponse(BaseModel):
+    deal_id: str
+    table_name: str
+    row_count: int
+    total: int | None = None
+    offset: int | None = None
+    limit: int | None = None
+    has_more: bool | None = None
+    deal_document_id: str | None = None
+    rows: list[NativeReviewRowResponse]
+
+
+class NativeReviewRowEnvelope(BaseModel):
+    row: NativeReviewRowResponse
+
+
+class NativeBulkReviewResponse(BaseModel):
+    deal_id: str
+    table_name: str
+    review_status: Literal["approved", "rejected"]
+    row_count: int
+    rows: list[NativeReviewRowResponse]
+
+
+@router.get(
+    "/deals/{deal_id}/review-schema",
+    response_model=ReviewSchemaResponse,
+)
+async def get_deal_review_schema(
+    deal_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal = await _load_deal(deal_id, auth, session)
+    property_row = (
+        await session.get(PropertyRow, deal.property_id)
+        if deal.property_id else None
+    )
+    return {
+        "deal_id": deal.id,
+        **review_schema(
+            property_row.asset_class if property_row else None,
+            deal.deal_type,
+        ),
+    }
+
+
+@router.put(
+    "/deals/{deal_id}/tables/rent-roll",
+    response_model=CoreReviewReplaceResponse,
+)
 async def replace_rent_roll(
     deal_id: str,
     body: RentRollReplace = Body(...),
@@ -226,27 +436,48 @@ async def replace_rent_roll(
     }
 
 
-@router.get("/deals/{deal_id}/tables/rent-roll")
+@router.get(
+    "/deals/{deal_id}/tables/rent-roll",
+    response_model=TableRowsResponse,
+)
 async def get_rent_roll(
     deal_id: str,
     deal_document_id: str | None = Query(None),
     review_status: ReviewStatus | None = Query(None),
+    occupancy_status: str | None = Query(None, max_length=32),
+    q: str | None = Query(None, min_length=2, max_length=120),
+    sort: Literal[
+        "tenant_name", "suite", "rentable_area", "lease_expiration_date",
+        "base_rent_annual", "review_status", "confidence",
+    ] = Query("tenant_name"),
+    order: Literal["asc", "desc"] = Query("asc"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session)
-    rows = await fetch_table_rows(
+    total, rows = await fetch_table_rows(
         session,
         tenant_id=auth.tenant_id,
         deal_id=deal.id,
         table_name="rent_roll",
         deal_document_id=deal_document_id,
         review_status=review_status,
+        filters={"occupancy_status": occupancy_status},
+        q=q,
+        sort=sort,
+        order=order,
+        offset=offset,
+        limit=limit,
     )
-    return {"deal_id": deal.id, "row_count": len(rows), "rows": [_serialize(row) for row in rows]}
+    return _table_rows_response(deal.id, rows, total, offset, limit)
 
 
-@router.patch("/deals/{deal_id}/tables/rent-roll/{row_id}")
+@router.patch(
+    "/deals/{deal_id}/tables/rent-roll/{row_id}",
+    response_model=CoreReviewRowEnvelope,
+)
 async def review_rent_roll_entry(
     deal_id: str,
     row_id: str,
@@ -275,7 +506,10 @@ async def review_rent_roll_entry(
     return {"row": _serialize(row)}
 
 
-@router.put("/deals/{deal_id}/tables/operating-statement")
+@router.put(
+    "/deals/{deal_id}/tables/operating-statement",
+    response_model=CoreReviewReplaceResponse,
+)
 async def replace_operating_statement(
     deal_id: str,
     body: OperatingStatementReplace = Body(...),
@@ -309,27 +543,52 @@ async def replace_operating_statement(
     return {"deal_id": deal.id, "deal_document_id": document.id, "row_count": len(rows)}
 
 
-@router.get("/deals/{deal_id}/tables/operating-statement")
+@router.get(
+    "/deals/{deal_id}/tables/operating-statement",
+    response_model=TableRowsResponse,
+)
 async def get_operating_statement(
     deal_id: str,
     deal_document_id: str | None = Query(None),
     review_status: ReviewStatus | None = Query(None),
+    statement_basis: Literal["actual", "budget", "pro_forma"] | None = Query(None),
+    normalized_category: str | None = Query(None, max_length=80),
+    q: str | None = Query(None, min_length=2, max_length=120),
+    sort: Literal[
+        "line_item", "normalized_category", "amount", "normalized_amount",
+        "period_end", "review_status", "confidence",
+    ] = Query("line_item"),
+    order: Literal["asc", "desc"] = Query("asc"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session)
-    rows = await fetch_table_rows(
+    total, rows = await fetch_table_rows(
         session,
         tenant_id=auth.tenant_id,
         deal_id=deal.id,
         table_name="operating_statement",
         deal_document_id=deal_document_id,
         review_status=review_status,
+        filters={
+            "statement_basis": statement_basis,
+            "normalized_category": normalized_category,
+        },
+        q=q,
+        sort=sort,
+        order=order,
+        offset=offset,
+        limit=limit,
     )
-    return {"deal_id": deal.id, "row_count": len(rows), "rows": [_serialize(row) for row in rows]}
+    return _table_rows_response(deal.id, rows, total, offset, limit)
 
 
-@router.patch("/deals/{deal_id}/tables/operating-statement/{row_id}")
+@router.patch(
+    "/deals/{deal_id}/tables/operating-statement/{row_id}",
+    response_model=CoreReviewRowEnvelope,
+)
 async def review_operating_statement_line(
     deal_id: str,
     row_id: str,
@@ -352,7 +611,10 @@ async def review_operating_statement_line(
     return {"row": _serialize(row)}
 
 
-@router.put("/deals/{deal_id}/tables/leases")
+@router.put(
+    "/deals/{deal_id}/tables/leases",
+    response_model=CoreReviewReplaceResponse,
+)
 async def replace_lease_table(
     deal_id: str,
     body: LeaseTableReplace = Body(...),
@@ -393,27 +655,51 @@ async def replace_lease_table(
     }
 
 
-@router.get("/deals/{deal_id}/tables/leases")
+@router.get(
+    "/deals/{deal_id}/tables/leases",
+    response_model=TableRowsResponse,
+)
 async def get_lease_table(
     deal_id: str,
     deal_document_id: str | None = Query(None),
     review_status: ReviewStatus | None = Query(None),
+    record_type: Literal[
+        "base_lease", "amendment", "current_effective",
+    ] | None = Query(None),
+    is_current: bool | None = Query(None),
+    q: str | None = Query(None, min_length=2, max_length=120),
+    sort: Literal[
+        "tenant_name", "suite", "rentable_area", "expiration_date",
+        "review_status", "confidence",
+    ] = Query("tenant_name"),
+    order: Literal["asc", "desc"] = Query("asc"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session)
-    rows = await fetch_table_rows(
+    total, rows = await fetch_table_rows(
         session,
         tenant_id=auth.tenant_id,
         deal_id=deal.id,
         table_name="lease",
         deal_document_id=deal_document_id,
         review_status=review_status,
+        filters={"record_type": record_type, "is_current": is_current},
+        q=q,
+        sort=sort,
+        order=order,
+        offset=offset,
+        limit=limit,
     )
-    return {"deal_id": deal.id, "row_count": len(rows), "rows": [_serialize(row) for row in rows]}
+    return _table_rows_response(deal.id, rows, total, offset, limit)
 
 
-@router.patch("/deals/{deal_id}/tables/leases/{row_id}")
+@router.patch(
+    "/deals/{deal_id}/tables/leases/{row_id}",
+    response_model=CoreReviewRowEnvelope,
+)
 async def review_lease_record(
     deal_id: str,
     row_id: str,
@@ -442,7 +728,10 @@ async def review_lease_record(
     return {"row": _serialize(row)}
 
 
-@router.post("/deals/{deal_id}/tables/{table_name}/review")
+@router.post(
+    "/deals/{deal_id}/tables/{table_name}/review",
+    response_model=CoreBulkReviewResponse,
+)
 async def review_table_rows(
     deal_id: str,
     table_name: TableName,
@@ -513,6 +802,195 @@ async def review_table_rows(
     }
 
 
+@router.put(
+    "/deals/{deal_id}/review-tables/{table_name}",
+    response_model=NativeReviewTableResponse,
+)
+async def replace_native_review_table(
+    deal_id: str,
+    table_name: str,
+    body: NativeReviewTableReplace = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    """Replace rows contributed by one source in a typed native CRE table."""
+    deal = await _load_deal(deal_id, auth, session, min_role="editor")
+    try:
+        document = await load_native_source_document(
+            session,
+            deal=deal,
+            table_name=table_name,
+            deal_document_id=body.deal_document_id,
+        )
+        rows = await replace_native_rows(
+            session,
+            deal=deal,
+            table_name=table_name,
+            document=document,
+            inputs=[row.model_dump() for row in body.rows],
+            user_id=auth.user_id,
+        )
+    except NativeReviewTableNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except NativeReviewTableConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await session.commit()
+    for row in rows:
+        await session.refresh(row)
+    return {
+        "deal_id": deal.id,
+        "table_name": table_name,
+        "deal_document_id": document.id if document else None,
+        "row_count": len(rows),
+        "rows": [_serialize_native(row) for row in rows],
+    }
+
+
+@router.get(
+    "/deals/{deal_id}/review-tables/{table_name}",
+    response_model=NativeReviewTableResponse,
+)
+async def get_native_review_table(
+    deal_id: str,
+    table_name: str,
+    deal_document_id: str | None = Query(None),
+    review_status: ReviewStatus | None = Query(None),
+    q: str | None = Query(None, min_length=2, max_length=120),
+    sort: str = Query("record_key", min_length=1, max_length=80),
+    order: Literal["asc", "desc"] = Query("asc"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal = await _load_deal(deal_id, auth, session)
+    try:
+        total, rows = await fetch_native_rows(
+            session,
+            deal=deal,
+            table_name=table_name,
+            deal_document_id=deal_document_id,
+            review_status=review_status,
+            q=q,
+            sort=sort,
+            order=order,
+            offset=offset,
+            limit=limit,
+        )
+    except NativeReviewTableNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except NativeReviewTableConflictError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {
+        "deal_id": deal.id,
+        "table_name": table_name,
+        "row_count": len(rows),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(rows) < total,
+        "rows": [_serialize_native(row) for row in rows],
+    }
+
+
+@router.patch(
+    "/deals/{deal_id}/review-tables/{table_name}/{row_id}",
+    response_model=NativeReviewRowEnvelope,
+)
+async def review_native_review_row(
+    deal_id: str,
+    table_name: str,
+    row_id: str,
+    body: NativeReviewRowUpdate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal = await _load_deal(deal_id, auth, session, min_role="editor")
+    try:
+        row = await load_native_row(
+            session, deal=deal, table_name=table_name, row_id=row_id,
+        )
+        review_native_row(
+            row,
+            table_name=table_name,
+            review_status=body.review_status,
+            values=body.values,
+            user_id=auth.user_id,
+        )
+        await session.flush()
+        if row.deal_document_id:
+            await sync_native_document_review_status(
+                session,
+                tenant_id=auth.tenant_id,
+                deal_document_id=row.deal_document_id,
+            )
+    except NativeReviewTableNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except NativeReviewTableConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await session.commit()
+    await session.refresh(row)
+    return {"row": _serialize_native(row)}
+
+
+@router.post(
+    "/deals/{deal_id}/review-tables/{table_name}/review",
+    response_model=NativeBulkReviewResponse,
+)
+async def bulk_review_native_rows(
+    deal_id: str,
+    table_name: str,
+    body: BulkReviewUpdate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal = await _load_deal(deal_id, auth, session, min_role="editor")
+    if len(body.row_ids) != len(set(body.row_ids)):
+        raise HTTPException(400, "row_ids must be unique")
+    try:
+        rows = [
+            await load_native_row(
+                session, deal=deal, table_name=table_name, row_id=row_id,
+            )
+            for row_id in body.row_ids
+        ]
+        for row in rows:
+            review_native_row(
+                row,
+                table_name=table_name,
+                review_status=body.review_status,
+                values=None,
+                user_id=auth.user_id,
+            )
+        await session.flush()
+        for document_id in {
+            row.deal_document_id for row in rows if row.deal_document_id
+        }:
+            await sync_native_document_review_status(
+                session,
+                tenant_id=auth.tenant_id,
+                deal_document_id=document_id,
+            )
+    except NativeReviewTableNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (NativeReviewTableConflictError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await session.commit()
+    for row in rows:
+        await session.refresh(row)
+    return {
+        "deal_id": deal.id,
+        "table_name": table_name,
+        "review_status": body.review_status,
+        "row_count": len(rows),
+        "rows": [_serialize_native(row) for row in rows],
+    }
+
+
 async def _load_deal(
     deal_id: str, auth: AuthContext, session, *, min_role: str = "viewer",
 ) -> DealRow:
@@ -566,8 +1044,40 @@ def _apply_review_update(row, body: BaseModel, user_id: str) -> None:
     mark_row_reviewed(row, user_id=user_id, review_status=review_status)
 
 
+def _table_rows_response(deal_id, rows, total, offset, limit):
+    return {
+        "deal_id": deal_id,
+        "row_count": len(rows),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(rows) < total,
+        "rows": [_serialize(row) for row in rows],
+    }
+
+
 def _serialize(row) -> dict[str, Any]:
     return {
         column.name: getattr(row, column.name if column.name != "metadata" else "metadata_")
         for column in row.__table__.columns
+    }
+
+
+def _serialize_native(row) -> dict[str, Any]:
+    return {
+        "row_id": row.id,
+        "deal_id": row.deal_id,
+        "deal_document_id": row.deal_document_id,
+        "table_name": row.table_name,
+        "record_key": row.record_key,
+        **(row.values or {}),
+        "source_locator": row.source_locator or {},
+        "raw_values": row.raw_values or {},
+        "confidence": row.confidence,
+        "review_status": row.review_status,
+        "reviewed_by_user_id": row.reviewed_by_user_id,
+        "reviewed_at": row.reviewed_at,
+        "created_by_user_id": row.created_by_user_id,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from time import monotonic
+from typing import Literal
 from urllib.parse import urlparse
 
 import httpx
@@ -20,6 +21,8 @@ REQUIRED_MANAGEMENT_SCOPES = frozenset({
     "delete:organization_invitations",
     "delete:organization_members",
 })
+
+MfaOwner = Literal["identity_provider", "auth0"]
 
 
 @dataclass(frozen=True)
@@ -150,9 +153,12 @@ async def create_organization(
     name: str,
     display_name: str,
     connection_ids: tuple[str, ...],
+    mfa_owner: MfaOwner,
     logo_url: str | None = None,
 ) -> Auth0Organization:
     """Create one invitation-only customer Organization."""
+    if mfa_owner not in {"identity_provider", "auth0"}:
+        raise ValueError("Unsupported Organization MFA owner")
     origin, _, _, _ = _management_config()
     token = await _management_token()
     body: dict = {
@@ -166,7 +172,10 @@ async def create_organization(
             }
             for connection_id in connection_ids
         ],
-        "metadata": {"provisioned_by": "cyrenza"},
+        "metadata": {
+            "provisioned_by": "cyrenza",
+            "mfa_owner": mfa_owner,
+        },
     }
     if logo_url:
         body["branding"] = {"logo_url": logo_url}

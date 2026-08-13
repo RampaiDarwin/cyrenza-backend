@@ -160,7 +160,7 @@ class TestLiveChat:
 
         # Verify agent attribution
         msg_start = next(e for e in parsed if e["event"] == "message_start")
-        assert msg_start["data"]["message"]["agent_id"] == "cyrenza-concierge"
+        assert msg_start["data"]["message"]["agent_id"] == "cyrenza"
 
         # Verify actual content was generated
         text_deltas = [

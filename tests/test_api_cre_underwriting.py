@@ -12,6 +12,57 @@ from sqlalchemy import func, select
 from tests.conftest import auth_headers
 
 
+@pytest.mark.asyncio
+async def test_refinance_uses_its_own_deterministic_engine(
+    test_client,
+) -> None:
+    created = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Lund Pointe Refinance",
+            "deal_type": "refinance",
+            "currency": "ZAR",
+            "target_price": 25_000_000,
+        },
+    )
+    assert created.status_code == 201, created.text
+    deal_id = created.json()["deal"]["deal_id"]
+    assert created.json()["capabilities"]["can_run_underwriting"] is True
+    assert created.json()["capabilities"]["underwriting_engine"] == "refinance"
+    assert created.json()["capabilities"]["underwriting_unavailable_reason"] is None
+
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={
+            "cap_rate": "0.08",
+            "annual_rate": "0.09",
+            "current_debt_balance": 10_000_000,
+        },
+    )
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "underwriting_not_ready"
+    failed = {
+        item["name"] for item in detail["readiness"]["checks"]
+        if not item["passed"]
+    }
+    assert {"rent_roll", "operating_statement"} <= failed
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        from cyrenza.models import DealUnderwritingRunRow
+
+        count = int(await session.scalar(
+            select(func.count()).select_from(DealUnderwritingRunRow).where(
+                DealUnderwritingRunRow.deal_id == deal_id,
+            ),
+        ) or 0)
+    assert count == 1
+
+
 async def _seed_underwriting_deal(test_client, *, material_variance=False) -> str:
     from cyrenza.models import (
         DealDocumentRow,
@@ -184,6 +235,200 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
             ))
         await session.commit()
     return deal.id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("deal_type", "request_body", "expected_metric"),
+    [
+        (
+            "refinance",
+            {"cap_rate": "0.08", "annual_rate": "0.09", "current_debt_balance": 10_000_000},
+            "net_proceeds",
+        ),
+        (
+            "debt_placement",
+            {"cap_rate": "0.08", "annual_rate": "0.09", "requested_loan_amount": 20_000_000},
+            "binding_constraint",
+        ),
+        (
+            "disposition",
+            {"sale_price": 40_000_000, "current_debt_balance": 10_000_000},
+            "net_sale_proceeds",
+        ),
+        (
+            "asset_review",
+            {"cap_rate": "0.08", "current_debt_balance": 10_000_000},
+            "refinance_capacity",
+        ),
+    ],
+)
+async def test_non_acquisition_engines_persist_complete_source_linked_runs(
+    test_client, monkeypatch, deal_type, request_body, expected_metric,
+) -> None:
+    from cyrenza.models import DealRow
+
+    deal_id = await _seed_underwriting_deal(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        deal = await session.get(DealRow, deal_id)
+        deal.deal_type = deal_type
+        deal.name = f"Lund Pointe {deal_type.replace('_', ' ').title()}"
+        await session.commit()
+
+    stored = {}
+
+    async def _store(**kwargs):
+        stored.update(kwargs)
+        return f"artifacts/test/{deal_type}.xlsx", f"https://signed/{deal_type}.xlsx"
+
+    monkeypatch.setattr("cyrenza.vault.storage.store_artifact", _store)
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json=request_body,
+    )
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    assert payload["run"]["status"] == "completed"
+    assert payload["run"]["readiness"]["engine"] == deal_type
+    assert expected_metric in payload["run"]["metrics"]
+    assert set(payload["run"]["source_snapshot"]) == {
+        "rent_roll", "operating_statement",
+    }
+    assert {row["scenario_name"] for row in payload["scenarios"]} == {
+        "base", "downside", "upside",
+    }
+    assert payload["artifact"]["metadata"]["engine"] == deal_type
+    workbook = load_workbook(io.BytesIO(stored["content"]))
+    assert workbook.sheetnames == [
+        "Assumptions", "Scenario Summary", "Sources", "Review",
+    ]
+
+    schema = await test_client.get(
+        f"/v1/deals/{deal_id}/underwriting/input-schema",
+        headers=auth_headers(),
+    )
+    assert schema.status_code == 200, schema.text
+    assert schema.json()["engine"] == deal_type
+    required_fields = {
+        row["name"] for row in schema.json()["fields"] if row["required"]
+    }
+    assert required_fields <= set(request_body)
+
+
+@pytest.mark.asyncio
+async def test_development_engine_uses_construction_budget_and_persists_model(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.models import DealDocumentRow, DealRow, VaultFileRow
+
+    deal_id = await _seed_underwriting_deal(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        deal = await session.get(DealRow, deal_id)
+        deal.deal_type = "development"
+        deal.name = "Lund Pointe Development"
+        budget_file = VaultFileRow(
+            id="file-development-budget",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            filename="development-budget.xlsx",
+            document_type="xlsx",
+            size_bytes=100,
+            storage_path="test/development-budget.xlsx",
+            status="ready",
+            security_status="clean",
+            owner_id="test-user-123",
+        )
+        budget_document = DealDocumentRow(
+            id="document-development-budget",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            deal_id=deal_id,
+            vault_file_id=budget_file.id,
+            document_kind="construction_budget",
+            extraction_status="extracted",
+            review_status="approved",
+            is_primary=True,
+            linked_by_user_id="test-user-123",
+        )
+        session.add_all([budget_file, budget_document])
+        await session.commit()
+
+    budget = await test_client.put(
+        f"/v1/deals/{deal_id}/review-tables/development-budget",
+        headers=auth_headers(),
+        json={
+            "deal_document_id": "document-development-budget",
+            "rows": [
+                {
+                    "record_key": "land",
+                    "values": {
+                        "category": "Land",
+                        "line_item": "Land acquisition",
+                        "revised_budget": 10_000_000,
+                    },
+                },
+                {
+                    "record_key": "hard-costs",
+                    "values": {
+                        "category": "Hard costs",
+                        "line_item": "Building works",
+                        "revised_budget": 50_000_000,
+                    },
+                },
+                {
+                    "record_key": "soft-costs",
+                    "values": {
+                        "category": "Soft costs",
+                        "line_item": "Professional fees",
+                        "revised_budget": 10_000_000,
+                    },
+                },
+            ],
+        },
+    )
+    assert budget.status_code == 200, budget.text
+    reviewed = await test_client.post(
+        f"/v1/deals/{deal_id}/review-tables/development-budget/review",
+        headers=auth_headers(),
+        json={
+            "row_ids": [row["row_id"] for row in budget.json()["rows"]],
+            "review_status": "approved",
+        },
+    )
+    assert reviewed.status_code == 200, reviewed.text
+
+    stored = {}
+
+    async def _store(**kwargs):
+        stored.update(kwargs)
+        return "artifacts/test/development.xlsx", "https://signed/development.xlsx"
+
+    monkeypatch.setattr("cyrenza.vault.storage.store_artifact", _store)
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={
+            "land_cost": 10_000_000,
+            "hard_costs": 50_000_000,
+            "soft_costs": 10_000_000,
+            "stabilized_noi": 8_000_000,
+            "stabilized_cap_rate": "0.08",
+            "total_area": 10_000,
+        },
+    )
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    assert set(payload["run"]["source_snapshot"]) == {
+        "construction_budget", "review_table:development-budget",
+    }
+    assert payload["run"]["metrics"]["total_development_cost"] == 72_500_000
+    assert payload["run"]["metrics"]["yield_on_cost"] > 0
+    assert payload["artifact"]["metadata"]["engine"] == "development"
+    workbook = load_workbook(io.BytesIO(stored["content"]))
+    assert workbook["Sources"]["A2"].value == "construction_budget"
 
 
 @pytest.mark.asyncio

@@ -16,7 +16,7 @@ fields the classifier reads; ``files.get?alt=media`` for the bytes.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -39,8 +39,9 @@ _DRIVE_API = "https://www.googleapis.com/drive/v3"
 _GOOGLE_USERINFO = "https://www.googleapis.com/oauth2/v1/userinfo"
 _DRIVE_PAGE_SIZE = 100
 _DRIVE_MAX_PAGES = 30
-# Per-file body size cap. Files larger than this skip download +
-# index the metadata-only stub via the auto-classifier path.
+_DRIVE_MAX_FOLDER_DEPTH = 12
+# Per-file body size cap. Files larger than this are reported as skipped;
+# Cyrenza never pretends that unreceived content was ingested.
 _DRIVE_MAX_BYTES = 50 * 1024 * 1024  # 50 MB
 
 # Google Workspace native types (Docs / Sheets / Slides) need
@@ -218,6 +219,40 @@ class GoogleDriveConnector(FileConnectorBase):
         )
 
         async with httpx.AsyncClient(timeout=30) as client:
+            if resource_ids:
+                for resource_id in resource_ids:
+                    file_id = resource_id.removeprefix("file:").removeprefix("folder:")
+                    detail = await client.get(
+                        f"{_DRIVE_API}/files/{file_id}",
+                        headers=headers,
+                        params={
+                            "fields": (
+                                "id,name,mimeType,size,modifiedTime,"
+                                "owners(emailAddress),sharingUser(emailAddress),parents"
+                            ),
+                            "supportsAllDrives": "true",
+                        },
+                    )
+                    if detail.status_code != 200:
+                        continue
+                    raw = detail.json() or {}
+                    if raw.get("mimeType") == "application/vnd.google-apps.folder":
+                        async for selected in self._walk_selected_folder(
+                            client=client,
+                            headers=headers,
+                            folder_id=file_id,
+                            folder_path=str(raw.get("name") or "Selected folder"),
+                            depth=0,
+                        ):
+                            yield selected
+                    else:
+                        selected = await self._fetch_one_file(
+                            client=client, headers=headers, raw=raw,
+                        )
+                        if selected is not None:
+                            yield selected
+                return
+
             page_token: str | None = None
             for _ in range(_DRIVE_MAX_PAGES):
                 params: dict = {
@@ -251,12 +286,70 @@ class GoogleDriveConnector(FileConnectorBase):
                 if not page_token:
                     break
 
+    async def _walk_selected_folder(
+        self,
+        *,
+        client: httpx.AsyncClient,
+        headers: dict,
+        folder_id: str,
+        folder_path: str,
+        depth: int,
+    ) -> AsyncIterator[NormalisedFile]:
+        if depth > _DRIVE_MAX_FOLDER_DEPTH:
+            return
+        escaped_id = folder_id.replace("'", "\\'")
+        page_token: str | None = None
+        for _ in range(_DRIVE_MAX_PAGES):
+            params: dict[str, Any] = {
+                "q": f"'{escaped_id}' in parents and trashed=false",
+                "pageSize": _DRIVE_PAGE_SIZE,
+                "orderBy": "folder,name_natural",
+                "fields": (
+                    "nextPageToken,files(id,name,mimeType,size,modifiedTime,"
+                    "owners(emailAddress),sharingUser(emailAddress),parents)"
+                ),
+                "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true",
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            response = await client.get(
+                f"{_DRIVE_API}/files", headers=headers, params=params,
+            )
+            if response.status_code != 200:
+                return
+            payload = response.json() or {}
+            for raw in payload.get("files") or []:
+                name = str(raw.get("name") or "Untitled")
+                if raw.get("mimeType") == "application/vnd.google-apps.folder":
+                    async for nested in self._walk_selected_folder(
+                        client=client,
+                        headers=headers,
+                        folder_id=str(raw.get("id") or ""),
+                        folder_path=f"{folder_path}/{name}".strip("/"),
+                        depth=depth + 1,
+                    ):
+                        yield nested
+                else:
+                    selected = await self._fetch_one_file(
+                        client=client,
+                        headers=headers,
+                        raw=raw,
+                        folder_path=folder_path,
+                    )
+                    if selected is not None:
+                        yield selected
+            page_token = payload.get("nextPageToken")
+            if not page_token:
+                break
+
     async def _fetch_one_file(
         self,
         *,
         client: httpx.AsyncClient,
         headers: dict,
         raw: dict[str, Any],
+        folder_path: str | None = None,
     ) -> NormalisedFile | None:
         """Download bytes for one file. Returns None for files we
         deliberately skip (too large, no supported export)."""
@@ -318,7 +411,7 @@ class GoogleDriveConnector(FileConnectorBase):
             content_bytes=content,
             owner_email=owner_email,
             shared_by_email=shared_by,
-            folder_path=None,
+            folder_path=folder_path,
             modified_at_iso=str(raw.get("modifiedTime") or ""),
             metadata={
                 "drive_id": file_id,
@@ -330,7 +423,7 @@ class GoogleDriveConnector(FileConnectorBase):
     # Helpers.
     # ------------------------------------------------------------------
 
-    def _auth_headers(self, credentials: dict) -> dict:
+    def _auth_headers(self, credentials: Mapping[str, Any]) -> dict[str, str]:
         access_token = (
             credentials.get("access_token")
             or credentials.get("token")

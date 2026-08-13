@@ -32,7 +32,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "admin/embedding_budget.py": 3,
     "admin/quotas.py": 2,
     "admin/templates.py": 5,
-    "admin/tenants.py": 3,
+    "admin/tenants.py": 1,
     "admin/walls.py": 2,
     "api_keys.py": 3,
     "artifacts.py": 4,  # G6 inline membership check refactored to use require_workspace_member helper (Wave 5 / Phase 1)
@@ -51,6 +51,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "citations.py": 1,
     "connectors.py": 2,
     "conversations.py": 5,
+    "cre_intake.py": 0,
     "cre_decisions.py": 0,
     "cre_deals.py": 0,
     "cre_precedents.py": 0,
@@ -72,7 +73,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "platform/tenants.py": 4,
     "templates.py": 1,
     "users.py": 1,
-    "vault.py": 7,
+    "vault.py": 5,
     "word_addin.py": 0,
     "workspaces.py": 4,
 }

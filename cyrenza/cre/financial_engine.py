@@ -308,7 +308,7 @@ class LoanSizing:
             "DSCR": self.dscr_loan,
             "debt_yield": self.debt_yield_loan,
         }
-        self.binding_constraint = min(tests, key=tests.get)
+        self.binding_constraint = min(tests, key=lambda name: tests[name])
         self.max_loan = tests[self.binding_constraint]
 
 

@@ -187,41 +187,9 @@ def test_every_registered_tool_is_declared_by_some_agent() -> None:
     # Tools registered universally / via runtime injection rather
     # than agent YAML declaration. Each entry needs justification.
     #
-    # 2026-05-11 — first run of this gate surfaced seven registered-
-    # but-undeclared tools. They fall into three categories:
-    #
-    #   A) Name mismatch — tool's ``name`` property doesn't match what
-    #      agents actually declare. Bug; fix at the source.
-    #
-    #   B) Genuinely dormant — the tool was built but never wired into
-    #      any agent. Principle #1 violation; should be deleted unless
-    #      a near-term agent will declare it.
-    #
-    #   C) Half-shipped feature — tool was built as part of a phase
-    #      that was supposed to wire it into specific agents, but the
-    #      agent-side declaration was forgotten. Fix by adding to the
-    #      relevant agent YAMLs.
-    #
-    # Each allowlist entry below has a tracked TODO. The allowlist is
-    # the official debt registry — every entry must have a follow-up.
+    # The allowlist contains only dialogue controls injected into every
+    # agent at runtime. Product tools must be declared by a real CRE agent.
     universal_tools: set[str] = {
-        # CATEGORY A — name mismatch.
-        # TODO(2026-05): ``WebFetchTool.name`` returns "web_fetch_url"
-        # but agents declare "web_fetch". Pick one. Until then,
-        # neither side fires. (Suspicion: the tool was renamed
-        # at one point; rename never propagated.)
-        "web_fetch_url",
-        # CATEGORY B — genuinely dormant.
-        # TODO(2026-05): ``vault_analyze_corpus`` + its drill-down
-        # ``vault_corpus_cluster_details`` + ``vault_entity_search``
-        # are all referenced throughout the pipeline (tool_routing
-        # ceiling, plan_mode whitelist, config knobs) but no agent
-        # YAML declares them. They CANNOT fire today. Decision
-        # needed: declare on the relevant analyst archetypes or
-        # delete the tool classes + their pipeline plumbing.
-        "vault_analyze_corpus",
-        "vault_corpus_cluster_details",
-        "vault_entity_search",
         # Phase D (2026-05-15) — dialogue-control tools, universally
         # available to every agent so the model can call them for
         # clarification / options / checkpoint / next-step / upload

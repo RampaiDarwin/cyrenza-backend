@@ -18,7 +18,7 @@ recursively for folder traversal, with per-file content stream via
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -204,6 +204,48 @@ class OneDriveConnector(FileConnectorBase):
         headers = self._auth_headers(creds)
 
         async with httpx.AsyncClient(timeout=30) as client:
+            if resource_ids:
+                for resource_id in resource_ids:
+                    item_id = resource_id.removeprefix("file:").removeprefix("folder:")
+                    response = await client.get(
+                        f"{_GRAPH_DRIVE}/items/{item_id}",
+                        headers=headers,
+                        params={
+                            "$select": (
+                                "id,name,size,file,folder,createdBy,lastModifiedBy,"
+                                "lastModifiedDateTime,parentReference,"
+                                "@microsoft.graph.downloadUrl"
+                            ),
+                        },
+                    )
+                    if response.status_code != 200:
+                        continue
+                    raw = response.json() or {}
+                    if raw.get("folder"):
+                        async for selected in self._walk(
+                            client=client,
+                            headers=headers,
+                            item_url=f"{_GRAPH_DRIVE}/items/{item_id}",
+                            folder_path=str(raw.get("name") or "Selected folder"),
+                            depth=0,
+                            since=since,
+                        ):
+                            yield selected
+                    elif raw.get("file"):
+                        parent_path = str(
+                            (raw.get("parentReference") or {}).get("path") or ""
+                        )
+                        selected = await self._fetch_one_file(
+                            client=client,
+                            headers=headers,
+                            raw=raw,
+                            folder_path=parent_path.split("root:", 1)[-1].strip("/"),
+                            since=since,
+                        )
+                        if selected is not None:
+                            yield selected
+                return
+
             # Recursively walk the drive root.
             async for nf in self._walk(
                 client=client, headers=headers,
@@ -349,7 +391,7 @@ class OneDriveConnector(FileConnectorBase):
     # Helpers.
     # ------------------------------------------------------------------
 
-    def _auth_headers(self, credentials: dict) -> dict:
+    def _auth_headers(self, credentials: Mapping[str, Any]) -> dict[str, str]:
         access_token = (
             credentials.get("access_token")
             or credentials.get("token")

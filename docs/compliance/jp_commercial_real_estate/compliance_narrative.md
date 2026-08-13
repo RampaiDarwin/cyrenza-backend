@@ -13,7 +13,7 @@
 
 本書は、日本の商業用不動産関係者がAIプラットフォームを利用して投資メモランダム、アンダーライティング・モデル、賃貸借契約分析、デューディリジェンス報告書その他の業務成果物を作成する際に適用される規制、税務及び専門職としての義務に関するCyrenzaのコンプライアンス姿勢を記録するものです。
 
-Cyrenzaは、業界別に専門化された生成AIのSaaSプラットフォームであり、商業用不動産分野は10の専門エージェント(CRE Acquisition、CRE Underwriting、CRE Asset Management、Investment Memorandum、Lease Abstraction、Tenant Credit Analysis、Property Valuation、Market Analysis、Capital Markets Advisory、Portfolio Strategy)によりカバーされ、専門レビュアーエージェント `system-reviewer-commercial-re` の監督下にあります。
+Cyrenzaは、業界別に専門化された生成AIのSaaSプラットフォームであり、商業用不動産分野は10の専門エージェント(CRE Acquisition、CRE Underwriting、CRE Asset Management、Investment Memorandum、Lease Abstraction、Tenant Credit Analysis、Property Valuation、Market Analysis、Capital Markets Advisory、Portfolio Strategy)によりカバーされ、専門レビュアーエージェント `cre-professional-output-review` の監督下にあります。
 
 **規制及び専門職の参照枠組:**
 
@@ -518,7 +518,7 @@ Business Act); property managers; developers.
 * Fixed-term lease (定期借家) adoption is rising but legacy
   ordinary-lease portfolios face significant tenant-relocation
   cost (立退料 tachinokiryou typically 12-24 months' rent)
-* Specialist reviewer agent `system-reviewer-commercial-re`
+* CRE professional-output review service `cre-professional-output-review`
   enforces JP-specific blocking / major issues at synthesis time
 
 **Posture:**

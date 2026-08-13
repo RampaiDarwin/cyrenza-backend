@@ -52,6 +52,7 @@ async def test_manual_diligence_issue_lifecycle(test_client) -> None:
     issue = created.json()["issue"]
     assert issue["status"] == "open"
     assert issue["severity"] == "high"
+    assert issue["capabilities"]["can_accept_risk"] is True
 
     listed = await test_client.get(
         f"/v1/deals/{deal_id}/diligence/issues",
@@ -59,6 +60,61 @@ async def test_manual_diligence_issue_lifecycle(test_client) -> None:
     )
     assert listed.status_code == 200
     assert listed.json()["count"] == 1
+    assert listed.json()["total"] == 1
+    assert listed.json()["has_more"] is False
+
+    from cyrenza.models import UserRow, WorkspaceMemberRow
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        session.add_all([
+            UserRow(
+                id="diligence-editor",
+                tenant_id="test-tenant-456",
+                email="diligence-editor@cyrenza.test",
+                role="user",
+                status="active",
+                email_verified=True,
+            ),
+            WorkspaceMemberRow(
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                user_id="diligence-editor",
+                role="editor",
+            ),
+        ])
+        await session.commit()
+
+    forbidden_acceptance = await test_client.patch(
+        f"/v1/deals/{deal_id}/diligence/issues/{issue['issue_id']}",
+        headers=auth_headers(user_id="diligence-editor", role="user"),
+        json={
+            "status": "accepted_risk",
+            "resolution": "Committee accepts the quantified remediation risk.",
+        },
+    )
+    assert forbidden_acceptance.status_code == 403
+
+    accepted = await test_client.patch(
+        f"/v1/deals/{deal_id}/diligence/issues/{issue['issue_id']}",
+        headers=auth_headers(),
+        json={
+            "status": "accepted_risk",
+            "resolution": (
+                "Investment Committee accepts the quantified remediation risk."
+            ),
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["issue"]["status"] == "accepted_risk"
+    assert accepted.json()["issue"]["capabilities"]["can_reopen"] is True
+
+    reopened = await test_client.patch(
+        f"/v1/deals/{deal_id}/diligence/issues/{issue['issue_id']}",
+        headers=auth_headers(),
+        json={"status": "open"},
+    )
+    assert reopened.status_code == 200
 
     unresolved = await test_client.patch(
         f"/v1/deals/{deal_id}/diligence/issues/{issue['issue_id']}",

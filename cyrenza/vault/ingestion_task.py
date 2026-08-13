@@ -220,7 +220,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                             file_id=file_row_entry.id,
                             error=str(cleanup_error)[:200],
                         )
-                _schedule_cre_document_extraction(deal_documents)
+                _schedule_cre_document_extraction(deal_documents, file_row_entry)
 
             try:
                 isolated = await extract_text_isolated(
@@ -440,34 +440,13 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
             await session.commit()
 
 
-def _schedule_cre_document_extraction(deal_documents) -> None:
+def _schedule_cre_document_extraction(deal_documents, vault_file) -> None:
     """Start CRE extraction only after the Vault security decision is clean."""
-    from cyrenza.observability.task_manager import spawn
-
+    from cyrenza.cre.deal_documents import schedule_deal_document_ingestion
     for document in deal_documents:
-        if document.document_kind == "rent_roll":
-            from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
-
-            spawn(
-                "cre_rent_roll_ingest",
-                ingest_rent_roll_document(document.id),
-            )
-        elif document.document_kind == "operating_statement":
-            from cyrenza.cre.operating_statement_ingestion import (
-                ingest_operating_statement_document,
-            )
-
-            spawn(
-                "cre_operating_statement_ingest",
-                ingest_operating_statement_document(document.id),
-            )
-        elif document.document_kind in {"lease", "lease_amendment"}:
-            from cyrenza.cre.lease_ingestion import ingest_lease_document
-
-            spawn(
-                "cre_lease_ingest",
-                ingest_lease_document(document.id),
-            )
+        # The source Vault file has just passed scanning and is therefore safe
+        # to hand to the same dispatcher used by direct Deal links.
+        schedule_deal_document_ingestion(document, vault_file)
 
 
 def _schedule_old_version_cleanup(*, parent_id: str, tenant_id: str) -> None:

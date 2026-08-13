@@ -351,40 +351,63 @@ async def _filename_search(
                 VaultFolderRow.path.ilike(like_pat),
             ),
         )
-    ).order_by(VaultFileRow.created_at.desc()).limit(limit)
+    )
     if document_type:
         stmt = stmt.where(VaultFileRow.document_type == document_type)
     if scope_source_ids is not None:
         stmt = stmt.where(VaultFileRow.id.in_(scope_source_ids))
 
-    # Over-fetch + Python-side ACL filter for the restricted-list case.
-    raw_rows = (await db.execute(stmt)).all()
+    # Scan by keyset until ``limit`` authorized filename hits are found.
+    # Applying SQL ``LIMIT`` before the JSON-backed restricted ACL check can
+    # let inaccessible files consume the whole result window.
     q_lower = query.lower()
     hits: list[dict[str, Any]] = []
-    for row, folder_path in raw_rows:
-        if not py_acl_filter(row):
-            continue
-        fname_lower = row.filename.lower()
-        if fname_lower == q_lower:
-            score = 1.0
-        elif fname_lower.startswith(q_lower):
-            score = 0.8
-        elif q_lower in fname_lower:
-            score = 0.5
-        else:
-            # Folder-path-only match.
-            score = 0.3
-        hits.append({
-            "file_id": row.id,
-            "filename": row.filename,
-            "document_type": row.document_type,
-            "size_bytes": row.size_bytes,
-            "folder_id": row.folder_id,
-            "folder_path": folder_path,
-            "is_indexed": bool(row.is_indexed),
-            "filename_score": score,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
-        })
+    scan_stmt = stmt
+    scan_limit = min(max((limit * 2) + 1, 50), 500)
+    while len(hits) < limit:
+        raw_rows = (await db.execute(
+            scan_stmt.order_by(
+                VaultFileRow.created_at.desc(), VaultFileRow.id.desc(),
+            ).limit(scan_limit)
+        )).all()
+        if not raw_rows:
+            break
+        for row, folder_path in raw_rows:
+            if not py_acl_filter(row):
+                continue
+            fname_lower = row.filename.lower()
+            if fname_lower == q_lower:
+                score = 1.0
+            elif fname_lower.startswith(q_lower):
+                score = 0.8
+            elif q_lower in fname_lower:
+                score = 0.5
+            else:
+                # Folder-path-only match.
+                score = 0.3
+            hits.append({
+                "file_id": row.id,
+                "filename": row.filename,
+                "document_type": row.document_type,
+                "size_bytes": row.size_bytes,
+                "folder_id": row.folder_id,
+                "folder_path": folder_path,
+                "is_indexed": bool(row.is_indexed),
+                "filename_score": score,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+            })
+            if len(hits) >= limit:
+                break
+        if len(hits) >= limit or len(raw_rows) < scan_limit:
+            break
+        last_scanned = raw_rows[-1][0]
+        scan_stmt = scan_stmt.where(
+            (VaultFileRow.created_at < last_scanned.created_at)
+            | (
+                (VaultFileRow.created_at == last_scanned.created_at)
+                & (VaultFileRow.id < last_scanned.id)
+            )
+        )
     return hits
 
 

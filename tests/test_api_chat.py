@@ -88,7 +88,7 @@ class TestChatCompletions:
                     "message": "Underwrite this acquisition.",
                     "stream": False,
                     "workspace_id": "test-ws-001",
-                    "agent_id": "cyrenza-concierge",
+                    "agent_id": "cyrenza",
                 },
             )
         assert resp.status_code == 200, resp.text
@@ -107,4 +107,4 @@ class TestChatCompletions:
             },
         )
         assert resp.status_code == 403
-        assert "internal skills" in resp.json()["detail"]
+        assert "skills are internal" in resp.json()["detail"]

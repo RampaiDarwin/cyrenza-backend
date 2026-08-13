@@ -75,7 +75,7 @@ async def sync_material_variance_issues(
             variance.status == "open"
             and variance.materiality != "material"
             and issue is not None
-            and issue.status not in {"resolved", "dismissed"}
+            and issue.status not in {"resolved", "dismissed", "accepted_risk"}
         ):
             issue.status = "dismissed"
             issue.resolution = _AUTO_DEMOTED
@@ -84,7 +84,7 @@ async def sync_material_variance_issues(
         elif (
             variance.status in {"resolved", "dismissed"}
             and issue is not None
-            and issue.status not in {"resolved", "dismissed"}
+            and issue.status not in {"resolved", "dismissed", "accepted_risk"}
         ):
             issue.status = variance.status
             issue.resolution = variance.resolution or (
@@ -99,7 +99,7 @@ async def sync_material_variance_issues(
         if (
             issue.source_variance_id is None
             and _is_generated_issue(issue)
-            and issue.status not in {"resolved", "dismissed"}
+            and issue.status not in {"resolved", "dismissed", "accepted_risk"}
         ):
             issue.status = "dismissed"
             issue.resolution = _AUTO_REMOVED
@@ -109,7 +109,7 @@ async def sync_material_variance_issues(
             issue.source_variance_id is not None
             and issue.source_variance_id not in live_variance_ids
             and _is_generated_issue(issue)
-            and issue.status not in {"resolved", "dismissed"}
+            and issue.status not in {"resolved", "dismissed", "accepted_risk"}
         ):
             issue.status = "dismissed"
             issue.resolution = _AUTO_REMOVED

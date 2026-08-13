@@ -1,27 +1,14 @@
-"""
-AgentSpec — strict Pydantic model for agent YAML validation.
+"""Strict schema for internal Cyrenza CRE skill definitions.
 
-One way to do each thing:
-- system_prompt (not prompts.system)
-- tool_usage_guidance (not workflow_hints)
-- non-objectives go IN the system_prompt, not as a separate field
-- no behavioral_profile, behavior_preset
-
-Phase 2 additions (2026-04-14):
-- persona: optional block describing the agent's professional identity.
+Professional execution metadata:
+- professional_stance: optional role standard and voice for an internal skill;
+  it cannot claim credentials or experience.
 - narration_templates: optional per-tool narration templates that the prompt
   builder renders as guidance for the agent ("announce before you call").
 - collaboration_rules: optional list of interaction rules rendered into the
   system prompt.
-- few_shot_examples: validator tightened from >=0 to >=2. Every existing
-  agent already ships with >=2, so this is safe; it prevents future
-  regressions where a new agent forgets examples.
-
-Phase G — Plan Mode (2026-05-08):
-- plan_mode_policy: per-agent default for the plan-mode arc. "auto" (default)
-  defers to the intent classifier and deliverable type; "always" forces
-  every plan-worthy turn through clarification + planning + checkpointed
-  execution; "never" opts the agent out entirely (pure-speed Q&A).
+- few_shot_examples: at least two complete examples.
+- plan_mode_policy: auto, always, or never.
 """
 
 from __future__ import annotations
@@ -31,58 +18,17 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator
 
 
-class Persona(BaseModel):
-    """Professional identity block for an agent.
+class ProfessionalStance(BaseModel):
+    """Execution stance for a CRE skill, without a fictional identity."""
 
-    Rendered by the prompt builder as the `## ROLE & CREDENTIALS` section,
-    anchoring the model in a specific domain-expert persona before its own
-    system prompt takes over. All sub-fields are optional so the block can be
-    added gradually — but the audit script rewards completeness.
-    """
-
-    title: str = ""                         # e.g. "Senior M&A Attorney"
-    years_experience: int | None = None     # e.g. 15
-    credentials: list[str] = Field(default_factory=list)  # ["JD Harvard", "NY Bar"]
-    voice: str = ""                         # e.g. "rigorous, peer-to-peer, direct"
+    title: str = ""
+    voice: str = ""
 
     model_config = {"extra": "ignore"}
 
 
 class Register(BaseModel):
-    """Phase E (2026-05-15) — collaborative voice block.
-
-    The audit flagged that Cyrenza's 160 specialist YAMLs sound like
-    160 textbooks: every system_prompt opens with ``PRINCIPLE 1 —
-    COMMERCIAL CONTRACT FRAMEWORK`` (or equivalent encyclopedia
-    entry). The platform preamble at ``prompt.py`` already enforces
-    a collaborative voice, but the per-agent ``system_prompt``
-    overrides it and re-trains the model into checklist register.
-
-    The fix is at the YAML level: every agent ships a ``register:``
-    block with first-person, register-setting prose that runs AFTER
-    the platform VOICE_BLOCK and BEFORE the agent's principles. The
-    160 textbooks become one firm with 160 specialists, each with a
-    recognisable voice.
-
-    Three fields:
-      * ``opening`` — 2-3 first-person sentences setting how this
-        specialist talks. Must use "I" — first-person is the whole
-        point. The lint at ``tests/test_agent_yaml_lint.py``
-        enforces ≥30 chars and a first-person marker.
-      * ``acknowledgments`` — how this specialist names uncertainty
-        plainly when relevant ("I haven't seen the term sheet yet,
-        so the multiple I'm anchoring on is industry-average. Bring
-        me the term sheet and I'll re-grade.").
-      * ``pushback`` — how this specialist disagrees with framing
-        ("You're asking for an LBO model, but the deal you're
-        describing is a recap. Different math, different output.
-        Confirm before I proceed.").
-
-    Required-via-CI-gate rather than required-at-schema-time so
-    legacy YAMLs still load during the migration window. The
-    ``tests/test_agent_yaml_lint.py`` test fails CI on any production
-    YAML missing a non-empty ``register.opening``.
-    """
+    """Skill-specific voice, uncertainty language, and pushback rules."""
 
     opening: str = ""
     acknowledgments: str = ""
@@ -93,7 +39,7 @@ class Register(BaseModel):
 
 class AgentSpec(BaseModel):
     """
-    Strict schema for agent YAML definitions.
+    Strict compatibility schema for internal skill and review definitions.
     Validated at load time — if a YAML doesn't match, it fails loud.
     """
 
@@ -123,13 +69,13 @@ class AgentSpec(BaseModel):
     tools: list[str | ToolRef] = Field(default_factory=list)
     tool_usage_guidance: str = ""
 
-    # Deliverables — the artifact_type values this agent produces when it
+    # Deliverables — artifact types this skill may produce when it
     # calls create_artifact. Each entry must match a YAML in
     # cyrenza/tools/artifact_synthesis/template_specs/. Optional during the
     # backfill window; tests/test_agent_produces_resolves.py will warn for
     # agents that have create_artifact in tools but no produces list, and
     # fail for any produces entry that does not match a real template_spec.
-    # Source-of-truth for the Workforce Catalog and the Workforce page.
+    # This is internal execution metadata, not a user-facing catalog.
     produces: list[str] = Field(default_factory=list)
 
     # Few-shot examples — must have at least 2 to ship. Every agent in the
@@ -138,19 +84,13 @@ class AgentSpec(BaseModel):
     few_shot_examples: list[FewShotExample] = Field(default_factory=list)
 
     # -----------------------------------------------------------------------
-    # Professionalism fields remain optional at the schema level; the active
-    # CRE registry and YAML tests enforce the production quality bar.
+    # Execution fields remain optional at schema level; production contract
+    # validation and skill tests enforce the CRE quality bar.
     # -----------------------------------------------------------------------
-    persona: Persona | None = None
+    professional_stance: ProfessionalStance | None = None
     narration_templates: dict[str, str] = Field(default_factory=dict)
     collaboration_rules: list[str] = Field(default_factory=list)
 
-    # Phase E (2026-05-15) — collaborative voice block. See ``Register``
-    # docstring for the rationale. Optional at the schema level so
-    # legacy YAMLs still load during the migration window; the lint at
-    # ``tests/test_agent_yaml_lint.py`` enforces presence + quality at
-    # merge time.
-    #
     # YAML key: ``register:``. Pydantic alias is used because the
     # bare attribute name would shadow a BaseModel parent attribute.
     register_block: Register | None = Field(default=None, alias="register")
@@ -165,8 +105,8 @@ class AgentSpec(BaseModel):
     plan_mode_policy: Literal["auto", "always", "never"] = "auto"
 
     model_config = {
-        "extra": "ignore",  # Silently drop unknown fields during migration
-        # Phase E — allow construction from either the YAML alias
+        "extra": "ignore",
+        # Allow construction from either the YAML alias
         # (``register``) or the internal attribute name (``register_block``).
         "populate_by_name": True,
     }

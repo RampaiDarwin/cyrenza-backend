@@ -18,7 +18,8 @@
     "display_name": "Cyrenza Development Firm",
     "organization_id": "org_4r2lnwdm5hPgFSe0",
     "verified_discovery_domain": "cyrenza.com",
-    "membership_mode": "invitation_only"
+    "membership_mode": "invitation_only",
+    "mfa_owner": "identity_provider"
   },
   "workforce": {
     "display_name": "Cyrenza Workforce",
@@ -27,7 +28,8 @@
     "required_permission": "cyrenza:platform:operate",
     "application_client_id": "1Yhexd5LIkrtU6vZKLrLZp2Flt9hXqUR",
     "identity_connection": "google-oauth2",
-    "membership_mode": "invitation_only"
+    "membership_mode": "invitation_only",
+    "mfa_owner": "auth0"
   },
   "connections": [
     {
@@ -42,8 +44,10 @@
     "administrative_contact_is_application_user": false
   },
   "mfa": {
-    "policy": "always",
-    "enabled_factors": [
+    "tenant_policy": "never",
+    "organization_policy_action": "post_login_mfa_policy.js",
+    "auth0_managed_factors": [
+      "webauthn-platform",
       "otp",
       "recovery-code"
     ]

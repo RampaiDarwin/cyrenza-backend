@@ -156,7 +156,7 @@ def main() -> int:
     input_path = Path(sys.argv[1])
     output_path = Path(sys.argv[2])
     document_type = sys.argv[3]
-    pages = sys.argv[4] or None
+    requested_pages = sys.argv[4] or None
     strategy = sys.argv[5] or None
     try:
         _apply_resource_limits()
@@ -205,10 +205,10 @@ def main() -> int:
 
         text = asyncio.run(
             reader._extract_content_from_bytes(
-                raw_bytes, document_type, pages, strategy=strategy,
+                raw_bytes, document_type, requested_pages, strategy=strategy,
             )
         )
-        pages = []
+        page_records: list[dict[str, object]] = []
         if document_type == "pdf":
             import fitz
 
@@ -237,7 +237,7 @@ def main() -> int:
                     ]
                 else:
                     regions = reader._last_ocr_page_regions.get(page_number, [])
-                pages.append({
+                page_records.append({
                     "page_number": page_number,
                     "state": state,
                     "confidence": confidence,
@@ -255,7 +255,7 @@ def main() -> int:
 
             image_document = fitz.open(stream=raw_bytes)
             image_page = image_document[0]
-            pages.append({
+            page_records.append({
                 "page_number": 1,
                 "state": "ocr_complete" if reader._last_ocr_used else "ocr_required",
                 "confidence": 0.80 if reader._last_ocr_used else 0.0,
@@ -270,7 +270,7 @@ def main() -> int:
             "text": text,
             "extraction_method": reader._last_extraction_method,
             "ocr_used": reader._last_ocr_used,
-            "pages": pages,
+            "pages": page_records,
         }
         if mode == "quality":
             tables = reader._extract_tables_from_bytes(raw_bytes, document_type)
@@ -287,7 +287,7 @@ def main() -> int:
                     reader._last_extraction_method, 0.50,
                 ),
                 "ocr_used": reader._last_ocr_used,
-                "page_count": len(pages) or None,
+                "page_count": len(page_records) or None,
                 "char_count": len(text),
                 "has_tables": bool(tables),
             }

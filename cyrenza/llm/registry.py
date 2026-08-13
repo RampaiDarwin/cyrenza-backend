@@ -267,9 +267,8 @@ def resolve_model(capability_tier: str) -> ModelInfo:
 
 
 # 2026-06-07 — Anthropic + Google are billing-dead (no credits / quota
-# exhausted) and won't return soon. Many specs hardcode concrete model ids
-# rather than capability tiers — notably ALL 35 reviewer YAMLs pin
-# ``claude-opus-4-6`` — so every such call tried a dead provider as
+# exhausted) and won't return soon. Some older specs hardcode concrete model
+# ids rather than capability tiers, so every such call tried a dead provider as
 # "primary", burned a failed request + retry-backoff, and occasionally
 # exhausted the whole chain into a degraded "all providers unavailable".
 # Until credits return, transparently route dead-provider model ids to

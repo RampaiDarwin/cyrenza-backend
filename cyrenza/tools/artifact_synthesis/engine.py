@@ -437,18 +437,14 @@ def _maybe_promote_on_low_conviction(
     if not any(marker in lowered for marker in _RECOMMENDATION_HEADING_MARKERS):
         return None
 
+    from cyrenza.observability.metrics import (
+        record_artifact_conviction_penalty,
+    )
     from cyrenza.tools.artifact_synthesis.reviewer import (
         ReviewerVerdict,
         ReviewIssue,
     )
-    try:
-        from cyrenza.observability.metrics import (
-            record_artifact_conviction_penalty,
-        )
-        record_artifact_conviction_penalty(score=int(score))
-    # rationale: metric tick best-effort; never fail the turn on telemetry
-    except Exception:
-        pass
+    record_artifact_conviction_penalty(score=int(score))
 
     rationale = (
         getattr(verdict, "conviction_rationale", "")

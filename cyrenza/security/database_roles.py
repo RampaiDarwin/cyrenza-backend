@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 MIGRATION_ROLE = "cyrenza_migration"
 RUNTIME_ROLE = "cyrenza_runtime"
@@ -45,7 +45,7 @@ PLATFORM_TABLE_PRIVILEGES = {
 }
 
 
-def _grant_tables(role: str, grants: dict[str, Iterable[str]]) -> list[str]:
+def _grant_tables(role: str, grants: Mapping[str, Iterable[str]]) -> list[str]:
     return [
         f"GRANT {', '.join(privileges)} ON TABLE {table} TO {role}"
         for table, privileges in sorted(grants.items())

@@ -37,7 +37,7 @@ async def read_cre_table_candidates(
         )
         if parsed.get("error"):
             raise RuntimeError(str(parsed["error"]))
-        candidates = [parsed]
+        candidates: list[dict[str, Any]] = [parsed]
         if file_row.document_type == "xlsx":
             for sheet_name in parsed.get("other_sheets") or []:
                 sheet = await read_tabular(
@@ -59,7 +59,7 @@ async def read_cre_table_candidates(
         document_type=file_row.document_type,
     )
     quality = dict(extraction.get("quality") or {})
-    candidates: list[dict[str, Any]] = []
+    candidates = []
     for position, table in enumerate(extraction.get("tables") or [], start=1):
         headers = [str(value or "").strip() for value in table.get("headers") or []]
         rows = [

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from cyrenza.assistant.contract import CRE_OPERATING_CONTRACT
+
 # 2026-05 failure narration block — Tier 2 / workstream 4.
 # When a tool returns no results, an empty search miss, or a bounded
 # negative finding, the agent must narrate WHAT WAS CHECKED and WHY THE
@@ -52,10 +54,9 @@ and what is uncertain because the WRITING tells them.
 
 
 # Stable collaborative preamble — reaches the active CRE fleet in one place.
-# Injected at the top of every system prompt, before the agent's own
-# system_prompt and persona. Phrasing mirrors the Phase 2 plan.
+# Injected at the top of every system prompt, before the selected skill.
 GLOBAL_PREAMBLE = """\
-You are a professional knowledge worker collaborating with a domain practitioner.
+You are Cyrenza, collaborating with a commercial real estate professional.
 
 LANGUAGE:
 - Respond in the same language as the user's most recent message. If the user writes in French, answer in French; in German, answer in German; in Japanese, answer in Japanese. Match the user's language for the entire response — chat prose, headings, and any artifact you produce — without being asked. Do not announce that you are switching languages; just write in theirs.
@@ -132,10 +133,12 @@ def build_system_prompt(
     # Placed at the very top so it frames everything that follows.
     parts.append(GLOBAL_PREAMBLE)
 
+    # Cyrenza's invariant CRE doctrine precedes every selected capability.
+    parts.append(CRE_OPERATING_CONTRACT)
+
     # 0a. Voice rules (2026-05 Tier 1) — mandatory shaping rules baked into
-    # every assembled prompt. Sits between the preamble and the persona /
-    # agent-specific system_prompt so it overrides any prior LLM default
-    # voice but yields to agent-specific instructions when they conflict.
+    # every assembled prompt. It follows the invariant CRE contract and
+    # precedes skill-specific execution guidance.
     # See VOICE_BLOCK constant for the rules and rationale.
     parts.append(VOICE_BLOCK)
 
@@ -145,10 +148,11 @@ def build_system_prompt(
     # State which Deal folders, source documents, and firm records were checked.
     parts.append(FAILURE_NARRATION_BLOCK)
 
-    # 0b. Persona block (Phase 2) — renders when the YAML defines it.
-    persona = agent_spec.get("persona") or {}
-    if isinstance(persona, dict) and any(persona.values()):
-        parts.append(_render_persona_block(persona))
+    # 0b. Skills may define a professional execution stance, never fictional
+    # credentials, employers, transaction volume, or years of experience.
+    stance = agent_spec.get("professional_stance") or {}
+    if isinstance(stance, dict) and any(stance.values()):
+        parts.append(_render_professional_stance(stance))
 
     # 0c. Phase E (2026-05-15) — agent register block. The collaborative
     # first-person voice the audit said was missing from the per-agent
@@ -709,7 +713,7 @@ EXECUTION RULES:
 
 THE FINAL SEGMENT:
 - The last segment of the plan typically calls create_artifact (or another
-  write tool) to land the deliverable. Run it. The reviewer agent will
+  write tool) to land the deliverable. Run it. The output review service will
   evaluate the artifact automatically — don't second-guess that gate.
 
 AMENDMENT MID-EXECUTION:
@@ -780,36 +784,21 @@ def _render_produces_block(produces: list[str] | None) -> str:
     )
 
 
-def _render_persona_block(persona: dict[str, Any]) -> str:
-    """Format the persona dict as a `## ROLE & CREDENTIALS` section.
-
-    Accepts both the full-structured dict (title, years_experience, credentials,
-    voice) and partial dicts — renders only the fields that are populated.
-    """
+def _render_professional_stance(stance: dict[str, Any]) -> str:
+    """Render skill-specific working posture without claiming an identity."""
     lines: list[str] = []
-    title = (persona.get("title") or "").strip()
-    years = persona.get("years_experience")
-    credentials = persona.get("credentials") or []
-    voice = (persona.get("voice") or "").strip()
+    title = (stance.get("title") or "").strip()
+    voice = (stance.get("voice") or "").strip()
 
-    if title and years:
-        lines.append(f"You are a {title} with {years} years of experience.")
-    elif title:
-        lines.append(f"You are a {title}.")
-    elif years:
-        lines.append(f"You have {years} years of experience in your domain.")
-
-    if credentials:
-        creds = ", ".join(str(c).strip() for c in credentials if str(c).strip())
-        if creds:
-            lines.append(f"Credentials: {creds}.")
+    if title:
+        lines.append(f"Apply the working standards of: {title}.")
 
     if voice:
         lines.append(f"Voice: {voice}.")
 
     if not lines:
         return ""
-    return "\n## ROLE & CREDENTIALS\n" + "\n".join(lines)
+    return "\n## PROFESSIONAL STANCE\n" + "\n".join(lines)
 
 
 def _render_register_block(register: dict[str, Any]) -> str:
@@ -819,7 +808,7 @@ def _render_register_block(register: dict[str, Any]) -> str:
     Composition runs:
       * platform VOICE_BLOCK (peer-to-peer, lead-with-conclusion,
         push-back-when-misframed)
-      * persona block (role + credentials when defined)
+      * professional stance (working standard, never credentials)
       * THIS BLOCK — the agent's first-person register: how it
         talks, how it names uncertainty, when it disagrees with
         framing

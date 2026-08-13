@@ -86,7 +86,11 @@ async def real_db():
         _repo_root = Path(__file__).resolve().parent.parent
         _result = subprocess.run(
             [sys.executable, "-m", "alembic", "upgrade", "head"],
-            env={**os.environ, "DATABASE_URL": url},
+            env={
+                **os.environ,
+                "DATABASE_URL": url,
+                "MIGRATION_DATABASE_URL": url,
+            },
             cwd=str(_repo_root),
             capture_output=True,
             text=True,

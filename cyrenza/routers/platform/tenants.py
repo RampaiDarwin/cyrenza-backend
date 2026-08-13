@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta
 from ipaddress import ip_address
+from typing import Literal
 from urllib.parse import urlparse
 
 import sqlalchemy
@@ -45,6 +46,7 @@ class FirmProvisionRequest(BaseModel):
     logo_url: str | None = Field(default=None, max_length=2048)
     connection_ids: list[str] = Field(default_factory=list, max_length=10)
     discovery_domains: list[str] = Field(min_length=1, max_length=10)
+    mfa_owner: Literal["identity_provider", "auth0"] = "identity_provider"
 
 
 def _connection_ids(body: FirmProvisionRequest) -> tuple[str, ...]:
@@ -159,6 +161,7 @@ async def provision_tenant(
             name=slug,
             display_name=name,
             connection_ids=connection_ids,
+            mfa_owner=body.mfa_owner,
             logo_url=logo_url,
         )
         provider_organization_id = organization.organization_id
@@ -201,6 +204,7 @@ async def provision_tenant(
                         for item in provider_domains
                     ],
                     "membership_mode": "invitation_only",
+                    "mfa_owner": body.mfa_owner,
                 },
             },
         )
@@ -274,6 +278,7 @@ async def provision_tenant(
                 "connection_count": len(connection_ids),
                 "discovery_domains": list(discovery_domains),
                 "plan": plan,
+                "mfa_owner": body.mfa_owner,
             },
             session,
             principal_type="platform_operator",

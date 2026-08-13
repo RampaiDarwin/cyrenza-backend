@@ -22,8 +22,6 @@ class EventType(StrEnum):
     PING = "ping"
     SAFETY_WARNING = "safety_warning"
     ERROR = "stream_error"
-    AGENT_ROUTED = "agent_routed"
-    ROUTING_AMBIGUOUS = "routing_ambiguous"
     TOOL_RESULT = "tool_result"
     TOOL_EXECUTING = "tool_executing"
     TOOL_PROGRESS = "tool_progress"
@@ -42,16 +40,6 @@ class EventType(StrEnum):
     # a `chat_review` badge to the just-streamed message without
     # waiting for a conversation reload.
     CHAT_REVIEW_VERDICT = "chat_review_verdict"
-    # Phase D (2026-05-15) — first-class consultation event.
-    # ``delegate_to_agent`` consultations previously appeared as a
-    # tool-call line in the working log; the audit flagged this as
-    # under-marketing Cyrenza's biggest differentiator (multi-agent
-    # collaboration). The new event carries the from/to agents plus
-    # the receiver's structured payload (sub_question, answer_summary,
-    # confidence, caveats) so the FE can render the consultation as a
-    # nested sub-thread under the calling assistant message rather
-    # than a plain "another tool ran" bullet.
-    AGENT_HANDOFF = "agent_handoff"
 
 
 class ContentBlockType(StrEnum):
@@ -129,41 +117,6 @@ def message_start(
     )
 
 
-def routing_ambiguous(
-    stream_id: str,
-    candidates: list[dict],
-    suggested_prompt: str = "This request could be handled by multiple specialists. Which would you like?",
-    timeout_seconds: int = 30,
-    routing_version: str = "",
-) -> StreamEvent:
-    """Emit a routing ambiguity signal so the frontend can surface a
-    disambiguation UI.
-
-    Used when the decision gate lands in the noisy-and-tight region
-    (e.g., top candidate below the accept threshold, multiple agents
-    within the relative-margin band) AND the tenant has no workspace
-    default agent configured. The frontend should:
-
-      1. Render the candidate list as "which perspective do you want?"
-      2. On user pick, re-submit the message with `agent_id` set explicitly
-      3. On timeout (~30s), accept the top candidate anyway (treated as
-         source="ambiguous_fallback" server-side)
-
-    The candidates list is the SAME shape as the one on the agent_routed
-    event, so the frontend can reuse the same renderer.
-    """
-    return StreamEvent(
-        event_type=EventType.ROUTING_AMBIGUOUS,
-        stream_id=stream_id,
-        data={
-            "candidates": candidates,
-            "suggested_prompt": suggested_prompt,
-            "timeout_seconds": timeout_seconds,
-            "routing_version": routing_version[:12] if routing_version else "",
-        },
-    )
-
-
 def choice_event(
     stream_id: str,
     choice_id: str,
@@ -205,9 +158,6 @@ def choice_event(
     automatable / scriptable flows; leave None for interactive use.
 
     Related events:
-      * ``routing_ambiguous`` (line ~118) — the previous template
-        for this pattern. Still fires from the routing layer; choice
-        events are the generalisation.
       * Plan Mode checkpoints — binary approve/revise cases are
         represented in message content today; choice events handle
         structured N-way decisions.
@@ -222,48 +172,6 @@ def choice_event(
             "default_option_id": default_option_id,
             "allow_freeform": bool(allow_freeform),
             "timeout_seconds": timeout_seconds,
-        },
-    )
-
-
-def agent_routed(
-    stream_id: str,
-    agent_id: str,
-    agent_name: str,
-    industry: str,
-    confidence: float,
-    reason: str,
-    source: str,
-    confidence_tier: str = "",
-    candidates: list[dict] | None = None,
-    routing_version: str = "",
-) -> StreamEvent:
-    """Emit routing decision so the frontend knows why this agent was selected.
-
-    Extended in the hardening rollout (April 2026) with:
-      - `confidence_tier`: UI-facing label ("high" | "medium" | "low") —
-        safer than exposing the raw cosine score for UX.
-      - `candidates`: top-5 alternatives (agent_id, score, industry) for
-        UX transparency and debugging.
-      - `routing_version`: SHA256 prefix of the agent YAML routing-relevant
-        fields at decision time; stale decisions can be detected after
-        a hot reload.
-    """
-    return StreamEvent(
-        event_type=EventType.AGENT_ROUTED,
-        stream_id=stream_id,
-        data={
-            "agent_id": agent_id,
-            "agent_name": agent_name,
-            "industry": industry,
-            "routing": {
-                "confidence": round(confidence, 3),
-                "confidence_tier": confidence_tier,
-                "reason": reason,
-                "source": source,
-                "candidates": candidates or [],
-                "routing_version": routing_version[:12] if routing_version else "",
-            },
         },
     )
 
@@ -631,60 +539,6 @@ def tool_result_event(
         event_type=EventType.TOOL_RESULT,
         stream_id=stream_id,
         data=data,
-    )
-
-
-def agent_handoff_event(
-    stream_id: str,
-    consultation_id: str,
-    from_agent_id: str,
-    to_agent_id: str,
-    *,
-    from_agent_name: str = "",
-    to_agent_name: str = "",
-    sub_question: str = "",
-    answer_summary: str = "",
-    confidence: float | None = None,
-    caveats: list[str] | None = None,
-    evidence_marker_ids: list[str] | None = None,
-    duration_ms: float | None = None,
-    tokens_used: int | None = None,
-    status: str = "completed",
-) -> StreamEvent:
-    """Phase D (2026-05-15) — first-class consultation event.
-
-    Emitted when a ``delegate_to_agent`` consultation completes. The
-    FE renders this as a nested sub-thread under the calling
-    assistant message so multi-agent collaboration shows up as
-    structured handoff rather than "another tool ran". The marker
-    text ``[CONSULT:consultation_id:from:to]`` still flows in the
-    visible body for citation purposes — the event is the
-    structured-affordance counterpart that lets the FE expand the
-    receiver's reasoning chain inline.
-
-    Mirrors ``AgentConsultationRow`` semantics — every field here
-    also persists on the row, so the post-completion render path
-    (conversation reload) can re-build the same sub-thread without
-    re-running the consultation.
-    """
-    return StreamEvent(
-        event_type=EventType.AGENT_HANDOFF,
-        stream_id=stream_id,
-        data={
-            "consultation_id": consultation_id,
-            "from_agent_id": from_agent_id,
-            "to_agent_id": to_agent_id,
-            "from_agent_name": from_agent_name or from_agent_id,
-            "to_agent_name": to_agent_name or to_agent_id,
-            "sub_question": sub_question[:1500],
-            "answer_summary": answer_summary[:1500],
-            "confidence": confidence,
-            "caveats": list(caveats or []),
-            "evidence_marker_ids": list(evidence_marker_ids or []),
-            "duration_ms": duration_ms,
-            "tokens_used": tokens_used,
-            "status": status,
-        },
     )
 
 

@@ -93,6 +93,7 @@ class RuntimeConnectorTool(BaseTool):
                 tenant_id=ctx.tenant_id,
                 connector_id=self._connector_id,
                 db=ctx.db,
+                workspace_id=ctx.workspace_id,
             )
         # rationale: runtime connector credential lookup best-effort; missing creds go free-path
         except Exception as e:

@@ -14,8 +14,15 @@ class TestHealthEndpoint:
         data = resp.json()
         assert "status" in data
         assert "version" in data
-        assert "agents_loaded" in data
-        assert data["agents_loaded"] >= 1  # agent_registry has 3 test agents
+        assert data["assistant"] == {
+            "id": "cyrenza",
+            "name": "Cyrenza",
+            "specialization": "commercial_real_estate",
+            "contract_version": "1.1.0",
+        }
+        assert data["cre_skills_loaded"] >= 1
+        assert data["cre_skills_loaded"] >= 0
+        assert "review_controls_loaded" not in data
         assert data["version"] == "4.0.0"
 
     @pytest.mark.asyncio

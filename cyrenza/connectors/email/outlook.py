@@ -18,7 +18,7 @@ base class.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -214,6 +214,44 @@ class OutlookConnector(EmailConnectorBase):
             "id,conversationId,subject,from,toRecipients,ccRecipients,"
             "receivedDateTime,sentDateTime,body,bodyPreview"
         )
+        if resource_ids:
+            async with httpx.AsyncClient(timeout=30) as client:
+                for resource_id in resource_ids:
+                    if resource_id.startswith("conversation:"):
+                        conversation_id = resource_id.removeprefix("conversation:")
+                        escaped_id = conversation_id.replace("'", "''")
+                        url = f"{_GRAPH_ME}/messages"
+                        selected_params: dict[str, Any] = {
+                            "$top": _GRAPH_PAGE_SIZE,
+                            "$select": select_fields,
+                            "$filter": f"conversationId eq '{escaped_id}'",
+                            "$orderby": "receivedDateTime asc",
+                        }
+                        for _ in range(_GRAPH_MAX_PAGES):
+                            response = await client.get(
+                                url, headers=headers, params=selected_params,
+                            )
+                            if response.status_code != 200:
+                                break
+                            payload = response.json() or {}
+                            for raw in payload.get("value") or []:
+                                yield _normalise_graph_message(raw)
+                            next_link = payload.get("@odata.nextLink")
+                            if not next_link:
+                                break
+                            url = next_link
+                            selected_params = {}
+                    else:
+                        message_id = resource_id.removeprefix("message:")
+                        response = await client.get(
+                            f"{_GRAPH_ME}/messages/{message_id}",
+                            headers=headers,
+                            params={"$select": select_fields},
+                        )
+                        if response.status_code == 200:
+                            yield _normalise_graph_message(response.json())
+            return
+
         params: dict = {
             "$top": _GRAPH_PAGE_SIZE,
             "$select": select_fields,
@@ -253,7 +291,7 @@ class OutlookConnector(EmailConnectorBase):
     # Helpers.
     # ------------------------------------------------------------------
 
-    def _auth_headers(self, credentials: dict) -> dict:
+    def _auth_headers(self, credentials: Mapping[str, Any]) -> dict[str, str]:
         access_token = (
             credentials.get("access_token")
             or credentials.get("token")

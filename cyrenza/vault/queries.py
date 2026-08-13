@@ -11,9 +11,18 @@ and get the correct behaviour by default.
 
 from __future__ import annotations
 
-from sqlalchemy import Select
+from collections.abc import Iterable
+from typing import Any
 
-from cyrenza.models import VaultFileRow
+from sqlalchemy import Select, or_, select
+
+from cyrenza.models import (
+    DealDocumentRow,
+    DealRow,
+    PropertyRow,
+    VaultFileRow,
+    VaultFolderRow,
+)
 
 # The set of `status` values that are safe to expose to end users.
 # Admin / reconciler paths see everything; they should not use this
@@ -46,3 +55,69 @@ def is_row_user_visible(row: VaultFileRow) -> bool:
     if row.status not in READY_STATUSES:
         return False
     return True
+
+
+async def folder_paths_for_ids(
+    session: Any,
+    folder_ids: Iterable[str],
+) -> dict[str, str]:
+    """Resolve folder paths outside router modules."""
+    ids = set(folder_ids)
+    if not ids:
+        return {}
+    rows = (await session.execute(
+        select(VaultFolderRow.id, VaultFolderRow.path).where(
+            VaultFolderRow.id.in_(ids),
+        )
+    )).all()
+    return {folder_id: path for folder_id, path in rows}
+
+
+async def deal_links_for_file(
+    session: Any,
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    file_id: str,
+) -> list[tuple[DealDocumentRow, DealRow, PropertyRow | None]]:
+    """Return every CRE Deal link for one canonical Vault file."""
+    rows = (await session.execute(
+        select(DealDocumentRow, DealRow, PropertyRow)
+        .join(DealRow, DealRow.id == DealDocumentRow.deal_id)
+        .outerjoin(PropertyRow, PropertyRow.id == DealRow.property_id)
+        .where(
+            DealDocumentRow.tenant_id == tenant_id,
+            DealDocumentRow.vault_file_id == file_id,
+            or_(
+                DealDocumentRow.workspace_id == workspace_id,
+                DealRow.workspace_id == workspace_id,
+            ),
+        )
+        .order_by(DealRow.updated_at.desc())
+    )).all()
+    return list(rows)
+
+
+async def deal_links_for_files(
+    session: Any,
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    file_ids: Iterable[str],
+) -> list[tuple[DealDocumentRow, DealRow, PropertyRow | None]]:
+    """Return CRE Deal links for a page of canonical Vault files."""
+    ids = set(file_ids)
+    if not ids:
+        return []
+    rows = (await session.execute(
+        select(DealDocumentRow, DealRow, PropertyRow)
+        .join(DealRow, DealRow.id == DealDocumentRow.deal_id)
+        .outerjoin(PropertyRow, PropertyRow.id == DealRow.property_id)
+        .where(
+            DealDocumentRow.tenant_id == tenant_id,
+            DealDocumentRow.workspace_id == workspace_id,
+            DealDocumentRow.vault_file_id.in_(ids),
+        )
+        .order_by(DealDocumentRow.created_at.desc())
+    )).all()
+    return list(rows)

@@ -40,6 +40,7 @@ def _request(**overrides) -> tenants.FirmProvisionRequest:
         "logo_url": "https://assets.example.com/logo.png",
         "connection_ids": ["con_google"],
         "discovery_domains": ["example.com"],
+        "mfa_owner": "identity_provider",
     }
     values.update(overrides)
     return tenants.FirmProvisionRequest(**values)
@@ -136,6 +137,7 @@ async def test_platform_operator_provisions_firm_and_first_owner(
 
     assert tenant.auth0_org_id == "org_example"
     assert tenant.settings["identity"]["membership_mode"] == "invitation_only"
+    assert tenant.settings["identity"]["mfa_owner"] == "identity_provider"
     assert tenant.settings["identity"]["discovery_domains"][0]["domain"] == (
         "example.com"
     )
@@ -153,6 +155,7 @@ async def test_platform_operator_provisions_firm_and_first_owner(
         "invitation.create",
     ]
     assert calls[0][1]["connection_ids"] == ("con_google",)
+    assert calls[0][1]["mfa_owner"] == "identity_provider"
     assert calls[1][1]["domain"] == "example.com"
 
 

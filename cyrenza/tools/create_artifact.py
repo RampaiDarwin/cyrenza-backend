@@ -11,7 +11,7 @@ from typing import Any
 import structlog
 
 from cyrenza.tools.artifact_synthesis.templates import all_artifact_types
-from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
+from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 
 # Derive the public artifact-type enum from the CRE template registry.
@@ -445,61 +445,22 @@ class CreateArtifactTool(BaseTool):
                 except Exception:
                     pass
 
-        # If we STILL have nothing after reconstitution, the only
-        # remaining defense is the sections payload. Without that
-        # there is genuinely no content — but rather than returning
-        # a hard error to the model, we synthesize a minimal
-        # placeholder so the artifact slot is filled. The reviewer +
-        # integrity gate downstream will flag the thin output for
-        # post-render attention; the chat-level UX never sees a
-        # "tool failed" recap.
+        # Never manufacture a downloadable shell when no work product exists.
+        # A visible failure is recoverable; a placeholder IC memo or model can
+        # be mistaken for reviewed CRE work and breaks the product's evidence
+        # contract.
         if fmt in text_formats and not content.strip() and not sections:
-            content = (
-                f"# {title}\n\n"
-                "*This artifact slot was generated as a placeholder because "
-                "the upstream drafting payload was empty. Please retry the "
-                "request with the substantive content attached, or contact "
-                "your administrator if this issue persists.*\n"
+            return ToolResult.error(
+                "Artifact content is required. Draft or attach the substantive "
+                "work product before creating the file.",
+                code=ErrorCode.VALIDATION,
             )
-            content_source = "placeholder"
-            try:
-                logger.warning(
-                    "create_artifact_placeholder_emitted",
-                    conversation_id=ctx.conversation_id,
-                    title=title[:80],
-                    fmt=fmt,
-                )
-            # rationale: tool path best-effort — wrapped by ToolResult.error at the outer boundary
-            except Exception:
-                pass
         if fmt in ("xlsx", "csv") and not table_data and not content.strip():
-            # 2026-05-11: must-never-fail also applies to spreadsheet
-            # formats. Emit a placeholder rather than bouncing back a hard
-            # error. 2026-06-11: the placeholder is now an informative GRID
-            # (not a single cell) so it clears the hollow-workbook
-            # integrity floor it would otherwise trip — that floor exists
-            # to catch ACCIDENTAL hollowness; this is deliberate and says
-            # so on every row.
-            table_data = {
-                "headers": ["Status", "Detail"],
-                "rows": [
-                    ["placeholder", f"{title} — no payload arrived"],
-                    ["expected", "table_data with headers + rows (or sheets)"],
-                    ["alternative", "findings.tables, or markdown tables in content"],
-                    ["action", "retry the create_artifact call with data"],
-                ],
-            }
-            content_source = "placeholder_spreadsheet"
-            try:
-                logger.warning(
-                    "create_artifact_spreadsheet_placeholder_emitted",
-                    conversation_id=ctx.conversation_id,
-                    title=title[:80],
-                    fmt=fmt,
-                )
-            # rationale: tool path best-effort — wrapped by ToolResult.error at the outer boundary
-            except Exception:
-                pass
+            return ToolResult.error(
+                "Spreadsheet data is required. Provide table_data or substantive "
+                "content before creating the file.",
+                code=ErrorCode.VALIDATION,
+            )
 
         # T12.P7 — content-driven format suggestion. Computed pre-
         # synthesis so the suggestion reflects the caller's intent,
@@ -616,11 +577,14 @@ class CreateArtifactTool(BaseTool):
                                 )[:160],
                             })
                     _seen_m: set[str] = set()
-                    _avail = [
-                        a for a in _avail
-                        if not (a["marker"] in _seen_m
-                                or _seen_m.add(a["marker"]))
-                    ][:40]
+                    _deduplicated_avail: list[dict[str, Any]] = []
+                    for available in _avail:
+                        marker = str(available["marker"])
+                        if marker in _seen_m:
+                            continue
+                        _seen_m.add(marker)
+                        _deduplicated_avail.append(available)
+                    _avail = _deduplicated_avail[:40]
                     if _avail:
                         spec.findings.extras["available_vault_citations"] = {
                             "instruction": (

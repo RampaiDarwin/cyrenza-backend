@@ -348,6 +348,16 @@ class TestNotesInputChannels:
 
 
 class TestBranding:
+    def test_preresolved_vault_logo_bytes_are_embedded(self):
+        from cyrenza.tools.pptx_builder import PPTXBuilder
+
+        b = PPTXBuilder({
+            "company_name": "X",
+            "logo_url": "vault://logo-file",
+            "_logo_bytes": _png_bytes(),
+        })
+        assert b._logo_bytes == _png_bytes()
+
     def test_missing_logo_does_not_fail(self):
         from cyrenza.tools.pptx_builder import PPTXBuilder
 

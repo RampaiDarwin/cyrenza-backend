@@ -1,4 +1,4 @@
-"""Every agent YAML must parse cleanly through AgentSpec.
+"""Every CRE skill YAML must parse cleanly through AgentSpec.
 
 The April 2026 audit surfaced two failure modes:
   * Malformed YAML syntax was silently dropped at registry load.
@@ -51,8 +51,8 @@ def test_definitions_directory_is_populated() -> None:
     """Guard against the glob silently matching nothing (e.g. the
     directory moves, a typo in the ext pattern). If this fails the
     parametrised test below would also fail with a false green."""
-    assert len(_YAML_FILES) >= 24, (
-        f"Expected ≥24 CRE/system agent YAMLs in {_DEFINITIONS_ROOT}. "
+    assert len(_YAML_FILES) == 19, (
+        f"Expected exactly 19 internal CRE skill YAMLs in {_DEFINITIONS_ROOT}. "
         f"Found {len(_YAML_FILES)}."
     )
 

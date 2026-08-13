@@ -19,6 +19,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from cyrenza.agents.registry import AgentRegistry
+from cyrenza.assistant.contract import CYRENZA_ASSISTANT
 from cyrenza.config import get_settings
 from cyrenza.db import get_redis, get_session
 
@@ -164,7 +165,13 @@ async def health(request: Request):
     return {
         "status": status,
         "version": "4.0.0",
-        "agents_loaded": registry.count,
+        "assistant": {
+            "id": CYRENZA_ASSISTANT.assistant_id,
+            "name": CYRENZA_ASSISTANT.name,
+            "specialization": CYRENZA_ASSISTANT.specialization,
+            "contract_version": CYRENZA_ASSISTANT.version,
+        },
+        "cre_skills_loaded": registry.skill_count,
         "environment": settings.environment,
         "checks": checks,
     }

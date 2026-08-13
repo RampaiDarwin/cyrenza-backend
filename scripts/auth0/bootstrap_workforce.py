@@ -92,6 +92,7 @@ async def _bootstrap(owner_email: str) -> dict[str, str]:
                 name=_WORKFORCE_SLUG,
                 display_name=_WORKFORCE_NAME,
                 connection_ids=connections,
+                mfa_owner="auth0",
             )
             organization_id = organization.organization_id
             invitation = await create_organization_invitation(

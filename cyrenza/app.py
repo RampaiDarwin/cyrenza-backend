@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from cyrenza.agents.registry import AgentRegistry
-from cyrenza.config import get_settings, should_start_background_loops
+from cyrenza.config import get_settings
 from cyrenza.db import lifespan_db
 from cyrenza.exceptions import CyrenzaError, RateLimitError
 from cyrenza.routers import (
@@ -27,6 +27,7 @@ from cyrenza.routers import (
     conversations,
     cre_deals,
     cre_decisions,
+    cre_intake,
     cre_precedents,
     cre_tables,
     cre_underwriting,
@@ -85,6 +86,8 @@ async def lifespan(app: FastAPI):
     # without ever opening a database connection.
     from cyrenza.security.secret_guard import assert_production_secrets_configured
     assert_production_secrets_configured(settings)
+    from cyrenza.security.secret_guard import assert_development_auth0_database_roles
+    assert_development_auth0_database_roles(settings)
     if (
         settings.environment not in {"development", "test"}
         and settings.vault_malware_scan_mode == "clamav"
@@ -232,11 +235,9 @@ async def lifespan(app: FastAPI):
         except Exception as _exc:  # pragma: no cover — never fatal
             logger.warning("tokenizer_drift_check_failed", error=str(_exc))
 
-        # Init connector + adapter registries
-        from cyrenza.adapters.registry import init_adapter_registry
+        # Init the closed CRE source-connector registry.
         from cyrenza.connectors.registry import init_connector_registry
         init_connector_registry()
-        init_adapter_registry()
 
         # Pre-compute agent embeddings for routing.
         #
@@ -350,34 +351,18 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"Pending ingestion retry failed: {e}")
 
-        # Background maintenance ownership:
-        #   * "all"    — start maintenance + connector sync here.
-        #   * "worker" — start them here (this IS the worker process).
-        #   * "api"    — skip; the sibling worker Cloud Run service
-        #                owns the background loops so request-path
-        #                instances do not contend with maintenance work.
+        # Cyrenza is one FastAPI service and one process. Background work is
+        # supervised inside that process; durable database rows let every
+        # drainer recover after a restart.
         from cyrenza.observability.task_manager import spawn as _spawn_task
-        if should_start_background_loops(settings.entrypoint_mode):
-            from cyrenza.scheduler.runner import scheduler_loop
-            _spawn_task(
-                "scheduler_loop", scheduler_loop(interval=60),
-            )
-            logger.info(
-                "Scheduler started",
-                entrypoint_mode=settings.entrypoint_mode,
-            )
+        from cyrenza.scheduler.runner import scheduler_loop
+        _spawn_task("scheduler_loop", scheduler_loop(interval=60))
 
-            from cyrenza.connectors.sync_engine import sync_engine_loop
-            _spawn_task(
-                "connector_sync_engine",
-                sync_engine_loop(interval=settings.connector_sync_interval),
-            )
-        else:
-            logger.info(
-                "Background loops skipped — this is an api-only instance; "
-                "scheduler + sync engine run in the sibling worker service",
-                entrypoint_mode=settings.entrypoint_mode,
-            )
+        from cyrenza.connectors.sync_engine import sync_engine_loop
+        _spawn_task(
+            "connector_sync_engine",
+            sync_engine_loop(interval=settings.connector_sync_interval),
+        )
 
         # Event-loop lag sampling is relevant in every deployment mode.
         from cyrenza.observability.metrics import event_loop_lag_sampler
@@ -534,6 +519,7 @@ def create_app() -> FastAPI:
     app.include_router(conversations.router, prefix="/v1")
     app.include_router(cre_decisions.router, prefix="/v1")
     app.include_router(cre_deals.router, prefix="/v1")
+    app.include_router(cre_intake.router, prefix="/v1")
     app.include_router(cre_precedents.router, prefix="/v1")
     app.include_router(cre_tables.router, prefix="/v1")
     app.include_router(cre_underwriting.router, prefix="/v1")

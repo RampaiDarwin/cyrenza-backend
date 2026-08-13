@@ -412,13 +412,15 @@ class DomainNativeProvenanceRecord:
 
 # Union alias used by downstream consumers that want to hold any
 # record type without caring which. Equivalent to
-# ``ProvenanceRecord | WebProvenanceRecord | FactProvenanceRecord |
-# ConsultationProvenanceRecord``; named for readability.
+# Includes firm precedent and the closed CRE-native CoStar source as well as
+# Vault, web, structured-fact, and consultation evidence.
 AnyProvenanceRecord = (
     ProvenanceRecord
     | WebProvenanceRecord
     | FactProvenanceRecord
     | ConsultationProvenanceRecord
+    | FirmPriorProvenanceRecord
+    | DomainNativeProvenanceRecord
 )
 
 

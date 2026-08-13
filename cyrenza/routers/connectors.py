@@ -1,10 +1,9 @@
-"""
-Connector and adapter endpoints — connect external data sources,
-trigger syncs, push artifacts to external systems.
-"""
+"""Closed CRE source-connector management and Deal-intake browsing."""
 
 from __future__ import annotations
 
+from dataclasses import asdict
+from datetime import datetime
 from urllib.parse import urlencode
 
 import structlog
@@ -21,6 +20,11 @@ from cyrenza.models import ConnectorConfigRow, ConnectorSyncLogRow
 logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["connectors"])
 settings = get_settings()
+
+
+def _public_connector_type(connector_type: str) -> str:
+    """Hide the internal runtime-storage namespace from the product API."""
+    return connector_type.removeprefix("runtime:")
 
 
 def _require_admin_or_owner(auth: AuthContext) -> None:
@@ -48,9 +52,88 @@ class ConnectorPatchRequest(BaseModel):
     display_name: str | None = None
 
 
-class AdapterPushRequest(BaseModel):
-    artifact_id: str = Field(..., min_length=1)
-    destination_config: dict = Field(default_factory=dict)
+class ConnectorBrowseItemResponse(BaseModel):
+    resource_id: str
+    name: str
+    item_type: str
+    is_container: bool
+    mime_type: str | None = None
+    size_bytes: int | None = None
+    modified_at: str | None = None
+    parent_id: str | None = None
+    source_path: str | None = None
+    metadata: dict = Field(default_factory=dict)
+
+
+class ConnectorBrowseResponse(BaseModel):
+    connector_id: str
+    connector_type: str
+    items: list[ConnectorBrowseItemResponse]
+    next_cursor: str | None = None
+    parent_id: str | None = None
+    query: str | None = None
+
+
+class ConnectorCatalogItemResponse(BaseModel):
+    connector_type: str
+    display_name: str
+    auth_method: str
+    required_scopes: list[str] = Field(default_factory=list)
+    capability: str
+
+
+class ConnectorCatalogResponse(BaseModel):
+    connectors: list[ConnectorCatalogItemResponse]
+
+
+class ConfiguredConnectorResponse(BaseModel):
+    id: str
+    connector_type: str
+    display_name: str
+    workspace_id: str | None = None
+    is_active: bool
+    sync_schedule: str | None = None
+    next_sync_at: datetime | None = None
+    last_sync_at: datetime | None = None
+    last_sync_status: str | None = None
+    sync_count: int | None = None
+    created_at: datetime | None = None
+
+
+class ConfiguredConnectorListResponse(BaseModel):
+    connectors: list[ConfiguredConnectorResponse]
+
+
+class ConnectorSyncResponse(BaseModel):
+    sync_started: bool
+    connector_id: str
+
+
+class ConnectorSyncLogResponse(BaseModel):
+    id: str
+    status: str
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    duration_ms: int | None = None
+    files_synced: int
+    files_failed: int
+    total_bytes: int
+    error: str | None = None
+
+
+class ConnectorSyncLogListResponse(BaseModel):
+    logs: list[ConnectorSyncLogResponse]
+
+
+class ConnectorResourceResponse(BaseModel):
+    resource_id: str
+    name: str
+    resource_type: str
+    description: str | None = None
+
+
+class ConnectorResourceListResponse(BaseModel):
+    resources: list[ConnectorResourceResponse]
 
 
 # ---------------------------------------------------------------------------
@@ -58,17 +141,22 @@ class AdapterPushRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-@router.get("/connectors/available")
+@router.get(
+    "/connectors/available",
+    response_model=ConnectorCatalogResponse,
+)
 async def list_available_connectors(
     auth: AuthContext = Depends(get_current_user),
 ):
     """List available connector types (static catalog)."""
-    from cyrenza.connectors.registry import get_connector_registry
-    registry = get_connector_registry()
-    return {"connectors": registry.list_available()}
+    from cyrenza.connectors.registry import available_connector_catalog
+    return {"connectors": available_connector_catalog()}
 
 
-@router.get("/connectors")
+@router.get(
+    "/connectors",
+    response_model=ConfiguredConnectorListResponse,
+)
 async def list_configured_connectors(
     workspace_id: str = Query(...),
     auth: AuthContext = Depends(get_current_user),
@@ -93,7 +181,7 @@ async def list_configured_connectors(
         "connectors": [
             {
                 "id": r.id,
-                "connector_type": r.connector_type,
+                "connector_type": _public_connector_type(r.connector_type),
                 "display_name": r.display_name,
                 "workspace_id": r.workspace_id,
                 "is_active": r.is_active,
@@ -108,7 +196,11 @@ async def list_configured_connectors(
     }
 
 
-@router.post("/connectors/{connector_type}/connect", status_code=201)
+@router.post(
+    "/connectors/{connector_type}/connect",
+    status_code=201,
+    response_model=ConfiguredConnectorResponse,
+)
 async def connect_api_key(
     connector_type: str,
     body: ConnectApiKeyRequest,
@@ -124,16 +216,18 @@ async def connect_api_key(
         body.workspace_id, auth, session, min_role="admin",
     )
 
-    from cyrenza.connectors.base import ConnectorContext
     from cyrenza.connectors.crypto import encrypt_credentials
     from cyrenza.connectors.registry import get_connector_registry
 
     registry = get_connector_registry()
     connector = registry.instantiate(connector_type)
-    if not connector:
+    is_costar = connector_type == "costar"
+    if connector is None and not is_costar:
         raise HTTPException(404, f"Unknown connector type: {connector_type}")
-    if connector.auth_method != "api_key":
+    if connector is not None and connector.auth_method != "api_key":
         raise HTTPException(400, f"Connector {connector_type} uses OAuth2, not API key")
+    if is_costar and body.sync_schedule:
+        raise HTTPException(422, "CoStar is queried on demand and cannot be scheduled")
 
     # Encrypt credentials. PR-F1 — encrypt_credentials returns a
     # 3-tuple now: (ciphertext, dek_wrapped, key_version). New rows
@@ -144,20 +238,24 @@ async def connect_api_key(
         credentials, settings.connector_encryption_key,
     )
 
-    # Test connection
-    from cyrenza.db import get_redis
-    ctx = ConnectorContext(
-        tenant_id=auth.tenant_id,
-        workspace_id=body.workspace_id,
-        user_id=auth.user_id,
-        db=session,
-        redis=get_redis(),
-        encryption_key=settings.connector_encryption_key,
-    )
+    if connector is not None:
+        # Sync providers own a lightweight connection test. CoStar is a
+        # query-only CRE source; validating a credential must not consume a
+        # paid data-feed query, so its first real tool call verifies the key.
+        from cyrenza.connectors.base import ConnectorContext
+        from cyrenza.db import get_redis
 
-    status = await connector.test_connection(ctx)
-    if not status.connected:
-        raise HTTPException(400, f"Connection failed: {status.message}")
+        ctx = ConnectorContext(
+            tenant_id=auth.tenant_id,
+            workspace_id=body.workspace_id,
+            user_id=auth.user_id,
+            db=session,
+            redis=get_redis(),
+            encryption_key=settings.connector_encryption_key,
+        )
+        status = await connector.test_connection(ctx)
+        if not status.connected:
+            raise HTTPException(400, f"Connection failed: {status.message}")
 
     # Compute next sync time
     next_sync_at = None
@@ -166,11 +264,14 @@ async def connect_api_key(
         next_sync_at = _compute_next_sync(body.sync_schedule)
 
     # Create config row
+    display_name = body.display_name or (
+        "CoStar" if is_costar else connector.display_name if connector else ""
+    )
     config_row = ConnectorConfigRow(
         tenant_id=auth.tenant_id,
         workspace_id=body.workspace_id,
-        connector_type=connector_type,
-        display_name=body.display_name or connector.display_name,
+        connector_type=("runtime:costar" if is_costar else connector_type),
+        display_name=display_name,
         credentials_encrypted=encrypted,
         dek_wrapped=dek_wrapped,
         key_version=key_version,
@@ -192,7 +293,7 @@ async def connect_api_key(
 
     return {
         "id": config_row.id,
-        "connector_type": connector_type,
+        "connector_type": ("costar" if is_costar else connector_type),
         "display_name": config_row.display_name,
         "workspace_id": config_row.workspace_id,
         "is_active": True,
@@ -341,7 +442,10 @@ async def oauth_callback(
     )
 
 
-@router.post("/connectors/{connector_id}/sync")
+@router.post(
+    "/connectors/{connector_id}/sync",
+    response_model=ConnectorSyncResponse,
+)
 async def trigger_sync(
     connector_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -361,6 +465,11 @@ async def trigger_sync(
 
     if not config_row.is_active:
         raise HTTPException(409, "Connector is disabled")
+    if config_row.connector_type.startswith("runtime:"):
+        raise HTTPException(
+            409,
+            "This source is queried on demand and does not run document syncs",
+        )
 
     from cyrenza.connectors.sync_engine import _execute_connector_sync
     from cyrenza.observability.task_manager import spawn as _spawn_task
@@ -371,7 +480,10 @@ async def trigger_sync(
     return {"sync_started": True, "connector_id": connector_id}
 
 
-@router.patch("/connectors/{connector_id}")
+@router.patch(
+    "/connectors/{connector_id}",
+    response_model=ConfiguredConnectorResponse,
+)
 async def patch_connector(
     connector_id: str,
     body: ConnectorPatchRequest,
@@ -392,6 +504,10 @@ async def patch_connector(
     )
 
     if body.sync_schedule is not None:
+        if config_row.connector_type.startswith("runtime:"):
+            raise HTTPException(
+                422, "This source is queried on demand and cannot be scheduled",
+            )
         config_row.sync_schedule = body.sync_schedule
         from cyrenza.connectors.sync_engine import _compute_next_sync
         config_row.next_sync_at = _compute_next_sync(body.sync_schedule)
@@ -405,7 +521,7 @@ async def patch_connector(
     await session.commit()
     return {
         "id": config_row.id,
-        "connector_type": config_row.connector_type,
+        "connector_type": _public_connector_type(config_row.connector_type),
         "display_name": config_row.display_name,
         "is_active": config_row.is_active,
         "sync_schedule": config_row.sync_schedule,
@@ -445,7 +561,10 @@ async def disconnect(
     )
 
 
-@router.get("/connectors/{connector_id}/logs")
+@router.get(
+    "/connectors/{connector_id}/logs",
+    response_model=ConnectorSyncLogListResponse,
+)
 async def list_sync_logs(
     connector_id: str,
     limit: int = Query(20, ge=1, le=100),
@@ -461,6 +580,11 @@ async def list_sync_logs(
     await require_workspace_member(
         config_row.workspace_id, auth, session, min_role="viewer",
     )
+    if config_row.connector_type.startswith("runtime:"):
+        raise HTTPException(
+            409,
+            "This source is queried from Deal work and does not expose synced resources",
+        )
 
     stmt = (
         select(ConnectorSyncLogRow)
@@ -489,7 +613,10 @@ async def list_sync_logs(
     }
 
 
-@router.get("/connectors/{connector_id}/resources")
+@router.get(
+    "/connectors/{connector_id}/resources",
+    response_model=ConnectorResourceListResponse,
+)
 async def list_connector_resources(
     connector_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -537,63 +664,67 @@ async def list_connector_resources(
     }
 
 
-# ---------------------------------------------------------------------------
-# Adapter endpoints
-# ---------------------------------------------------------------------------
-
-
-@router.get("/adapters/available")
-async def list_available_adapters(
-    auth: AuthContext = Depends(get_current_user),
-):
-    """List available output adapter types."""
-    from cyrenza.adapters.registry import get_adapter_registry
-    return {"adapters": get_adapter_registry().list_available()}
-
-
-@router.post("/adapters/{adapter_type}/push")
-async def push_artifact(
-    adapter_type: str,
-    body: AdapterPushRequest,
+@router.get(
+    "/connectors/{connector_id}/browse",
+    response_model=ConnectorBrowseResponse,
+)
+async def browse_connector_items(
+    connector_id: str,
+    parent_id: str | None = Query(None, max_length=500),
+    query: str | None = Query(None, min_length=2, max_length=200),
+    cursor: str | None = Query(None, max_length=4000),
+    limit: int = Query(50, ge=1, le=100),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    """Push an artifact to an external system via an output adapter."""
-    from cyrenza.adapters.registry import get_adapter_registry
-    from cyrenza.models import ArtifactRow
-    from cyrenza.vault.storage import read_file_bytes
-
-    adapter = get_adapter_registry().instantiate(adapter_type)
-    if not adapter:
-        raise HTTPException(404, f"Unknown adapter type: {adapter_type}")
-
-    # Load artifact
-    artifact = await session.get(ArtifactRow, body.artifact_id)
-    if not artifact or artifact.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Artifact not found")
-
-    # Read artifact bytes
-    artifact_bytes = await read_file_bytes(artifact.storage_path)
-
-    # Push
-    result = await adapter.push(
-        artifact_bytes=artifact_bytes,
-        artifact_metadata={
-            "title": artifact.title,
-            "format": artifact.format,
-            "size_bytes": artifact.size_bytes,
-            "download_url": artifact.download_url,
-        },
-        destination_config=body.destination_config,
+    """Browse real provider files, folders, or mail threads for Deal Intake."""
+    config_row = await session.get(ConnectorConfigRow, connector_id)
+    if (
+        config_row is None
+        or config_row.tenant_id != auth.tenant_id
+        or not config_row.is_active
+    ):
+        raise HTTPException(404, "Connected source not found")
+    await require_workspace_member(
+        config_row.workspace_id, auth, session, min_role="viewer",
     )
+    if config_row.connector_type not in {
+        "gmail", "outlook", "google_drive", "onedrive",
+    }:
+        raise HTTPException(
+            409,
+            "This source cannot be browsed for Deal evidence",
+        )
 
-    if not result.success:
-        raise HTTPException(502, f"Push failed: {result.message}")
+    from cyrenza.connectors.base import ConnectorContext
+    from cyrenza.connectors.selection import browse_connected_source
+    from cyrenza.db import get_redis
+    from cyrenza.exceptions import ConnectorError
 
+    ctx = ConnectorContext(
+        tenant_id=auth.tenant_id,
+        workspace_id=config_row.workspace_id,
+        user_id=auth.user_id,
+        db=session,
+        redis=get_redis(),
+        encryption_key=settings.connector_encryption_key,
+    )
+    try:
+        page = await browse_connected_source(
+            config_row.connector_type,
+            ctx,
+            parent_id=parent_id,
+            query=query,
+            cursor=cursor,
+            limit=limit,
+        )
+    except ConnectorError as exc:
+        raise HTTPException(502, str(exc)) from exc
     return {
-        "success": True,
-        "adapter_type": adapter_type,
-        "external_id": result.external_id,
-        "external_url": result.external_url,
-        "message": result.message,
+        "connector_id": config_row.id,
+        "connector_type": _public_connector_type(config_row.connector_type),
+        "items": [asdict(item) for item in page.items],
+        "next_cursor": page.next_cursor,
+        "parent_id": page.parent_id,
+        "query": page.query,
     }

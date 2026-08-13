@@ -86,8 +86,8 @@ stack-logs: ## Tail local infra logs
 migrate: ## Apply Alembic migrations to DATABASE_URL (deploy-step / Cloud Run Job path)
 	$(VENV_PY) -m scripts.migrate
 
-slice1-app: ## Run the app for the Slice-1 walk (cheap boot: skips agent-embedding precompute)
-	PRECOMPUTE_AGENT_EMBEDDINGS=false $(VENV_PY) -m uvicorn cyrenza.app:app --port 8000
+slice1-app: ## Run local Cyrenza with repository .env precedence
+	$(VENV_PY) -m scripts.run_local
 
 walk: ## Walk Slice 1 end-to-end (signup->login->credit memo->persist->re-login) vs a running app
 	$(VENV_PY) -m scripts.slice1_walk

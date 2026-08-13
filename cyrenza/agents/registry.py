@@ -11,10 +11,20 @@ from typing import Any
 import structlog
 import yaml
 
+from cyrenza.assistant.contract import (
+    CYRENZA_ASSISTANT_ID,
+    CYRENZA_ASSISTANT_NAME,
+    CapabilityFamily,
+    DefinitionKind,
+    capability_family_for,
+    definition_kind_for,
+    validate_production_definition,
+)
+
 logger = structlog.get_logger(__name__)
 
-CRE_CONCIERGE_AGENT_ID = "cyrenza-concierge"
-CRE_CONCIERGE_AGENT_NAME = "Cyrenza"
+CRE_CONCIERGE_AGENT_ID = CYRENZA_ASSISTANT_ID
+CRE_CONCIERGE_AGENT_NAME = CYRENZA_ASSISTANT_NAME
 
 
 def is_cre_skill(agent: Any) -> bool:
@@ -122,6 +132,13 @@ class LoadedAgent:
     def public_agent_name(self) -> str:
         return public_agent_name(self)
 
+    @property
+    def definition_kind(self) -> DefinitionKind:
+        return definition_kind_for(self)
+
+    @property
+    def capability_family(self) -> CapabilityFamily | None:
+        return capability_family_for(self)
 
 class AgentRegistry:
     """Thread-safe agent registry. Loaded once at startup."""
@@ -136,12 +153,11 @@ class AgentRegistry:
 
         Skips authoring-only directories that hold reference / archived /
         defaults YAMLs not meant for runtime registration:
-          - `_archetype_references/` — Phase 8 authoring exemplars
+          - `_archetype_references/` — authoring exemplars
           - `_archive_history/` — pre-rewrite versions retained for rollback
           - `_defaults/` — house-style + workflow library starters
-        Internal-system YAMLs under `_system/` ARE loaded (the reviewer
-        agents live there) but are filtered from tenant-routing via the
-        ``_`` industry-prefix rule (see ``get_for_tenant``).
+        Runtime definitions are CRE skills only. Review and validation
+        controls are code-owned services and are not loaded from YAML.
         """
         base = Path(self._path)
         if not base.exists():
@@ -205,6 +221,12 @@ class AgentRegistry:
     def list_all(self) -> list[LoadedAgent]:
         return list(self._agents.values())
 
+    def list_skills(self) -> list[LoadedAgent]:
+        return [
+            definition for definition in self._agents.values()
+            if definition.definition_kind == DefinitionKind.SKILL
+        ]
+
     def get_for_tenant(
         self,
         disabled_agents: list[str] | None = None,
@@ -220,6 +242,10 @@ class AgentRegistry:
     @property
     def count(self) -> int:
         return len(self._agents)
+
+    @property
+    def skill_count(self) -> int:
+        return len(self.list_skills())
 
     @property
     def industries(self) -> list[str]:
@@ -302,8 +328,9 @@ class AgentRegistry:
         return (loaded, errors)
 
 
-def _load_agent_file(filepath: Path) -> LoadedAgent | None:
+def _load_agent_file(filepath: str | Path) -> LoadedAgent | None:
     """Parse a single agent YAML file and validate against AgentSpec."""
+    filepath = Path(filepath)
     raw_content = ""
     try:
         with open(filepath) as f:
@@ -327,6 +354,14 @@ def _load_agent_file(filepath: Path) -> LoadedAgent | None:
     agent_id = spec.get("agent_id")
     if not agent_id:
         return None
+
+    if filepath.parent.name in {"commercial_real_estate", "_system"}:
+        validate_production_definition(
+            definition_id=str(agent_id),
+            industry=str(spec.get("industry", "")),
+            spec=spec,
+            source_path=str(filepath),
+        )
 
     # Validate against AgentSpec (strict schema) — reject if invalid
     from cyrenza.agents.spec import AgentSpec

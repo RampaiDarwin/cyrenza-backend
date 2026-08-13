@@ -37,7 +37,7 @@ Underwriting, CRE Asset Management, Investment Memorandum, Lease
 Abstraction, Tenant Credit Analysis, Property Valuation, Market
 Analysis, Capital Markets Advisory, Portfolio Strategy), bajo
 supervisión del agente revisor especializado
-`system-reviewer-commercial-re`.
+`cre-professional-output-review`.
 
 **Marcos regulatorios y profesionales:**
 
@@ -128,7 +128,7 @@ Los agentes Cyrenza producen:
 documental**. La redacción definitiva de la escritura pública,
 su otorgamiento ante notario y su inscripción permanecen como
 competencia exclusiva del notario y, en su caso, del Registrador.
-El revisor especializado `system-reviewer-commercial-re` marca
+El revisor especializado `cre-professional-output-review` marca
 como **incidencia bloqueante** todo memorando que omita la
 exigencia de escritura pública.
 
@@ -731,7 +731,7 @@ holders.
   IVA opt-out is a standard CRE optimisation
 * Pre-1985 (Boyer Decree) rent-controlled leases remain a material
   factor for prime urban retail valuations
-* Specialist reviewer agent `system-reviewer-commercial-re` enforces
+* CRE professional-output review service `cre-professional-output-review` enforces
   ES-specific blocking / major issues at synthesis time
 
 **Posture:**

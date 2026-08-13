@@ -77,26 +77,9 @@ Copies of provider DPAs + enterprise-terms available under NDA.
 All tenants start with the default multi-provider fallback chain.
 Traffic is routed based on tier requirements and provider health.
 
-### Tenant provider override (T-AE P0.5)
-
-Tenants on Enterprise plans may configure
-`TenantRow.provider_override_config` to pin inference to a specific
-provider. Useful for:
-
-- Customer preference for Anthropic-only
-- Customer existing enterprise agreement with specific provider
-- Regulatory / compliance tenant preferring specific provider
-
-### BYO VPC-locked inference (T-AE P1.6)
-
-Enterprise tenants may elect to route inference to their own
-Azure OpenAI / Vertex AI deployment. Configuration via admin API.
-Useful for:
-
-- Maximum data isolation (inference happens in customer VPC)
-- FedRAMP-adjacent or similar sovereign requirements
-- Existing customer enterprise agreement leveraged
-- Regional data-residency beyond Cyrenza defaults
+Provider routing uses Cyrenza's supported runtime provider chain. Provider
+choices that are not connected to the inference path are not exposed as
+configurable product capabilities.
 
 
 ## Tenant-level controls

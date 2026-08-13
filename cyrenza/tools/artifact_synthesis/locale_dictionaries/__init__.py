@@ -109,7 +109,9 @@ def detect_locale(text: str) -> str:
     for tag, mod in LOCALE_REGISTRY.items():
         if tag in {"ja", "zh"}:
             continue
-        stopwords = getattr(mod, "STOPWORDS", set())
+        stopwords: set[str] | frozenset[str] = getattr(
+            mod, "STOPWORDS", frozenset(),
+        )
         if not stopwords:
             continue
         hits = sum(1 for w in words if w in stopwords)
@@ -119,7 +121,7 @@ def detect_locale(text: str) -> str:
     return best_tag if best_hits > 0 else "en"
 
 
-def get_locale_module(tag: str):
+def get_locale_module(tag: str | None):
     """Return the locale-dictionary module for ``tag`` (e.g. ``"de"``).
     Falls back to the English module when the tag is unknown."""
     return LOCALE_REGISTRY.get((tag or "").split("-")[0].lower(), _en)

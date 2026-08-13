@@ -2,7 +2,7 @@
 
 import asyncio
 import base64
-from datetime import UTC, date
+from datetime import UTC, date, timedelta
 from typing import Any
 
 import structlog
@@ -18,14 +18,31 @@ from cyrenza.app_utils import (
     validate_workspace_access,  # noqa: F401 — preserved during migration; new callers use require_workspace_member
 )
 from cyrenza.config import get_settings
-from cyrenza.models import VaultFileInfo, VaultFileListResponse
+from cyrenza.models import (
+    FolderDetailResponse,
+    FolderInfo,
+    FolderMutationResponse,
+    VaultBulkUploadResponse,
+    VaultFileAccessResponse,
+    VaultFileDetailResponse,
+    VaultFileInfo,
+    VaultFileListResponse,
+    VaultFileMutationResponse,
+    VaultFileRestoreResponse,
+    VaultFileVersionResponse,
+    VaultFolderRestoreResponse,
+    VaultReindexResponse,
+    VaultSignedURLResponse,
+    VaultTrashFileResponse,
+    VaultUploadResponse,
+)
 
 logger = structlog.get_logger(__name__)
 
 router = APIRouter(tags=["vault"])
 
 
-@router.post("/vault/folders", status_code=201)
+@router.post("/vault/folders", status_code=201, response_model=FolderInfo)
 async def create_vault_folder(
     request: Request,
     workspace_id: str | None = Query(None),
@@ -79,7 +96,7 @@ async def create_vault_folder(
     }
 
 
-@router.get("/vault/folders")
+@router.get("/vault/folders", response_model=list[FolderInfo])
 async def list_vault_folders(
     workspace_id: str = Query(...),
     parent_id: str | None = Query(None),
@@ -142,7 +159,64 @@ async def list_vault_folders(
     ]
 
 
-@router.patch("/vault/folders/{folder_id}")
+@router.get("/vault/folders/{folder_id}", response_model=FolderDetailResponse)
+async def get_vault_folder(
+    folder_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Return one durable folder plus its complete breadcrumb chain."""
+    from cyrenza.models import VaultFolderRow
+    from cyrenza.vault import folders as folder_helpers
+
+    folder = await session.get(VaultFolderRow, folder_id)
+    if (
+        folder is None
+        or folder.tenant_id != auth.tenant_id
+        or folder.deleted_at is not None
+    ):
+        raise HTTPException(404, "Folder not found")
+    await require_workspace_member(
+        folder.workspace_id, auth, session, min_role="viewer",
+    )
+
+    file_counts = await folder_helpers.file_count_by_folder(
+        workspace_id=folder.workspace_id, tenant_id=auth.tenant_id, db=session,
+    )
+    subfolder_counts = await folder_helpers.subfolder_count_by_parent(
+        workspace_id=folder.workspace_id, tenant_id=auth.tenant_id, db=session,
+    )
+    breadcrumbs: list[dict[str, str]] = []
+    current: VaultFolderRow | None = folder
+    seen: set[str] = set()
+    while current is not None and current.id not in seen:
+        seen.add(current.id)
+        breadcrumbs.append({"folder_id": current.id, "name": current.name})
+        current = (
+            await session.get(VaultFolderRow, current.parent_id)
+            if current.parent_id else None
+        )
+    breadcrumbs.reverse()
+
+    return {
+        "id": folder.id,
+        "name": folder.name,
+        "path": folder.path,
+        "parent_id": folder.parent_id,
+        "workspace_id": folder.workspace_id,
+        "file_count": file_counts.get(folder.id, 0),
+        "subfolder_count": subfolder_counts.get(folder.id, 0),
+        "owner_id": folder.owner_id,
+        "access_level": folder.access_level or "workspace",
+        "created_at": folder.created_at,
+        "updated_at": folder.updated_at,
+        "breadcrumbs": breadcrumbs,
+    }
+
+
+@router.patch(
+    "/vault/folders/{folder_id}", response_model=FolderMutationResponse,
+)
 async def update_vault_folder(
     folder_id: str,
     request: Request,
@@ -331,7 +405,7 @@ async def delete_vault_file(
         )
 
 
-@router.get("/vault/trash")
+@router.get("/vault/trash", response_model=list[VaultTrashFileResponse])
 async def list_trash(
     workspace_id: str = Query(...),
     auth: AuthContext = Depends(get_current_user),
@@ -341,6 +415,7 @@ async def list_trash(
     from sqlalchemy import select
 
     from cyrenza.models import VaultFileRow
+    from cyrenza.vault.queries import folder_paths_for_ids
 
     # Workspace membership enforcement (read-only).
     await require_workspace_member(workspace_id, auth, session, min_role="viewer")
@@ -356,23 +431,37 @@ async def list_trash(
         .limit(200)
     )
     result = await session.execute(stmt)
+    files = list(result.scalars().all())
+    folder_ids = {file_row.folder_id for file_row in files if file_row.folder_id}
+    folder_paths = await folder_paths_for_ids(session, folder_ids)
     return [
         {
-            "file_id": f.id, "filename": f.filename, "size_bytes": f.size_bytes,
-            "deleted_at": f.deleted_at, "deleted_by": f.deleted_by,
+            "file_id": file_row.id,
+            "filename": file_row.filename,
+            "size_bytes": file_row.size_bytes,
+            "folder_id": file_row.folder_id,
+            "folder": folder_paths.get(file_row.folder_id),
+            "deleted_at": file_row.deleted_at,
+            "deleted_by": file_row.deleted_by,
+            "purge_at": (
+                file_row.deleted_at + timedelta(days=30)
+                if file_row.deleted_at else None
+            ),
         }
-        for f in result.scalars().all()
+        for file_row in files
     ]
 
 
-@router.post("/vault/files/{file_id}/restore")
+@router.post(
+    "/vault/files/{file_id}/restore", response_model=VaultFileRestoreResponse,
+)
 async def restore_vault_file(
     file_id: str,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
     """Restore a soft-deleted file from trash."""
-    from cyrenza.models import VaultFileRow
+    from cyrenza.models import VaultFileRow, VaultFolderRow
 
     file_row = await session.get(VaultFileRow, file_id)
     if not file_row or file_row.tenant_id != auth.tenant_id:
@@ -386,10 +475,80 @@ async def restore_vault_file(
     if not file_row.deleted_at:
         return {"status": "not_deleted", "message": "File is not in trash"}
 
+    restored_to_root = False
+    if file_row.folder_id:
+        folder = await session.get(VaultFolderRow, file_row.folder_id)
+        if folder is None or folder.deleted_at is not None:
+            file_row.folder_id = None
+            restored_to_root = True
     file_row.deleted_at = None
     file_row.deleted_by = None
     await session.commit()
-    return {"status": "restored", "file_id": file_id}
+    return {
+        "status": "restored",
+        "file_id": file_id,
+        "folder_id": file_row.folder_id,
+        "restored_to_root": restored_to_root,
+    }
+
+
+@router.post(
+    "/vault/folders/{folder_id}/restore",
+    response_model=VaultFolderRestoreResponse,
+)
+async def restore_vault_folder(
+    folder_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Restore a soft-deleted folder subtree and its retained files."""
+    from cyrenza.models import VaultFileRow, VaultFolderRow
+
+    folder = await session.get(VaultFolderRow, folder_id)
+    if folder is None or folder.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Folder not found")
+    await require_workspace_member(
+        folder.workspace_id, auth, session, min_role="editor",
+    )
+    if folder.deleted_at is None:
+        return {"status": "not_deleted", "message": "Folder is not in trash"}
+    restored_to_root = False
+    if folder.parent_id:
+        parent = await session.get(VaultFolderRow, folder.parent_id)
+        if parent is None or parent.deleted_at is not None:
+            folder.parent_id = None
+            restored_to_root = True
+    subtree = list((await session.scalars(
+        select(VaultFolderRow).where(
+            VaultFolderRow.tenant_id == auth.tenant_id,
+            VaultFolderRow.workspace_id == folder.workspace_id,
+            (VaultFolderRow.id == folder.id)
+            | (VaultFolderRow.path.like(f"{folder.path}/%")),
+        )
+    )).all())
+    subtree_ids = [row.id for row in subtree]
+    files = list((await session.scalars(
+        select(VaultFileRow).where(
+            VaultFileRow.tenant_id == auth.tenant_id,
+            VaultFileRow.workspace_id == folder.workspace_id,
+            VaultFileRow.folder_id.in_(subtree_ids),
+            VaultFileRow.deleted_at.is_not(None),
+        )
+    )).all())
+    for row in subtree:
+        row.deleted_at = None
+        row.deleted_by = None
+    for file_row in files:
+        file_row.deleted_at = None
+        file_row.deleted_by = None
+    await session.commit()
+    return {
+        "status": "restored",
+        "folder_id": folder.id,
+        "restored_folder_count": len(subtree),
+        "restored_file_count": len(files),
+        "restored_to_root": restored_to_root,
+    }
 
 
 @router.post("/vault/files/{file_id}/reindex")
@@ -397,7 +556,7 @@ async def reindex_vault_file(
     file_id: str,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
-):
+) -> VaultReindexResponse:
     """Manually re-trigger RAG ingestion for a file.
 
     Useful when a file ended up in ``failed`` state (corrupt PDF, transient
@@ -479,15 +638,18 @@ async def reindex_vault_file(
         triggered_by=auth.user_id,
     )
 
-    return {
-        "file_id": file_id,
-        "pending_id": pending.id,
-        "indexing_status": "pending",
-        "message": "Reindex scheduled",
-    }
+    return VaultReindexResponse(
+        file_id=file_id,
+        pending_id=pending.id,
+        indexing_status="pending",
+        message="Reindex scheduled",
+    )
 
 
-@router.get("/vault/files/{file_id}/versions")
+@router.get(
+    "/vault/files/{file_id}/versions",
+    response_model=list[VaultFileVersionResponse],
+)
 async def list_file_versions(
     file_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -544,7 +706,100 @@ async def list_file_versions(
     ]
 
 
-@router.patch("/vault/files/{file_id}")
+@router.get("/vault/files/{file_id}", response_model=VaultFileDetailResponse)
+async def get_vault_file(
+    file_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Return canonical file metadata and every CRE Deal link."""
+    from cyrenza.models import (
+        VaultFileRow,
+        VaultFolderRow,
+    )
+    from cyrenza.vault.queries import deal_links_for_file
+
+    file_row = await session.get(VaultFileRow, file_id)
+    if (
+        file_row is None
+        or file_row.tenant_id != auth.tenant_id
+        or file_row.deleted_at is not None
+        or not file_row.is_latest
+    ):
+        raise HTTPException(404, "File not found")
+    await require_workspace_member(
+        file_row.workspace_id, auth, session, min_role="viewer",
+    )
+    if auth.role not in ("admin", "owner"):
+        visible = (
+            file_row.access_level in (None, "workspace")
+            or file_row.owner_id == auth.user_id
+            or (
+                file_row.access_level == "restricted"
+                and auth.user_id in (file_row.allowed_users or [])
+            )
+        )
+        if not visible:
+            raise HTTPException(404, "File not found")
+
+    folder = (
+        await session.get(VaultFolderRow, file_row.folder_id)
+        if file_row.folder_id else None
+    )
+    links = await deal_links_for_file(
+        session,
+        tenant_id=auth.tenant_id,
+        workspace_id=file_row.workspace_id,
+        file_id=file_row.id,
+    )
+
+    return {
+        "file_id": file_row.id,
+        "filename": file_row.filename,
+        "document_type": file_row.document_type,
+        "content_type": file_row.content_type,
+        "size_bytes": file_row.size_bytes,
+        "folder_id": file_row.folder_id,
+        "folder": folder.path if folder else None,
+        "workspace_id": file_row.workspace_id,
+        "owner_id": file_row.owner_id,
+        "status": file_row.status,
+        "indexing_status": file_row.indexing_status,
+        "indexed_at": file_row.indexed_at,
+        "error_message": file_row.indexing_error,
+        "access_level": file_row.access_level or "workspace",
+        "allowed_users": file_row.allowed_users or [],
+        "version": file_row.version,
+        "is_latest": file_row.is_latest,
+        "metadata": file_row.metadata_ or {},
+        "entity_type": file_row.entity_type,
+        "entity_id": file_row.entity_id,
+        "created_at": file_row.created_at,
+        "updated_at": file_row.updated_at,
+        "deal_links": [
+            {
+                "deal_document_id": document.id,
+                "deal_id": deal.id,
+                "deal_name": deal.name,
+                "deal_type": deal.deal_type,
+                "property_id": property_row.id if property_row else None,
+                "property_name": property_row.name if property_row else None,
+                "document_kind": document.document_kind,
+                "source_party": document.source_party,
+                "as_of_date": document.as_of_date,
+                "effective_date": document.effective_date,
+                "is_primary": document.is_primary,
+                "extraction_status": document.extraction_status,
+                "review_status": document.review_status,
+            }
+            for document, deal, property_row in links
+        ],
+    }
+
+
+@router.patch(
+    "/vault/files/{file_id}", response_model=VaultFileMutationResponse,
+)
 async def update_vault_file(
     file_id: str,
     request: Request,
@@ -672,7 +927,9 @@ async def update_vault_file(
     }
 
 
-@router.put("/vault/files/{file_id}/access")
+@router.put(
+    "/vault/files/{file_id}/access", response_model=VaultFileAccessResponse,
+)
 async def update_file_access(
     file_id: str,
     request: Request,
@@ -718,7 +975,7 @@ async def update_file_access(
     return {
         "file_id": file_id,
         "access_level": file_row.access_level,
-        "allowed_users": file_row.allowed_users,
+        "allowed_users": file_row.allowed_users or [],
     }
 
 
@@ -726,6 +983,11 @@ async def update_file_access(
 async def list_vault_files(
     workspace_id: str = Query(...),
     folder_id: str | None = Query(None),
+    search: str | None = Query(None, min_length=2, max_length=200),
+    view: str | None = Query(None),
+    deal_id: str | None = Query(None),
+    property_id: str | None = Query(None),
+    document_kind: str | None = Query(None, max_length=48),
     cursor: str | None = Query(None),
     limit: int = Query(100, ge=1, le=200),
     auth: AuthContext = Depends(get_current_user),
@@ -745,13 +1007,17 @@ async def list_vault_files(
 
     Admin / owner bypass all filters.
     """
-    from sqlalchemy import or_
+    from sqlalchemy import String, cast, exists, or_
 
-    from cyrenza.models import VaultFileRow
+    from cyrenza.models import DealDocumentRow, DealRow, PropertyRow, VaultFileRow
     from cyrenza.vault import folders as folder_helpers
 
     # Workspace membership enforcement (read-only).
     await require_workspace_member(workspace_id, auth, session, min_role="viewer")
+
+    valid_views = {None, "recently_added", "needs_review", "unassigned"}
+    if view not in valid_views:
+        raise HTTPException(422, "Unsupported Vault smart view")
 
     # Tranche 4: validate folder exists (or is the explicit root).
     if folder_id:
@@ -788,12 +1054,75 @@ async def list_vault_files(
             )
         )
 
-    # Tranche 4: folder filter is FK-only. ``folder_id`` provided →
-    # exact match; no folder_id provided → root files only.
-    if folder_id:
-        stmt = stmt.where(VaultFileRow.folder_id == folder_id)
-    else:
-        stmt = stmt.where(VaultFileRow.folder_id.is_(None))
+    deal_document_exists = select(DealDocumentRow.id).where(
+        DealDocumentRow.tenant_id == auth.tenant_id,
+        DealDocumentRow.workspace_id == workspace_id,
+        DealDocumentRow.vault_file_id == VaultFileRow.id,
+    )
+    if view == "needs_review":
+        stmt = stmt.where(exists(deal_document_exists.where(or_(
+            DealDocumentRow.review_status.in_({"unreviewed", "needs_review", "rejected"}),
+            DealDocumentRow.extraction_status.in_({"pending", "processing", "failed"}),
+        ))))
+    elif view == "unassigned":
+        stmt = stmt.where(
+            ~exists(deal_document_exists),
+            VaultFileRow.entity_type.is_(None),
+        )
+
+    if deal_id:
+        stmt = stmt.where(exists(deal_document_exists.where(
+            DealDocumentRow.deal_id == deal_id,
+        )))
+    if document_kind:
+        stmt = stmt.where(exists(deal_document_exists.where(
+            DealDocumentRow.document_kind == document_kind,
+        )))
+    if property_id:
+        property_link = (
+            select(DealDocumentRow.id)
+            .join(DealRow, DealRow.id == DealDocumentRow.deal_id)
+            .where(
+                DealDocumentRow.tenant_id == auth.tenant_id,
+                DealDocumentRow.workspace_id == workspace_id,
+                DealDocumentRow.vault_file_id == VaultFileRow.id,
+                DealRow.property_id == property_id,
+            )
+        )
+        stmt = stmt.where(exists(property_link))
+
+    if search:
+        pattern = f"%{search.strip()}%"
+        linked_search = (
+            select(DealDocumentRow.id)
+            .join(DealRow, DealRow.id == DealDocumentRow.deal_id)
+            .outerjoin(PropertyRow, PropertyRow.id == DealRow.property_id)
+            .where(
+                DealDocumentRow.tenant_id == auth.tenant_id,
+                DealDocumentRow.workspace_id == workspace_id,
+                DealDocumentRow.vault_file_id == VaultFileRow.id,
+                or_(
+                    DealDocumentRow.document_kind.ilike(pattern),
+                    DealDocumentRow.source_party.ilike(pattern),
+                    DealRow.name.ilike(pattern),
+                    PropertyRow.name.ilike(pattern),
+                ),
+            )
+        )
+        stmt = stmt.where(or_(
+            VaultFileRow.filename.ilike(pattern),
+            cast(VaultFileRow.metadata_, String).ilike(pattern),
+            exists(linked_search),
+        ))
+
+    # Browse requests stay inside one folder. Search, smart views, and CRE
+    # filters intentionally span the workspace without moving canonical files.
+    global_scope = bool(search or view or deal_id or property_id or document_kind)
+    if not global_scope:
+        if folder_id:
+            stmt = stmt.where(VaultFileRow.folder_id == folder_id)
+        else:
+            stmt = stmt.where(VaultFileRow.folder_id.is_(None))
 
     if cursor:
         try:
@@ -805,29 +1134,50 @@ async def list_vault_files(
                 (VaultFileRow.created_at < cursor_dt) |
                 ((VaultFileRow.created_at == cursor_dt) & (VaultFileRow.id < cursor_id))
             )
-        # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
-        except Exception:
-            pass
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise HTTPException(422, "Invalid Vault cursor") from exc
 
-    fetch_limit = (limit * 2) + 1 if not is_privileged else limit + 1
-    stmt = stmt.order_by(
-        VaultFileRow.created_at.desc(), VaultFileRow.id.desc()
-    ).limit(fetch_limit)
-
-    result = await session.execute(stmt)
-    rows = result.scalars().all()
-
-    if not is_privileged:
-        visible: list = []
-        for f in rows:
-            if f.access_level == "restricted":
-                if (
-                    f.owner_id != auth.user_id
-                    and auth.user_id not in (f.allowed_users or [])
+    order = (VaultFileRow.created_at.desc(), VaultFileRow.id.desc())
+    if is_privileged:
+        rows = list((await session.scalars(
+            stmt.order_by(*order).limit(limit + 1)
+        )).all())
+    else:
+        # ``allowed_users`` is stored as JSON because SQLite powers the
+        # hermetic suite while PostgreSQL powers production. JSON membership
+        # has different SQL semantics across those dialects, so the final
+        # restricted-file check stays in Python. Scan by keyset until we have
+        # one full *visible* page: limiting before the ACL check can otherwise
+        # return an empty page when inaccessible restricted rows sort ahead of
+        # files the caller may see.
+        rows = []
+        scan_stmt = stmt
+        scan_limit = min(max((limit * 2) + 1, 50), 500)
+        while len(rows) <= limit:
+            batch = list((await session.scalars(
+                scan_stmt.order_by(*order).limit(scan_limit)
+            )).all())
+            if not batch:
+                break
+            for file_row in batch:
+                if file_row.access_level == "restricted" and (
+                    file_row.owner_id != auth.user_id
+                    and auth.user_id not in (file_row.allowed_users or [])
                 ):
                     continue
-            visible.append(f)
-        rows = visible
+                rows.append(file_row)
+                if len(rows) > limit:
+                    break
+            if len(rows) > limit or len(batch) < scan_limit:
+                break
+            last_scanned = batch[-1]
+            scan_stmt = scan_stmt.where(
+                (VaultFileRow.created_at < last_scanned.created_at)
+                | (
+                    (VaultFileRow.created_at == last_scanned.created_at)
+                    & (VaultFileRow.id < last_scanned.id)
+                )
+            )
 
     has_more = len(rows) > limit
     page_rows = rows[:limit]
@@ -841,14 +1191,37 @@ async def list_vault_files(
     # Bulk-fetch the folder paths once so VaultFileInfo can carry the
     # display path without N+1 queries. Empty when every row is at root.
     folder_id_set = {f.folder_id for f in page_rows if f.folder_id}
-    folder_paths: dict[str, str] = {}
-    if folder_id_set:
-        from cyrenza.models import VaultFolderRow
-        folder_rows = (await session.execute(
-            select(VaultFolderRow.id, VaultFolderRow.path)
-            .where(VaultFolderRow.id.in_(folder_id_set))
-        )).all()
-        folder_paths = {r[0]: r[1] for r in folder_rows}
+    from cyrenza.vault.queries import folder_paths_for_ids
+
+    folder_paths = await folder_paths_for_ids(session, folder_id_set)
+
+    deal_links_by_file: dict[str, list[dict[str, Any]]] = {}
+    page_file_ids = [file_row.id for file_row in page_rows]
+    if page_file_ids:
+        from cyrenza.vault.queries import deal_links_for_files
+
+        link_rows = await deal_links_for_files(
+            session,
+            tenant_id=auth.tenant_id,
+            workspace_id=workspace_id,
+            file_ids=page_file_ids,
+        )
+        for document, deal, property_row in link_rows:
+            deal_links_by_file.setdefault(document.vault_file_id, []).append({
+                "deal_document_id": document.id,
+                "deal_id": deal.id,
+                "deal_name": deal.name,
+                "deal_type": deal.deal_type,
+                "property_id": property_row.id if property_row else None,
+                "property_name": property_row.name if property_row else None,
+                "document_kind": document.document_kind,
+                "source_party": document.source_party,
+                "as_of_date": document.as_of_date,
+                "effective_date": document.effective_date,
+                "is_primary": document.is_primary,
+                "extraction_status": document.extraction_status,
+                "review_status": document.review_status,
+            })
 
     files = [
         VaultFileInfo(
@@ -869,6 +1242,10 @@ async def list_vault_files(
             error_message=getattr(f, "indexing_error", None),
             access_level=f.access_level or "workspace",
             allowed_users=f.allowed_users or [],
+            metadata=f.metadata_ or {},
+            entity_type=f.entity_type,
+            entity_id=f.entity_id,
+            deal_links=deal_links_by_file.get(f.id, []),
             created_at=f.created_at,
         )
         for f in page_rows
@@ -961,7 +1338,7 @@ def _upload_bool(value: Any) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-@router.post("/vault/upload")
+@router.post("/vault/upload", response_model=VaultUploadResponse)
 async def upload_vault_file(
     request: Request,
     workspace_id: str = Query(...),
@@ -1208,7 +1585,7 @@ async def upload_vault_file(
     return file_info
 
 
-@router.post("/vault/upload/bulk")
+@router.post("/vault/upload/bulk", response_model=VaultBulkUploadResponse)
 async def bulk_upload_vault_files(
     request: Request,
     workspace_id: str = Query(...),
@@ -1438,7 +1815,9 @@ async def _try_acquire_with_timeout(
         return False
 
 
-@router.get("/vault/files/{file_id}/signed-url")
+@router.get(
+    "/vault/files/{file_id}/signed-url", response_model=VaultSignedURLResponse,
+)
 async def issue_vault_signed_url(
     file_id: str,
     ttl: int = Query(default=300, ge=300, le=86400),

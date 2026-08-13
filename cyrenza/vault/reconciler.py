@@ -17,13 +17,8 @@ Sweeps performed (each returns a count):
   that crashed without releasing its lock. Implements B4's safety
   valve.
 
-Future sweeps added in later tranches (placeholders documented here so
-the module shape is known in advance):
-
-* Tranche 2 H3 — ``sweep_orphan_vectors`` (Weaviate chunks without a
-  live ``VaultFileRow``).
-* Tranche 2 M5 — ``sweep_orphan_blobs`` (storage objects without a
-  ``VaultFileRow``; requires list_prefix backend support).
+Additional implemented sweeps remove orphan Weaviate sources and requeue
+recoverable ingestion rows.
 
 Every sweep is tenant-agnostic: the reconciler runs with a single
 shared session and scans globally. This keeps scheduler overhead

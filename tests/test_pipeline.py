@@ -104,7 +104,7 @@ async def test_basic_message_produces_sse_stream(agent_registry, db_session, moc
 
     # Verify message_start has agent info
     msg_start = next(e for e in parsed if e["event"] == "message_start")
-    assert msg_start["data"]["message"]["agent_id"] == "cyrenza-concierge"
+    assert msg_start["data"]["message"]["agent_id"] == "cyrenza"
     assert msg_start["data"]["message"]["agent_name"] == "Cyrenza"
     assert msg_start["data"]["message"]["role"] == "assistant"
 
@@ -116,10 +116,10 @@ async def test_basic_message_produces_sse_stream(agent_registry, db_session, moc
         select(MessageRow).where(MessageRow.role == "assistant")
     )
     conversation = await db_session.get(ConversationRow, assistant.conversation_id)
-    assert assistant.agent_id == "cyrenza-concierge"
+    assert assistant.agent_id == "cyrenza"
     assert assistant.metadata_["agent_name"] == "Cyrenza"
     assert assistant.metadata_["skill_id"] == "test-analyst"
-    assert conversation.agent_id == "cyrenza-concierge"
+    assert conversation.agent_id == "cyrenza"
 
     # Verify text content was streamed
     text_deltas = [
