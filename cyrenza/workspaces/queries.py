@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
@@ -226,6 +227,58 @@ async def list_workspace_member_read_models(
     return members
 
 
+async def list_workspace_artifact_rows(
+    db: AsyncSession,
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    artifact_type: str | None = None,
+    audience: str | None = None,
+    format: str | None = None,
+    created_after: datetime | None = None,
+    created_before: datetime | None = None,
+    limit: int,
+    offset: int,
+) -> tuple[list[ArtifactRow], int]:
+    """Return the paginated, authoritative workspace artifact catalog."""
+    conditions = [
+        or_(
+            ArtifactRow.workspace_id == workspace_id,
+            ConversationRow.workspace_id == workspace_id,
+        ),
+        ArtifactRow.tenant_id == tenant_id,
+        ArtifactRow.deleted_at.is_(None),
+        ArtifactRow.is_latest.is_(True),
+    ]
+    if artifact_type is not None:
+        conditions.append(ArtifactRow.artifact_type == artifact_type)
+    if audience is not None:
+        conditions.append(ArtifactRow.audience == audience)
+    if format is not None:
+        conditions.append(ArtifactRow.format == format)
+    if created_after is not None:
+        conditions.append(ArtifactRow.created_at >= created_after)
+    if created_before is not None:
+        conditions.append(ArtifactRow.created_at <= created_before)
+
+    catalog = (
+        select(ArtifactRow)
+        .outerjoin(ConversationRow, ArtifactRow.conversation_id == ConversationRow.id)
+        .where(*conditions)
+        .order_by(ArtifactRow.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    count = (
+        select(func.count(ArtifactRow.id))
+        .outerjoin(ConversationRow, ArtifactRow.conversation_id == ConversationRow.id)
+        .where(*conditions)
+    )
+    rows = (await db.execute(catalog)).scalars().all()
+    total = int((await db.execute(count)).scalar_one())
+    return list(rows), total
+
+
 async def active_tenant_user_by_email(
     db: AsyncSession,
     tenant_id: str,
@@ -263,6 +316,7 @@ __all__ = [
     "active_tenant_user_by_email",
     "available_workspace_slug",
     "get_workspace_read_model",
+    "list_workspace_artifact_rows",
     "list_workspace_member_read_models",
     "list_workspace_read_models",
     "workspace_membership_exists",

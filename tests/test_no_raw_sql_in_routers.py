@@ -35,7 +35,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "admin/tenants.py": 1,
     "admin/walls.py": 2,
     "api_keys.py": 3,
-    "artifacts.py": 4,  # G6 inline membership check refactored to use require_workspace_member helper (Wave 5 / Phase 1)
+    "artifacts.py": 3,  # Workspace artifact catalog moved into typed workspace queries.
     # Phase D password-rotation flow added a 2-query session-revoke
     # sweep on top of the pre-existing 2 (refresh-token + user lookup).
     # 2026-05-20 — bumped 4→6 to reflect 2 additional typed queries on

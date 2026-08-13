@@ -7,7 +7,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
@@ -175,7 +175,6 @@ async def _artifact_workspace_id(session, artifact) -> str | None:
         return None
     conv = await session.get(ConversationRow, artifact.conversation_id)
     return conv.workspace_id if conv else None
-
 
 
 @router.get(
@@ -649,10 +648,7 @@ async def list_workspace_artifacts(
     Deal-native artifacts carry workspace_id directly. Historical and chat-
     generated artifacts continue to resolve through their conversation.
     """
-    from cyrenza.models import (
-        ArtifactRow,
-        ConversationRow,
-    )
+    from cyrenza.workspaces.queries import list_workspace_artifact_rows
 
     # Workspace membership enforcement (read-only — VIEWER suffices to
     # list artifacts you didn't create yourself within the workspace).
@@ -661,59 +657,38 @@ async def list_workspace_artifacts(
     # tenant-admin bypass + role enforcement land here too.
     await require_workspace_member(workspace_id, auth, session, min_role="viewer")
 
-    conditions = [
-        or_(
-            ArtifactRow.workspace_id == workspace_id,
-            ConversationRow.workspace_id == workspace_id,
-        ),
-        ArtifactRow.tenant_id == auth.tenant_id,
-        ArtifactRow.deleted_at.is_(None),
-        ArtifactRow.is_latest == True,  # noqa: E712
-    ]
-    if artifact_type is not None:
-        conditions.append(ArtifactRow.artifact_type == artifact_type)
-    if audience is not None:
-        conditions.append(ArtifactRow.audience == audience)
-    if format is not None:
-        conditions.append(ArtifactRow.format == format)
-    if created_after is not None:
-        conditions.append(ArtifactRow.created_at >= created_after)
-    if created_before is not None:
-        conditions.append(ArtifactRow.created_at <= created_before)
-
-    stmt = (
-        select(ArtifactRow)
-        .outerjoin(ConversationRow, ArtifactRow.conversation_id == ConversationRow.id)
-        .where(*conditions)
+    artifacts, total = await list_workspace_artifact_rows(
+        session,
+        tenant_id=auth.tenant_id,
+        workspace_id=workspace_id,
+        artifact_type=artifact_type,
+        audience=audience,
+        format=format,
+        created_after=created_after,
+        created_before=created_before,
+        limit=limit,
+        offset=offset,
     )
-    count_stmt = (
-        select(func.count(ArtifactRow.id))
-        .outerjoin(ConversationRow, ArtifactRow.conversation_id == ConversationRow.id)
-        .where(*conditions)
-    )
-    stmt = stmt.order_by(ArtifactRow.created_at.desc()).limit(limit).offset(offset)
-    result = await session.execute(stmt)
-    total = int((await session.execute(count_stmt)).scalar_one())
 
     return {
         "items": [
             {
-            "artifact_id": a.id,
-            "conversation_id": a.conversation_id,
-            "workspace_id": a.workspace_id,
-            "deal_id": a.deal_id,
-            "title": a.title,
-            "format": a.format,
-            "artifact_type": a.artifact_type,
-            "audience": a.audience,
-            "review_status": a.review_status,
-            "version": a.version,
-            "size_bytes": a.size_bytes,
-            "download_url": a.download_url,
-            "preview_url": a.preview_url,
-            "created_at": a.created_at,
+                "artifact_id": a.id,
+                "conversation_id": a.conversation_id,
+                "workspace_id": a.workspace_id,
+                "deal_id": a.deal_id,
+                "title": a.title,
+                "format": a.format,
+                "artifact_type": a.artifact_type,
+                "audience": a.audience,
+                "review_status": a.review_status,
+                "version": a.version,
+                "size_bytes": a.size_bytes,
+                "download_url": a.download_url,
+                "preview_url": a.preview_url,
+                "created_at": a.created_at,
             }
-            for a in result.scalars().all()
+            for a in artifacts
         ],
         "total": total,
         "limit": limit,
