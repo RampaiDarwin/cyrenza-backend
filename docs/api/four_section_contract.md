@@ -98,6 +98,19 @@ criteria, and named Deal relationships with source links back to the Deal and
 its artifacts. Actual outcomes are recorded against a finalized Deal decision;
 the response includes the approved metrics, actual metrics, and variances.
 
+The records list supports the frontend's three product families without
+requiring client-side aggregation:
+
+- `family=firm_playbook` returns assumptions, benchmarks, and criteria.
+- `family=precedents` returns decisions, risks, and relationships.
+- `family=outcomes` returns outcomes.
+
+Omitting `family` returns all visible Firm Intelligence. The repeatable
+`record_types` query parameter selects several explicit record types. The
+legacy singular `record_type` remains supported. When a family and explicit
+types are combined, the explicit types narrow the family; incompatible filters
+return an empty result rather than broadening the query.
+
 ## Evidence
 
 Conversation citations are returned as structured objects. Artifact provenance

@@ -45,6 +45,81 @@ async def test_firm_intelligence_accepts_relationship_and_outcome_records(
 
 
 @pytest.mark.asyncio
+async def test_firm_intelligence_supports_product_families_and_multiple_types(
+    test_client,
+) -> None:
+    expected_by_family = {
+        "firm_playbook": {"assumption", "benchmark", "criteria"},
+        "precedents": {"decision", "risk", "relationship"},
+        "outcomes": {"outcome"},
+    }
+    for record_type in {
+        record_type
+        for family_types in expected_by_family.values()
+        for record_type in family_types
+    }:
+        created = await test_client.post(
+            "/v1/firm-intelligence/records",
+            headers=auth_headers(),
+            json={
+                "workspace_id": "test-ws-001",
+                "record_type": record_type,
+                "title": f"Firm Intelligence {record_type}",
+                "summary": f"Verified {record_type} record.",
+                "content": {"decision": "approved"},
+            },
+        )
+        assert created.status_code == 201, created.text
+
+    for family, expected_types in expected_by_family.items():
+        listed = await test_client.get(
+            "/v1/firm-intelligence/records",
+            headers=auth_headers(),
+            params={"family": family, "limit": 20},
+        )
+        assert listed.status_code == 200, listed.text
+        assert {
+            record["record_type"] for record in listed.json()["records"]
+        } == expected_types
+
+    selected = await test_client.get(
+        "/v1/firm-intelligence/records",
+        headers=auth_headers(),
+        params=[
+            ("record_types", "decision"),
+            ("record_types", "outcome"),
+        ],
+    )
+    assert selected.status_code == 200, selected.text
+    assert {
+        record["record_type"] for record in selected.json()["records"]
+    } == {"decision", "outcome"}
+
+    narrowed = await test_client.get(
+        "/v1/firm-intelligence/records",
+        headers=auth_headers(),
+        params=[
+            ("family", "precedents"),
+            ("record_types", "risk"),
+            ("record_types", "relationship"),
+        ],
+    )
+    assert narrowed.status_code == 200, narrowed.text
+    assert {
+        record["record_type"] for record in narrowed.json()["records"]
+    } == {"risk", "relationship"}
+
+    no_overlap = await test_client.get(
+        "/v1/firm-intelligence/records",
+        headers=auth_headers(),
+        params={"family": "firm_playbook", "record_type": "outcome"},
+    )
+    assert no_overlap.status_code == 200, no_overlap.text
+    assert no_overlap.json()["records"] == []
+    assert no_overlap.json()["total"] == 0
+
+
+@pytest.mark.asyncio
 async def test_firm_intelligence_is_cross_workspace_filterable_and_resolves_links(
     test_client,
 ) -> None:

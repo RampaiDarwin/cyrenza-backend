@@ -101,3 +101,27 @@ def test_frontend_uses_canonical_analysis_routes_only() -> None:
     assert "/v1/deals/{deal_id}/analysis/input-schema" in paths
     assert "/v1/deals/{deal_id}/underwriting/runs" not in paths
     assert "/v1/deals/{deal_id}/underwriting/input-schema" not in paths
+
+
+def test_firm_intelligence_family_and_multi_type_filters_are_typed() -> None:
+    operation = create_app().openapi()["paths"][
+        "/v1/firm-intelligence/records"
+    ]["get"]
+    parameters = {
+        parameter["name"]: parameter for parameter in operation["parameters"]
+    }
+    family_schema = parameters["family"]["schema"]["anyOf"][0]
+    assert family_schema["enum"] == [
+        "firm_playbook", "precedents", "outcomes",
+    ]
+    record_types_schema = parameters["record_types"]["schema"]["anyOf"][0]
+    assert record_types_schema["type"] == "array"
+    assert record_types_schema["items"]["enum"] == [
+        "decision",
+        "assumption",
+        "benchmark",
+        "risk",
+        "criteria",
+        "relationship",
+        "outcome",
+    ]

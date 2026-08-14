@@ -31,15 +31,53 @@ from cyrenza.models import (
 router = APIRouter(tags=["cre-firm-intelligence"])
 
 
+FirmIntelligenceRecordType = Literal[
+    "decision", "assumption", "benchmark", "risk", "criteria",
+    "relationship", "outcome",
+]
+FirmIntelligenceFamily = Literal[
+    "firm_playbook", "precedents", "outcomes",
+]
+
+FIRM_INTELLIGENCE_FAMILY_RECORD_TYPES: dict[str, frozenset[str]] = {
+    "firm_playbook": frozenset({"assumption", "benchmark", "criteria"}),
+    "precedents": frozenset({"decision", "risk", "relationship"}),
+    "outcomes": frozenset({"outcome"}),
+}
+
+
+def _resolve_firm_intelligence_record_types(
+    *,
+    family: FirmIntelligenceFamily | None,
+    record_type: FirmIntelligenceRecordType | None,
+    record_types: list[FirmIntelligenceRecordType] | None,
+) -> frozenset[str] | None:
+    """Resolve product-family and explicit record-type filters.
+
+    Explicit types narrow a selected family. The legacy singular filter and
+    the repeatable filter are additive so existing links remain valid.
+    ``None`` means no type filter; an empty set means the requested filters do
+    not overlap and must return no records.
+    """
+    explicit_types = set(record_types or [])
+    if record_type:
+        explicit_types.add(record_type)
+    if family:
+        family_types = FIRM_INTELLIGENCE_FAMILY_RECORD_TYPES[family]
+        if explicit_types:
+            return frozenset(explicit_types.intersection(family_types))
+        return family_types
+    if explicit_types:
+        return frozenset(explicit_types)
+    return None
+
+
 class FirmIntelligenceRecordCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     workspace_id: str = Field(..., min_length=1, max_length=36)
     deal_id: str | None = Field(None, max_length=36)
-    record_type: Literal[
-        "decision", "assumption", "benchmark", "risk", "criteria",
-        "relationship", "outcome",
-    ]
+    record_type: FirmIntelligenceRecordType
     title: str = Field(..., min_length=1, max_length=255)
     summary: str = Field(..., min_length=1, max_length=10000)
     content: dict[str, Any] = Field(default_factory=dict)
@@ -279,10 +317,26 @@ async def create_firm_intelligence_record(
 )
 async def list_firm_intelligence_records(
     workspace_id: str | None = Query(None),
-    record_type: Literal[
-        "decision", "assumption", "benchmark", "risk", "criteria",
-        "relationship", "outcome",
-    ] | None = Query(None),
+    family: FirmIntelligenceFamily | None = Query(
+        None,
+        description=(
+            "CRE product family: Firm Playbook, Precedents, or Outcomes. "
+            "Omit for all Firm Intelligence."
+        ),
+    ),
+    record_type: FirmIntelligenceRecordType | None = Query(
+        None,
+        description="One record type; retained for existing clients.",
+    ),
+    record_types: list[FirmIntelligenceRecordType] | None = Query(
+        None,
+        min_length=1,
+        max_length=7,
+        description=(
+            "Repeat this parameter to select several record types. When used "
+            "with family, only types in that family are returned."
+        ),
+    ),
     deal_id: str | None = Query(None, max_length=36),
     asset_class: str | None = Query(None, max_length=40),
     deal_type: str | None = Query(None, max_length=32),
@@ -318,8 +372,24 @@ async def list_firm_intelligence_records(
         FirmIntelligenceRecordRow.tenant_id == auth.tenant_id,
         FirmIntelligenceRecordRow.workspace_id.in_(visible_ids),
     )
-    if record_type:
-        stmt = stmt.where(FirmIntelligenceRecordRow.record_type == record_type)
+    selected_record_types = _resolve_firm_intelligence_record_types(
+        family=family,
+        record_type=record_type,
+        record_types=record_types,
+    )
+    if selected_record_types is not None:
+        if not selected_record_types:
+            return {
+                "count": 0,
+                "total": 0,
+                "offset": offset,
+                "limit": limit,
+                "has_more": False,
+                "records": [],
+            }
+        stmt = stmt.where(
+            FirmIntelligenceRecordRow.record_type.in_(selected_record_types),
+        )
     if deal_id:
         stmt = stmt.where(FirmIntelligenceRecordRow.deal_id == deal_id)
     if asset_class:
