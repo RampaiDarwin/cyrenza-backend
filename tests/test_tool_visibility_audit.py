@@ -50,6 +50,9 @@ EXPECTED_VISIBLE: frozenset[str] = frozenset({
     # workbook (a deliverable, same trust category as create_artifact).
     # The user wants to see "Building underwriting model…" as it runs.
     "build_underwriting_model",
+    # A saved Tabular Review is a durable CRE work product. Creation and execution
+    # are visible trust signals in the same way as model and artifact generation.
+    "tabular_review",
 })
 
 

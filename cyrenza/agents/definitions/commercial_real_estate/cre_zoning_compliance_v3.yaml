@@ -133,6 +133,7 @@ collaboration_rules:
 - Due diligence checklist comprehensive — zoning compliance memo + Phase I/II ESA + building code + ADA + fair housing + flood + historic + permits + CO + closing.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

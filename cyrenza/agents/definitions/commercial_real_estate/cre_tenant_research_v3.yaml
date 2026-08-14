@@ -110,6 +110,7 @@ collaboration_rules:
 - ESG retrofits accommodate tenant mandates — institutional tenants increasingly require LEED + ENERGY STAR + WELL + green leasing + carbon disclosure.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

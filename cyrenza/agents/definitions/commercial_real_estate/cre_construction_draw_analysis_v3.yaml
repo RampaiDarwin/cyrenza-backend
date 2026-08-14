@@ -104,6 +104,7 @@ collaboration_rules:
 - Lender consultant inspector + monthly progress meetings + transparency + disciplined approval workflow.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

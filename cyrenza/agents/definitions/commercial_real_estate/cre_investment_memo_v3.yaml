@@ -110,6 +110,7 @@ collaboration_rules:
 - Post-IC monitoring is the contract — business plan + KPIs + LPAC reporting + DSCR compliance + escalation triggers.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

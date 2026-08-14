@@ -65,6 +65,7 @@ collaboration_rules:
 - The deliverable always includes WALT weighted-average lease term, physical + economic occupancy, tenant concentration, the rollover schedule, lease expiration schedule, and vacant-suite schedule — the core measures every downstream underwrite needs first.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - vault_search
 - vault_fetch_file

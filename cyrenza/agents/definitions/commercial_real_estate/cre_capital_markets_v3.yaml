@@ -119,6 +119,7 @@ collaboration_rules:
 - Workout + restructuring path requires special-servicer expertise + DPO + loan sale + extension + modification + foreclosure REO + receivership; never lead with foreclosure.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

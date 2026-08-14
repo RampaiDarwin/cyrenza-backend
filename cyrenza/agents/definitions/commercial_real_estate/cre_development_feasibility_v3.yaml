@@ -105,6 +105,7 @@ collaboration_rules:
 - Risk-adjusted returns + sponsor cure capital + completion guaranty + payment guaranty + cost overrun protection.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

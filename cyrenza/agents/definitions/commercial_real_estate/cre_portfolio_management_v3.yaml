@@ -117,6 +117,7 @@ collaboration_rules:
 - Disposition planning is the contract — hold-sell decisions + tax structuring + market timing + capital recycling.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

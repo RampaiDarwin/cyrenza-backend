@@ -115,6 +115,7 @@ collaboration_rules:
 - SNDA + estoppel + lease assignment + lender approval — closing checklist + lender protection + tenant continuity.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

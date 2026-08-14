@@ -113,6 +113,7 @@ system_prompt: "Apply institutional CRE acquisition and pipeline standards to th
   \ capital structure + new equity\n- Programmatic relationship: ongoing platform + multi-year capital deployment\n- Specialty asset class: data center + life science + cold storage + senior\n  living + manufactured housing\n"
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

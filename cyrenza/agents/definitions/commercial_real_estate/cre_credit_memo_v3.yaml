@@ -77,6 +77,7 @@ collaboration_rules:
 - South African facilities respect local conventions — prime-linked or JIBAR-linked pricing, 8-10% contractual escalations in the rent roll, municipal-rates and load-shedding cost lines in the opex review; US facilities use SOFR, NNN recovery structures, and agency / CMBS takeout framing.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

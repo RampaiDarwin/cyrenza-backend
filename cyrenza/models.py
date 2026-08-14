@@ -991,6 +991,383 @@ class DealReviewTableRow(Base):
     )
 
 
+class DealTabularReviewRow(Base):
+    """One saved professional Tabular Review inside a CRE Deal."""
+    __tablename__ = "deal_tabular_reviews"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    purpose: Mapped[str | None] = mapped_column(Text, nullable=True)
+    review_type: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="flexible", server_default="flexible",
+    )
+    row_subject_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    native_table_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_strategy: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="selected", server_default="selected",
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="draft", server_default="draft",
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1",
+    )
+    template_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("firm_tabular_templates.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    owner_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_tabular_reviews_deal_status", "deal_id", "status", "updated_at"),
+        Index("ix_tabular_reviews_workspace_type", "workspace_id", "review_type"),
+    )
+
+
+class DealTabularColumnRow(Base):
+    """A typed prompt, manual field, or deterministic calculation column."""
+    __tablename__ = "deal_tabular_columns"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    review_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=False,
+    )
+    key: Mapped[str] = mapped_column(String(80), nullable=False)
+    label: Mapped[str] = mapped_column(String(160), nullable=False)
+    instruction: Mapped[str | None] = mapped_column(Text, nullable=True)
+    data_type: Mapped[str] = mapped_column(String(32), nullable=False, default="text", server_default="text")
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    is_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    format_config: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    dependency_column_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    calculation: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    conditions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    created_by_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("review_id", "key", name="uq_tabular_column_review_key"),
+        UniqueConstraint("review_id", "position", name="uq_tabular_column_review_position"),
+        Index("ix_tabular_columns_review_position", "review_id", "position"),
+    )
+
+
+class DealTabularSubjectRow(Base):
+    """One document, entity, lease, tenant, period, bid, or other reviewed subject."""
+    __tablename__ = "deal_tabular_subject_rows"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    review_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=False,
+    )
+    record_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    label: Mapped[str] = mapped_column(String(255), nullable=False)
+    subject_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    subject_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unreviewed", server_default="unreviewed",
+    )
+    assigned_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    flag: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    is_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    created_by_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("review_id", "record_key", name="uq_tabular_subject_review_key"),
+        Index("ix_tabular_subjects_review_position", "review_id", "position"),
+        Index("ix_tabular_subjects_review_status", "review_id", "review_status"),
+    )
+
+
+class DealTabularRowSourceRow(Base):
+    """One of potentially many Deal documents supporting a Tabular row."""
+    __tablename__ = "deal_tabular_row_sources"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    review_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=False)
+    row_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_subject_rows.id", ondelete="CASCADE"), nullable=False)
+    deal_document_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"), nullable=False)
+    source_role: Mapped[str] = mapped_column(String(24), nullable=False, default="primary", server_default="primary")
+    source_locator: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    source_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("row_id", "deal_document_id", name="uq_tabular_row_document"),
+        Index("ix_tabular_row_sources_row_position", "row_id", "position"),
+    )
+
+
+class DealTabularCellRow(Base):
+    """One source-linked answer and its professional review state."""
+    __tablename__ = "deal_tabular_cells"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    review_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=False)
+    row_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_subject_rows.id", ondelete="CASCADE"), nullable=False)
+    column_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_columns.id", ondelete="CASCADE"), nullable=False)
+    value: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    display_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    execution_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="empty", server_default="empty",
+    )
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unreviewed", server_default="unreviewed",
+    )
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    basis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_stale: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    is_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    flag: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    assigned_user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by_user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revision_number: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    promoted_field_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("extracted_fields.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("row_id", "column_id", name="uq_tabular_cell_row_column"),
+        Index("ix_tabular_cells_review_status", "review_id", "review_status"),
+        Index("ix_tabular_cells_review_execution", "review_id", "execution_status"),
+    )
+
+
+class DealTabularCellSourceRow(Base):
+    """Exact evidence location supporting one Tabular cell."""
+    __tablename__ = "deal_tabular_cell_sources"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    review_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=False)
+    cell_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_cells.id", ondelete="CASCADE"), nullable=False)
+    deal_document_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"), nullable=False)
+    page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sheet_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    table_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    row_label: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    column_label: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    cell_range: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    bounding_box: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    quoted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_tabular_cell_sources_cell", "cell_id"),
+        Index("ix_tabular_cell_sources_document", "deal_document_id"),
+    )
+
+
+class DealTabularCellRevisionRow(Base):
+    """Immutable value history for a corrected or rerun cell."""
+    __tablename__ = "deal_tabular_cell_revisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    review_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=False)
+    cell_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_cells.id", ondelete="CASCADE"), nullable=False)
+    revision_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    previous_value: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    value: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    changed_by_user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("cell_id", "revision_number", name="uq_tabular_cell_revision"),
+        Index("ix_tabular_cell_revisions_cell", "cell_id", "revision_number"),
+    )
+
+
+class DealTabularCommentRow(Base):
+    """Resolvable professional discussion attached to a review, row, column, or cell."""
+    __tablename__ = "deal_tabular_comments"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    review_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=False)
+    row_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("deal_tabular_subject_rows.id", ondelete="CASCADE"), nullable=True)
+    column_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("deal_tabular_columns.id", ondelete="CASCADE"), nullable=True)
+    cell_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("deal_tabular_cells.id", ondelete="CASCADE"), nullable=True)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="open", server_default="open")
+    created_by_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    resolved_by_user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (Index("ix_tabular_comments_review_status", "review_id", "status"),)
+
+
+class DealTabularActivityRow(Base):
+    """Immutable professional and structural activity within a Tabular Review."""
+    __tablename__ = "deal_tabular_activity"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    review_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=False)
+    actor_user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    activity_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    target_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_tabular_activity_review_created", "review_id", "created_at"),
+        Index("ix_tabular_activity_actor", "workspace_id", "actor_user_id"),
+    )
+
+
+class DealTabularRunRow(Base):
+    """Durable, idempotent execution over selected rows and columns."""
+    __tablename__ = "deal_tabular_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    review_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="queued", server_default="queued")
+    target_column_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    target_row_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    total_cells: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    completed_cells: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    failed_cells: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    skipped_cells: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("review_id", "idempotency_key", name="uq_tabular_run_idempotency"),
+        Index("ix_tabular_runs_review_status", "review_id", "status", "created_at"),
+    )
+
+
+class DealTabularRunEventRow(Base):
+    """Replayable event for real-time Tabular execution."""
+    __tablename__ = "deal_tabular_run_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    review_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=False)
+    run_id: Mapped[str] = mapped_column(String(36), ForeignKey("deal_tabular_runs.id", ondelete="CASCADE"), nullable=False)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("run_id", "sequence", name="uq_tabular_run_event_sequence"),
+        Index("ix_tabular_run_events_run_sequence", "run_id", "sequence"),
+    )
+
+
+class FirmTabularTemplateRow(Base):
+    """A reusable firm-managed CRE Tabular Review definition."""
+    __tablename__ = "firm_tabular_templates"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    purpose: Mapped[str | None] = mapped_column(Text, nullable=True)
+    row_subject_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_strategy: Mapped[str] = mapped_column(String(32), nullable=False, default="selected", server_default="selected")
+    column_definitions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    created_by_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", "version", name="uq_firm_tabular_template_version"),
+        Index("ix_firm_tabular_templates_workspace_active", "workspace_id", "is_active"),
+    )
+
+
 class DealUnderwritingRunRow(Base):
     """One auditable underwriting execution over a verified deal snapshot."""
     __tablename__ = "deal_underwriting_runs"

@@ -91,6 +91,7 @@ collaboration_rules:
 - Recovery waterfall analysis — senior debt + subordinate debt + mezz + LP/GP equity + sponsor; transparent loss attribution.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

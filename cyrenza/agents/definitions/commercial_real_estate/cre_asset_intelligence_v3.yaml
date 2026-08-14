@@ -95,6 +95,7 @@ collaboration_rules:
 - AM reporting follows institutional discipline — investor K-1 framework + GAAP + tax + REIT FFO/AFFO + DSCR compliance + covenant calculations on every quarterly cycle.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

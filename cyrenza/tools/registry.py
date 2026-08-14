@@ -241,6 +241,7 @@ def init_tool_registry() -> ToolRegistry:
         FirmKnowledgeCorpusSearchTool,
     )
     from cyrenza.tools.remember import RememberTool
+    from cyrenza.tools.tabular_review import TabularReviewTool
 
     # Tier B1: corpus-scale analysis (100–10K docs via map-reduce).
     from cyrenza.tools.vault_analyze_corpus import VaultAnalyzeCorpusTool
@@ -272,6 +273,7 @@ def init_tool_registry() -> ToolRegistry:
         CalculatorTool,
         BuildUnderwritingModelTool,
         DealWorkspaceTool,
+        TabularReviewTool,
         VaultFetchFileTool,
         VaultFetchChunksTool,
         VaultFetchFolderTool,

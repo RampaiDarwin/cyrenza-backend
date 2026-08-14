@@ -103,6 +103,7 @@ collaboration_rules:
 - Net lease cap rate compression on investment-grade + long WALT + escalation + ESG-aligned tenants.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

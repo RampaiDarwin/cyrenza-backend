@@ -110,6 +110,7 @@ collaboration_rules:
 - Tax structuring requires partnership tax expertise — K-1 + UBTI + ECI + 1031 exchange + Opportunity Zone + cost segregation; engage tax counsel proactively.
 tools:
 - deal_workspace
+- tabular_review
 - build_underwriting_model
 - web_search
 - web_fetch_url

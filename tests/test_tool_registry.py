@@ -30,6 +30,7 @@ EXPECTED_TOOL_NAMES = sorted([
     "propose_next_step",
     "remember",
     "request_vault_upload",
+    "tabular_review",
     "vault_analyze_corpus",
     "vault_analyze_folder",
     "vault_corpus_cluster_details",

@@ -281,17 +281,22 @@ remains an internal technical term.
 
 ## 6. Where the Tabular Product Sits
 
-The tabular product sits inside **Deals > Deal Room** and **Deals >
-Underwriting**.
+The Tabular product sits in **Deals > Deal Room > Tabular**.
 
-Deal Room owns source-backed review tables such as rent roll, leases, operating
-statements, reconciliations, construction budgets, draws, and issue registers.
-Underwriting owns assumptions, sources and uses, debt sizing, scenarios, and
-sensitivities. Both use the shared table and evidence foundation.
+A Deal may own several saved **Tabular Reviews**. Each Review is one grid with
+one named professional purpose: current-effective lease review, lender
+comparison, acquisition red flags, bid comparison, development draw review, or
+another deliberate CRE task. Deal Room also owns the native CRE schedules such
+as rent roll, leases, operating statement, development budget, lender terms,
+bids, draws, reconciliation, and diligence.
 
-It does not sit in Vault because Vault stores source documents. It does not sit
-on Home because Home starts and directs work. It does not sit in Firm
-Intelligence because that area stores reusable precedents.
+Underwriting may use a table-shaped visual foundation, but it remains the
+separate deterministic **Analysis** environment. It is not where configurable
+Tabular Reviews live.
+
+Tabular does not sit in Vault because Vault stores source documents. It does not
+sit on Home because Home starts and directs work. It does not sit in Firm
+Intelligence because that area stores reusable firm judgment and outcomes.
 
 Users can still start tabular work from anywhere:
 
@@ -299,9 +304,9 @@ Users can still start tabular work from anywhere:
 - In Vault, select files and choose `Analyze in deal`.
 - In a Deal, open Deal Room directly.
 
-Regardless of where it starts, a substantive review table opens and persists in
-the relevant Deal. Vault stores the source; the Deal owns reviewed transaction
-data and calculations.
+Regardless of where it starts, a substantive Tabular Review persists in the
+relevant Deal. Vault stores the source; the Deal owns the reviewed transaction
+work.
 
 If Vault files are not linked to a deal, Cyrenza asks the user to select an
 existing deal or create a new one. Do not create a separate generic project or
@@ -309,14 +314,21 @@ matrix product.
 
 ## 7. The Tabular Experience
 
-The product pattern is a **document-backed CRE review table**: a spreadsheet-like
-working view in which extracted values remain connected to their sources.
+The product pattern is a **source-backed CRE Tabular Review**: one familiar grid
+in which extracted, analysed, classified, manually entered, conditional, and
+deterministically calculated values retain their professional state and source
+evidence.
 
-It supports two simple row types:
+A Review chooses one row-subject model. Supported subjects are documents,
+document groups, leases, tenants, units, financial lines, periods, lenders,
+bids, draws, reports, and a deliberate custom subject. A document group is one
+row supported by several documents—for example one base lease and all of its
+amendments.
 
-- **Document rows:** one lease or report per row.
-- **Entity rows:** one tenant, unit, lease, expense, comparable, or exception
-  per row.
+Columns are typed professional instructions or fields. They may extract,
+analyse, classify, accept manual input, apply a condition, or perform a closed
+deterministic CRE calculation. One Deal can therefore contain several Reviews;
+it does not contain one enormous table for the entire transaction.
 
 The shared table component must provide:
 
@@ -327,9 +339,10 @@ The shared table component must provide:
 - Inline correction
 - Row and range selection
 - Bulk actions
-- AI-derived versus human-approved state
-- Needs-review, reviewed, and approved state
-- Exact source evidence for extracted values
+- AI-derived, human-reviewed, independently verified, locked, stale, and
+  promoted state
+- Exact cell-level evidence across one or more Deal documents
+- Comments, flags, assignments, revisions, reruns, and export
 - Ask Cyrenza about the current selection
 
 The default table mode is exception-first. It prioritises material conflicts,
@@ -338,20 +351,24 @@ outside firm criteria. `Show all` reveals the full dataset. Users should not
 review thousands of equally presented cells when only a small subset requires
 judgment.
 
-Selecting a sourced cell opens one evidence panel with:
+Selecting a sourced cell opens one evidence context with:
 
 - The current value
 - Source document and page
 - Highlighted source text or table region
 - Any conflicting source
-- Accept, correct, or flag actions
+- Review, correct, verify, lock, assign, comment, or flag actions when permitted
 
 Do not build a complete Excel clone. Do not begin with macros, arbitrary
 formatting, charts, or a generic schema builder. Build extraction, review,
 evidence, correction, comparison, and approval well.
 
-Underwriting can use the same visual foundation but remains a purpose-built CRE
-model rather than an unrestricted spreadsheet.
+Native CRE schedules remain authoritative for Analysis. Flexible Review values
+remain work product until an independently verified and locked cell is
+explicitly promoted into a named authoritative Deal field. A rerun never
+overwrites locked cells, and unpromoted values never silently change Brief or
+Analysis. The complete implementation boundary is in
+`docs/frontend/tabular_review_contract.md`.
 
 ## 8. Vault
 
