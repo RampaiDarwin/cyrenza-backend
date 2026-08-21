@@ -1,6 +1,8 @@
 # Cyrenza CRE Operating Model
 
-**Status:** Authoritative product and domain model
+**Status:** Superseded implementation baseline — do not use as the current
+product build instruction. See
+[`Cyrenza Product Truth Audit`](../research/cyrenza_product_truth_audit_2026-08-21.md).
 **Audience:** Product, design, frontend, backend, data, and CRE specialists
 **Scope:** How Cyrenza understands and executes commercial real estate work
 

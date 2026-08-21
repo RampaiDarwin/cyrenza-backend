@@ -1,11 +1,12 @@
 # Cyrenza CRE Frontend Product Directive
 
-**Status:** Locked product direction
+**Status:** Superseded — do not continue building the fixed
+`Brief / Deal Room / Analysis / Decision` shell from this directive. See
+[`Cyrenza Product Truth Audit`](../research/cyrenza_product_truth_audit_2026-08-21.md).
 **Audience:** Product, design, frontend, and backend teams
 **Scope:** Authenticated Cyrenza application
 
-This directive is the UI/UX expression of the authoritative
-[`Cyrenza CRE Operating Model`](../product/cyrenza_cre_operating_model.md).
+This directive records the previous UI/UX model for audit purposes.
 The operating model defines the Deal, evidence, underwriting, decision, and
 firm-intelligence depth underneath the interface. This directive defines how
 users experience that depth without carrying its complexity.

@@ -1,6 +1,8 @@
 # Cyrenza Frontend Build Contract v1
 
-**Status:** Authoritative build instruction
+**Status:** Superseded — frontend expansion against the fixed four-environment
+Deal shell is on hold. See
+[`Cyrenza Product Truth Audit`](../research/cyrenza_product_truth_audit_2026-08-21.md).
 
 **Audience:** Frontend engineering and product design
 
@@ -11,7 +13,8 @@ describe Cyrenza's internal agents, extraction pipeline, reasoning, or financial
 implementation. The frontend presents durable backend state and gives CRE
 professionals fast, obvious ways to review and act on it.
 
-If an older frontend document conflicts with this contract, this contract wins.
+This document records the previous contract for audit purposes. It is not the
+current source of product truth.
 
 ## 1. The product in one sentence
 

@@ -1,5 +1,9 @@
 # Cyrenza Professional Production Backend
 
+**Status:** Backend capability baseline. Its assumption that every professional
+deliverable is Deal-bound is under correction. See
+[`Cyrenza Product Truth Audit`](../research/cyrenza_product_truth_audit_2026-08-21.md).
+
 ## Product consequence of the company thesis
 
 Cyrenza remains one product with four user-facing cores: Home, Deals, Vault,
